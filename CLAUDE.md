@@ -12,8 +12,10 @@ must not depend on any engine.
 
 - Clone with submodules: `git submodule update --init` (`Core/SoftwareBrewer` is required to build).
 - Build: `dotnet build Messy.sln` (net10.0, nullable enabled).
-- Run the console harness: `dotnet run --project Runner` (it's still a placeholder "Hello, World!").
-- There is no test project yet.
+- Check the game data: `dotnet run --project Runner -- check Core/GD.yaml`. It prints every error and
+  warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
+  any `GD.yaml` edit.
+- Tests: `dotnet test Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
 
 ## Layout and architecture
@@ -24,10 +26,15 @@ must not depend on any engine.
   **Unity package** (`.asmdef`, `.meta` files). Unity-only code is wrapped in `#if UNITY_5_3_OR_NEWER`
   so it compiles out under plain .NET. Keep that guard on any engine-specific code added there. Changes
   to it are commits in the submodule repo, not in Messy.
-- `Runner/` is a console exe for headless runs. It does not yet reference Core.
+- `Runner/` is a console exe for headless runs (`check` today). It references Authoring, not Core yet.
+- `Authoring/` (`Messy.Authoring`, YamlDotNet) loads and checks `GD.yaml`. It stays out of Core so the
+  runtime never depends on YAML. `Vocabulary.cs` lists every word the data may use, each marked
+  Implemented or Planned: add a word there when `GD.yaml` gains one, and mark it Implemented when its
+  trait or system lands in Core. `Checker*.cs` enforce the `GD.yaml` header rules.
+- `Tests/` is the xUnit project.
 - `Core/GD.yaml` is the game data spec for the vertical slice: families, factions, units,
   buildings, resources, states, requests and the director. Its header defines the conventions
-  (design units vs integer sim units, shapes, effects, conditions). No code loads it yet.
+  (design units vs integer sim units, shapes, effects, conditions). Only Authoring reads it so far.
   `Core/GD.backlog.md` lists the design gaps it doesn't cover yet; update it when one is settled.
 
 ### Core model (`Core/Core/`)

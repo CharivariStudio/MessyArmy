@@ -45,8 +45,9 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
 
 ## Code to catch up with GD.yaml
 
-Nothing loads `GD.yaml` yet. What exists in `Core/Core/Traits` is older than the data and doesn't
-match it.
+`Authoring` loads and checks `GD.yaml` (`dotnet run --project Runner -- check Core/GD.yaml`), and
+the check lists every planned word the file uses. Nothing in Core reads the data yet, and what
+exists in `Core/Core/Traits` is older than the data and doesn't match it.
 
 **Existing code to change**
 
@@ -72,10 +73,8 @@ match it.
 
 **Systems and rules**
 
-- Loader and check step: authoring models, `is` chains (runtime Parent chain for families,
-  factions, units, categories, resources; load-time merge for requests), id resolution, design
-  units to sim units (exact or error), stateful traits rejected on type-level hosts, the
-  vocabulary registry (implemented / planned).
+- Bake step: turn the checked data into runtime definitions in Core (typed traits with sim
+  units, ids as ushort, `is` chains as Parent links, requests merged with their templates).
 - Modifier stacking and the grant registry (grants tagged by source).
 - States: levels, `margin`, enter/exit events, faction averages, state `while`.
 - `on_<event>` dispatch through the per-tick queue; effects `add` (value or modifier), `drop`

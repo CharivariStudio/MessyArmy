@@ -1,0 +1,1002 @@
+# Game data spec: the source for the vertical slice. Not loaded by code yet.
+# Every key maps to a C# type or property; traits are named after their trait classes.
+#
+# Hosts and traits
+# - Keys are snake_case ids, unique within their section. The loader maps them to ushort ids in a
+#   stable order.
+# - `traits` is a map keyed by trait name, so a host has at most one trait of each type.
+# - Instance hosts (units, buildings, map objects) get one trait container per entity and may
+#   carry stateful traits (destructible, needs, storage, slots, ...).
+# - Type-level hosts (families, factions, categories, resources) have one container shared by
+#   everything that uses them, so they only carry stateless traits (modifiers, on_<event>, while).
+#   The loader rejects stateful traits on them.
+# - `is: id` is inheritance: a unit is a faction, a faction is a family, a resource is a
+#   category, a request is a template.
+#   Families, factions, units, categories and resources are linked at runtime (Parent chain): a
+#   unit sees its faction's traits, a faction its family's, a resource its category's. Inherited
+#   `on_<event>` and `while` fire for each unit or resource below.
+#   Requests are merged at load time: each field of the request replaces the template's (its
+#   `on_decline` replaces only the template's `on_decline`). A template may itself have `is`.
+#   The chain of a host is itself plus everything it `is`, all the way up; cycles are an error.
+# - `slots: { category: count }` holds single items that act while there (an equipped sword, a
+#   relic on display): `{ held: true }` means "in a slot". One item per slot. Every building has
+#   `slots: { relic: 1 }` so any of them can display a relic.
+# - `storage: { capacity, start, refill, grows, camp }` holds a stock of resources that is only counted.
+#   All optional:
+#     capacity  max total weight of the stock (sum of resource `weight` x amount), any
+#               resource. Absent: holds exactly `start`.
+#     start     contents when spawned: { iron: 500 }
+#     refill    Rate: adds `amount` of each `start` resource every `every`, never above `start`
+#               (a berry bush regrows)
+#     grows     Duration: the stock can't be taken until this long after the host spawned (a
+#               planted crop ripening)
+#     camp      true: part of camp storage, the combined stock of every `camp: true` storage.
+#               `add: { resource }`, `deliver` goals and producers use it.
+#   Taking a `harvestable` resource from storage that isn't camp storage is harvesting: it
+#   costs the unit's harvester.rate points against the resource's harvestable.points.
+# - `carrier: { weight }` lets a unit move resources: harvested, dropped on the map, or between
+#   storages. The load's total weight (sum of resource `weight` x amount) stays <= carrier.weight.
+#   No carrier: the unit can't pick anything up. Every resource needs a weight >= 1.
+# - `edible: { nutrition }` lets a unit eat the resource: it adds `nutrition` (%) to the eater's
+#   needs.hunger, then `on_eaten` fires (subject: the eater) for anything extra. The `food`
+#   category carries the default; a resource's own `edible` replaces it (found first in the chain).
+#   Raw food (`ingredient`) isn't edible: it has to be cooked by a producer first.
+#   Edible food lives on the ground, never in storage: a producer drops it next to itself, no unit
+#   carries it, and a unit that isn't `fed` walks to the nearest one, at any distance, and eats it
+#   there. First come, first served: whoever arrives first eats it, the others pick the next
+#   nearest (same tick: lowest unit id wins). It never spoils.
+# - `digests: { after, waste }` (on a unit): `after` (Duration) once it has eaten, it fires
+#   `shit` and drops the `waste` map object where it stands. No `digests`: it never does.
+# - `aura: { radius, only_if, grants }` (on a building or map object): every unit within `radius`
+#   tiles gets `grants` (a traits map, as in `while`) for as long as it stays there. `only_if`
+#   (Condition on the unit) limits who is affected.
+# - `workplace: { workers, gathers, hauls, radius }` lets the player assign units to a building; they
+#   work it until reassigned. Unassigned units don't work.
+#     workers   how many: a number (any unit) or { id: count } where id is in the unit's chain
+#               ({ worker: 1, brute: 1 }). The building doesn't run until every place is filled.
+#     gathers   map object ids the workers harvest, within `radius` tiles of the building; they
+#               carry the harvest to camp storage. A building's own non-camp storage (a mine)
+#               is harvested the same way, without `gathers`.
+#     hauls     true: the workers pick up resources dropped on the map within `radius` (skeleton
+#               bones, ...) and carry them to camp storage. Edible food is never hauled.
+#   A building under construction is a workplace for builders; progress is their builder.rate
+#   summed. Any number of builders by default; `constructible.builders` caps it, and
+#   `constructible.requires.families` are builders it can't start without.
+# - `producer: { output: { points, requires: { resources } } }` makes `output` from `resources`
+#   taken from camp storage, at its workers' builder.rate summed. Needs a `workplace`.
+#   A resource output goes to camp storage (edible output is dropped instead, see `edible`).
+#   A map object output is placed on a free tile the player picks within the workplace
+#   `radius` (planting a crop); the player can queue as many tiles as they like.
+#   Workers' order: harvest what is ripe, then `use` resources on what they gather, then
+#   produce (plant).
+# - `use: { targets, points }` (on a resource) lets workers apply it to a host in `targets` (map
+#   object ids) that their workplace gathers: it takes one from camp storage, costs `points` of
+#   builder.rate work, then fires `used` on the resource (subject: the target). Once per target.
+#   With several outputs, the player picks the one the building makes (one at a time, per
+#   building); a new building starts on the first one listed.
+# - `restores: { needs: { need: per second }, users }` (on a building) refills needs while a unit
+#   uses it; `users` is how many at once. A unit whose need drops out of the top level of its
+#   state leaves its work, walks to the nearest free building that restores it, and stays until
+#   the need is full (100). Hunger works the same way with food on the ground (see `edible`).
+#   It first finishes its current action (a carry, a work cycle). With several needs low, it
+#   takes the lowest first (tie: the order in its `needs`), then checks again when that one is
+#   full.
+#   A need missing from a unit's `needs` doesn't exist for it: no decay, no state, no requests
+#   (skeletons have no hunger, so they never eat, starve or ask to be fed).
+# - `drain: [{ stat, amount, every }]` takes `amount` from a stat with a current value every
+#   `every` (a Rate); usually granted by `while` (a starving unit loses health).
+# - Placeholder values are marked TODO.
+#
+# Text and assets
+# - `name`, `description`: a string starting with `loc:` is a localization key, anything else is
+#   literal text (fine for drafts). `icon`: an asset path, relative to the assets root.
+#
+# Shapes
+# - Map keyed by id when each key appears at most once; list when order matters or an entry can
+#   repeat (effects, modifiers, while); flow array `[a, b]` for a set of ids.
+# - Flow style `{ ... }` when an object fits on one line. Empty list `[]`, empty object `{}`.
+# - Definition fields, in this order, always written even when empty:
+#     family     name, description, icon, color, traits
+#     faction    name, description, icon, color, is, traits
+#     unit       name, description, icon, is, unlock_when (if any), traits
+#     building   name, description, icon, faction (if any), unlock_when (if any), traits
+#                (`faction` is the owner, not inheritance: a building doesn't get its traits)
+#     map object name, description, icon, traits
+#     category   name, description, icon, traits (if any)
+#     resource   name, description, icon, is, weight, rarity, traits (if any)
+#     request    name, description, is, from, tone, trigger, only_if, goal, deadline,
+#                competes_for, ends_if, forced, options, on_<event> (all optional but name and
+#                description)
+#
+# Shared shapes (one C# type each, reused everywhere)
+#   Amount      10  or  { min: 3, max: 6 }            a number, or random in range (inclusive)
+#   Duration    500ms, 30s, 5m                        converted to ticks
+#   Rate        { amount: 1, every: 10s }             `amount` once per `every`
+#   Stat        a path on the host: trait.field (combatant.attack, builder.rate, needs.hunger)
+#   Modifier    { stat, flat } or { stat, percent }   + optional scope
+#   Condition   { level: happy }                      one level of a state
+#               { min: satisfied, max: happy }        a range of levels; each bound optional
+#               { recruited: orc }                    the faction is in the camp
+#               { is: goblin }                        goblin is in the subject's chain (its
+#                                                     unit type, faction or family)
+#               { held: true }                        the resource is in a slot
+#               { not: Condition }
+#               + optional scope (whose level is read)
+#               An id also takes a list, true if any matches: { is: [troll, orc] }.
+#               A list of Conditions is true if all are: [{ is: brute }, { level: happy }].
+#   Effect      a one-key map, see Events and effects
+#   scope       self (default), faction, camp, or a faction id (goblin). On a faction or the
+#               camp, a stat change or a modifier applies to each of its units; a level reads
+#               the average of its units. `faction` is the subject's own; an id names one.
+#
+# Design units vs sim units
+# - Values are written in design units and converted once, at load time, to integer sim units:
+#     percent, 0-100 (needs)            basis points, 0-10000       x 100
+#     Duration                          ticks                       x sim.ticks_per_second
+#     tiles, tiles per second           milli-tiles per tick        x 1000 / ticks_per_second
+#     counts, health, attack, points    same integer                x 1
+# - Numbers are parsed as decimal. A value that doesn't convert to a whole number of sim units is
+#   a load error, never rounded (0.33s at 20 ticks/s is rejected).
+# - Rates applied every tick are a plain number per second (mobile.speed, builder.rate,
+#   harvester.rate); rates applied in steps are a Rate (needs decay).
+#
+# Modifiers
+# - From the host, everything it inherits, `add: Modifier` effects and `while` grants. They stack as
+#     value = (base + sum of flat) * (100 + sum of percent) / 100
+#   Flats and percents are each summed first, so order never matters. The percent sum is clamped
+#   to >= -100; the division truncates toward zero (C# integer division).
+#
+# States
+# - A state splits a stat into levels. Each level gives its lower bound and runs to the next one,
+#   so a host is always in exactly one level; the first must be the stat's minimum.
+# - `margin` stops flickering: up a level at the bound, back down only `margin` below it.
+# - Level names are unique across states. Faction happiness is not authored: it is the average of
+#   its living units' needs.happiness (modifiers included).
+# - A state may have `while:`, read for every host that has its stat: this is how needs move
+#   happiness (a starving unit gets -20 while it starves). Request outcomes add on top.
+#
+# Events and effects
+# - `on_<event>:` is a list of effects, run once, in order, when the event happens. It sits next
+#   to the traits (or the request's fields); any key starting with `on_` is an event, never a trait.
+#   Events: die, shit (see `digests`), eaten, used (see `use`), empty (a storage ran out), harvested (on a resource, once per unit
+#   taken; subject: the host it was taken from); enter_<level> and exit_<level> for each
+#   level, and faction_enter_<level> / faction_exit_<level> for the faction's average; those
+#   fire once on the faction (subject: the faction), not for each unit.
+#   Requests: success, fail, decline, ignore. Director: ignore.
+#   Elsewhere (a trigger) an event is named without `on_`: { event: enter_hungry }.
+# - Effects apply to the subject (what the event happened to, the eater, or the request's issuer),
+#   or to `scope`. Any effect also takes `chance` (%): it only happens that often.
+#     add: { stat | resource | relation, amount: Amount }   one-shot change of the current
+#                                    value; it then moves on its own (decay, ...). Stats with a
+#                                    current value only (needs, health). Resources go to or from
+#                                    camp storage; relation: a faction id or `chosen` (the issuer
+#                                    of the option picked instead)
+#     add: Modifier                  { stat, flat } or { stat, percent }: a permanent modifier,
+#                                    stacked like any other. Works on every stat.
+#     drop: { resource | map_object, amount: Amount }   puts it on the map at the subject's
+#                                    position. A dropped resource has to be carried to storage.
+#                                    `amount` defaults to 1.
+#     kill / leave: { unit | building, count, pick }     an id or any; pick: random
+#                                    (default) or weakest. With no unit or building: the subject
+#                                    (on a faction event, `leave: {}` makes the faction leave).
+#     unlock: { units, buildings, factions }   id lists; unlocking a faction recruits it
+#     offer: { request, after }      proposes a request, optionally after a Duration
+#     game_over: {}
+# - Never a bare `on:` key: YAML 1.1 parsers read it as the boolean true.
+#
+# While
+# - `while:` is a list of `{ when: Condition, scope, grants }`. `grants` is a traits map added
+#   when the condition becomes true and removed when it becomes false.
+# - An item in a slot is `while: [{ when: { held: true }, grants }]`; its subject is the
+#   holder.
+#
+# Unlocking
+# - A unit or building with `unlock_when` can't be built until the condition has been true once;
+#   it then stays available until the end of the current game. Every new game starts locked
+#   again (not meta-progression). The `unlock` effect does the same from an event or a request.
+#
+# Requests
+# - The director shows 2-3 requests at once; the player must pick one and the others are declined.
+#   The game never pauses: if `decision_time` runs out, every option is declined and `ignore`
+#   fires too. Offers stack. Accepted requests are unlimited; abandoning one counts as `fail`.
+# - A request says who can issue it with `from`; issuers don't list their requests.
+#   Issuer: with an event trigger, the event's subject (a hungry unit), limited to `from` if set;
+#   otherwise what `from` names (the camp, the world, or the faction or family in `is`).
+#   No `from` and no trigger: only reached through `options` or an `offer` effect.
+# - Fields:
+#     is             a template (see Hosts and traits)
+#     from           camp, world or { is: id or list }
+#     tone           bonus or malus. TODO: how the director and the UI use it
+#     trigger        { event: enter_hungry } or { every: 5m, chance: 30 } (chance in %)
+#     only_if        Condition: only offered while true
+#     goal           { deliver: { resource or category: Amount } }, { build: { building: count } }
+#                    or { reach: Condition }. No goal: done the moment it is picked.
+#                    `deliver` is met as soon as camp storage holds the amount (stock already
+#                    there counts, so a stocked camp completes it the moment it is picked);
+#                    it is then taken out. For edible food, what lies on the ground in the
+#                    camp counts instead.
+#                    `reach` on an event-triggered request reads the issuer (the hungry unit).
+#     deadline       Duration, once picked
+#     competes_for   tags; the director prefers to offer competing requests together
+#     ends_if        Condition: closes quietly when true
+#     forced         true: unavoidable, shown alone, `success` fires at once
+#     options        request ids: a dilemma, always offered together
+#     on_<event>     on_success, on_fail, on_decline, on_ignore
+
+sim:
+  ticks_per_second: 20            # changing this needs no edits below
+
+start:
+  factions: [skeleton, goblin]    # others are recruited from the world map
+  resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value
+
+director:
+  offer_every: { min: 1m, max: 3m }             # shortened by pressure
+  pressure: { base: 100, per_faction: 15 }      # %; 4 factions = 160 % = offers 1.6x as often
+  options: { min: 2, max: 3 }
+  decision_time: 30s
+  prefer_competing: 70                          # % chance to offer requests that compete together
+  forget_after: 2m                              # a proposed request never offered is dropped
+  on_ignore:
+    - add: { stat: needs.happiness, amount: -5, scope: camp }
+
+states:
+  mood:
+    stat: needs.happiness
+    margin: 2                     # %; TODO: value
+    levels:                       # lower bound of each level, in %
+      furious: 0                  # 0 to 10
+      dissatisfied: 10            # 10 to 40
+      neutral: 40                 # 40 to 60
+      satisfied: 60               # 60 to 90
+      happy: 90                   # 90 to 100
+
+  hunger_level:
+    stat: needs.hunger
+    margin: 2                     # %; TODO: value
+    levels:                       # lower bound of each level, in %; TODO: thresholds
+      starving: 0                 # 0 to 20
+      hungry: 20                  # 20 to 50
+      fed: 50                     # 50 to 100
+    while:
+      - when: { level: starving }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -20 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
+      - when: { level: hungry }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -5 } ]
+
+  # Each level of a need state below may grant mood: `while` on a state applies to every host
+  # that has the stat. TODO: all values.
+
+  rest:
+    stat: needs.sleep
+    margin: 2
+    levels: { exhausted: 0, tired: 20, rested: 50 }
+    while:
+      - when: { level: exhausted }
+        grants:
+          modifiers:
+            - { stat: needs.happiness, flat: -10 }
+            - { stat: builder.rate, percent: -50 }      # works at half speed
+      - when: { level: rested }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: 5 } ]
+
+  warmth:
+    stat: needs.heat
+    margin: 2
+    levels: { freezing: 0, cold: 20, warm: 50 }
+    while:
+      - when: { level: freezing }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -15 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
+      - when: { level: cold }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -5 } ]
+
+  cleanliness:
+    stat: needs.hygiene
+    margin: 2
+    levels: { filthy: 0, dirty: 20, clean: 50 }
+    while:
+      - when: { level: filthy }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -10 } ]
+
+  fun:
+    stat: needs.joy
+    margin: 2
+    levels: { miserable: 0, bored: 20, content: 50 }
+    while:
+      - when: { level: miserable }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: -10 } ]
+      - when: { level: content }
+        grants:
+          modifiers: [ { stat: needs.happiness, flat: 5 } ]
+
+families:                         # keys match Messy.Core.Enums.FamilyType
+  brute:
+    name: Brute
+    description: ""
+    icon: ""
+    color: "#A05A3C"              # TODO: placeholder
+    traits:
+      modifiers:
+        - { stat: combatant.attack, percent: 10 }          # TODO: value
+
+  worker:
+    name: Worker
+    description: ""
+    icon: ""
+    color: "#B4A064"              # TODO: placeholder
+    traits:
+      modifiers:
+        - { stat: builder.rate, flat: 1 }                  # +1 point per second
+
+  mage:
+    name: Mage
+    description: ""
+    icon: ""
+    color: "#6464C8"              # TODO: placeholder
+    traits:
+      unlocks: []                 # TODO: bonus ids (MageTrait)
+      unlocks_meta: []            # TODO: meta-progression ids
+
+  scout:
+    name: Scout
+    description: ""
+    icon: ""
+    color: "#64A064"              # TODO: placeholder
+    traits:
+      modifiers:
+        - { stat: awareness, flat: 1 }   # TODO: no trait has `awareness` yet; maybe explorer.reveal_radius
+      lucky_expedition: { percent: 25 }
+      lucky_loot: { source: expedition, percent: 25 }
+      on_enter_happy: []           # TODO: effects; unit's own level, or on_faction_enter_happy?
+
+factions:
+  skeleton:
+    name: Skeleton
+    description: ""
+    icon: ""
+    color: "#C8C8B4"              # TODO: placeholder
+    is: worker
+    traits:
+      on_die:                      # fires for each skeleton unit that dies
+        - drop: { resource: bone, amount: { min: 3, max: 6 } }
+      on_faction_enter_furious:    # TODO: which faction does what
+        - leave: {}                # the skeletons walk out
+
+  goblin:
+    name: Goblin
+    description: ""
+    icon: ""
+    color: "#5A8C3C"              # TODO: placeholder
+    is: scout
+    traits:
+      on_shit:                     # goblins enjoy it
+        - add: { stat: needs.happiness, amount: 5 }
+      on_faction_enter_furious:    # TODO: which faction does what
+        - kill: { building: any, count: 2, scope: camp }   # they break stuff
+
+  orc:
+    name: Orc
+    description: ""
+    icon: ""
+    color: "#8C3C3C"              # TODO: placeholder
+    is: brute
+    traits:
+      on_die:                      # each dead orc makes every other orc stronger, permanently
+        - add: { stat: combatant.attack, flat: 1, scope: faction }
+      on_faction_enter_furious: [] # TODO: they fight other factions, once combat exists
+
+  troll:
+    name: Troll
+    description: ""
+    icon: ""
+    color: "#6E7882"              # TODO: placeholder
+    is: brute                     # TODO: family
+    traits:                       # TODO; the only faction that can harvest stumps
+      on_faction_enter_furious:    # TODO: which faction does what
+        - kill: { building: any, count: 1, scope: camp, pick: weakest }
+        - leave: { chance: 50 }
+
+units:
+  skeleton:
+    name: Skeleton
+    description: ""
+    icon: ""
+    is: skeleton
+    traits:
+      destructible: { health: 100, defense: 10 }
+      combatant: { attack: 10 }
+      mobile: { speed: 2.5 }                      # tiles per second; TODO: value
+      builder: { rate: 20 }                       # construction points per second
+      respawn: { max_deaths: 3 }
+      needs:                                      # all in %, 0-100
+        happiness: { start: 100 }
+        hygiene: { start: 100, decay: { amount: 1, every: 10s } }      # TODO: rate
+        joy: { start: 100, decay: { amount: 1, every: 5s } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
+      slots: { equipment: 3 }
+      harvester: { rate: 20 }                     # harvest points per second; TODO: value
+      carrier: { weight: 20 }                     # max load; TODO: value
+
+  goblin:
+    name: Goblin
+    description: ""
+    icon: ""
+    is: goblin
+    traits:
+      destructible: { health: 100, defense: 10 }
+      combatant: { attack: 10 }
+      mobile: { speed: 2.5 }
+      builder: { rate: 20 }
+      needs:
+        happiness: { start: 50 }
+        hygiene: { start: 100, decay: { amount: 1, every: 10s } }
+        hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
+        sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
+        joy: { start: 100, decay: { amount: 0.5, every: 10s } }       # TODO: rate
+        heat: { start: 50, decay: { amount: 0.5, every: 10s } }       # TODO: rate; weather?
+      slots: { equipment: 3 }
+      harvester: { rate: 20 }
+      carrier: { weight: 20 }
+      digests: { after: 1m, waste: poop }         # TODO: value
+
+  troll:                          # TODO: all values are placeholders (big, slow, strong)
+    name: Troll
+    description: ""
+    icon: ""
+    is: troll
+    traits:
+      destructible: { health: 200, defense: 20 }
+      combatant: { attack: 15 }
+      mobile: { speed: 1.5 }
+      builder: { rate: 20 }
+      needs:
+        happiness: { start: 50 }
+        hygiene: { start: 100, decay: { amount: 1, every: 10s } }
+        hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
+        sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
+        joy: { start: 100, decay: { amount: 0.5, every: 10s } }
+        heat: { start: 50, decay: { amount: 0.5, every: 10s } }
+      slots: { equipment: 3 }
+      harvester: { rate: 20 }
+      carrier: { weight: 40 }
+      digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
+
+buildings:
+  dungeon:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible:
+        points: 1000                              # 50 s for one builder at 20 points/s
+        requires:
+          families: { mage: 2, worker: 3 }
+          resources: { wood: 10 }
+      destructible: { health: 1000, defense: 100 }
+      slots: { relic: 1 }
+      on_die:
+        - game_over: {}
+
+  warehouse:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 1000 }
+      destructible: { health: 1000, defense: 100 }
+      slots: { relic: 1 }
+      storage: { capacity: 1000, camp: true }     # weight; 100 wood or 1000 berries
+      workplace: { workers: 2, hauls: true, radius: 15 }   # haulers; TODO: values
+
+  lumberyard:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 1000 }
+      destructible: { health: 1000, defense: 100 }
+      workplace: { workers: 1 }
+      producer:                                   # TODO: upgrades
+        plank:
+          points: 10
+          requires:
+            resources: { wood: 3 }
+      slots: { relic: 1 }
+
+  woodcutter:                                     # cuts trees; trolls assigned here also dig stumps
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 500 }              # TODO: value, requires
+      destructible: { health: 500, defense: 50 }  # TODO: values
+      workplace: { workers: 2, gathers: [tree, stump], radius: 10 }   # TODO: values
+      slots: { relic: 1 }
+
+  forager:                                        # picks berries
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 300 }              # TODO: value, requires
+      destructible: { health: 300, defense: 30 }  # TODO: values
+      workplace: { workers: 2, gathers: [berry_bush], radius: 10 }    # TODO: values
+      slots: { relic: 1 }
+
+  kitchen:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 500, builders: 1 } # TODO: value, requires
+      destructible: { health: 500, defense: 50 }  # TODO: values
+      workplace: { workers: 1 }
+      producer:
+        berry_stew:
+          points: 20                              # TODO: value
+          requires:
+            resources: { berry: 4 }
+        bread:
+          points: 30                              # TODO: value
+          requires:
+            resources: { wheat: 3 }               # TODO: value
+      slots: { relic: 1 }
+
+  farm:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible:
+        points: 500                               # TODO: value
+        requires:
+          resources: { wood: 10 }                 # TODO: value
+      destructible: { health: 500, defense: 50 }  # TODO: values
+      workplace: { workers: 1, gathers: [wheat_crop], radius: 3 }   # plant, fertilize, harvest; TODO: values
+      producer:
+        wheat_crop:                               # planted on a tile the player picks near the farm
+          points: 10                              # planting work; TODO: value
+          requires:
+            resources: { wheat_seed: 1 }
+      slots: { relic: 1 }
+
+  iron_mine:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 0 }                # TODO: value
+      workplace: { workers: { worker: 1, brute: 1 } }   # the crew that runs it
+      storage: { start: { iron: 500 } }           # stock left to harvest; TODO: value
+      slots: { relic: 1 }
+
+  # Needs: units come on their own when a need runs low. TODO: all values.
+
+  bed:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 200, requires: { resources: { wood: 5 } } }
+      destructible: { health: 200, defense: 10 }
+      restores: { needs: { sleep: 2 }, users: 1 }  # % per second
+      slots: { relic: 1 }
+
+  campfire:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 100, requires: { resources: { wood: 5 } } }
+      destructible: { health: 100, defense: 0 }
+      restores: { needs: { heat: 5 }, users: 6 }
+      slots: { relic: 1 }
+
+  bath:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 300, requires: { resources: { wood: 10 } } }
+      destructible: { health: 300, defense: 20 }
+      restores: { needs: { hygiene: 5 }, users: 2 }
+      slots: { relic: 1 }
+
+  tavern:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 600, requires: { resources: { wood: 20 } } }
+      destructible: { health: 500, defense: 30 }
+      restores: { needs: { joy: 3 }, users: 4 }
+      slots: { relic: 1 }
+
+  latrine:                                        # cleaners: pick up poop around the camp
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      constructible: { points: 200, requires: { resources: { wood: 5 } } }   # TODO: values
+      destructible: { health: 200, defense: 10 }  # TODO: values
+      workplace: { workers: 1, gathers: [poop], radius: 15 }                 # TODO: values
+      slots: { relic: 1 }
+
+  # Faction special buildings. TODO: skeleton and orc.
+
+  goblin_market:
+    name: Market
+    description: "loc:buildings/goblin_market"
+    icon: "sprite/buildings/goblin_market.sprite"
+    faction: goblin
+    unlock_when: { level: happy, scope: faction }
+    traits:
+      constructible: { points: 0 }                # TODO: value, requires
+      destructible: { health: 500, defense: 50 }  # TODO: values
+      while:
+        - when: { level: happy, scope: faction }  # bonuses only while the faction is happy
+          scope: faction
+          grants:
+            modifiers:
+              - { stat: builder.rate, percent: 10 }   # TODO: real market bonuses
+      slots: { relic: 1 }
+
+map_objects:                      # placed by the level, the map generator or a producer; never built
+  tree:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      storage: { start: { wood: 200 } }            # harvested by units; TODO: value
+      on_empty:
+        - drop: { map_object: stump }             # before kill, while the position is known
+        - kill: {}
+
+  berry_bush:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      storage:
+        start: { berry: 10 }                      # TODO: value
+        refill: { amount: 1, every: 30s }         # regrows up to `start`; TODO: rate
+
+  wheat_crop:                                     # planted by a farm, never placed by the level
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      storage: { start: { wheat: 1 }, grows: 2m } # ripe after 2m; TODO: value
+      on_empty:
+        - kill: {}                                # harvested, the tile is free again
+
+  poop:                                           # dropped by `digests`; cleaned by a latrine
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      storage: { start: { manure: 1 } }           # gathering it is cleaning it
+      aura:
+        radius: 2                                 # TODO: value
+        only_if: { not: { is: goblin } }          # goblins don't mind
+        grants:
+          drain: [ { stat: needs.hygiene, amount: 1, every: 5s } ]   # TODO: rate
+      on_empty:
+        - kill: {}
+
+  stump:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      storage: { start: { stump: 5 } }            # only trolls can harvest it; TODO: value
+      on_empty:
+        - kill: {}                                # fully dug out, the spot is clear
+
+categories:                       # resource categories; a resource `is` one
+  material: { name: "", description: "", icon: "" }
+  ingredient: { name: "", description: "", icon: "" }   # raw food: not edible, cook it first
+
+  food:
+    name: ""
+    description: ""
+    icon: ""
+    traits:
+      edible: { nutrition: 10 }   # default for every food; a food's own edible replaces it. TODO: value
+
+  equipment: { name: "", description: "", icon: "" }
+  relic: { name: "", description: "", icon: "" }
+
+resources:
+  wood:
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 10
+    rarity: 0
+    traits:
+      harvestable: { points: 30 }   # points per unit harvested; TODO: value
+
+  iron:
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      harvestable:
+        points: 40                  # points per unit harvested; TODO: value
+        # only_if: { is: [skeleton, orc] }   # who can harvest it; anyone if absent
+
+  plank:
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+
+  bone:
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+
+  stump:                          # dug out of a stump map object
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 10                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      harvestable:
+        points: 50                # TODO: value
+        only_if: { is: troll }
+
+  berry:
+    name: ""
+    description: ""
+    icon: ""
+    is: ingredient
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      harvestable: { points: 20 }   # TODO: value
+
+  wheat:
+    name: ""
+    description: ""
+    icon: ""
+    is: ingredient
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      harvestable: { points: 10 } # TODO: value
+      on_harvested:               # drops at the crop; haulers bring it in
+        - drop: { resource: wheat_seed, chance: 30 }   # TODO: value
+
+  manure:                         # what cleaning poop yields; fertilizer for farms
+    name: ""
+    description: ""
+    icon: ""
+    is: material
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      harvestable: { points: 5 }  # TODO: value
+      use: { targets: [wheat_crop], points: 5 }        # farm workers spread it on growing crops; TODO: value
+      on_used:                    # subject: the crop
+        - add: { stat: storage.grows, percent: -50 }   # ripens twice as fast; TODO: value
+
+  wheat_seed:
+    name: ""
+    description: ""
+    icon: ""
+    is: material                  # not food: can't be eaten or cooked
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+
+  berry_stew:
+    name: ""
+    description: ""
+    icon: ""
+    is: food
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      edible: { nutrition: 25 }   # TODO: value
+
+  # The three entries below are examples of resources that do something. TODO: real items.
+
+  bread:
+    name: ""
+    description: ""
+    icon: ""
+    is: food
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      edible: { nutrition: 20 }   # % of needs.hunger restored when eaten
+
+  iron_sword:
+    name: ""
+    description: ""
+    icon: ""
+    is: equipment
+    weight: 5                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      while:
+        - when: { held: true }    # subject: the unit holding it
+          grants:
+            modifiers:
+              - { stat: combatant.attack, flat: 5 }
+
+  goblin_idol:                    # one idol per faction; TODO: the others
+    name: ""
+    description: ""
+    icon: ""
+    is: relic
+    weight: 1                     # TODO
+    rarity: 0                     # TODO
+    traits:
+      while:
+        - when: { held: true }    # on display in any building's relic slot
+          scope: goblin           # every goblin gets it, whoever owns the building
+          grants:
+            modifiers:
+              - { stat: needs.happiness, flat: 10 }
+
+templates:
+  need:                                         # a unit asks for something it needs
+    tone: malus
+    deadline: 2m
+    on_success: [ add: { stat: needs.happiness, amount: 10 } ]
+    on_fail: [ add: { stat: needs.happiness, amount: -20 } ]
+    on_decline: [ add: { stat: needs.happiness, amount: -10 } ]
+
+  faction_wish:                                 # a whole faction asks for something
+    tone: malus
+    deadline: 3m
+    on_success: [ add: { stat: needs.happiness, amount: 15 } ]
+    on_fail: [ add: { stat: needs.happiness, amount: -15 } ]
+    on_decline:
+      - add: { stat: needs.happiness, amount: -5 }
+      - add: { relation: chosen, amount: -10 }   # jealous of who you picked
+
+  opportunity:                                  # a chance offered to the camp; declining just loses it
+    tone: bonus
+    deadline: 3m
+
+  event:                                        # unavoidable
+    tone: malus
+    forced: true
+
+requests:
+  feed_me:
+    name: ""
+    description: ""
+    is: need
+    trigger: { event: enter_hungry }
+    goal: { reach: { min: fed } }               # the unit found food on the ground and ate
+    competes_for: [food]
+    on_decline:                                  # replaces need's on_decline
+      - add: { stat: needs.happiness, amount: -10 }
+      - offer: { request: feed_me_desperate, after: 1m }   # comes back worse
+
+  feed_me_desperate:
+    name: ""
+    description: ""
+    is: need
+    goal: { reach: { min: fed } }
+    deadline: 1m
+    competes_for: [food]
+    on_success: [ add: { stat: needs.happiness, amount: 5 } ]
+    on_fail: [ leave: {} ]
+    on_decline: [ leave: {} ]
+
+  goblin_feast:
+    name: ""
+    description: ""
+    is: faction_wish
+    from: { is: goblin }
+    trigger: { every: 6m, chance: 30 }
+    goal: { deliver: { food: 20 } }
+    competes_for: [food]
+
+  goblin_scavenge:
+    name: ""
+    description: ""
+    is: opportunity
+    from: { is: goblin }
+    trigger: { every: 5m, chance: 30 }
+    goal: { deliver: { food: 5 } }              # supplies for the trip
+    competes_for: [food]
+    on_success: [ add: { resource: iron, amount: 15 } ]
+    on_fail: [ add: { stat: needs.happiness, amount: -5 } ]
+
+  more_storage:
+    name: ""
+    description: ""
+    from: camp
+    tone: malus
+    trigger: { every: 4m, chance: 50 }
+    goal: { build: { warehouse: 1 } }
+    deadline: 10m
+    competes_for: [wood]
+    on_success: [ add: { stat: needs.happiness, amount: 5, scope: camp } ]
+    on_fail: []                                  # TODO
+
+  recruit_orcs:
+    name: ""
+    description: ""
+    is: opportunity
+    from: world
+    trigger: { every: 5m, chance: 40 }
+    only_if: { not: { recruited: orc } }
+    goal: { deliver: { iron: 30 } }
+    competes_for: [iron]
+    on_success: [ unlock: { factions: [orc] } ]
+    on_fail: [ add: { relation: orc, amount: -20 } ]
+
+  recruit_trolls:
+    name: ""
+    description: ""
+    is: opportunity
+    from: world
+    trigger: { every: 5m, chance: 40 }            # TODO: values
+    only_if: { not: { recruited: troll } }
+    goal: { deliver: { food: 30 } }               # trolls come for the food; TODO: value
+    competes_for: [food]
+    on_success: [ unlock: { factions: [troll] } ]
+    on_fail: [ add: { relation: troll, amount: -20 } ]
+
+  cave_in:
+    name: ""
+    description: ""
+    is: event
+    from: world
+    trigger: { every: 6m, chance: 15 }
+    on_success:
+      - kill: { building: warehouse, count: 1, scope: camp }
+      - kill: { unit: any, count: 1, scope: camp }
+
+  fever:                                        # a dilemma
+    name: ""
+    description: ""
+    from: { is: goblin }
+    tone: malus
+    trigger: { every: 8m, chance: 20 }
+    options: [heal_the_sick, burn_the_huts]
+    on_ignore: [ kill: { unit: goblin, count: 5 } ]
+
+  # Options of `fever`; no `from` and no trigger, so only offered through the dilemma.
+
+  heal_the_sick:
+    name: ""
+    description: ""
+    goal: { deliver: { bread: 10 } }
+    deadline: 2m
+    competes_for: [food]
+    on_fail: [ kill: { unit: goblin, count: 3, pick: weakest } ]
+    on_decline: [ kill: { unit: goblin, count: 3, pick: weakest } ]
+
+  burn_the_huts:
+    name: ""
+    description: ""
+    on_success:
+      - kill: { unit: goblin, count: 1, pick: weakest }
+      - add: { stat: needs.happiness, amount: -20 }

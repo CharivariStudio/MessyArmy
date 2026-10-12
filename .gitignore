@@ -1,0 +1,9 @@
+# Build output
+bin/
+obj/
+
+# IDE and local tool state
+.vs/
+.idea/
+*.user
+.claude/settings.local.json

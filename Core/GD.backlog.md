@@ -45,9 +45,10 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
 
 ## Code to catch up with GD.yaml
 
-`Authoring` loads and checks `GD.yaml` (`dotnet run --project Runner -- check Core/GD.yaml`), and
-the check lists every planned word the file uses. Nothing in Core reads the data yet, and what
-exists in `Core/Core/Traits` is older than the data and doesn't match it.
+`Authoring` loads, checks and bakes `GD.yaml` into `Messy.Core.Defs.GameDefs`
+(`dotnet run --project Runner -- check|bake Core/GD.yaml`); the check lists every planned word the
+file uses. No runtime system uses the definitions yet, and what exists in `Core/Core/Traits` is
+older than the data and doesn't match it.
 
 **Existing code to change**
 
@@ -73,8 +74,9 @@ exists in `Core/Core/Traits` is older than the data and doesn't match it.
 
 **Systems and rules**
 
-- Bake step: turn the checked data into runtime definitions in Core (typed traits with sim
-  units, ids as ushort, `is` chains as Parent links, requests merged with their templates).
+- Baked file format: today Authoring bakes in memory. An engine build will need the
+  definitions saved to a file Core can load without YAML (binary or JSON).
+- Stats: `StatPath` is still `trait.field` text; bind it to real stat handles at runtime.
 - Modifier stacking and the grant registry (grants tagged by source).
 - States: levels, `margin`, enter/exit events, faction averages, state `while`.
 - `on_<event>` dispatch through the per-tick queue; effects `add` (value or modifier), `drop`

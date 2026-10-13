@@ -5,10 +5,12 @@ namespace Messy.Tests.Authoring;
 /// <summary>The real Core/GD.yaml must always pass the check.</summary>
 public class GameDataFileTests
 {
+    public static string GdYamlPath => Path.Combine(RepoRoot(), "Core", "GD.yaml");
+
     [Fact]
     public void Core_GD_yaml_has_no_errors()
     {
-        var result = Checker.Check(File.ReadAllText(Path.Combine(RepoRoot(), "Core", "GD.yaml")));
+        var result = Checker.Check(File.ReadAllText(GdYamlPath));
         Assert.False(result.Diagnostics.HasErrors, string.Join("\n", result.Diagnostics.Errors));
     }
 

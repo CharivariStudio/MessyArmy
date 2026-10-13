@@ -14,7 +14,7 @@ must not depend on any engine.
 - Build: `dotnet build Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Runner -- check Core/GD.yaml`. It prints every error and
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
-  any `GD.yaml` edit.
+  any `GD.yaml` edit. `bake` instead of `check` builds the Core definitions and lists them.
 - Tests: `dotnet test Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
 
@@ -26,16 +26,21 @@ must not depend on any engine.
   **Unity package** (`.asmdef`, `.meta` files). Unity-only code is wrapped in `#if UNITY_5_3_OR_NEWER`
   so it compiles out under plain .NET. Keep that guard on any engine-specific code added there. Changes
   to it are commits in the submodule repo, not in Messy.
-- `Runner/` is a console exe for headless runs (`check` today). It references Authoring, not Core yet.
+- `Runner/` is a console exe for headless runs (`check`, `bake`). It references Authoring.
 - `Authoring/` (`Messy.Authoring`, YamlDotNet) loads and checks `GD.yaml`. It stays out of Core so the
   runtime never depends on YAML. `Vocabulary.cs` lists every word the data may use, each marked
   Implemented or Planned: add a word there when `GD.yaml` gains one, and mark it Implemented when its
-  trait or system lands in Core. `Checker*.cs` enforce the `GD.yaml` header rules.
+  trait or system lands in Core. `Checker*.cs` enforce the `GD.yaml` header rules. `Baker*.cs` turn
+  checked data into `Messy.Core.Defs`; a new word also needs a case there (and a `*Def` type).
 - `Tests/` is the xUnit project.
 - `Core/GD.yaml` is the game data spec for the vertical slice: families, factions, units,
   buildings, resources, states, requests and the director. Its header defines the conventions
-  (design units vs integer sim units, shapes, effects, conditions). Only Authoring reads it so far.
-  `Core/GD.backlog.md` lists the design gaps it doesn't cover yet; update it when one is settled.
+  (design units vs integer sim units, shapes, effects, conditions). Only Authoring reads it; Core
+  gets it as `GameDefs`. `Core/GD.backlog.md` lists the design gaps it doesn't cover yet; update it
+  when one is settled.
+- `Core/Core/Defs/` holds the baked definitions: immutable, shared, in integer sim units, ids as
+  indexes (`Id<T>`), `is` as parent links, requests already merged with their templates. Runtime
+  traits are created per entity from them; a `*Def` never holds runtime state.
 
 ### Core model (`Core/Core/`)
 

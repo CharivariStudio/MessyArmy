@@ -35,7 +35,9 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
   bushes, crops and poop don't; a blocking object is harvested from a neighbouring tile.
   Square, 64x64 for now (`map: { size: 64 }`). The generator's parameters will go in `GD.yaml`.
 - **Map layout**: a design topic of its own, not started. How terrain, map objects (trees,
-  bushes, stumps, mines) and the camp start are placed, and what every map must guarantee.
+  bushes, stumps, mines) and the camp start are placed, and what every map must guarantee. The
+  generator is a C++ Wave Function Collapse kernel (see Docs/Architecture.md); its tile set,
+  adjacency rules and weights will live in `GD.yaml`.
 
 ## Mods
 

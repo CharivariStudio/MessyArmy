@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Option C trial: the C# sim on our own Flecs binding (Messy.Ecs) plus a C++ kernel. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Messy.BindingTrial</RootNamespace>
+    <!-- Which native build to ship next to the assemblies: msvc, clang or gcc. -->
+    <NativeBuild Condition="'$(NativeBuild)' == ''">msvc</NativeBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Messy.Ecs\Messy.Ecs.csproj" />
+    <ProjectReference Include="..\..\..\Core\Core.csproj" />
+    <ProjectReference Include="..\..\..\Authoring\Authoring.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\native\build\$(NativeBuild)\messy_native.dll" Link="messy_native.dll" CopyToOutputDirectory="Always" />
+  </ItemGroup>
+
+</Project>

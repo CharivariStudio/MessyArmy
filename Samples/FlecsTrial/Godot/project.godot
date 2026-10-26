@@ -1,0 +1,14 @@
+; Flecs trial, check 5: runs checks 1-4 inside Godot, then quits.
+; Headless: Godot_v4.6.3-stable_mono_win64_console.exe --headless --path . -- <path to GD.yaml>
+
+config_version=5
+
+[application]
+
+config/name="FlecsTrial"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.6", "C#")
+
+[dotnet]
+
+project/assembly_name="FlecsTrialGodot"

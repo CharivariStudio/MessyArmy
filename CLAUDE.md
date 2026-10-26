@@ -23,9 +23,10 @@ must not depend on any engine.
 - `Docs/Architecture.md` holds the decisions on how the sim talks to the engine (commands,
   presentation events, view snapshot, generated handles, threading, save and load, determinism
   rules). Follow it, and update it when a decision changes. The plan: the reusable engine is
-  named **Loum** and the game stays **Messy**. The sim stays C# (`Authoring` and `Core/Core/Sim`
-  grow into `Loum.Authoring`, `Loum.Engine` and `Messy.Game`), storage moves to Flecs through our
-  own binding (`Loum.Ecs`), and speed-critical algorithms are C++ kernels in one native library
+  named **Loum** and the game stays **Messy**. The sim stays C#: `Authoring` and `Core/Core/Sim`
+  grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the `GD.yaml`
+  loader, `Loum.Ecs` for our Flecs binding, `Loum.Presentation` for presenters) and
+  `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.
 

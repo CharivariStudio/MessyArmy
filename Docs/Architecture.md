@@ -4,10 +4,12 @@ How the Messy simulation is built and how it talks to Godot, or any other engine
 decisions; most of them aren't implemented yet (see Status at the end). Change this file when one
 changes.
 
-**Naming:** **Loum** is the reusable engine (every `Loum.*` project, `loum_native`, `loum_godot`,
-the `loum` CLI), meant to carry over to the RTS. **Messy** is the game: `Messy.Game` (its rules),
+**Naming:** **Loum** is the reusable engine (the `Loum` assembly with its namespaces `Loum.Core`,
+`Loum.Authoring`, `Loum.Ecs` and `Loum.Presentation`, plus `loum_native`, `loum_godot` and the
+`loum` CLI), meant to
+carry over to the RTS. **Messy** is the game: `Messy.Game` (its rules),
 `Messy.Content` (constants generated from its data) and `Core/GD.yaml`. A second game would reuse
-every `Loum.*` and bring its own `<Game>.Game` and `<Game>.Content`. The trial prototypes in
+all of Loum and bring its own `<Game>.Game` and `<Game>.Content`. The trial prototypes in
 `Samples/` predate the naming and still use `Messy.*` names.
 
 ## Goals
@@ -22,9 +24,9 @@ every `Loum.*` and bring its own `<Game>.Game` and `<Game>.Content`. The trial p
 
 ## What's C# and what's C++
 
-**Everything the team writes is C#:** the sim (`Loum.Engine`, `Messy.Game`), the `GD.yaml`
-loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), `Messy.Content`, `Loum.Client`, the
-`loum_godot` kit and the Godot presenter, the `loum` CLI and the tests.
+**Everything the team writes is C#:** the sim (`Loum.Core`, `Messy.Game`), the `GD.yaml`
+loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), the presenter-facing API
+(`Loum.Presentation`), `Messy.Content`, the `loum_godot` kit and the Godot presenter, the `loum` CLI and the tests.
 
 **C and C++ live in one native library, `loum_native`, and nowhere else:**
 - **Flecs** (C): stores every component. A submodule, compiled from source.
@@ -32,8 +34,8 @@ loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), `Messy.Content`, `Lou
 - **The kernels** (C++20): pathfinding, flow fields, ORCA, spatial queries, and map generation
   with Wave Function Collapse; Box2D as a candidate.
 
-C# reaches native code only through `Loum.Ecs`, once per block of entities, and native code
-never calls back into C#.
+C# reaches native code only through the `Loum.Ecs` namespace, once per block of entities, and
+native code never calls back into C#.
 
 ## Languages and projects
 
@@ -42,30 +44,35 @@ Decided on 2026-10-26 (option C of the comparison, see Status): **the sim is C#*
 kernels**. All three live in one process with the C# presenter.
 
 ```
-GD.yaml ──▶ Loum.Authoring (C#): check ──▶ Loum.Engine + Messy.Game (C#)  ◀── Loum.Client ◀── Godot (C#)
-                                                     │  sim: systems, rules, save, checksum      presenter units,   Unity (C#)
-                                                     │  in-process API: commands, snapshot, events  typed commands
-                                                     ▼
-                                              Loum.Ecs (C#, our binding, net10)
-                                                     │  P/Invoke, once per block, no callbacks
-                                                     ▼
-                                              loum_native (C/C++): Flecs C + loum_ecs.h + C++ kernels
+Godot presenter + loum_godot kit                                 C#
+   │  commands ↓   ↑ snapshot + events
+Loum, one assembly                                               C#
+├─ Loum.Presentation  presenter units, command envelope
+├─ Loum.Core          tick, rules, save, checksum                ◀── Messy.Game: plugs in
+├─ Loum.Authoring     loads GD.yaml, creates the prefabs         ◀── GD.yaml
+└─ Loum.Ecs           our Flecs binding                          ◀── Messy.Game: queries, spans
+   │  native boundary: P/Invoke, once per block, no callbacks
+loum_native, one native library                                  C / C++
+├─ Flecs              stores every component                     C
+├─ loum_ecs.h         our C layer: wraps Flecs, exposes kernels  C
+└─ kernels            JPS, ORCA, WFC                             C++
+
+Messy.Content         generated from GD.yaml at build time       C#, generated
+                      constants and typed commands, used by
+                      the presenter and by Messy.Game
 ```
 
 | Project | Language | Holds |
 |---|---|---|
 | `Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries, map generation with WFC; Box2D as a candidate) |
-| `Loum.Ecs` | C#, `net10` | our Flecs binding |
-| `Loum.Engine` | C# | the generic sim engine, reusable for the RTS |
+| `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
-| `Loum.Authoring` | C# | loads and checks `GD.yaml` (kept from today) |
 | `Loum.Content.Generator` | C# (Roslyn, `netstandard2.0`) | writes the constants of a game's data |
-| `Messy.Content` | C# (generated) | Messy's constants, generated from its `GD.yaml` |
-| `Loum.Client` | C#, `net10` | what presenters use: presenter units, typed commands |
+| `Messy.Content` | C# (generated) | Messy's constants, typed commands and command/event kinds, generated from its `GD.yaml` |
 | `loum_godot` | C# (Godot addon) | the Godot kit |
 | `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
 
-Today's `Core/Core/Sim`, `Core/Core/Defs` and `Authoring` grow into `Loum.Engine`,
+Today's `Core/Core/Sim`, `Core/Core/Defs` and `Authoring` grow into `Loum.Core`,
 `Messy.Game` and `Loum.Authoring`; nothing is thrown away. Today's `Runner` becomes the `loum`
 CLI. `Core/Core/Traits` and the `SoftwareBrewer` trait
 containers predate the data and give way to Flecs components.
@@ -78,14 +85,22 @@ containers predate the data and give way to Flecs components.
   preset per platform and compiler). Third-party code (Flecs, later Box2D...) comes in as **git
   submodules** pinned to a release tag. Upgrading one is a deliberate change that the checksum
   tests must pass.
-- **The C layer (`loum_ecs.h`)** exposes flat functions, opaque handles and plain types only.
+- **The C layer (`loum_ecs.h`)** is the only entry point of the native library: it wraps Flecs
+  and also exports the kernels, so C# reaches both through `Loum.Ecs`. It exposes flat
+  functions, opaque handles and plain types only.
   It hides Flecs' own structs (for example `ecs_iter_t`, returned by value and changing between
   versions), so C# never depends on their layout, and nothing in it calls back into C#.
 - **Kernels are pure functions over arrays**: blocks of component memory in, results out, no
   state of their own, no callbacks. They're easy to test in isolation and to replay from their
   inputs.
 
-### Our Flecs binding: `Loum.Ecs`
+### Our Flecs binding: the `Loum.Ecs` namespace
+
+A namespace of the `Loum` assembly, not a project of its own (decided 2026-10-26): the binding
+and the engine always ship together, and one assembly is simpler. On the C++ side, the same name is
+`namespace loum::ecs`, with the `loum_ecs_*` prefix on the C functions, since a C ABI has no
+namespaces. Two analyzer rules keep what a separate assembly guaranteed: `Entity`'s raw Flecs id,
+and `unsafe` code and native imports, are only allowed inside `Loum.Ecs`.
 
 Chosen over Flecs.NET, which lags Flecs (4.0.4 against 4.1.6), has no Android natives, and calls
 back into C# everywhere.
@@ -113,7 +128,7 @@ back into C# everywhere.
 
 ### Engine and Game
 
-- `Loum.Engine` runs the data language and the world: tick, `SimId`, RNG, the word registry, `is`
+- `Loum.Core` runs the data language and the world: tick, `SimId`, RNG, the word registry, `is`
   chains as Flecs prefabs, stats and `modifiers`, events, effects (`add`, `kill`, `drop`),
   conditions, states, `while`, the grid, pathfinding and steering (through the kernels), `aura`,
   `mobile`, `destructible`, save/load, the checksum, and the presenter contract (commands, events,
@@ -123,9 +138,9 @@ back into C# everywhere.
   construction, `slots`, `respawn`, `unlocks`, `lucky_*`), the unit AI, the director and
   requests, recruitment and relations, the camp layout rules, and Messy's command and event
   kinds.
-- `Loum.Engine` never references `Messy.Game`. `Messy.Game` plugs in through registration
+- `Loum.Core` never references `Messy.Game`. `Messy.Game` plugs in through registration
   points: systems in order, trait words, effects, conditions, event and command kinds, channels.
-- **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Engine` only once a
+- **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
   a stable engine service can move to C++ the same way (see "Moving parts to native").
@@ -219,6 +234,14 @@ they come from the snapshot.
 - The adapter names channels and content ids through generated constants (`Channels.NeedsHunger`,
   `Units.SkeletonWorker`, `MapObjects.Poop`). A typo or a removed `GD.yaml` entry is then a
   compile error. Sim code uses the same constants.
+- **It also holds Messy's typed commands** (`Commands.PlaceBuilding(...)`, `AssignWorker(...)`,
+  `PickRequest(...)`) and its command and event kinds, generated by the same generator from a
+  single source, on top of `Loum.Presentation`'s generic envelope.
+- **`Messy.Content` is generated only.** Handwritten Messy presentation logic that is
+  independent of the engine (view models for the request screen, how a need is displayed,
+  tooltips from the data) lives in Messy's Godot project for now, and moves to a
+  `Messy.Presentation` project once a second presenter (Unity) or UI tests without Godot need
+  to share it.
 - **`Loum.Content.Generator`**, a Roslyn source generator (`netstandard2.0`), produces them in
   `Messy.Content` from `GD.yaml`, given as an
   `AdditionalFile`. It reads ids in file order, the loader's ordering rule; a test compares every
@@ -247,10 +270,18 @@ they come from the snapshot.
 
 ## Presenter layers: making the traps hard to hit
 
-1. **`Loum.Client`** (`net10`, shared by every C# presenter) hands out values in presenter
-   units (`TimeSpan` from ticks, interpolated fractional tiles from `Position(id, alpha)`, `0.5f`
-   from basis points) and typed command builders that quantize by themselves
-   (`Commands.MoveTo(unit, Vector2 tile)`). It runs the data hash check at session start.
+1. **`Loum.Presentation`** (`net10`, shared by every C# presenter, for any game on Loum) hands
+   out values in presenter units (`SimTime` and `TimeSpan` from ticks, interpolated fractional
+   tiles from `Position(id, alpha)`, `0.5f` from basis points), reads the snapshot, channels and
+   presentation events through their handles, builds the generic command envelope (tick,
+   player, kind, payload) with helpers that quantize positions, and runs the data hash check at
+   session start. **A game's typed commands are not in it:** they're generated into the game's
+   `Content` project (below), on top of the generic envelope:
+   ```csharp
+   Commands.PlaceBuilding(Buildings.Kitchen, at);   // Messy.Content, generated from GD.yaml
+   ```
+   Named "Presentation" rather than "Client": in a lockstep multiplayer game, a client is a
+   player's machine.
 2. **`loum_godot`**, a Godot addon with ready-made nodes: `SimRunner` (accumulator,
    interpolation, pause and speed), `EntityViews` (nodes from events, placement, interpolation,
    projection, y-sort, the click convention), `MapView` (builds the `TileMapLayer` from the sim's
@@ -346,17 +377,20 @@ Three levels, from the most reliable to the least:
    for simple bans, and our own **`Loum.Analyzers`** package for the rest.
 3. **Tests and runtime checks**, for what can't be decided at compile time.
 
-### The sim (`Loum.Engine`, `Messy.Game`)
+### The sim (`Loum.Core`, `Messy.Game`)
 
 | Rule | How | Coverage |
 |---|---|---|
-| no `float`, `double` or `decimal` | analyzer: any use of these types (fields, locals, literals, `Math.Sqrt`...) | full |
+| no `float` or `double` | analyzer: any use of these types (fields, locals, literals, `Math.Sqrt`...) in `Loum.Core`, `Loum.Authoring`, `Loum.Ecs` and `Messy.Game`; allowed in `Loum.Presentation`, which converts to presenter units | full |
+| `decimal` only to read `GD.yaml` | analyzer: `decimal` allowed in `Loum.Authoring` only, where design values are parsed exactly at load and converted to integers | full |
+| the sim never uses presentation code | `N:Loum.Presentation` banned in `Loum.Core`, `Loum.Authoring`, `Loum.Ecs` and `Messy.Game`; namespace direction `Loum.Presentation` → `Loum.Core`, `Loum.Authoring` → `Loum.Core` → `Loum.Ecs`, never back; `Messy.Game` uses `Loum.Core` (registration, services) and `Loum.Ecs` (queries, spans), never native code directly | full |
 | no `System.Random`, `DateTime.Now`, `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid` | BannedApiAnalyzers | full |
 | no `Parallel`, `Task.Run`, `Thread` | BannedApiAnalyzers | full |
 | no Godot or Unity references | analyzer on referenced assemblies and namespaces, plus the project structure | full |
 | never iterate a `Dictionary` or `HashSet` | analyzer: `foreach`, `.Keys`, `.Values` or LINQ on these types; lookups stay allowed | near-full |
 | no sort without a full tie-break | LINQ `OrderBy` banned in the sim; a `SortBySimId()` helper instead | full |
-| never order or save by Flecs id | type system: `Entity` isn't comparable, its raw id is `internal` to `Loum.Ecs` | full |
+| never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
+| `unsafe` code and native imports only in the binding | analyzer: `unsafe`, `[DllImport]` and `[LibraryImport]` only inside `Loum.Ecs` | full |
 | all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
 | components without floats or references | `where T : unmanaged`, plus an analyzer on `[Trait]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
@@ -365,7 +399,7 @@ Three levels, from the most reliable to the least:
 | extension points are queues | API design: registration only accepts queue handlers | full |
 | services behind small APIs | `internal` visibility, plus a check that `Loum.*` never references `Messy.*` | full |
 
-### The binding (`Loum.Ecs`)
+### The binding (the `Loum.Ecs` namespace, checked with the sim's profile)
 
 | Rule | How | Coverage |
 |---|---|---|
@@ -377,8 +411,8 @@ Three levels, from the most reliable to the least:
 
 | Rule | How | Coverage |
 |---|---|---|
-| no gameplay computed by the presenter | project structure: presenters reference `Loum.Client` and `Messy.Content`, never `Loum.Engine` | full for direct access; logic itself needs review |
-| no hand-made tick conversions | type system: `Loum.Client` exposes `SimTime`, not an `int` of ticks, with no implicit conversion | full |
+| no gameplay computed by the presenter | presenter profile: `BannedSymbols.txt` bans the `Loum.Core`, `Loum.Authoring` and `Loum.Ecs` namespaces, so a presenter only uses `Loum.Presentation` and `Messy.Content` | full for direct access; logic itself needs review |
+| no hand-made tick conversions | type system: `Loum.Presentation` exposes `SimTime`, not an `int` of ticks, with no implicit conversion | full |
 | no `Random` or real time in commands | analyzer heuristic: a `Commands.*` argument computed from `Random` or `Time` | partial |
 | every event kind and channel bound or ignored | analyzer: the lists are known at compile time (generated in `Messy.Content`), so unbound ones are reported like a non-exhaustive `switch` | full; replaces the runtime coverage check |
 
@@ -394,8 +428,11 @@ Three levels, from the most reliable to the least:
 
 - `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested with
   `Microsoft.CodeAnalysis.Testing`.
-- Three rule profiles, applied by `Directory.Build.props` per project category: **sim**,
-  **binding**, **presenter**. Violations are errors in the sim, not warnings.
+- Two rule profiles, applied by `Directory.Build.props` per project category: **sim** (the `Loum`
+  assembly and `Messy.Game`) and **presenter**. Inside `Loum`, rules are scoped by namespace:
+  the float ban covers every namespace but `Loum.Presentation`, `decimal` is only allowed in
+  `Loum.Authoring`, and `unsafe` and native imports are only allowed in `Loum.Ecs`. Violations are errors in the sim, not
+  warnings.
 - A suppression needs a justification (`[SuppressMessage(..., Justification = "...")]`), so
   every exception stays visible in review.
 

@@ -1,0 +1,530 @@
+# Architecture: the sim and the engine
+
+How the Messy simulation is built and how it talks to Godot, or any other engine. These are
+decisions; most of them aren't implemented yet (see Status at the end). Change this file when one
+changes.
+
+**Naming:** **Loum** is the reusable engine (every `Loum.*` project, `loum_native`, `loum_godot`,
+the `loum` CLI), meant to carry over to the RTS. **Messy** is the game: `Messy.Game` (its rules),
+`Messy.Content` (constants generated from its data) and `Core/GD.yaml`. A second game would reuse
+every `Loum.*` and bring its own `<Game>.Game` and `<Game>.Content`. The trial prototypes in
+`Samples/` predate the naming and still use `Messy.*` names.
+
+## Goals
+
+- **Deterministic**: same data, seed and commands give the same state on every platform, so
+  lockstep multiplayer, replays and headless tests all work.
+- **Engine-free**: switching engines rewrites only the engine adapter. The sim, `GD.yaml`, the
+  tests and the `loum` CLI stay as they are.
+- **Data-driven**: content comes from `GD.yaml`, loaded with hot reload; mods are supported in
+  release builds.
+- **Writable by a C# team**: gameplay is C#; C++ stays in a small native library where it pays.
+
+## What's C# and what's C++
+
+**Everything the team writes is C#:** the sim (`Loum.Engine`, `Messy.Game`), the `GD.yaml`
+loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), `Messy.Content`, `Loum.Client`, the
+`loum_godot` kit and the Godot presenter, the `loum` CLI and the tests.
+
+**C and C++ live in one native library, `loum_native`, and nowhere else:**
+- **Flecs** (C): stores every component. A submodule, compiled from source.
+- **`loum_ecs.h`** (C): our flat layer, the only thing the C# binding calls.
+- **The kernels** (C++20): pathfinding, flow fields, ORCA, spatial queries; Box2D as a
+  candidate.
+
+C# reaches native code only through `Loum.Ecs`, once per block of entities, and native code
+never calls back into C#.
+
+## Languages and projects
+
+Decided on 2026-10-26 (option C of the comparison, see Status): **the sim is C#**, storage is
+**Flecs** through **our own narrow binding**, and the speed-critical algorithms are **C++
+kernels**. All three live in one process with the C# presenter.
+
+```
+GD.yaml ──▶ Loum.Authoring (C#): check ──▶ Loum.Engine + Messy.Game (C#)  ◀── Loum.Client ◀── Godot (C#)
+                                                     │  sim: systems, rules, save, checksum      presenter units,   Unity (C#)
+                                                     │  in-process API: commands, snapshot, events  typed commands
+                                                     ▼
+                                              Loum.Ecs (C#, our binding, net10)
+                                                     │  P/Invoke, once per block, no callbacks
+                                                     ▼
+                                              loum_native (C/C++): Flecs C + loum_ecs.h + C++ kernels
+```
+
+| Project | Language | Holds |
+|---|---|---|
+| `Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries; Box2D as a candidate) |
+| `Loum.Ecs` | C#, `net10` | our Flecs binding |
+| `Loum.Engine` | C# | the generic sim engine, reusable for the RTS |
+| `Messy.Game` | C# | Messy's own rules |
+| `Loum.Authoring` | C# | loads and checks `GD.yaml` (kept from today) |
+| `Loum.Content.Generator` | C# (Roslyn, `netstandard2.0`) | writes the constants of a game's data |
+| `Messy.Content` | C# (generated) | Messy's constants, generated from its `GD.yaml` |
+| `Loum.Client` | C#, `net10` | what presenters use: presenter units, typed commands |
+| `loum_godot` | C# (Godot addon) | the Godot kit |
+| `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
+
+Today's `Core/Core/Sim`, `Core/Core/Defs` and `Authoring` grow into `Loum.Engine`,
+`Messy.Game` and `Loum.Authoring`; nothing is thrown away. Today's `Runner` becomes the `loum`
+CLI. `Core/Core/Traits` and the `SoftwareBrewer` trait
+containers predate the data and give way to Flecs components.
+
+### The native library
+
+- **One artifact**, `loum_native` (`.dll` / `.so` / `.dylib`; statically linked as `__Internal`
+  on iOS): Flecs compiled from source, our C layer, and the C++ kernels, all built with our flags.
+- **C++20 without modules** for the kernels, built with **CMake** and `CMakePresets.json` (one
+  preset per platform and compiler). Third-party code (Flecs, later Box2D...) comes in as **git
+  submodules** pinned to a release tag. Upgrading one is a deliberate change that the checksum
+  tests must pass.
+- **The C layer (`loum_ecs.h`)** exposes flat functions, opaque handles and plain types only.
+  It hides Flecs' own structs (for example `ecs_iter_t`, returned by value and changing between
+  versions), so C# never depends on their layout, and nothing in it calls back into C#.
+- **Kernels are pure functions over arrays**: blocks of component memory in, results out, no
+  state of their own, no callbacks. They're easy to test in isolation and to replay from their
+  inputs.
+
+### Our Flecs binding: `Loum.Ecs`
+
+Chosen over Flecs.NET, which lags Flecs (4.0.4 against 4.1.6), has no Android natives, and calls
+back into C# everywhere.
+
+- **`net10`**, like the rest of the C# (decided 2026-10-26), so it can use `LibraryImport`
+  (source-generated P/Invoke). P/Invoke into the native library only; **no delegate or function
+  pointer crosses into native code**. That keeps the binding simple, NativeAOT-friendly, and
+  ready for Unity's IL2CPP should Unity ever be a target. The trial's version targets
+  `netstandard2.1` and works unchanged.
+- **Only what we use:** worlds, components registered from C# structs (size and alignment),
+  entities, pairs, prefabs and `IsA`, deletion policies (`OnDeleteTarget`, `ChildOf`), deferral,
+  queries, lookups.
+- **Iteration is a `foreach` over `ref struct`s:** `foreach (var chunk in query)`, one chunk
+  per table, each owned term as a `Span<T>` straight on Flecs memory (`chunk.Field<T>(i)`), and
+  each inherited term as one shared value (`chunk.Shared<T>(i)`). The compiler disposes the
+  native iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past
+  the loop.
+- **Flecs rules from the trials:** no `.` in entity names (Flecs reads it as a path separator);
+  Flecs ids are never used for ordering or saves (`SimId` is); Flecs' own JSON is for debugging
+  only, saves use our format; no Flecs systems or observers, since our systems run their queries
+  themselves, in a fixed order.
+- Each presenter says where the native library is: in Godot, a `NativeLibrary.SetDllImportResolver`
+  (Godot only resolves native libraries listed in `deps.json`, and `Assembly.Location` is empty);
+  in Unity, the Plugins import settings.
+
+### Engine and Game
+
+- `Loum.Engine` runs the data language and the world: tick, `SimId`, RNG, the word registry, `is`
+  chains as Flecs prefabs, stats and `modifiers`, events, effects (`add`, `kill`, `drop`),
+  conditions, states, `while`, the grid, pathfinding and steering (through the kernels), `aura`,
+  `mobile`, `destructible`, save/load, the checksum, and the presenter contract (commands, events,
+  snapshot, channels).
+- `Messy.Game` holds the rules only Messy needs: the colony traits (`needs`, `restores`,
+  `edible`, `digests`, `storage`, `carrier`, harvesting, `workplace`, `producer`, `use`,
+  construction, `slots`, `respawn`, `unlocks`, `lucky_*`), the unit AI, the director and
+  requests, recruitment and relations, the camp layout rules, and Messy's command and event
+  kinds.
+- `Loum.Engine` never references `Messy.Game`. `Messy.Game` plugs in through registration
+  points: systems in order, trait words, effects, conditions, event and command kinds, channels.
+- **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Engine` only once a
+  second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
+  are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
+  a stable engine service can move to C++ the same way (see "Moving parts to native").
+- One repo for now. When the RTS starts, the engine projects and `Native/` move to their own repo.
+- **All C# targets `net10`** (decided 2026-10-26): modern C# everywhere. Unity compatibility is
+  deferred until Unity runs modern .NET; a port would then mostly be retargeting, since the
+  architecture already keeps Godot and Unity out of the sim and callbacks out of the binding.
+
+## Data: `GD.yaml` loaded by `Loum.Authoring`
+
+- `Loum.Authoring` stays the loader: it parses, checks with line numbers, converts design units
+  (`Duration` → ticks, `Percent` → basis points, `Tiles` → milli-tiles) and resolves ids, `is`
+  chains and request templates. `loum check` prints every error and warning with its line,
+  then the planned words.
+- **One declaration per word**, in C#: the component struct carries the word and its field kinds
+  as attributes, and the loader checks and converts every simple trait from them:
+  ```csharp
+  [Trait("digests"), Shared]
+  public struct Digests { [Duration] public int After; [Ref(Section.MapObjects)] public Entity Waste; }
+  ```
+  Words with an unusual structure (effects, conditions, `while`, requests) keep a parse
+  function. Adding a simple word means writing its component and its system; `Vocabulary.cs`
+  grows from these declarations.
+- The loaded data becomes Flecs prefabs (`family_*`, `faction_*`, `unit_*`... with their `IsA`
+  chain). Spawning a unit is `world.Entity().IsA(prefab)`: it gets its own copy of per-unit state
+  and shares everything else.
+- **Hot reload** in dev is the loader reloading the file; the diagnostics go to the editor.
+
+## Overview
+
+```
+            Commands (player intent, stamped with a tick)
+  Engine  ─────────────────────────────────────────────────▶  the sim
+ adapter                                                     (authoritative,
+ (view +  ◀─────────────────────────────────────────────────   deterministic)
+  input)    Per-tick snapshot (channels, grids) + presentation events
+```
+
+| The sim (never engine-specific)         | Engine adapter (rewritten per engine)                |
+|-----------------------------------------|------------------------------------------------------|
+| `Command`                               | mouse/UI → logical tile → `Command`                  |
+| Presentation events                     | create/free nodes, play animations, sounds and VFX   |
+| `ISimView` snapshot                     | read positions and bars, interpolate, draw           |
+| Map grid                                | build the tilemap                                    |
+| Shared rules (`Placement.Check`, ...)   | call them for previews, never rewrite them           |
+
+The sim and the presenter share a process, so the contract is an in-process C# API, not an ABI.
+The rules below still hold: they keep the presenter replaceable and the sim deterministic.
+
+## Rules
+
+1. **Commands are the only way in.** The adapter never changes sim state. A command is an
+   envelope (tick, player, kind) with an integer payload that can be variable-length, stamped
+   with the tick it applies on (`tick + input delay` in lockstep). The sim checks it again when
+   it runs and emits `CommandRejected` if it no longer holds. Pause and game speed are commands
+   too in multiplayer.
+2. **The contract is plain data.** Events, commands and the view expose `int` ids, integer
+   coordinates, handles and small structs. Never Flecs entities, components or sim types.
+3. **No game logic in the adapter.** It shows and translates; it never decides.
+4. **No strings at runtime.** Ids, channels and stats are integer handles. Names exist only in
+   `GD.yaml`, the loader and save files.
+
+## Output: events and the snapshot
+
+- **Presentation events** are for discrete moments: spawn, removal, an action starting or ending
+  (walk, harvest, eat, sleep), a state level change, a request offered, a command rejected. The
+  sim fills a list during the tick; the adapter drains it after `Step()`. They're separate from
+  the gameplay event queue, whose events run effects inside the sim. `GameplayEvent` forwards
+  every data-defined event, so a new `GD.yaml` event reaches the presenter without engine changes.
+- **The snapshot** (`ISimView`) is for continuous values: positions (previous and current tick, for
+  interpolation), need bars, construction progress, and the grids the UI needs (walkable,
+  buildable). It's built after every `Step()`. The adapter only ever reads the snapshot, never the
+  live sim.
+
+A missing event costs at most an animation or a sound; positions and bars stay right, because
+they come from the snapshot.
+
+### Channels and bindings
+
+- A **view channel** is a value the adapter may read, as a `ChannelId` handle. Most come from
+  `GD.yaml` stats (`needs.hunger`, `destructible.health`); a few are fixed in code (`position`,
+  `current_action`). The snapshot copies every channel generically.
+- Event kinds and channels are both **closed lists**. The adapter binds or explicitly ignores each
+  one. A **coverage check** compares the lists and reports gaps, **at compile time**: an
+  analyzer reads the lists generated in `Messy.Content` (see "Enforcing the rules"). Words
+  enabled only at load, such as mods, fall back to a startup warning in dev builds.
+- The adapter also has a generic **debug inspector** that lists every channel of a clicked entity.
+
+### Generated handles: `Messy.Content`
+
+- The adapter names channels and content ids through generated constants (`Channels.NeedsHunger`,
+  `Units.SkeletonWorker`, `MapObjects.Poop`). A typo or a removed `GD.yaml` entry is then a
+  compile error. Sim code uses the same constants.
+- **`Loum.Content.Generator`**, a Roslyn source generator (`netstandard2.0`), produces them in
+  `Messy.Content` from `GD.yaml`, given as an
+  `AdditionalFile`. It reads ids in file order, the loader's ordering rule; a test compares every
+  constant with the loader's id for the same key. It also embeds a hash of the file, which the
+  sim compares at startup with the file it loaded.
+
+## Conditions and effects: interpreted in dev, generated in release
+
+- **Dev builds interpret them.** At load, each condition and effect list becomes a compact tree
+  whose nodes keep their `GD.yaml` line, so hot reload covers them. Debugging:
+  `Debug.BreakAt("Core/GD.yaml", line)` calls `Debugger.Break()` when that node is evaluated, with
+  the node, the subject and the compared values in hand. A "why" trace in the debug inspector
+  shows how each condition was evaluated
+  (`GD.yaml:645 level(faction goblin, mood) = content ≠ happy → false`).
+- **Release builds use generated code.** A source generator writes one C# method per condition
+  (and per effect list), each with a `#line` directive pointing at its `GD.yaml` line, and using
+  the generated constants, so a wrong reference doesn't compile. The sim binds each method by key
+  and checks a hash of the conditions' source against the loaded file. A build option allows
+  generated code in a dev build, to debug inside it.
+- **Both must behave identically.** A differential test evaluates the interpreter and the
+  generated code on many random states and requires the same results; the checksum tests run in
+  both modes. The interpreter is the reference.
+- **Release builds keep the interpreter as a fallback, for mods.** When the hash doesn't match,
+  the sim interprets the changed conditions and logs a warning. In multiplayer, peers compare a
+  hash of the loaded data when a session starts.
+
+## Presenter layers: making the traps hard to hit
+
+1. **`Loum.Client`** (`net10`, shared by every C# presenter) hands out values in presenter
+   units (`TimeSpan` from ticks, interpolated fractional tiles from `Position(id, alpha)`, `0.5f`
+   from basis points) and typed command builders that quantize by themselves
+   (`Commands.MoveTo(unit, Vector2 tile)`). It runs the data hash check at session start.
+2. **`loum_godot`**, a Godot addon with ready-made nodes: `SimRunner` (accumulator,
+   interpolation, pause and speed), `EntityViews` (nodes from events, placement, interpolation,
+   projection, y-sort, the click convention), `MapView` (builds the `TileMapLayer` from the sim's
+   map, so the TileSet can only be visual), `BuildingView` `[Tool]` (checks points, footprint and
+   asset paths in the editor, exports the points), `ActionAnimator` (stretches clips to the
+   duration carried by `ActionStarted`) and `SimInspector`. A game's presenter supplies scenes,
+   art, UI and audio. A Unity kit would follow the same model.
+3. **Automatic checks**: values the UI shows come from the sim (channels or sim functions), never
+   from presenter recomputation; the sim's checks stay the authority; the presenter profile of
+   `Loum.Analyzers` catches the rest at compile time (see "Enforcing the rules").
+
+The rule left for a presenter is: use the kit's nodes, and never compute gameplay.
+
+## Traps between the sim and the presenter
+
+- **Animations never drive gameplay.** No "the harvest ends on frame 12", no root motion. Every
+  duration and movement comes from the sim. The presenter stretches its clips to the sim's
+  duration and plays effects on `ActionEnded`.
+- **Footprints are data.** A building's blocked tiles are a `footprint` in `GD.yaml`;
+  `BuildingView` checks that its scene matches.
+- **The TileSet is only visual.** Walkability, cost and every terrain property live in the sim's
+  terrain table.
+- **Command payloads can be variable-length** (the RTS's "these 30 units, move here").
+- **The data hash is checked at startup** (see `Messy.Content`).
+
+## Shared rules
+
+A rule the UI needs (can this building go here?) is a pure sim function over a read-only
+interface, for example `Placement.Check(IPlacementState, def, x, y)`. The sim calls it on its live
+state when the command runs; the adapter calls it on the snapshot, which implements the same
+interface, for the preview. The preview is only advisory: the state can change before the command
+runs. Expensive questions (a path preview across the map) go as requests answered on a later tick.
+
+## Clock and threads
+
+- **Single-threaded first.** The adapter's runner adds each frame's `delta` to an accumulator,
+  calls `Step()` once per elapsed tick (capped per frame), builds the snapshot, then draws with
+  `alpha = accumulator / tick duration`. Pause and speed (x1, x2, x3) are more or fewer `Step()`
+  calls; the sim never knows.
+- **A sim thread is a switch in the runner**, not a redesign: the sim ticks on its own thread and
+  hands over double-buffered snapshots and event lists, and commands come in through a queue. Use
+  it if ticks get heavy (above ~4 ms) or to catch up quickly (lag, rejoining).
+- The adapter never runs code during `Step()`: only events and the snapshot after it.
+
+## Save and load
+
+- A save is taken **between two ticks**, when the state is clean (events drained, `while` grants
+  refreshed). It holds the `GD.yaml` version, the tick, every component's state in `SimId` order,
+  and every `SimRandom` stream. The snapshot is not a save.
+- **All sim state is plain data in the Flecs world** (components) or owned by the sim object.
+  Never state hidden in a lambda, a closure or a C# `event`. Systems are code, registered again
+  at load.
+- Def references are saved by **key** and turned back into ids at load, so saves survive
+  `GD.yaml` edits.
+- After a load, the adapter rebuilds every view from the first snapshot.
+- **Test**: run N ticks, save half way, load (also in reverse creation order), run to N: the
+  checksum matches an uninterrupted run. Verified by all three trials.
+
+The same machinery serves lockstep rejoin and desync debugging (dump the state at the tick where
+the checksums diverge). A seed plus command log is kept for replays and debugging.
+
+## Determinism
+
+Two domains: the C# sim on .NET, and the native library (Flecs storage, which does no arithmetic
+of ours, and the C++ kernels).
+
+- Integer math only: no `float`/`double` in sim logic. Integer SIMD (`Vector<long>`) is allowed:
+  it's exact whatever the vector width. Floats would only become an option for a library that
+  proves cross-platform determinism (Box2D v3.1 claims it), contained behind a kernel.
+- Randomness only from `SimRandom` named streams, one per system.
+- Never iterate a hash container (`Dictionary`, `HashSet`, `std::unordered_map`) in sim logic.
+  Iterate in a fixed order and break every tie explicitly.
+- **Our own stable id** (`SimId`: creation order, never reused) for every tie-break, random draw
+  order, checksum and save. Never Flecs ids: they're recycled and change after a load. Systems
+  are order-independent: two-phase updates, or explicit sorting by `SimId`. The trials showed
+  that draws in Flecs' iteration order diverge after a load.
+- **These rules are enforced at compile time** wherever possible: see "Enforcing the rules".
+- **C++ kernels**: fixed-width integers (`int64_t`), no signed overflow, stable sorts or full
+  tie-breaks, no fast-math or float contraction flags.
+- The checksum tests run on every runtime and native compiler we ship: .NET (CoreCLR in Godot;
+  Mono and IL2CPP if Unity), and the native library built with MSVC, Clang and GCC (x64 and ARM).
+- No `DateTime`, no threads inside the sim, no engine queries (walkability, navigation).
+
+## Enforcing the rules
+
+Decided on 2026-10-26: as many rules as possible are checked by tools rather than remembered.
+Three levels, from the most reliable to the least:
+
+1. **The type system**: the compiler forbids it, no analyzer needed. Preferred whenever possible.
+2. **Roslyn analyzers**: `Microsoft.CodeAnalysis.BannedApiAnalyzers` (a `BannedSymbols.txt` list)
+   for simple bans, and our own **`Loum.Analyzers`** package for the rest.
+3. **Tests and runtime checks**, for what can't be decided at compile time.
+
+### The sim (`Loum.Engine`, `Messy.Game`)
+
+| Rule | How | Coverage |
+|---|---|---|
+| no `float`, `double` or `decimal` | analyzer: any use of these types (fields, locals, literals, `Math.Sqrt`...) | full |
+| no `System.Random`, `DateTime.Now`, `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid` | BannedApiAnalyzers | full |
+| no `Parallel`, `Task.Run`, `Thread` | BannedApiAnalyzers | full |
+| no Godot or Unity references | analyzer on referenced assemblies and namespaces, plus the project structure | full |
+| never iterate a `Dictionary` or `HashSet` | analyzer: `foreach`, `.Keys`, `.Values` or LINQ on these types; lookups stay allowed | near-full |
+| no sort without a full tie-break | LINQ `OrderBy` banned in the sim; a `SortBySimId()` helper instead | full |
+| never order or save by Flecs id | type system: `Entity` isn't comparable, its raw id is `internal` to `Loum.Ecs` | full |
+| all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
+| components without floats or references | `where T : unmanaged`, plus an analyzer on `[Trait]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
+| no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
+| no integer overflow | `<CheckForOverflowUnderflow>` in debug builds | runtime, in tests |
+| block-based engine services | analyzer heuristic: `entity.Get<T>()` inside a loop over a `chunk`, "use `chunk.Field`" | partial |
+| extension points are queues | API design: registration only accepts queue handlers | full |
+| services behind small APIs | `internal` visibility, plus a check that `Loum.*` never references `Messy.*` | full |
+
+### The binding (`Loum.Ecs`)
+
+| Rule | How | Coverage |
+|---|---|---|
+| no callbacks into C# | analyzer on `[DllImport]` / `[LibraryImport]` signatures: no delegate or function-pointer parameters | full |
+| no `.` in entity names | analyzer on string literals passed to `world.Entity(...)`, plus an assert in the binding | full |
+| spans can't escape their block | the compiler (`ref struct`) | full |
+
+### Presenters
+
+| Rule | How | Coverage |
+|---|---|---|
+| no gameplay computed by the presenter | project structure: presenters reference `Loum.Client` and `Messy.Content`, never `Loum.Engine` | full for direct access; logic itself needs review |
+| no hand-made tick conversions | type system: `Loum.Client` exposes `SimTime`, not an `int` of ticks, with no implicit conversion | full |
+| no `Random` or real time in commands | analyzer heuristic: a `Commands.*` argument computed from `Random` or `Time` | partial |
+| every event kind and channel bound or ignored | analyzer: the lists are known at compile time (generated in `Messy.Content`), so unbound ones are reported like a non-exhaustive `switch` | full; replaces the runtime coverage check |
+
+### What analyzers can't enforce
+
+- **The C++ side**: clang-tidy with custom checks (no `float`, no iterating `unordered_map`),
+  `-Wconversion`, and UBSan in CI to catch signed overflow.
+- **Whether a system is really order-independent**: the checksum tests (save/load, reversed
+  order), as in the trials.
+- **"No game logic in the presenter"** in the broad sense: code review.
+
+### Setup
+
+- `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested with
+  `Microsoft.CodeAnalysis.Testing`.
+- Three rule profiles, applied by `Directory.Build.props` per project category: **sim**,
+  **binding**, **presenter**. Violations are errors in the sim, not warnings.
+- A suppression needs a justification (`[SuppressMessage(..., Justification = "...")]`), so
+  every exception stays visible in review.
+
+## Performance
+
+Measured in `Samples/BindingTrial` (see its README):
+
+- **Cross the native boundary once per block, never once per entity.** Iterating 15 blocks with
+  ~57 native calls costs under 1 µs per tick. Flecs.NET's per-entity lambdas were 4× slower.
+- **C# on Flecs memory is as fast as C++** once the JIT has optimized the code. Hot loops get
+  `[MethodImpl(MethodImplOptions.AggressiveOptimization)]` to skip the warm-up.
+- **Layout matters more than language.** Per-entity components hold only what changes per
+  entity; what's shared by a type (stat limits, rates) lives once on the prefab and is read once
+  per block through `IsA`. At 100,000 units that cut memory per tick from 16 MB to 4 MB.
+- **Hot loops use explicit SIMD.** The .NET JIT doesn't auto-vectorize; `Vector<long>` made the C#
+  loop the fastest variant (80 µs per tick for 500,000 values, against 94 for a C++ kernel). Mono
+  and IL2CPP don't accelerate `Vector<T>`, so for Unity a C++ kernel is the portable SIMD.
+- **C++ kernels are for algorithms** (A*, flow fields, ORCA, spatial queries) and for portable
+  SIMD, not for simple loops.
+
+## Moving parts to native
+
+Decided on 2026-10-26: everything starts in C#, and a part of Loum moves to C++ (into
+`loum_native`) one service at a time, once it has proven itself. If many services move, Loum's
+core gradually becomes C++, which is option B reached in tested steps, without stopping the team.
+
+**A part moves when it ticks every box:**
+- its **API has stopped changing**: moving something still unstable means porting it twice;
+- it's **generic**, needed by the RTS too, so it belongs to Loum, not to a game;
+- it's **hot**, or works **on blocks of data**, where C++ and SIMD pay off;
+- it **doesn't call back into gameplay per entity**, or the boundary costs more than it saves.
+
+**How a part moves:** the C# version stays as **the oracle**, the C++ version is written
+alongside, and a **differential test** plus the **checksum** on MSVC, Clang and GCC must match
+before the C# version is retired. That's the method the trials used.
+
+**Likely candidates, in rough order:** pathfinding, flow fields, avoidance and spatial queries
+(native from the start); building the snapshot, the checksum and save serialization (bulk work,
+stable early); stat stacking and modifier aggregation per block; state levels per block. **Rather
+not:** the rule interpreter, the main extension point for gameplay. **Never:** AI, the director
+and every game's own rules (`Messy.Game` is C# by design).
+
+**Five rules from day one keep a move possible:**
+1. **All sim state lives in Flecs components**, never in C# object graphs, so C++ can later work
+   on the same memory.
+2. **Engine services work on blocks of data**, not on individual objects; a block-based API can
+   move to C++ as is.
+3. **Extension points are queues, not direct calls.** An effect triggered in the engine goes
+   into a queue that C# handlers drain at each phase, so a C++ engine wouldn't need to call into
+   C# per entity.
+4. **The same determinism rules on both sides** (integers, `SimId` order), so a port gives the
+   same checksum and can be checked.
+5. **Every service sits behind a small API**, as the kernels do, so its implementation can be C#
+   or native without its callers knowing.
+
+## Space and the map
+
+- The sim works on a logical grid (`int x, y` tiles, positions in milli-tiles). Isometric is only
+  the adapter's projection: `screen = ((x - y) * w/2, (x + y) * h/2)`.
+- **Every position in a command is in milli-tiles** (integers), including a click on the exact
+  point the player picked. The presenter converts once, on the clicking machine: camera →
+  isometric inverse → `floor(fractional tile × 1000)`. Commands that need a tile derive it in the
+  sim (`floor(x / 1000)`). A clicked entity is sent by `SimId`, never as a position.
+- **Convention:** sim tile `(x, y)` is Godot `TileMapLayer` cell `(x, y)`, so `LocalToMap` gives
+  the clicked tile and `MapToLocal` places static things. Moving units are drawn from the
+  snapshot's milli-tile positions, interpolated, then projected by the adapter.
+- **Exact destinations:** pathfinding goes tile by tile to the target's tile, then the unit walks
+  straight to the exact milli-tile point. A target on a blocked tile is moved to the nearest
+  reachable point (fixed tie-break) or rejected with `CommandRejected`.
+- **Gameplay points on buildings** (where a produced unit spawns, where output is dropped, where
+  workers stand) are game data, positioned visually in Godot:
+  1. `GD.yaml` declares them by name and count: `points: { spawn: 1, drop: 1 }`. With several of
+     a name, the sim picks deterministically (nearest free, ties by index).
+  2. The building's Godot scene has a `BuildingView` `[Tool]` component with child `Marker2D`s
+     (`Spawn`, `Drop`). Its `_GetConfigurationWarnings()` compares them with what `GD.yaml`
+     requires (from `Messy.Content`) and flags the node in the editor.
+  3. Saving the scene runs an editor plugin that writes each marker as an offset from the
+     building's origin, in milli-tiles, to `buildings.points.yaml`.
+  4. The loader reads that file with `GD.yaml` and checks again: count, walkable, outside the
+     footprint. That's the authority, and it covers headless runs and Unity. With rotation, the
+     offsets rotate by exact integer quarter turns.
+  Purely visual points (smoke, signs, lights) stay in the Godot scene; the sim never sees them.
+- **Movement is C++ kernels**, never the engine's navigation. Decided on 2026-10-26, after a
+  survey of the state of the art:
+  - **Global path: JPS** (Jump Point Search) on the grid, plus **flow fields** for destinations
+    shared by many units ("nearest X", group moves), plus **string pulling** to straighten paths
+    toward the exact clicked point. JPS needs no precomputation, so it handles buildings placed
+    and trees cut at runtime.
+  - **JPS+ later**, for the RTS's large maps. Its per-cell table is recomputed incrementally
+    when the map changes, which happens rarely. **Goal bounding** only if maps are static: its
+    precomputation is a flood per cell (~n²) and doesn't update incrementally.
+  - **JPS and JPS+ need a uniform movement cost.** Giving terrains a cost (roads, mud) would mean
+    falling back to A* or a weighted-grid variant; worth weighing before adding move costs.
+  - **Local avoidance: not locked in.** The kernel is interchangeable: a pure function taking
+    positions and preferred velocities and returning new velocities, reading only the previous
+    tick's state so it stays order-independent. Three candidates get compared in a trial:
+    **ORCA** (Van den Berg et al. 2011, simple and proven), the **time-to-collision power law**
+    (Karamouzas, Skinner, Guy, *Phys. Rev. Lett.* 2014, natural-looking for a colony), and
+    **position-based crowds** (Weiss et al. 2017, *Computers & Graphics* 2019; XPBD, Macklin et al.
+    2016) solved with **Jacobi** iterations so the result doesn't depend on order (dense crowds,
+    RTS). Scenarios: a crossing, a door, a corridor; with the determinism checksum on MSVC, Clang
+    and GCC, all in fixed-point.
+  - **Deadlocks: a PIBT fallback** on the grid (the priority rule behind LaCAM, Okumura 2023),
+    with priorities by `SimId`, triggered when a group stops making progress. This is the ORCA +
+    local MAPF idea from robotics (Dergachev & Yakovlev 2021).
+  - **Ruled out:** learned crowd models (neural inference in floats, too costly and hard to keep
+    deterministic for lockstep) and Implicit Crowds (Karamouzas et al. 2017: an iterative float
+    solve every tick), despite being more recent.
+- **Box2D v3.1 is a candidate for collisions and spatial queries** (radius queries for auras,
+  workplaces and "nearest X"; raycasts), inside the native library. It's float-based but claims
+  cross-platform determinism. To be decided in the same trial as the avoidance candidates, when
+  the pathfinding work starts: the checksum harness of `Samples/BindingTrial` on MSVC, Clang and
+  GCC builds, save/load included, with Box2D built with our flags.
+- The camp map is generated by the sim from the seed. See "Camp map" and "Map layout" in
+  `Core/GD.backlog.md` for what is settled.
+
+## Status
+
+Nothing in this file is implemented yet, apart from the trials. The C# `Core/Core/Sim` and
+`Loum.Authoring` are the starting point.
+
+How the decision was reached (2026-10-26): four options were compared in
+<https://claude.ai/artifact/8hHW3NAj2Zi4TUAYaUz2AA>: A, everything in C++; B, a C++ core with C#
+gameplay; C, a C# sim on Flecs with C++ kernels; D, a C++ engine with scripted gameplay. C was
+chosen because the team writes C#: it reuses the existing code and keeps C++ in a small,
+well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` after 1000 ticks:
+
+- `Samples/FlecsTrial`: Flecs from C# (Flecs.NET), in Godot too.
+- `Samples/CppTrial`: Flecs and EnTT in C++ on MSVC, Clang and GCC; Flecs chosen.
+- `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
+  the performance measurements.
+
+Next topics: the first list of commands and presentation events for the vertical slice, then
+laying out the projects in the repo.

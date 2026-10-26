@@ -20,6 +20,15 @@ must not depend on any engine.
 
 ## Layout and architecture
 
+- `Docs/Architecture.md` holds the decisions on how the sim talks to the engine (commands,
+  presentation events, view snapshot, generated handles, threading, save and load, determinism
+  rules). Follow it, and update it when a decision changes. The plan: the reusable engine is
+  named **Loum** and the game stays **Messy**. The sim stays C# (`Authoring` and `Core/Core/Sim`
+  grow into `Loum.Authoring`, `Loum.Engine` and `Messy.Game`), storage moves to Flecs through our
+  own binding (`Loum.Ecs`), and speed-critical algorithms are C++ kernels in one native library
+  (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
+  `Messy.*` names.
+
 - `Core/Core.csproj` (root namespace `Messy`) compiles **every `.cs` file under `Core/`**, which
   includes the `Core/SoftwareBrewer` submodule's sources. There is no separate project reference.
 - `Core/SoftwareBrewer` is a git submodule (`forgejo.nchomelab.ovh/ncadmin/SoftwareBrewer`) and also a

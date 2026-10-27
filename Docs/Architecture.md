@@ -221,23 +221,45 @@ The rules below still hold: they keep the presenter replaceable and the sim dete
 ## Output: events and the snapshot
 
 - **Presentation events** are for discrete moments: spawn, removal, an action starting or ending
-  (walk, harvest, eat, sleep), a state level change, a request offered, a command rejected. The
-  sim fills a list during the tick; the adapter drains it after `Step()`. They're separate from
-  the gameplay event queue, whose events run effects inside the sim. `GameplayEvent` forwards
-  every data-defined event, so a new `GD.yaml` event reaches the presenter without engine changes.
-- **The snapshot** (`ISimView`) is for continuous values: positions (previous and current tick, for
-  interpolation), need bars, construction progress, and the grids the UI needs (walkable,
-  buildable). It's built after every `Step()`. The adapter only ever reads the snapshot, never the
-  live sim.
+  (walk, harvest, eat, sleep), a request offered, a command rejected. The sim fills a list during
+  the tick; the adapter drains it after `Step()`. They're separate from the gameplay event queue,
+  whose events run effects inside the sim. `GameplayEvent` forwards every data-defined event, so
+  a new `GD.yaml` event reaches the presenter without engine changes.
+- **The snapshot** (`ISimView`) is for everything that lasts: positions (previous and current
+  tick, for interpolation), need bars, each state's current level, construction progress, open
+  offers and accepted requests, and the grids the UI needs (walkable, buildable). It's built
+  after every `Step()`. The adapter only ever reads the snapshot, never the live sim.
 
 A missing event costs at most an animation or a sound; positions and bars stay right, because
 they come from the snapshot.
+
+### Reading the snapshot
+
+Decided on 2026-10-27.
+
+- **It's built at most once per tick, never per frame:** once after each frame's `Step()`s
+  (none on most frames at 60 fps and 20 ticks/s), as flat arrays, one column per channel,
+  indexed by entity slot. For the slice (800 units, a dozen 8-byte channels) that's about 80 KB copied per
+  tick, a few tens of microseconds.
+- **It carries what changed**: per channel, the entities whose value differs from the previous
+  snapshot. The list is computed during the copy, which already reads the old and new values,
+  so it's generic and no system has to flag anything. At x2 or x3, several `Step()`s run before
+  one snapshot, and the list covers them all.
+- **What the presenter reads, and when:**
+  - per frame, only the positions of entities that moved, for interpolation;
+  - per snapshot, the change lists: bars, level icons, the request screen;
+  - on demand, the few values of an open panel (the selected unit).
+  - It pushes to Godot only values that changed and are visible. The cost is the C# → Godot call
+    per node property, not reading the arrays.
+- **At RTS scale (10,000+ units)**, units are drawn with a `MultiMesh` or straight through
+  `RenderingServer`, one buffer upload per frame instead of a call per node, and building the
+  snapshot moves to native code (see "Moving parts to native").
 
 ### Channels and bindings
 
 - A **view channel** is a value the adapter may read, as a `ChannelId` handle. Most come from
   `GD.yaml` stats (`needs.hunger`, `destructible.health`); a few are fixed in code (`position`,
-  `current_action`). The snapshot copies every channel generically.
+  `current_action`). The snapshot copies every channel generically, with its change list.
 - Event kinds and channels are both **closed lists**. The adapter binds or explicitly ignores each
   one. A **coverage check** compares the lists and reports gaps, **at compile time**: an
   analyzer reads the lists generated in `Messy.Content` (see "Enforcing the rules"). Words
@@ -262,6 +284,59 @@ they come from the snapshot.
   `AdditionalFile`. It reads ids in file order, the loader's ordering rule; a test compares every
   constant with the loader's id for the same key. It also embeds a hash of the file, which the
   sim compares at startup with the file it loaded.
+
+## Messy's commands and events (vertical slice)
+
+Decided on 2026-10-27. **One path per fact:** what lasts is in the snapshot, what happens is an
+event. A missed event then costs at most an effect or a sound, never a wrong screen.
+
+### Commands
+
+Each goes in the generic envelope (tick, player, sequence). Positions are in milli-tiles,
+entities are `SimId`s, defs are `Messy.Content` handles. The sim checks each one again when it
+runs and answers `CommandRejected` if it no longer holds.
+
+| Command | Payload | Rule |
+|---|---|---|
+| `PlaceBuilding` | building, anchor tile | needs `constructible` and its `unlock_when`; buildings don't rotate |
+| `CancelBuilding` | building | removes a site not yet finished (nothing to refund: construction costs only builder time); also cancels a demolition, keeping what was already worked down |
+| `Demolish` | building | the building becomes a workplace for builders, worked down like construction in reverse (`demolish_points`, by default half of `constructible.points`), and keeps working until it's gone. Then its workers are unassigned, and its storage contents and slot items are dropped around it for haulers. A building destroyed by an effect (`kill`) drops them the same way |
+| `AssignWorker` | unit, building | `workplace`; a construction or demolition site is a workplace for builders |
+| `UnassignWorker` | unit | the unit goes idle |
+| `SetOutput` | building, output index | a producer with several outputs |
+| `QueuePlanting` | building, tiles[] | a map-object output; variable length |
+| `UnqueuePlanting` | building, tiles[] | |
+| `PutInSlot` | host, item | the item (a resource) leaves camp storage and is in the slot at once, no carrying; the slot is the item's category; rejected if no slot of it is free. `held` grants start the same tick |
+| `TakeFromSlot` | host, slot | the item goes back to camp storage at once |
+| `PickRequest` | offer, request | the other options are declined |
+| `AbandonRequest` | accepted request | counts as `fail` |
+| `SetSpeed` | 0 (pause) to 3 | a command, so it works in multiplayer |
+
+### Presentation events
+
+| Event | Payload | Note |
+|---|---|---|
+| `Spawned` | entity, def, position | the moment; which entities exist is in the snapshot |
+| `Removed` | entity, reason | engine reason: died, left, consumed, destroyed. The animation comes from the data event of the same tick (`die`) |
+| `ActionStarted` | unit, kind, target, duration in ticks | the kind is the handle of the trait word that drives the action (`mobile`, `builder`, `harvester`, `carrier`, `edible`, `restores`, `producer`, `use`), so no separate list exists; build and demolish share `builder` |
+| `ActionEnded` | unit, kind, done or interrupted | |
+| `ConstructionFinished` | building | |
+| `GameplayEvent` | kind, subject | forwards every data event (`die`, `shit`, `eaten`, `enter_<level>`...), except request outcomes |
+| `RequestOffered` | offer | the moment (pop-up, sound); the offer itself is in the snapshot |
+| `RequestResolved` | request, outcome | accepted, declined, ignored, succeeded, failed or closed (`ends_if`) |
+| `FactionRecruited`, `FactionLeft` | faction | |
+| `Unlocked` | def | |
+| `GameOver` | | |
+| `CommandRejected` | player, sequence, reason | |
+
+### In the snapshot, not in events
+
+- Each state's **current level** is a channel (`hunger_level`, `mood`), for units and factions.
+  `enter_<level>` and `exit_<level>` still reach the presenter as `GameplayEvent`s, for effects.
+- **Requests:** the open offers (offer, request ids, issuer, decision deadline, forced) and the
+  accepted requests (request, issuer, deadline, goal progress).
+- **The camp:** camp storage, recruited factions, unlocked defs, and each building's phase
+  (site, working, demolishing) with its progress.
 
 ## Conditions and effects: interpreted in dev, generated in release
 
@@ -626,8 +701,8 @@ and every game's own rules (`Messy.Game` is C# by design).
   3. Saving the scene runs an editor plugin that writes each marker as an offset from the
      building's origin, in milli-tiles, to `buildings.points.yaml`.
   4. The loader reads that file with `GD.yaml` and checks again: count, walkable, outside the
-     footprint. That's the authority, and it covers headless runs and Unity. With rotation, the
-     offsets rotate by exact integer quarter turns.
+     footprint. That's the authority, and it covers headless runs and Unity. Buildings don't
+     rotate (decided 2026-10-27), so the offsets are used as authored.
   Purely visual points (smoke, signs, lights) stay in the Godot scene; the sim never sees them.
 - **Movement is C++ kernels**, never the engine's navigation. Decided on 2026-10-26, after a
   survey of the state of the art:
@@ -704,5 +779,6 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next topics: the first list of commands and presentation events for the vertical slice, then
-laying out the projects in the repo.
+Next topics: laying out the projects in the repo (with what becomes of `SoftwareBrewer`'s trait
+model next to Flecs), then how condition and effect trees are stored. Later, when the code needs
+them: the avoidance and collision trial, and how mod files combine.

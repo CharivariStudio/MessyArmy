@@ -45,6 +45,14 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
   conditions). Not settled: how a mod's files combine with the base `GD.yaml` (replace, merge,
   add new ids), load order between mods, and what a mod may change.
 
+## Decided, not in `GD.yaml` yet
+
+See "Messy's commands and events" in `Docs/Architecture.md`.
+
+- **Demolish**: a `demolish_points` word on `constructible` (default: half of `points`).
+- **Slots**: the player puts an item in a slot and takes it out, at once, with no carrying.
+- **Buildings don't rotate.**
+
 ## Map objects
 
 - **Stump**: should every stump be troll-only forever, or can others clear it another way?
@@ -57,7 +65,6 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
 - **`more_storage`**: `on_fail` is empty.
 - **Skeleton `respawn` vs `on_die`**: does a respawning skeleton drop bones at each death?
 - **`rarity`**: on every resource, used by nothing.
-- **Slots**: how an item gets into a slot (player, automatic?).
 - **Per-resource harvest bonus** (goblins mine faster): would need `harvester.<resource>`.
 
 ## Code to catch up with GD.yaml

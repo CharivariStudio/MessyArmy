@@ -71,8 +71,9 @@ See "Messy's commands and events" in `Docs/Architecture.md`.
 
 `Authoring` loads, checks and bakes `GD.yaml` into `Messy.Core.Defs.GameDefs`
 (`dotnet run --project Runner -- check|bake Core/GD.yaml`); the check lists every planned word the
-file uses. No runtime system uses the definitions yet, and what exists in `Core/Core/Traits` is
-older than the data and doesn't match it.
+file uses. `Core/Core/Sim` runs the shared parts (stats, modifiers, events, conditions, states, `while`);
+the trait systems below are still to write. What exists in `Core/Core/Traits` is older than the
+data and doesn't match it.
 
 **Existing code to change**
 
@@ -99,14 +100,13 @@ older than the data and doesn't match it.
 **Systems and rules**
 
 - Stats: `StatPath` is still `trait.field` text; bind it to real stat handles at runtime.
-- Modifier stacking and the grant registry (grants tagged by source).
-- States: levels, `margin`, enter/exit events, faction averages, state `while`.
-- `on_<event>` dispatch through the per-tick queue; effects `add` (value or modifier), `drop`
-  (resource or map object), `kill`, `leave` (unit, building, faction), `unlock`, `offer`,
-  `game_over`; `chance` on any effect.
-- `while` and `aura` grants, added and removed as conditions change.
-- Conditions: `level`, `min`/`max`, `recruited`, `is`, `held`, `not`, lists; `scope` (self,
-  faction, camp, faction id).
+- Effect handlers still missing (they land in `EffectRunner.Unhandled` today): `add` on a
+  resource or a relation, `drop`, `kill`, `leave` (unit, building, faction), `unlock`, `offer`,
+  `game_over`.
+- Who raises the host events: `die` (health at 0), `shit` (digests), `eaten`, `used`, `empty`,
+  `harvested`.
+- `held` needs the slots system to set `SimWorld.IsHeld` and provide item `while`s.
+- `aura` grants (like `while`, but by distance), once entities have positions.
 - Unit AI: needs first (lowest need, after the current action; food on the ground, nearest,
   first come first served, ties by unit id), then the assigned workplace (harvest, then `use`,
   then produce), hauling, carrying within `carrier.weight`.

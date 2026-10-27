@@ -34,10 +34,11 @@ public sealed record Word(
 public static class Vocabulary
 {
     private const WordStatus Planned = WordStatus.Planned;
+    private const WordStatus Implemented = WordStatus.Implemented;
 
     public static readonly IReadOnlyDictionary<string, Word> Traits = Index(WordKind.Trait,
-        new Word("modifiers", WordKind.Trait, Planned),
-        new Word("while", WordKind.Trait, Planned),
+        new Word("modifiers", WordKind.Trait, Implemented),
+        new Word("while", WordKind.Trait, Implemented),
         new Word("destructible", WordKind.Trait, Planned, Stateful: true, Fields: ["health", "defense"]),
         new Word("combatant", WordKind.Trait, Planned, Fields: ["attack"]),
         new Word("mobile", WordKind.Trait, Planned, Fields: ["speed"]),
@@ -76,14 +77,14 @@ public static class Vocabulary
         new Word("game_over", WordKind.Effect, Planned, Fields: ["chance"]));
 
     public static readonly IReadOnlyDictionary<string, Word> Conditions = Index(WordKind.Condition,
-        new Word("level", WordKind.Condition, Planned),
-        new Word("min", WordKind.Condition, Planned),
-        new Word("max", WordKind.Condition, Planned),
-        new Word("recruited", WordKind.Condition, Planned),
-        new Word("is", WordKind.Condition, Planned),
+        new Word("level", WordKind.Condition, Implemented),
+        new Word("min", WordKind.Condition, Implemented),
+        new Word("max", WordKind.Condition, Implemented),
+        new Word("recruited", WordKind.Condition, Implemented),
+        new Word("is", WordKind.Condition, Implemented),
         new Word("held", WordKind.Condition, Planned),
-        new Word("not", WordKind.Condition, Planned),
-        new Word("scope", WordKind.Condition, Planned));
+        new Word("not", WordKind.Condition, Implemented),
+        new Word("scope", WordKind.Condition, Implemented));
 
     /// <summary>Events on hosts. Level events (enter_happy, faction_exit_fed...) are built per level.</summary>
     public static readonly IReadOnlyDictionary<string, Word> HostEvents = Index(WordKind.Event,
@@ -106,7 +107,7 @@ public static class Vocabulary
         ["enter_", "exit_", "faction_enter_", "faction_exit_"];
 
     /// <summary>Status of level events (enter_/exit_ and their faction_ forms).</summary>
-    public static readonly WordStatus LevelEvents = Planned;
+    public static readonly WordStatus LevelEvents = Implemented;
 
     private static Dictionary<string, Word> Index(WordKind kind, params Word[] words)
     {

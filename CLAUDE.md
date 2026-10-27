@@ -51,6 +51,13 @@ must not depend on any engine.
 - `Core/Core/Defs/` holds the baked definitions: immutable, shared, in integer sim units, ids as
   indexes (`Id<T>`), `is` as parent links, requests already merged with their templates. Runtime
   traits are created per entity from them; a `*Def` never holds runtime state.
+- `Core/Core/Sim/` is the shared runtime: `SimWorld` (hosts built from `GameDefs`, entities,
+  `Step()` = systems in order, then states, then queued events, then `while` grants),
+  `SimRandom` (seeded named streams), stats and modifiers (`Stacking.Apply` is the header's rule;
+  modifiers on a host reach every host below it in the chain), `EventQueue` and `EffectRunner`
+  (systems register handlers for the effects they own), `ConditionEvaluator`, `StateTracker`
+  (levels with margin, enter/exit events, faction averages) and `WhileSystem`. Trait systems plug
+  in as `ISimSystem`s.
 
 ### Core model (`Core/Core/`)
 

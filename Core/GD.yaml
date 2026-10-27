@@ -227,18 +227,7 @@ sim:
   ticks_per_second: 20            # changing this needs no edits below
 
 start:
-  factions: [skeleton, goblin]    # others are recruited from the world map
   resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value
-
-director:
-  offer_every: { min: 1m, max: 3m }             # shortened by pressure
-  pressure: { base: 100, per_faction: 15 }      # %; 4 factions = 160 % = offers 1.6x as often
-  options: { min: 2, max: 3 }
-  decision_time: 30s
-  prefer_competing: 70                          # % chance to offer requests that compete together
-  forget_after: 2m                              # a proposed request never offered is dropped
-  on_ignore:
-    - add: { stat: needs.happiness, amount: -5, scope: camp }
 
 states:
   mood:
@@ -561,11 +550,6 @@ buildings:
           resources: { wood: 10 }                 # TODO: value
       destructible: { health: 500, defense: 50 }  # TODO: values
       workplace: { workers: 1, gathers: [wheat_crop], radius: 3 }   # plant, fertilize, harvest; TODO: values
-      producer:
-        wheat_crop:                               # planted on a tile the player picks near the farm
-          points: 10                              # planting work; TODO: value
-          requires:
-            resources: { wheat_seed: 1 }
       slots: { relic: 1 }
 
   iron_mine:
@@ -587,6 +571,7 @@ buildings:
     traits:
       constructible: { points: 200, requires: { resources: { wood: 5 } } }
       destructible: { health: 200, defense: 10 }
+      decay_per_usage: { stat: construtible.point, amount: 10 }
       restores: { needs: { sleep: 2 }, users: 1 }  # % per second
       slots: { relic: 1 }
 
@@ -628,6 +613,7 @@ buildings:
       constructible: { points: 200, requires: { resources: { wood: 5 } } }   # TODO: values
       destructible: { health: 200, defense: 10 }  # TODO: values
       workplace: { workers: 1, gathers: [poop], radius: 15 }                 # TODO: values
+      restores: { needs: { hygiene: 1 }, users: 1 }
       slots: { relic: 1 }
 
   # Faction special buildings. TODO: skeleton and orc.
@@ -639,8 +625,8 @@ buildings:
     faction: goblin
     unlock_when: { level: happy, scope: faction }
     traits:
-      constructible: { points: 0 }                # TODO: value, requires
-      destructible: { health: 500, defense: 50 }  # TODO: values
+      constructible: { points: 1000 }                # TODO: value, requires
+      destructible: { health: 1000, defense: 50 }  # TODO: values
       while:
         - when: { level: happy, scope: faction }  # bonuses only while the faction is happy
           scope: faction
@@ -667,14 +653,14 @@ map_objects:                      # placed by the level, the map generator or a 
     traits:
       storage:
         start: { berry: 10 }                      # TODO: value
-        refill: { amount: 1, every: 30s }         # regrows up to `start`; TODO: rate
+#        refill: { amount: 1, every: 30s }         # regrows up to `start`; TODO: rate
 
-  wheat_crop:                                     # planted by a farm, never placed by the level
+  crop:                                     # planted by a farm, never placed by the level
     name: ""
     description: ""
     icon: ""
     traits:
-      storage: { start: { wheat: 1 }, grows: 2m } # ripe after 2m; TODO: value
+      storage: { capacity: 1, accept: [seeds] }
       on_empty:
         - kill: {}                                # harvested, the tile is free again
 
@@ -683,7 +669,7 @@ map_objects:                      # placed by the level, the map generator or a 
     description: ""
     icon: ""
     traits:
-      storage: { start: { manure: 1 } }           # gathering it is cleaning it
+#      storage: { start: { manure: 1 } }           # gathering it is cleaning it
       aura:
         radius: 2                                 # TODO: value
         only_if: { not: { is: goblin } }          # goblins don't mind
@@ -692,7 +678,7 @@ map_objects:                      # placed by the level, the map generator or a 
       on_empty:
         - kill: {}
 
-  stump:
+  stump_map:
     name: ""
     description: ""
     icon: ""
@@ -703,6 +689,7 @@ map_objects:                      # placed by the level, the map generator or a 
 
 categories:                       # resource categories; a resource `is` one
   material: { name: "", description: "", icon: "" }
+  seeds: { name: "", description: "", icon: "" }
   ingredient: { name: "", description: "", icon: "" }   # raw food: not edible, cook it first
 
   food:
@@ -712,8 +699,18 @@ categories:                       # resource categories; a resource `is` one
     traits:
       edible: { nutrition: 10 }   # default for every food; a food's own edible replaces it. TODO: value
 
+  consumable: { name: "", description: "", icon: "" }
   equipment: { name: "", description: "", icon: "" }
   relic: { name: "", description: "", icon: "" }
+  
+director:
+  offer_every: { min: 1m, max: 3m }             # shortened by pressure
+  pressure: { base: 100, per_faction: 15 }      # %; 4 factions = 160 % = offers 1.6x as often
+  options: { min: 2, max: 3 }
+  prefer_competing: 70                          # % chance to offer requests that compete together
+#  forget_after: 2m                              # a proposed request never offered is dropped 
+#  on_ignore:
+#    - add: { stat: needs.happiness, amount: -5, scope: camp }  
 
 resources:
   wood:
@@ -764,7 +761,7 @@ resources:
     traits:
       harvestable:
         points: 50                # TODO: value
-        only_if: { is: troll }
+        only_if: { is: troll } # only_if should work with trait also
 
   berry:
     name: ""
@@ -846,9 +843,9 @@ resources:
               - { stat: combatant.attack, flat: 5 }
 
   goblin_idol:                    # one idol per faction; TODO: the others
-    name: ""
-    description: ""
-    icon: ""
+    name: "loc:resources/goblin_idole"
+    description: "loc:resources/goblin_idole"
+    icon: "sprite:icon/resources/goblin_idole"
     is: relic
     weight: 1                     # TODO
     rarity: 0                     # TODO

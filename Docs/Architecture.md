@@ -75,8 +75,11 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 ### Repo layout
 
 Decided on 2026-10-27. **A fresh start:** the projects are created new.
-`GD.yaml`, the backlog, the docs and the trials move over as they are. `Authoring` moves into
-`Loum/Authoring/`, renamed to the `Loum.Authoring` namespace. The sim is rewritten on
+`GD.yaml`, the backlog, the docs and the trials move over as they are. Only the generic part of
+`Authoring` moves into `Loum/Authoring/` (YAML reading, diagnostics with lines, design units,
+the document); Messy's words, header rules and bake cases are ported into `Messy/Game/` one word
+at a time, as the Flecs sim implements each one, with `Legacy/` and its tests as the reference
+(decided 2026-10-27). The word registry is designed on the first real word. The sim is rewritten on
 Flecs, with today's `Core/Core/Sim` and the trials as a reference. The old `Core` (its model,
 `Traits`, `Fields`, `Enums`), `Runner` and the `SoftwareBrewer` submodule are dropped; they stay
 in git history. `IAssetRef` and `ILocalizedText` are rewritten in `Loum.Core`, and families
@@ -139,8 +142,11 @@ Messy/                             the repo, and the Godot project root (res://)
   `BuildingView`) and its editor plugin are in `addons/loum_godot/`, where Godot finds plugins,
   and compiled by `Messy.csproj`. The kit belongs to Loum even though it sits at the root.
 - **Godot scans less:** every C# build output goes to `artifacts/` (`UseArtifactsOutput`), and
-  `.gdignore` files hide `artifacts/`, `Samples/` (it holds its own Godot projects) and the Flecs
-  sources.
+  `.gdignore` files hide `artifacts/` (written by the build, since the folder isn't in git),
+  `Samples/` (it holds its own Godot projects), `Legacy/` and the Flecs sources.
+- **`.uid` files:** Godot writes one next to every `.cs` it sees. Only scripts that scenes attach
+  need theirs in git, so `.gitignore` drops `*.cs.uid` except under `addons/` and
+  `Messy/Presenter/`.
 - **Exports:** an export filter adds `Messy/Data/*.yaml`, since the engine loads `GD.yaml` at run
   time (mods); another excludes `Loum/`, `Docs/`, the tests and the sources outside the game.
 - **The direction stays one way:** Messy depends on Loum, never the reverse (the analyzer's

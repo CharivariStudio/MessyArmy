@@ -7,3 +7,12 @@ obj/
 .idea/
 *.user
 .claude/settings.local.json
+
+# Build outputs of the new layout, and Godot's cache
+artifacts/
+.godot/
+
+# Godot writes a .uid next to every .cs it sees. Only scripts that scenes attach need one in git.
+*.cs.uid
+!addons/**/*.cs.uid
+!Messy/Presenter/**/*.cs.uid

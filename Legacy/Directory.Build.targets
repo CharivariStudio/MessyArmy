@@ -1,0 +1,3 @@
+<Project>
+  <!-- Stops the lookup: no root analyzers on the old tree. -->
+</Project>

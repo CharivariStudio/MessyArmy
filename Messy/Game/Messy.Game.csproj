@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Messy's rules: systems, effects, the words that are Messy's own. -->
+
+  <PropertyGroup>
+    <RootNamespace>Messy.Game</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum/Loum.csproj" />
+    <ProjectReference Include="../Content/Messy.Content.csproj" />
+  </ItemGroup>
+
+</Project>

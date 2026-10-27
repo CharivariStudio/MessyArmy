@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The engine: one assembly, a folder per namespace (Core, Authoring, Ecs, Presentation).
+       Tools/, Native/ and Tests/ are other projects, so they're left out of this one. -->
+
+  <PropertyGroup>
+    <RootNamespace>Loum</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tools/**;Native/**;Tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Loum.Tests" />
+  </ItemGroup>
+
+</Project>

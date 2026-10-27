@@ -1,0 +1,14 @@
+; Messy's Godot project. Its root is the repo root, so the whole repo shows in the FileSystem
+; dock (see "Repo layout" in Docs/Architecture.md). Legacy/, Samples/ and artifacts/ are hidden by
+; their .gdignore.
+
+config_version=5
+
+[application]
+
+config/name="Messy"
+config/features=PackedStringArray("4.6", "C#")
+
+[dotnet]
+
+project/assembly_name="Messy"

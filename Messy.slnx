@@ -1,0 +1,21 @@
+<Solution>
+  <Project Path="Messy.csproj" />
+  <Folder Name="/Loum/">
+    <Project Path="Loum/Loum.csproj" />
+  </Folder>
+  <Folder Name="/Loum/Tools/">
+    <Project Path="Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj" />
+    <Project Path="Loum/Tools/Loum.Cli/Loum.Cli.csproj" />
+    <Project Path="Loum/Tools/Loum.Content.Generator/Loum.Content.Generator.csproj" />
+  </Folder>
+  <Folder Name="/Loum/Tests/">
+    <Project Path="Loum/Tests/Loum.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Messy/">
+    <Project Path="Messy/Content/Messy.Content.csproj" />
+    <Project Path="Messy/Game/Messy.Game.csproj" />
+  </Folder>
+  <Folder Name="/Messy/Tests/">
+    <Project Path="Messy/Tests/Messy.Tests.csproj" />
+  </Folder>
+</Solution>

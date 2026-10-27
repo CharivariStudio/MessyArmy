@@ -2,10 +2,10 @@ using Messy.Authoring;
 
 namespace Messy.Tests.Authoring;
 
-/// <summary>The real Core/GD.yaml must always pass the check.</summary>
+/// <summary>The real Messy/Data/GD.yaml must always pass the check.</summary>
 public class GameDataFileTests
 {
-    public static string GdYamlPath => Path.Combine(RepoRoot(), "Core", "GD.yaml");
+    public static string GdYamlPath => Path.Combine(RepoRoot(), "..", "Messy", "Data", "GD.yaml");
 
     [Fact]
     public void Core_GD_yaml_has_no_errors()

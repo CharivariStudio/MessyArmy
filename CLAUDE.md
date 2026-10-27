@@ -10,17 +10,22 @@ must not depend on any engine.
 
 ## Transition: the old code is in `Legacy/`
 
-The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. Until the new projects
-replace it, the old code lives under `Legacy/` with its relative paths unchanged: every `Core/`,
-`Authoring/`, `Runner/` and `Tests/` path below is under `Legacy/`. This file gets rewritten for the
-new layout once it exists.
+The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The new projects
+exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; the native library:
+`cmake --preset clang && cmake --build --preset clang` in `Loum/Native`). `Loum/Authoring/` holds
+the generic loader parts; Messy's words are ported into `Messy/Game/` one at a time as the Flecs
+sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game
+data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
+`Core/GD.yaml` below as that. Until the new code replaces it, the old code lives under `Legacy/`
+with its relative paths unchanged: every other `Core/`, `Authoring/`, `Runner/` and `Tests/` path
+below is under `Legacy/`. This file gets rewritten for the new layout once the code has moved.
 
 ## Build and run
 
 - Clone with submodules: `git submodule update --init` (`Legacy/Core/SoftwareBrewer` is required to
   build).
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
-- Check the game data: `dotnet run --project Legacy/Runner -- check Legacy/Core/GD.yaml`. It prints every error and
+- Check the game data: `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml`. It prints every error and
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
   any `GD.yaml` edit. `bake` instead of `check` builds the Core definitions and lists them.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.

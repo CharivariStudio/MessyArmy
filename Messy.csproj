@@ -1,0 +1,19 @@
+<Project Sdk="Godot.NET.Sdk/4.6.3">
+
+  <!-- Godot's C# project: compiles the kit (addons/loum_godot) and the presenter
+       (Messy/Presenter) into the game assembly, where Godot attaches node scripts. Everything
+       else is its own project, referenced below; DefaultItemExcludes keeps their sources out. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>Messy.Presenter</RootNamespace>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Tests/**;Legacy/**;Samples/**;artifacts/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="Messy/Game/Messy.Game.csproj" />
+    <ProjectReference Include="Messy/Content/Messy.Content.csproj" />
+  </ItemGroup>
+
+</Project>

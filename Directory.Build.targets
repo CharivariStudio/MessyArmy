@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- Loum.Analyzers runs on every project with a profile. Its rules are still to write; the
+       profile is passed to it so each rule knows where it applies. -->
+  <ItemGroup Condition="'$(LoumProfile)' != 'none'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="LoumProfile" />
+  </ItemGroup>
+
+  <!-- artifacts/ is git-ignored, so its .gdignore (which hides it from Godot) is written by the
+       build instead of committed. -->
+  <Target Name="LoumHideArtifactsFromGodot" BeforeTargets="Build" Condition="'$(UseArtifactsOutput)' == 'true'">
+    <WriteLinesToFile File="$(ArtifactsPath)/.gdignore" Lines="" Overwrite="false"
+                      Condition="!Exists('$(ArtifactsPath)/.gdignore')" />
+  </Target>
+
+</Project>

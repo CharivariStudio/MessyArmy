@@ -64,7 +64,7 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 
 | Project | Language | Holds |
 |---|---|---|
-| `Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries, map generation with WFC; Box2D as a candidate) |
+| `Loum/Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries, map generation with WFC; Box2D as a candidate) |
 | `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
 | `Loum.Content.Generator` | C# (Roslyn, `netstandard2.0`) | writes the constants of a game's data |
@@ -72,10 +72,99 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 | `loum_godot` | C# (Godot addon) | the Godot kit |
 | `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
 
-Today's `Core/Core/Sim`, `Core/Core/Defs` and `Authoring` grow into `Loum.Core`,
-`Messy.Game` and `Loum.Authoring`; nothing is thrown away. Today's `Runner` becomes the `loum`
-CLI. `Core/Core/Traits` and the `SoftwareBrewer` trait
-containers predate the data and give way to Flecs components.
+### Repo layout
+
+Decided on 2026-10-27. **A fresh start:** the projects are created new.
+`GD.yaml`, the backlog, the docs and the trials move over as they are. `Authoring` moves into
+`Loum/Authoring/`, renamed to the `Loum.Authoring` namespace. The sim is rewritten on
+Flecs, with today's `Core/Core/Sim` and the trials as a reference. The old `Core` (its model,
+`Traits`, `Fields`, `Enums`), `Runner` and the `SoftwareBrewer` submodule are dropped; they stay
+in git history. `IAssetRef` and `ILocalizedText` are rewritten in `Loum.Core`, and families
+become plain data instead of the `FamilyType` enum.
+
+```
+Messy/                             the repo, and the Godot project root (res://)
+├─ project.godot
+├─ Messy.csproj                    Godot's C# project: the kit and the presenter
+├─ Messy.slnx                      every C# project, for Rider
+├─ Directory.Build.props           analyzer profiles (sim, presenter) by folder
+├─ Directory.Packages.props        package versions, in one place
+├─ global.json                     pins the .NET SDK
+├─ addons/loum_godot/              the kit (C#), part of Loum; Godot wants it here
+├─ artifacts/                      every build output; .gdignore
+├─ Docs/                           Architecture.md
+├─ Samples/                        the trials, kept as they are; .gdignore
+│
+├─ Loum/                           the engine; knows nothing of Messy
+│  ├─ Loum.csproj                  one assembly; excludes Tools/, Native/, Tests/
+│  ├─ Core/                        Loum.Core: tick, SimId, rules, save, checksum
+│  ├─ Authoring/                   Loum.Authoring: loads, checks, bakes GD.yaml
+│  ├─ Ecs/                         Loum.Ecs: our Flecs binding
+│  ├─ Presentation/                Loum.Presentation: snapshot, events, envelope
+│  ├─ Tools/
+│  │  ├─ Loum.Content.Generator/   Roslyn: constants from a game's data
+│  │  ├─ Loum.Analyzers/           the rules, plus BannedSymbols files
+│  │  └─ Loum.Cli/                 the loum CLI: check, bake, run
+│  ├─ Native/                      loum_native, CMake presets
+│  │  ├─ include/loum_ecs.h        the only entry point
+│  │  ├─ src/ecs/                  our C layer over Flecs
+│  │  ├─ src/kernels/              JPS, flow fields, ORCA, PIBT, WFC
+│  │  ├─ extern/flecs/             submodule, pinned; .gdignore
+│  │  └─ tests/                    native tests, run under ASan
+│  └─ Tests/                       Loum.Tests.csproj: one xUnit project
+│     ├─ Core/                     mirrors Loum/Core
+│     ├─ Authoring/
+│     ├─ Ecs/
+│     └─ Analyzers/                the analyzer tests
+│
+└─ Messy/                          the game
+   ├─ Data/
+   │  ├─ GD.yaml                   the source of all content
+   │  ├─ GD.backlog.md
+   │  └─ buildings.points.yaml     written by the editor plugin
+   ├─ Game/                        Messy.Game.csproj: rules, systems, effects
+   ├─ Content/                     Messy.Content.csproj: generated only
+   ├─ Presenter/                   scenes, art, UI and their scripts
+   └─ Tests/                       Messy.Tests.csproj: checksum, golden saves, lockstep
+```
+
+- **The repo root is the Godot project**, so the team sees and edits everything from Godot:
+  the game's rules, its data, its tests, and the engine. A double-clicked `.cs` opens in Rider;
+  `GD.yaml` opens in Godot's text editor.
+- **Godot's `Messy.csproj` compiles only the kit and the presenter** (`addons/` and
+  `Messy/Presenter/`). An SDK project takes every `.cs` under its folder by default, so it would
+  also take in `Loum/` and the other Messy projects: `DefaultItemExcludes` removes those folders,
+  and it references them as projects instead. This is the one setting to get right.
+- **Node scripts live in the main assembly:** the kit's nodes (`SimRunner`, `EntityViews`,
+  `BuildingView`) and its editor plugin are in `addons/loum_godot/`, where Godot finds plugins,
+  and compiled by `Messy.csproj`. The kit belongs to Loum even though it sits at the root.
+- **Godot scans less:** every C# build output goes to `artifacts/` (`UseArtifactsOutput`), and
+  `.gdignore` files hide `artifacts/`, `Samples/` (it holds its own Godot projects) and the Flecs
+  sources.
+- **Exports:** an export filter adds `Messy/Data/*.yaml`, since the engine loads `GD.yaml` at run
+  time (mods); another excludes `Loum/`, `Docs/`, the tests and the sources outside the game.
+- **The direction stays one way:** Messy depends on Loum, never the reverse (the analyzer's
+  `Loum.*` → `Messy.*` check). When the RTS starts, `git filter-repo` keeps `Loum/` and
+  `addons/loum_godot/` with their history to make Loum's own repo.
+- **A path is a namespace:** `Loum/Ecs/` is `Loum.Ecs` and `Messy/Game/` is `Messy.Game`, so
+  the namespace-scoped analyzer rules match the folders. `Loum.csproj` sits at the top of
+  `Loum/` and excludes `Tools/`, `Native/` and `Tests/` (the same `DefaultItemExcludes` as the
+  root project). `Directory.Build.props` picks the profile by path: sim for `Loum/` (minus
+  `Tools/` and `Tests/`) and `Messy/Game/`, presenter for `addons/loum_godot/` and
+  `Messy/Presenter/`.
+- **One test project per half**, its folders mirroring the code (`Loum/Tests/Core/` tests
+  `Loum/Core/`). The analyzer tests are a folder of `Loum.Tests`, which references both `Loum` and
+  `Loum.Analyzers`. Test projects get no sim profile, or the rules under test would fire on the
+  tests themselves.
+- **`net10` everywhere but the two compiler plugins:** `Loum.Analyzers` and
+  `Loum.Content.Generator` target `netstandard2.0`, since they're loaded by whichever process
+  hosts the compiler (Visual Studio runs it on .NET Framework). They still use the latest C#,
+  and they never ship.
+- **The native library** is built by CMake presets (MSVC, Clang, GCC). An MSBuild target copies
+  the built `loum_native` into `artifacts/` and to where Godot loads it, so `dotnet build` and
+  Godot both find it.
+- **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
+  the generator at build time.
 
 ### The native library
 
@@ -158,7 +247,7 @@ back into C# everywhere.
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
   a stable engine service can move to C++ the same way (see "Moving parts to native").
-- One repo for now. When the RTS starts, the engine projects and `Native/` move to their own repo.
+- One repo for now (see "Repo layout"). When the RTS starts, Loum moves to its own repo.
 - **All C# targets `net10`** (decided 2026-10-26): modern C# everywhere. Unity compatibility is
   deferred until Unity runs modern .NET; a port would then mostly be retargeting, since the
   architecture already keeps Godot and Unity out of the sim and callbacks out of the binding.
@@ -779,6 +868,6 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next topics: laying out the projects in the repo (with what becomes of `SoftwareBrewer`'s trait
-model next to Flecs), then how condition and effect trees are stored. Later, when the code needs
-them: the avoidance and collision trial, and how mod files combine.
+Next: create the layout of "Repo layout" (`SoftwareBrewer` and the old `Core` model are dropped),
+then decide how condition and effect trees are stored. Later, when the code needs them: the
+avoidance and collision trial, and how mod files combine.

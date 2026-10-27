@@ -93,6 +93,20 @@ containers predate the data and give way to Flecs components.
 - **Kernels are pure functions over arrays**: blocks of component memory in, results out, no
   state of their own, no callbacks. They're easy to test in isolation and to replay from their
   inputs.
+- **How the game loop reaches a kernel.** Gameplay never calls a kernel itself:
+  1. a `Messy.Game` system **asks** a `Loum.Core` service, for example
+     `sim.Navigation.RequestPath(worker, target)`, and the request is queued;
+  2. the service's phase in `Loum.Core` (movement, for paths and avoidance) **drains the queue
+     once per tick, sorted by `SimId`**, and hands the whole batch to a kernel wrapper in
+     `Loum.Ecs` (`Kernels.FindPaths(...)`, `Kernels.Avoid(...)`), which turns spans into pointers;
+  3. **one P/Invoke per batch** (or per block for per-entity kernels like avoidance) reaches the
+     `loum_ecs_kernel_*` export in `loum_ecs.h`, which runs the C++ kernel;
+  4. the kernel **writes its results in place** in the Flecs components (`Path`, `Velocity`,
+     `Pos`), and the next C# systems read them as spans. Nothing is copied back.
+  The engine, not the game, decides when and in which order a kernel runs, so the result is the
+  same on every machine, and the queue keeps `Messy.Game` free of native calls. The kernel
+  wrappers are `internal` to the `Loum` assembly, so `Messy.Game`, a separate assembly, can't
+  call them: the compiler enforces it.
 
 ### Our Flecs binding: the `Loum.Ecs` namespace
 
@@ -111,7 +125,7 @@ back into C# everywhere.
   ready for Unity's IL2CPP should Unity ever be a target. The trial's version targets
   `netstandard2.1` and works unchanged.
 - **Only what we use:** worlds, components registered from C# structs (size and alignment),
-  entities, pairs, prefabs and `IsA`, deletion policies (`OnDeleteTarget`, `ChildOf`), deferral,
+  entities, pairs, prefabs and `IsA`, deletion policies (`ChildOf` for gameplay; see "Corner cases"), deferral,
   queries, lookups.
 - **Iteration is a `foreach` over `ref struct`s:** `foreach (var chunk in query)`, one chunk
   per table, each owned term as a `Span<T>` straight on Flecs memory (`chunk.Field<T>(i)`), and
@@ -167,7 +181,8 @@ back into C# everywhere.
 - The loaded data becomes Flecs prefabs (`family_*`, `faction_*`, `unit_*`... with their `IsA`
   chain). Spawning a unit is `world.Entity().IsA(prefab)`: it gets its own copy of per-unit state
   and shares everything else.
-- **Hot reload** in dev is the loader reloading the file; the diagnostics go to the editor.
+- **Hot reload** in dev is the loader reloading the file, then save, rebuild the world, load
+  (see "Corner cases"); the diagnostics go to the editor.
 
 ## Overview
 
@@ -307,6 +322,93 @@ The rule left for a presenter is: use the kit's nodes, and never compute gamepla
 - **Command payloads can be variable-length** (the RTS's "these 30 units, move here").
 - **The data hash is checked at startup** (see `Messy.Content`).
 
+## Corner cases
+
+Found in a review of the architecture on 2026-10-27, then redesigned so that most of them can't
+happen instead of being guarded: each risky operation gets a single way to happen, safe by
+construction. Seven are removed, three are reduced, and three are inherent and handled.
+
+### Removed by design
+
+1. **The machine's culture.** On a `fr-FR` machine, `decimal.Parse("2.5")` expects `"2,5"` and
+   string sorts follow the culture. **Design:** the sim never parses, formats or sorts text at
+   run time: it uses integer handles and sorts by `SimId` or def index. Only `Loum.Authoring`
+   reads text. The process keeps its normal culture, so the presenter formats numbers for the
+   player's locale. **Enforced by** BannedApiAnalyzers in `Loum.Core`, `Loum.Ecs` and
+   `Messy.Game` (`*.Parse`, `string.Compare`, `string.Format`, `CultureInfo.CurrentCulture`),
+   and CA1304, CA1305, CA1307, CA1309, CA1310 and CA1311 as errors in `Loum.Authoring`.
+2. **Refs and spans invalidated by a structural change.** Adding or removing a component moves
+   the entity to another Flecs table, and a `ref T` would point to freed memory. **Design:**
+   gameplay has no immediate structural API. Spawn, destroy, add and remove are always queued
+   and applied by `Loum.Core` between two systems; a spawn gets its `SimId` at once and is
+   visible from the next system. A `ref` local can't outlive its method (C# ref safety), and a
+   system is one method, so no ref ever sees a structural change. **Enforced by** the type
+   system: the immediate API is `internal` to `Loum`.
+3. **`GD.yaml` hot reload with living units.** A removed def still has instances, a point has
+   moved, a stat is gone. **Design:** a data reload is save, rebuild the world from the new
+   data, load. It's the save path, already tested at every build; instances of a removed def
+   are dropped with a warning. Multiplayer has no reload. **Enforced by** construction: there is
+   no other reload code.
+4. **Mod ids that `Messy.Content` doesn't know.** **Design:** presenters pick visuals from data
+   (sprite and icon paths in `GD.yaml`, a default visual when one is missing), never by
+   branching on a unit, building or resource id. Generated constants remain for channels,
+   commands and kinds, which mods can't add (mods add data, not code). Mod ids get indexes
+   after the base game's ones, so base constants stay valid and the startup hash covers the base
+   file. **Enforced by** an analyzer in the presenter profile: no `switch` or comparison on a
+   def id; a startup warning for a mod def without a visual.
+5. **Interpolation after a spawn or a teleport.** The two positions are far apart, and the unit
+   slides across the map for one frame. **Design:** gameplay can't write `Position`. Only
+   `Loum.Core` moves entities: movement is interpolated, and every other write (spawn,
+   teleport) bumps a position epoch carried by the snapshot. `EntityViews` snaps whenever the
+   epoch changes. **Enforced by** the type system (`Position` has read-only properties and an
+   `internal` constructor) and an analyzer (no whole-value write to an engine-owned component
+   outside `Loum`).
+6. **Godot locking the native library.** Once loaded, `loum_native` is locked on Windows, so it
+   can't be rebuilt with the editor open. **Design:** our `SetDllImportResolver` loads a copy
+   named by the library's content hash, never the build output. Builds are never blocked, and
+   the editor picks up a rebuilt library at its next assembly reload. **Enforced by** the
+   resolver, the only way the library is loaded.
+7. **WFC never converging.** **Design:** WFC can't fail. The tile set must contain a tile
+   compatible with every tile in every direction (grass is the natural one), so every cell
+   always keeps an option: no backtracking, no reroll. Global guarantees (camp reachable, trees
+   and food nearby) are repaired instead of rerolled: carve a path, place what's missing,
+   deterministically. **Enforced by** an Authoring check on the tile set, and a test over many
+   seeds that every map meets the guarantees.
+
+### Reduced
+
+8. **C# hot reload changing a component's layout.** Flecs keeps the size it registered.
+   **Design:** gameplay hot reload is for method bodies. A change to a component's fields
+   needs a restart, and the dev build reloads the last autosave. **Enforced by** a dev-only
+   layout hash at registration, as a backstop if hot reload ever applies a layout change.
+9. **Silent native cleanup.** Flecs removes the relations of a destroyed entity without telling
+   anyone. **Design:** no Flecs cleanup policy on gameplay relations (only `ChildOf`), and every
+   destroy happens in one *reaper* step at the end of the tick: it lists the dependents, queues
+   their events in `SimId` order, then deletes. **Enforced by** the type system (the raw
+   `Destruct` is `internal` to `Loum`) and an analyzer (`OnDeleteTarget` and other cleanup
+   policies are only allowed in `Loum.Ecs`).
+10. **`SimId` overflow.** **Design:** `SimId` wraps an `int64`. **Enforced by** the type system:
+    `SimId` is a struct, never a bare integer.
+
+### Inherent, handled
+
+11. **Saves across game versions.** Data outlives code. **Design:** a save stores each
+    component's schema (field names and kinds); the loader maps fields by name, gives new
+    fields their default, and a renamed field carries `[FormerName("...")]`. Def references are
+    saved by key (see "Save and load"), never as `Id<T>` indexes, which shift when `GD.yaml`
+    changes. **Enforced by** an analyzer (a struct used as a component must carry `[State]`,
+    `[Trait]` or `[Tag]`, so nothing escapes the save) and tests loading the saves of previous
+    releases, kept as golden files.
+12. **Two players' commands conflicting on one tick.** **Design:** a tick's commands are applied
+    in (player, sequence number) order; the second gets `CommandRejected`. **Enforced by** the
+    engine (commands only enter through one queue) and a lockstep test with conflicting
+    commands.
+13. **A native crash** kills the process with no C# stack trace. **Design:** the native surface
+    stays small (kernels are pure functions over arrays, Flecs is reached only through
+    `Loum.Ecs`); dev builds use Flecs' debug build, whose asserts catch misuse, and a crash
+    handler writes minidumps. **Enforced by** the build presets and the native tests run under
+    ASan in CI.
+
 ## Shared rules
 
 A rule the UI needs (can this building go here?) is a pure sim function over a read-only
@@ -397,7 +499,14 @@ Three levels, from the most reliable to the least:
 | no integer overflow | `<CheckForOverflowUnderflow>` in debug builds | runtime, in tests |
 | block-based engine services | analyzer heuristic: `entity.Get<T>()` inside a loop over a `chunk`, "use `chunk.Field`" | partial |
 | extension points are queues | API design: registration only accepts queue handlers | full |
+| gameplay never calls a kernel | type system: the kernel wrappers in `Loum.Ecs` are `internal` to the `Loum` assembly; `Messy.Game` asks `Loum.Core` services instead | full |
 | services behind small APIs | `internal` visibility, plus a check that `Loum.*` never references `Messy.*` | full |
+| no text parsing, formatting or sorting in the sim | BannedApiAnalyzers in `Loum.Core`, `Loum.Ecs`, `Messy.Game` (`*.Parse`, `string.Compare`, `string.Format`, `CultureInfo.CurrentCulture`); CA1304, CA1305, CA1307, CA1309, CA1310, CA1311 as errors in `Loum.Authoring` | full |
+| structural changes only queued | type system: the immediate structural API is `internal` to `Loum` | full |
+| destroys only in the reaper step | type system: the raw `Destruct` is `internal` to `Loum`; analyzer: cleanup policies only in `Loum.Ecs` | full |
+| engine-owned components (`Position`) written only by `Loum.Core` | type system: read-only properties, `internal` constructor; analyzer: no whole-value write outside `Loum` | full |
+| every component is saved | analyzer: a struct used as a component must carry `[State]`, `[Trait]` or `[Tag]` | full |
+| `SimId` is never a bare integer | type system: `SimId` is a struct wrapping an `int64` | full |
 
 ### The binding (the `Loum.Ecs` namespace, checked with the sim's profile)
 
@@ -415,6 +524,7 @@ Three levels, from the most reliable to the least:
 | no hand-made tick conversions | type system: `Loum.Presentation` exposes `SimTime`, not an `int` of ticks, with no implicit conversion | full |
 | no `Random` or real time in commands | analyzer heuristic: a `Commands.*` argument computed from `Random` or `Time` | partial |
 | every event kind and channel bound or ignored | analyzer: the lists are known at compile time (generated in `Messy.Content`), so unbound ones are reported like a non-exhaustive `switch` | full; replaces the runtime coverage check |
+| visuals come from data, never from a branch on a def id (mod content) | analyzer: no `switch` or comparison on a unit, building or resource id | full |
 
 ### What analyzers can't enforce
 
@@ -423,6 +533,10 @@ Three levels, from the most reliable to the least:
 - **Whether a system is really order-independent**: the checksum tests (save/load, reversed
   order), as in the trials.
 - **"No game logic in the presenter"** in the broad sense: code review.
+- **The corner cases that only show at run time** (see "Corner cases"): a component layout
+  changed by a hot reload is caught by a dev-only hash; a mod def without a visual gives a
+  startup warning; old saves, same-tick command conflicts and the map guarantees are covered by
+  tests (golden saves, a lockstep test, many seeds); native code runs under ASan in CI.
 
 ### Setup
 
@@ -559,15 +673,17 @@ and every game's own rules (`Messy.Game` is C# by design).
     every draw comes from our generator. Existing implementations typically use float entropy
     and `<random>`, so a library such as fast-wfc (C++, MIT) would be a starting point to adapt,
     not a dependency used as is.
-  - **Contradictions:** WFC can reach a cell with no option left. The kernel backtracks with a
-    capped budget (DeBroglie, a C# library, shows full backtracking with non-local constraints),
-    then rerolls deterministically with `seed + attempt` if the budget runs out.
+  - **No contradictions:** WFC can reach a cell with no option left. Here it can't: the tile set
+    must contain a tile compatible with every tile in every direction (grass), checked by
+    Authoring, so every cell always keeps an option. No backtracking, no reroll; the price is
+    that no tile can strictly forbid that one as a neighbour.
   - **Large maps (the RTS):** solved in blocks, each constrained by its neighbours' borders, as
     in Model Synthesis and in modular WFC; a 2023 paper names whole-map complexity and
     backtracking as WFC's limits at large scale. At 64 × 64, a single solve is enough.
   - **Global guarantees** (the camp reachable, enough trees and food nearby) are beyond what
-    local adjacency rules can express. The camp area is pinned before collapsing, and a
-    flood-fill check follows, with a deterministic reroll if it fails.
+    local adjacency rules can express. The camp area is pinned before collapsing, then a
+    deterministic repair pass follows: a flood fill finds what isn't reachable and carves a
+    path, and missing trees or food are placed.
   - Not settled, in the "Map layout" topic of `Core/GD.backlog.md`: the tile set and its rules,
     whether noise sets the large shapes (lakes, rock) with WFC filling the local detail, and how
     map objects are placed.

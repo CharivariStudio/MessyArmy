@@ -8,14 +8,22 @@ Messy is an early-stage, engine-agnostic game simulation core in C# (factions, f
 needs, traits). The core is meant to be consumed by a Unity or Godot presentation layer later, so it
 must not depend on any engine.
 
+## Transition: the old code is in `Legacy/`
+
+The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. Until the new projects
+replace it, the old code lives under `Legacy/` with its relative paths unchanged: every `Core/`,
+`Authoring/`, `Runner/` and `Tests/` path below is under `Legacy/`. This file gets rewritten for the
+new layout once it exists.
+
 ## Build and run
 
-- Clone with submodules: `git submodule update --init` (`Core/SoftwareBrewer` is required to build).
-- Build: `dotnet build Messy.sln` (net10.0, nullable enabled).
-- Check the game data: `dotnet run --project Runner -- check Core/GD.yaml`. It prints every error and
+- Clone with submodules: `git submodule update --init` (`Legacy/Core/SoftwareBrewer` is required to
+  build).
+- Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
+- Check the game data: `dotnet run --project Legacy/Runner -- check Legacy/Core/GD.yaml`. It prints every error and
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
   any `GD.yaml` edit. `bake` instead of `check` builds the Core definitions and lists them.
-- Tests: `dotnet test Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
+- Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
 
 ## Layout and architecture

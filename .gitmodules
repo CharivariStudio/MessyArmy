@@ -1,3 +1,3 @@
 [submodule "SoftwareBrewer"]
-	path = Core/SoftwareBrewer
+	path = Legacy/Core/SoftwareBrewer
 	url = https://forgejo.nchomelab.ovh/ncadmin/SoftwareBrewer.git

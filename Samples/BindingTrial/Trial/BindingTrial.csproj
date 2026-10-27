@@ -13,8 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Messy.Ecs\Messy.Ecs.csproj" />
-    <ProjectReference Include="..\..\..\Core\Core.csproj" />
-    <ProjectReference Include="..\..\..\Authoring\Authoring.csproj" />
+    <ProjectReference Include="..\..\..\Legacy\Core\Core.csproj" />
+    <ProjectReference Include="..\..\..\Legacy\Authoring\Authoring.csproj" />
   </ItemGroup>
 
   <ItemGroup>

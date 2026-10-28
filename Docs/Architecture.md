@@ -25,12 +25,15 @@ all of Loum and bring its own `<Game>.Game` and `<Game>.Content`. The trial prot
 ## What's C# and what's C++
 
 **Everything the team writes is C#:** the sim (`Loum.Core`, `Messy.Game`), the `GD.yaml`
-loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), the presenter-facing API
+loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), the only door to the native library
+(`Loum.Interop`), the presenter-facing API
 (`Loum.Presentation`), `Messy.Content`, the `loum_godot` kit and the Godot presenter, the `loum` CLI and the tests.
 
 **C and C++ live in one native library, `loum_native`, and nowhere else:**
 - **Flecs** (C): stores every component. A submodule, compiled from source.
-- **`loum_ecs.h`** (C): our flat layer, the only thing the C# binding calls.
+- **Our C headers** (C): `loum_native.h` (export macro, the library's ABI version),
+  `loum_ecs.h` (our flat layer over Flecs) and one header per kernel family (`loum_path.h`,
+  `loum_wfc.h`...). They're the only things C# calls, through `Loum.Interop`.
 - **The kernels** (C++20): pathfinding, flow fields, ORCA, spatial queries, and map generation
   with Wave Function Collapse; Box2D as a candidate.
 
@@ -50,11 +53,12 @@ Loum, one assembly                                               C#
 ├─ Loum.Presentation  presenter units, command envelope
 ├─ Loum.Core          tick, rules, save, checksum                ◀── Messy.Game: plugs in
 ├─ Loum.Authoring     loads GD.yaml, creates the prefabs         ◀── GD.yaml
-└─ Loum.Ecs           our Flecs binding                          ◀── Messy.Game: queries, spans
+├─ Loum.Ecs           our Flecs binding                          ◀── Messy.Game: queries, spans
+└─ Loum.Interop       loads the library, every native import     used by Loum.Ecs, kernel APIs
    │  native boundary: P/Invoke, once per block, no callbacks
 loum_native, one native library                                  C / C++
 ├─ Flecs              stores every component                     C
-├─ loum_ecs.h         our C layer: wraps Flecs, exposes kernels  C
+├─ loum_*.h           our C layer: wraps Flecs, exposes kernels  C
 └─ kernels            JPS, ORCA, WFC                             C++
 
 Messy.Content         generated from GD.yaml at build time       C#, generated
@@ -67,7 +71,7 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 | `Loum/Native/` → `loum_native` | C and C++20 | Flecs (C, submodule), our C layer `loum_ecs.h`, the C++ kernels (pathfinding, flow fields, ORCA, spatial queries, map generation with WFC; Box2D as a candidate) |
 | `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
-| `Loum.Content.Generator` | C# (Roslyn, `netstandard2.0`) | writes the constants of a game's data |
+| `Loum.Generators` | C# (Roslyn, `netstandard2.0`) | the generators: a game's constants from its data, queries, component registration |
 | `Messy.Content` | C# (generated) | Messy's constants, typed commands and command/event kinds, generated from its `GD.yaml` |
 | `loum_godot` | C# (Godot addon) | the Godot kit |
 | `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
@@ -103,13 +107,17 @@ Messy/                             the repo, and the Godot project root (res://)
 │  ├─ Core/                        Loum.Core: tick, SimId, rules, save, checksum
 │  ├─ Authoring/                   Loum.Authoring: loads, checks, bakes GD.yaml
 │  ├─ Ecs/                         Loum.Ecs: our Flecs binding
+│  ├─ Interop/                     Loum.Interop: loads loum_native, every native import
 │  ├─ Presentation/                Loum.Presentation: snapshot, events, envelope
 │  ├─ Tools/
-│  │  ├─ Loum.Content.Generator/   Roslyn: constants from a game's data
+│  │  ├─ Loum.Generators/          Roslyn: content, queries, components
 │  │  ├─ Loum.Analyzers/           the rules, plus BannedSymbols files
-│  │  └─ Loum.Cli/                 the loum CLI: check, bake, run
+│  │  ├─ Loum.Cli/                 the loum CLI: check, bake, run
+│  │  └─ Coverage/                 Coverage.cs: the C# and native coverage report
 │  ├─ Native/                      loum_native, CMake presets
-│  │  ├─ include/loum_ecs.h        the only entry point
+│  │  ├─ Toolchain.props           the pinned clang, CMake and Ninja (URL + SHA-256)
+│  │  ├─ Native.targets            fetches them, builds loum_native in dotnet build
+│  │  ├─ include/                  loum_native.h, loum_ecs.h, one header per kernel family
 │  │  ├─ src/ecs/                  our C layer over Flecs
 │  │  ├─ src/kernels/              JPS, flow fields, ORCA, PIBT, WFC
 │  │  ├─ extern/flecs/             submodule, pinned; .gdignore
@@ -162,13 +170,38 @@ Messy/                             the repo, and the Godot project root (res://)
   `Loum/Core/`). The analyzer tests are a folder of `Loum.Tests`, which references both `Loum` and
   `Loum.Analyzers`. Test projects get no sim profile, or the rules under test would fire on the
   tests themselves.
+- **Coverage from the start** (decided 2026-10-28): `dotnet run --file
+  Loum/Tools/Coverage/Coverage.cs` writes one HTML report (`artifacts/coverage/report`) and
+  prints a summary per assembly. C# is measured by coverlet (tests and generated code left out,
+  `coverage.runsettings`); our native sources by Clang's source-based coverage, through the
+  `clang-coverage` preset (`LOUM_COVERAGE`, on our sources only, never Flecs). The tool builds
+  that preset and points the tests at it with `LOUM_NATIVE_DIR`, which the binding's loader
+  honours; every process that loads it (the C# tests, later the native tests) writes a
+  `.profraw`, merged by `llvm-profdata` and exported as lcov for ReportGenerator (pinned in
+  `dotnet-tools.json`). `-- --no-native` skips the native part. No threshold yet: a gate on
+  `Loum` comes once `Loum.Core` exists.
 - **`net10` everywhere but the two compiler plugins:** `Loum.Analyzers` and
-  `Loum.Content.Generator` target `netstandard2.0`, since they're loaded by whichever process
+  `Loum.Generators` target `netstandard2.0`, since they're loaded by whichever process
   hosts the compiler (Visual Studio runs it on .NET Framework). They still use the latest C#,
   and they never ship.
-- **The native library** is built by CMake presets (MSVC, Clang, GCC). An MSBuild target copies
-  the built `loum_native` into `artifacts/` and to where Godot loads it, so `dotnet build` and
-  Godot both find it.
+- **`dotnet build` builds the native library** (decided 2026-10-28), so it always matches its
+  sources: `Loum/Native/Native.targets`, imported by `Loum.csproj`, runs CMake's `clang` preset
+  before the C# compile and copies `loum_native` next to every project that references Loum
+  (tests, the CLI, Godot's output). An unchanged library costs CMake's up-to-date check.
+  `-p:LoumBuildNative=false` skips it, `-p:LoumNativePreset=` picks another preset; the `msvc`
+  and `gcc` presets stay for the checksum tests, run by hand.
+- **The toolchain installs itself, even for artists** (decided 2026-10-28). Nobody installs a
+  compiler: `Toolchain.props` pins clang (llvm-mingw on Windows, LLVM's official release on
+  Linux, both clang 21.1.6), CMake and Ninja by URL and SHA-256. The first build fetches what's
+  missing into a per-user cache (`%LOCALAPPDATA%/Loum/toolchain`, `~/.local/share/Loum/toolchain`),
+  checks each hash (a mismatch installs nothing), extracts and stamps it; a bump is one line
+  changed, fetched by everyone's next build. The `clang` preset reads the compiler from the
+  cache (`cmake/loum-clang.cmake`), never from `PATH`. What a machine still needs: the .NET SDK,
+  Godot .NET and Git, plus on Linux the system's C library files (`build-essential`), which the
+  build names when they're missing. Windows downloads 225 MB once; Linux 1.9 GB once, of which
+  only the compiler, the archiver, the coverage tools and clang's runtimes are kept (~420 MB of
+  8 GB; a trimmed archive on our Forgejo can replace it by changing one URL and hash). A tool is
+  fetched again when its URL or keep list changes. Written as an inline MSBuild task in C#, no script language.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 
@@ -180,8 +213,9 @@ Messy/                             the repo, and the Godot project root (res://)
   preset per platform and compiler). Third-party code (Flecs, later Box2D...) comes in as **git
   submodules** pinned to a release tag. Upgrading one is a deliberate change that the checksum
   tests must pass.
-- **The C layer (`loum_ecs.h`)** is the only entry point of the native library: it wraps Flecs
-  and also exports the kernels, so C# reaches both through `Loum.Ecs`. It exposes flat
+- **The C layer (`include/`)** is the only entry point of the native library: `loum_ecs.h`
+  wraps Flecs, and each kernel family has its own header (`loum_path.h`, `loum_wfc.h`), all
+  including `loum_native.h`. C# reaches every one of them through `Loum.Interop`. It exposes flat
   functions, opaque handles and plain types only.
   It hides Flecs' own structs (for example `ecs_iter_t`, returned by value and changing between
   versions), so C# never depends on their layout, and nothing in it calls back into C#.
@@ -193,9 +227,10 @@ Messy/                             the repo, and the Godot project root (res://)
      `sim.Navigation.RequestPath(worker, target)`, and the request is queued;
   2. the service's phase in `Loum.Core` (movement, for paths and avoidance) **drains the queue
      once per tick, sorted by `SimId`**, and hands the whole batch to a kernel wrapper in
-     `Loum.Ecs` (`Kernels.FindPaths(...)`, `Kernels.Avoid(...)`), which turns spans into pointers;
+     `Loum.Interop` (`Kernels.FindPaths(...)`, `Kernels.Avoid(...)`), which turns spans into
+     pointers;
   3. **one P/Invoke per batch** (or per block for per-entity kernels like avoidance) reaches the
-     `loum_ecs_kernel_*` export in `loum_ecs.h`, which runs the C++ kernel;
+     kernel's export (`loum_path_*` in `loum_path.h`), which runs the C++ kernel;
   4. the kernel **writes its results in place** in the Flecs components (`Path`, `Velocity`,
      `Pos`), and the next C# systems read them as spans. Nothing is copied back.
   The engine, not the game, decides when and in which order a kernel runs, so the result is the
@@ -208,8 +243,9 @@ Messy/                             the repo, and the Godot project root (res://)
 A namespace of the `Loum` assembly, not a project of its own (decided 2026-10-26): the binding
 and the engine always ship together, and one assembly is simpler. On the C++ side, the same name is
 `namespace loum::ecs`, with the `loum_ecs_*` prefix on the C functions, since a C ABI has no
-namespaces. Two analyzer rules keep what a separate assembly guaranteed: `Entity`'s raw Flecs id,
-and `unsafe` code and native imports, are only allowed inside `Loum.Ecs`.
+namespaces. Two analyzer rules keep what a separate assembly guaranteed: `Entity`'s raw Flecs id
+is only accessible inside `Loum.Ecs`, and native imports only inside `Loum.Interop` (`unsafe`
+inside both, since `Loum.Ecs` turns Flecs pointers into spans).
 
 Chosen over Flecs.NET, which lags Flecs (4.0.4 against 4.1.6), has no Android natives, and calls
 back into C# everywhere.
@@ -222,18 +258,71 @@ back into C# everywhere.
 - **Only what we use:** worlds, components registered from C# structs (size and alignment),
   entities, pairs, prefabs and `IsA`, deletion policies (`ChildOf` for gameplay; see "Corner cases"), deferral,
   queries, lookups.
-- **Iteration is a `foreach` over `ref struct`s:** `foreach (var chunk in query)`, one chunk
-  per table, each owned term as a `Span<T>` straight on Flecs memory (`chunk.Field<T>(i)`), and
-  each inherited term as one shared value (`chunk.Shared<T>(i)`). The compiler disposes the
-  native iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past
-  the loop.
+- **Typed and narrow for gameplay** (decided 2026-10-27). `Messy.Game` sees an `Entity` with no
+  readable id, components named by type (`Get<T>`, `GetMut<T>`, `Has<T>`), relations by type,
+  and structural changes only queued (`sim.Structure.Remove<Hungry>(unit)`, applied between
+  systems). Everything raw is `internal` to the `Loum` assembly: `ulong` ids, immediate
+  `Add`/`Remove`/`Set`/`Destruct`, deferral and pointers. `Loum.Core` uses it to build prefabs
+  and apply queued changes; the compiler keeps everyone else out.
+- **An `Entity` is just its id** (decided 2026-10-28): `readonly struct Entity { internal
+  readonly ulong Id; }`, 8 bytes, so components can hold one (`Digests.Waste`, a target) and
+  saves write its `SimId`. Operations go through the world or the sim
+  (`sim.Get<NeedValue>(unit, hunger)`), never through the entity itself. A short-lived
+  `ref struct` (world + entity) for fluent code can come later without changing it.
+- **Queries are types, written by a generator** (`Loum.Generators`):
+  ```csharp
+  [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
+  partial struct NeedsQuery;              // built once, when the system is registered
+
+  foreach (var chunk in _needs)           // one chunk per table (and per value of $need)
+  {
+      Span<NeedValue> values = chunk.NeedValue;  // a written term: a span on Flecs memory
+      NeedLimits limits = chunk.NeedLimits;      // a shared term: one value for the chunk
+  }
+  ```
+  Each term is a named property, so a term the query didn't declare doesn't compile. `Write`
+  gives a `Span<T>`, `Read` a `ReadOnlySpan<T>`. Whether a term is a span or one value comes from
+  the component's declaration: `[Shared]` components live on prefabs only (Flecs'
+  `OnInstantiate: Inherit`) and are read as one value per chunk, never written (`[Write<T>]` on
+  one is a generator error); every other component is copied onto each instance at spawn
+  (`OnInstantiate: Override`). A `$name` variable makes Flecs match several terms on the same
+  target, and `chunk.<Name>` says which one this chunk holds. Iteration follows Flecs' tables, so
+  a system whose result depends on order sorts by `SimId`. The compiler disposes the native
+  iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past the
+  loop.
+- **Components are registered by the generator:** one `RegisterComponents(World)` per assembly,
+  from every struct marked `[State]`, `[Trait]` or `[Tag]` (plus `[Shared]`), with size,
+  alignment, inherit-or-copy rule, field list (the save schema) and layout hash. `Loum.Core`
+  calls the engine's, then the game's, at startup.
+- **A query reaches C as a plain array of terms** (decided 2026-10-28), written by the generator:
+  ```c
+  typedef struct { uint64_t first, second; int32_t second_var; int32_t inout; } loum_term;
+  loum_query* loum_query_new(loum_world*, const loum_term* terms, int32_t count,
+                             const char* const* var_names, int32_t var_count);
+  ```
+  Ids, not names: nothing to resolve at startup, nothing to misspell. The C side fills
+  `ecs_query_desc_t`, so C# never depends on Flecs' structs. `loum_query_str` prints a query
+  in Flecs' query language for debugging.
+- **One native call per chunk** (decided 2026-10-28): `loum_iter_next` fills a `loum_chunk` on
+  C#'s stack (row count, entities, one pointer per term, `self_mask`, the value of each
+  variable), and the generated properties read it with no further call. `LOUM_MAX_TERMS` (16)
+  and `LOUM_MAX_VARS` (4) are checked by the generator. In dev builds a `[Shared]` term whose
+  `self_mask` bit says owned (a `NeedLimits` set on a unit) throws instead of reading row 0.
 - **Flecs rules from the trials:** no `.` in entity names (Flecs reads it as a path separator);
   Flecs ids are never used for ordering or saves (`SimId` is); Flecs' own JSON is for debugging
   only, saves use our format; no Flecs systems or observers, since our systems run their queries
   themselves, in a fixed order.
-- Each presenter says where the native library is: in Godot, a `NativeLibrary.SetDllImportResolver`
-  (Godot only resolves native libraries listed in `deps.json`, and `Assembly.Location` is empty);
-  in Unity, the Plugins import settings.
+- **`Loum.Interop` is the only door to `loum_native`** (decided 2026-10-28). The library holds
+  the Flecs layer and every kernel, so loading it isn't the binding's job: `Loum.Ecs` and the
+  kernel APIs (`Loum.Map`...) both call `Loum.Interop`, which holds every `[LibraryImport]`
+  (`internal`, one partial `Native` file per C header), the span-to-pointer wrappers, and the
+  single resolver (.NET allows one per assembly). The resolver looks in `LOUM_NATIVE_DIR`
+  (coverage, a debug build of the library), then the directory the host set
+  (`LoumNative.SetDirectory`, before the first world), then .NET's default probing (tests, the
+  CLI). On the first load it checks `loum_abi_version()` (one version for the whole library,
+  in `loum_native.h`) against the C# constant, so a stale library fails with a clear message.
+  Godot passes its directory, since it only resolves native libraries listed in `deps.json` and
+  `Assembly.Location` is empty; Unity uses the Plugins import settings.
 
 ### Engine and Game
 
@@ -264,15 +353,60 @@ back into C# everywhere.
   (`Duration` → ticks, `Percent` → basis points, `Tiles` → milli-tiles) and resolves ids, `is`
   chains and request templates. `loum check` prints every error and warning with its line,
   then the planned words.
-- **One declaration per word**, in C#: the component struct carries the word and its field kinds
-  as attributes, and the loader checks and converts every simple trait from them:
+- **One declaration per word** (decided 2026-10-27, on `needs`): a data struct says what the
+  word may contain in `GD.yaml`, and a `Bake` function turns it into components. The generator
+  writes the reader (allowed and required fields, unit conversion, errors with their line), the
+  `Vocabulary` entry and the registration:
   ```csharp
-  [Trait("digests"), Shared]
-  public struct Digests { [Duration] public int After; [Ref(Section.MapObjects)] public Entity Waste; }
+  [Word("needs", KeyedBy = "need")]         // needs: { <need>: {...} }: one entry per key
+  public partial struct NeedData
+  {
+      [Percent] public long Start;
+      [Rate(UnitKind.Percent), Optional] public Rate? Decay;
+
+      static void Bake(PrefabBuilder prefab, Entity need, in NeedData d)
+      {
+          prefab.Set(need, new NeedValue { Value = d.Start });   // copied to each unit at spawn
+          prefab.Set(need, new NeedLimits { Min = 0, Max = 10_000, Decay = d.Decay ?? Rate.Never });
+      }
+  }
+
+  [State]  public struct NeedValue  { public long Value; }
+  [Shared] public struct NeedLimits { public long Min, Max; public Rate Decay; }
   ```
-  Words with an unusual structure (effects, conditions, `while`, requests) keep a parse
-  function. Adding a simple word means writing its component and its system; `Vocabulary.cs`
-  grows from these declarations.
+  A word whose data is its component can skip `Bake`. Words with an unusual structure (effects,
+  conditions, `while`, requests) keep a parse function. A key under a keyed word (`hunger`)
+  becomes an entity the first time it appears.
+- **Sections are declared the same way** (decided 2026-10-28): the game declares its sections as
+  attributed structs, and the generator writes their readers. The engine only knows that a
+  section has entries, that entries chain by `is` and that each one becomes a prefab:
+  ```csharp
+  [Section("units", Is = "factions", Spawns = true)]   // its prefabs are spawned into instances
+  public partial struct UnitEntry
+  {
+      [Text] public Text Name, Description;
+      [Asset] public AssetRef Icon;
+      [Optional, Condition] public Condition? UnlockWhen;
+  }
+
+  [Section("factions", Is = "families")]               // a prefab in the chain, never spawned
+  [Section("requests", Entity = false)]                // data only, no prefab
+  ```
+  `is` and `traits` are implied by the attribute. `Spawns` replaces the old `HostLevel`: on
+  Flecs a `[State]` component on a prefab is copied into each instance, so the old reason to
+  forbid stateful words on factions (one shared container) is gone. Whether a stateful word may
+  still sit on a faction (copied to all its units) is settled when a word first needs it.
+- **Stats from data are pairs:** each need is `(NeedValue, hunger)` on a unit and
+  `(NeedLimits, hunger)` on its prefab, so the list of needs is `GD.yaml`'s and a unit without a
+  need simply lacks the pair. A start value set on the prefab is copied by Flecs at spawn, so
+  spawning needs no code. Other stats (`destructible.health`, `builder.rate`) follow the same
+  pattern.
+- **Rates are continuous:** a `Rate { amount, every }` is spread evenly, one integer step per
+  tick at the finest grain: the decrement at tick `t` is
+  `⌊amount·(t + phase)/every⌋ − ⌊amount·(t + phase − 1)/every⌋`, with `phase = SimId % every`.
+  Exact over any `every` ticks, no state, and units spawned together don't cross a threshold on
+  the same tick. An `add` in between only changes the value; the next tick's decrement is the
+  same. Values clamp to their limits each tick.
 - The loaded data becomes Flecs prefabs (`family_*`, `faction_*`, `unit_*`... with their `IsA`
   chain). Spawning a unit is `world.Entity().IsA(prefab)`: it gets its own copy of per-unit state
   and shares everything else.
@@ -374,7 +508,7 @@ Decided on 2026-10-27.
   tooltips from the data) lives in Messy's Godot project for now, and moves to a
   `Messy.Presentation` project once a second presenter (Unity) or UI tests without Godot need
   to share it.
-- **`Loum.Content.Generator`**, a Roslyn source generator (`netstandard2.0`), produces them in
+- **`Loum.Generators`**, our Roslyn source generators (`netstandard2.0`), produce them in
   `Messy.Content` from `GD.yaml`, given as an
   `AdditionalFile`. It reads ids in file order, the loader's ordering rule; a test compares every
   constant with the loader's id for the same key. It also embeds a hash of the file, which the
@@ -595,7 +729,20 @@ runs. Expensive questions (a path preview across the map) go as requests answere
   calls; the sim never knows.
 - **A sim thread is a switch in the runner**, not a redesign: the sim ticks on its own thread and
   hands over double-buffered snapshots and event lists, and commands come in through a queue. Use
-  it if ticks get heavy (above ~4 ms) or to catch up quickly (lag, rejoining).
+  it if ticks get heavy or to catch up quickly (lag, rejoining).
+- **The tick budget comes from the frame rate:** a frame that runs a tick pays for it, so a tick
+  under ~2 ms keeps the single-threaded runner smooth at 144 fps (a 6.9 ms frame); above that,
+  the sim thread. Interpolation keeps motion smooth at any frame rate; what's shown is 0 to 1
+  tick behind, a delay set by the tick rate, not the frame rate.
+- **`ticks_per_second` is the game's, never the machine's** (in `GD.yaml`, 20 for Messy). Every
+  machine runs the same ticks, or lockstep, replays and the checksum break. It's chosen from the
+  fastest thing the sim resolves (movement per tick, the shortest duration), responsiveness (a
+  click waits up to one tick) and CPU cost (cost per tick × rate). Changing it makes the checker
+  report the values that no longer convert to whole sim units.
+- **Low-end hardware sets the budget:** the minimum spec is a tick budget on the weakest supported
+  CPU. Below it, a solo game runs slower than real time but stays exact; in multiplayer the
+  slowest peer sets everyone's pace. What adapts per machine is only presentation (frame rate,
+  quality), the sim thread, and how fast ticks run in real time.
 - The adapter never runs code during `Step()`: only events and the snapshot after it.
 
 ## Save and load
@@ -662,7 +809,7 @@ Three levels, from the most reliable to the least:
 | never iterate a `Dictionary` or `HashSet` | analyzer: `foreach`, `.Keys`, `.Values` or LINQ on these types; lookups stay allowed | near-full |
 | no sort without a full tie-break | LINQ `OrderBy` banned in the sim; a `SortBySimId()` helper instead | full |
 | never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
-| `unsafe` code and native imports only in the binding | analyzer: `unsafe`, `[DllImport]` and `[LibraryImport]` only inside `Loum.Ecs` | full |
+| `unsafe` code and native imports only in the binding | analyzer: `[DllImport]` and `[LibraryImport]` only inside `Loum.Interop`; `unsafe` only inside `Loum.Interop` and `Loum.Ecs` | full |
 | all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
 | components without floats or references | `where T : unmanaged`, plus an analyzer on `[Trait]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
@@ -715,7 +862,8 @@ Three levels, from the most reliable to the least:
 - Two rule profiles, applied by `Directory.Build.props` per project category: **sim** (the `Loum`
   assembly and `Messy.Game`) and **presenter**. Inside `Loum`, rules are scoped by namespace:
   the float ban covers every namespace but `Loum.Presentation`, `decimal` is only allowed in
-  `Loum.Authoring`, and `unsafe` and native imports are only allowed in `Loum.Ecs`. Violations are errors in the sim, not
+  `Loum.Authoring`, native imports are only allowed in `Loum.Interop`, and `unsafe` in
+  `Loum.Interop` and `Loum.Ecs`. Violations are errors in the sim, not
   warnings.
 - A suppression needs a justification (`[SuppressMessage(..., Justification = "...")]`), so
   every exception stays visible in review.

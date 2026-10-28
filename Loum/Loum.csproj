@@ -17,4 +17,7 @@
     <InternalsVisibleTo Include="Loum.Tests" />
   </ItemGroup>
 
+  <!-- Builds loum_native (fetching the pinned toolchain on first use) and ships it with Loum. -->
+  <Import Project="Native/Native.targets" />
+
 </Project>

@@ -11,8 +11,9 @@ must not depend on any engine.
 ## Transition: the old code is in `Legacy/`
 
 The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The new projects
-exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; the native library:
-`cmake --preset clang && cmake --build --preset clang` in `Loum/Native`). `Loum/Authoring/` holds
+exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
+builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
+use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`). `Loum/Authoring/` holds
 the generic loader parts; Messy's words are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game
 data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
@@ -38,7 +39,8 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   rules). Follow it, and update it when a decision changes. The plan: the reusable engine is
   named **Loum** and the game stays **Messy**. The sim stays C#: `Authoring` and `Core/Core/Sim`
   grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the `GD.yaml`
-  loader, `Loum.Ecs` for our Flecs binding, `Loum.Presentation` for presenters) and
+  loader, `Loum.Ecs` for our Flecs binding, `Loum.Interop` for every native import,
+  `Loum.Presentation` for presenters) and
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.

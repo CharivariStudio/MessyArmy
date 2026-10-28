@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Writes a game's constants, typed commands and kinds from its GD.yaml. A compiler plugin,
-       so netstandard2.0. -->
+  <!-- The generators: a game's constants, typed commands and kinds from its GD.yaml; queries;
+       component registration with the save schema and layout hash. A compiler plugin, so
+       netstandard2.0. -->
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>

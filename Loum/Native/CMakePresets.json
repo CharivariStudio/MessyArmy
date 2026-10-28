@@ -9,40 +9,41 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
-      "name": "msvc",
-      "inherits": "base",
-      "displayName": "MSVC (run from a VS developer environment)",
-      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
-    },
-    {
       "name": "clang",
       "inherits": "base",
-      "displayName": "Clang (llvm-mingw)",
-      "cacheVariables": {
-        "CMAKE_C_COMPILER": "C:/llvm-mingw/llvm-mingw-20251118-ucrt-x86_64/bin/clang.exe",
-        "CMAKE_CXX_COMPILER": "C:/llvm-mingw/llvm-mingw-20251118-ucrt-x86_64/bin/clang++.exe"
-      }
-    },
-    {
-      "name": "gcc",
-      "inherits": "base",
-      "displayName": "GCC (MSYS2 ucrt64)",
-      "cacheVariables": {
-        "CMAKE_C_COMPILER": "C:/msys64/ucrt64/bin/gcc.exe",
-        "CMAKE_CXX_COMPILER": "C:/msys64/ucrt64/bin/g++.exe"
-      }
+      "displayName": "Clang, pinned (Toolchain.props): what dotnet build uses",
+      "toolchainFile": "${sourceDir}/cmake/loum-clang.cmake"
     },
     {
       "name": "clang-debug",
       "inherits": "clang",
       "displayName": "Clang, debug: Flecs asserts on, for dev builds",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "clang-coverage",
+      "inherits": "clang-debug",
+      "displayName": "Clang, debug, with coverage of our sources (used by Loum/Tools/Coverage)",
+      "cacheVariables": { "LOUM_COVERAGE": "ON" }
+    },
+    {
+      "name": "msvc",
+      "inherits": "base",
+      "displayName": "MSVC (run from a VS developer environment), for the checksum tests",
+      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
+    },
+    {
+      "name": "gcc",
+      "inherits": "base",
+      "displayName": "GCC from PATH, for the checksum tests",
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
     }
   ],
   "buildPresets": [
-    { "name": "msvc", "configurePreset": "msvc" },
     { "name": "clang", "configurePreset": "clang" },
-    { "name": "gcc", "configurePreset": "gcc" },
-    { "name": "clang-debug", "configurePreset": "clang-debug" }
+    { "name": "clang-debug", "configurePreset": "clang-debug" },
+    { "name": "clang-coverage", "configurePreset": "clang-coverage" },
+    { "name": "msvc", "configurePreset": "msvc" },
+    { "name": "gcc", "configurePreset": "gcc" }
   ]
 }

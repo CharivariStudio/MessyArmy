@@ -1,0 +1,46 @@
+<Project>
+
+  <!-- The native toolchain, pinned: every machine (artists, developers, CI) builds loum_native with
+       these exact archives, fetched on the first build by Native.targets into a per-user cache and
+       checked against their SHA-256. Bumping a tool means changing its line here; the next build
+       fetches the new one. Windows and Linux use the same clang version (21.1.6). -->
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <LoumTool Include="llvm-mingw-20251118"
+              Url="https://github.com/mstorsjo/llvm-mingw/releases/download/20251118/llvm-mingw-20251118-ucrt-x86_64.zip"
+              Sha256="d14a2022c095b83404b64a249406478d852821d31beaa32abe31c932832b3538" />
+    <LoumTool Include="cmake-4.4.5"
+              Url="https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-windows-x86_64.zip"
+              Sha256="326c826486d46a23cf9d5a1c9ee3a567d427bdd02c4a34071937a2a675cff004" />
+    <LoumTool Include="ninja-1.13.2"
+              Url="https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip"
+              Sha256="07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65"
+              Strip="0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Linux'))">
+    <!-- 1.9 GB, once per machine: only what the build and coverage use is kept (~420 MB of 8 GB):
+         the compiler, the archiver, the coverage tools and clang's headers and runtimes. -->
+    <LoumTool Include="llvm-21.1.6"
+              Url="https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.6/LLVM-21.1.6-Linux-X64.tar.xz"
+              Sha256="8ac1aadfa96b87b8747f7383d06ed9579f9d5c32a1af7af947b0cfe29d88ac87"
+              Keep="bin/clang bin/clang++ bin/clang-21 bin/llvm-ar bin/llvm-ranlib bin/llvm-profdata bin/llvm-cov lib/clang" />
+    <LoumTool Include="cmake-4.4.5"
+              Url="https://github.com/Kitware/CMake/releases/download/v4.4.5/cmake-4.4.5-linux-x86_64.tar.gz"
+              Sha256="ed85135c5a5135b45e50423cb406dea04ca3338da0b8ef3c9ede963559680be0" />
+    <LoumTool Include="ninja-1.13.2"
+              Url="https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip"
+              Sha256="5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6"
+              Strip="0" />
+  </ItemGroup>
+
+  <!-- Where each tool is found once extracted, for the presets and Coverage.cs. -->
+  <PropertyGroup>
+    <LoumToolchainDir Condition="'$(LoumToolchainDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))/Loum/toolchain</LoumToolchainDir>
+    <LoumLlvmDir Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(LoumToolchainDir)/llvm-mingw-20251118</LoumLlvmDir>
+    <LoumLlvmDir Condition="$([MSBuild]::IsOSPlatform('Linux'))">$(LoumToolchainDir)/llvm-21.1.6</LoumLlvmDir>
+    <LoumCMake>$(LoumToolchainDir)/cmake-4.4.5/bin/cmake</LoumCMake>
+    <LoumNinja>$(LoumToolchainDir)/ninja-1.13.2/ninja</LoumNinja>
+  </PropertyGroup>
+
+</Project>

@@ -138,7 +138,8 @@
 # - Numbers are parsed as decimal. A value that doesn't convert to a whole number of sim units is
 #   a load error, never rounded (0.33s at 20 ticks/s is rejected).
 # - Rates applied every tick are a plain number per second (mobile.speed, builder.rate,
-#   harvester.rate); rates applied in steps are a Rate (needs decay).
+#   harvester.rate); a Rate (needs decay) is spread evenly over its `every`: `amount` in total,
+#   a little each tick, so values move continuously.
 #
 # Modifiers
 # - From the host, everything it inherits, `add: Modifier` effects and `while` grants. They stack as

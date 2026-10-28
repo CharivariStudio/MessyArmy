@@ -6,7 +6,7 @@
   <Folder Name="/Loum/Tools/">
     <Project Path="Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj" />
     <Project Path="Loum/Tools/Loum.Cli/Loum.Cli.csproj" />
-    <Project Path="Loum/Tools/Loum.Content.Generator/Loum.Content.Generator.csproj" />
+    <Project Path="Loum/Tools/Loum.Generators/Loum.Generators.csproj" />
   </Folder>
   <Folder Name="/Loum/Tests/">
     <Project Path="Loum/Tests/Loum.Tests.csproj" />

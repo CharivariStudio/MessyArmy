@@ -1,0 +1,185 @@
+<Project>
+
+  <!-- Builds loum_native as part of `dotnet build` (and Rider's and Godot's builds), so the library
+       always matches its sources. The first build fetches the pinned toolchain (Toolchain.props);
+       after that, an unchanged library costs CMake's up-to-date check (~0.05 s). The library is
+       copied next to every project that references Loum: tests, the CLI, Godot.
+       -p:LoumBuildNative=false skips it; -p:LoumNativePreset=<preset> picks another preset. -->
+
+  <Import Project="Toolchain.props" />
+
+  <PropertyGroup>
+    <LoumNativePreset Condition="'$(LoumNativePreset)' == ''">clang</LoumNativePreset>
+    <LoumNativeSourceDir>$(MSBuildThisFileDirectory)</LoumNativeSourceDir>
+    <LoumNativeBuildDir>$(MSBuildThisFileDirectory)../../artifacts/native/$(LoumNativePreset)</LoumNativeBuildDir>
+    <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">loum_native.dll</LoumNativeFile>
+    <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">loum_native.so</LoumNativeFile>
+    <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">loum_native.dylib</LoumNativeFile>
+    <!-- What the configure step was run with; a change (a toolchain bump) reconfigures from scratch. -->
+    <_LoumNativeConfig>$(LoumCMake)|$(LoumNinja)|$(LoumLlvmDir)</_LoumNativeConfig>
+    <_LoumNativeConfigStamp>$(LoumNativeBuildDir)/.loum-configured</_LoumNativeConfigStamp>
+    <_LoumNativeHint Condition="$([MSBuild]::IsOSPlatform('Linux'))"> On Linux, clang also needs the system's C library files: `sudo apt install build-essential` (or your distro's equivalent).</_LoumNativeHint>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(LoumBuildNative)' != 'false'">
+    <None Include="$(LoumNativeBuildDir)/$(LoumNativeFile)" Link="$(LoumNativeFile)"
+          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="LoumFetchToolchain">
+    <!-- A tool is fetched when its stamp is missing or records another URL or keep list. -->
+    <ItemGroup>
+      <_LoumMissingTool Include="@(LoumTool)" Condition="!Exists('$(LoumToolchainDir)/%(Identity)/.loum-ok')" />
+      <_LoumInstalledTool Include="@(LoumTool)" Exclude="@(_LoumMissingTool)" />
+      <_LoumMissingTool Include="@(_LoumInstalledTool)"
+                        Condition="'$([System.IO.File]::ReadAllText(`$(LoumToolchainDir)/%(_LoumInstalledTool.Identity)/.loum-ok`))' != '%(_LoumInstalledTool.Url) %(_LoumInstalledTool.Keep)'" />
+    </ItemGroup>
+    <LoumFetchTools Condition="'@(_LoumMissingTool)' != ''" Tools="@(_LoumMissingTool)" Destination="$(LoumToolchainDir)" />
+  </Target>
+
+  <Target Name="LoumBuildNative" BeforeTargets="CoreCompile" DependsOnTargets="LoumFetchToolchain"
+          Condition="'$(LoumBuildNative)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+    <ReadLinesFromFile File="$(_LoumNativeConfigStamp)" Condition="Exists('$(_LoumNativeConfigStamp)')">
+      <Output TaskParameter="Lines" PropertyName="_LoumNativeConfigured" />
+    </ReadLinesFromFile>
+
+    <Exec Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfig)'"
+          Command="&quot;$(LoumCMake)&quot; --preset $(LoumNativePreset) --fresh -DLOUM_LLVM_DIR=&quot;$(LoumLlvmDir)&quot; -DCMAKE_MAKE_PROGRAM=&quot;$(LoumNinja)&quot;"
+          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LoumConfigureExit" />
+    </Exec>
+    <Error Condition="'$(_LoumConfigureExit)' != '' and '$(_LoumConfigureExit)' != '0'"
+           Text="loum_native: configuring the '$(LoumNativePreset)' preset failed (see CMake's output above).$(_LoumNativeHint)" />
+    <WriteLinesToFile Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfig)'"
+                      File="$(_LoumNativeConfigStamp)" Lines="$(_LoumNativeConfig)" Overwrite="true" />
+
+    <Exec Command="&quot;$(LoumCMake)&quot; --build --preset $(LoumNativePreset)"
+          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="true">
+      <Output TaskParameter="ExitCode" PropertyName="_LoumBuildExit" />
+    </Exec>
+    <Error Condition="'$(_LoumBuildExit)' != '0'"
+           Text="loum_native: building the '$(LoumNativePreset)' preset failed (see the compiler's output above)." />
+  </Target>
+
+  <!-- Downloads each missing tool, checks its SHA-256, extracts it into its own folder and writes
+       a .loum-ok stamp. Extraction goes to a temporary folder first, so an interrupted fetch never
+       leaves a half tool behind. -->
+  <UsingTask TaskName="LoumFetchTools" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Tools ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Diagnostics" />
+      <Using Namespace="System.IO.Compression" />
+      <Using Namespace="System.Net.Http" />
+      <Using Namespace="System.Runtime.InteropServices" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+Directory.CreateDirectory(Destination);
+using var http = new HttpClient { Timeout = TimeSpan.FromHours(1) };
+
+foreach (var tool in Tools)
+{
+    var name = tool.ItemSpec;
+    var url = tool.GetMetadata("Url");
+    var strip = tool.GetMetadata("Strip") is { Length: > 0 } s ? int.Parse(s) : 1;
+    var keep = tool.GetMetadata("Keep").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+    var zip = url.EndsWith(".zip");
+    var unique = Guid.NewGuid().ToString("N");
+    var archive = Path.Combine(Destination, $"{name}.{unique}{(zip ? ".zip" : ".tar")}");
+    var partial = Path.Combine(Destination, $"{name}.{unique}.partial");
+    var target = Path.Combine(Destination, name);
+
+    try
+    {
+        // Download, with a progress line every 10%.
+        using (var response = http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult())
+        {
+            response.EnsureSuccessStatusCode();
+            var total = response.Content.Headers.ContentLength ?? 0;
+            Log.LogMessage(MessageImportance.High,
+                $"loum_native: fetching {name} ({total / 1048576} MB), once per machine, into {Destination}");
+            using var input = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+            using var output = File.Create(archive);
+            var buffer = new byte[1 << 20];
+            long done = 0, next = total / 10;
+            for (int read; (read = input.Read(buffer, 0, buffer.Length)) > 0;)
+            {
+                output.Write(buffer, 0, read);
+                done += read;
+                if (total > 10 << 20 && done >= next)
+                {
+                    Log.LogMessage(MessageImportance.High, $"loum_native:   {name} {100 * done / total}%");
+                    next += total / 10;
+                }
+            }
+        }
+
+        // Check it's exactly the pinned archive.
+        string hash;
+        using (var stream = File.OpenRead(archive))
+        using (var sha = SHA256.Create())
+            hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        if (hash != tool.GetMetadata("Sha256"))
+        {
+            Log.LogError($"loum_native: {name} doesn't match its pinned SHA-256 (got {hash}). The download is corrupt or was changed; nothing was installed.");
+            return false;
+        }
+
+        // Extract, dropping the archive's top folder(s) and keeping only the listed folders.
+        Directory.CreateDirectory(partial);
+        if (zip)
+        {
+            using var file = ZipFile.OpenRead(archive);
+            foreach (var entry in file.Entries)
+            {
+                var parts = entry.FullName.Split('/');
+                if (parts.Length <= strip || entry.FullName.EndsWith("/")) continue;
+                var relative = string.Join("/", parts.Skip(strip));
+                if (keep.Length > 0 && !keep.Any(k => relative == k || relative.StartsWith(k + "/"))) continue;
+                var path = Path.Combine(partial, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path, overwrite: true);
+            }
+            if (!windows) Run("chmod", $"-R u+x \"{partial}\"");
+        }
+        else
+        {
+            // Windows' own tar (bsdtar), never another one found first on PATH.
+            var tar = windows ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe") : "tar";
+            var members = string.Join(" ", keep.Select(k => $"\"*/{k}\""));
+            Run(tar, $"-xf \"{archive}\" -C \"{partial}\" --strip-components={strip}{(keep.Length > 0 ? " --wildcards " + members : "")}");
+        }
+
+        File.WriteAllText(Path.Combine(partial, ".loum-ok"), $"{url} {tool.GetMetadata("Keep")}");
+        if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+        Directory.Move(partial, target);
+        Log.LogMessage(MessageImportance.High, $"loum_native: {name} ready");
+    }
+    catch (Exception e)
+    {
+        Log.LogError($"loum_native: couldn't fetch {name} from {url}: {e.Message} Check the network connection; the next build tries again.");
+        return false;
+    }
+    finally
+    {
+        if (File.Exists(archive)) File.Delete(archive);
+        if (Directory.Exists(partial)) Directory.Delete(partial, recursive: true);
+    }
+}
+
+void Run(string file, string arguments)
+{
+    using var process = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = false, RedirectStandardError = true })!;
+    var error = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+    if (process.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(file)} failed: {error.Trim()}");
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
+</Project>

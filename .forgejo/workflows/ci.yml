@@ -61,6 +61,43 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
 
+      # Flecs comes from a mirror the runner keeps (~/.cache/loum/flecs.git, or
+      # %LOCALAPPDATA%\Loum\flecs.git), refreshed each run in about a second, instead of GitHub
+      # (~15 s). Git's environment config sends the submodule's URL there for every later step, so
+      # setup runs as it does for anyone; protocol.file.allow lets a submodule clone a local path.
+      # A fresh run skips it and clones from GitHub, as a new machine does.
+      - name: Flecs mirror (Linux)
+        if: env.FRESH != 'true' && matrix.os == 'linux'
+        run: |
+          mirror="$HOME/.cache/loum/flecs.git"
+          if [ -d "$mirror" ]; then git -C "$mirror" fetch --prune --quiet
+          else git clone --mirror --quiet https://github.com/SanderMertens/flecs.git "$mirror"; fi
+          git -C "$mirror" config uploadpack.allowReachableSHA1InWant true   # fetch the pinned commit alone
+          {
+            echo "GIT_CONFIG_COUNT=2"
+            echo "GIT_CONFIG_KEY_0=url.file://$mirror.insteadOf"
+            echo "GIT_CONFIG_VALUE_0=https://github.com/SanderMertens/flecs.git"
+            echo "GIT_CONFIG_KEY_1=protocol.file.allow"
+            echo "GIT_CONFIG_VALUE_1=always"
+          } >> "$GITHUB_ENV"
+      - name: Flecs mirror (Windows)
+        if: env.FRESH != 'true' && matrix.os == 'windows'
+        shell: powershell
+        run: |
+          $mirror = "$env:LOCALAPPDATA\Loum\flecs.git"
+          if (Test-Path $mirror) { git -C $mirror fetch --prune --quiet }
+          else { git clone --mirror --quiet https://github.com/SanderMertens/flecs.git $mirror }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git -C $mirror config uploadpack.allowReachableSHA1InWant true
+          $url = 'file:///' + ($mirror -replace '\\', '/')
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value @(
+            'GIT_CONFIG_COUNT=2'
+            "GIT_CONFIG_KEY_0=url.$url.insteadOf"
+            'GIT_CONFIG_VALUE_0=https://github.com/SanderMertens/flecs.git'
+            'GIT_CONFIG_KEY_1=protocol.file.allow'
+            'GIT_CONFIG_VALUE_1=always'
+          )
+
       - name: Setup (Linux)
         if: matrix.os == 'linux'
         run: ./setup.sh

@@ -126,6 +126,24 @@ keyboard_id() {
     esac
 }
 
+# The Windows time zone matching this machine's (timedatectl), for whoever reads the VM's clock;
+# WINDOWS_TIMEZONE (a Windows id, like "Romance Standard Time") overrides it. Empty: UTC. The
+# clock itself is right either way: firstlogon.ps1 makes Windows read QEMU's clock as UTC.
+timezone_id() {
+    if [[ -n "${WINDOWS_TIMEZONE:-}" ]]; then echo "$WINDOWS_TIMEZONE"; return; fi
+    case "$(timedatectl show -p Timezone --value 2> /dev/null)" in
+        Europe/Paris|Europe/Brussels|Europe/Madrid|Europe/Copenhagen) echo "Romance Standard Time" ;;
+        Europe/Berlin|Europe/Amsterdam|Europe/Rome|Europe/Zurich|Europe/Vienna|Europe/Stockholm|Europe/Oslo)
+            echo "W. Europe Standard Time" ;;
+        Europe/London|Europe/Dublin|Europe/Lisbon) echo "GMT Standard Time" ;;
+        America/New_York|America/Toronto|America/Montreal) echo "Eastern Standard Time" ;;
+        America/Chicago) echo "Central Standard Time" ;;
+        America/Denver) echo "Mountain Standard Time" ;;
+        America/Los_Angeles|America/Vancouver) echo "Pacific Standard Time" ;;
+        *) echo "UTC" ;;
+    esac
+}
+
 # Our step at Windows' first logon: quickget's answer file already creates the Quickemu account,
 # logs it on and installs the guest tools; this adds a window that makes the VM a runner.
 add_first_logon() {
@@ -135,6 +153,7 @@ add_first_logon() {
     cp "$here/windows-firstlogon.ps1" "$vm/unattended/messy/firstlogon.ps1"
     cp "$here/windows.ps1" "$vm/unattended/messy/windows.ps1"
     keyboard_id > "$vm/unattended/messy/keyboard.txt"
+    timezone_id > "$vm/unattended/messy/timezone.txt"
     if ! grep -q 'messy\\firstlogon' "$answer"; then
         local order entry
         order=$(( $(grep -c '<SynchronousCommand' "$answer") + 1 ))

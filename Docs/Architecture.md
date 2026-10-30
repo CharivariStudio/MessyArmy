@@ -225,7 +225,14 @@ Messy/                             the repo, and the Godot project root (res://)
   `snapshot` and `restore` run it day to day. Both are registered on the repo only: a
   host runner runs whatever a workflow says. Normal runs reuse the cached repo SDK and the
   runner's toolchain cache; every Monday (or by hand, "fresh") a run starts with no SDK and an
-  empty toolchain folder, to catch first-run bugs.
+  empty toolchain folder, to catch first-run bugs. What each runner keeps between runs
+  (2026-10-30): the toolchain; the .NET SDK (Linux: the cache action; Windows: a folder of the
+  runner through `LOUM_DOTNET_DIR`, since the cache action packs with Git's tar there, which
+  fails); NuGet's packages; and a mirror of Flecs, refreshed each run, that git's environment
+  config substitutes for GitHub (15 s down to 1). A last step stops the .NET build servers, which
+  held `dotnet.exe` open and kept the Windows runner from cleaning its work folder. The VM reads
+  QEMU's clock as UTC (it was 8 hours off, and every step's times with it) and doesn't scan the
+  runner's and toolchain's folders with Defender, both set by `windows-firstlogon.ps1`.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 

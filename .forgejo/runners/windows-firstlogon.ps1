@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $home_ = 'C:\messy-vm'
 $host.UI.RawUI.WindowTitle = 'Messy: Windows CI runner setup'
 
-# Keep the scripts and keyboard.txt on C:, so this can be rerun once the answer ISO is gone.
+# Keep the scripts, keyboard.txt and timezone.txt on C:, so this can be rerun once the answer ISO is gone.
 New-Item -ItemType Directory -Force -Path $home_ | Out-Null
 if ($PSScriptRoot -ne $home_) { Copy-Item -Force -Path (Join-Path $PSScriptRoot '*') -Destination $home_ }
 Start-Transcript -Append -Path (Join-Path $home_ 'firstlogon.log') | Out-Null
@@ -22,6 +22,25 @@ Set-ItemProperty $winlogon AutoAdminLogon '1'
 Set-ItemProperty $winlogon DefaultUserName $env:USERNAME
 Set-ItemProperty $winlogon DefaultPassword 'quickemu'
 Remove-ItemProperty $winlogon AutoLogonCount -ErrorAction SilentlyContinue
+
+Write-Host '== Clock'
+# QEMU's hardware clock is UTC; Windows reads it as local time, which put the VM hours off (and
+# every CI step's times with it). Read it as UTC, keep it synced, and show the host's time zone.
+$tzInfo = 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
+Set-ItemProperty $tzInfo RealTimeIsUniversal 1 -Type DWord
+$timezoneFile = Join-Path $home_ 'timezone.txt'
+$timezone = if (Test-Path $timezoneFile) { (Get-Content -Raw $timezoneFile).Trim() } else { 'UTC' }
+tzutil /s $timezone
+Set-Service w32time -StartupType Automatic
+Start-Service w32time
+w32tm /resync /force | Out-Null
+Write-Host "Clock in UTC, shown as $timezone."
+
+Write-Host '== Defender'
+# A CI-only VM: scanning every DLL a build writes slows builds and tests, for nothing here.
+# The runner's work folder and our toolchain and SDK only.
+Add-MpPreference -ExclusionPath "$env:USERPROFILE\.cache\act", "$env:LOCALAPPDATA\Loum"
+Write-Host 'The runner and toolchain folders are not scanned.'
 
 Write-Host '== Keyboard'
 # The host's layout (keyboard.txt, written by windows-vm.sh), as the only one: Windows stays in its

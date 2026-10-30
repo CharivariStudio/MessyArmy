@@ -6,7 +6,10 @@ obj/
 .vs/
 .idea/
 *.user
-.claude/settings.local.json
+**/.claude/settings.local.json
+
+# The repo's own .NET SDK, installed by setup.sh / setup.ps1
+/.dotnet/
 
 # Build outputs of the new layout, and Godot's cache
 artifacts/

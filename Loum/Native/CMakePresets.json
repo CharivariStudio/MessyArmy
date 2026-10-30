@@ -27,6 +27,33 @@
       "cacheVariables": { "LOUM_COVERAGE": "ON" }
     },
     {
+      "name": "ide",
+      "hidden": true,
+      "inherits": "clang-debug",
+      "binaryDir": "${sourceDir}/../../artifacts/native/ide",
+      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
+    },
+    {
+      "name": "ide-windows",
+      "inherits": "ide",
+      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "LOUM_LLVM_DIR": "$env{LOCALAPPDATA}/Loum/toolchain/llvm-mingw-20251118",
+        "CMAKE_MAKE_PROGRAM": "$env{LOCALAPPDATA}/Loum/toolchain/ninja-1.13.2/ninja.exe"
+      }
+    },
+    {
+      "name": "ide-linux",
+      "inherits": "ide",
+      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "LOUM_LLVM_DIR": "$env{HOME}/.local/share/Loum/toolchain/llvm-21.1.6",
+        "CMAKE_MAKE_PROGRAM": "$env{HOME}/.local/share/Loum/toolchain/ninja-1.13.2/ninja"
+      }
+    },
+    {
       "name": "msvc",
       "inherits": "base",
       "displayName": "MSVC (run from a VS developer environment), for the checksum tests",
@@ -43,6 +70,8 @@
     { "name": "clang", "configurePreset": "clang" },
     { "name": "clang-debug", "configurePreset": "clang-debug" },
     { "name": "clang-coverage", "configurePreset": "clang-coverage" },
+    { "name": "ide-windows", "configurePreset": "ide-windows" },
+    { "name": "ide-linux", "configurePreset": "ide-linux" },
     { "name": "msvc", "configurePreset": "msvc" },
     { "name": "gcc", "configurePreset": "gcc" }
   ]

@@ -5,6 +5,7 @@
 
   <PropertyGroup>
     <RootNamespace>Loum.Tests</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>   <!-- the binding tests reach native handles -->
   </PropertyGroup>
 
   <ItemGroup>

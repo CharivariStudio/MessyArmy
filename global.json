@@ -1,6 +1,8 @@
 {
   "sdk": {
     "version": "10.0.403",
-    "rollForward": "latestFeature"
+    "rollForward": "latestFeature",
+    "paths": [".dotnet", "$host$"],
+    "errorMessage": "This repo's .NET SDK isn't installed: run ./setup.sh (Linux, macOS) or ./setup.ps1 (Windows)."
   }
 }

@@ -31,9 +31,10 @@ loader (`Loum.Authoring`), our Flecs binding (`Loum.Ecs`), the only door to the 
 
 **C and C++ live in one native library, `loum_native`, and nowhere else:**
 - **Flecs** (C): stores every component. A submodule, compiled from source.
-- **Our C headers** (C): `loum_native.h` (export macro, the library's ABI version),
-  `loum_ecs.h` (our flat layer over Flecs) and one header per kernel family (`loum_path.h`,
-  `loum_wfc.h`...). They're the only things C# calls, through `Loum.Interop`.
+- **Our layer** (a C ABI, written in C++20): `loum_native.h` (export macro, status codes, the
+  library's ABI version), `loum_ecs.h` (our flat layer over Flecs) and one header per kernel
+  family (`loum_path.h`, `loum_wfc.h`...). They're the only things C# calls, through
+  `Loum.Interop`.
 - **The kernels** (C++20): pathfinding, flow fields, ORCA, spatial queries, and map generation
   with Wave Function Collapse; Box2D as a candidate.
 
@@ -58,7 +59,7 @@ Loum, one assembly                                               C#
    │  native boundary: P/Invoke, once per block, no callbacks
 loum_native, one native library                                  C / C++
 ├─ Flecs              stores every component                     C
-├─ loum_*.h           our C layer: wraps Flecs, exposes kernels  C
+├─ loum_*.h           C ABI over C++20: wraps Flecs, kernels      C++
 └─ kernels            JPS, ORCA, WFC                             C++
 
 Messy.Content         generated from GD.yaml at build time       C#, generated
@@ -196,12 +197,20 @@ Messy/                             the repo, and the Godot project root (res://)
   missing into a per-user cache (`%LOCALAPPDATA%/Loum/toolchain`, `~/.local/share/Loum/toolchain`),
   checks each hash (a mismatch installs nothing), extracts and stamps it; a bump is one line
   changed, fetched by everyone's next build. The `clang` preset reads the compiler from the
-  cache (`cmake/loum-clang.cmake`), never from `PATH`. What a machine still needs: the .NET SDK,
-  Godot .NET and Git, plus on Linux the system's C library files (`build-essential`), which the
-  build names when they're missing. Windows downloads 225 MB once; Linux 1.9 GB once, of which
+  cache (`cmake/loum-clang.cmake`), never from `PATH`. What a machine still needs: Git and
+  Godot .NET, plus on Linux the system's C library and libstdc++ (`setup.sh` checks them). Windows downloads 225 MB once; Linux 1.9 GB once, of which
   only the compiler, the archiver, the coverage tools and clang's runtimes are kept (~420 MB of
   8 GB; a trimmed archive on our Forgejo can replace it by changing one URL and hash). A tool is
   fetched again when its URL or keep list changes. Written as an inline MSBuild task in C#, no script language.
+- **One step from a fresh clone: `./setup.sh` or `./setup.ps1`** (decided 2026-10-30). The .NET
+  SDK is pinned too and lives in the repo: the script fetches the submodules, installs the SDK
+  of `global.json` into a git-ignored `.dotnet/` with Microsoft's `dotnet-install` (unless a
+  matching SDK is already found), checks the Linux system libraries (naming the package command
+  for Arch, Debian/Ubuntu, Fedora or openSUSE) and runs the first `dotnet build`. Nothing goes
+  into the home folder or the shell profile: `global.json`'s `sdk.paths` (`.dotnet`, then
+  `$host$`) makes any .NET 10 `dotnet` on the machine, such as a distro's, use the repo's SDK,
+  and its `errorMessage` points to the script when none is found. With no `dotnet` at all, the
+  script says to run `.dotnet/dotnet` or put it on `PATH`. Run again, it skips what's done.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 
@@ -219,6 +228,27 @@ Messy/                             the repo, and the Godot project root (res://)
   functions, opaque handles and plain types only.
   It hides Flecs' own structs (for example `ecs_iter_t`, returned by value and changing between
   versions), so C# never depends on their layout, and nothing in it calls back into C#.
+- **A C ABI over modern C++, checked in every build** (decided 2026-10-28). The headers are C,
+  the only thing P/Invoke calls; the code behind them is C++20 (`src/**/*.cpp`): each
+  `extern "C"` function is a thin `noexcept` shim that checks its arguments, then calls C++ that
+  takes references, `std::span` and `std::string_view`.
+  - **Every function returns a `loum_status`**, values come back through out-parameters, and
+    `Loum.Interop` turns anything but `LOUM_OK` into an exception. The checks run in Release too,
+    where Flecs' asserts are compiled out: a dead entity, a size that isn't the component's, an
+    id that isn't a component or a null pointer is refused, never undefined behaviour (which
+    in lockstep would surface as a desync minutes later). They cost a few nanoseconds per
+    single-entity call; queries iterate chunks with no per-entity check.
+  - **Worlds are checked handles**, not pointers: a slot and a generation in a registry, so a
+    freed, stale or made-up handle is `LOUM_BAD_WORLD` instead of a use after free.
+  - **No pointer into Flecs' memory is returned**, except the chunk fields, which are the point
+    of zero-copy iteration and only live until the next `iter_next` (C#'s `ref struct` chunks
+    enforce it); `get` copies into the caller's buffer. Strings and arrays cross as pointer +
+    length.
+  - **The compiler holds the line:** our sources build with `-Wall -Wextra -Wpedantic
+    -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Werror` (`/W4 /WX` on MSVC);
+    Flecs gets neither these warnings nor coverage. The C++ runtime is linked statically, so the
+    library ships alone. Still to add: a `clang-asan` preset (ASan + UBSan) running the binding
+    tests, and clang-tidy.
 - **Kernels are pure functions over arrays**: blocks of component memory in, results out, no
   state of their own, no callbacks. They're easy to test in isolation and to replay from their
   inputs.
@@ -264,6 +294,28 @@ back into C# everywhere.
   systems). Everything raw is `internal` to the `Loum` assembly: `ulong` ids, immediate
   `Add`/`Remove`/`Set`/`Destruct`, deferral and pointers. `Loum.Core` uses it to build prefabs
   and apply queued changes; the compiler keeps everyone else out.
+- **A `World` is a class holding the raw pointer** (decided 2026-10-28): `sealed class World :
+  IDisposable`; `Dispose` frees the Flecs world, any later use throws `ObjectDisposedException`,
+  and a world nobody disposed is freed by its finalizer, which reports the leak in debug
+  builds. No `SafeHandle`, so native calls cost nothing extra. `Sim` owns its `World`;
+  gameplay never creates or frees one.
+- **Prefabs and bulk spawns** (decided 2026-10-28): a `GD.yaml` entry becomes a prefab
+  (`loum_ecs_prefab_new`: tagged `EcsPrefab`, `(IsA, base)` for its `is`), and units are spawned
+  in blocks: `loum_ecs_spawn(world, prefab, count, out, out_length)` creates `count` instances
+  in one call (`ecs_bulk_init`) and writes their ids into the caller's `Span<Entity>`, ready
+  for `Loum.Core` to hand out `SimId`s in order. Tested: a bulk spawn copies the chain's
+  per-entity components into each instance like a single spawn does, and shared ones stay on
+  the prefabs, read through the whole `is` chain; a later change to a prefab reaches shared
+  data, never copied state.
+- **Pair ids are built natively** (decided 2026-10-28): `loum_ecs_pair(world, first, second,
+  out)` builds the id of (`NeedValue`, hunger) after checking both halves are live entities,
+  neither a pair nor a wildcard. The bit layout of a pair is Flecs' and never copied into C#,
+  so a Flecs upgrade can't make us build wrong ids silently. In C#, `world.Pair<T>(target)`
+  returns the id, and `Set`/`Get`/`Has`/`Remove` take an optional target
+  (`world.Set<NeedValue>(unit, hunger, value)`). Systems build their pair ids once and keep
+  them; queries take the two halves as separate term fields anyway. Tested: a pair's
+  `OnInstantiate` follows its first, so (`NeedValue`, hunger) is copied at spawn and
+  (`NeedLimits`, hunger) is read from the prefab, like plain components.
 - **An `Entity` is just its id** (decided 2026-10-28): `readonly struct Entity { internal
   readonly ulong Id; }`, 8 bytes, so components can hold one (`Digests.Waste`, a target) and
   saves write its `SimId`. Operations go through the world or the sim
@@ -296,18 +348,45 @@ back into C# everywhere.
   calls the engine's, then the game's, at startup.
 - **A query reaches C as a plain array of terms** (decided 2026-10-28), written by the generator:
   ```c
-  typedef struct { uint64_t first, second; int32_t second_var; int32_t inout; } loum_term;
-  loum_query* loum_query_new(loum_world*, const loum_term* terms, int32_t count,
-                             const char* const* var_names, int32_t var_count);
+  typedef struct loum_term {
+      uint64_t first, second;   /* component, and pair target or 0 */
+      int32_t second_var;       /* LOUM_NO_VAR, or the variable's index: $need */
+      int32_t inout, oper, source;
+  } loum_term;
+  loum_status loum_ecs_query_new(loum_world, const loum_term* terms, int32_t count, uint64_t* out);
   ```
   Ids, not names: nothing to resolve at startup, nothing to misspell. The C side fills
-  `ecs_query_desc_t`, so C# never depends on Flecs' structs. `loum_query_str` prints a query
-  in Flecs' query language for debugging.
-- **One native call per chunk** (decided 2026-10-28): `loum_iter_next` fills a `loum_chunk` on
+  `ecs_query_desc_t`, so C# never depends on Flecs' structs. Variables are indexes (at most
+  `LOUM_MAX_VARS`, 8), named `v0`..`v7` on the native side, so no string crosses and they exist in
+  Release too; `loum_ecs_query_str` prints a query in Flecs' query language for debugging.
+- **C# builds queries with a typed builder** (decided 2026-10-28):
+  `var b = world.Query(); var need = b.Var(); b.With<NeedValue>(need).With<NeedLimits>(need).Build()`.
+  `With` takes a plain component, a fixed target or a variable, plus an `Access` (read, write,
+  both) and a `Source` (`Default`: the entity or up its `is` chain for shared components;
+  `Self`); `Optional` and `Without` complete it. Flecs' string query language was ruled out:
+  it finds components by name, and names exist in dev builds only. The generators (b) emit
+  these same calls from a system's declaration, so the builder is the one way queries are made.
+- **A query is an entity of its world** (decided 2026-10-28): `loum_ecs_query_new` attaches the
+  query to a new entity and returns its id. Every call checks it like any entity, alive and
+  holding a query, else `LOUM_NOT_A_QUERY`; freeing the world frees its queries, and
+  `loum_ecs_query_free` deletes the entity. No second registry, no raw `ecs_query_t*` across the
+  boundary. Queries are cached (`EcsQueryCacheAuto`): systems build theirs once and run them
+  every tick. Tested: a variable matches the same need in both terms, limits on the prefab
+  match (and `Source.Self` doesn't), the prefab itself never does, and a freed query or a bad
+  term is refused.
+- **One native call per chunk** (decided 2026-10-28): `loum_ecs_iter_next` fills a `loum_chunk` on
   C#'s stack (row count, entities, one pointer per term, `self_mask`, the value of each
   variable), and the generated properties read it with no further call. `LOUM_MAX_TERMS` (16)
   and `LOUM_MAX_VARS` (4) are checked by the generator. In dev builds a `[Shared]` term whose
   `self_mask` bit says owned (a `NeedLimits` set on a unit) throws instead of reading row 0.
+- **Names exist in dev builds only** (decided 2026-10-28): components, prefabs and data keys
+  get a Flecs name built from their path (`Messy::Game::NeedValue`, `units::goblin`, `hunger`)
+  when `LOUM_NAMES` is defined (every configuration but `Release` and Godot's `ExportRelease`),
+  and are anonymous otherwise; `loum_ecs_component_new` takes `NULL` for no name. This is safe
+  because **nothing ever finds an entity by its name**: the C API has no lookup by name, so
+  names can't change behaviour, checksums or saves. Run-time entities (units, items) are never
+  named. Later, the generator can write an id → name table beside a release build, to read
+  its logs.
 - **Flecs rules from the trials:** no `.` in entity names (Flecs reads it as a path separator);
   Flecs ids are never used for ordering or saves (`SimId` is); Flecs' own JSON is for debugging
   only, saves use our format; no Flecs systems or observers, since our systems run their queries

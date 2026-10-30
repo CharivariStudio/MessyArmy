@@ -23,8 +23,10 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
 
 ## Build and run
 
-- Clone with submodules: `git submodule update --init` (`Legacy/Core/SoftwareBrewer` is required to
-  build).
+- From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the
+  submodules (`Legacy/Core/SoftwareBrewer` is required to build Legacy), installs the pinned .NET
+  SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`), checks the Linux
+  system libraries and runs the first build. Rerunning it is cheap.
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml`. It prints every error and
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after

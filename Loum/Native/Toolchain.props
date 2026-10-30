@@ -34,7 +34,8 @@
               Strip="0" />
   </ItemGroup>
 
-  <!-- Where each tool is found once extracted, for the presets and Coverage.cs. -->
+  <!-- Where each tool is found once extracted, for the presets and Coverage.cs. The ide-* presets
+       of CMakePresets.json spell these folders out too: keep them in step on a version change. -->
   <PropertyGroup>
     <LoumToolchainDir Condition="'$(LoumToolchainDir)' == ''">$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))/Loum/toolchain</LoumToolchainDir>
     <LoumLlvmDir Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(LoumToolchainDir)/llvm-mingw-20251118</LoumLlvmDir>

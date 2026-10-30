@@ -18,7 +18,7 @@
     <!-- What the configure step was run with; a change (a toolchain bump) reconfigures from scratch. -->
     <_LoumNativeConfig>$(LoumCMake)|$(LoumNinja)|$(LoumLlvmDir)</_LoumNativeConfig>
     <_LoumNativeConfigStamp>$(LoumNativeBuildDir)/.loum-configured</_LoumNativeConfigStamp>
-    <_LoumNativeHint Condition="$([MSBuild]::IsOSPlatform('Linux'))"> On Linux, clang also needs the system's C library files: `sudo apt install build-essential` (or your distro's equivalent).</_LoumNativeHint>
+    <_LoumNativeHint Condition="$([MSBuild]::IsOSPlatform('Linux'))"> On Linux, clang also needs the system's C library and libstdc++: ./setup.sh checks them and names the packages for your distro.</_LoumNativeHint>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(LoumBuildNative)' != 'false'">
@@ -31,8 +31,12 @@
     <ItemGroup>
       <_LoumMissingTool Include="@(LoumTool)" Condition="!Exists('$(LoumToolchainDir)/%(Identity)/.loum-ok')" />
       <_LoumInstalledTool Include="@(LoumTool)" Exclude="@(_LoumMissingTool)" />
+    </ItemGroup>
+    <!-- Guarded: with nothing installed yet, MSBuild would still evaluate the condition once, with
+         empty metadata, and read a stamp that isn't there. -->
+    <ItemGroup Condition="'@(_LoumInstalledTool)' != ''">
       <_LoumMissingTool Include="@(_LoumInstalledTool)"
-                        Condition="'$([System.IO.File]::ReadAllText(`$(LoumToolchainDir)/%(_LoumInstalledTool.Identity)/.loum-ok`))' != '%(_LoumInstalledTool.Url) %(_LoumInstalledTool.Keep)'" />
+                        Condition="Exists('$(LoumToolchainDir)/%(_LoumInstalledTool.Identity)/.loum-ok') and '$([System.IO.File]::ReadAllText(`$(LoumToolchainDir)/%(_LoumInstalledTool.Identity)/.loum-ok`))' != '%(_LoumInstalledTool.Url) %(_LoumInstalledTool.Keep)'" />
     </ItemGroup>
     <LoumFetchTools Condition="'@(_LoumMissingTool)' != ''" Tools="@(_LoumMissingTool)" Destination="$(LoumToolchainDir)" />
   </Target>
@@ -45,7 +49,7 @@
 
     <Exec Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfig)'"
           Command="&quot;$(LoumCMake)&quot; --preset $(LoumNativePreset) --fresh -DLOUM_LLVM_DIR=&quot;$(LoumLlvmDir)&quot; -DCMAKE_MAKE_PROGRAM=&quot;$(LoumNinja)&quot;"
-          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="true">
+          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">
       <Output TaskParameter="ExitCode" PropertyName="_LoumConfigureExit" />
     </Exec>
     <Error Condition="'$(_LoumConfigureExit)' != '' and '$(_LoumConfigureExit)' != '0'"
@@ -54,7 +58,7 @@
                       File="$(_LoumNativeConfigStamp)" Lines="$(_LoumNativeConfig)" Overwrite="true" />
 
     <Exec Command="&quot;$(LoumCMake)&quot; --build --preset $(LoumNativePreset)"
-          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="true">
+          WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">
       <Output TaskParameter="ExitCode" PropertyName="_LoumBuildExit" />
     </Exec>
     <Error Condition="'$(_LoumBuildExit)' != '0'"

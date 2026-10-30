@@ -1,0 +1,7 @@
+# One line ending everywhere: LF in the repo and in every checkout, Windows included, so a clone
+# copied between machines never shows files as changed. Git detects binaries itself (text=auto).
+* text=auto eol=lf
+
+# cmd.exe scripts need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -1,0 +1,66 @@
+# One step to make a fresh clone build on Windows: ./setup.ps1 (PowerShell 5.1 or 7)
+#
+#  1. fetches the submodules (Flecs);
+#  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
+#     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet\);
+#  3. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#
+# Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
+# Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
+# again at any time: each step skips what is already done. Linux, macOS: setup.sh.
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+function Step([string] $name) { Write-Host "`n== $name" -ForegroundColor White }
+function Fail([string] $message) { Write-Host "`nsetup: $message" -ForegroundColor Red; exit 1 }
+
+# True when `& $dotnet --version` finds an SDK that global.json accepts.
+function Test-Sdk([string] $dotnet) {
+    try { & $dotnet --version *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+
+Step 'Submodules'
+git submodule update --init Loum/Native/extern/flecs
+if ($LASTEXITCODE -ne 0) { Fail 'fetching the Flecs submodule failed.' }
+# The old code's submodule is only needed to build Legacy\; its server may need an account.
+git submodule update --init Legacy/Core/SoftwareBrewer
+if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }
+
+Step '.NET SDK'
+$version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
+if (-not $version) { Fail 'no sdk version in global.json.' }
+$local = Join-Path $PSScriptRoot '.dotnet\dotnet.exe'
+
+# The dotnet to run: the system one if it finds a matching SDK (in .dotnet\ or its own), else ours.
+$dotnet = $null
+if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
+elseif ((Test-Path $local) -and (Test-Sdk $local)) { $dotnet = $local }
+
+if ($dotnet) {
+    Write-Host "Found SDK $(& $dotnet --version)."
+} else {
+    Write-Host "Installing SDK $version into .dotnet\ (this repo only)."
+    $installer = Join-Path ([System.IO.Path]::GetTempPath()) "loum-dotnet-install-$PID.ps1"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing https://dot.net/v1/dotnet-install.ps1 -OutFile $installer
+        & $installer -Version $version -InstallDir (Join-Path $PSScriptRoot '.dotnet') -NoPath
+    } finally {
+        Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue
+    }
+    $dotnet = $local
+    # The system dotnet now finds .dotnet\ through global.json.
+    if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
+}
+
+Step 'Build (fetches the native toolchain on the first run)'
+& $dotnet build Messy.slnx
+if ($LASTEXITCODE -ne 0) { Fail 'the build failed (see above).' }
+
+Step 'Done'
+if ($dotnet -ne 'dotnet') {
+    Write-Host "No system dotnet finds this repo's SDK, so run it as .dotnet\dotnet.exe, or put it on your PATH:"
+    Write-Host "    `$env:PATH = `"$PSScriptRoot\.dotnet;`$env:PATH`""
+} else {
+    Write-Host 'Build with `dotnet build Messy.slnx`, test with `dotnet test Messy.slnx`.'
+}

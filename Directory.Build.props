@@ -12,6 +12,12 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- Flecs names for components, prefabs and data keys, in dev builds only (see "Names exist in
+       dev builds only" in Docs/Architecture.md). Nothing may depend on them. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Release' and '$(Configuration)' != 'ExportRelease'">
+    <DefineConstants>$(DefineConstants);LOUM_NAMES</DefineConstants>
+  </PropertyGroup>
+
   <!-- Every build output goes to artifacts/ (hidden from Godot by its .gdignore). Godot's own
        project keeps its default output, where the editor looks for the game assembly. -->
   <PropertyGroup Condition="'$(MSBuildProjectFullPath)' != '$(MSBuildThisFileDirectory)Messy.csproj'">

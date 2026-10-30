@@ -4,8 +4,8 @@ using Loum.Tests.Support;
 namespace Loum.Tests.Ecs;
 
 /// <summary>
-/// What a system does every tick allocates nothing, managed or in Flecs (C# rule X5, C++ rule A1,
-/// decision 49): a generated query's loop with its writes, reads and writes of existing values,
+/// What a system does every tick allocates nothing, managed or native (C# rule X5, C++ rule A1,
+/// decisions 49 and 51): a generated query's loop with its writes, reads and writes of existing values,
 /// nested loops. A failure here is a rule broken, found before any profiler.
 /// </summary>
 [Collection(AllocationGuardCollection.Name)]
@@ -35,15 +35,27 @@ public class AllocationTests
     }
 
     [Fact]
-    public void The_guard_sees_a_native_allocation()
+    public void The_guard_sees_a_Flecs_allocation()
     {
         using var world = new World();
         Loum.Tests.LoumComponents.Register(world);
 
         var error = Assert.Throws<Xunit.Sdk.TrueException>(
             () => AllocationGuard.AssertNone(() => world.CreateEntity(), times: 10_000));
-        Assert.Contains("native allocations", error.Message);
-        Assert.DoesNotContain(" 0 native allocations", error.Message);
+        Assert.Contains("Flecs allocations", error.Message);
+        Assert.DoesNotContain(" 0 Flecs allocations", error.Message);
+    }
+
+    [Fact]
+    public void The_guard_sees_an_allocation_of_our_own_cpp()
+    {
+        using var world = NewWorld(out var hunger, out _);
+
+        // A query records what it uses in a std::map (QueryUses): an allocation of ours, not Flecs'.
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(
+            () => AllocationGuard.AssertNone(() => FoodQuery.Build(world, hunger).Dispose(), times: 10));
+        Assert.Contains("loum_native allocations", error.Message);
+        Assert.DoesNotContain(" 0 loum_native allocations", error.Message);
     }
 
     [Fact]

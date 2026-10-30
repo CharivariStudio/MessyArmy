@@ -7,7 +7,7 @@
 // Native: builds the clang-coverage preset with the pinned toolchain (Loum/Native/Native.targets,
 // the same path as `dotnet build`), then points the tests at that library through
 // LOUM_NATIVE_DIR. Every process that loads it writes a .profraw (LLVM_PROFILE_FILE), so C#
-// tests and future C++ test executables all count. Flecs is never measured.
+// tests and future C++ test executables (listed by name below) all count. Flecs is never measured.
 
 using System.Diagnostics;
 
@@ -64,8 +64,12 @@ string NativeReport()
     Run(Path.Combine(llvm, "llvm-profdata"),
         $"merge -sparse {string.Join(" ", raw.Select(f => $"\"{f}\""))} -o \"{profdata}\"");
 
-    // Every instrumented binary: the library, plus any C++ test executable built by the preset.
-    var objects = Directory.GetFiles(nativeBuild, "*.dll").Concat(Directory.GetFiles(nativeBuild, "*.exe"))
+    // The instrumented binaries the preset builds, by name: a glob would also pick up what another
+    // OS's build left in the folder, and miss Unix executables, which have no extension. A C++
+    // test target, when there is one, is added here.
+    string[] binaries =
+        ["loum_native" + (OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so")];
+    var objects = binaries.Select(b => Path.Combine(nativeBuild, b)).Where(File.Exists)
         .Select(f => $"-object \"{f}\"");
     var common = $"-instr-profile=\"{profdata}\" -ignore-filename-regex=\"extern\" {string.Join(" ", objects)}";
     Run(Path.Combine(llvm, "llvm-cov"), $"report {common}");

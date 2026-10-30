@@ -38,7 +38,13 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`
   (`'*Tick*'` for some; add `--job short` for a quick run). Cache misses, Linux:
-  `perf stat -e cache-misses,cache-references,instructions,cycles` before that command.
+  `perf stat -e cache-misses,cache-references,instructions,cycles` before that command. Where
+  native memory goes (Flecs, our C++, the .NET runtime), Linux: `heaptrack` (a distribution
+  package: `sudo pacman -S heaptrack`, `sudo apt install heaptrack heaptrack-gui`) on a benchmark
+  run kept in one process (heaptrack doesn't follow child processes, and `dotnet test` runs the
+  tests in one): `heaptrack dotnet artifacts/bin/Loum.Benchmarks/release/Loum.Benchmarks.dll
+  --filter '*Spawn*' --inProcess --job dry`, after a Release build. Its "leaks" in libcoreclr,
+  libclrjit or ICU are the .NET runtime's, freed by the OS at exit: only `loum_native.so` is ours.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
   (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`

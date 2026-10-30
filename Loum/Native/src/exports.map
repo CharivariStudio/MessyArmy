@@ -1,0 +1,5 @@
+/* What libloum_native.so exports (Linux): the C ABI only, see CMakeLists.txt. */
+{
+  global: loum_*;
+  local: *;
+};

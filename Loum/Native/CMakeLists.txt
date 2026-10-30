@@ -18,6 +18,7 @@ set(FLECS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/flecs/distr)
 # preset, the instrumentation. Flecs gets neither.
 add_library(loum_sources OBJECT
   src/loum_native.cpp
+  src/allocations.cpp
   src/ecs/world_registry.cpp
   src/ecs/iterations.cpp
   src/ecs/world_state.cpp
@@ -72,6 +73,11 @@ if(MINGW)
   target_link_options(loum_native PRIVATE -static)   # no C++ runtime DLL to ship
 elseif(UNIX AND NOT APPLE)
   target_link_options(loum_native PRIVATE -static-libstdc++ -static-libgcc)
+  # Only loum_* is exported, and every other symbol binds inside the library: so our operator new
+  # (src/allocations.cpp) serves our code and the static libstdc++, and nothing else in the
+  # process, which keeps its own (a DLL gets this by itself: it exports only LOUM_API).
+  target_link_options(loum_native PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
+  set_target_properties(loum_native PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
 endif()
 
 # Coverage (the clang-coverage preset): Clang's source-based coverage on our sources only. Each

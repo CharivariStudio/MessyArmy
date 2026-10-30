@@ -14,4 +14,7 @@ internal static unsafe partial class Native
 
     [LibraryImport(LoumNative.Library)]
     internal static partial int loum_abi_version();
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_native_allocations(long* count);
 }

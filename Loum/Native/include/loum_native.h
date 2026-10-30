@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 12
+#define LOUM_ABI_VERSION 13
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The
@@ -62,6 +62,11 @@ enum {
     LOUM_IN_USE = 17,             /* a live query uses the entity: free the query first */
     LOUM_ALREADY_SPAWNED = 18     /* adding or removing a per-unit component on a prefab that has spawned */
 };
+
+/* How many allocations loum_native's own C++ has made in this process: every operator new, the
+ * standard library's included (Flecs' are counted by loum_ecs_allocations). For tests and
+ * benchmarks, like Flecs' count (decision 51). */
+LOUM_API LOUM_NODISCARD loum_status loum_native_allocations(int64_t* out);
 
 #ifdef __cplusplus
 }

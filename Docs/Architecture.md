@@ -1241,9 +1241,10 @@ Measured in `Samples/BindingTrial` (see its README):
 while the code is small, by two tools; a frame profiler (Tracy) comes with the tick loop.
 
 - **Allocation guards in the tests.** `AllocationGuard.AssertNone` (`Loum/Tests/Support`) runs a
-  piece of per-tick work once to warm up, then a thousand times between two readings of both
-  counters: the bytes the GC handed the thread, and Flecs' own malloc, calloc and realloc count
-  (`loum_ecs_allocations`, kept by Flecs in every build). Either moving fails the test.
+  piece of per-tick work once to warm up, then a thousand times between two readings of its
+  counters: the bytes the GC handed the thread, Flecs' own malloc, calloc and realloc count
+  (`loum_ecs_allocations`, made atomic by `FLECS_ACCURATE_COUNTERS`) and, since decision 51, our
+  own C++'s. Any of them moving fails the test.
   `AllocationTests` covers a generated query's loop with its writes, `Get`/`Set`/`Has` of
   existing values and nested loops; every new hot path gets a case there. The guards found two
   allocations on day one: each checked native call formatted its error message even when it
@@ -1262,6 +1263,21 @@ while the code is small, by two tools; a frame profiler (Tracy) comes with the t
   So systems iterate queries; per-entity access is for commands and rare events.
 - **Cache misses and memory traffic** are measured outside .NET, on a benchmark run:
   `perf stat -e cache-misses,cache-references,instructions,cycles` on Linux.
+
+**Our own C++ is counted too** (decided 2026-10-30, decision 51): Flecs' count misses what
+loum_native's C++ allocates (`std::vector`, `std::map`, `std::string`, `make_unique`), so
+`src/allocations.cpp` replaces every form of `operator new` and `delete` inside the library,
+counting each allocation, and `loum_native_allocations` reads the count. The guards check it
+with the other two, and a failure says which of the three moved.
+
+- **It stays inside the library.** The C++ runtime is linked statically on both OSes, so its own
+  allocations come through our `operator new` as well. On Linux a version script
+  (`src/exports.map`) exports only `loum_*` and binds every other symbol inside the library, so
+  the .NET runtime and other libraries keep their own `operator new` (and the static libstdc++
+  is no longer exported either); a DLL exports only `LOUM_API` by itself.
+- **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
+  Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
+  where to look when a guard fails or memory grows.
 
 ## Moving parts to native
 

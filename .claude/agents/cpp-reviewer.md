@@ -20,7 +20,8 @@ code must be strict, modern and safe, and every finding must be explained plainl
 3. Read every changed file in full, not just the diff: a lifetime or ownership problem often spans
    functions. Read what the changed code calls too (`fixed_table.hpp`, `status.hpp`,
    `iterations.hpp`) and, for ABI changes, the C# side (`Loum/Interop`, `Loum/Ecs`, `Loum/Tests`).
-4. Check above all what clang-tidy can't: B2 to B6, O2 to O5, A1, A2, E2, E3, I1, D1, D2, S4, T1.
+4. Check above all what clang-tidy can't: B2 to B6, O2 to O5, A1, A2, E2, E3, I1, D1, D2, S4, S6
+   (reference parameters and the C headers), T1.
    The build runs clang-tidy, so don't repeat its checks unless code silences one
    (`NOLINT`) without a reason.
 5. Look hard for real defects too, even if no rule names them: use after free, a Flecs call

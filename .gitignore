@@ -5,6 +5,17 @@ obj/
 # IDE and local tool state
 .vs/
 .idea/
+# ...except CLion's shared settings for the native code (formatter, inspections), so every
+# developer gets them; its personal ones (workspace.xml: profiles, layout) stay ignored.
+!Loum/Native/.idea/
+Loum/Native/.idea/*
+!Loum/Native/.idea/codeStyles/
+!Loum/Native/.idea/inspectionProfiles/
+!Loum/Native/.idea/editor.xml
+# The pinned tools under one path for every OS (Native.targets, LoumLinkTools)
+Loum/Native/.tools/
+# CLion's own build folders, if a profile other than the ide-* presets is ever enabled
+Loum/Native/cmake-build-*/
 *.user
 **/.claude/settings.local.json
 

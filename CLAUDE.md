@@ -36,6 +36,25 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
   any `GD.yaml` edit. `bake` instead of `check` builds the Core definitions and lists them.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
+- C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
+  `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it
+  fetches the pinned toolchain CLion uses, and makes `Loum/Native/.tools/bin/clang-format.exe`
+  and `clang-tidy.exe` point at it on every OS. The repo shares CLion's project settings
+  (`Loum/Native/.idea/codeStyles`, `inspectionProfiles`, `editor.xml`): Clang-Format with
+  `$PROJECT_DIR$/.tools/bin/clang-format.exe` (never re-pick it: the shared path is the same for
+  everyone), and CLion's own "Unused include directive" off, since it calls an include
+  unused when what it provides arrives through other headers, the opposite of our rule
+  (clang-tidy's include-what-you-use). Two settings can't be shared, so set them once:
+  - Settings → Build, Execution, Deployment → CMake: disable CLion's own Debug, Release and
+    RelWithDebInfo profiles and enable the `ide-*` presets (debug; optimised with debug info;
+    release), each with its own folder under `artifacts/native/`. Never the `clang*` presets:
+    `dotnet build` owns those folders. The `ide-*` presets name the pinned CMake
+    (`cmakeExecutable`), so CLion needs no CMake of its own.
+  - The clang-tidy settings (Ctrl+Shift+A, "clang-tidy"): use an external clang-tidy,
+    `<repo>/Loum/Native/.tools/bin/clang-tidy.exe`, the same on every OS (`dotnet build` keeps
+    `.tools/bin` pointing at the pinned toolchain). CLion keeps it app-wide. With it, the editor
+    shows what the build's clang-tidy would refuse, includes too.
+  Change these in the GUI: CLion rewrites `.idea` files edited behind its back.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
 
 ## Layout and architecture

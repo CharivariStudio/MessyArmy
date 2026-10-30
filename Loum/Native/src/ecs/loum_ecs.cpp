@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -14,11 +15,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "iterations.hpp"
 #include "loum_native.h"
 #include "status.hpp"
 #include "world_registry.hpp"
+#include "world_state.hpp"
 
 // The sizes C# expects (Loum/Interop/Native.Ecs.cs), each tested there too (B6).
 constexpr std::size_t csharp_term_size = 32;
@@ -29,24 +32,85 @@ static_assert(sizeof(loum_term) == csharp_term_size, "C#'s LoumTerm has the same
 static_assert(sizeof(loum_chunk) == csharp_chunk_size, "C#'s LoumChunk has the same layout");
 static_assert(LOUM_MAX_TERMS <= std::numeric_limits<decltype(loum_chunk::set_mask)>::digits,
               "set_mask and self_mask hold one bit per term");
+static_assert(LOUM_MAX_COMPONENT_ALIGNMENT <= alignof(std::max_align_t),
+              "Flecs allocates columns with malloc, which guarantees max_align_t only");
 static_assert(LOUM_MAX_TERMS <= FLECS_TERM_COUNT_MAX && LOUM_MAX_VARS <= FLECS_QUERY_VARIABLE_COUNT_MAX);
 
 namespace {
 
 using loum::boundary;
 using loum::Status;
-using loum::ecs::iterations;
 using loum::ecs::registry;
 using loum::ecs::var_names;
+using loum::ecs::WorldState;
 
-[[nodiscard]] auto is_alive(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
-    return entity != 0 && !ecs_id_is_pair(entity) && ecs_is_alive(&world, entity);
+// Runs `use(ecs_world_t&, WorldState&)` on the world behind `handle`, as an extern "C" function's
+// whole body: Status::bad_world for a handle that isn't a live world, and `boundary` around it (B4).
+template <class Fn>
+[[nodiscard]] auto with_world(loum_world handle, Fn&& use) noexcept -> loum_status {
+    return boundary([&]() -> Status { return registry().with(handle, std::forward<Fn>(use)); });
+}
+
+// Whether `entity` is under Flecs' own `flecs` scope: its built-in tags and components, the
+// wildcards and `this`. C# never names one, so it is never touched (B2).
+[[nodiscard]] auto is_flecs_builtin(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    for (std::uint64_t scope = entity; scope != 0; scope = ecs_get_parent(&world, scope)) {
+        if (scope == EcsFlecs) { return true; }
+    }
+    return false;
+}
+
+// An entity C# may use: alive, a plain id (no pair or other flag bits) and not one of Flecs' own:
+// neither under its `flecs` scope nor one of the observers it puts under a component's scope in
+// debug builds (its invariant checks), which C# would otherwise see in debug builds only.
+// The parent walk is a few lookups per id (three for Messy::Game::NeedValue), on every set and
+// get: known and accepted, as it never allocates; a cheaper test can replace it if a profile asks.
+[[nodiscard]] auto is_ours(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    return entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && ecs_is_alive(&world, entity) &&
+           !is_flecs_builtin(world, entity) && !ecs_has_pair(&world, entity, ecs_id(EcsPoly), EcsObserver);
+}
+
+// An entity that may be a component id or a pair half: one of ours that isn't a query. A query
+// isn't a component or a target, and one freed while loops run lingers until they end (its delete
+// is queued): as a pair half then, Flecs would queue an add after its delete and abort, or bring
+// it back alive in Release.
+[[nodiscard]] auto is_id_part(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    return is_ours(world, entity) && ecs_query_get(&world, entity) == nullptr;
+}
+
+// A component or pair id C# may use: one of our entities, or a pair of two (B2). Checked before any
+// Flecs call, because Flecs' own id checks abort on some made-up ids, in every build.
+[[nodiscard]] auto is_data_id(const ecs_world_t& world, std::uint64_t component_id) noexcept -> bool {
+    const std::uint64_t flags = component_id & ECS_ID_FLAGS_MASK;
+    if (flags == 0) { return is_id_part(world, component_id); }
+    if (flags != ECS_PAIR) { return false; }
+    return is_id_part(world, ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))) &&
+           is_id_part(world, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
+}
+
+// Whether a component or pair id names an entity deleted while loops run, or one under a deleted
+// scope (decision 37): Flecs still finds it alive, but would crash applying an add queued after
+// its delete. Called after is_data_id, so a pair's halves are alive.
+[[nodiscard]] auto is_pending_delete(const ecs_world_t& world, const WorldState& state,
+                                     std::uint64_t component_id) noexcept -> bool {
+    if ((component_id & ECS_ID_FLAGS_MASK) == 0) { return state.deletes.is_at_or_above(world, component_id); }
+    return state.deletes.is_at_or_above(world, ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))) ||
+           state.deletes.is_at_or_above(world, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
+}
+
+// A component or pair id C# may use now: Status::unknown_component if it isn't one,
+// Status::dead_entity if it awaits its delete.
+[[nodiscard]] auto check_id(const ecs_world_t& world, const WorldState& state, std::uint64_t component_id) noexcept
+    -> Status {
+    if (!is_data_id(world, component_id)) { return Status::unknown_component; }
+    return is_pending_delete(world, state, component_id) ? Status::dead_entity : Status::ok;
 }
 
 // A component or pair of this world that holds data, and whose size is `size`.
-[[nodiscard]] auto check_data(const ecs_world_t& world, std::uint64_t component_id, std::int32_t size) noexcept
-    -> Status {
-    if (component_id == 0 || !ecs_id_is_valid(&world, component_id)) { return Status::unknown_component; }
+[[nodiscard]] auto check_data(const ecs_world_t& world, const WorldState& state, std::uint64_t component_id,
+                              std::int32_t size) noexcept -> Status {
+    if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+    if (!ecs_id_is_valid(&world, component_id)) { return Status::unknown_component; }
     const ecs_type_info_t* info = ecs_get_type_info(&world, component_id);
     if (info == nullptr) { return Status::unknown_component; }
     return info->size == size ? Status::ok : Status::wrong_size;
@@ -56,18 +120,23 @@ using loum::ecs::var_names;
     return value > 0 && (value & (value - 1)) == 0;
 }
 
-// Flecs' match-anything entities: fine in a query term, never in a pair that holds data.
-[[nodiscard]] auto is_wildcard(std::uint64_t entity) noexcept -> bool {
-    return entity == EcsWildcard || entity == EcsAny;
-}
-
 [[nodiscard]] auto is_prefab(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
-    return is_alive(world, entity) && ecs_has_id(&world, entity, EcsPrefab);
+    return is_ours(world, entity) && ecs_has_id(&world, entity, EcsPrefab);
 }
 
-// A live query of this world: an entity that holds Flecs' query object.
-[[nodiscard]] auto find_query(const ecs_world_t& world, std::uint64_t query) noexcept -> const ecs_query_t* {
-    return is_alive(world, query) ? ecs_query_get(&world, query) : nullptr;   // NULL for any other entity
+// A live query of this world: made by query_new and not freed yet (a freed query's entity may
+// linger until the loops end).
+[[nodiscard]] auto is_query(const ecs_world_t& world, const WorldState& state, std::uint64_t query) noexcept -> bool {
+    return state.uses.contains(query) && is_ours(world, query) && ecs_query_get(&world, query) != nullptr;
+}
+
+// Returns `use(const ecs_query_t&)` for a live query of this world, or Status::not_a_query. The
+// query is lent for the call only (O2).
+template <class Fn>
+[[nodiscard]] auto with_query(const ecs_world_t& world, const WorldState& state, std::uint64_t query, Fn&& use)
+    -> Status {
+    if (!is_query(world, state, query)) { return Status::not_a_query; }
+    return std::forward<Fn>(use)(*ecs_query_get(&world, query));
 }
 
 [[nodiscard]] constexpr auto in_range(std::int32_t value, std::int32_t first, std::int32_t last) noexcept -> bool {
@@ -80,11 +149,21 @@ using loum::ecs::var_names;
         !in_range(term.oper, LOUM_OPER_AND, LOUM_OPER_NOT) ||
         !in_range(term.source, LOUM_SOURCE_DEFAULT, LOUM_SOURCE_SELF) ||
         !in_range(term.second_var, LOUM_NO_VAR, LOUM_MAX_VARS - 1) ||
-        (term.second_var != LOUM_NO_VAR && term.second != 0) || is_wildcard(term.first) || is_wildcard(term.second)) {
+        (term.second_var != LOUM_NO_VAR && term.second != 0)) {
         return Status::bad_argument;
     }
-    if (!is_alive(world, term.first) || (term.second != 0 && !is_alive(world, term.second))) {
+    if (!is_ours(world, term.first) || (term.second != 0 && !is_ours(world, term.second))) {
         return Status::dead_entity;
+    }
+    // A query isn't a component or a tag; as a term, freeing it would leave this query a dead id.
+    // A Singleton (what Flecs makes a component's scope) as a term matches only itself, never our
+    // entities: refused rather than silently empty. A prefab as a term's component means nothing
+    // (C# can't name IsA), and Flecs locks a queried id: a later spawn of it aborts (debug builds).
+    // A prefab as a pair's target is fine.
+    if (ecs_query_get(&world, term.first) != nullptr ||
+        (term.second != 0 && ecs_query_get(&world, term.second) != nullptr) ||
+        ecs_has_id(&world, term.first, EcsSingleton) || ecs_has_id(&world, term.first, EcsPrefab)) {
+        return Status::bad_argument;
     }
 
     constexpr std::array inouts{EcsInOutDefault, EcsIn, EcsOut, EcsInOut};
@@ -102,15 +181,58 @@ using loum::ecs::var_names;
     return Status::ok;
 }
 
-// Spawning and creating components, prefabs or queries change the world in ways a deferred world
-// can't queue, so they wait for the loops to end.
-[[nodiscard]] auto is_iterating(const ecs_world_t& world) noexcept -> bool {
-    return iterations(world).any();
-}
-
 // A name passed as pointer + length: NULL with length 0 is no name.
 [[nodiscard]] constexpr auto is_valid_name(const char* name, std::int32_t length) noexcept -> bool {
     return length >= 0 && (name != nullptr || length == 0);
+}
+
+// The characters a name may hold: ASCII letters, digits, '_' and '-'. An allow-list, because
+// Flecs' path parser gives meaning to many others ('#' for an id, a backslash for an escape, '<' and '>'
+// for nesting, '.' and ':' for separators, '*' and '$' for wildcards, NUL for the end), and any
+// of them would make Flecs read another name than the one checked.
+[[nodiscard]] constexpr auto is_name_char(char character) noexcept -> bool {
+    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+           (character >= '0' && character <= '9') || character == '_' || character == '-';
+}
+
+// One segment of a "::" path: not empty, only name characters, and not "_" or "this" (Flecs'
+// "any" and "this").
+[[nodiscard]] constexpr auto is_plain_segment(std::string_view segment) noexcept -> bool {
+    constexpr std::array<std::string_view, 2> tokens{"_", "this"};
+    return !segment.empty() && std::ranges::all_of(segment, is_name_char) &&
+           std::ranges::find(tokens, segment) == tokens.end();
+}
+
+// A path C# may give: empty (no name), or plain segments joined by "::" (B2).
+[[nodiscard]] constexpr auto is_valid_path(std::string_view path) noexcept -> bool {
+    constexpr std::string_view separator{"::"};
+    for (std::size_t start = 0;;) {
+        const std::size_t end = path.find(separator, start);
+        if (!path.empty() && !is_plain_segment(path.substr(start, end - start))) { return false; }
+        if (end == std::string_view::npos) { return true; }
+        start = end + separator.size();
+    }
+}
+
+// A scope a new entity may go under: one of ours that is only a scope. Under a prefab it would
+// become a prefab child, copied by every spawn; under a component, part of it; under Flecs' own
+// scope, out of reach. Query entities are anonymous, so no path reaches one: that check is a
+// defence only.
+[[nodiscard]] auto is_plain_scope(const ecs_world_t& world, std::uint64_t scope) noexcept -> bool {
+    return is_ours(world, scope) && !ecs_has_id(&world, scope, EcsPrefab) &&
+           !ecs_has_id(&world, scope, ecs_id(EcsComponent)) && ecs_query_get(&world, scope) == nullptr;
+}
+
+// Every scope of `path` that already exists is a plain scope; the missing ones Flecs creates as
+// plain scopes.
+[[nodiscard]] auto has_plain_scopes(const ecs_world_t& world, const std::string& path) -> bool {
+    constexpr std::string_view separator{"::"};
+    for (std::size_t end = path.find(separator); end != std::string::npos; end = path.find(separator, end + 1)) {
+        const std::string scope = path.substr(0, end);
+        const ecs_entity_t found = ecs_lookup_path_w_sep(&world, 0, scope.c_str(), "::", "::", false);
+        if (found != 0 && !is_plain_scope(world, found)) { return false; }
+    }
+    return true;
 }
 
 // Flecs wants a NUL-terminated name, or nullptr for none.
@@ -118,23 +240,52 @@ using loum::ecs::var_names;
     return std::string{std::string_view{name == nullptr ? "" : name, static_cast<std::size_t>(length)}};
 }
 
-// A named or anonymous entity; names are "::" paths and only for debugging.
-[[nodiscard]] auto new_entity(ecs_world_t& world, const std::string& path) noexcept -> ecs_entity_t {
+// A new named or anonymous entity, never an existing one: Flecs' ecs_entity_init returns whatever
+// a name resolves to, so a name in use is Status::already_exists and a bad one Status::bad_argument.
+// Names are "::" paths and only for debugging.
+// Allocates the scopes' names: only called inside `boundary`.
+[[nodiscard]] auto new_entity(ecs_world_t& world, const std::string& path, ecs_entity_t& out) -> Status {
+    if (!is_valid_path(path) || !has_plain_scopes(world, path)) { return Status::bad_argument; }
+    if (!path.empty() && ecs_lookup_path_w_sep(&world, 0, path.c_str(), "::", "::", false) != 0) {
+        return Status::already_exists;
+    }
     ecs_entity_desc_t desc{};
     desc.name = path.empty() ? nullptr : path.c_str();
     desc.sep = "::";
     desc.root_sep = "::";
-    return ecs_entity_init(&world, &desc);
+    out = ecs_entity_init(&world, &desc);
+    return out == 0 ? Status::failed : Status::ok;
+}
+
+// Ends `query`'s loop. Once no loop is left, every queued delete has been applied, so the pending
+// ones are forgotten.
+[[nodiscard]] auto end_loop(ecs_world_t& world, WorldState& state, std::uint64_t query) noexcept -> Status {
+    const Status status = state.loops.end(world, query);
+    if (!state.loops.any()) { state.deletes.clear(); }
+    return status;
+}
+
+// Frees a query: ends its loop if one runs, forgets what it uses, deletes its entity (deferred
+// while other loops run; is_id_part keeps it out of reach meanwhile). E3: Status::not_iterating
+// from the end is fine, most queries aren't running.
+void free_query(ecs_world_t& world, WorldState& state, std::uint64_t query) noexcept {
+    (void)end_loop(world, state, query);
+    state.uses.release(query);
+    ecs_delete(&world, query);
 }
 
 }   // namespace
 
 extern "C" {
 
-auto loum_ecs_world_new(std::int32_t max_loops, loum_world* out) -> loum_status {
+auto loum_ecs_world_new(std::int32_t max_loops, std::int32_t max_pending_deletes, loum_world* out) -> loum_status {
     return boundary([&]() -> Status {
-        if (out == nullptr || !in_range(max_loops, 0, LOUM_MAX_LOOPS)) { return Status::bad_argument; }
-        return registry().create(max_loops == 0 ? LOUM_DEFAULT_LOOPS : max_loops, *out);
+        if (out == nullptr || !in_range(max_loops, 0, LOUM_MAX_LOOPS) ||
+            !in_range(max_pending_deletes, 0, LOUM_MAX_PENDING_DELETES)) {
+            return Status::bad_argument;
+        }
+        return registry().create(max_loops == 0 ? LOUM_DEFAULT_LOOPS : max_loops,
+                                 max_pending_deletes == 0 ? LOUM_DEFAULT_PENDING_DELETES : max_pending_deletes, *out);
     });
 }
 
@@ -144,28 +295,29 @@ auto loum_ecs_world_free(loum_world world) -> loum_status {
 
 auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t name_length, std::int32_t size,
                             std::int32_t alignment, std::int32_t on_instantiate, std::uint64_t* out) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
-        if (size <= 0 || !is_power_of_two(alignment) || size % alignment != 0) { return Status::bad_argument; }
+        if (!in_range(size, 1, LOUM_MAX_COMPONENT_SIZE) || !is_power_of_two(alignment) ||
+            alignment > LOUM_MAX_COMPONENT_ALIGNMENT || size % alignment != 0) {
+            return Status::bad_argument;
+        }
         if (on_instantiate != LOUM_INSTANTIATE_OVERRIDE && on_instantiate != LOUM_INSTANTIATE_INHERIT) {
             return Status::bad_argument;
         }
-        if (is_iterating(*world)) { return Status::iterating; }
+        if (state.loops.any()) { return Status::iterating; }
 
-        const ecs_entity_t entity = new_entity(*world, to_path(name, name_length));
-        if (entity == 0) { return Status::failed; }
-        if (ecs_has(world, entity, EcsComponent)) { return Status::already_exists; }
-
+        ecs_entity_t entity = 0;
+        if (const Status status = new_entity(world, to_path(name, name_length), entity); status != Status::ok) {
+            return status;
+        }
         ecs_component_desc_t component_desc{};
         component_desc.entity = entity;
         component_desc.type.size = size;
         component_desc.type.alignment = alignment;
-        const ecs_entity_t component = ecs_component_init(world, &component_desc);
+        const ecs_entity_t component = ecs_component_init(&world, &component_desc);
         if (component == 0) { return Status::failed; }
 
-        ecs_add_pair(world, component, EcsOnInstantiate,
+        ecs_add_pair(&world, component, EcsOnInstantiate,
                      on_instantiate == LOUM_INSTANTIATE_INHERIT ? EcsInherit : EcsOverride);
         *out = component;
         return Status::ok;
@@ -173,48 +325,52 @@ auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t na
 }
 
 auto loum_ecs_entity_new(loum_world handle, std::uint64_t* out) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& /*state*/) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        *out = ecs_new(world);
+        *out = ecs_new(&world);
         return Status::ok;
     });
 }
 
 auto loum_ecs_entity_delete(loum_world handle, std::uint64_t entity) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        if (!is_alive(*world, entity)) { return Status::dead_entity; }
-        ecs_delete(world, entity);
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (state.uses.is_used_at_or_below(entity)) {
+            return Status::in_use;   // a query would keep a dead id (B2), also through a deleted parent
+        }
+        if (is_query(world, state, entity)) {
+            free_query(world, state, entity);
+            return Status::ok;
+        }
+        if (state.loops.any()) {   // the delete waits for the last loop: until then, not a component id
+            if (const Status status = state.deletes.add(entity); status != Status::ok) { return status; }
+        }
+        ecs_delete(&world, entity);
         return Status::ok;
     });
 }
 
 auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& /*state*/) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        *out = is_alive(*world, entity);
+        *out = is_ours(world, entity);
         return Status::ok;
     });
 }
 
 auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_length, std::uint64_t base,
                          std::uint64_t* out) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
-        if (base != 0 && !is_prefab(*world, base)) { return Status::not_a_prefab; }
-        if (is_iterating(*world)) { return Status::iterating; }
+        if (base != 0 && !is_prefab(world, base)) { return Status::not_a_prefab; }
+        if (state.loops.any()) { return Status::iterating; }
 
-        const ecs_entity_t prefab = new_entity(*world, to_path(name, name_length));
-        if (prefab == 0) { return Status::failed; }
-        ecs_add_id(world, prefab, EcsPrefab);
-        if (base != 0) { ecs_add_pair(world, prefab, EcsIsA, base); }
+        ecs_entity_t prefab = 0;   // always a new entity, so `base` can't make a cycle
+        if (const Status status = new_entity(world, to_path(name, name_length), prefab); status != Status::ok) {
+            return status;
+        }
+        ecs_add_id(&world, prefab, EcsPrefab);
+        if (base != 0) { ecs_add_pair(&world, prefab, EcsIsA, base); }
         *out = prefab;
         return Status::ok;
     });
@@ -222,20 +378,16 @@ auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_
 
 auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count, std::uint64_t* out,
                     std::int32_t out_length) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || count <= 0 || out_length < count) { return Status::bad_argument; }
-        if (!is_prefab(*world, prefab)) { return Status::not_a_prefab; }
-        if (is_iterating(*world)) {
-            return Status::iterating;   // Flecs' bulk spawn can't be deferred
-        }
+        if (!is_prefab(world, prefab)) { return Status::not_a_prefab; }
+        if (state.loops.any()) { return Status::iterating; }   // Flecs' bulk spawn can't be deferred
 
         const std::span<std::uint64_t> ids{out, static_cast<std::size_t>(count)};
         ecs_bulk_desc_t desc{};
         desc.count = count;
         desc.ids[0] = ecs_pair(EcsIsA, prefab);
-        const ecs_entity_t* created = ecs_bulk_init(world, &desc);   // Flecs' storage: copied out at once
+        const ecs_entity_t* created = ecs_bulk_init(&world, &desc);   // Flecs' storage: copied out at once
         if (created == nullptr) { return Status::failed; }
         std::copy_n(created, ids.size(), ids.begin());
         return Status::ok;
@@ -243,11 +395,13 @@ auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count,
 }
 
 auto loum_ecs_pair(loum_world handle, std::uint64_t first, std::uint64_t second, std::uint64_t* out) -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        if (out == nullptr || is_wildcard(first) || is_wildcard(second)) { return Status::bad_argument; }
-        if (!is_alive(*world, first) || !is_alive(*world, second)) { return Status::dead_entity; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
+        if (out == nullptr) { return Status::bad_argument; }
+        if (!is_ours(world, first) || !is_ours(world, second) || state.deletes.is_at_or_above(world, first) ||
+            state.deletes.is_at_or_above(world, second)) {
+            return Status::dead_entity;
+        }
+        if (!is_id_part(world, first) || !is_id_part(world, second)) { return Status::bad_argument; }   // a query
         *out = ecs_pair(first, second);
         return Status::ok;
     });
@@ -255,28 +409,24 @@ auto loum_ecs_pair(loum_world handle, std::uint64_t first, std::uint64_t second,
 
 auto loum_ecs_set(loum_world handle, std::uint64_t entity, std::uint64_t component_id, std::int32_t size,
                   const void* value) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (value == nullptr) { return Status::bad_argument; }
-        if (!is_alive(*world, entity)) { return Status::dead_entity; }
-        if (const Status status = check_data(*world, component_id, size); status != Status::ok) { return status; }
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (const Status status = check_data(world, state, component_id, size); status != Status::ok) { return status; }
 
-        ecs_set_id(world, entity, component_id, static_cast<std::size_t>(size), value);
+        ecs_set_id(&world, entity, component_id, static_cast<std::size_t>(size), value);
         return Status::ok;
     });
 }
 
 auto loum_ecs_get(loum_world handle, std::uint64_t entity, std::uint64_t component_id, std::int32_t size, void* out)
     -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        if (!is_alive(*world, entity)) { return Status::dead_entity; }
-        if (const Status status = check_data(*world, component_id, size); status != Status::ok) { return status; }
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (const Status status = check_data(world, state, component_id, size); status != Status::ok) { return status; }
 
-        const void* value = ecs_get_id(world, entity, component_id);   // owned, or inherited from the prefab
+        const void* value = ecs_get_id(&world, entity, component_id);   // owned, or inherited from the prefab
         if (value == nullptr) { return Status::not_found; }
         std::memcpy(out, value, static_cast<std::size_t>(size));   // the pointer never leaves this function
         return Status::ok;
@@ -284,48 +434,54 @@ auto loum_ecs_get(loum_world handle, std::uint64_t entity, std::uint64_t compone
 }
 
 auto loum_ecs_has(loum_world handle, std::uint64_t entity, std::uint64_t component_id, bool* out) -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        if (!is_alive(*world, entity)) { return Status::dead_entity; }
-        if (component_id == 0 || !ecs_id_is_valid(world, component_id)) { return Status::unknown_component; }
-        *out = ecs_has_id(world, entity, component_id);
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+        *out = ecs_has_id(&world, entity, component_id);
         return Status::ok;
     });
 }
 
 auto loum_ecs_remove(loum_world handle, std::uint64_t entity, std::uint64_t component_id) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        if (!is_alive(*world, entity)) { return Status::dead_entity; }
-        if (component_id == 0 || !ecs_id_is_valid(world, component_id)) { return Status::unknown_component; }
-        ecs_remove_id(world, entity, component_id);
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+        ecs_remove_id(&world, entity, component_id);
         return Status::ok;
     });
 }
 
 auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t count, std::uint64_t* out)
     -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (terms == nullptr || out == nullptr || !in_range(count, 1, LOUM_MAX_TERMS)) { return Status::bad_argument; }
-        if (is_iterating(*world)) { return Status::iterating; }
+        if (state.loops.any()) { return Status::iterating; }
 
         ecs_query_desc_t desc{};
         const std::span<const loum_term> input{terms, static_cast<std::size_t>(count)};
+        // At least one And term: with only Not and Optional ones, Flecs matches its root table (the
+        // entities with no component), which entity_new appends to at once, even during a loop,
+        // under a chunk's feet; and Flecs' own entities, which C# never sees.
+        if (std::ranges::none_of(input, [](const loum_term& term) -> bool { return term.oper == LOUM_OPER_AND; })) {
+            return Status::bad_argument;
+        }
         for (std::size_t i = 0; i < input.size(); ++i) {
-            if (const Status status = to_flecs(*world, input[i], desc.terms[i]); status != Status::ok) {
-                return status;
-            }
+            if (const Status status = to_flecs(world, input[i], desc.terms[i]); status != Status::ok) { return status; }
         }
         desc.cache_kind = EcsQueryCacheAuto;   // systems run the same queries every tick
-        desc.entity = ecs_new(world);
+        desc.entity = ecs_new(&world);
 
-        if (ecs_query_init(world, &desc) == nullptr) {   // a term Flecs can't evaluate
-            ecs_delete(world, desc.entity);
+        // Its uses first, so no query ever exists uncounted; a bad_alloc there leaves no entity.
+        try {
+            state.uses.add(world, desc.entity, input);
+        } catch (...) {
+            ecs_delete(&world, desc.entity);
+            throw;
+        }
+        if (ecs_query_init(&world, &desc) == nullptr) {   // a term Flecs can't evaluate
+            state.uses.release(desc.entity);
+            ecs_delete(&world, desc.entity);
             return Status::failed;
         }
         *out = desc.entity;
@@ -334,75 +490,63 @@ auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t 
 }
 
 auto loum_ecs_query_free(loum_world handle, std::uint64_t query) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        if (find_query(*world, query) == nullptr) { return Status::not_a_query; }
-        (void)iterations(*world).end(*world, query);   // its loop, if one runs: Status::not_iterating is fine
-        ecs_delete(world, query);                      // frees the query object with it (once every loop ended)
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!is_query(world, state, query)) { return Status::not_a_query; }
+        free_query(world, state, query);
         return Status::ok;
     });
 }
 
 auto loum_ecs_query_count(loum_world handle, std::uint64_t query, std::int32_t* out) -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        const ecs_query_t* found = find_query(*world, query);
-        if (found == nullptr) { return Status::not_a_query; }
-        *out = ecs_query_count(found).entities;
-        return Status::ok;
+        return with_query(world, state, query, [&](const ecs_query_t& found) -> Status {
+            *out = ecs_query_count(&found).entities;
+            return Status::ok;
+        });
     });
 }
 
 auto loum_ecs_query_str(loum_world handle, std::uint64_t query, char* out, std::int32_t capacity, std::int32_t* length)
     -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
         if (length == nullptr || capacity < 0 || (out == nullptr && capacity != 0)) { return Status::bad_argument; }
-        const ecs_query_t* found = find_query(*world, query);
-        if (found == nullptr) { return Status::not_a_query; }
-
-        const auto free_text = [](char* text) noexcept -> void {
-            ecs_os_free(text);
-        };
-        const std::unique_ptr<char, decltype(free_text)> text{ecs_query_str(found), free_text};
-        if (text == nullptr) { return Status::failed; }
-        const std::string_view view{text.get()};
-        *length = static_cast<std::int32_t>(view.size());
-        std::copy_n(view.begin(), std::min(view.size(), static_cast<std::size_t>(capacity)), out);
-        return Status::ok;
+        return with_query(world, state, query, [&](const ecs_query_t& found) -> Status {
+            const auto free_text = [](char* text) noexcept -> void {
+                ecs_os_free(text);
+            };
+            const std::unique_ptr<char, decltype(free_text)> text{ecs_query_str(&found), free_text};
+            if (text == nullptr) { return Status::failed; }
+            const std::string_view view{text.get()};
+            if (view.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+                return Status::failed;   // I2: the length must fit its out-parameter
+            }
+            *length = static_cast<std::int32_t>(view.size());
+            std::copy_n(view.begin(), std::min(view.size(), static_cast<std::size_t>(capacity)), out);
+            return Status::ok;
+        });
     });
 }
 
 auto loum_ecs_iter_begin(loum_world handle, std::uint64_t query) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        const ecs_query_t* found = find_query(*world, query);
-        if (found == nullptr) { return Status::not_a_query; }
-        return iterations(*world).begin(*world, query, *found);
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        return with_query(world, state, query,
+                          [&](const ecs_query_t& found) -> Status { return state.loops.begin(world, query, found); });
     });
 }
 
 auto loum_ecs_iter_next(loum_world handle, std::uint64_t query, loum_chunk* out, bool* more) -> loum_status {
-    return boundary([&]() -> Status {
-        const ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
+    return with_world(handle, [&](const ecs_world_t& world, WorldState& state) -> Status {
         if (out == nullptr || more == nullptr) { return Status::bad_argument; }
-        if (find_query(*world, query) == nullptr) { return Status::not_a_query; }
-        return iterations(*world).next(query, *out, *more);
+        if (!is_query(world, state, query)) { return Status::not_a_query; }
+        return state.loops.next(query, *out, *more);
     });
 }
 
 auto loum_ecs_iter_end(loum_world handle, std::uint64_t query) -> loum_status {
-    return boundary([&]() -> Status {
-        ecs_world_t* world = registry().find(handle);
-        if (world == nullptr) { return Status::bad_world; }
-        if (find_query(*world, query) == nullptr) { return Status::not_a_query; }
-        return iterations(*world).end(*world, query);
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!is_query(world, state, query)) { return Status::not_a_query; }
+        return end_loop(world, state, query);
     });
 }
 

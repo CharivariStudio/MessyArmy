@@ -21,11 +21,15 @@ public sealed unsafe class World : IDisposable
     /// How many query loops may run at once, nested, from 1 to 256. Their memory is reserved now,
     /// so looping never allocates; one loop too many throws.
     /// </param>
-    internal World(int maxLoops = Native.DefaultLoops)
+    /// <param name="maxPendingDeletes">
+    /// How many deletes may wait for the running loops to end, from 1 to 65536 (every unit that
+    /// dies in a tick). Reserved now too; one more throws: delete after the loop.
+    /// </param>
+    internal World(int maxLoops = Native.DefaultLoops, int maxPendingDeletes = Native.DefaultPendingDeletes)
     {
         LoumNative.EnsureCompatible();
         ulong handle;
-        Status.Check(Native.loum_ecs_world_new(maxLoops, &handle), "Creating a world");
+        Status.Check(Native.loum_ecs_world_new(maxLoops, maxPendingDeletes, &handle), "Creating a world");
         _handle = handle;
     }
 

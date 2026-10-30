@@ -1,3 +1,5 @@
+// world_registry.hpp: making, finding and freeing the checked world handles.
+
 #include "world_registry.hpp"
 
 #include <atomic>
@@ -5,13 +7,13 @@
 #include <cstdint>
 #include <mutex>
 
-#include "ecs/iterations.hpp"
 #include "loum_ecs.h"
 #include "status.hpp"
+#include "world_state.hpp"
 
 namespace loum::ecs {
 
-auto WorldRegistry::create(std::int32_t max_loops, loum_world& out) -> Status {
+auto WorldRegistry::create(std::int32_t max_loops, std::int32_t max_pending_deletes, loum_world& out) -> Status {
     std::scoped_lock const lock{mutex_};
     for (std::size_t slot = 0; slot < capacity; ++slot) {
         Slot& entry = slots_[slot];
@@ -19,7 +21,7 @@ auto WorldRegistry::create(std::int32_t max_loops, loum_world& out) -> Status {
 
         OwnedWorld world{ecs_init()};
         if (!world) { return Status::out_of_memory; }
-        attach_iterations(*world, max_loops);   // on bad_alloc, `world` is freed on the way out
+        attach_state(*world, max_loops, max_pending_deletes);   // on bad_alloc, `world` is freed on the way out
         entry.world.store(world.release(), std::memory_order_release);
         out = encode(slot, entry.generation.load(std::memory_order_relaxed));
         return Status::ok;
@@ -27,7 +29,7 @@ auto WorldRegistry::create(std::int32_t max_loops, loum_world& out) -> Status {
     return Status::too_many_worlds;
 }
 
-auto WorldRegistry::destroy(loum_world handle) noexcept -> Status {
+auto WorldRegistry::destroy(loum_world handle) -> Status {
     OwnedWorld world;
     {
         std::scoped_lock const lock{mutex_};

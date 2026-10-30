@@ -415,6 +415,61 @@ back into C# everywhere.
   inlined, with no `std::function`. Ruled out: `Iterations` doing all the work with no access at
   all (stricter, but not reusable for the next kind of per-world state), and returning
   `std::optional<std::reference_wrapper<T>>` (the same handle as a pointer, only wordier).
+- **An entity a query uses can't be deleted** (decided 2026-10-30, decision 35): each world
+  counts how many live queries use each entity, a term's component or fixed target
+  (`QueryUses` in `world_state.hpp`), counted in `query_new` and released in `query_free`, both
+  at startup where allocating is fine. `loum_ecs_entity_delete` of a used entity is
+  `LOUM_IN_USE`, in every build: Flecs refuses it only in Debug (its delete lock is compiled out
+  in Release), and the query would keep a dead id. Deleting a query's own entity frees the query.
+  Ruled out: forbidding deleting components and data entities at all, which hot reload will need.
+- **A world is lent for one call, never returned** (decided 2026-10-30, decision 36): the
+  registry's `find` is private; `registry().with(handle, [&](ecs_world_t&, WorldState&) {...})`
+  lends the world and our state for it (the loops and the query uses, kept together as the
+  world's Flecs context) for the length of the call, and `with_query` does the same for a query.
+  Every `extern "C"` function is `with_world(handle, ...)`, which also runs `boundary`. A world
+  is used from one thread at a time: the registry's atomics make a stale handle detectable, not
+  a destroy on another thread safe.
+- **What a loop deleted is no component until the loop ends** (decided 2026-10-30, decision 37):
+  a delete inside a loop waits for the last loop to end (decision 29), so Flecs still finds the
+  entity alive; used as a component id or a pair target meanwhile, Flecs would queue an add after
+  the delete and crash applying it (Release segfaults). Each world keeps the deletes made while
+  loops run in a sorted list reserved with it (`loum_ecs_world_new`'s `max_pending_deletes`, 1024
+  by default, up to 65536; C# `new World(maxPendingDeletes: ...)`), emptied when the last loop
+  ends. `set`, `get`, `has`, `remove` and `pair` refuse such an entity, or one under a deleted
+  scope, with `LOUM_DEAD_ENTITY`; the check is a binary search, only while loops run. `IsAlive`
+  keeps decision 29's meaning, alive until the loop ends, and a set on the deleted entity itself
+  stays allowed (Flecs drops it). One delete past the list is `LOUM_ITERATING`: delete after the
+  loop. Ruled out: making a deleted entity read as dead at once everywhere (reverses part of
+  decision 29) and refusing deletes inside loops (each system would keep a command buffer).
+- **Components are capped** (decided 2026-10-30, decision 38): at most `LOUM_MAX_COMPONENT_SIZE`
+  (64 KiB), far above any real component, so a wrong size can't make Flecs make allocations it
+  doesn't check, and `LOUM_MAX_COMPONENT_ALIGNMENT` 16: Flecs allocates its columns by size only,
+  so it can promise no more than `malloc` does (`max_align_t`). 64, the first cap chosen, came back
+  misaligned in the review's probes; a test checks 16 on real chunks.
+- **A query has at least one And term** (2026-10-30, found by the sixth review): with only
+  `Without` and `Optional` terms it would match every entity with no component, Flecs' own
+  included, in the table `entity_new` grows at once even during a loop, under a running chunk.
+  `query_new` refuses it (`LOUM_BAD_ARGUMENT`). Nor is a prefab a term's component (the seventh):
+  Flecs locks the ids a query uses, and the next spawn of that prefab aborted the debug library; a
+  prefab as a pair's target stays allowed. The seventh pass also checked, by reading Flecs and
+  under ASan and UBSan, that nothing allowed during a loop moves memory a running chunk points
+  into.
+- **A query is never a component id or pair half** (2026-10-30): like a term (decision 35's
+  review), so a query freed while loops run, whose entity lingers until they end, can't be used
+  as a pair target, which Flecs would abort on, or bring back alive in Release.
+- **What the first review found** (2026-10-30): beyond decisions 35 and 36, the `cpp-reviewer`'s
+  first pass found three calls that crashed or corrupted Flecs, now refused in every build: a
+  made-up id with a flag bit (Flecs' `ecs_id_is_valid` aborts on it, in Release too: ids are now
+  checked by `is_data_id` before any Flecs call), Flecs' own entities (anything under its `flecs`
+  scope is now never reached: `is_ours`), and names Flecs resolves to an existing entity ("*",
+  "#123", a name in use: now `LOUM_BAD_ARGUMENT` or `LOUM_ALREADY_EXISTS`). Tested in
+  `NativeGuardsTests`. The second and third passes closed what those fixes left open: deleting a
+  scope cascades to what's under it (a query's uses now include every scope above them, recorded
+  when the query is made, so a delete is one lookup), a name under a prefab, a component or Flecs'
+  scope, Flecs' path escapes (names are now an allow-list: ASCII letters, digits, `_`, `-`), a
+  query as another query's term, and a freed query that stayed findable until the loops ended.
+  They also found that every test run loaded the Release native library, so Flecs' asserts had
+  never run under the tests: CI now also runs the tests against the debug one (rule T2).
 - **Strict C++, checked twice** (decided 2026-10-30, decisions 33 and 34): the rules of
   `loum_native` are written down once, with ids, in `Loum/Native/CppRules.md`, and two things
   check them:
@@ -436,8 +491,24 @@ back into C# everywhere.
   (`Toolchain.props`), never from `PATH`, so everyone gets the same findings and layout. On
   Windows, llvm-mingw may not ship them: the build then says clang-tidy is skipped, and the Linux
   CI job enforces both. A rule is broken only on purpose, with a comment naming it and a
-  `NOLINT(check)`. Ruled out: the agent alone (nothing enforced), clang-tidy alone (blind to
+  `NOLINT(check)`. `const` is a rule too (S6, 2026-10-30): tidy checks locals, pointees, member
+  functions and pointer parameters; the reviewer checks reference parameters and the C headers,
+  which tidy can't see. Ruled out: the agent alone (nothing enforced), clang-tidy alone (blind to
   ownership and lifetime), and a lighter tidy profile without the style checks.
+- **CLion's settings are shared, with one path for the tools on every OS** (decided 2026-10-30,
+  decision 39): `Loum/Native/.idea/codeStyles`, `inspectionProfiles` and `editor.xml` are
+  committed (the rest of `.idea` stays personal): Clang-Format with the pinned clang-format, and
+  CLion's own "Unused include directive" off (it calls an include unused when what it provides
+  arrives through other headers, against clang-tidy's include-what-you-use). The formatter's path
+  must be the same for everyone, or a Windows developer fixing it for Windows breaks it for Linux:
+  `dotnet build` makes `Loum/Native/.tools/bin` (git-ignored) hold `clang-format.exe` and
+  `clang-tidy.exe` for the pinned toolchain, links on Linux (which ignores the extension), a
+  junction to the toolchain's `bin` on Windows (its tools load their DLLs from there), and the
+  shared setting says `$PROJECT_DIR$/.tools/bin/clang-format.exe`. The `ide-*` presets name the
+  pinned CMake (`cmakeExecutable`), so CLion needs none of its own. Left per machine: the
+  enabled CMake profiles and CLion's app-wide clang-tidy path. Ruled out: sharing the engine
+  with CLion's bundled clang-format (a newer LLVM, which lays some code out differently from CI's
+  check) and keeping a Linux path that Windows developers mustn't commit.
 - **Statuses are typed inside, fixed-width at the boundary** (decided 2026-10-30): the C header
   declares `typedef int32_t loum_status` and the values as enum constants (`enum { LOUM_OK = 0,
   ... }`): a C enum's size is up to the compiler (`-fshort-enums` makes it one byte), so the type

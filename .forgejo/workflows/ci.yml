@@ -72,3 +72,8 @@ jobs:
         run: dotnet test Messy.slnx
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
+      # Both runs above load the Release native library, where Flecs' own asserts are compiled out
+      # and only our checks guard it. This one loads the debug one: a call our checks let through
+      # but Flecs rejects aborts the run.
+      - name: Test, native debug (Flecs asserts on)
+        run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug

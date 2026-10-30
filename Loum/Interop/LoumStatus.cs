@@ -22,6 +22,7 @@ internal enum LoumStatus
     NotIterating = 14,
     Iterating = 15,
     TooManyLoops = 16,
+    InUse = 17,
 }
 
 /// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
@@ -60,6 +61,7 @@ internal static class Status
         LoumStatus.NotIterating => "the query isn't being iterated.",
         LoumStatus.Iterating => "not while a query of this world is being iterated: do it after the loop.",
         LoumStatus.TooManyLoops => "too many query loops running at once in this world (raise the world's maxLoops?).",
+        LoumStatus.InUse => "a live query uses this entity: dispose the query first.",
         _ => $"unknown status {(int)status}.",
     };
 }

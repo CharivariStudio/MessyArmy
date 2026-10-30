@@ -6,7 +6,9 @@
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/../../artifacts/native/${presetName}",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "clang",
@@ -18,61 +20,182 @@
       "name": "clang-debug",
       "inherits": "clang",
       "displayName": "Clang, debug: Flecs asserts on, for dev builds",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "clang-coverage",
       "inherits": "clang-debug",
       "displayName": "Clang, debug, with coverage of our sources (used by Loum/Tools/Coverage)",
-      "cacheVariables": { "LOUM_COVERAGE": "ON" }
+      "cacheVariables": {
+        "LOUM_COVERAGE": "ON"
+      }
     },
     {
       "name": "ide",
       "hidden": true,
       "inherits": "clang-debug",
       "binaryDir": "${sourceDir}/../../artifacts/native/ide",
-      "cacheVariables": { "CMAKE_EXPORT_COMPILE_COMMANDS": "ON" }
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
     },
     {
-      "name": "ide-windows",
-      "inherits": "ide",
-      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "name": "ide-windows-tools",
+      "hidden": true,
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "cacheVariables": {
         "LOUM_LLVM_DIR": "$env{LOCALAPPDATA}/Loum/toolchain/llvm-mingw-20251118",
         "CMAKE_MAKE_PROGRAM": "$env{LOCALAPPDATA}/Loum/toolchain/ninja-1.13.2/ninja.exe"
+      },
+      "cmakeExecutable": "$env{LOCALAPPDATA}/Loum/toolchain/cmake-4.4.5/bin/cmake.exe"
+    },
+    {
+      "name": "ide-linux-tools",
+      "hidden": true,
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "LOUM_LLVM_DIR": "$env{HOME}/.local/share/Loum/toolchain/llvm-21.1.6",
+        "CMAKE_MAKE_PROGRAM": "$env{HOME}/.local/share/Loum/toolchain/ninja-1.13.2/ninja"
+      },
+      "cmakeExecutable": "$env{HOME}/.local/share/Loum/toolchain/cmake-4.4.5/bin/cmake"
+    },
+    {
+      "name": "ide-windows",
+      "inherits": [
+        "ide-windows-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder"
+    },
+    {
+      "name": "ide-windows-relwithdebinfo",
+      "inherits": [
+        "ide-windows-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, optimised with debug info, for profiling",
+      "binaryDir": "${sourceDir}/../../artifacts/native/ide-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "ide-windows-release",
+      "inherits": [
+        "ide-windows-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, release, exactly what ships",
+      "binaryDir": "${sourceDir}/../../artifacts/native/ide-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
       "name": "ide-linux",
-      "inherits": "ide",
-      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "inherits": [
+        "ide-linux-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, debug, its own build folder"
+    },
+    {
+      "name": "ide-linux-relwithdebinfo",
+      "inherits": [
+        "ide-linux-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, optimised with debug info, for profiling",
+      "binaryDir": "${sourceDir}/../../artifacts/native/ide-relwithdebinfo",
       "cacheVariables": {
-        "LOUM_LLVM_DIR": "$env{HOME}/.local/share/Loum/toolchain/llvm-21.1.6",
-        "CMAKE_MAKE_PROGRAM": "$env{HOME}/.local/share/Loum/toolchain/ninja-1.13.2/ninja"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "ide-linux-release",
+      "inherits": [
+        "ide-linux-tools",
+        "ide"
+      ],
+      "displayName": "IDE (CLion, VS Code): pinned clang, release, exactly what ships",
+      "binaryDir": "${sourceDir}/../../artifacts/native/ide-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
       "name": "msvc",
       "inherits": "base",
       "displayName": "MSVC (run from a VS developer environment), for the checksum tests",
-      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
     },
     {
       "name": "gcc",
       "inherits": "base",
       "displayName": "GCC from PATH, for the checksum tests",
-      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "clang", "configurePreset": "clang" },
-    { "name": "clang-debug", "configurePreset": "clang-debug" },
-    { "name": "clang-coverage", "configurePreset": "clang-coverage" },
-    { "name": "ide-windows", "configurePreset": "ide-windows" },
-    { "name": "ide-linux", "configurePreset": "ide-linux" },
-    { "name": "msvc", "configurePreset": "msvc" },
-    { "name": "gcc", "configurePreset": "gcc" }
+    {
+      "name": "clang",
+      "configurePreset": "clang"
+    },
+    {
+      "name": "clang-debug",
+      "configurePreset": "clang-debug"
+    },
+    {
+      "name": "clang-coverage",
+      "configurePreset": "clang-coverage"
+    },
+    {
+      "name": "ide-windows",
+      "configurePreset": "ide-windows"
+    },
+    {
+      "name": "ide-windows-relwithdebinfo",
+      "configurePreset": "ide-windows-relwithdebinfo"
+    },
+    {
+      "name": "ide-windows-release",
+      "configurePreset": "ide-windows-release"
+    },
+    {
+      "name": "ide-linux",
+      "configurePreset": "ide-linux"
+    },
+    {
+      "name": "ide-linux-relwithdebinfo",
+      "configurePreset": "ide-linux-relwithdebinfo"
+    },
+    {
+      "name": "ide-linux-release",
+      "configurePreset": "ide-linux-release"
+    },
+    {
+      "name": "msvc",
+      "configurePreset": "msvc"
+    },
+    {
+      "name": "gcc",
+      "configurePreset": "gcc"
+    }
   ]
 }

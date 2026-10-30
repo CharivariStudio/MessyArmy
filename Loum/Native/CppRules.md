@@ -94,6 +94,11 @@ would refuse it.
 
 ## T: tests
 
+- **S6.** `const` by default: every variable, reference, pointee, member function and reference
+  parameter that isn't written is `const`, and so is every pointer in the C headers that the
+  function only reads (`const void* value`). *(tidy: locals, pointees, member functions, pointer
+  parameters; the reviewer: reference parameters and the C headers)*
 - **T1.** Every status a native function can return has a test from C# that provokes it.
-- **T2.** Behaviour is tested in Debug and Release: Release has no Flecs asserts, so only our
-  checks guard it.
+- **T2.** The tests run against both native builds: the Release library (what ships: no Flecs
+  asserts, only our checks guard it) and the debug one (`-p:LoumNativePreset=clang-debug`: Flecs'
+  asserts on, so a call our checks wrongly let through aborts). CI runs both.

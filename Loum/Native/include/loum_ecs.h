@@ -17,26 +17,45 @@ extern "C" {
 typedef uint64_t loum_world;
 
 /* `max_loops`: how many query loops may run at once in the world (see loum_ecs_iter_begin), from
- * 1 to LOUM_MAX_LOOPS, or 0 for LOUM_DEFAULT_LOOPS. Their memory is reserved here, once. */
+ * 1 to LOUM_MAX_LOOPS, or 0 for LOUM_DEFAULT_LOOPS. `max_pending_deletes`: how many deletes may
+ * wait for the loops to end (see loum_ecs_entity_delete), from 1 to LOUM_MAX_PENDING_DELETES, or 0
+ * for LOUM_DEFAULT_PENDING_DELETES. Their memory is reserved here, once. */
 #define LOUM_DEFAULT_LOOPS 16
 #define LOUM_MAX_LOOPS 256
-LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_new(int32_t max_loops, loum_world* out);
+#define LOUM_DEFAULT_PENDING_DELETES 1024
+#define LOUM_MAX_PENDING_DELETES 65536
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_new(int32_t max_loops, int32_t max_pending_deletes,
+                                                       loum_world* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_free(loum_world world);
 
 /* What an instance gets from its prefab at spawn. */
 #define LOUM_INSTANTIATE_OVERRIDE 0   /* copied into each instance: per-entity state */
 #define LOUM_INSTANTIATE_INHERIT 1    /* read from the prefab: shared, never written */
 
-/* A component of `size` bytes. `name` is a "::" path (Messy::Game::NeedValue) of `name_length`
- * bytes, or NULL with length 0 for no name. */
+/* The largest component: far above any real one, so a wrong size can't make Flecs allocate wildly.
+ * The alignment is at most what malloc guarantees: Flecs allocates its columns by size only. */
+#define LOUM_MAX_COMPONENT_SIZE 65536
+#define LOUM_MAX_COMPONENT_ALIGNMENT 16
+
+/* A component of `size` bytes (1 to LOUM_MAX_COMPONENT_SIZE), aligned to `alignment` (a power of
+ * two up to LOUM_MAX_COMPONENT_ALIGNMENT, dividing `size`). `name` is a "::" path (Messy::Game::NeedValue) of `name_length`
+ * bytes, or NULL with length 0 for no name. Each segment holds only ASCII letters, digits, '_' and
+ * '-', and isn't "_" or "this"; every scope of the path that already exists is a plain scope, not
+ * a prefab or a component (else LOUM_BAD_ARGUMENT). A name already in use is LOUM_ALREADY_EXISTS. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, const char* name,
                                                            int32_t name_length, int32_t size,
                                                            int32_t alignment, int32_t on_instantiate,
                                                            uint64_t* out);
 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_new(loum_world world, uint64_t* out);
+/* LOUM_IN_USE while a live query uses the entity (a term's component or target): free the query
+ * first. Deleting a query's entity frees the query. While a loop runs the delete waits for the
+ * last loop to end (the entity stays alive until then), and the entity can't be used as a
+ * component id or pair target meanwhile (LOUM_DEAD_ENTITY); past the world's max_pending_deletes,
+ * LOUM_ITERATING: delete after the loop. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uint64_t entity);
-/* `out` is false for a dead entity; only a bad world is an error. */
+/* `out` is false for a dead entity, and for Flecs' own entities, which every function refuses;
+ * only a bad world is an error. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_alive(loum_world world, uint64_t entity, bool* out);
 
 /* A prefab: a template that queries skip and spawns copy. `base` is the prefab it inherits from
@@ -57,7 +76,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_spawn(loum_world world, uint64_t pr
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_pair(loum_world world, uint64_t first, uint64_t second,
                                                   uint64_t* out);
 
-/* `id` is a component or a pair; `size` must be its size (a pair's is its first's). */
+/* `id` is a component or a pair; `size` must be its size. A pair's type is its first's, or its
+ * second's when the first is a tag (no data). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_set(loum_world world, uint64_t entity, uint64_t id,
                                                  int32_t size, const void* value);
 /* Copies the value, owned or inherited from the entity's prefab, into `out`; LOUM_NOT_FOUND if none. */
@@ -97,6 +117,8 @@ typedef struct loum_term {
     int32_t source;
 } loum_term;
 
+/* At least one term is LOUM_OPER_AND: a query of only Not and Optional terms would match every
+ * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_new(loum_world world, const loum_term* terms,
                                                        int32_t count, uint64_t* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_free(loum_world world, uint64_t query);

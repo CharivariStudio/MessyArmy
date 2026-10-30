@@ -1,8 +1,10 @@
+// iterations.hpp: starting, stepping and ending a world's query loops, and filling a chunk.
+
 #include "iterations.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 
 #include "loum_ecs.h"
 #include "status.hpp"
@@ -12,7 +14,7 @@ namespace loum::ecs {
 auto Iterations::begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query) noexcept -> Status {
     if (loops_.contains(query_id)) { return Status::query_busy; }
     return loops_.add(query_id, Status::too_many_loops, [&](Loop& loop) -> loum::Status {
-        for (std::size_t i = 0; i < var_names.size(); ++i) { loop.vars[i] = ecs_query_find_var(&query, var_names[i]); }
+        for (std::size_t i = 0; i < loop.vars.size(); ++i) { loop.vars[i] = ecs_query_find_var(&query, var_names[i]); }
         ecs_defer_begin(&world);
         loop.it = ecs_query_iter(&world, &query);
         return Status::ok;
@@ -59,7 +61,10 @@ void Iterations::to_chunk(Loop& loop, loum_chunk& out) noexcept {
     out = loum_chunk{};
     out.count = iter.count;
     out.entities = iter.entities;
-    for (std::int8_t i = 0; i < iter.field_count; ++i) {
+    // Flecs never gives more fields than terms, and query_new allows LOUM_MAX_TERMS; bounded here
+    // anyway, against `fields` (I1).
+    const auto fields = static_cast<std::int8_t>(std::min<int>(iter.field_count, LOUM_MAX_TERMS));
+    for (std::int8_t i = 0; i < fields; ++i) {
         if (!ecs_field_is_set(&iter, i)) { continue; }
         const auto bit = 1U << static_cast<unsigned>(i);
         out.set_mask |= bit;
@@ -71,22 +76,6 @@ void Iterations::to_chunk(Loop& loop, loum_chunk& out) noexcept {
     for (std::size_t var = 0; var < loop.vars.size(); ++var) {
         if (loop.vars[var] >= 0) { out.vars[var] = ecs_iter_get_var(&iter, loop.vars[var]); }
     }
-}
-
-void attach_iterations(ecs_world_t& world, std::int32_t max_loops) {
-    auto owned = std::make_unique<Iterations>(max_loops);
-    // Flecs owns it from here, and frees it in ecs_fini through this callback.
-    ecs_set_ctx(&world, owned.release(), [](void* context) -> void {
-        const std::unique_ptr<Iterations> freed{static_cast<Iterations*>(context)};
-    });
-}
-
-auto has_iterations(const ecs_world_t& world) noexcept -> bool {
-    return ecs_get_ctx(&world) != nullptr;
-}
-
-auto iterations(const ecs_world_t& world) noexcept -> Iterations& {
-    return *static_cast<Iterations*>(ecs_get_ctx(&world));
 }
 
 }   // namespace loum::ecs

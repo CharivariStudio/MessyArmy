@@ -33,6 +33,7 @@ enum class Status : std::int32_t {   // NOLINT(performance-enum-size)
     not_iterating = LOUM_NOT_ITERATING,
     iterating = LOUM_ITERATING,
     too_many_loops = LOUM_TOO_MANY_LOOPS,
+    in_use = LOUM_IN_USE,
 };
 
 // The body of an extern "C" function: runs `body` (a callable returning Status) and hands its

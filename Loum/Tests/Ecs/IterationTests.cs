@@ -211,9 +211,9 @@ public class IterationTests
     public unsafe void Max_loops_is_checked()
     {
         ulong handle;
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(-1, &handle));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(Native.MaxLoops + 1, &handle));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(Native.MaxLoops, &handle));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(-1, 0, &handle));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(Native.MaxLoops + 1, 0, &handle));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(Native.MaxLoops, 0, &handle));
         Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(handle));
     }
 

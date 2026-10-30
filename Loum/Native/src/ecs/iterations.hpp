@@ -4,14 +4,15 @@
 // adds, removes and deletes are queued and applied, in order, when the last loop ends.
 //
 // The slots are reserved with the world, `max_loops` of them (decision 31): a loop never
-// allocates, and one too many is Status::too_many_loops. A world's Iterations is its Flecs context,
-// attached by the registry when the world is made.
+// allocates, and one too many is Status::too_many_loops. A world's Iterations is part of its
+// WorldState (world_state.hpp).
 
 #ifndef LOUM_ECS_ITERATIONS_HPP
 #define LOUM_ECS_ITERATIONS_HPP
 
 #include <array>
 #include <cstdint>
+#include <tuple>
 
 #include "flecs.h"
 
@@ -52,22 +53,13 @@ private:
         std::array<std::int32_t, LOUM_MAX_VARS> vars{};   // Flecs' index of v0..v7, -1 when unused
         bool done = false;                                // ecs_query_next said no more, and freed `it`
     };
+    static_assert(std::tuple_size_v<decltype(Loop::vars)> == var_names.size(), "one slot per variable name");
 
     static void stop(Loop& loop) noexcept;
     static void to_chunk(Loop& loop, loum_chunk& out) noexcept;
 
     FixedTable<std::uint64_t, Loop> loops_;
 };
-
-// Gives a new world its Iterations, with `max_loops` slots. Throws std::bad_alloc: only called
-// inside `boundary`.
-void attach_iterations(ecs_world_t& world, std::int32_t max_loops);
-
-// Whether the world has them yet: a world whose attach failed is freed without.
-[[nodiscard]] auto has_iterations(const ecs_world_t& world) noexcept -> bool;
-
-// The world's loops. Every world of the registry has them.
-[[nodiscard]] auto iterations(const ecs_world_t& world) noexcept -> Iterations&;
 
 }   // namespace loum::ecs
 

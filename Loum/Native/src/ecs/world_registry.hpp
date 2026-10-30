@@ -1,20 +1,22 @@
 // The worlds C# holds, as checked handles: a handle is a slot and a generation, and freeing a world
 // bumps its slot's generation, so an old handle never matches again. A stale, freed or made-up
-// handle is reported (Status::bad_world) instead of touching freed memory.
+// handle is reported (Status::bad_world) instead of touching freed memory. A world is only ever
+// reached through `with`, which lends it and its WorldState for the length of a call (decision 36).
 
 #ifndef LOUM_ECS_WORLD_REGISTRY_HPP
 #define LOUM_ECS_WORLD_REGISTRY_HPP
 
 #include <array>
 #include <atomic>
-#include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include "flecs.h"
 
-#include "iterations.hpp"
 #include "loum_ecs.h"
+#include "status.hpp"
+#include "world_state.hpp"
 
 namespace loum::ecs {
 
@@ -22,18 +24,31 @@ class WorldRegistry {
 public:
     static constexpr std::size_t capacity = 1024;
 
-    // Creates a world with room for `max_loops` running query loops and hands out its handle;
-    // Status::too_many_worlds when every slot is in use. Throws std::bad_alloc: only called inside
-    // `boundary`.
-    [[nodiscard]] auto create(std::int32_t max_loops, loum_world& out) -> Status;
+    // Creates a world with room for `max_loops` running query loops and `max_pending_deletes`
+    // deletes while they run, and hands out its handle; Status::too_many_worlds when every slot is
+    // in use. Throws std::bad_alloc: only called inside `boundary`.
+    [[nodiscard]] auto create(std::int32_t max_loops, std::int32_t max_pending_deletes, loum_world& out) -> Status;
 
-    // Frees the world. Its handle, and every copy of it, stops matching.
-    [[nodiscard]] auto destroy(loum_world handle) noexcept -> Status;
+    // Frees the world. Its handle, and every copy of it, stops matching. Not noexcept: taking the
+    // lock may throw std::system_error, so it's only called inside `boundary` (E2).
+    [[nodiscard]] auto destroy(loum_world handle) -> Status;
 
+    // Returns `use(ecs_world_t&, WorldState&)` for the world behind `handle`, or Status::bad_world
+    // if the handle isn't a live world. Both are lent for the call only (O2, O3). A world is used
+    // from one thread at a time ("Clock and threads" in Docs/Architecture.md): the atomics make a
+    // stale handle detectable, they don't make a destroy on another thread safe.
+    template <class Fn>
+    [[nodiscard]] auto with(loum_world handle, Fn&& use) -> Status {
+        // NOLINTNEXTLINE(misc-const-correctness): lent mutable to `use`, which tidy can't see through
+        ecs_world_t* world = find(handle);
+        if (world == nullptr) { return Status::bad_world; }
+        return std::forward<Fn>(use)(*world, state_of(*world));
+    }
+
+private:
     // The world behind a handle, or nullptr if the handle isn't a live world.
     [[nodiscard]] auto find(loum_world handle) const noexcept -> ecs_world_t*;
 
-private:
     struct Slot {
         std::atomic<std::uint32_t> generation{1};   // starts at 1, so no handle is ever 0
         std::atomic<ecs_world_t*> world{nullptr};   // owned: freed by destroy()
@@ -41,14 +56,14 @@ private:
 
     struct Fini {
         void operator()(ecs_world_t* world) const noexcept {
-            if (has_iterations(*world)) { iterations(*world).end_all(*world); }   // loops end before their world
+            if (has_state(*world)) { state_of(*world).loops.end_all(*world); }   // loops end before their world
             ecs_fini(world);
         }
     };
     using OwnedWorld = std::unique_ptr<ecs_world_t, Fini>;
 
     // A handle: the generation in the high 32 bits, the slot in the low ones.
-    static constexpr int generation_shift = 32;
+    static constexpr uint32_t generation_shift = 32;
     static constexpr std::uint64_t slot_mask = 0xFFFF'FFFFU;
 
     [[nodiscard]] static constexpr auto encode(std::size_t slot, std::uint32_t generation) noexcept -> loum_world {

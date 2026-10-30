@@ -14,9 +14,13 @@ internal static unsafe partial class Native
 
     internal const int DefaultLoops = 16;
     internal const int MaxLoops = 256;
+    internal const int DefaultPendingDeletes = 1024;
+    internal const int MaxPendingDeletes = 65536;
+    internal const int MaxComponentSize = 65536;
+    internal const int MaxComponentAlignment = 16;
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_world_new(int maxLoops, ulong* world);
+    internal static partial LoumStatus loum_ecs_world_new(int maxLoops, int maxPendingDeletes, ulong* world);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_world_free(ulong world);

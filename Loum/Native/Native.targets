@@ -23,7 +23,7 @@
 
   <ItemGroup Condition="'$(LoumBuildNative)' != 'false'">
     <None Include="$(LoumNativeBuildDir)/$(LoumNativeFile)" Link="$(LoumNativeFile)"
-          CopyToOutputDirectory="PreserveNewest" Visible="false" />
+          CopyToOutputDirectory="IfDifferent" Visible="false" />   <!-- not PreserveNewest: switching presets must bring back the older library -->
   </ItemGroup>
 
   <Target Name="LoumFetchToolchain">
@@ -41,7 +41,28 @@
     <LoumFetchTools Condition="'@(_LoumMissingTool)' != ''" Tools="@(_LoumMissingTool)" Destination="$(LoumToolchainDir)" />
   </Target>
 
-  <Target Name="LoumBuildNative" BeforeTargets="CoreCompile" DependsOnTargets="LoumFetchToolchain"
+  <!-- Loum/Native/.tools/bin: the pinned clang-format and clang-tidy under one path on every OS, for
+       CLion's shared settings (decision 39): $PROJECT_DIR$/.tools/bin/clang-format.exe. On Linux a
+       folder of links named *.exe (Linux ignores the extension); on Windows a junction to the
+       toolchain's bin folder (no admin rights needed; the tools find their DLLs next to them).
+       Rebuilt on every build, so a toolchain bump moves it too. Git-ignored. -->
+  <PropertyGroup>
+    <_LoumToolLinks>$(MSBuildThisFileDirectory).tools/bin</_LoumToolLinks>
+  </PropertyGroup>
+  <Target Name="LoumLinkTools" DependsOnTargets="LoumFetchToolchain"
+          Condition="'$(LoumBuildNative)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Directories="$(_LoumToolLinks)" />
+    <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)')"
+          Command="ln -sfn &quot;$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)&quot; &quot;$(_LoumToolLinks)/%(_LoumLinkedTool.Identity).exe&quot;" />
+    <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
+          Command="if exist &quot;$(_LoumToolLinks)&quot; rmdir &quot;$(_LoumToolLinks)&quot; &amp; mklink /J &quot;$(_LoumToolLinks)&quot; &quot;$(LoumLlvmDir)\bin&quot; &gt; nul"
+          StandardOutputImportance="low" />
+  </Target>
+  <ItemGroup>
+    <_LoumLinkedTool Include="clang-format;clang-tidy" />
+  </ItemGroup>
+
+  <Target Name="LoumBuildNative" BeforeTargets="CoreCompile" DependsOnTargets="LoumFetchToolchain;LoumLinkTools"
           Condition="'$(LoumBuildNative)' != 'false' and '$(DesignTimeBuild)' != 'true'">
     <ReadLinesFromFile File="$(_LoumNativeConfigStamp)" Condition="Exists('$(_LoumNativeConfigStamp)')">
       <Output TaskParameter="Lines" PropertyName="_LoumNativeConfigured" />

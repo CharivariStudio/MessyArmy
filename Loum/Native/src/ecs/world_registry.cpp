@@ -10,6 +10,10 @@ loum_status WorldRegistry::create(loum_world& out) noexcept {
 
         OwnedWorld world{ecs_init()};
         if (!world) return LOUM_OUT_OF_MEMORY;
+        if (!attach_iterations(*world)) {
+            ecs_fini(world.release());   // no Iterations yet: the deleter would look for them
+            return LOUM_OUT_OF_MEMORY;
+        }
         s.world.store(world.release(), std::memory_order_release);
         out = encode(slot, s.generation.load(std::memory_order_relaxed));
         return LOUM_OK;

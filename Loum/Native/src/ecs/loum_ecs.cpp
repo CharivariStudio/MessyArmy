@@ -11,17 +11,22 @@
 #include <string>
 #include <string_view>
 
+#include "iterations.hpp"
 #include "loum_ecs.h"
 #include "world_registry.hpp"
 
 static_assert(sizeof(bool) == 1, "C# reads a bool out-parameter as one byte");
 static_assert(sizeof(loum_world) == 8);
 static_assert(sizeof(loum_term) == 32, "C#'s LoumTerm has the same layout");
+static_assert(sizeof(loum_chunk) == 216, "C#'s LoumChunk has the same layout");
+static_assert(LOUM_MAX_TERMS <= 32, "set_mask and self_mask hold one bit per term");
 static_assert(LOUM_MAX_TERMS <= FLECS_TERM_COUNT_MAX && LOUM_MAX_VARS <= FLECS_QUERY_VARIABLE_COUNT_MAX);
 
 namespace {
 
+using loum::ecs::iterations;
 using loum::ecs::registry;
+using loum::ecs::var_names;
 
 // Runs `body`, turning an escaping exception (only allocation can throw here) into a status.
 template <class Body>
@@ -65,10 +70,6 @@ template <class Body>
     return is_alive(world, query) ? ecs_query_get(&world, query) : nullptr;   // NULL for any other entity
 }
 
-// Variables are named by their index ("v0".."v7"): local to the query, so they exist in every
-// build, unlike entity names.
-constexpr std::array<const char*, LOUM_MAX_VARS> var_names{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7"};
-
 [[nodiscard]] constexpr bool in_range(std::int32_t value, std::int32_t first, std::int32_t last) noexcept {
     return value >= first && value <= last;
 }
@@ -98,6 +99,28 @@ constexpr std::array<const char*, LOUM_MAX_VARS> var_names{"v0", "v1", "v2", "v3
     out.inout = static_cast<std::int16_t>(inouts[static_cast<std::size_t>(term.inout)]);
     out.oper = static_cast<std::int16_t>(opers[static_cast<std::size_t>(term.oper)]);
     return LOUM_OK;
+}
+
+// Spawning and creating components, prefabs or queries change the world in ways a deferred world
+// can't queue, so they wait for the loops to end.
+[[nodiscard]] bool is_iterating(const ecs_world_t& world) noexcept { return iterations(world).any(); }
+
+// Fills a chunk from Flecs' current one. Not const: Flecs reads variables through a mutable iterator.
+void to_chunk(loum::ecs::Iteration& iteration, loum_chunk& out) noexcept {
+    ecs_iter_t& it = iteration.it;
+    out = loum_chunk{};
+    out.count = it.count;
+    out.entities = it.entities;
+    for (std::int8_t i = 0; i < it.field_count; ++i) {
+        if (!ecs_field_is_set(&it, i)) continue;
+        const auto bit = 1u << static_cast<unsigned>(i);
+        out.set_mask |= bit;
+        if (ecs_field_is_self(&it, i)) out.self_mask |= bit;
+        if (const std::size_t size = ecs_field_size(&it, i); size != 0)
+            out.fields[i] = ecs_field_w_size(&it, size, i);
+    }
+    for (std::size_t v = 0; v < iteration.vars.size(); ++v)
+        if (iteration.vars[v] >= 0) out.vars[v] = ecs_iter_get_var(&it, iteration.vars[v]);
 }
 
 // A name passed as pointer + length: NULL with length 0 is no name.
@@ -139,6 +162,7 @@ loum_status loum_ecs_component_new(loum_world handle, const char* name, std::int
     if (size <= 0 || !is_power_of_two(alignment) || size % alignment != 0) return LOUM_BAD_ARGUMENT;
     if (on_instantiate != LOUM_INSTANTIATE_OVERRIDE && on_instantiate != LOUM_INSTANTIATE_INHERIT)
         return LOUM_BAD_ARGUMENT;
+    if (is_iterating(*world)) return LOUM_ITERATING;
 
     return guarded([&] {
         const ecs_entity_t entity = new_entity(*world, to_path(name, name_length));
@@ -189,6 +213,7 @@ loum_status loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_
     if (world == nullptr) return LOUM_BAD_WORLD;
     if (out == nullptr || !is_valid_name(name, name_length)) return LOUM_BAD_ARGUMENT;
     if (base != 0 && !is_prefab(*world, base)) return LOUM_NOT_A_PREFAB;
+    if (is_iterating(*world)) return LOUM_ITERATING;
 
     return guarded([&] {
         const ecs_entity_t prefab = new_entity(*world, to_path(name, name_length));
@@ -206,6 +231,7 @@ loum_status loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t
     if (world == nullptr) return LOUM_BAD_WORLD;
     if (out == nullptr || count <= 0 || out_length < count) return LOUM_BAD_ARGUMENT;
     if (!is_prefab(*world, prefab)) return LOUM_NOT_A_PREFAB;
+    if (is_iterating(*world)) return LOUM_ITERATING;   // Flecs' bulk spawn can't be deferred
 
     const std::span<std::uint64_t> ids{out, static_cast<std::size_t>(count)};
     ecs_bulk_desc_t desc{};
@@ -275,6 +301,7 @@ loum_status loum_ecs_query_new(loum_world handle, const loum_term* terms, std::i
     ecs_world_t* world = registry().find(handle);
     if (world == nullptr) return LOUM_BAD_WORLD;
     if (terms == nullptr || out == nullptr || !in_range(count, 1, LOUM_MAX_TERMS)) return LOUM_BAD_ARGUMENT;
+    if (is_iterating(*world)) return LOUM_ITERATING;
 
     ecs_query_desc_t desc{};
     const std::span<const loum_term> input{terms, static_cast<std::size_t>(count)};
@@ -295,7 +322,8 @@ loum_status loum_ecs_query_free(loum_world handle, std::uint64_t query) {
     ecs_world_t* world = registry().find(handle);
     if (world == nullptr) return LOUM_BAD_WORLD;
     if (find_query(*world, query) == nullptr) return LOUM_NOT_A_QUERY;
-    ecs_delete(world, query);   // frees the query object with it
+    (void)iterations(*world).end(*world, query);   // its loop, if one runs: LOUM_NOT_ITERATING is fine
+    ecs_delete(world, query);   // frees the query object with it (once every loop ended)
     return LOUM_OK;
 }
 
@@ -324,6 +352,40 @@ loum_status loum_ecs_query_str(loum_world handle, std::uint64_t query, char* out
     *length = static_cast<std::int32_t>(view.size());
     std::copy_n(view.begin(), std::min(view.size(), static_cast<std::size_t>(capacity)), out);
     return LOUM_OK;
+}
+
+loum_status loum_ecs_iter_begin(loum_world handle, std::uint64_t query) {
+    ecs_world_t* world = registry().find(handle);
+    if (world == nullptr) return LOUM_BAD_WORLD;
+    const ecs_query_t* found = find_query(*world, query);
+    if (found == nullptr) return LOUM_NOT_A_QUERY;
+    return guarded([&] { return iterations(*world).begin(*world, query, *found); });
+}
+
+loum_status loum_ecs_iter_next(loum_world handle, std::uint64_t query, loum_chunk* out, bool* more) {
+    const ecs_world_t* world = registry().find(handle);
+    if (world == nullptr) return LOUM_BAD_WORLD;
+    if (out == nullptr || more == nullptr) return LOUM_BAD_ARGUMENT;
+    if (find_query(*world, query) == nullptr) return LOUM_NOT_A_QUERY;
+    loum::ecs::Iteration* iteration = iterations(*world).find(query);
+    if (iteration == nullptr) return LOUM_NOT_ITERATING;
+
+    if (iteration->done || !ecs_query_next(&iteration->it)) {   // false also frees the iterator
+        iteration->done = true;
+        *out = loum_chunk{};
+        *more = false;
+        return LOUM_OK;
+    }
+    to_chunk(*iteration, *out);
+    *more = true;
+    return LOUM_OK;
+}
+
+loum_status loum_ecs_iter_end(loum_world handle, std::uint64_t query) {
+    ecs_world_t* world = registry().find(handle);
+    if (world == nullptr) return LOUM_BAD_WORLD;
+    if (find_query(*world, query) == nullptr) return LOUM_NOT_A_QUERY;
+    return iterations(*world).end(*world, query);
 }
 
 }  // extern "C"

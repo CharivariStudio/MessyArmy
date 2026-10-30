@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "flecs.h"
+#include "iterations.hpp"
 #include "loum_ecs.h"
 
 namespace loum::ecs {
@@ -35,7 +36,10 @@ private:
     };
 
     struct Fini {
-        void operator()(ecs_world_t* world) const noexcept { ecs_fini(world); }
+        void operator()(ecs_world_t* world) const noexcept {
+            iterations(*world).end_all(*world);   // loops left running end before their world
+            ecs_fini(world);
+        }
     };
     using OwnedWorld = std::unique_ptr<ecs_world_t, Fini>;
 

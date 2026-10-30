@@ -103,6 +103,36 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_count(loum_world world, uint6
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_str(loum_world world, uint64_t query, char* out,
                                                        int32_t capacity, int32_t* length);
 
+/* Iterating a query, one chunk per call: every matching entity of one table (and, with
+ * variables, one value of them). A query runs at most one loop at a time, kept here:
+ *
+ *   loum_ecs_iter_begin(world, query);              (LOUM_QUERY_BUSY if its loop already runs)
+ *   while (loum_ecs_iter_next(world, query, &chunk, &more) == LOUM_OK && more) { ... }
+ *   loum_ecs_iter_end(world, query);                (always, also after leaving early)
+ *
+ * While any loop of the world runs, values the entities already have are written at once, while
+ * adds, removes and deletes wait and apply in order when the last loop ends; spawning, and
+ * creating components, prefabs or queries, are LOUM_ITERATING. Freeing the query or its world
+ * ends its loop first. */
+typedef struct loum_chunk {
+    int32_t count;              /* rows */
+    uint32_t set_mask;          /* bit i: term i matched (an Optional term may not, a Not never) */
+    uint32_t self_mask;         /* bit i: term i is on the rows themselves, one value per row */
+    int32_t reserved;
+    const uint64_t* entities;   /* `count` ids */
+    /* Term i's values: `count` of them if its self_mask bit is set, else one, shared (from a
+     * prefab). NULL when not set or for a component without data. */
+    void* fields[LOUM_MAX_TERMS];
+    uint64_t vars[LOUM_MAX_VARS];   /* each variable's value in this chunk, 0 when unused */
+} loum_chunk;
+
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin(loum_world world, uint64_t query);
+/* Fills `out` with the next chunk and sets `more`; `more` false once every chunk was given. The
+ * pointers in `out` are valid until the next call for this query. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_next(loum_world world, uint64_t query, loum_chunk* out,
+                                                       bool* more);
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t query);
+
 #ifdef __cplusplus
 }
 #endif

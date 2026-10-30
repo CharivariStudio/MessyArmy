@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 6
+#define LOUM_ABI_VERSION 7
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. */
@@ -51,6 +51,9 @@ typedef int32_t loum_status;
 #define LOUM_FAILED 10            /* Flecs refused the operation */
 #define LOUM_NOT_A_PREFAB 11      /* a spawn or a base that isn't a prefab */
 #define LOUM_NOT_A_QUERY 12       /* not a live query of this world */
+#define LOUM_QUERY_BUSY 13        /* the query is already being iterated (a loop inside its own loop) */
+#define LOUM_NOT_ITERATING 14     /* the query isn't being iterated: no iter_begin, or iter_end already */
+#define LOUM_ITERATING 15         /* not while a query of this world is iterated: after the loop */
 
 #ifdef __cplusplus
 }

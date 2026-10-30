@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Loum.Interop;
@@ -69,6 +70,15 @@ internal static unsafe partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_query_str(ulong world, ulong query, byte* text, int capacity,
                                                           int* length);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_iter_begin(ulong world, ulong query);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_iter_next(ulong world, ulong query, LoumChunk* chunk, byte* more);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
 }
 
 /// <summary><c>loum_term</c>: one term of a query, 32 bytes.</summary>
@@ -81,4 +91,29 @@ internal struct LoumTerm
     public int InOut;       // LOUM_INOUT_*: Access's values
     public int Oper;        // LOUM_OPER_*
     public int Source;      // LOUM_SOURCE_*
+}
+
+/// <summary><c>loum_chunk</c>: one chunk of a running query, 216 bytes; its pointers are Flecs' memory.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct LoumChunk
+{
+    public int Count;
+    public uint SetMask;      // bit i: term i matched
+    public uint SelfMask;     // bit i: term i is one value per row; else one shared value
+    private int _reserved;
+    public ulong* Entities;
+    public ChunkFields Fields;
+    public ChunkVars Vars;
+}
+
+[InlineArray(Native.MaxTerms)]
+internal struct ChunkFields
+{
+    private nint _element;
+}
+
+[InlineArray(Native.MaxVars)]
+internal struct ChunkVars
+{
+    private ulong _element;
 }

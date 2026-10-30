@@ -18,6 +18,9 @@ internal enum LoumStatus
     Failed = 10,
     NotAPrefab = 11,
     NotAQuery = 12,
+    QueryBusy = 13,
+    NotIterating = 14,
+    Iterating = 15,
 }
 
 /// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
@@ -52,6 +55,9 @@ internal static class Status
         LoumStatus.Failed => "Flecs refused the operation.",
         LoumStatus.NotAPrefab => "not a prefab (only prefabs can be spawned or used as a base).",
         LoumStatus.NotAQuery => "not a live query of this world (disposed?).",
+        LoumStatus.QueryBusy => "the query is already being iterated (a loop over it inside its own loop?).",
+        LoumStatus.NotIterating => "the query isn't being iterated.",
+        LoumStatus.Iterating => "not while a query of this world is being iterated: do it after the loop.",
         _ => $"unknown status {(int)status}.",
     };
 }

@@ -19,6 +19,7 @@ set(FLECS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/flecs/distr)
 add_library(loum_sources OBJECT
   src/loum_native.cpp
   src/ecs/world_registry.cpp
+  src/ecs/iterations.cpp
   src/ecs/loum_ecs.cpp)
 target_include_directories(loum_sources PRIVATE include)
 target_include_directories(loum_sources SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header

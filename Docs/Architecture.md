@@ -389,11 +389,32 @@ back into C# everywhere.
   every tick. Tested: a variable matches the same need in both terms, limits on the prefab
   match (and `Source.Self` doesn't), the prefab itself never does, and a freed query or a bad
   term is refused.
-- **One native call per chunk** (decided 2026-10-28): `loum_ecs_iter_next` fills a `loum_chunk` on
-  C#'s stack (row count, entities, one pointer per term, `self_mask`, the value of each
-  variable), and the generated properties read it with no further call. `LOUM_MAX_TERMS` (16)
-  and `LOUM_MAX_VARS` (4) are checked by the generator. In dev builds a `[Shared]` term whose
-  `self_mask` bit says owned (a `NeedLimits` set on a unit) throws instead of reading row 0.
+- **One native call per chunk** (decided 2026-10-28): `loum_ecs_iter_next` fills a `loum_chunk`
+  (row count, entities, one pointer per term, `set_mask`, `self_mask`, the value of each
+  variable; 216 bytes, kept in the C# `Query` object), and the generated properties read it with
+  no further call. `LOUM_MAX_TERMS` (16) and `LOUM_MAX_VARS` (8) are checked by the generator. A
+  `[Shared]` term whose `self_mask` bit says owned (a `NeedLimits` set on a unit) throws instead
+  of reading row 0. Until the generators exist, `chunk.Field<T>(term)` (a span, owned terms) and
+  `chunk.Shared<T>(term)` (one value) read it by term index, checking the term's component, and
+  `chunk.Var(need)` gives a variable's value.
+- **A query runs one loop at a time, kept natively** (decided 2026-10-30): the running Flecs
+  iterator lives in the world's native context (`Iterations`, the world's Flecs `ctx`), one per
+  query, so C# still holds only the query's id: `loum_ecs_iter_begin`, `_next`, `_end`. A second
+  loop over a query inside its own loop is `LOUM_QUERY_BUSY`, `next` or `end` without a running
+  loop `LOUM_NOT_ITERATING`; loops over different queries nest. Ruled out: iterator handles in a
+  second registry (nesting one query in itself, which systems don't need, for a second set of
+  lifetimes) and a buffer on C#'s stack holding `ecs_iter_t` (C# would hold Flecs' memory, and a
+  copy of it would corrupt the loop silently). The C# enumerator begins on the first `MoveNext`
+  and ends in `Dispose`, so `break` and exceptions end the loop; freeing the query or its world
+  inside the loop ends it first.
+- **While a loop runs, structural changes wait for it** (decided 2026-10-30): `iter_begin` defers
+  the world (`ecs_defer_begin`), as Flecs' own systems run. Values an entity already has are
+  written at once, even through `Set` (Flecs writes them in place while deferred); adds, removes
+  and deletes are queued and apply in order when the last loop ends, so `Has` and `IsAlive`
+  inside the loop still see the old state. Spawning (Flecs' bulk spawn can't be deferred) and
+  creating components, prefabs or queries are `LOUM_ITERATING`: they happen after the loop or at
+  startup. Ruled out: refusing every structural change during a loop, which would make each
+  system keep its own command buffer.
 - **Names exist in dev builds only** (decided 2026-10-28): components, prefabs and data keys
   get a Flecs name built from their path (`Messy::Game::NeedValue`, `units::goblin`, `hunger`)
   when `LOUM_NAMES` is defined (every configuration but `Release` and Godot's `ExportRelease`),

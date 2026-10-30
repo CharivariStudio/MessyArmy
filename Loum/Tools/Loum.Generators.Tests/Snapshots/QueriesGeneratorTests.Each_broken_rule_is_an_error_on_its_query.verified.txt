@@ -1,0 +1,368 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File1.cs: (19,75)-(19,82),
+      Message: BadName uses "1x": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1105,
+        Title: A target or name is an identifier,
+        MessageFormat: {0} uses "{1}": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (8,83)-(8,93),
+      Message: BadTargets uses "$": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1105,
+        Title: A target or name is an identifier,
+        MessageFormat: {0} uses "{1}": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (8,83)-(8,93),
+      Message: BadTargets uses "bad name": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1105,
+        Title: A target or name is an identifier,
+        MessageFormat: {0} uses "{1}": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (8,83)-(8,93),
+      Message: BadTargets would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (13,43)-(13,52),
+      Message: FileLocal declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (16,45)-(16,52),
+      Message: Generic declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (9,85)-(9,97),
+      Message: LoneVariable uses $nede in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1106,
+        Title: A variable links two terms,
+        MessageFormat: {0} uses ${1} in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (9,85)-(9,97),
+      Message: LoneVariable uses $need in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1106,
+        Title: A variable links two terms,
+        MessageFormat: {0} uses ${1} in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (25,61)-(25,71),
+      Message: NamedChunk would have two chunk members or Build parameters named Chunk (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (26,64)-(26,77),
+      Message: NamedToString would have two chunk members or Build parameters named ToString (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (3,37)-(3,47),
+      Message: NotPartial declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (2,36)-(2,47),
+      Message: NotReadonly declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (11,79)-(11,95),
+      Message: NothingMustMatch has only optional and Without terms: it would match every entity with no component; add a Read, Write or With term,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1109,
+        Title: A query has a term that must match,
+        MessageFormat: {0} has only optional and Without terms: it would match every entity with no component; add a Read, Write or With term,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (21,31)-(21,51),
+      Message: OptionalOnlyVariable uses $v only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1110,
+        Title: A variable is bound by a term that must match,
+        MessageFormat: {0} uses ${1} only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (12,66)-(12,78),
+      Message: InNonPartial declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (7,46)-(7,54),
+      Message: ReadsTag reads or writes Asleep, a [Tag], which holds no data: use With<Asleep> or Without<Asleep>,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1104,
+        Title: A tag has no data to read,
+        MessageFormat: {0} reads or writes {1}, a [Tag], which holds no data: use With<{1}> or Without<{1}>,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (4,48)-(4,61),
+      Message: Unmarked, a term of ReadsUnmarked, carries none of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42): mark it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1102,
+        Title: A query's component is marked,
+        MessageFormat: {1}, a term of {0}, carries none of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42): mark it,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (14,52)-(14,63),
+      Message: RecordQuery declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (15,49)-(15,57),
+      Message: RefQuery declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (10,76)-(10,84),
+      Message: SameName would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (23,54)-(23,70),
+      Message: TargetNamedWorld would have two chunk members or Build parameters named world (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (24,83)-(24,96),
+      Message: TargetsByCase would have two chunk members or Build parameters named food (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1108,
+        Title: A query's chunk members have different names,
+        MessageFormat: {0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (33,31)-(33,38),
+      Message: TooMany has 19 terms: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1107,
+        Title: A query has at most 16 terms and 8 variables,
+        MessageFormat: {0} has {1}: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (33,31)-(33,38),
+      Message: TooMany has 9 variables: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1107,
+        Title: A query has at most 16 terms and 8 variables,
+        MessageFormat: {0} has {1}: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (17,45)-(17,53),
+      Message: TwoParts declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1101,
+        Title: A query is a readonly partial struct,
+        MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (22,98)-(22,117),
+      Message: WithoutOnlyVariable uses $v only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1110,
+        Title: A variable is bound by a term that must match,
+        MessageFormat: {0} uses ${1} only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (6,47)-(6,64),
+      Message: WritesSharedState writes Morale, a [SharedState]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1103,
+        Title: A query writes [State] only,
+        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (5,46)-(5,57),
+      Message: WritesTrait writes Speed, a [Trait]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1103,
+        Title: A query writes [State] only,
+        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

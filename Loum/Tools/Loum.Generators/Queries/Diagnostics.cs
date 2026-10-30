@@ -1,0 +1,62 @@
+using Microsoft.CodeAnalysis;
+
+namespace Loum.Generators.Queries;
+
+/// <summary>
+/// The query generator's errors (LOUM1101 and up; the component generator's are LOUM1001 and up):
+/// each says what's wrong and what to do. Listed in AnalyzerReleases.Unshipped.md.
+/// </summary>
+internal static class Diagnostics
+{
+    private const string Category = "Loum.Queries";
+
+    public static readonly DiagnosticDescriptor NotReadonlyPartialStruct = new(
+        "LOUM1101", "A query is a readonly partial struct",
+        "{0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor Unmarked = new(
+        "LOUM1102", "A query's component is marked",
+        "{1}, a term of {0}, carries none of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42): mark it",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor WriteNotState = new(
+        "LOUM1103", "A query writes [State] only",
+        "{0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ReadsTag = new(
+        "LOUM1104", "A tag has no data to read",
+        "{0} reads or writes {1}, a [Tag], which holds no data: use With<{1}> or Without<{1}>",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor BadName = new(
+        "LOUM1105", "A target or name is an identifier",
+        "{0} uses \"{1}\": a target is \"$name\" (a variable) or \"name\" (a fixed target), and a Name is an identifier, letters, digits and _",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor LoneVariable = new(
+        "LOUM1106", "A variable links two terms",
+        "{0} uses ${1} in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor TooMany = new(
+        "LOUM1107", "A query has at most 16 terms and 8 variables",
+        "{0} has {1}: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SameName = new(
+        "LOUM1108", "A query's chunk members have different names",
+        "{0} would have two chunk members or Build parameters named {1} (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor UnboundVariable = new(
+        "LOUM1110", "A variable is bound by a term that must match",
+        "{0} uses ${1} only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NothingMustMatch = new(
+        "LOUM1109", "A query has a term that must match",
+        "{0} has only optional and Without terms: it would match every entity with no component; add a Read, Write or With term",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+}

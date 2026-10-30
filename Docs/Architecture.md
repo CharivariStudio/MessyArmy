@@ -349,7 +349,7 @@ back into C# everywhere.
 - **Queries are types, written by a generator** (`Loum.Generators`):
   ```csharp
   [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
-  partial struct NeedsQuery;              // built once, when the system is registered
+  readonly partial struct NeedsQuery;     // built once, when the system is registered: NeedsQuery.Build(world)
 
   foreach (var chunk in _needs)           // one chunk per table (and per value of $need)
   {
@@ -391,6 +391,38 @@ back into C# everywhere.
   where nothing stops a system writing data; and a single writable `[Shared]`, which would make
   every prefab value part of the save. Each mark is on an `unmanaged` struct; anything else is a
   generator error.
+- **A query's targets are short strings, checked by the generator** (decided 2026-10-30, decision
+  46): `"$need"` is a variable (one chunk per value, read back as `chunk.Need`), a bare `"food"` a
+  fixed target, which becomes an `Entity` parameter of `Build` (`EatQuery.Build(world, food:
+  content.Food)`), since data keys exist only once `GD.yaml` is loaded. Nothing stays a string at
+  runtime. The generator checks each is an identifier and that a variable links two terms or more
+  (a lone `$nede` is a typo). Ruled out: marker types per variable (more ceremony, the same
+  checks), and no fixed targets (a native call per skipped chunk).
+- **Four term attributes** (decided 2026-10-30, decision 47): `[Read<T>]`, `[Write<T>]`,
+  `[With<T>]` (must match, no data read) and `[Without<T>]`, each with an optional target, plus
+  `Optional = true` and `Name = "..."` on `Read` and `Write`. The component's mark decides what
+  the chunk gives: a `Span` for a written `[State]`, a `ReadOnlySpan` for a read per-unit kind, a
+  `ref readonly` value for a shared kind; an optional term adds `Has<Name>`. The generator refuses
+  what decision 42 forbids (writing anything but `[State]`, reading a `[Tag]`, an unmarked
+  component), a lone variable, more than 16 terms or 8 variables, two chunk members of one name
+  (rename one with `Name`), a query with no term that must match, and a variable used only in
+  optional or `Without` terms, which Flecs never binds (`LOUM1101` to `LOUM1110`). The generated
+  code names its own parts `__loum...`, which no declared name may start with, so a target or
+  variable never clashes with them; `world`, `Chunk`, `Count`, `Entities` and `object`'s members
+  are taken, and two targets that would make the same parameter (`Food`, `food`) are an error.
+  Ruled out: one attribute per access mode (six, repeating the target and name), and filters as
+  named arguments of `Read` (a term reading nothing declared as `Read`).
+- **A query is a `readonly partial struct`** (decided 2026-10-30, decision 48): the generator
+  writes `Build(world, fixed targets)`, which makes the terms in declaration order, the loop and
+  a typed chunk; the struct holds one reference to the binding's `Query`, so copies are the same
+  query, freed with its world or by `Dispose`, and a default value throws a clear error (so does a
+  default enumerator or chunk). It may not be file-local, a record struct or a ref struct (a
+  system keeps it in a field). Generated
+  code in a game's assembly builds through a hidden door, as components register (decision 43):
+  `Query`, its loop and chunk, `QueryBuilder`, `QueryVar`, `Access` and `Source` are public with
+  internal constructors, and `QueryRegistration.Start(world)` is the `[EditorBrowsable(Never)]`
+  way in. Ruled out: a `sealed partial class` (an allocation and a `null` for no gain at startup)
+  and a typed view on `Query` (dispatch to reach typed properties).
 - **Components are registered by the generator:** one registration per assembly, from every
   struct with one of the five marks, with size, alignment and inherit-or-copy rule (the save
   schema and layout hash come with the save system). `Loum.Core` calls the engine's, then the

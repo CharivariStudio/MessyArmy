@@ -1,29 +1,36 @@
+using System.ComponentModel;
 using System.Text;
 using Loum.Interop;
 
 namespace Loum.Ecs;
 
 /// <summary>How a system uses a term's component.</summary>
-internal enum Access
+public enum Access
 {
-    Default = 0,     // written when owned, read when shared (Flecs' default)
+    /// <summary>Written when owned, read when shared (Flecs' default).</summary>
+    Default = 0,
+    /// <summary>Read only.</summary>
     Read = 1,
+    /// <summary>Written only, never read.</summary>
     Write = 2,
+    /// <summary>Read and written, as a span is.</summary>
     ReadWrite = 3,
 }
 
 /// <summary>Where a term's component may come from.</summary>
-internal enum Source
+public enum Source
 {
-    Default = 0,     // the entity, or up its `is` chain for shared components
-    Self = 1,        // the entity itself only
+    /// <summary>The entity, or up its <c>is</c> chain for shared components.</summary>
+    Default = 0,
+    /// <summary>The entity itself only.</summary>
+    Self = 1,
 }
 
 /// <summary>
 /// A query variable, such as <c>$need</c>: every term that uses the same one matches the same
 /// value. Made by <see cref="QueryBuilder.Var"/>, and only meaningful in that builder's query.
 /// </summary>
-internal readonly struct QueryVar
+public readonly struct QueryVar
 {
     internal readonly int Index;
     internal QueryVar(int index) => Index = index;
@@ -36,9 +43,10 @@ internal readonly struct QueryVar
 /// var need = builder.Var();
 /// using var query = builder.With&lt;NeedValue&gt;(need).With&lt;NeedLimits&gt;(need).Build();
 /// </code>
-/// The generators emit these same calls from a system's declaration.
+/// The generators emit these same calls from a system's declaration; games reach it only through
+/// that generated code (<see cref="QueryRegistration"/>, decision 48).
 /// </summary>
-internal sealed class QueryBuilder
+public sealed class QueryBuilder
 {
     private readonly World _world;
     private readonly List<LoumTerm> _terms = [];
@@ -47,32 +55,50 @@ internal sealed class QueryBuilder
     internal QueryBuilder(World world) => _world = world;
 
     /// <summary>A new variable for this query.</summary>
-    internal QueryVar Var()
+    public QueryVar Var()
     {
         if (_vars == Native.MaxVars) throw new InvalidOperationException($"A query has at most {Native.MaxVars} variables.");
         return new QueryVar(_vars++);
     }
 
-    internal QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
+    /// <summary>The component <typeparamref name="T"/>.</summary>
+    public QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
         Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
-    internal QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
+    public QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.And, source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="var"/>): one match per value.</summary>
-    internal QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
+    public QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.And, source);
 
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
-    internal QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
+    public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
         Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, source);
 
+    /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
+    public QueryBuilder Optional<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.Optional, source);
+
+    /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
+    public QueryBuilder Optional<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, source);
+
     /// <summary>Matches only entities without <typeparamref name="T"/>.</summary>
-    internal QueryBuilder Without<T>(Source source = Source.Default) where T : unmanaged =>
+    public QueryBuilder Without<T>(Source source = Source.Default) where T : unmanaged =>
         Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, source);
 
-    internal unsafe Query Build()
+    /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
+    public QueryBuilder Without<T>(Entity target, Source source = Source.Default) where T : unmanaged =>
+        Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, source);
+
+    /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
+    public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default) where T : unmanaged =>
+        Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
+
+    /// <summary>Creates the query in the world.</summary>
+    public unsafe Query Build()
     {
         var terms = _terms.ToArray();
         ulong query;
@@ -106,7 +132,7 @@ internal sealed class QueryBuilder
 /// written at once, while adds, removes and deletes apply when the last loop ends; spawning and
 /// creating components, prefabs or queries throw.
 /// </summary>
-internal sealed unsafe class Query : IDisposable
+public sealed unsafe class Query : IDisposable
 {
     private readonly World _world;
     private readonly ulong[] _components;   // each term's component (a pair's first)
@@ -121,10 +147,11 @@ internal sealed unsafe class Query : IDisposable
         _components = components;
     }
 
+    /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
     public Enumerator GetEnumerator() => new(this);
 
     /// <summary>How many entities match now; an entity counts once per value of its variables.</summary>
-    internal int Count()
+    public int Count()
     {
         int count;
         Status.Check(Native.loum_ecs_query_count(_world.Handle, Id, &count), "Counting a query");
@@ -143,6 +170,7 @@ internal sealed unsafe class Query : IDisposable
         return Encoding.UTF8.GetString(text);
     }
 
+    /// <summary>Frees the query now (and ends its loop); its world frees it anyway.</summary>
     public void Dispose()
     {
         if (Id == 0) return;
@@ -172,28 +200,34 @@ internal sealed unsafe class Query : IDisposable
     /// </summary>
     public ref struct Enumerator
     {
-        private readonly Query _query;
+        private readonly Query? _query;   // null only in a default value, never from GetEnumerator
         private bool _started;
 
         internal Enumerator(Query query) => _query = query;
 
-        public readonly Chunk Current => new(_query);
+        private readonly Query Owner =>
+            _query ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
 
+        /// <summary>The current chunk.</summary>
+        public readonly Chunk Current => new(Owner);
+
+        /// <summary>Moves to the next chunk, starting the native loop on the first call.</summary>
         public bool MoveNext()
         {
             if (!_started)
             {
-                _query.Begin();
+                Owner.Begin();
                 _started = true;
             }
-            return _query.Next();
+            return Owner.Next();
         }
 
+        /// <summary>Ends the native loop, if it started.</summary>
         public void Dispose()
         {
             if (!_started) return;
             _started = false;
-            _query.End();
+            Owner.End();
         }
     }
 
@@ -203,14 +237,18 @@ internal sealed unsafe class Query : IDisposable
     /// </summary>
     public readonly ref struct Chunk
     {
-        private readonly Query _query;
+        private readonly Query? _query;   // null only in a default value, never from a loop
 
         internal Chunk(Query query) => _query = query;
 
-        private ref readonly LoumChunk Data => ref _query._chunk;
+        private Query Owner => _query ?? throw new InvalidOperationException("A chunk comes from a query's loop, never from default.");
 
+        private ref readonly LoumChunk Data => ref Owner._chunk;
+
+        /// <summary>The rows.</summary>
         public int Count => Data.Count;
 
+        /// <summary>Each row's entity.</summary>
         public ReadOnlySpan<Entity> Entities => new(Data.Entities, Data.Count);   // an Entity is exactly its id
 
         /// <summary>Whether term <paramref name="term"/> matched (an optional term may not).</summary>
@@ -256,16 +294,32 @@ internal sealed unsafe class Query : IDisposable
         private void Check<T>(int term) where T : unmanaged
         {
             CheckTerm(term);
-            if (_query._components[term] != _query._world.Id<T>())
+            if (Owner._components[term] != Owner._world.Id<T>())
                 throw new InvalidOperationException($"Term {term} isn't {typeof(T).Name}.");
         }
 
         private void CheckTerm(int term)
         {
-            if ((uint)term >= (uint)_query._components.Length)
-                throw new ArgumentOutOfRangeException(nameof(term), $"The query has {_query._components.Length} terms.");
+            if ((uint)term >= (uint)Owner._components.Length)
+                throw new ArgumentOutOfRangeException(nameof(term), $"The query has {Owner._components.Length} terms.");
         }
 
         private static uint Bit(int term) => 1u << term;
+    }
+}
+
+/// <summary>
+/// The door generated code uses to build a query (decision 48): each generated query's
+/// <c>Build</c> starts here and makes its terms with <see cref="QueryBuilder"/>. Not for
+/// handwritten code: a query is declared with its attributes, and the generator checks them.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class QueryRegistration
+{
+    /// <summary>A builder for a query of <paramref name="world"/>.</summary>
+    public static QueryBuilder Start(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        return world.Query();
     }
 }

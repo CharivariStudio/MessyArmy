@@ -488,9 +488,12 @@ back into C# everywhere.
   Layout is `clang-format`'s (`.clang-format`, the existing style: 4 spaces, 120 columns, short
   blocks on one line), applied by `dotnet run --file Loum/Tools/Format/Format.cs` and checked by
   CI (`-- --check`); CLion and Rider read the same file. Both tools come from the pinned LLVM
-  (`Toolchain.props`), never from `PATH`, so everyone gets the same findings and layout. On
-  Windows, llvm-mingw may not ship them: the build then says clang-tidy is skipped, and the Linux
-  CI job enforces both. A rule is broken only on purpose, with a comment naming it and a
+  (`Toolchain.props`), never from `PATH`, so everyone gets the same findings and layout. clang-tidy runs on Linux only (2026-10-30): on Windows it read llvm-mingw's libc++ and MinGW
+  headers and raised findings inside the library's own templates (`cert-err58-cpp` in
+  `invoke.h`) and a parse error the reference toolchain doesn't, so the Windows build skips it
+  with a note, and the Linux build and CI job enforce it for everyone. It had still caught one real
+  defect there, `PendingDeletes::add` able to throw from `vector::insert` inside `noexcept`,
+  since rewritten to shift values within slots sized once. A rule is broken only on purpose, with a comment naming it and a
   `NOLINT(check)`. `const` is a rule too (S6, 2026-10-30): tidy checks locals, pointees, member
   functions and pointer parameters; the reviewer checks reference parameters and the C headers,
   which tidy can't see. Ruled out: the agent alone (nothing enforced), clang-tidy alone (blind to

@@ -65,13 +65,14 @@ public:
     [[nodiscard]] auto is_at_or_above(const ecs_world_t& world, std::uint64_t entity) const noexcept -> bool;
 
     // The last loop ended: every delete has been applied.
-    void clear() noexcept { pending_.clear(); }
+    void clear() noexcept { count_ = 0; }
 
 private:
     [[nodiscard]] auto contains(std::uint64_t entity) const noexcept -> bool;
+    [[nodiscard]] auto pending() const noexcept -> std::span<const std::uint64_t>;
 
-    std::vector<std::uint64_t> pending_;   // sorted, never past its reserved capacity
-    std::size_t capacity_;
+    std::vector<std::uint64_t> slots_;   // sized once by the constructor, never resized
+    std::size_t count_ = 0;              // the first count_ slots, sorted
 };
 
 // A plain aggregate: its parts guard their own state.

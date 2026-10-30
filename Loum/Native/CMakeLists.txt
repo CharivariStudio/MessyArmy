@@ -34,10 +34,13 @@ endif()
 
 # clang-tidy (.clang-tidy, rules in CppRules.md) checks our sources as they compile; a finding
 # fails the build like a warning does. Only the pinned toolchain's clang-tidy is used, never one
-# found on PATH, so everyone gets the same findings. llvm-mingw may not ship it: then the build
-# says so, and the Linux CI job still enforces it.
+# found on PATH, so everyone gets the same findings. Linux only: on Windows it would read
+# llvm-mingw's libc++ and MinGW headers, which raise findings in the library's own code and parse
+# errors the reference toolchain doesn't; the Linux build and CI job enforce it for everyone.
 option(LOUM_CLANG_TIDY "Check our sources with the pinned clang-tidy while compiling" ON)
-if(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR)
+if(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR AND WIN32)
+  message(STATUS "clang-tidy runs on Linux only (see CMakeLists.txt): not on this build.")
+elseif(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR)
   find_program(LOUM_CLANG_TIDY_EXE clang-tidy PATHS ${LOUM_LLVM_DIR}/bin NO_DEFAULT_PATH)
   if(LOUM_CLANG_TIDY_EXE)
     set_target_properties(loum_sources PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")

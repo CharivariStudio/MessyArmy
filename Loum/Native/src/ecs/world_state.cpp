@@ -54,24 +54,31 @@ auto QueryUses::is_used_at_or_below(std::uint64_t entity) const noexcept -> bool
     return count != counts_.end() && count->second > 0;
 }
 
-PendingDeletes::PendingDeletes(std::int32_t capacity) : capacity_{static_cast<std::size_t>(capacity)} {
-    pending_.reserve(capacity_);
+PendingDeletes::PendingDeletes(std::int32_t capacity) : slots_(static_cast<std::size_t>(capacity)) {}
+
+auto PendingDeletes::pending() const noexcept -> std::span<const std::uint64_t> {
+    return std::span{slots_}.first(count_);
 }
 
 auto PendingDeletes::add(std::uint64_t entity) noexcept -> Status {
-    const auto place = std::ranges::lower_bound(pending_, entity);
-    if (place != pending_.end() && *place == entity) { return Status::ok; }   // deleted twice: once is enough
-    if (pending_.size() == capacity_) { return Status::iterating; }
-    pending_.insert(place, entity);   // within the reserved capacity: no allocation, so no throw
+    const auto place = static_cast<std::size_t>(std::ranges::lower_bound(pending(), entity) - pending().begin());
+    if (place < count_ && slots_[place] == entity) { return Status::ok; }   // deleted twice: once is enough
+    if (count_ == slots_.size()) { return Status::iterating; }
+    // Shift the larger ones up by one inside the slots: plain moves of integers, which can't throw.
+    const std::span all{slots_};
+    std::ranges::move_backward(all.subspan(place, count_ - place),
+                               all.begin() + static_cast<std::ptrdiff_t>(count_ + 1));
+    slots_[place] = entity;
+    ++count_;
     return Status::ok;
 }
 
 auto PendingDeletes::contains(std::uint64_t entity) const noexcept -> bool {
-    return std::ranges::binary_search(pending_, entity);
+    return std::ranges::binary_search(pending(), entity);
 }
 
 auto PendingDeletes::is_at_or_above(const ecs_world_t& world, std::uint64_t entity) const noexcept -> bool {
-    if (pending_.empty()) { return false; }   // no loop deleted anything: the usual case
+    if (count_ == 0) { return false; }   // no loop deleted anything: the usual case
     for (std::uint64_t scope = entity; scope != 0; scope = ecs_get_parent(&world, scope)) {
         if (contains(scope)) { return true; }
     }

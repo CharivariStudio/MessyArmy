@@ -17,11 +17,15 @@ public sealed unsafe class World : IDisposable
     // This world's Flecs id for each component, indexed by ComponentIndex<T>.Value; 0 = not registered.
     private ulong[] _ids = new ulong[Math.Max(16, ComponentIndex.Count)];
 
-    internal World()
+    /// <param name="maxLoops">
+    /// How many query loops may run at once, nested, from 1 to 256. Their memory is reserved now,
+    /// so looping never allocates; one loop too many throws.
+    /// </param>
+    internal World(int maxLoops = Native.DefaultLoops)
     {
         LoumNative.EnsureCompatible();
         ulong handle;
-        Status.Check(Native.loum_ecs_world_new(&handle), "Creating a world");
+        Status.Check(Native.loum_ecs_world_new(maxLoops, &handle), "Creating a world");
         _handle = handle;
     }
 

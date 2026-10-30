@@ -29,13 +29,13 @@ public unsafe class NativeChecksTests
     public void A_freed_world_handle_never_matches_again()
     {
         ulong first, second, entity;
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(&first));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(0, &first));
         Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(first));
 
         Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(first, &entity));
         Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_world_free(first));
 
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(&second));   // may reuse the slot...
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(0, &second));   // may reuse the slot...
         Assert.NotEqual(first, second);                                      // ...never the handle
         Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(first, &entity));
         Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(second));
@@ -94,7 +94,7 @@ public unsafe class NativeChecksTests
         ulong id;
         byte name = (byte)'x';
 
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(null));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(0, null));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_entity_new(world.Handle, null));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 3, 8, 8, 0, &id));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, &name, -1, 8, 8, 0, &id));

@@ -407,6 +407,35 @@ back into C# everywhere.
   copy of it would corrupt the loop silently). The C# enumerator begins on the first `MoveNext`
   and ends in `Dispose`, so `break` and exceptions end the loop; freeing the query or its world
   inside the loop ends it first.
+- **Native state is reached through a callable, never a returned pointer** (decided 2026-10-30):
+  the running loops live in a generic `FixedTable<Key, T>` (`Loum/Native/src/ecs/fixed_table.hpp`)
+  whose entries are only reached by `with(key, missing, fn)`, `add`, `remove` and `clear`: each
+  hands the entry to the callable as a reference for the length of the call, so nothing that
+  points to it is ever returned, checked for null or kept. The lambdas are template parameters,
+  inlined, with no `std::function`. Ruled out: `Iterations` doing all the work with no access at
+  all (stricter, but not reusable for the next kind of per-world state), and returning
+  `std::optional<std::reference_wrapper<T>>` (the same handle as a pointer, only wordier).
+- **Statuses are typed inside, fixed-width at the boundary** (decided 2026-10-30): the C header
+  declares `typedef int32_t loum_status` and the values as enum constants (`enum { LOUM_OK = 0,
+  ... }`): a C enum's size is up to the compiler (`-fshort-enums` makes it one byte), so the type
+  stays an exact 32 bits, while the names are compiler constants, not preprocessor text. The C++
+  code uses its own `enum class loum::Status : std::int32_t` (`src/status.hpp`), each value
+  defined as its C constant, so the compiler refuses `return 5;` or a status mixed with a count.
+  Every `extern "C"` function's body runs in `boundary([&]() -> Status { ... })`, the one place
+  that converts to `loum_status`; it also turns an escaping exception into `LOUM_OUT_OF_MEMORY` or
+  `LOUM_FAILED`, so none ever reaches C#. Ruled out: plain macros (no scope, no type) and enum
+  constants alone (the C++ code would still return bare integers).
+- **Loop slots are reserved with the world** (decided 2026-10-30): `loum_ecs_world_new(max_loops,
+  &world)` reserves `max_loops` slots (1 to `LOUM_MAX_LOOPS`, 256; 0 for `LOUM_DEFAULT_LOOPS`,
+  16; C# `new World(maxLoops: 16)`), in one allocation alongside the world's own. A loop then
+  never allocates: a slot holds the `ecs_iter_t` (368 bytes), which never moves while it runs, and
+  Flecs' scratch memory comes from its per-world stack allocator. One loop more than
+  `max_loops` is `LOUM_TOO_MANY_LOOPS`. Finding a loop scans the slots in order, which is faster
+  than a map at this size and deterministic. Ruled out: a slot allocated per query at
+  `query_new` (memory for every query, and still a lookup by id), a map that reuses idle entries
+  (still allocates on a query's first loop), and a compile-time count (a rebuild to change it,
+  the same for every world). The state can't live on a stack: between `iter_next` calls control
+  is back in C#, so no native frame survives, and holding it in C# was ruled out above.
 - **While a loop runs, structural changes wait for it** (decided 2026-10-30): `iter_begin` defers
   the world (`ecs_defer_begin`), as Flecs' own systems run. Values an entity already has are
   written at once, even through `Set` (Flecs writes them in place while deferred); adds, removes

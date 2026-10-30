@@ -180,6 +180,44 @@ public class IterationTests
     }
 
     [Fact]
+    public void A_world_runs_at_most_its_max_loops_at_once()
+    {
+        using var world = new World(maxLoops: 2);
+        world.Register<NeedValue>(shared: false);
+        world.Register<NeedLimits>(shared: true);
+        var hunger = world.CreateEntity();
+        var thirst = world.CreateEntity();
+        Goblins(world, hunger, thirst, 1);
+        using var first = world.Query().With<NeedValue>(hunger).Build();
+        using var second = world.Query().With<NeedValue>(thirst).Build();
+        using var third = NeedsQuery(world, out _);
+
+        var reached = 0;
+        foreach (var _ in first)
+            foreach (var __ in second)
+            {
+                var error = Assert.Throws<LoumNativeException>(() => Loop(third));
+                Assert.Contains("too many query loops", error.Message);
+                reached++;
+            }
+
+        Assert.Equal(1, reached);
+        foreach (var _ in first)
+            foreach (var __ in third) reached++;   // the slots were freed
+        Assert.Equal(3, reached);
+    }
+
+    [Fact]
+    public unsafe void Max_loops_is_checked()
+    {
+        ulong handle;
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(-1, &handle));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(Native.MaxLoops + 1, &handle));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(Native.MaxLoops, &handle));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(handle));
+    }
+
+    [Fact]
     public void Leaving_a_loop_early_ends_it()
     {
         using var world = NewWorld(out var hunger, out var thirst);

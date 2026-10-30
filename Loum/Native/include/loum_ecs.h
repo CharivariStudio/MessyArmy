@@ -16,7 +16,11 @@ extern "C" {
 /* A world handle: a slot and a generation. A freed world's handle never matches again. 0 is no world. */
 typedef uint64_t loum_world;
 
-LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_new(loum_world* out);
+/* `max_loops`: how many query loops may run at once in the world (see loum_ecs_iter_begin), from
+ * 1 to LOUM_MAX_LOOPS, or 0 for LOUM_DEFAULT_LOOPS. Their memory is reserved here, once. */
+#define LOUM_DEFAULT_LOOPS 16
+#define LOUM_MAX_LOOPS 256
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_new(int32_t max_loops, loum_world* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_free(loum_world world);
 
 /* What an instance gets from its prefab at spawn. */
@@ -110,7 +114,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_str(loum_world world, uint64_
  *   while (loum_ecs_iter_next(world, query, &chunk, &more) == LOUM_OK && more) { ... }
  *   loum_ecs_iter_end(world, query);                (always, also after leaving early)
  *
- * While any loop of the world runs, values the entities already have are written at once, while
+ * A world runs at most the `max_loops` it was made with at once, else LOUM_TOO_MANY_LOOPS;
+ * looping never allocates. While any loop of the world runs, values the entities already have are written at once, while
  * adds, removes and deletes wait and apply in order when the last loop ends; spawning, and
  * creating components, prefabs or queries, are LOUM_ITERATING. Freeing the query or its world
  * ends its loop first. */

@@ -1,49 +1,70 @@
 #include "iterations.hpp"
 
 #include <new>
-#include <utility>
 
 namespace loum::ecs {
 
-Iteration* Iterations::find(std::uint64_t query) noexcept {
-    const auto found = running_.find(query);
-    return found == running_.end() ? nullptr : found->second.get();
+Status Iterations::begin(ecs_world_t& world, std::uint64_t id, const ecs_query_t& query) noexcept {
+    if (loops_.contains(id)) return Status::query_busy;
+    return loops_.add(id, Status::too_many_loops, [&](Loop& loop) {
+        for (std::size_t i = 0; i < var_names.size(); ++i) loop.vars[i] = ecs_query_find_var(&query, var_names[i]);
+        ecs_defer_begin(&world);
+        loop.it = ecs_query_iter(&world, &query);
+        return Status::ok;
+    });
 }
 
-loum_status Iterations::begin(ecs_world_t& world, std::uint64_t id, const ecs_query_t& query) {
-    if (running_.contains(id)) return LOUM_QUERY_BUSY;
-
-    auto iteration = std::make_unique<Iteration>();
-    for (std::size_t i = 0; i < var_names.size(); ++i) iteration->vars[i] = ecs_query_find_var(&query, var_names[i]);
-    Iteration& started = *running_.emplace(id, std::move(iteration)).first->second;   // the last call that can throw
-
-    ecs_defer_begin(&world);
-    started.it = ecs_query_iter(&world, &query);
-    return LOUM_OK;
+Status Iterations::next(std::uint64_t id, loum_chunk& out, bool& more) noexcept {
+    return loops_.with(id, Status::not_iterating, [&](Loop& loop) {
+        more = !loop.done && ecs_query_next(&loop.it);   // false also frees the iterator
+        loop.done = !more;
+        if (more) to_chunk(loop, out);
+        else out = loum_chunk{};
+        return Status::ok;
+    });
 }
 
-loum_status Iterations::end(ecs_world_t& world, std::uint64_t id) noexcept {
-    const auto found = running_.find(id);
-    if (found == running_.end()) return LOUM_NOT_ITERATING;
-    const std::unique_ptr<Iteration> iteration = std::move(found->second);
-    running_.erase(found);
-    finish(world, *iteration);
-    return LOUM_OK;
+Status Iterations::end(ecs_world_t& world, std::uint64_t id) noexcept {
+    const Status status = loops_.remove(id, Status::not_iterating, stop);
+    if (status == Status::ok) ecs_defer_end(&world);   // applies the queue when it was the last loop
+    return status;
 }
 
 void Iterations::end_all(ecs_world_t& world) noexcept {
-    for (auto& [id, iteration] : running_) finish(world, *iteration);
-    running_.clear();
+    loops_.clear([&](Loop& loop) {
+        stop(loop);
+        ecs_defer_end(&world);
+    });
 }
 
-void Iterations::finish(ecs_world_t& world, Iteration& iteration) noexcept {
-    if (!iteration.done) ecs_iter_fini(&iteration.it);   // a loop left early (break, exception)
-    ecs_defer_end(&world);                              // applies the queue when it's the last loop
+void Iterations::stop(Loop& loop) noexcept {
+    if (!loop.done) ecs_iter_fini(&loop.it);   // a loop left early (break, exception)
 }
 
-bool attach_iterations(ecs_world_t& world) noexcept {
-    auto* owned = new (std::nothrow) Iterations{};
+// Not const: Flecs reads variables through a mutable iterator.
+void Iterations::to_chunk(Loop& loop, loum_chunk& out) noexcept {
+    ecs_iter_t& it = loop.it;
+    out = loum_chunk{};
+    out.count = it.count;
+    out.entities = it.entities;
+    for (std::int8_t i = 0; i < it.field_count; ++i) {
+        if (!ecs_field_is_set(&it, i)) continue;
+        const auto bit = 1u << static_cast<unsigned>(i);
+        out.set_mask |= bit;
+        if (ecs_field_is_self(&it, i)) out.self_mask |= bit;
+        if (const std::size_t size = ecs_field_size(&it, i); size != 0) out.fields[i] = ecs_field_w_size(&it, size, i);
+    }
+    for (std::size_t v = 0; v < loop.vars.size(); ++v)
+        if (loop.vars[v] >= 0) out.vars[v] = ecs_iter_get_var(&it, loop.vars[v]);
+}
+
+bool attach_iterations(ecs_world_t& world, std::int32_t max_loops) noexcept {
+    auto* owned = new (std::nothrow) Iterations{max_loops};
     if (owned == nullptr) return false;
+    if (!owned->reserved()) {
+        delete owned;
+        return false;
+    }
     ecs_set_ctx(&world, owned, [](void* context) { delete static_cast<Iterations*>(context); });   // freed by ecs_fini
     return true;
 }

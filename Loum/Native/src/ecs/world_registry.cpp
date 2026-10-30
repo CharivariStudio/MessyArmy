@@ -2,35 +2,35 @@
 
 namespace loum::ecs {
 
-loum_status WorldRegistry::create(loum_world& out) noexcept {
+Status WorldRegistry::create(std::int32_t max_loops, loum_world& out) noexcept {
     std::scoped_lock lock{mutex_};
     for (std::size_t slot = 0; slot < capacity; ++slot) {
         Slot& s = slots_[slot];
         if (s.world.load(std::memory_order_relaxed) != nullptr) continue;
 
         OwnedWorld world{ecs_init()};
-        if (!world) return LOUM_OUT_OF_MEMORY;
-        if (!attach_iterations(*world)) {
+        if (!world) return Status::out_of_memory;
+        if (!attach_iterations(*world, max_loops)) {
             ecs_fini(world.release());   // no Iterations yet: the deleter would look for them
-            return LOUM_OUT_OF_MEMORY;
+            return Status::out_of_memory;
         }
         s.world.store(world.release(), std::memory_order_release);
         out = encode(slot, s.generation.load(std::memory_order_relaxed));
-        return LOUM_OK;
+        return Status::ok;
     }
-    return LOUM_TOO_MANY_WORLDS;
+    return Status::too_many_worlds;
 }
 
-loum_status WorldRegistry::destroy(loum_world handle) noexcept {
+Status WorldRegistry::destroy(loum_world handle) noexcept {
     OwnedWorld world;
     {
         std::scoped_lock lock{mutex_};
-        if (find(handle) == nullptr) return LOUM_BAD_WORLD;
+        if (find(handle) == nullptr) return Status::bad_world;
         Slot& s = slots_[static_cast<std::size_t>(handle & 0xFFFF'FFFFu)];
         s.generation.fetch_add(1, std::memory_order_release);   // every copy of the handle is now stale
         world.reset(s.world.exchange(nullptr, std::memory_order_acq_rel));
     }
-    return LOUM_OK;   // the world is freed here, outside the lock
+    return Status::ok;   // the world is freed here, outside the lock
 }
 
 ecs_world_t* WorldRegistry::find(loum_world handle) const noexcept {

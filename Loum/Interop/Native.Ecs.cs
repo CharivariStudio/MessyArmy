@@ -12,8 +12,11 @@ internal static unsafe partial class Native
     internal const int InstantiateOverride = 0;
     internal const int InstantiateInherit = 1;
 
+    internal const int DefaultLoops = 16;
+    internal const int MaxLoops = 256;
+
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_world_new(ulong* world);
+    internal static partial LoumStatus loum_ecs_world_new(int maxLoops, ulong* world);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_world_free(ulong world);

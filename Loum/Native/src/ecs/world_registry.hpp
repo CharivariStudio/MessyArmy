@@ -1,6 +1,6 @@
 // The worlds C# holds, as checked handles: a handle is a slot and a generation, and freeing a world
 // bumps its slot's generation, so an old handle never matches again. A stale, freed or made-up
-// handle is reported (LOUM_BAD_WORLD) instead of touching freed memory.
+// handle is reported (Status::bad_world) instead of touching freed memory.
 
 #pragma once
 
@@ -20,11 +20,12 @@ class WorldRegistry {
 public:
     static constexpr std::size_t capacity = 1024;
 
-    // Creates a world and hands out its handle; LOUM_TOO_MANY_WORLDS when every slot is in use.
-    [[nodiscard]] loum_status create(loum_world& out) noexcept;
+    // Creates a world with room for `max_loops` running query loops and hands out its handle;
+    // Status::too_many_worlds when every slot is in use.
+    [[nodiscard]] Status create(std::int32_t max_loops, loum_world& out) noexcept;
 
     // Frees the world. Its handle, and every copy of it, stops matching.
-    [[nodiscard]] loum_status destroy(loum_world handle) noexcept;
+    [[nodiscard]] Status destroy(loum_world handle) noexcept;
 
     // The world behind a handle, or nullptr if the handle isn't a live world.
     [[nodiscard]] ecs_world_t* find(loum_world handle) const noexcept;

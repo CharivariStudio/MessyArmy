@@ -21,7 +21,7 @@ add_library(loum_sources OBJECT
   src/ecs/world_registry.cpp
   src/ecs/iterations.cpp
   src/ecs/loum_ecs.cpp)
-target_include_directories(loum_sources PRIVATE include)
+target_include_directories(loum_sources PRIVATE include src)   # src: headers shared inside the library (status.hpp)
 target_include_directories(loum_sources SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header
 target_compile_definitions(loum_sources PRIVATE LOUM_BUILDING)
 if(MSVC)

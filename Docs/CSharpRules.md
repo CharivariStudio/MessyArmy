@@ -1,0 +1,112 @@
+# C# rules for Loum and Messy
+
+The rules every C# change follows: `Loum` (engine), `Messy.Game` (rules), `Messy.Content`, the
+presenter, the tools under `Loum/Tools` (generators, analyzers) and the tests. They gather what
+`Docs/Architecture.md` decided ("Determinism", "Enforcing the rules", the binding's decisions), with
+an id each, so a review can name the one a line breaks. `Legacy/` and `Samples/` are out of scope.
+
+What checks each rule today, marked after it:
+- *(compiler)*: the type system or a compiler setting refuses it now.
+- *(test)*: a test catches it.
+- *(analyzer, planned)*: a `Loum.Analyzers` rule is decided but not written yet. **Until it is,
+  the `csharp-reviewer` agent is the check** (`.claude/agents/csharp-reviewer.md`).
+- *(review)*: only review can judge it.
+
+A rule is broken only on purpose, with a comment at the line saying which and why (`// D2: ...`).
+
+## D: determinism (the sim: `Loum.Core`, `Loum.Authoring`, `Loum.Ecs`, `Messy.Game`)
+
+- **D1.** No `float` or `double`; integers in sim units. `decimal` only in `Loum.Authoring`, to
+  parse `GD.yaml` exactly. `Loum.Presentation` may use floats, to convert for presenters.
+  *(analyzer, planned)*
+- **D2.** Never iterate a `Dictionary` or `HashSet` (`foreach`, `.Keys`, `.Values`, LINQ); lookups
+  are fine. Iterate in a fixed order. *(analyzer, planned)*
+- **D3.** Randomness only from `SimRandom` named streams. No `System.Random`, `DateTime.Now`,
+  `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid`. *(analyzer, planned: BannedApiAnalyzers)*
+- **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. *(analyzer, planned)*
+- **D5.** Every sort breaks every tie: `SortBySimId()`, never LINQ `OrderBy` in the sim.
+  *(analyzer, planned)*
+- **D6.** Never order, compare or save by a Flecs id: `Entity` isn't comparable, its raw `Id` is
+  `internal`; `SimId` is the stable id. *(compiler)*
+- **D7.** No text parsing, formatting or culture-dependent string work in the sim (`*.Parse`,
+  `string.Format`, `string.Compare`, `CurrentCulture`). *(analyzer, planned)*
+
+## A: architecture
+
+- **A1.** Namespaces point one way: `Loum.Presentation` → `Loum.Core`, `Loum.Authoring` →
+  `Loum.Core` → `Loum.Ecs`, never back. `Messy.Game` uses `Loum.Core` and `Loum.Ecs`, never
+  `Loum.Interop`. `Loum.*` never references `Messy.*`. *(analyzer, planned)*
+- **A2.** No Godot or Unity reference outside the presenter. *(compiler: project references)*
+- **A3.** `unsafe` only in `Loum.Interop` and `Loum.Ecs`; `[LibraryImport]` only in
+  `Loum.Interop`. *(analyzer, planned)*
+- **A4.** `internal` by default; `public` only for what another assembly calls, and then as small
+  as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43). *(review)*
+- **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
+  services. *(compiler: `internal`)*
+
+## S: state and components
+
+- **S1.** All sim state lives in Flecs components: no mutable `static`, no C# `event` or
+  delegate-typed field; a system holds only `readonly` fields of queries and ids.
+  *(analyzer, planned)*
+- **S2.** Every component is an `unmanaged` struct with exactly one of `[Trait]`, `[State]`,
+  `[SharedTrait]`, `[SharedState]`, `[Tag]` (decision 42), registered by the generator.
+  *(compiler: the generator's LOUM1001-1005)*
+- **S3.** `[Trait]` and `[SharedTrait]` are never written after the data built them; a
+  `[SharedState]` changes only through `World.SetShared`; never write a shared value from a query.
+  *(test: SetShared refuses; query generator, planned)*
+- **S4.** No strings at runtime: ids, channels and stats are integer handles, named through
+  `Messy.Content`'s generated constants. *(analyzer, planned)*
+- **S5.** Structural changes inside a query loop follow decision 29 (they apply when the loop
+  ends); no spawn or creation inside one. *(test: native refuses)*
+
+## B: the binding and native calls
+
+- **B1.** Every native call's status is checked (`Status.Check`, or compared and handled); none is
+  ignored except with a comment saying why. *(review)*
+- **B2.** A chunk, its spans and any pointer from native memory live only inside their loop:
+  `ref struct`s, never stored. *(compiler)*
+- **B3.** A C# twin of a native struct has a size test, and every header change bumps
+  `LoumNative.AbiVersion` with `LOUM_ABI_VERSION` (CppRules B6). *(test)*
+- **B4.** No delegate or function pointer is passed to native code. *(analyzer, planned)*
+- **B5.** A type owning a native resource is `IDisposable`, frees it once, and tolerates being
+  disposed after its world (see `World`, `Query`). *(review, test)*
+
+## G: generators (`Loum/Tools/Loum.Generators`)
+
+- **G1.** Incremental pipelines carry plain, equatable values: never an `ISymbol`, `Location`,
+  `SyntaxNode` or `Compilation` in a step's output (the cache would keep the whole compilation).
+  *(review)*
+- **G2.** Generated output is deterministic: sorted by a stable key, never by discovery order.
+  *(test: snapshots)*
+- **G3.** Every rule a generator enforces is a diagnostic with an id (`LOUM1xxx`), a message
+  saying what to do, an entry in `AnalyzerReleases.Unshipped.md`, and a snapshot test.
+  *(review, test)*
+- **G4.** Generators and analyzers target `netstandard2.0` and reference no runtime assembly of
+  ours. *(compiler)*
+- **G5.** A snapshot is accepted only after reading its `.received` file. *(review)*
+
+## X: style
+
+- **X1.** Code reads like the code around it: file-scoped namespaces, `_camelCase` private fields,
+  `sealed` classes unless designed for inheritance, expression bodies for one-liners, no `var`
+  where the type isn't obvious from the line. *(review)*
+- **X2.** Nullable is on and warnings are errors: no `!` without a comment saying why it can't be
+  null. *(compiler)*
+- **X3.** Comments say why, not what; a decision is cited by its number. Public and internal types
+  and members have a `<summary>`. *(review)*
+- **X4.** Misuse throws `InvalidOperationException` (or `ArgumentException`) with a message saying
+  what to do instead; a refused native call throws `LoumNativeException`. *(review)*
+- **X5.** No allocation per tick in system code: no LINQ, closures over loop state or temporary
+  collections in per-tick paths; spans and pooled buffers instead. *(review)*
+
+## T: tests
+
+- **T1.** A behaviour has a test named as a sentence of what holds
+  (`A_freed_query_is_refused`); one behaviour per test. *(review)*
+- **T2.** Native behaviour is tested against both native builds (CppRules T2); every status a
+  call can return is provoked (CppRules T1). *(test)*
+- **T3.** Generators: behaviour tests on the real output (in `Loum.Tests`) and snapshot tests
+  (decision 41). *(review)*
+- **T4.** A test asserts something that can fail: no assertion that holds whatever the code does.
+  *(review)*

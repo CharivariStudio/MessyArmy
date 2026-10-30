@@ -30,3 +30,6 @@ artifacts/
 *.cs.uid
 !addons/**/*.cs.uid
 !Messy/Presenter/**/*.cs.uid
+
+# Verify: a snapshot test's output that differs from its .verified file, for review
+*.received.*

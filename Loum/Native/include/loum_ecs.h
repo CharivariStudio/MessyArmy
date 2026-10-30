@@ -38,10 +38,12 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_free(loum_world world);
 #define LOUM_MAX_COMPONENT_ALIGNMENT 16
 
 /* A component of `size` bytes (1 to LOUM_MAX_COMPONENT_SIZE), aligned to `alignment` (a power of
- * two up to LOUM_MAX_COMPONENT_ALIGNMENT, dividing `size`). `name` is a "::" path (Messy::Game::NeedValue) of `name_length`
- * bytes, or NULL with length 0 for no name. Each segment holds only ASCII letters, digits, '_' and
- * '-', and isn't "_" or "this"; every scope of the path that already exists is a plain scope, not
- * a prefab or a component (else LOUM_BAD_ARGUMENT). A name already in use is LOUM_ALREADY_EXISTS. */
+ * two up to LOUM_MAX_COMPONENT_ALIGNMENT, dividing `size`); or, with `size` and `alignment` 0, a
+ * tag: no data, only presence, added with loum_ecs_add. `name` is a "::" path
+ * (Messy::Game::NeedValue) of `name_length` bytes, or NULL with length 0 for no name: one flat
+ * name, for debugging, with no scope entity made for its parts. Each segment holds only ASCII
+ * letters, digits, '_' and '-', and isn't "_" or "this" (else LOUM_BAD_ARGUMENT). A name already
+ * in use is LOUM_ALREADY_EXISTS. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, const char* name,
                                                            int32_t name_length, int32_t size,
                                                            int32_t alignment, int32_t on_instantiate,
@@ -67,6 +69,11 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_prefab_new(loum_world world, const 
 /* Spawns `count` instances of `prefab` in one call, writing their ids to `out` (`out_length`
  * entries, at least `count`). Each instance gets its own copy of the chain's override components
  * and reads the inherited ones from the prefabs. */
+/* After its first spawn, or the first prefab derived from it, a prefab (and every base above it)
+ * keeps its list of per-unit components: adding a new one (set or add) or removing one it has is
+ * LOUM_ALREADY_SPAWNED, since Flecs keeps building instances and derived prefabs with the list it
+ * had then. Their values still change (later spawns copy the new ones), and shared (inherited)
+ * components change freely. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_spawn(loum_world world, uint64_t prefab, int32_t count,
                                                    uint64_t* out, int32_t out_length);
 
@@ -77,7 +84,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_pair(loum_world world, uint64_t fir
                                                   uint64_t* out);
 
 /* `id` is a component or a pair; `size` must be its size. A pair's type is its first's, or its
- * second's when the first is a tag (no data). */
+ * second's when the first is a tag (no data). A component inherited from prefabs
+ * (LOUM_INSTANTIATE_INHERIT; for a pair, its first's rule) is set on prefabs only, else
+ * LOUM_NOT_A_PREFAB. A query's own entity holds nothing (LOUM_BAD_ARGUMENT). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_set(loum_world world, uint64_t entity, uint64_t id,
                                                  int32_t size, const void* value);
 /* Copies the value, owned or inherited from the entity's prefab, into `out`; LOUM_NOT_FOUND if none. */
@@ -86,6 +95,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_get(loum_world world, uint64_t enti
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_has(loum_world world, uint64_t entity, uint64_t id,
                                                  bool* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_remove(loum_world world, uint64_t entity, uint64_t id);
+/* Adds `id`, a tag or a pair whose first is a tag: an id that holds data is LOUM_BAD_ARGUMENT (set
+ * it, with its value). */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_add(loum_world world, uint64_t entity, uint64_t id);
 
 /* Queries. A query is an entity of its world (a plain 64-bit id, checked on every call, deleted
  * with its world); its terms are ids and variable indexes, never names. */

@@ -18,14 +18,12 @@
 
 namespace loum::ecs {
 
-void QueryUses::add(const ecs_world_t& world, std::uint64_t query, std::span<const loum_term> terms) {
+void QueryUses::add(std::uint64_t query, std::span<const loum_term> terms) {
     std::vector<std::uint64_t> used;
-    const auto use = [&](std::uint64_t entity) -> void {
-        for (std::uint64_t scope = entity; scope != 0; scope = ecs_get_parent(&world, scope)) { used.push_back(scope); }
-    };
+    used.reserve(terms.size() * 2);
     for (const loum_term& term : terms) {
-        use(term.first);
-        if (term.second != 0) { use(term.second); }
+        used.push_back(term.first);
+        if (term.second != 0) { used.push_back(term.second); }
     }
     // Every allocation first (a zero count left behind by a throw is harmless), then the counting,
     // which can't fail.
@@ -49,7 +47,7 @@ auto QueryUses::contains(std::uint64_t query) const noexcept -> bool {
     return by_query_.contains(query);
 }
 
-auto QueryUses::is_used_at_or_below(std::uint64_t entity) const noexcept -> bool {
+auto QueryUses::is_used(std::uint64_t entity) const noexcept -> bool {
     const auto count = counts_.find(entity);
     return count != counts_.end() && count->second > 0;
 }
@@ -74,20 +72,16 @@ auto PendingDeletes::add(std::uint64_t entity) noexcept -> Status {
 }
 
 auto PendingDeletes::contains(std::uint64_t entity) const noexcept -> bool {
-    return std::ranges::binary_search(pending(), entity);
-}
-
-auto PendingDeletes::is_at_or_above(const ecs_world_t& world, std::uint64_t entity) const noexcept -> bool {
-    if (count_ == 0) { return false; }   // no loop deleted anything: the usual case
-    for (std::uint64_t scope = entity; scope != 0; scope = ecs_get_parent(&world, scope)) {
-        if (contains(scope)) { return true; }
-    }
-    return false;
+    return count_ != 0 && std::ranges::binary_search(pending(), entity);   // empty: the usual case
 }
 
 void attach_state(ecs_world_t& world, std::int32_t max_loops, std::int32_t max_pending_deletes) {
     // Throws std::bad_alloc.
     auto owned = std::make_unique<WorldState>(Iterations{max_loops}, QueryUses{}, PendingDeletes{max_pending_deletes});
+    // The spawned mark: under Flecs' own scope, so C# never reaches it, and never copied from a
+    // prefab to its instances.
+    owned->spawned = ecs_new_w_pair(&world, EcsChildOf, EcsFlecs);
+    ecs_add_pair(&world, owned->spawned, EcsOnInstantiate, EcsDontInherit);
     // Flecs owns it from here, and frees it in ecs_fini through this callback.
     ecs_set_ctx(&world, owned.release(), [](void* context) -> void {
         const std::unique_ptr<WorldState> freed{static_cast<WorldState*>(context)};

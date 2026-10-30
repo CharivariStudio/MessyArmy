@@ -28,7 +28,7 @@ public unsafe class NativeGuardsTests
     public void Made_up_component_ids_are_refused_not_aborted()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var unit = world.CreateEntity();
         var value = world.Id<NeedValue>();
         NeedValue data = default;
@@ -42,6 +42,7 @@ public unsafe class NativeGuardsTests
             Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_get(world.Handle, unit.Id, id, sizeof(NeedValue), &data));
             Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_has(world.Handle, unit.Id, id, &has));
             Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_remove(world.Handle, unit.Id, id));
+            Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_add(world.Handle, unit.Id, id));
         }
         Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_set(world.Handle, Toggle | unit.Id, value, sizeof(NeedValue), &data));
     }
@@ -61,12 +62,11 @@ public unsafe class NativeGuardsTests
             Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_entity_delete(world.Handle, id));
         }
 
-        world.Register<NeedValue>(shared: false);   // and the world still works
+        world.Register<NeedValue>(ComponentKind.State);   // and the world still works
         var unit = world.CreateEntity();
         for (ulong id = 1; id < Builtins; id++)
         {
-            // Ours (the component, the unit, and in dev builds the scopes its name made) may get
-            // low ids too; everything else is Flecs'.
+            // Ours (the component and the unit) may get low ids too; everything else is Flecs'.
             Assert.Equal(LoumStatus.Ok, Native.loum_ecs_is_alive(world.Handle, id, &alive));
             if (alive != 0) continue;
             Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_remove(world.Handle, unit.Id, id));
@@ -88,8 +88,6 @@ public unsafe class NativeGuardsTests
     [InlineData("units::")]
     [InlineData("units::::goblin")]
     [InlineData("units::\0x")]
-    [InlineData("flecs::Hp")]
-    [InlineData("flecs::core::Hp")]
     [InlineData("\\#1")]
     [InlineData("units::\\#1")]
     [InlineData("\\*")]
@@ -112,76 +110,66 @@ public unsafe class NativeGuardsTests
 
         Assert.Equal(LoumStatus.AlreadyExists, NewPrefab(world, "units::goblin", goblin, out _));   // no IsA cycle
         Assert.Equal(LoumStatus.AlreadyExists, NewComponent(world, "units::goblin", out _));       // not made a component
-        Assert.Equal(LoumStatus.AlreadyExists, NewPrefab(world, "units", 0, out _));               // the scope the path made
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units", 0, out _));                          // no scope was made (decision 44)
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::orc", goblin, out _));
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _));                                // no name: always new
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _));
     }
 
     [Fact]
-    public void Nothing_is_named_under_a_prefab_or_a_component()
+    public void A_name_makes_one_entity_and_no_scope()
     {
+        // Flat names (decision 44): no entity is made for "units" or "game", so none can become a
+        // module, a Singleton or a parent whose delete cascades.
         using var world = new World();
-        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin", 0, out _));
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::Hp", out _));
-
-        Assert.Equal(LoumStatus.BadArgument, NewPrefab(world, "units::goblin::sword", 0, out _));   // a prefab child
-        Assert.Equal(LoumStatus.BadArgument, NewComponent(world, "units::goblin::Hp", out _));
-        Assert.Equal(LoumStatus.BadArgument, NewPrefab(world, "game::Hp::max", 0, out _));
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::Mana", out _));                       // a plain scope is fine
-    }
-
-    [Fact]
-    public void Deleting_a_scope_cannot_delete_what_a_query_uses()
-    {
-        using var world = new World();
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "units::Hp", out var hp));
-        var query = NewQuery(world, hp);
-
-        // The only other entity of ours is the scope `units`, which a delete would cascade from.
-        var scopes = OurEntities(world).Where(id => id != hp && id != query).ToArray();
-        var units = Assert.Single(scopes);
-        Assert.Equal(LoumStatus.InUse, Native.loum_ecs_entity_delete(world.Handle, units));
-
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_query_free(world.Handle, query));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_entity_delete(world.Handle, units));
-        Assert.DoesNotContain(hp, OurEntities(world));   // gone with its scope
-    }
-
-    private static LoumStatus PairOf(World world, ulong first, ulong second)
-    {
-        ulong pair;
-        return Native.loum_ecs_pair(world.Handle, first, second, &pair);
-    }
-
-    private static ulong NewQuery(World world, ulong component)
-    {
-        var term = new LoumTerm { First = component, SecondVar = Native.NoVar };
-        ulong query;
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_query_new(world.Handle, &term, 1, &query));
-        return query;
-    }
-
-    [Fact]
-    public void A_component_s_scopes_are_ours_and_flecs_observers_under_them_are_not()
-    {
-        using var world = new World();
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin", 0, out var goblin));
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::units::Hp", out var hp));
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin::sword", 0, out var sword));   // just another name
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::units::Hp::max", out var max));
 
-        // `game`, `game::units` and the component; in debug builds Flecs also puts two observers
-        // of its own under `game::units`, which must stay out of reach.
-        var ours = OurEntities(world);
-        Assert.Equal(3, ours.Count);
-        Assert.Contains(hp, ours);
+        Assert.Equal([goblin, hp, sword, max], OurEntities(world).Order().ToArray());
+    }
 
-        // Flecs makes the component's scope a Singleton: as a term it would match only itself.
-        var refused = ours.Where(id => id != hp).Count(scope =>
-        {
-            var term = new LoumTerm { First = scope, SecondVar = Native.NoVar };
-            ulong query;
-            return Native.loum_ecs_query_new(world.Handle, &term, 1, &query) == LoumStatus.BadArgument;
-        });
-        Assert.True(refused >= 1);
+    [Fact]
+    public void The_native_side_checks_tags_and_adds()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        var unit = world.CreateEntity();
+        ulong tag;
+
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &tag));   // size 0, alignment 8
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_component_new(world.Handle, null, 0, 0, 0, 0, &tag));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_add(world.Handle, unit.Id, tag));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_add(world.Handle, unit.Id, world.Id<NeedValue>()));   // holds data
+        Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_add(world.Handle, unit.Id, 1UL << 61 | 999));
+        Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_add(world.Handle, 999_999, tag));
+        // Only a tag, or a pair whose first is one: not any entity that holds no data.
+        var prefab = world.CreatePrefab("units::goblin");
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_add(world.Handle, unit.Id, prefab.Id));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_add(world.Handle, unit.Id, world.CreateEntity().Id));
+        ulong tagOnPrefab;
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_pair(world.Handle, tag, prefab.Id, &tagOnPrefab));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_add(world.Handle, unit.Id, tagOnPrefab));
+        // An inherited tag (a shared presence) goes on prefabs only, like shared data.
+        ulong inherited;
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_component_new(world.Handle, null, 0, 0, 0, Native.InstantiateInherit, &inherited));
+        Assert.Equal(LoumStatus.NotAPrefab, Native.loum_ecs_add(world.Handle, unit.Id, inherited));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_add(world.Handle, prefab.Id, inherited));
+    }
+
+    [Fact]
+    public void A_name_under_a_tag_s_name_leaves_the_tag_a_tag()
+    {
+        // With scopes, a data component under a tag made Flecs turn the tag into a module, a
+        // Singleton, and its next use aborted (debug builds). Flat names (decision 44) end that.
+        using var world = new World();
+        var unit = world.CreateEntity();
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "Marked", 0, 0, out var tag));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_add(world.Handle, unit.Id, tag));
+
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "Marked::Data", 8, 8, out _));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_add(world.Handle, world.CreateEntity().Id, tag));   // still a tag
     }
 
     [Fact]
@@ -199,7 +187,7 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_query_new(world.Handle, &without, 1, &query));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_query_new(world.Handle, &optional, 1, &query));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_query_new(world.Handle, both, 2, &query));
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         Assert.Throws<LoumNativeException>(() => world.Query().Without<NeedValue>().Build());
     }
 
@@ -207,7 +195,7 @@ public unsafe class NativeGuardsTests
     public void A_prefab_is_a_term_s_target_never_its_component()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var goblin = world.CreatePrefab("units::goblin");
         var term = new LoumTerm { First = goblin.Id, SecondVar = Native.NoVar };
         ulong query;
@@ -217,6 +205,22 @@ public unsafe class NativeGuardsTests
         using var byTarget = world.Query().With<NeedValue>(goblin).Build();
         world.Spawn(goblin);
         world.CreatePrefab("units::goblin_chief", goblin);
+    }
+
+    [Fact]
+    public void A_query_s_own_entity_holds_nothing()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "", 0, 0, out var tag));
+        using var query = world.Query().With<NeedValue>().Build();
+        var data = new NeedValue();
+
+        // Data or a tag on it would make the query a row of other queries.
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_set(world.Handle, query.Id, world.Id<NeedValue>(), sizeof(NeedValue), &data));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_add(world.Handle, query.Id, tag));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_remove(world.Handle, query.Id, tag));
+        Assert.Equal(0, query.Count());
     }
 
     [Fact]
@@ -251,7 +255,7 @@ public unsafe class NativeGuardsTests
     public void What_a_query_uses_cannot_be_deleted_until_it_is_freed()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var hunger = world.CreateEntity();
         var component = new Entity(world.Id<NeedValue>());
         var first = world.Query().With<NeedValue>(hunger).Build();
@@ -272,7 +276,7 @@ public unsafe class NativeGuardsTests
     public void A_query_freed_inside_a_loop_lets_its_uses_go_once()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var hunger = world.CreateEntity();
         world.Set(world.CreateEntity(), hunger, new NeedValue());
         var query = world.Query().With<NeedValue>(hunger).Build();
@@ -288,6 +292,20 @@ public unsafe class NativeGuardsTests
         AssertInUse(() => world.Delete(hunger));   // `other` still counts: the double free didn't uncount it
     }
 
+    private static ulong NewQuery(World world, ulong component)
+    {
+        var term = new LoumTerm { First = component, SecondVar = Native.NoVar };
+        ulong query;
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_query_new(world.Handle, &term, 1, &query));
+        return query;
+    }
+
+    private static LoumStatus PairOf(World world, ulong first, ulong second)
+    {
+        ulong pair;
+        return Native.loum_ecs_pair(world.Handle, first, second, &pair);
+    }
+
     private static void AssertInUse(Action action)
     {
         var error = Assert.Throws<LoumNativeException>(action);
@@ -299,8 +317,8 @@ public unsafe class NativeGuardsTests
     {
         using var world = new World();
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "units::Hp", out var hp));   // not used by any query
-        var units = OurEntities(world).Single(id => id != hp);                       // its scope: all else is Flecs'
-        world.Register<NeedValue>(shared: false);
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "", 0, 0, out var tag));       // a tag, deleted in the loop too
+        world.Register<NeedValue>(ComponentKind.State);
         var hunger = world.CreateEntity();
         var unit = world.CreateEntity();
         world.Set(unit, new NeedValue());
@@ -310,7 +328,8 @@ public unsafe class NativeGuardsTests
         foreach (var _ in query)
         {
             world.Delete(hunger);
-            Assert.Equal(LoumStatus.Ok, Native.loum_ecs_entity_delete(world.Handle, units));   // and Hp under it
+            Assert.Equal(LoumStatus.Ok, Native.loum_ecs_entity_delete(world.Handle, hp));
+            Assert.Equal(LoumStatus.Ok, Native.loum_ecs_entity_delete(world.Handle, tag));
             Assert.True(world.IsAlive(hunger));                                                 // decision 29: until the loop ends
 
             // Flecs would queue these adds after the deletes, and crash applying them.
@@ -318,6 +337,7 @@ public unsafe class NativeGuardsTests
             Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), hunger.Id, &pair));
             Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_set(world.Handle, unit.Id, hp, sizeof(long), &value));
             Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_remove(world.Handle, unit.Id, hp));
+            Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_add(world.Handle, unit.Id, tag));
         }
 
         Assert.False(world.IsAlive(hunger));
@@ -331,7 +351,7 @@ public unsafe class NativeGuardsTests
     public void A_query_is_never_a_component_or_a_pair_target_even_once_freed()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var unit = world.CreateEntity();
         world.Set(unit, new NeedValue());
         var value = world.Id<NeedValue>();
@@ -391,7 +411,7 @@ public unsafe class NativeGuardsTests
     public void Every_delete_of_a_loop_is_remembered_whatever_their_order()
     {
         using var world = new World();
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var unit = world.CreateEntity();
         world.Set(unit, new NeedValue());
         var targets = Enumerable.Range(0, 40).Select(_ => world.CreateEntity()).ToArray();
@@ -413,7 +433,7 @@ public unsafe class NativeGuardsTests
     public void A_loop_deletes_at_most_the_world_s_max_pending_deletes()
     {
         using var world = new World(maxPendingDeletes: 2);
-        world.Register<NeedValue>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
         var units = new[] { world.CreateEntity(), world.CreateEntity(), world.CreateEntity() };
         foreach (var unit in units) world.Set(unit, new NeedValue());
         using var query = world.Query().With<NeedValue>().Build();

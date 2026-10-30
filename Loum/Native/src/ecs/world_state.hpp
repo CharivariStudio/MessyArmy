@@ -20,15 +20,14 @@
 
 namespace loum::ecs {
 
-// The live queries, and how many of them use each entity: a term's component or fixed target, and
-// every scope above it, since deleting a scope deletes what's under it (ChildOf cascades). The
-// scopes are recorded when the query is made: nothing in the ABI renames or reparents an entity,
-// so they can't change, and a delete is one lookup with no Flecs call.
+// The live queries, and how many of them use each entity: a term's component or fixed target.
+// Names are flat (decision 44), so no entity of ours has a parent and a delete never cascades: a
+// delete is one lookup.
 class QueryUses {
 public:
     // Records `query` and what it uses. All or nothing: throws std::bad_alloc before counting
     // anything, so it's only called inside `boundary`.
-    void add(const ecs_world_t& world, std::uint64_t query, std::span<const loum_term> terms);
+    void add(std::uint64_t query, std::span<const loum_term> terms);
 
     // Forgets `query`. A query already forgotten (freed while a loop defers its delete, then freed
     // again) has nothing left, so nothing is uncounted twice.
@@ -38,9 +37,8 @@ public:
     // it until the loops end (its delete is deferred), but it's no longer a query to C#.
     [[nodiscard]] auto contains(std::uint64_t query) const noexcept -> bool;
 
-    // Whether deleting `entity` would delete something a live query uses: the entity, or what is
-    // under it.
-    [[nodiscard]] auto is_used_at_or_below(std::uint64_t entity) const noexcept -> bool;
+    // Whether a live query uses `entity`.
+    [[nodiscard]] auto is_used(std::uint64_t entity) const noexcept -> bool;
 
 private:
     std::map<std::uint64_t, std::vector<std::uint64_t>> by_query_;   // ordered: never a hash in the sim (D2)
@@ -60,26 +58,27 @@ public:
     // Records `entity`; Status::iterating when the list is full (the caller deletes after the loop).
     [[nodiscard]] auto add(std::uint64_t entity) noexcept -> Status;
 
-    // Whether `entity` or a scope above it awaits its delete: deleting a scope deletes what's
-    // under it.
-    [[nodiscard]] auto is_at_or_above(const ecs_world_t& world, std::uint64_t entity) const noexcept -> bool;
+    // Whether `entity` awaits its delete.
+    [[nodiscard]] auto contains(std::uint64_t entity) const noexcept -> bool;
 
     // The last loop ended: every delete has been applied.
     void clear() noexcept { count_ = 0; }
 
 private:
-    [[nodiscard]] auto contains(std::uint64_t entity) const noexcept -> bool;
     [[nodiscard]] auto pending() const noexcept -> std::span<const std::uint64_t>;
 
     std::vector<std::uint64_t> slots_;   // sized once by the constructor, never resized
     std::size_t count_ = 0;              // the first count_ slots, sorted
 };
 
-// A plain aggregate: its parts guard their own state.
+// A plain aggregate: its parts guard their own state. `spawned` is the internal tag a prefab gets
+// at its first spawn (decision 45): Flecs caches how it builds an instance, so a per-unit
+// component changed on the prefab afterwards would never reach later instances.
 struct WorldState {
     Iterations loops;
     QueryUses uses;
     PendingDeletes deletes;
+    std::uint64_t spawned = 0;
 };
 
 // Gives a new world its state, with `max_loops` loop slots and room for `max_pending_deletes`

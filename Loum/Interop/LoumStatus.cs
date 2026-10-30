@@ -23,6 +23,7 @@ internal enum LoumStatus
     Iterating = 15,
     TooManyLoops = 16,
     InUse = 17,
+    AlreadySpawned = 18,
 }
 
 /// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
@@ -55,13 +56,14 @@ internal static class Status
         LoumStatus.AlreadyExists => "a component with this name is already registered.",
         LoumStatus.TooManyWorlds => "too many worlds alive at once (dispose them).",
         LoumStatus.Failed => "Flecs refused the operation.",
-        LoumStatus.NotAPrefab => "not a prefab (only prefabs can be spawned or used as a base).",
+        LoumStatus.NotAPrefab => "not a prefab (only prefabs can be spawned, used as a base, or hold a shared component).",
         LoumStatus.NotAQuery => "not a live query of this world (disposed?).",
         LoumStatus.QueryBusy => "the query is already being iterated (a loop over it inside its own loop?).",
         LoumStatus.NotIterating => "the query isn't being iterated.",
         LoumStatus.Iterating => "not while a query of this world is being iterated: do it after the loop.",
         LoumStatus.TooManyLoops => "too many query loops running at once in this world (raise the world's maxLoops?).",
         LoumStatus.InUse => "a live query uses this entity: dispose the query first.",
+        LoumStatus.AlreadySpawned => "this prefab, or one built on it, has spawned: its list of per-unit components is fixed (add them before its first spawn; values may still change).",
         _ => $"unknown status {(int)status}.",
     };
 }

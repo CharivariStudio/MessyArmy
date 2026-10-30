@@ -16,9 +16,9 @@ public class QueryTests
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {
         var world = new World();
-        world.Register<NeedValue>(shared: false);
-        world.Register<NeedLimits>(shared: true);
-        world.Register<Asleep>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
+        world.Register<NeedLimits>(ComponentKind.SharedTrait);
+        world.Register<Asleep>(ComponentKind.State);
         hunger = world.CreateEntity();
         thirst = world.CreateEntity();
         return world;
@@ -35,14 +35,16 @@ public class QueryTests
     public void A_variable_matches_the_same_need_in_every_term()
     {
         using var world = NewWorld(out var hunger, out var thirst);
-        var both = world.CreateEntity();                       // two needs, each with its limits
+        var twoNeeds = world.CreatePrefab("units::two_needs");   // limits live on prefabs (decision 42)
+        world.Set(twoNeeds, hunger, new NeedLimits());
+        world.Set(twoNeeds, thirst, new NeedLimits());
+        var both = world.Spawn(twoNeeds);                         // two needs, each with its limits
         world.Set(both, hunger, new NeedValue());
-        world.Set(both, hunger, new NeedLimits());
         world.Set(both, thirst, new NeedValue());
-        world.Set(both, thirst, new NeedLimits());
-        var mixed = world.CreateEntity();                      // a value and limits of different needs
+        var thirstOnly = world.CreatePrefab("units::thirst_only");
+        world.Set(thirstOnly, thirst, new NeedLimits());
+        var mixed = world.Spawn(thirstOnly);                      // a value and limits of different needs
         world.Set(mixed, hunger, new NeedValue());
-        world.Set(mixed, thirst, new NeedLimits());
 
         using var query = NeedsQuery(world);
 

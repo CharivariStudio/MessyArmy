@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 9
+#define LOUM_ABI_VERSION 11
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The
@@ -53,13 +53,14 @@ enum {
     LOUM_TOO_MANY_WORLDS = 8,     /* every world slot is in use */
     LOUM_OUT_OF_MEMORY = 9,
     LOUM_FAILED = 10,             /* Flecs refused the operation */
-    LOUM_NOT_A_PREFAB = 11,       /* a spawn or a base that isn't a prefab */
+    LOUM_NOT_A_PREFAB = 11,       /* a spawn, a base or a shared component's holder that isn't a prefab */
     LOUM_NOT_A_QUERY = 12,        /* not a live query of this world */
     LOUM_QUERY_BUSY = 13,         /* the query is already being iterated (a loop inside its own loop) */
     LOUM_NOT_ITERATING = 14,      /* the query isn't being iterated: no iter_begin, or iter_end already */
     LOUM_ITERATING = 15,          /* not while a query of this world is iterated: after the loop */
     LOUM_TOO_MANY_LOOPS = 16,     /* the world's max_loops loops already run */
-    LOUM_IN_USE = 17              /* a live query uses the entity: free the query first */
+    LOUM_IN_USE = 17,             /* a live query uses the entity: free the query first */
+    LOUM_ALREADY_SPAWNED = 18     /* adding or removing a per-unit component on a prefab that has spawned */
 };
 
 #ifdef __cplusplus

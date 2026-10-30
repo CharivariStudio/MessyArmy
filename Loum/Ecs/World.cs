@@ -14,8 +14,10 @@ public sealed unsafe class World : IDisposable
 {
     private ulong _handle;   // a checked handle; 0 once disposed
 
-    // This world's Flecs id for each component, indexed by ComponentIndex<T>.Value; 0 = not registered.
+    // This world's Flecs id and kind for each component, indexed by ComponentIndex<T>.Value; id 0 =
+    // not registered.
     private ulong[] _ids = new ulong[Math.Max(16, ComponentIndex.Count)];
+    private ComponentKind[] _kinds = new ComponentKind[Math.Max(16, ComponentIndex.Count)];
 
     /// <param name="maxLoops">
     /// How many query loops may run at once, nested, from 1 to 256. Their memory is reserved now,
@@ -46,22 +48,40 @@ public sealed unsafe class World : IDisposable
     public bool IsDisposed => _handle == 0;
 
     /// <summary>
-    /// Registers <typeparamref name="T"/> in this world. <paramref name="shared"/> components live on
-    /// prefabs and are read from them; the others are copied into each instance at spawn.
+    /// Registers <typeparamref name="T"/> in this world as <paramref name="kind"/> (decision 42):
+    /// shared kinds live on prefabs and are read from them, the others are copied into each
+    /// instance at spawn, and a tag has no data. Games register through their generated
+    /// <c>LoumComponents.Register</c>, which calls <see cref="ComponentRegistration"/>.
     /// </summary>
-    internal void Register<T>(bool shared) where T : unmanaged
+    internal void Register<T>(ComponentKind kind) where T : unmanaged
     {
         var index = ComponentIndex<T>.Value;
-        if (index >= _ids.Length) Array.Resize(ref _ids, Math.Max(index + 1, _ids.Length * 2));
+        if (index >= _ids.Length)
+        {
+            var length = Math.Max(index + 1, _ids.Length * 2);
+            Array.Resize(ref _ids, length);
+            Array.Resize(ref _kinds, length);
+        }
         if (_ids[index] != 0) throw new InvalidOperationException($"{typeof(T).Name} is already registered in this world.");
 
+        var tag = kind == ComponentKind.Tag;
+        var shared = kind is ComponentKind.SharedTrait or ComponentKind.SharedState;
         var bytes = NameBytes(PathOf(typeof(T)));
         ulong id;
         fixed (byte* text = bytes)
             Status.Check(Native.loum_ecs_component_new(Handle, bytes.Length == 0 ? null : text, bytes.Length,
-                sizeof(T), AlignmentOf<T>(), shared ? Native.InstantiateInherit : Native.InstantiateOverride, &id),
+                tag ? 0 : sizeof(T), tag ? 0 : AlignmentOf<T>(),
+                shared ? Native.InstantiateInherit : Native.InstantiateOverride, &id),
                 $"Registering {typeof(T).Name}");
         _ids[index] = id;
+        _kinds[index] = kind;
+    }
+
+    /// <summary>The kind <typeparamref name="T"/> was registered as; throws if it never was.</summary>
+    internal ComponentKind KindOf<T>() where T : unmanaged
+    {
+        Id<T>();   // throws for an unregistered type
+        return _kinds[ComponentIndex<T>.Value];
     }
 
     /// <summary>This world's id for <typeparamref name="T"/>; throws if it was never registered.</summary>
@@ -139,7 +159,29 @@ public sealed unsafe class World : IDisposable
     }
 
     internal void Set<T>(Entity entity, in T value) where T : unmanaged => SetId(entity, Id<T>(), value);
+
     internal void Set<T>(Entity entity, Entity target, in T value) where T : unmanaged => SetId(entity, Pair<T>(target), value);
+
+    /// <summary>Adds the tag <typeparamref name="T"/> (a <see cref="TagAttribute"/> struct: no data).</summary>
+    internal void Add<T>(Entity entity) where T : unmanaged
+    {
+        if (KindOf<T>() != ComponentKind.Tag)
+            throw new InvalidOperationException($"{typeof(T).Name} holds data: set it with its value.");
+        Status.Check(Native.loum_ecs_add(Handle, entity.Id, Id<T>()), $"Adding {typeof(T).Name}");
+    }
+
+    /// <summary>
+    /// Changes a <see cref="SharedStateAttribute"/> value on <paramref name="prefab"/>: every unit of
+    /// the prefab, and of the prefabs below it, sees it at once. The only way to write a shared
+    /// value: never from a query, where one prefab value would be rewritten per unit.
+    /// </summary>
+    internal void SetShared<T>(Entity prefab, in T value) where T : unmanaged
+    {
+        if (KindOf<T>() != ComponentKind.SharedState)
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't [SharedState]: only a shared state changes during play (decision 42).");
+        SetId(prefab, Id<T>(), value);
+    }
 
     /// <summary>The value on the entity, owned or inherited from its prefab; throws if it has none.</summary>
     internal T Get<T>(Entity entity) where T : unmanaged => GetId<T>(entity, Id<T>());

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Snapshot tests of Loum.Generators (decision 41): each runs a generator on a small source and
+       compares its output and diagnostics with the .verified file in Snapshots/. A change shows up
+       as a .received file to review (Verify), and in the diff of the .verified one. The behaviour
+       of the generated code is tested in Loum.Tests, on the generator's real output. -->
+
+  <PropertyGroup>
+    <RootNamespace>Loum.Generators.Tests</RootNamespace>
+    <!-- Verify looks for the solution up to two folders up; it's three. -->
+    <SolutionDir>$(MSBuildThisFileDirectory)../../../</SolutionDir>
+    <SolutionName>Messy</SolutionName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Verify.Xunit" />
+    <PackageReference Include="Verify.SourceGenerators" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
+    <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->
+  </ItemGroup>
+
+</Project>

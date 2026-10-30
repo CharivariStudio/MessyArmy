@@ -235,7 +235,7 @@ internal sealed unsafe class Query : IDisposable
 
         /// <summary>
         /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when
-        /// the rows own it (a shared component set on an instance) or the term didn't match.
+        /// the term is per-unit in this chunk (read it with Field) or didn't match.
         /// </summary>
         public ref readonly T Shared<T>(int term) where T : unmanaged
         {

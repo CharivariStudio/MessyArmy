@@ -10,6 +10,7 @@
   </Folder>
   <Folder Name="/Loum/Tests/">
     <Project Path="Loum/Tests/Loum.Tests.csproj" />
+    <Project Path="Loum/Tools/Loum.Generators.Tests/Loum.Generators.Tests.csproj" />
   </Folder>
   <Folder Name="/Messy/">
     <Project Path="Messy/Content/Messy.Content.csproj" />

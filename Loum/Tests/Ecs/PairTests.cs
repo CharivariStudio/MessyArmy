@@ -15,8 +15,8 @@ public class PairTests
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {
         var world = new World();
-        world.Register<NeedValue>(shared: false);
-        world.Register<NeedLimits>(shared: true);
+        world.Register<NeedValue>(ComponentKind.State);
+        world.Register<NeedLimits>(ComponentKind.SharedTrait);
         hunger = world.CreateEntity();
         thirst = world.CreateEntity();
         return world;

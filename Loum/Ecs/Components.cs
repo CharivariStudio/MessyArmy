@@ -1,0 +1,61 @@
+using System.ComponentModel;
+
+namespace Loum.Ecs;
+
+/// <summary>
+/// What a component is, by who changes its value and where it lives (decision 42 in
+/// Docs/Architecture.md). Every component carries one of the five marks below.
+/// </summary>
+public enum ComponentKind
+{
+    /// <summary>Per unit, from the data, never changes: copied to each instance at spawn.</summary>
+    Trait,
+    /// <summary>Per unit, changes during play: copied to each instance at spawn, saved.</summary>
+    State,
+    /// <summary>One value per prefab, from the data, never changes: inherited by its units.</summary>
+    SharedTrait,
+    /// <summary>One value per prefab, changed during play with SetShared: inherited, saved.</summary>
+    SharedState,
+    /// <summary>No data, only presence.</summary>
+    Tag,
+}
+
+/// <summary>A per-unit value from the data, read-only: a speed, a capacity.</summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class TraitAttribute : Attribute;
+
+/// <summary>A per-unit value that systems change: a need, a timer. Saved.</summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class StateAttribute : Attribute;
+
+/// <summary>One value per prefab, from the data, read-only, inherited by its units: a need's limits.</summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SharedTraitAttribute : Attribute;
+
+/// <summary>
+/// One value per prefab that play changes (a faction-wide upgrade), through SetShared only, inherited
+/// by its units. Saved.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SharedStateAttribute : Attribute;
+
+/// <summary>Presence only, no fields: asleep, selected.</summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class TagAttribute : Attribute;
+
+/// <summary>
+/// The door generated code uses to register an assembly's components (decision 43): each
+/// assembly's <c>LoumComponents.Register(World)</c>, written by Loum.Generators from the marks
+/// above, calls it once per component. Not for handwritten code: a component registered here
+/// without its mark would escape the rules the generator checks.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class ComponentRegistration
+{
+    /// <summary>Registers <typeparamref name="T"/> in <paramref name="world"/> as <paramref name="kind"/>.</summary>
+    public static void Register<T>(World world, ComponentKind kind) where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        world.Register<T>(kind);
+    }
+}

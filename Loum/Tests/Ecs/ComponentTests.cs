@@ -14,7 +14,7 @@ public class ComponentTests
     public void A_set_value_is_read_back()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
+        world.Register<Health>(ComponentKind.State);
         var unit = world.CreateEntity();
 
         world.Set(unit, new Health { Value = 7_500 });
@@ -27,7 +27,7 @@ public class ComponentTests
     public void A_removed_component_is_gone()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
+        world.Register<Health>(ComponentKind.State);
         var unit = world.CreateEntity();
         world.Set(unit, new Health { Value = 1 });
 
@@ -41,7 +41,7 @@ public class ComponentTests
     public void A_struct_with_padding_keeps_its_layout()
     {
         using var world = new World();
-        world.Register<Wide>(shared: false);
+        world.Register<Wide>(ComponentKind.State);
         var entity = world.CreateEntity();
 
         world.Set(entity, new Wide { Flag = 3, Value = long.MaxValue });
@@ -54,10 +54,10 @@ public class ComponentTests
     public void Worlds_with_different_components_dont_mix_their_ids()
     {
         using var first = new World();
-        first.Register<Speed>(shared: false);
-        first.Register<Health>(shared: false);
+        first.Register<Speed>(ComponentKind.State);
+        first.Register<Health>(ComponentKind.State);
         using var second = new World();
-        second.Register<Health>(shared: false);   // another order, and no Speed
+        second.Register<Health>(ComponentKind.State);   // another order, and no Speed
 
         var a = first.CreateEntity();
         first.Set(a, new Health { Value = 1 });
@@ -85,8 +85,8 @@ public class ComponentTests
     public void Registering_twice_is_an_error()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
-        Assert.Throws<InvalidOperationException>(() => world.Register<Health>(shared: false));
+        world.Register<Health>(ComponentKind.State);
+        Assert.Throws<InvalidOperationException>(() => world.Register<Health>(ComponentKind.State));
     }
 
     [Fact]

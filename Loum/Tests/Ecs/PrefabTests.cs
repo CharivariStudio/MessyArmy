@@ -18,9 +18,9 @@ public class PrefabTests
     private static World NewWorld()
     {
         var world = new World();
-        world.Register<Hunger>(shared: false);
-        world.Register<HungerLimits>(shared: true);
-        world.Register<Speed>(shared: false);
+        world.Register<Hunger>(ComponentKind.State);
+        world.Register<HungerLimits>(ComponentKind.SharedTrait);
+        world.Register<Speed>(ComponentKind.State);
         return world;
     }
 

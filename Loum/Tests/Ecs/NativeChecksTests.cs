@@ -15,7 +15,7 @@ public unsafe class NativeChecksTests
     public void Using_a_dead_entity_is_an_error_not_a_crash()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
+        world.Register<Health>(ComponentKind.State);
         var unit = world.CreateEntity();
         world.Delete(unit);
 
@@ -54,7 +54,7 @@ public unsafe class NativeChecksTests
     public void A_value_of_the_wrong_size_is_refused()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
+        world.Register<Health>(ComponentKind.State);
         var unit = world.CreateEntity();
         var value = 1;   // 4 bytes, Health is 8
 
@@ -80,7 +80,7 @@ public unsafe class NativeChecksTests
     public void A_missing_component_is_not_found()
     {
         using var world = new World();
-        world.Register<Health>(shared: false);
+        world.Register<Health>(ComponentKind.State);
         var unit = world.CreateEntity();
         Health value;
 

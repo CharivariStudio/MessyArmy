@@ -359,18 +359,61 @@ back into C# everywhere.
   ```
   Each term is a named property, so a term the query didn't declare doesn't compile. `Write`
   gives a `Span<T>`, `Read` a `ReadOnlySpan<T>`. Whether a term is a span or one value comes from
-  the component's declaration: `[Shared]` components live on prefabs only (Flecs'
-  `OnInstantiate: Inherit`) and are read as one value per chunk, never written (`[Write<T>]` on
-  one is a generator error); every other component is copied onto each instance at spawn
-  (`OnInstantiate: Override`). A `$name` variable makes Flecs match several terms on the same
+  the component's declaration: `[SharedTrait]` and `[SharedState]` components live on prefabs
+  (Flecs' `OnInstantiate: Inherit`) and are read as one value per chunk, never written from a
+  query (`[Write<T>]` on one is a generator error); every other component is copied onto each
+  instance at spawn (`OnInstantiate: Override`). A `$name` variable makes Flecs match several terms on the same
   target, and `chunk.<Name>` says which one this chunk holds. Iteration follows Flecs' tables, so
   a system whose result depends on order sorts by `SimId`. The compiler disposes the native
   iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past the
   loop.
-- **Components are registered by the generator:** one `RegisterComponents(World)` per assembly,
-  from every struct marked `[State]`, `[Trait]` or `[Tag]` (plus `[Shared]`), with size,
-  alignment, inherit-or-copy rule, field list (the save schema) and layout hash. `Loum.Core`
-  calls the engine's, then the game's, at startup.
+- **Five component marks, by who changes the value and where it lives** (decided 2026-10-30,
+  decision 42):
+
+  | | per unit (copied to each instance at spawn) | per prefab (one value, inherited) |
+  |---|---|---|
+  | from data, never changes | `[Trait]` | `[SharedTrait]` |
+  | changes during play | `[State]` | `[SharedState]` |
+
+  plus `[Tag]`, presence only (a Flecs tag, size 0; a field is a generator error). `[Trait]` and
+  `[SharedTrait]` are read-only everywhere: `[Write<T>]` on one is a generator error. Modifiers
+  never need to write them: the base stays in the trait, authored modifiers are `[SharedTrait]`
+  on the prefab they're declared on (Flecs inheritance carries them down the `is` chain), a unit's
+  own are `[State]`, and the effective value is computed from them (the stats system decides how).
+  `[SharedState]` (a faction-wide upgrade, a faction or camp modifier) changes only through
+  `world.SetShared(prefab, value)`, which refuses any other kind, so every unit of the prefab and
+  of those below sees the change at once; never from a query, where one prefab value would be
+  rewritten per unit, in iteration order. Both shared kinds live on prefabs only: `loum_ecs_set`
+  refuses one on any other entity (`LOUM_NOT_A_PREFAB`), since a unit's own copy would stop
+  following its prefab. **Saves store what play changed**: `[State]` per unit,
+  `[SharedState]` per prefab; `[Trait]` and `[SharedTrait]` come back from `GD.yaml`, so a data
+  fix in a new version reaches existing saves. Ruled out: two marks (`[Component]`, `[Shared]`),
+  where nothing stops a system writing data; and a single writable `[Shared]`, which would make
+  every prefab value part of the save. Each mark is on an `unmanaged` struct; anything else is a
+  generator error.
+- **Components are registered by the generator:** one registration per assembly, from every
+  struct with one of the five marks, with size, alignment and inherit-or-copy rule (the save
+  schema and layout hash come with the save system). `Loum.Core` calls the engine's, then the
+  game's, at startup.
+- **Generated code registers through one hidden door** (decided 2026-10-30, decision 43):
+  `World.Register<T>` stays internal; generated code in any assembly calls the public
+  `Loum.Ecs.ComponentRegistration.Register<T>(world, kind)`, hidden from IntelliSense
+  (`[EditorBrowsable(Never)]`), and an analyzer will forbid it in handwritten code. Each
+  assembly referencing `Loum.Generators` gets `<AssemblyName>.LoumComponents.Register(World)`
+  (`Messy.Game.LoumComponents`), registering its marked structs in order of full name, so ids
+  don't depend on file order. A struct breaking a rule is a compile error on it (`LOUM1001` to
+  `LOUM1005`: two marks, not unmanaged, a tag with fields, generic, not visible to its assembly)
+  and is left out. Tags are Flecs tags (`component_new` with size 0), added with `World.Add<T>`
+  (`loum_ecs_add` refuses an id that holds data). Ruled out: `InternalsVisibleTo` from `Loum` to
+  each game (the engine would name its games) and a public `Register<T>` (unmarked types could be
+  registered).
+- **Generators are tested twice** (decided 2026-10-30, decision 41): behaviour tests in
+  `Loum.Tests` run the generator on the test assembly itself and check its real output on real
+  worlds; snapshot tests in `Loum/Tools/Loum.Generators.Tests` (Verify) run it on small sources
+  and compare its code and diagnostics with the `.verified` files in `Snapshots/`, committed, so a
+  change to generated code is a readable diff in review. A test whose output changed writes a
+  `.received` file next to it (git-ignored): review it, then rename it to `.verified` to accept
+  it. Ruled out: either kind alone.
 - **A query reaches C as a plain array of terms** (decided 2026-10-28), written by the generator:
   ```c
   typedef struct loum_term {
@@ -403,7 +446,7 @@ back into C# everywhere.
   (row count, entities, one pointer per term, `set_mask`, `self_mask`, the value of each
   variable; 216 bytes, kept in the C# `Query` object), and the generated properties read it with
   no further call. `LOUM_MAX_TERMS` (16) and `LOUM_MAX_VARS` (8) are checked by the generator. A
-  `[Shared]` term whose `self_mask` bit says owned (a `NeedLimits` set on a unit) throws instead
+  term whose `self_mask` bit says owned (a per-unit component read with `Shared`) throws instead
   of reading row 0. Until the generators exist, `chunk.Field<T>(term)` (a span, owned terms) and
   `chunk.Shared<T>(term)` (one value) read it by term index, checking the term's component, and
   `chunk.Var(need)` gives a variable's value.
@@ -445,8 +488,8 @@ back into C# everywhere.
   the delete and crash applying it (Release segfaults). Each world keeps the deletes made while
   loops run in a sorted list reserved with it (`loum_ecs_world_new`'s `max_pending_deletes`, 1024
   by default, up to 65536; C# `new World(maxPendingDeletes: ...)`), emptied when the last loop
-  ends. `set`, `get`, `has`, `remove` and `pair` refuse such an entity, or one under a deleted
-  scope, with `LOUM_DEAD_ENTITY`; the check is a binary search, only while loops run. `IsAlive`
+  ends. `set`, `get`, `has`, `add`, `remove` and `pair` refuse such an entity with
+  `LOUM_DEAD_ENTITY`; the check is a binary search, only while loops run. `IsAlive`
   keeps decision 29's meaning, alive until the loop ends, and a set on the deleted entity itself
   stays allowed (Flecs drops it). One delete past the list is `LOUM_ITERATING`: delete after the
   loop. Ruled out: making a deleted entity read as dead at once everywhere (reverses part of
@@ -474,7 +517,7 @@ back into C# everywhere.
   scope is now never reached: `is_ours`), and names Flecs resolves to an existing entity ("*",
   "#123", a name in use: now `LOUM_BAD_ARGUMENT` or `LOUM_ALREADY_EXISTS`). Tested in
   `NativeGuardsTests`. The second and third passes closed what those fixes left open: deleting a
-  scope cascades to what's under it (a query's uses now include every scope above them, recorded
+  scope cascades to what's under it (since gone with scopes, decision 44; a query's uses then included every scope above them, recorded
   when the query is made, so a delete is one lookup), a name under a prefab, a component or Flecs'
   scope, Flecs' path escapes (names are now an allow-list: ASCII letters, digits, `_`, `-`), a
   query as another query's term, and a freed query that stayed findable until the loops ended.
@@ -559,6 +602,27 @@ back into C# everywhere.
   names can't change behaviour, checksums or saves. Run-time entities (units, items) are never
   named. Later, the generator can write an id → name table beside a release build, to read
   its logs.
+- **Names are flat** (decided 2026-10-30, decision 44): `Messy::Game::NeedValue` is one name on
+  one root entity, never a path. Flecs splits names on its separator, `.` by default, which our
+  names never hold (they're an allow-list), so no scope entity is made for `Messy` or `units`.
+  Scopes kept causing trouble: a component or a tag under one, or one used in a query or a pair,
+  became a Flecs module and Singleton and the debug library aborted; deleting a scope cascaded to
+  what's under it. With flat names none of that exists, so the checks that guarded it went too
+  (plain scopes, the ancestors in `QueryUses` and in pending deletes). The explorer shows the same
+  names. Ruled out: keeping scopes and refusing them everywhere (each new feature touching names
+  would need checking again).
+- **A prefab keeps its list of per-unit components once it has spawned** (decided 2026-10-30,
+  decision 45): Flecs caches how it builds an instance of a prefab, with the components the prefab
+  had at its first spawn, so a `[Trait]` or `[State]` added to it later silently never reaches
+  later instances. Deriving a prefab goes through the same cache, so the first spawn or the first
+  prefab derived from it marks the prefab and every base above it (an internal tag, under Flecs'
+  scope and never inherited); after that, adding a new per-unit component to it or removing one it
+  has is `LOUM_ALREADY_SPAWNED` (re-adding what it has, or removing what it lacks, changes nothing
+  and is allowed). Changing a value it already has stays allowed (later spawns copy
+  the new value), and shared components change freely. Prefabs are built from `GD.yaml` before
+  anything spawns, so the normal flow never meets it; a hot reload or an upgrade that adds a
+  per-unit component to a prefab does, and gets the error instead of units silently missing it.
+  Ruled out: documenting the rule only (the mistake would stay silent).
 - **Flecs rules from the trials:** no `.` in entity names (Flecs reads it as a path separator);
   Flecs ids are never used for ordering or saves (`SimId` is); Flecs' own JSON is for debugging
   only, saves use our format; no Flecs systems or observers, since our systems run their queries
@@ -623,7 +687,7 @@ back into C# everywhere.
   }
 
   [State]  public struct NeedValue  { public long Value; }
-  [Shared] public struct NeedLimits { public long Min, Max; public Rate Decay; }
+  [SharedTrait] public struct NeedLimits { public long Min, Max; public Rate Decay; }
   ```
   A word whose data is its component can skip `Bake`. Words with an unusual structure (effects,
   conditions, `while`, requests) keep a parse function. A key under a keyed word (`hunger`)
@@ -951,8 +1015,8 @@ construction. Seven are removed, three are reduced, and three are inherent and h
     component's schema (field names and kinds); the loader maps fields by name, gives new
     fields their default, and a renamed field carries `[FormerName("...")]`. Def references are
     saved by key (see "Save and load"), never as `Id<T>` indexes, which shift when `GD.yaml`
-    changes. **Enforced by** an analyzer (a struct used as a component must carry `[State]`,
-    `[Trait]` or `[Tag]`, so nothing escapes the save) and tests loading the saves of previous
+    changes. **Enforced by** an analyzer (a struct used as a component must carry one of the
+    five marks, so nothing escapes the save by accident: decision 42 says which are saved) and tests loading the saves of previous
     releases, kept as golden files.
 12. **Two players' commands conflicting on one tick.** **Design:** a tick's commands are applied
     in (player, sequence number) order; the second gets `CommandRejected`. **Enforced by** the
@@ -1073,7 +1137,7 @@ Three levels, from the most reliable to the least:
 | structural changes only queued | type system: the immediate structural API is `internal` to `Loum` | full |
 | destroys only in the reaper step | type system: the raw `Destruct` is `internal` to `Loum`; analyzer: cleanup policies only in `Loum.Ecs` | full |
 | engine-owned components (`Position`) written only by `Loum.Core` | type system: read-only properties, `internal` constructor; analyzer: no whole-value write outside `Loum` | full |
-| every component is saved | analyzer: a struct used as a component must carry `[State]`, `[Trait]` or `[Tag]` | full |
+| every component is marked (decision 42 says which are saved) | analyzer: a struct used as a component must carry `[Trait]`, `[State]`, `[SharedTrait]`, `[SharedState]` or `[Tag]` | full |
 | `SimId` is never a bare integer | type system: `SimId` is a struct wrapping an `int64` | full |
 
 ### The binding (the `Loum.Ecs` namespace, checked with the sim's profile)
@@ -1096,6 +1160,10 @@ Three levels, from the most reliable to the least:
 
 ### What analyzers can't enforce
 
+- **Until `Loum.Analyzers` has its rules**, every *(analyzer, planned)* row above is checked by the
+  `csharp-reviewer` agent instead (decided 2026-10-30): `Docs/CSharpRules.md` lists the C# rules
+  with ids and what enforces each today, and the agent reviews C# changes against it, like
+  `cpp-reviewer` for the native code.
 - **The C++ side**: clang-tidy in the build and the `cpp-reviewer` agent (see "Strict C++,
   checked twice"; no `float` and no iterating `unordered_map` are rules D1 and D2 there),
   `-Wconversion`, and UBSan in CI to catch signed overflow.

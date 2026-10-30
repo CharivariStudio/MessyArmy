@@ -1,0 +1,37 @@
+using Microsoft.CodeAnalysis;
+
+namespace Loum.Generators.Components;
+
+/// <summary>
+/// The component generator's errors: each says what's wrong and what to do. Ids LOUM1001 and up are
+/// the generators' (the analyzers use LOUM0001 and up); listed in AnalyzerReleases.Unshipped.md.
+/// </summary>
+internal static class Diagnostics
+{
+    private const string Category = "Loum.Components";
+
+    public static readonly DiagnosticDescriptor TwoMarks = new(
+        "LOUM1001", "A component has one mark",
+        "{0} has several marks, {1}: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotUnmanaged = new(
+        "LOUM1002", "A component holds plain data only",
+        "{0} holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor TagWithFields = new(
+        "LOUM1003", "A tag has no fields",
+        "{0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait]",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor Generic = new(
+        "LOUM1004", "A component is not generic",
+        "{0} is generic, or nested in a generic type: a component is one concrete struct, registered once",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotAccessible = new(
+        "LOUM1005", "A component is visible to its assembly",
+        "{0} is private, protected or file-local: the generated registration can't name it; make it internal or public",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+}

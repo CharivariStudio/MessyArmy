@@ -61,6 +61,9 @@ internal static unsafe partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_remove(ulong world, ulong entity, ulong id);
 
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
+
     internal const int MaxTerms = 16;
     internal const int MaxVars = 8;
     internal const int NoVar = -1;

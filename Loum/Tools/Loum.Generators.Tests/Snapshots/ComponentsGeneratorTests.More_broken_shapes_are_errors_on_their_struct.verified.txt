@@ -1,0 +1,121 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (4,44)-(4,53),
+      Message: InGeneric is generic, or nested in a generic type: a component is one concrete struct, registered once,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1004,
+        Title: A component is not generic,
+        MessageFormat: {0} is generic, or nested in a generic type: a component is one concrete struct, registered once,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (6,55)-(6,71),
+      Message: PrivateProtected is private, protected or file-local: the generated registration can't name it; make it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1005,
+        Title: A component is visible to its assembly,
+        MessageFormat: {0} is private, protected or file-local: the generated registration can't name it; make it internal or public,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,20)-(3,29),
+      Message: FileLocal is private, protected or file-local: the generated registration can't name it; make it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1005,
+        Title: A component is visible to its assembly,
+        MessageFormat: {0} is private, protected or file-local: the generated registration can't name it; make it internal or public,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (2,26)-(2,40),
+      Message: OnTheStackOnly holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1002,
+        Title: A component holds plain data only,
+        MessageFormat: {0} holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (5,65)-(5,74),
+      Message: InPrivate is private, protected or file-local: the generated registration can't name it; make it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1005,
+        Title: A component is visible to its assembly,
+        MessageFormat: {0} is private, protected or file-local: the generated registration can't name it; make it internal or public,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (8,27)-(8,40),
+      Message: PositionalTag is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1003,
+        Title: A tag has no fields,
+        MessageFormat: {0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (9,28)-(9,36),
+      Message: SplitTag is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1003,
+        Title: A tag has no fields,
+        MessageFormat: {0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,20)-(7,35),
+      Message: TagWithProperty is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1003,
+        Title: A tag has no fields,
+        MessageFormat: {0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (10,42)-(10,52),
+      Message: ThreeMarks has several marks, [Trait], [State], [Tag]: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1001,
+        Title: A component has one mark,
+        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

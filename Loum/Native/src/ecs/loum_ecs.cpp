@@ -61,10 +61,8 @@ template <class Fn>
 }
 
 // An entity C# may use: alive, a plain id (no pair or other flag bits) and not one of Flecs' own:
-// neither under its `flecs` scope nor one of the observers it puts under a component's scope in
-// debug builds (its invariant checks), which C# would otherwise see in debug builds only.
-// The parent walk is a few lookups per id (three for Messy::Game::NeedValue), on every set and
-// get: known and accepted, as it never allocates; a cheaper test can replace it if a profile asks.
+// not under its `flecs` scope (our entities have no parent, decision 44, so the walk ends at once),
+// and not one of its observers.
 [[nodiscard]] auto is_ours(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
     return entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && ecs_is_alive(&world, entity) &&
            !is_flecs_builtin(world, entity) && !ecs_has_pair(&world, entity, ecs_id(EcsPoly), EcsObserver);
@@ -75,7 +73,16 @@ template <class Fn>
 // is queued): as a pair half then, Flecs would queue an add after its delete and abort, or bring
 // it back alive in Release.
 [[nodiscard]] auto is_id_part(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
-    return is_ours(world, entity) && ecs_query_get(&world, entity) == nullptr;
+    // Nor a Singleton: Flecs aborts adding one to a second entity (a backstop: with flat names,
+    // nothing of ours becomes one).
+    return is_ours(world, entity) && ecs_query_get(&world, entity) == nullptr &&
+           !ecs_has_id(&world, entity, EcsSingleton);
+}
+
+// A component or a tag made by component_new: each carries an (OnInstantiate, *) rule, which
+// plain entities and prefabs don't.
+[[nodiscard]] auto is_component_or_tag(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    return ecs_has_pair(&world, entity, EcsOnInstantiate, EcsWildcard);
 }
 
 // A component or pair id C# may use: one of our entities, or a pair of two (B2). Checked before any
@@ -88,14 +95,13 @@ template <class Fn>
            is_id_part(world, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
 }
 
-// Whether a component or pair id names an entity deleted while loops run, or one under a deleted
-// scope (decision 37): Flecs still finds it alive, but would crash applying an add queued after
-// its delete. Called after is_data_id, so a pair's halves are alive.
+// Whether a component or pair id names an entity deleted while loops run (decision 37): Flecs still finds it alive, but
+// would crash applying an add queued after its delete. Called after is_data_id, so a pair's halves are alive.
 [[nodiscard]] auto is_pending_delete(const ecs_world_t& world, const WorldState& state,
                                      std::uint64_t component_id) noexcept -> bool {
-    if ((component_id & ECS_ID_FLAGS_MASK) == 0) { return state.deletes.is_at_or_above(world, component_id); }
-    return state.deletes.is_at_or_above(world, ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))) ||
-           state.deletes.is_at_or_above(world, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
+    if ((component_id & ECS_ID_FLAGS_MASK) == 0) { return state.deletes.contains(component_id); }
+    return state.deletes.contains(ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))) ||
+           state.deletes.contains(ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
 }
 
 // A component or pair id C# may use now: Status::unknown_component if it isn't one,
@@ -118,6 +124,25 @@ template <class Fn>
 
 [[nodiscard]] constexpr auto is_power_of_two(std::int32_t value) noexcept -> bool {
     return value > 0 && (value & (value - 1)) == 0;
+}
+
+// A component id itself, or a pair's first, alive. Called after is_data_id.
+[[nodiscard]] auto first_of(const ecs_world_t& world, std::uint64_t component_id) noexcept -> std::uint64_t {
+    return (component_id & ECS_ID_FLAGS_MASK) == ECS_PAIR ? ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))
+                                                          : component_id;
+}
+
+// Whether a component or pair id is inherited from prefabs ((OnInstantiate, Inherit): a
+// [SharedTrait] or [SharedState], decision 42): its first's rule, for a pair. Called after
+// is_data_id, so a pair's first is alive.
+[[nodiscard]] auto is_inherited(const ecs_world_t& world, std::uint64_t component_id) noexcept -> bool {
+    return ecs_has_pair(&world, first_of(world, component_id), EcsOnInstantiate, EcsInherit);
+}
+
+// An entity a value may go on: one of ours that isn't a query (a tag or data on a query's entity
+// would make it a row of other queries).
+[[nodiscard]] auto is_holder(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    return is_ours(world, entity) && ecs_query_get(&world, entity) == nullptr;
 }
 
 [[nodiscard]] auto is_prefab(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
@@ -214,27 +239,6 @@ template <class Fn>
     }
 }
 
-// A scope a new entity may go under: one of ours that is only a scope. Under a prefab it would
-// become a prefab child, copied by every spawn; under a component, part of it; under Flecs' own
-// scope, out of reach. Query entities are anonymous, so no path reaches one: that check is a
-// defence only.
-[[nodiscard]] auto is_plain_scope(const ecs_world_t& world, std::uint64_t scope) noexcept -> bool {
-    return is_ours(world, scope) && !ecs_has_id(&world, scope, EcsPrefab) &&
-           !ecs_has_id(&world, scope, ecs_id(EcsComponent)) && ecs_query_get(&world, scope) == nullptr;
-}
-
-// Every scope of `path` that already exists is a plain scope; the missing ones Flecs creates as
-// plain scopes.
-[[nodiscard]] auto has_plain_scopes(const ecs_world_t& world, const std::string& path) -> bool {
-    constexpr std::string_view separator{"::"};
-    for (std::size_t end = path.find(separator); end != std::string::npos; end = path.find(separator, end + 1)) {
-        const std::string scope = path.substr(0, end);
-        const ecs_entity_t found = ecs_lookup_path_w_sep(&world, 0, scope.c_str(), "::", "::", false);
-        if (found != 0 && !is_plain_scope(world, found)) { return false; }
-    }
-    return true;
-}
-
 // Flecs wants a NUL-terminated name, or nullptr for none.
 [[nodiscard]] auto to_path(const char* name, std::int32_t length) -> std::string {
     return std::string{std::string_view{name == nullptr ? "" : name, static_cast<std::size_t>(length)}};
@@ -242,17 +246,17 @@ template <class Fn>
 
 // A new named or anonymous entity, never an existing one: Flecs' ecs_entity_init returns whatever
 // a name resolves to, so a name in use is Status::already_exists and a bad one Status::bad_argument.
-// Names are "::" paths and only for debugging.
-// Allocates the scopes' names: only called inside `boundary`.
+// Names are only for debugging, and flat (decision 44): "Messy::Game::NeedValue" is one name on one
+// root entity. Flecs splits names on its separator, '.' by default, which a name never holds
+// (is_name_char), so no scope entity is made: none can become a module, a Singleton or the parent
+// a delete cascades from.
 [[nodiscard]] auto new_entity(ecs_world_t& world, const std::string& path, ecs_entity_t& out) -> Status {
-    if (!is_valid_path(path) || !has_plain_scopes(world, path)) { return Status::bad_argument; }
-    if (!path.empty() && ecs_lookup_path_w_sep(&world, 0, path.c_str(), "::", "::", false) != 0) {
+    if (!is_valid_path(path)) { return Status::bad_argument; }
+    if (!path.empty() && ecs_lookup_path_w_sep(&world, 0, path.c_str(), ".", nullptr, false) != 0) {
         return Status::already_exists;
     }
     ecs_entity_desc_t desc{};
     desc.name = path.empty() ? nullptr : path.c_str();
-    desc.sep = "::";
-    desc.root_sep = "::";
     out = ecs_entity_init(&world, &desc);
     return out == 0 ? Status::failed : Status::ok;
 }
@@ -272,6 +276,25 @@ void free_query(ecs_world_t& world, WorldState& state, std::uint64_t query) noex
     (void)end_loop(world, state, query);
     state.uses.release(query);
     ecs_delete(&world, query);
+}
+
+// Whether `id` may be added to or removed from `entity`: a prefab that has spawned keeps its list
+// of per-unit components (decision 45), since Flecs keeps building its instances with the list it
+// had at their first spawn; one added later would never reach them. Values change freely (later
+// spawns copy the new one), shared components too (SetShared), and anything goes on a prefab not
+// yet spawned or a unit.
+// Marks `prefab` and every base above it as built from (decision 45): its first spawn or the first
+// prefab derived from it, since Flecs caches the component list of both kinds of instance then.
+void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab) noexcept {
+    for (std::uint64_t base = prefab; base != 0 && !ecs_has_id(&world, base, state.spawned);
+         base = ecs_get_target(&world, base, EcsIsA, 0)) {
+        ecs_add_id(&world, base, state.spawned);
+    }
+}
+
+[[nodiscard]] auto may_add_or_remove(const ecs_world_t& world, const WorldState& state, std::uint64_t entity,
+                                     std::uint64_t component_id) noexcept -> bool {
+    return !ecs_has_id(&world, entity, state.spawned) || is_inherited(world, component_id);
 }
 
 }   // namespace
@@ -297,8 +320,9 @@ auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t na
                             std::int32_t alignment, std::int32_t on_instantiate, std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
-        if (!in_range(size, 1, LOUM_MAX_COMPONENT_SIZE) || !is_power_of_two(alignment) ||
-            alignment > LOUM_MAX_COMPONENT_ALIGNMENT || size % alignment != 0) {
+        const bool tag = size == 0 && alignment == 0;
+        if (!tag && (!in_range(size, 1, LOUM_MAX_COMPONENT_SIZE) || !is_power_of_two(alignment) ||
+                     alignment > LOUM_MAX_COMPONENT_ALIGNMENT || size % alignment != 0)) {
             return Status::bad_argument;
         }
         if (on_instantiate != LOUM_INSTANTIATE_OVERRIDE && on_instantiate != LOUM_INSTANTIATE_INHERIT) {
@@ -310,12 +334,15 @@ auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t na
         if (const Status status = new_entity(world, to_path(name, name_length), entity); status != Status::ok) {
             return status;
         }
-        ecs_component_desc_t component_desc{};
-        component_desc.entity = entity;
-        component_desc.type.size = size;
-        component_desc.type.alignment = alignment;
-        const ecs_entity_t component = ecs_component_init(&world, &component_desc);
-        if (component == 0) { return Status::failed; }
+        ecs_entity_t component = entity;   // a tag is a plain entity: Flecs gives it no data
+        if (!tag) {
+            ecs_component_desc_t component_desc{};
+            component_desc.entity = entity;
+            component_desc.type.size = size;
+            component_desc.type.alignment = alignment;
+            component = ecs_component_init(&world, &component_desc);
+            if (component == 0) { return Status::failed; }
+        }
 
         ecs_add_pair(&world, component, EcsOnInstantiate,
                      on_instantiate == LOUM_INSTANTIATE_INHERIT ? EcsInherit : EcsOverride);
@@ -335,9 +362,7 @@ auto loum_ecs_entity_new(loum_world handle, std::uint64_t* out) -> loum_status {
 auto loum_ecs_entity_delete(loum_world handle, std::uint64_t entity) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!is_ours(world, entity)) { return Status::dead_entity; }
-        if (state.uses.is_used_at_or_below(entity)) {
-            return Status::in_use;   // a query would keep a dead id (B2), also through a deleted parent
-        }
+        if (state.uses.is_used(entity)) { return Status::in_use; }   // a query would keep a dead id (B2)
         if (is_query(world, state, entity)) {
             free_query(world, state, entity);
             return Status::ok;
@@ -370,7 +395,10 @@ auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_
             return status;
         }
         ecs_add_id(&world, prefab, EcsPrefab);
-        if (base != 0) { ecs_add_pair(&world, prefab, EcsIsA, base); }
+        if (base != 0) {
+            ecs_add_pair(&world, prefab, EcsIsA, base);
+            fix_chain(world, state, base);   // deriving caches its list as spawning does (decision 45)
+        }
         *out = prefab;
         return Status::ok;
     });
@@ -390,6 +418,7 @@ auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count,
         const ecs_entity_t* created = ecs_bulk_init(&world, &desc);   // Flecs' storage: copied out at once
         if (created == nullptr) { return Status::failed; }
         std::copy_n(created, ids.size(), ids.begin());
+        fix_chain(world, state, prefab);   // its per-unit component list is now fixed (decision 45)
         return Status::ok;
     });
 }
@@ -397,8 +426,8 @@ auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count,
 auto loum_ecs_pair(loum_world handle, std::uint64_t first, std::uint64_t second, std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        if (!is_ours(world, first) || !is_ours(world, second) || state.deletes.is_at_or_above(world, first) ||
-            state.deletes.is_at_or_above(world, second)) {
+        if (!is_ours(world, first) || !is_ours(world, second) || state.deletes.contains(first) ||
+            state.deletes.contains(second)) {
             return Status::dead_entity;
         }
         if (!is_id_part(world, first) || !is_id_part(world, second)) { return Status::bad_argument; }   // a query
@@ -412,7 +441,16 @@ auto loum_ecs_set(loum_world handle, std::uint64_t entity, std::uint64_t compone
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (value == nullptr) { return Status::bad_argument; }
         if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (!is_holder(world, entity)) { return Status::bad_argument; }   // a query's own entity
         if (const Status status = check_data(world, state, component_id, size); status != Status::ok) { return status; }
+        // A shared component lives on prefabs (decision 42): set on a unit, it would become the
+        // unit's own copy, which stops following its prefab.
+        if (is_inherited(world, component_id) && !is_prefab(world, entity)) { return Status::not_a_prefab; }
+
+        // A value it already has changes; a new per-unit component on a spawned prefab doesn't.
+        if (!ecs_owns_id(&world, entity, component_id) && !may_add_or_remove(world, state, entity, component_id)) {
+            return Status::already_spawned;
+        }
 
         ecs_set_id(&world, entity, component_id, static_cast<std::size_t>(size), value);
         return Status::ok;
@@ -446,8 +484,32 @@ auto loum_ecs_has(loum_world handle, std::uint64_t entity, std::uint64_t compone
 auto loum_ecs_remove(loum_world handle, std::uint64_t entity, std::uint64_t component_id) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (!is_holder(world, entity)) { return Status::bad_argument; }   // a query's own entity
         if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+        if (ecs_owns_id(&world, entity, component_id) && !may_add_or_remove(world, state, entity, component_id)) {
+            return Status::already_spawned;   // removing what it lacks changes nothing
+        }
         ecs_remove_id(&world, entity, component_id);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_add(loum_world handle, std::uint64_t entity, std::uint64_t component_id) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        if (!is_holder(world, entity)) { return Status::bad_argument; }   // a query's own entity
+        if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+        if (!ecs_id_is_valid(&world, component_id)) { return Status::unknown_component; }
+        if (ecs_get_type_info(&world, component_id) != nullptr) {
+            return Status::bad_argument;   // it holds data: added without a value, it would be zeros
+        }
+        // A tag, or a pair whose first is one: not any entity that happens to hold no data.
+        if (!is_component_or_tag(world, first_of(world, component_id))) { return Status::bad_argument; }
+        if (!ecs_owns_id(&world, entity, component_id) && !may_add_or_remove(world, state, entity, component_id)) {
+            return Status::already_spawned;   // re-adding what it has changes nothing
+        }
+        if (is_inherited(world, component_id) && !is_prefab(world, entity)) { return Status::not_a_prefab; }
+        ecs_add_id(&world, entity, component_id);
         return Status::ok;
     });
 }
@@ -474,7 +536,7 @@ auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t 
 
         // Its uses first, so no query ever exists uncounted; a bad_alloc there leaves no entity.
         try {
-            state.uses.add(world, desc.entity, input);
+            state.uses.add(desc.entity, input);
         } catch (...) {
             ecs_delete(&world, desc.entity);
             throw;

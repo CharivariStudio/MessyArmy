@@ -27,6 +27,13 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   submodules (`Legacy/Core/SoftwareBrewer` is required to build Legacy), installs the pinned .NET
   SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`), checks the Linux
   system libraries and runs the first build. Rerunning it is cheap.
+- C# (outside `Legacy/` and `Samples/`): follow `Docs/CSharpRules.md`. Most of its analyzers are
+  still to write, so after any C# change run the `csharp-reviewer` agent and fix what it reports
+  before calling the change done.
+- Generators (`Loum/Tools/Loum.Generators`): their snapshot tests are in
+  `Loum/Tools/Loum.Generators.Tests`. When generated code changes on purpose, the test writes a
+  `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
+  it to `.verified` (that's the approval). Never accept one unread.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
   (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`

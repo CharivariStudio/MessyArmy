@@ -17,9 +17,9 @@ public class IterationTests
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {
         var world = new World();
-        world.Register<NeedValue>(shared: false);
-        world.Register<NeedLimits>(shared: true);
-        world.Register<Asleep>(shared: false);
+        world.Register<NeedValue>(ComponentKind.State);
+        world.Register<NeedLimits>(ComponentKind.SharedTrait);
+        world.Register<Asleep>(ComponentKind.State);
         hunger = world.CreateEntity();
         thirst = world.CreateEntity();
         return world;
@@ -85,32 +85,46 @@ public class IterationTests
     }
 
     [Fact]
-    public void A_shared_term_owned_by_its_rows_is_read_as_a_field()
+    public void A_shared_term_is_one_value_from_the_prefab_never_a_field()
     {
         using var world = NewWorld(out var hunger, out var thirst);
-        var goblins = Goblins(world, hunger, thirst, 2);
-        world.Set(goblins[0], hunger, new NeedLimits { Max = 5 });   // its own limits: another table
+        Goblins(world, hunger, thirst, 2);
         using var query = world.Query().With<NeedValue>(hunger).With<NeedLimits>(hunger, Access.Read).Build();
 
-        var owned = 0;
-        var shared = 0;
+        var rows = 0;
         foreach (var chunk in query)
         {
-            if (chunk.Entities[0] == goblins[0])
-            {
-                Assert.Equal(5, chunk.Field<NeedLimits>(1)[0].Max);
-                Assert.Throws<InvalidOperationException>(() => Current(query).Shared<NeedLimits>(1));
-                owned += chunk.Count;
-            }
-            else
-            {
-                Assert.Equal(1_000, chunk.Shared<NeedLimits>(1).Max);
-                Assert.Throws<InvalidOperationException>(() => Current(query).Field<NeedLimits>(1));
-                shared += chunk.Count;
-            }
+            Assert.Equal(1_000, chunk.Shared<NeedLimits>(1).Max);
+            Assert.Throws<InvalidOperationException>(() => Current(query).Field<NeedLimits>(1));
+            rows += chunk.Count;
         }
 
-        Assert.Equal((1, 1), (owned, shared));
+        Assert.Equal(2, rows);
+    }
+
+    [Fact]
+    public void Shared_on_a_per_unit_term_is_refused()
+    {
+        using var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 1);
+        using var query = world.Query().With<NeedValue>(hunger).Build();
+
+        foreach (var _ in query)
+        {
+            var error = Assert.Throws<InvalidOperationException>(() => Current(query).Shared<NeedValue>(0));
+            Assert.Contains("owned by these rows", error.Message);
+        }
+    }
+
+    [Fact]
+    public void A_shared_component_is_set_on_prefabs_only()
+    {
+        using var world = NewWorld(out var hunger, out var thirst);
+        var goblins = Goblins(world, hunger, thirst, 1);
+
+        // On a unit it would become the unit's own copy, which stops following its prefab.
+        var error = Assert.Throws<LoumNativeException>(() => world.Set(goblins[0], hunger, new NeedLimits { Max = 5 }));
+        Assert.Contains("not a prefab", error.Message);
     }
 
     [Fact]
@@ -183,8 +197,8 @@ public class IterationTests
     public void A_world_runs_at_most_its_max_loops_at_once()
     {
         using var world = new World(maxLoops: 2);
-        world.Register<NeedValue>(shared: false);
-        world.Register<NeedLimits>(shared: true);
+        world.Register<NeedValue>(ComponentKind.State);
+        world.Register<NeedLimits>(ComponentKind.SharedTrait);
         var hunger = world.CreateEntity();
         var thirst = world.CreateEntity();
         Goblins(world, hunger, thirst, 1);
@@ -274,7 +288,7 @@ public class IterationTests
             AssertIterating(() => world.Spawn(prefab));
             AssertIterating(() => world.CreatePrefab("units::troll"));
             AssertIterating(() => world.Query().With<NeedValue>().Build());
-            AssertIterating(() => world.Register<long>(shared: false));
+            AssertIterating(() => world.Register<long>(ComponentKind.State));
         }
 
         world.Spawn(prefab);   // fine after it

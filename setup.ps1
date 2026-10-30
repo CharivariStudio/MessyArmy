@@ -5,6 +5,9 @@
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet\);
 #  3. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
+# LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet\ (CI keeps it outside the
+# work folder, so later runs find it and the runner can clean up).
+#
 # Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
 # again at any time: each step skips what is already done. Linux, macOS: setup.sh.
@@ -37,7 +40,8 @@ if ($LASTEXITCODE -eq 0) {
 Step '.NET SDK'
 $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
 if (-not $version) { Fail 'no sdk version in global.json.' }
-$local = Join-Path $PSScriptRoot '.dotnet\dotnet.exe'
+$sdkDir = if ($env:LOUM_DOTNET_DIR) { $env:LOUM_DOTNET_DIR } else { Join-Path $PSScriptRoot '.dotnet' }
+$local = Join-Path $sdkDir 'dotnet.exe'
 
 # The dotnet to run: the system one if it finds a matching SDK (in .dotnet\ or its own), else ours.
 $dotnet = $null
@@ -47,12 +51,12 @@ elseif ((Test-Path $local) -and (Test-Sdk $local)) { $dotnet = $local }
 if ($dotnet) {
     Write-Host "Found SDK $(& $dotnet --version)."
 } else {
-    Write-Host "Installing SDK $version into .dotnet\ (this repo only)."
+    Write-Host "Installing SDK $version into $sdkDir."
     $installer = Join-Path ([System.IO.Path]::GetTempPath()) "loum-dotnet-install-$PID.ps1"
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -UseBasicParsing https://dot.net/v1/dotnet-install.ps1 -OutFile $installer
-        & $installer -Version $version -InstallDir (Join-Path $PSScriptRoot '.dotnet') -NoPath
+        & $installer -Version $version -InstallDir $sdkDir -NoPath
     } finally {
         Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue
     }

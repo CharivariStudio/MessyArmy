@@ -7,6 +7,8 @@
 #  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU);
 #  4. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
+# LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet/ (for CI).
+#
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
 # again at any time: each step skips what is already done. Windows: setup.ps1.
 set -euo pipefail
@@ -50,24 +52,25 @@ step ".NET SDK"
 version="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' global.json | head -n 1)"
 [[ -n "$version" ]] || fail "no sdk version in global.json."
 
+sdk_dir="${LOUM_DOTNET_DIR:-$root/.dotnet}"
 # The dotnet to run: the system one if it finds a matching SDK (in .dotnet/ or its own), else ours.
 dotnet=""
 if command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
     dotnet="dotnet"
-elif [[ -x .dotnet/dotnet ]] && .dotnet/dotnet --version > /dev/null 2>&1; then
-    dotnet="$root/.dotnet/dotnet"
+elif [[ -x "$sdk_dir/dotnet" ]] && "$sdk_dir/dotnet" --version > /dev/null 2>&1; then
+    dotnet="$sdk_dir/dotnet"
 fi
 
 if [[ -n "$dotnet" ]]; then
     echo "Found SDK $("$dotnet" --version)."
 else
-    echo "Installing SDK $version into .dotnet/ (this repo only)."
+    echo "Installing SDK $version into $sdk_dir."
     command -v curl > /dev/null || fail "curl is needed to download the SDK: $(distro_hint curl curl curl curl)"
     installer="$(mktemp -d)"
     trap 'rm -rf "$installer"' EXIT
     curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer/dotnet-install.sh"
-    bash "$installer/dotnet-install.sh" --version "$version" --install-dir "$root/.dotnet" --no-path
-    dotnet="$root/.dotnet/dotnet"
+    bash "$installer/dotnet-install.sh" --version "$version" --install-dir "$sdk_dir" --no-path
+    dotnet="$sdk_dir/dotnet"
     if command -v dotnet > /dev/null && dotnet --version > /dev/null 2>&1; then
         dotnet="dotnet"   # the system dotnet now finds .dotnet/ through global.json
     fi

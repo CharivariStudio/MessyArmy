@@ -33,8 +33,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Linux caches .dotnet with the cache action. Windows keeps the SDK in a folder of the runner
+      # instead (Prepare, below): the action packs with Git's tar there, which fails.
       - name: Restore the repo's .NET SDK
-        if: env.FRESH != 'true'
+        if: env.FRESH != 'true' && matrix.os == 'linux'
         uses: actions/cache@v4
         with:
           path: .dotnet
@@ -47,11 +49,16 @@ jobs:
         run: |
           echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
           if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      # Windows: the SDK lives outside the work folder (LOUM_DOTNET_DIR, read by setup.ps1), kept by
+      # the runner between runs, so it's installed once and dotnet.exe never locks the work folder.
+      # A fresh run gets an empty one.
       - name: Prepare (Windows)
         if: matrix.os == 'windows'
         shell: powershell
         run: |
-          Add-Content -LiteralPath $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\.dotnet"
+          $sdk = if ($env:FRESH -eq 'true') { "$env:RUNNER_TEMP\dotnet" } else { "$env:LOCALAPPDATA\Loum\ci-dotnet" }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "LOUM_DOTNET_DIR=$sdk"
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
 
       - name: Setup (Linux)
@@ -77,3 +84,10 @@ jobs:
       # but Flecs rejects aborts the run.
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
+
+      # The build servers outlive the job and keep files open; on Windows that stops the runner
+      # from cleaning the work folder. Always run, even after a failure.
+      - name: Stop the .NET build servers
+        if: always()
+        continue-on-error: true
+        run: dotnet build-server shutdown

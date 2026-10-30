@@ -222,7 +222,9 @@ Messy/                             the repo, and the Godot project root (res://)
   drivers and the Windows ISO (through the browser when Microsoft refuses the scripted download),
   sizes the VM, and adds a first-logon step to quickget's answer file that keeps Windows awake
   and logged on, waits for winget and runs `windows.ps1`; then `start`, `view`, `stop`,
-  `snapshot` and `restore` run it day to day. Both are registered on the repo only: a
+  `snapshot` and `restore` run it day to day, and `replace` sets the VM aside (its disk, firmware
+  and TPM state; the ISOs are reused) to build a new one from the current scripts, with `back` and
+  `drop-old` to return to it or delete it. Both are registered on the repo only: a
   host runner runs whatever a workflow says. Normal runs reuse the cached repo SDK and the
   runner's toolchain cache; every Monday (or by hand, "fresh") a run starts with no SDK and an
   empty toolchain folder, to catch first-run bugs. What each runner keeps between runs
@@ -230,9 +232,10 @@ Messy/                             the repo, and the Godot project root (res://)
   runner through `LOUM_DOTNET_DIR`, since the cache action packs with Git's tar there, which
   fails); NuGet's packages; and a mirror of Flecs, refreshed each run, that git's environment
   config substitutes for GitHub (15 s down to 1). A last step stops the .NET build servers, which
-  held `dotnet.exe` open and kept the Windows runner from cleaning its work folder. The VM reads
-  QEMU's clock as UTC (it was 8 hours off, and every step's times with it) and doesn't scan the
-  runner's and toolchain's folders with Defender, both set by `windows-firstlogon.ps1`.
+  held `dotnet.exe` open and kept the Windows runner from cleaning its work folder. The VM's time zone
+  is the host's: quickemu hands Windows the host's local time, read in the VM's own zone, so the
+  Setup default (US Pacific) left it 8 hours off, and every step's times with it. It doesn't scan
+  the runner's and toolchain's folders with Defender. Both are set by `windows-firstlogon.ps1`.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 

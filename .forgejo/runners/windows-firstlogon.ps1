@@ -24,17 +24,20 @@ Set-ItemProperty $winlogon DefaultPassword 'quickemu'
 Remove-ItemProperty $winlogon AutoLogonCount -ErrorAction SilentlyContinue
 
 Write-Host '== Clock'
-# QEMU's hardware clock is UTC; Windows reads it as local time, which put the VM hours off (and
-# every CI step's times with it). Read it as UTC, keep it synced, and show the host's time zone.
-$tzInfo = 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
-Set-ItemProperty $tzInfo RealTimeIsUniversal 1 -Type DWord
+# quickemu gives Windows the host's local time (-rtc base=localtime), which Windows reads as its
+# own zone's: right only if that zone is the host's. Left at Setup's default (US Pacific), the VM
+# was 8 hours off, and every CI step's times with it. timezone.txt is the host's zone.
 $timezoneFile = Join-Path $home_ 'timezone.txt'
-$timezone = if (Test-Path $timezoneFile) { (Get-Content -Raw $timezoneFile).Trim() } else { 'UTC' }
-tzutil /s $timezone
-Set-Service w32time -StartupType Automatic
+if (Test-Path $timezoneFile) {
+    $timezone = (Get-Content -Raw $timezoneFile).Trim()
+    tzutil /s $timezone
+    Write-Host "Time zone $timezone, the host's."
+} else {
+    Write-Host "No timezone.txt: set this VM's time zone to the host's, or its clock is off." -ForegroundColor Red
+}
+Set-Service w32time -StartupType Automatic   # and keep it synced
 Start-Service w32time
 w32tm /resync /force | Out-Null
-Write-Host "Clock in UTC, shown as $timezone."
 
 Write-Host '== Defender'
 # A CI-only VM: scanning every DLL a build writes slows builds and tests, for nothing here.

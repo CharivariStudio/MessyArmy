@@ -9,6 +9,10 @@
 #   windows-vm.sh view             open a window on the running VM
 #   windows-vm.sh stop             shut Windows down cleanly
 #   windows-vm.sh reinstall        erase Windows and install it again (an install cut short)
+#   windows-vm.sh replace          set this VM aside and create a new one, with the scripts as they
+#                                  are now (it asks for a new runner's UUID and token at its logon)
+#   windows-vm.sh back             drop the new VM and bring back the one set aside
+#   windows-vm.sh drop-old         delete the VM set aside, once the new runner works
 #   windows-vm.sh snapshot NAME    save the disk as NAME (VM stopped)
 #   windows-vm.sh restore NAME     go back to NAME (VM stopped)
 #
@@ -126,9 +130,10 @@ keyboard_id() {
     esac
 }
 
-# The Windows time zone matching this machine's (timedatectl), for whoever reads the VM's clock;
-# WINDOWS_TIMEZONE (a Windows id, like "Romance Standard Time") overrides it. Empty: UTC. The
-# clock itself is right either way: firstlogon.ps1 makes Windows read QEMU's clock as UTC.
+# The Windows time zone matching this machine's (timedatectl). quickemu gives the VM this machine's
+# local time, which Windows reads in its own zone, so the two must match or the VM's clock (and
+# CI's times) is off. WINDOWS_TIMEZONE (a Windows id, like "Romance Standard Time") sets it for a
+# zone the table doesn't know; there, `create` stops and asks for it.
 timezone_id() {
     if [[ -n "${WINDOWS_TIMEZONE:-}" ]]; then echo "$WINDOWS_TIMEZONE"; return; fi
     case "$(timedatectl show -p Timezone --value 2> /dev/null)" in
@@ -140,7 +145,8 @@ timezone_id() {
         America/Chicago) echo "Central Standard Time" ;;
         America/Denver) echo "Mountain Standard Time" ;;
         America/Los_Angeles|America/Vancouver) echo "Pacific Standard Time" ;;
-        *) echo "UTC" ;;
+        Etc/UTC|UTC) echo "UTC" ;;
+        *) echo "" ;;
     esac
 }
 
@@ -153,7 +159,10 @@ add_first_logon() {
     cp "$here/windows-firstlogon.ps1" "$vm/unattended/messy/firstlogon.ps1"
     cp "$here/windows.ps1" "$vm/unattended/messy/windows.ps1"
     keyboard_id > "$vm/unattended/messy/keyboard.txt"
-    timezone_id > "$vm/unattended/messy/timezone.txt"
+    local timezone
+    timezone="$(timezone_id)"
+    [[ -n "$timezone" ]] || fail "this machine's time zone ($(timedatectl show -p Timezone --value 2> /dev/null)) isn't in the table: rerun with WINDOWS_TIMEZONE set to its Windows id (tzutil /l lists them)."
+    echo "$timezone" > "$vm/unattended/messy/timezone.txt"
     if ! grep -q 'messy\\firstlogon' "$answer"; then
         local order entry
         order=$(( $(grep -c '<SynchronousCommand' "$answer") + 1 ))
@@ -223,6 +232,55 @@ create() {
     quickemu --vm "$conf" --display spice
 }
 
+# A VM is its disk, its firmware state and its TPM; the ISOs and answer files next to them are
+# downloads every VM reuses. `replace` moves only the machine aside, into $old.
+old="$vms/$name.old"
+machine=(disk.qcow2 OVMF_VARS.fd tpm2-00.permall)
+
+move_machine() {   # from to
+    mkdir -p "$2"
+    local file
+    for file in "${machine[@]}"; do
+        [[ -e "$1/$file" ]] && mv "$1/$file" "$2/$file"
+    done
+    return 0
+}
+
+replace() {
+    [[ -f "$vm/disk.qcow2" ]] || fail "no VM to replace: windows-vm.sh creates one."
+    [[ -d "$old" ]] && fail "a VM is already set aside ($old): windows-vm.sh drop-old, or back, first."
+    echo "This sets the current VM aside (its runner stops taking jobs) and creates a new one, which"
+    echo "installs Windows again (about 30 minutes) and asks for a NEW runner's UUID and token: create"
+    echo "it first on Forgejo (repo Settings > Actions > Runners > Create new runner)."
+    read -rp "Go on? [y/N] " answer
+    [[ "$answer" =~ ^[Yy] ]] || exit 1
+    stop_vm
+    move_machine "$vm" "$old"
+    echo "The old VM is in $old: windows-vm.sh back returns to it, drop-old deletes it."
+    create
+}
+
+back() {
+    [[ -d "$old" ]] || fail "no VM set aside."
+    read -rp "Delete the new VM and bring back the one set aside? [y/N] " answer
+    [[ "$answer" =~ ^[Yy] ]] || exit 1
+    stop_vm
+    local file
+    for file in "${machine[@]}"; do rm -f "$vm/$file"; done
+    move_machine "$old" "$vm"
+    rmdir "$old"
+    echo "Back to the old VM: windows-vm.sh start. Delete the new runner on Forgejo, it won't come back."
+}
+
+drop_old() {
+    [[ -d "$old" ]] || { echo "No VM set aside."; return 0; }
+    read -rp "Delete the VM set aside ($(du -sh "$old" | cut -f1))? [y/N] " answer
+    [[ "$answer" =~ ^[Yy] ]] || exit 1
+    rm -rf "$old"
+    echo "Deleted. On Forgejo, delete the old runner too (repo Settings > Actions > Runners): it stays"
+    echo "listed as offline otherwise."
+}
+
 stop_vm() {
     running || { echo "Not running."; return 0; }
     echo system_powerdown | socat - "unix-connect:$vm/$name-monitor.socket" > /dev/null
@@ -255,10 +313,13 @@ case "${1:-create}" in
         spicy --title "$name" --port "$(cat "$vm/$name.spice")" > /dev/null 2>&1 &
         ;;
     stop) stop_vm ;;
+    replace) replace ;;
+    back) back ;;
+    drop-old) drop_old ;;
     snapshot|restore)
         [[ -n "${2:-}" ]] || fail "usage: windows-vm.sh $1 NAME"
         running && fail "stop the VM first: windows-vm.sh stop"
         cd "$vms" && quickemu --vm "$conf" --snapshot "$([[ $1 == snapshot ]] && echo create || echo apply)" "$2"
         ;;
-    *) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 1 ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

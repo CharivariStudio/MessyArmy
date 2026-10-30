@@ -2,7 +2,8 @@
 // passed as a count, or one status type mixed with another. It becomes the C ABI's loum_status in
 // one place only, `boundary`, which every extern "C" function goes through.
 
-#pragma once
+#ifndef LOUM_STATUS_HPP
+#define LOUM_STATUS_HPP
 
 #include <cstdint>
 #include <new>
@@ -12,8 +13,9 @@
 
 namespace loum {
 
-// Each value is its C constant, so the two can't drift apart.
-enum class Status : std::int32_t {
+// Each value is its C constant, so the two can't drift apart. 32 bits like loum_status, not the one
+// byte the values would fit in: B1, it is the ABI's width.
+enum class Status : std::int32_t {   // NOLINT(performance-enum-size)
     ok = LOUM_OK,
     bad_world = LOUM_BAD_WORLD,
     dead_entity = LOUM_DEAD_ENTITY,
@@ -37,15 +39,15 @@ enum class Status : std::int32_t {
 // status to C. An exception escaping it (only allocation can throw here) becomes a status too, so
 // none ever crosses into C#.
 template <class Body>
-[[nodiscard]] loum_status boundary(Body&& body) noexcept {
+[[nodiscard]] auto boundary(Body&& body) noexcept -> loum_status {
     try {
         const Status status = std::forward<Body>(body)();
         return static_cast<loum_status>(status);
-    } catch (const std::bad_alloc&) {
-        return LOUM_OUT_OF_MEMORY;
-    } catch (...) {
+    } catch (const std::bad_alloc&) { return LOUM_OUT_OF_MEMORY; } catch (...) {
         return LOUM_FAILED;
     }
 }
 
-}  // namespace loum
+}   // namespace loum
+
+#endif   // LOUM_STATUS_HPP

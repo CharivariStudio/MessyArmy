@@ -2,7 +2,8 @@
 // bumps its slot's generation, so an old handle never matches again. A stale, freed or made-up
 // handle is reported (Status::bad_world) instead of touching freed memory.
 
-#pragma once
+#ifndef LOUM_ECS_WORLD_REGISTRY_HPP
+#define LOUM_ECS_WORLD_REGISTRY_HPP
 
 #include <array>
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <mutex>
 
 #include "flecs.h"
+
 #include "iterations.hpp"
 #include "loum_ecs.h"
 
@@ -21,14 +23,15 @@ public:
     static constexpr std::size_t capacity = 1024;
 
     // Creates a world with room for `max_loops` running query loops and hands out its handle;
-    // Status::too_many_worlds when every slot is in use.
-    [[nodiscard]] Status create(std::int32_t max_loops, loum_world& out) noexcept;
+    // Status::too_many_worlds when every slot is in use. Throws std::bad_alloc: only called inside
+    // `boundary`.
+    [[nodiscard]] auto create(std::int32_t max_loops, loum_world& out) -> Status;
 
     // Frees the world. Its handle, and every copy of it, stops matching.
-    [[nodiscard]] Status destroy(loum_world handle) noexcept;
+    [[nodiscard]] auto destroy(loum_world handle) noexcept -> Status;
 
     // The world behind a handle, or nullptr if the handle isn't a live world.
-    [[nodiscard]] ecs_world_t* find(loum_world handle) const noexcept;
+    [[nodiscard]] auto find(loum_world handle) const noexcept -> ecs_world_t*;
 
 private:
     struct Slot {
@@ -38,14 +41,22 @@ private:
 
     struct Fini {
         void operator()(ecs_world_t* world) const noexcept {
-            iterations(*world).end_all(*world);   // loops left running end before their world
+            if (has_iterations(*world)) { iterations(*world).end_all(*world); }   // loops end before their world
             ecs_fini(world);
         }
     };
     using OwnedWorld = std::unique_ptr<ecs_world_t, Fini>;
 
-    [[nodiscard]] static constexpr loum_world encode(std::size_t slot, std::uint32_t generation) noexcept {
-        return (static_cast<std::uint64_t>(generation) << 32) | static_cast<std::uint64_t>(slot);
+    // A handle: the generation in the high 32 bits, the slot in the low ones.
+    static constexpr int generation_shift = 32;
+    static constexpr std::uint64_t slot_mask = 0xFFFF'FFFFU;
+
+    [[nodiscard]] static constexpr auto encode(std::size_t slot, std::uint32_t generation) noexcept -> loum_world {
+        return (static_cast<std::uint64_t>(generation) << generation_shift) | static_cast<std::uint64_t>(slot);
+    }
+
+    [[nodiscard]] static constexpr auto slot_of(loum_world handle) noexcept -> std::size_t {
+        return static_cast<std::size_t>(handle & slot_mask);
     }
 
     std::array<Slot, capacity> slots_{};
@@ -53,6 +64,8 @@ private:
 };
 
 // The one registry of the library.
-[[nodiscard]] WorldRegistry& registry() noexcept;
+[[nodiscard]] auto registry() noexcept -> WorldRegistry&;
 
-}  // namespace loum::ecs
+}   // namespace loum::ecs
+
+#endif   // LOUM_ECS_WORLD_REGISTRY_HPP

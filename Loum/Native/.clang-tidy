@@ -1,0 +1,53 @@
+# clang-tidy for our C++ (src/), decision 34: every family on, as errors. The few checks turned
+# off are listed with their reason; CppRules.md holds the rules behind them and those the
+# cpp-reviewer agent checks instead. Flecs (extern/) and the C headers (include/) are not checked:
+# Flecs isn't ours, and the headers are C, where most of these checks don't apply.
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access
+
+# bugprone-easily-swappable-parameters: (world, entity, id) side by side is the C ABI's shape;
+#   the native side checks each argument instead.
+# cppcoreguidelines-pro-bounds-*-index / unchecked-container-access: their only fix is .at(),
+#   which throws inside noexcept code. CppRules.md asks instead that every runtime index be checked
+#   against its bound in the same function; the reviewer agent enforces it.
+
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/Loum/Native/src/.*'
+ExcludeHeaderFilterRegex: '.*/extern/.*'
+SystemHeaders: false
+
+CheckOptions:
+  # Our naming (CppRules.md): types CamelCase, everything else lower_case, private members end in _.
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: '_'
+  readability-identifier-naming.ConstexprVariableCase: lower_case
+  readability-identifier-naming.EnumConstantCase: lower_case
+  # Loop counters may stay short (i, j, k); every other name says what it is.
+  readability-identifier-length.IgnoredLoopCounterNames: '^[ijk]$'
+  # Statuses and flags compare against named constants; 0 and 1 are not magic.
+  readability-magic-numbers.IgnoredIntegerValues: '0;1;2'
+  cppcoreguidelines-avoid-magic-numbers.IgnoredIntegerValues: '0;1;2'
+  misc-include-cleaner.IgnoreHeaders: 'flecs\.h'

@@ -27,6 +27,10 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   submodules (`Legacy/Core/SoftwareBrewer` is required to build Legacy), installs the pinned .NET
   SDK into `.dotnet/` (found by any `dotnet` through `global.json`'s `sdk.paths`), checks the Linux
   system libraries and runs the first build. Rerunning it is cheap.
+- Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. `dotnet build` runs clang-tidy on
+  it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
+  (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`
+  agent and fix what it reports before calling the change done.
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml`. It prints every error and
   warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after

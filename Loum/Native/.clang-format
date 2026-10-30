@@ -1,0 +1,37 @@
+# The layout of our C++ (CppRules.md S5), applied by the pinned clang-format: CLion and Rider
+# format with it on their own, and CI fails on code that isn't formatted. It keeps the style the
+# code was written in: 4 spaces, 120 columns, attached braces, short blocks on one line.
+Language: Cpp
+BasedOnStyle: Google
+Standard: c++20
+ColumnLimit: 120
+IndentWidth: 4
+AccessModifierOffset: -4
+PointerAlignment: Left
+DerivePointerAlignment: false
+SpacesBeforeTrailingComments: 3
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Always
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortLambdasOnASingleLine: Inline
+AllowShortEnumsOnASingleLine: false
+AlwaysBreakTemplateDeclarations: Yes
+BinPackArguments: true
+BinPackParameters: true
+AlignAfterOpenBracket: Align
+BreakBeforeBraces: Attach
+InsertBraces: true
+FixNamespaceComments: true
+NamespaceIndentation: None
+ReflowComments: true
+# Includes: the file's own header first, then the standard library, then Flecs, then ours.
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<[a-z_]+>$'
+    Priority: 2
+  - Regex: '^"flecs\.h"$'
+    Priority: 3
+  - Regex: '^".*"$'
+    Priority: 4

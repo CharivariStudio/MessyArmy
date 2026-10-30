@@ -262,8 +262,8 @@ Messy/                             the repo, and the Godot project root (res://)
   - **The compiler holds the line:** our sources build with `-Wall -Wextra -Wpedantic
     -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Werror` (`/W4 /WX` on MSVC);
     Flecs gets neither these warnings nor coverage. The C++ runtime is linked statically, so the
-    library ships alone. Still to add: a `clang-asan` preset (ASan + UBSan) running the binding
-    tests, and clang-tidy.
+    library ships alone. clang-tidy and clang-format hold the rest (see "Strict C++, checked
+    twice"). Still to add: a `clang-asan` preset (ASan + UBSan) running the binding tests.
 - **Kernels are pure functions over arrays**: blocks of component memory in, results out, no
   state of their own, no callbacks. They're easy to test in isolation and to replay from their
   inputs.
@@ -415,6 +415,29 @@ back into C# everywhere.
   inlined, with no `std::function`. Ruled out: `Iterations` doing all the work with no access at
   all (stricter, but not reusable for the next kind of per-world state), and returning
   `std::optional<std::reference_wrapper<T>>` (the same handle as a pointer, only wordier).
+- **Strict C++, checked twice** (decided 2026-10-30, decisions 33 and 34): the rules of
+  `loum_native` are written down once, with ids, in `Loum/Native/CppRules.md`, and two things
+  check them:
+  - **clang-tidy**, every family on (`bugprone`, `cert`, `clang-analyzer`, `concurrency`,
+    `cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability`, `readability`) as
+    errors, run by CMake on our sources while they compile, so `dotnet build` fails on a finding
+    like on a warning (`.clang-tidy`). It includes the strictest style checks: trailing return
+    types, braces everywhere, long names, include-what-you-use, our naming convention. Three
+    checks are off, each with its reason in the file: swappable parameters (the C ABI's shape)
+    and the two index checks, whose only fix, `.at()`, throws in `noexcept` code; rule I1 (every
+    runtime index checked in the same function) replaces them.
+  - **The `cpp-reviewer` agent** (`.claude/agents/cpp-reviewer.md`), for what needs judgment:
+    ownership, lifetime, Flecs call states, the ABI's promises. It reads `CppRules.md`, reviews
+    the native changes and reports by rule id, without editing. Claude Code runs it after any
+    native change; anyone can ask for it.
+  Layout is `clang-format`'s (`.clang-format`, the existing style: 4 spaces, 120 columns, short
+  blocks on one line), applied by `dotnet run --file Loum/Tools/Format/Format.cs` and checked by
+  CI (`-- --check`); CLion and Rider read the same file. Both tools come from the pinned LLVM
+  (`Toolchain.props`), never from `PATH`, so everyone gets the same findings and layout. On
+  Windows, llvm-mingw may not ship them: the build then says clang-tidy is skipped, and the Linux
+  CI job enforces both. A rule is broken only on purpose, with a comment naming it and a
+  `NOLINT(check)`. Ruled out: the agent alone (nothing enforced), clang-tidy alone (blind to
+  ownership and lifetime), and a lighter tidy profile without the style checks.
 - **Statuses are typed inside, fixed-width at the boundary** (decided 2026-10-30): the C header
   declares `typedef int32_t loum_status` and the values as enum constants (`enum { LOUM_OK = 0,
   ... }`): a C enum's size is up to the compiler (`-fshort-enums` makes it one byte), so the type
@@ -989,7 +1012,8 @@ Three levels, from the most reliable to the least:
 
 ### What analyzers can't enforce
 
-- **The C++ side**: clang-tidy with custom checks (no `float`, no iterating `unordered_map`),
+- **The C++ side**: clang-tidy in the build and the `cpp-reviewer` agent (see "Strict C++,
+  checked twice"; no `float` and no iterating `unordered_map` are rules D1 and D2 there),
   `-Wconversion`, and UBSan in CI to catch signed overflow.
 - **Whether a system is really order-independent**: the checksum tests (save/load, reversed
   order), as in the trials.

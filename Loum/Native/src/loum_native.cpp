@@ -1,5 +1,7 @@
-#include <cstdint>
-
 #include "loum_native.h"
 
-extern "C" std::int32_t loum_abi_version(void) { return LOUM_ABI_VERSION; }
+#include <cstdint>
+
+extern "C" auto loum_abi_version(void) -> std::int32_t {
+    return LOUM_ABI_VERSION;
+}

@@ -7,40 +7,41 @@
 // allocates, and one too many is Status::too_many_loops. A world's Iterations is its Flecs context,
 // attached by the registry when the world is made.
 
-#pragma once
+#ifndef LOUM_ECS_ITERATIONS_HPP
+#define LOUM_ECS_ITERATIONS_HPP
 
 #include <array>
 #include <cstdint>
 
-#include "fixed_table.hpp"
 #include "flecs.h"
+
+#include "fixed_table.hpp"
 #include "loum_ecs.h"
 
 namespace loum::ecs {
 
 // Query variables are named by their index ("v0".."v7"): local to the query, so they exist in
 // every build, unlike entity names.
-inline constexpr std::array<const char*, LOUM_MAX_VARS> var_names{"v0", "v1", "v2", "v3",
-                                                                  "v4", "v5", "v6", "v7"};
+inline constexpr std::array<const char*, LOUM_MAX_VARS> var_names{"v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7"};
 
 class Iterations {
 public:
-    explicit Iterations(std::int32_t max_loops) noexcept : loops_{max_loops} {}
+    // Throws std::bad_alloc when the slots can't be reserved.
+    explicit Iterations(std::int32_t max_loops) : loops_{max_loops} {}
 
-    [[nodiscard]] bool reserved() const noexcept { return loops_.reserved(); }
-    [[nodiscard]] bool any() const noexcept { return loops_.any(); }
+    [[nodiscard]] auto any() const noexcept -> bool { return loops_.any(); }
 
     // Starts `query`'s loop and defers the world. Status::query_busy if it already runs,
     // Status::too_many_loops if every slot is in use.
-    [[nodiscard]] Status begin(ecs_world_t& world, std::uint64_t id, const ecs_query_t& query) noexcept;
+    [[nodiscard]] auto begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query) noexcept -> Status;
 
     // Fills `out` with the loop's next chunk; `more` is false once every chunk was given.
     // Status::not_iterating if the query's loop doesn't run.
-    [[nodiscard]] Status next(std::uint64_t id, loum_chunk& out, bool& more) noexcept;
+    [[nodiscard]] auto next(std::uint64_t query_id, loum_chunk& out, bool& more) noexcept -> Status;
 
     // Ends `query`'s loop; the world's queued changes apply once no loop is left.
     // Status::not_iterating if it doesn't run.
-    [[nodiscard]] Status end(ecs_world_t& world, std::uint64_t id) noexcept;
+    [[nodiscard]] auto end(ecs_world_t& world, std::uint64_t query_id) noexcept -> Status;
 
     // Ends every loop: the world is about to be freed.
     void end_all(ecs_world_t& world) noexcept;
@@ -49,7 +50,7 @@ private:
     struct Loop {
         ecs_iter_t it{};
         std::array<std::int32_t, LOUM_MAX_VARS> vars{};   // Flecs' index of v0..v7, -1 when unused
-        bool done = false;                                 // ecs_query_next said no more, and freed `it`
+        bool done = false;                                // ecs_query_next said no more, and freed `it`
     };
 
     static void stop(Loop& loop) noexcept;
@@ -58,10 +59,16 @@ private:
     FixedTable<std::uint64_t, Loop> loops_;
 };
 
-// Gives a new world its Iterations, with `max_loops` slots; false when out of memory.
-[[nodiscard]] bool attach_iterations(ecs_world_t& world, std::int32_t max_loops) noexcept;
+// Gives a new world its Iterations, with `max_loops` slots. Throws std::bad_alloc: only called
+// inside `boundary`.
+void attach_iterations(ecs_world_t& world, std::int32_t max_loops);
+
+// Whether the world has them yet: a world whose attach failed is freed without.
+[[nodiscard]] auto has_iterations(const ecs_world_t& world) noexcept -> bool;
 
 // The world's loops. Every world of the registry has them.
-[[nodiscard]] Iterations& iterations(const ecs_world_t& world) noexcept;
+[[nodiscard]] auto iterations(const ecs_world_t& world) noexcept -> Iterations&;
 
-}  // namespace loum::ecs
+}   // namespace loum::ecs
+
+#endif   // LOUM_ECS_ITERATIONS_HPP

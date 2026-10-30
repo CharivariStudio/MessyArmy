@@ -62,6 +62,12 @@ jobs:
         shell: powershell
         run: ./setup.ps1
 
+      # The build already ran clang-tidy on our C++ (Loum/Native/.clang-tidy); this checks its
+      # layout. Linux only: the pinned clang-format comes with Linux's LLVM.
+      - name: C++ formatted
+        if: matrix.os == 'linux'
+        run: dotnet run --file Loum/Tools/Format/Format.cs -- --check
+
       - name: Test, Debug
         run: dotnet test Messy.slnx
       - name: Test, Release

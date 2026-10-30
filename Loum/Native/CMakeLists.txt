@@ -31,6 +31,20 @@ else()
                                               -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
 endif()
 
+# clang-tidy (.clang-tidy, rules in CppRules.md) checks our sources as they compile; a finding
+# fails the build like a warning does. Only the pinned toolchain's clang-tidy is used, never one
+# found on PATH, so everyone gets the same findings. llvm-mingw may not ship it: then the build
+# says so, and the Linux CI job still enforces it.
+option(LOUM_CLANG_TIDY "Check our sources with the pinned clang-tidy while compiling" ON)
+if(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR)
+  find_program(LOUM_CLANG_TIDY_EXE clang-tidy PATHS ${LOUM_LLVM_DIR}/bin NO_DEFAULT_PATH)
+  if(LOUM_CLANG_TIDY_EXE)
+    set_target_properties(loum_sources PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")
+  else()
+    message(WARNING "The pinned toolchain has no clang-tidy: our sources aren't checked here (CI checks them).")
+  endif()
+endif()
+
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> ${FLECS_DIR}/flecs.c)
 target_include_directories(loum_native PRIVATE include ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler

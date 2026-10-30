@@ -22,7 +22,8 @@ function Test-Sdk([string] $dotnet) {
 Step 'Submodules'
 git rev-parse --git-dir *> $null
 if ($LASTEXITCODE -eq 0) {
-    git submodule update --init Loum/Native/extern/flecs
+    # Only the pinned commit: Flecs's full history is ~200 MB (.gitmodules also says shallow).
+    git submodule update --init --depth 1 Loum/Native/extern/flecs
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Flecs submodule failed.' }
     # The old code's submodule is only needed to build Legacy\; its server may need an account.
     git submodule update --init Legacy/Core/SoftwareBrewer

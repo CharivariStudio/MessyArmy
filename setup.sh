@@ -35,7 +35,8 @@ distro_hint() {
 
 step "Submodules"
 if git rev-parse --git-dir > /dev/null 2>&1; then
-    git submodule update --init Loum/Native/extern/flecs
+    # Only the pinned commit: Flecs's full history is ~200 MB (.gitmodules also says shallow).
+    git submodule update --init --depth 1 Loum/Native/extern/flecs
     # The old code's submodule is only needed to build Legacy/; its server may need an account.
     git submodule update --init Legacy/Core/SoftwareBrewer \
         || echo "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy/ needs it, carrying on."

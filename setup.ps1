@@ -20,11 +20,18 @@ function Test-Sdk([string] $dotnet) {
 }
 
 Step 'Submodules'
-git submodule update --init Loum/Native/extern/flecs
-if ($LASTEXITCODE -ne 0) { Fail 'fetching the Flecs submodule failed.' }
-# The old code's submodule is only needed to build Legacy\; its server may need an account.
-git submodule update --init Legacy/Core/SoftwareBrewer
-if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }
+git rev-parse --git-dir *> $null
+if ($LASTEXITCODE -eq 0) {
+    git submodule update --init Loum/Native/extern/flecs
+    if ($LASTEXITCODE -ne 0) { Fail 'fetching the Flecs submodule failed.' }
+    # The old code's submodule is only needed to build Legacy\; its server may need an account.
+    git submodule update --init Legacy/Core/SoftwareBrewer
+    if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }
+} elseif (Test-Path Loum/Native/extern/flecs/distr/flecs.c) {
+    Write-Host 'Not a git checkout, but Flecs is there: carrying on.'
+} else {
+    Fail 'not a git checkout, and Flecs (Loum/Native/extern/flecs) is missing: clone the repo with git.'
+}
 
 Step '.NET SDK'
 $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version

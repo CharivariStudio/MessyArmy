@@ -1,0 +1,68 @@
+# Builds and tests on every push, on our own runners (.forgejo/runners/): this Linux machine and
+# a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs the
+# tests in Debug (names on) and Release (names off).
+#
+# Normal runs reuse the repo's .NET SDK (cached) and the native toolchain (the runner's own
+# cache), so they take a minute or two. Every Monday, or by hand with "fresh" ticked, a run starts
+# from nothing instead: no SDK, an empty toolchain folder. That is the run that catches first-time
+# bugs, like a stamp read before anything was installed.
+name: ci
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      fresh:
+        description: 'Fresh machine: no cached SDK, an empty toolchain folder'
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    name: ${{ matrix.os }}${{ (github.event_name == 'schedule' || inputs.fresh) && ' (fresh)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows]
+    runs-on: ${{ matrix.os }}
+    env:
+      FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the repo's .NET SDK
+        if: env.FRESH != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .dotnet
+          key: dotnet-${{ matrix.os }}-${{ hashFiles('global.json') }}
+
+      # .dotnet first on PATH: on a machine with no dotnet at all (the VM), the SDK setup installs
+      # is then the `dotnet` of every later step. A fresh run also gets an empty toolchain folder.
+      - name: Prepare (Linux)
+        if: matrix.os == 'linux'
+        run: |
+          echo "$GITHUB_WORKSPACE/.dotnet" >> "$GITHUB_PATH"
+          if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
+      - name: Prepare (Windows)
+        if: matrix.os == 'windows'
+        shell: powershell
+        run: |
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\.dotnet"
+          if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
+
+      - name: Setup (Linux)
+        if: matrix.os == 'linux'
+        run: ./setup.sh
+      - name: Setup (Windows)
+        if: matrix.os == 'windows'
+        shell: powershell
+        run: ./setup.ps1
+
+      - name: Test, Debug
+        run: dotnet test Messy.slnx
+      - name: Test, Release
+        run: dotnet test Messy.slnx -c Release

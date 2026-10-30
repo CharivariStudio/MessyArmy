@@ -211,6 +211,21 @@ Messy/                             the repo, and the Godot project root (res://)
   `$host$`) makes any .NET 10 `dotnet` on the machine, such as a distro's, use the repo's SDK,
   and its `errorMessage` points to the script when none is found. With no `dotnet` at all, the
   script says to run `.dotnet/dotnet` or put it on `PATH`. Run again, it skips what's done.
+- **CI runs on our own runners, both OSes, every push** (decided 2026-10-30).
+  `.forgejo/workflows/ci.yml` does what a new teammate does (`setup.sh` / `setup.ps1`), then
+  tests in Debug and Release (names on and off). Runners: this Linux machine
+  (`.forgejo/runners/linux.sh`: pinned `forgejo-runner` 13.2.0 checked by SHA-256, a systemd user
+  service, label `linux`, jobs on the host) and a Windows VM (`.forgejo/runners/windows.ps1`:
+  Git, Node.js and Go from winget, the same runner version built with Go since Forgejo ships no
+  Windows binary, started at logon, label `windows`). The VM itself is one command too:
+  `.forgejo/runners/windows-vm.sh` (quickemu) checks the host's QEMU modules, fetches the VirtIO
+  drivers and the Windows ISO (through the browser when Microsoft refuses the scripted download),
+  sizes the VM, and adds a first-logon step to quickget's answer file that keeps Windows awake
+  and logged on, waits for winget and runs `windows.ps1`; then `start`, `view`, `stop`,
+  `snapshot` and `restore` run it day to day. Both are registered on the repo only: a
+  host runner runs whatever a workflow says. Normal runs reuse the cached repo SDK and the
+  runner's toolchain cache; every Monday (or by hand, "fresh") a run starts with no SDK and an
+  empty toolchain folder, to catch first-run bugs.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 

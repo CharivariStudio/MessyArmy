@@ -34,6 +34,11 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   `Loum/Tools/Loum.Generators.Tests`. When generated code changes on purpose, the test writes a
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
   it to `.verified` (that's the approval). Never accept one unread.
+- Performance (decision 49 in `Docs/Architecture.md`): per-tick work gets a case in
+  `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
+  1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`
+  (`'*Tick*'` for some; add `--job short` for a quick run). Cache misses, Linux:
+  `perf stat -e cache-misses,cache-references,instructions,cycles` before that command.
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
   (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`

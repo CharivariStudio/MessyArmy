@@ -47,7 +47,8 @@ would refuse it.
 
 - **A1.** Nothing allocates per tick: iteration, `get`, `set`, `has` and the like run on memory
   reserved earlier. Memory is reserved when a world, component or query is created, and sized by
-  a parameter when the need varies (`max_loops`).
+  a parameter when the need varies (`max_loops`). The C# `AllocationTests` check it on every
+  test run, through Flecs' allocation count (`loum_ecs_allocations`, decision 49).
 - **A2.** Allocation that can fail is checked: `new (std::nothrow)` checked for null, or done
   inside `boundary`, which turns `std::bad_alloc` into `LOUM_OUT_OF_MEMORY`.
 

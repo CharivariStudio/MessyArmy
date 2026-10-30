@@ -1237,6 +1237,32 @@ Measured in `Samples/BindingTrial` (see its README):
 - **C++ kernels are for algorithms** (A*, flow fields, ORCA, spatial queries) and for portable
   SIMD, not for simple loops.
 
+**Measuring** (decided 2026-10-30, decision 49): allocation and speed are checked from the start,
+while the code is small, by two tools; a frame profiler (Tracy) comes with the tick loop.
+
+- **Allocation guards in the tests.** `AllocationGuard.AssertNone` (`Loum/Tests/Support`) runs a
+  piece of per-tick work once to warm up, then a thousand times between two readings of both
+  counters: the bytes the GC handed the thread, and Flecs' own malloc, calloc and realloc count
+  (`loum_ecs_allocations`, kept by Flecs in every build). Either moving fails the test.
+  `AllocationTests` covers a generated query's loop with its writes, `Get`/`Set`/`Has` of
+  existing values and nested loops; every new hot path gets a case there. The guards found two
+  allocations on day one: each checked native call formatted its error message even when it
+  succeeded (now built in the throw path only).
+- **Benchmarks** (`Loum/Tools/Loum.Benchmarks`, BenchmarkDotNet with `[MemoryDiagnoser]`), at
+  1,000 to 1,000,000 units. Built with the solution so they never rot, run by hand. First run
+  (2026-10-30, Linux, Release), per tick at 1M units, none allocating:
+
+  | Work | Time |
+  |---|---|
+  | Two needs per unit grown and capped by the prefab's limits (2M values, `NeedsQuery`) | 1.1 ms |
+  | Every unit moved by its speed (`MoveQuery`) | 0.43 ms |
+  | One need per unit, one `Get` and one `Set` per unit | 293 ms (267× the query) |
+  | Spawning the million units in one call | 15 ms |
+
+  So systems iterate queries; per-entity access is for commands and rare events.
+- **Cache misses and memory traffic** are measured outside .NET, on a benchmark run:
+  `perf stat -e cache-misses,cache-references,instructions,cycles` on Linux.
+
 ## Moving parts to native
 
 Decided on 2026-10-26: everything starts in C#, and a part of Loum moves to C++ (into

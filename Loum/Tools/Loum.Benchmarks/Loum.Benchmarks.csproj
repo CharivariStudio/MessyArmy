@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Time and allocations of the binding's hot paths, from 1k to 1M units (decision 49). Built
+       with the solution so it never rots; run by hand, in Release (the command is in CLAUDE.md). -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Loum.Benchmarks</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum.csproj" />
+    <!-- Loum.Generators: this assembly's LoumComponents.Register and its queries. -->
+    <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

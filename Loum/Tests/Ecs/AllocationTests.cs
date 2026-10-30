@@ -1,0 +1,90 @@
+using Loum.Ecs;
+using Loum.Tests.Support;
+
+namespace Loum.Tests.Ecs;
+
+/// <summary>
+/// What a system does every tick allocates nothing, managed or in Flecs (C# rule X5, C++ rule A1,
+/// decision 49): a generated query's loop with its writes, reads and writes of existing values,
+/// nested loops. A failure here is a rule broken, found before any profiler.
+/// </summary>
+[Collection(AllocationGuardCollection.Name)]
+public class AllocationTests
+{
+    private static World NewWorld(out Entity hunger, out Entity[] units)
+    {
+        var world = new World();
+        Loum.Tests.LoumComponents.Register(world);
+        hunger = world.CreateEntity();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, hunger, new HungerLimits { Max = 10_000 });
+        world.Set(goblin, hunger, new Hunger { Value = 0 });
+        world.Set(goblin, new Speed { MilliTilesPerTick = 5 });
+        units = new Entity[1_000];
+        world.Spawn(goblin, units);
+        return world;
+    }
+
+    [Fact]
+    public void The_guard_sees_a_managed_allocation()
+    {
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(
+            () => AllocationGuard.AssertNone(() => GC.KeepAlive(new int[4]), times: 10));   // escapes: never on the stack
+        Assert.Contains("managed bytes", error.Message);
+        Assert.DoesNotContain(" 0 managed bytes", error.Message);
+    }
+
+    [Fact]
+    public void The_guard_sees_a_native_allocation()
+    {
+        using var world = new World();
+        Loum.Tests.LoumComponents.Register(world);
+
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(
+            () => AllocationGuard.AssertNone(() => world.CreateEntity(), times: 10_000));
+        Assert.Contains("native allocations", error.Message);
+        Assert.DoesNotContain(" 0 native allocations", error.Message);
+    }
+
+    [Fact]
+    public void A_generated_query_loop_with_writes_allocates_nothing()
+    {
+        using var world = NewWorld(out _, out _);
+        var needs = NeedsQuery.Build(world);
+
+        AllocationGuard.AssertNone(() =>
+        {
+            foreach (var chunk in needs)
+            foreach (ref var value in chunk.Hunger)
+                value.Value = Math.Min(value.Value + 1, chunk.HungerLimits.Max);
+        });
+    }
+
+    [Fact]
+    public void Reading_and_writing_existing_values_allocates_nothing()
+    {
+        using var world = NewWorld(out var hunger, out var units);
+
+        AllocationGuard.AssertNone(() =>
+        {
+            var value = world.Get<Hunger>(units[0], hunger);
+            world.Set(units[0], hunger, new Hunger { Value = value.Value + 1 });
+            _ = world.Has<Speed>(units[1]);
+        });
+    }
+
+    [Fact]
+    public void Nested_loops_allocate_nothing()
+    {
+        using var world = NewWorld(out _, out _);
+        var needs = NeedsQuery.Build(world);
+        var moving = MovingQuery.Build(world);
+
+        AllocationGuard.AssertNone(() =>
+        {
+            foreach (var outer in moving)
+            foreach (var inner in needs)
+                _ = outer.Count + inner.Count;
+        }, times: 100);
+    }
+}

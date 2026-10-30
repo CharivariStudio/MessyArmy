@@ -25,6 +25,9 @@ add_library(loum_sources OBJECT
 target_include_directories(loum_sources PRIVATE include src)   # src: headers shared inside the library (status.hpp)
 target_include_directories(loum_sources SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header
 target_compile_definitions(loum_sources PRIVATE LOUM_BUILDING)
+# Flecs counts its allocations with atomic increments, so loum_ecs_allocations reads them safely
+# while worlds of other threads allocate (decision 49). Both targets see flecs.h the same way.
+target_compile_definitions(loum_sources PRIVATE FLECS_ACCURATE_COUNTERS)
 if(MSVC)
   target_compile_options(loum_sources PRIVATE /W4 /WX /permissive-)
 else()
@@ -51,6 +54,7 @@ endif()
 
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> ${FLECS_DIR}/flecs.c)
 target_include_directories(loum_native PRIVATE include ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
+target_compile_definitions(loum_native PRIVATE FLECS_ACCURATE_COUNTERS)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler
 
 # Determinism: no contraction into FMA, no fast math (see "Determinism"), for Flecs and for us.

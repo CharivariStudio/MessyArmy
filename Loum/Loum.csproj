@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Loum.Tests" />
+    <InternalsVisibleTo Include="Loum.Benchmarks" />
   </ItemGroup>
 
   <!-- Builds loum_native (fetching the pinned toolchain on first use) and ships it with Loum. -->

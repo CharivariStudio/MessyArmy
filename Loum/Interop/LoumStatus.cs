@@ -38,6 +38,20 @@ internal static class Status
         if (status != LoumStatus.Ok) Throw(status, what);
     }
 
+    /// <summary>
+    /// Throws unless the call succeeded, the message naming <paramref name="verb"/> and the
+    /// component's type. For calls made every tick: nothing is formatted unless it throws (rule X5).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void Check(LoumStatus status, string verb, Type component)
+    {
+        if (status != LoumStatus.Ok) Throw(status, verb, component);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Throw(LoumStatus status, string verb, Type component) =>
+        Throw(status, $"{verb} {component.Name}");
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Throw(LoumStatus status, string what)
     {

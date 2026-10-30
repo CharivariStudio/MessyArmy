@@ -26,6 +26,9 @@ internal static unsafe partial class Native
     internal static partial LoumStatus loum_ecs_world_free(ulong world);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_allocations(long* count);
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_component_new(ulong world, byte* name, int nameLength, int size,
                                                               int alignment, int onInstantiate, ulong* component);
 

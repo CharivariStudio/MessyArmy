@@ -72,7 +72,7 @@ public sealed unsafe class World : IDisposable
             Status.Check(Native.loum_ecs_component_new(Handle, bytes.Length == 0 ? null : text, bytes.Length,
                 tag ? 0 : sizeof(T), tag ? 0 : AlignmentOf<T>(),
                 shared ? Native.InstantiateInherit : Native.InstantiateOverride, &id),
-                $"Registering {typeof(T).Name}");
+                "Registering", typeof(T));
         _ids[index] = id;
         _kinds[index] = kind;
     }
@@ -154,7 +154,7 @@ public sealed unsafe class World : IDisposable
     internal ulong Pair<T>(Entity target) where T : unmanaged
     {
         ulong pair;
-        Status.Check(Native.loum_ecs_pair(Handle, Id<T>(), target.Id, &pair), $"Pairing {typeof(T).Name}");
+        Status.Check(Native.loum_ecs_pair(Handle, Id<T>(), target.Id, &pair), "Pairing", typeof(T));
         return pair;
     }
 
@@ -167,7 +167,7 @@ public sealed unsafe class World : IDisposable
     {
         if (KindOf<T>() != ComponentKind.Tag)
             throw new InvalidOperationException($"{typeof(T).Name} holds data: set it with its value.");
-        Status.Check(Native.loum_ecs_add(Handle, entity.Id, Id<T>()), $"Adding {typeof(T).Name}");
+        Status.Check(Native.loum_ecs_add(Handle, entity.Id, Id<T>()), "Adding", typeof(T));
     }
 
     /// <summary>
@@ -197,25 +197,25 @@ public sealed unsafe class World : IDisposable
     private void SetId<T>(Entity entity, ulong id, in T value) where T : unmanaged
     {
         fixed (T* pointer = &value)
-            Status.Check(Native.loum_ecs_set(Handle, entity.Id, id, sizeof(T), pointer), $"Setting {typeof(T).Name}");
+            Status.Check(Native.loum_ecs_set(Handle, entity.Id, id, sizeof(T), pointer), "Setting", typeof(T));
     }
 
     private T GetId<T>(Entity entity, ulong id) where T : unmanaged
     {
         T value;
-        Status.Check(Native.loum_ecs_get(Handle, entity.Id, id, sizeof(T), &value), $"Getting {typeof(T).Name}");
+        Status.Check(Native.loum_ecs_get(Handle, entity.Id, id, sizeof(T), &value), "Getting", typeof(T));
         return value;
     }
 
     private bool HasId<T>(Entity entity, ulong id) where T : unmanaged
     {
         byte has;
-        Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, &has), $"Checking {typeof(T).Name}");
+        Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, &has), "Checking", typeof(T));
         return has != 0;
     }
 
     private void RemoveId<T>(Entity entity, ulong id) where T : unmanaged =>
-        Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), $"Removing {typeof(T).Name}");
+        Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing", typeof(T));
 
     public void Dispose()
     {

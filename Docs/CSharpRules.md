@@ -98,7 +98,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **X4.** Misuse throws `InvalidOperationException` (or `ArgumentException`) with a message saying
   what to do instead; a refused native call throws `LoumNativeException`. *(review)*
 - **X5.** No allocation per tick in system code: no LINQ, closures over loop state or temporary
-  collections in per-tick paths; spans and pooled buffers instead. *(review)*
+  collections in per-tick paths; spans and pooled buffers instead. A checked native call on a
+  per-tick path takes its message as constants (`Status.Check(status, "Getting", typeof(T))`),
+  never an interpolated string, which would be built on every call. *(review; the binding's hot paths by
+  `AllocationTests`, decision 49)*
 
 ## T: tests
 

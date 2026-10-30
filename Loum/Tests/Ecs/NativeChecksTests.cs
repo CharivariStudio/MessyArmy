@@ -96,6 +96,7 @@ public unsafe class NativeChecksTests
 
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(0, 0, null));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_entity_new(world.Handle, null));
+        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_allocations(null));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 3, 8, 8, 0, &id));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, &name, -1, 8, 8, 0, &id));
         Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &id));

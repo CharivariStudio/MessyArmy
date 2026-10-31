@@ -77,9 +77,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   span it was given)*
 - **B3.** Every import and C# twin of a native struct matches its header: NativeSignatureTests
   reads the headers through the pinned clang and checks each function's parameters and each
-  struct's offsets. The constants aren't typed in C# at all: `LoumStatus`'s values and every
-  `LOUM_*` constant are generated from the headers, `AbiVersion` included (decision 58,
-  CppRules H). A buffer and its length cross as one span, behind a wrapper.
+  struct's offsets. The constants aren't typed in C# at all: the `LoumStatus` enum and every
+  `LOUM_*` constant, `AbiVersion` included, are written from the headers before compilation
+  (decisions 58 and 60, CppRules H). A buffer and its length cross as one span, behind a wrapper.
   *(test)*
 - **B4.** No delegate or function pointer is passed to native code. *(analyzer, planned)*
 - **B5.** A type owning a native resource is `IDisposable`, frees it once, and tolerates being

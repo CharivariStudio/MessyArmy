@@ -25,6 +25,14 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The header constants' reader (an MSBuild step, decision 60), compiled here without its task. -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);LOUM_HEADER_TESTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../HeaderConstants/HeaderConstants.cs" Link="HeaderConstants/HeaderConstants.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
     <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->

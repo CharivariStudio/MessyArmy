@@ -19,6 +19,3 @@ LOUM1107 | Loum.Queries | Error | A query has at most 16 terms and 8 variables
 LOUM1108 | Loum.Queries | Error | A query's chunk members have different names
 LOUM1109 | Loum.Queries | Error | A query has a term that must match
 LOUM1110 | Loum.Queries | Error | A variable is bound by a term that must match
-LOUM1201 | Loum.Native | Error | A header constant has the plain form
-LOUM1202 | Loum.Native | Error | A header constant is defined once
-LOUM1203 | Loum.Native | Error | The headers have one enum, the statuses

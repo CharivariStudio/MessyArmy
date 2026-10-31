@@ -20,15 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- loum_native's headers, for Loum.Generators' constants: LoumStatus and Native's LOUM_*
-         values come from them, never typed twice (decision 58). -->
-    <AdditionalFiles Include="Native/include/loum_*.h" />
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="Loum.Tests" />
     <InternalsVisibleTo Include="Loum.Benchmarks" />
   </ItemGroup>
+
+  <!-- LoumStatus and Native's LOUM_* constants, written from the headers before compilation (decision 60). -->
+  <Import Project="Tools/HeaderConstants/HeaderConstants.targets" />
 
   <!-- Builds loum_native (fetching the pinned toolchain on first use) and ships it with Loum. -->
   <Import Project="Native/Native.targets" />

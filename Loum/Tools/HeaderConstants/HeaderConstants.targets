@@ -1,0 +1,60 @@
+<Project>
+
+  <!-- loum_native's constants for C#, written from its headers before compilation (decisions 58
+       and 60): LoumStatus and Native's LOUM_* constants, as ordinary source in obj/ that every
+       generator sees ([LibraryImport] returns LoumStatus). Reruns only when a header (or the
+       reader) is newer than its stamp; the file itself is rewritten only when its text changes; a
+       header line not in the plain form (CppRules H1) is a build error at that line. Imported by
+       Loum.csproj. -->
+
+  <ItemGroup>
+    <LoumHeader Include="$(MSBuildThisFileDirectory)../../Native/include/loum_*.h" />
+  </ItemGroup>
+
+  <UsingTask TaskName="LoumHeaderConstants" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Headers ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Output ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)HeaderConstants.cs" />
+    </Task>
+  </UsingTask>
+
+  <!-- Where the file goes: obj/, known only once the SDK has set IntermediateOutputPath, so set
+       here, in a target, as an absolute path. -->
+  <Target Name="LoumHeaderConstantsPath">
+    <PropertyGroup>
+      <LoumHeaderConstantsFile>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'LoumNative.Constants.g.cs'))</LoumHeaderConstantsFile>
+      <LoumHeaderConstantsStamp>$(LoumHeaderConstantsFile).stamp</LoumHeaderConstantsStamp>
+      <LoumHeaderConstantsList>$(LoumHeaderConstantsFile).headers</LoumHeaderConstantsList>
+    </PropertyGroup>
+    <!-- Which headers there are, rewritten only when that changes: file times alone miss a header
+         deleted or renamed, whose constants would stay in the C#. -->
+    <WriteLinesToFile File="$(LoumHeaderConstantsList)" Lines="@(LoumHeader->'%(FullPath)')" Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <!-- A missing file is rebuilt even when its stamp is newer than the headers. -->
+    <Delete Files="$(LoumHeaderConstantsStamp)" Condition="!Exists('$(LoumHeaderConstantsFile)')" />
+  </Target>
+
+  <!-- Writes the file when a header (or the reader) changed, then touches the stamp: the file
+       keeps its old time when its text didn't change, so the stamp is what's compared. -->
+  <Target Name="LoumWriteHeaderConstants" DependsOnTargets="LoumHeaderConstantsPath"
+          Inputs="@(LoumHeader);$(MSBuildThisFileDirectory)HeaderConstants.cs;$(LoumHeaderConstantsList)"
+          Outputs="$(LoumHeaderConstantsStamp)">
+    <LoumHeaderConstants Headers="@(LoumHeader)" Output="$(LoumHeaderConstantsFile)" />
+    <Touch Files="$(LoumHeaderConstantsStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Always adds it to the compilation, design-time builds (Rider) included, even when the file
+       was up to date and the step above skipped. -->
+  <Target Name="LoumAddHeaderConstants" BeforeTargets="BeforeCompile;CoreCompile"
+          DependsOnTargets="LoumWriteHeaderConstants">
+    <ItemGroup>
+      <Compile Include="$(LoumHeaderConstantsFile)" />
+      <FileWrites Include="$(LoumHeaderConstantsFile);$(LoumHeaderConstantsStamp);$(LoumHeaderConstantsList)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

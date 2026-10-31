@@ -2,34 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Loum.Interop;
 
-/// <summary>
-/// What every native function returns (<c>loum_status</c> in <c>loum_native.h</c>). The values are
-/// the header's, generated into LoumStatuses (decision 58); this list of names is the one hand-made
-/// part, since [LibraryImport] can't see a generated type, and NativeSignatureTests fails when it
-/// misses a status of the header.
-/// </summary>
-internal enum LoumStatus
-{
-    Ok = LoumStatuses.Ok,
-    BadWorld = LoumStatuses.BadWorld,
-    DeadEntity = LoumStatuses.DeadEntity,
-    UnknownComponent = LoumStatuses.UnknownComponent,
-    WrongSize = LoumStatuses.WrongSize,
-    NotFound = LoumStatuses.NotFound,
-    BadArgument = LoumStatuses.BadArgument,
-    AlreadyExists = LoumStatuses.AlreadyExists,
-    TooManyWorlds = LoumStatuses.TooManyWorlds,
-    OutOfMemory = LoumStatuses.OutOfMemory,
-    Failed = LoumStatuses.Failed,
-    NotAPrefab = LoumStatuses.NotAPrefab,
-    NotAQuery = LoumStatuses.NotAQuery,
-    QueryBusy = LoumStatuses.QueryBusy,
-    NotIterating = LoumStatuses.NotIterating,
-    Iterating = LoumStatuses.Iterating,
-    TooManyLoops = LoumStatuses.TooManyLoops,
-    InUse = LoumStatuses.InUse,
-    AlreadySpawned = LoumStatuses.AlreadySpawned,
-}
+// LoumStatus is written from loum_native.h before compilation (Loum/Tools/HeaderConstants, decision 60).
 
 /// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
 public sealed class LoumNativeException(string message) : InvalidOperationException(message);

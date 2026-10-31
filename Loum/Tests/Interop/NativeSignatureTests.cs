@@ -44,28 +44,26 @@ public class NativeSignatureTests
     [Fact]
     public void The_generated_constants_are_the_headers_own()
     {
-        // Two readers of the headers must agree (decision 58): clang here, Loum.Generators for the C#.
+        // Two readers of the headers must agree (decisions 58 and 60): clang here, the build step
+        // (Loum/Tools/HeaderConstants) for the C#.
         var problems = new List<string>();
-        Compare("status", ReadStatuses(problems), Constants(typeof(LoumStatuses)), problems);
+        // By name: two statuses with one value (refused, LOUM1204) would share ToString().
+        Compare("status", ReadStatuses(problems),
+            Enum.GetNames<LoumStatus>().ToDictionary(name => name, name => (long)Enum.Parse<LoumStatus>(name)), problems);
         Compare("#define", ReadDefines(problems), Constants(typeof(Native)), problems);
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
     [Fact]
-    public void Every_status_has_its_CSharp_name_and_message()
+    public void Every_status_has_a_message()
     {
-        // CppRules H2: the LoumStatus enum's names and Describe's messages are hand-written.
-        var problems = new List<string>();
-        foreach (var (name, value) in Constants(typeof(LoumStatuses)))
-        {
-            if (!Enum.TryParse<LoumStatus>(name, out var member) || (long)member != value)
-                problems.Add($"LoumStatus has no member {name} = {value}: add it, `{name} = LoumStatuses.{name},`");
-            else if (member != LoumStatus.Ok && Status.Describe(member).StartsWith("unknown status", StringComparison.Ordinal))
-                problems.Add($"Status.Describe has no message for {name}");
-        }
+        // CppRules H2: Describe's messages are the one hand-written part, prose for C# users.
+        var missing = Enum.GetValues<LoumStatus>()
+            .Where(status => status != LoumStatus.Ok && Status.Describe(status).StartsWith("unknown status", StringComparison.Ordinal))
+            .ToList();
 
-        Assert.True(problems.Count == 0, string.Join("\n", problems));
+        Assert.True(missing.Count == 0, $"Status.Describe has no message for {string.Join(", ", missing)}");
     }
 
     private static void Compare(string kind, Dictionary<string, long> c, Dictionary<string, long> csharp, List<string> problems)
@@ -80,7 +78,7 @@ public class NativeSignatureTests
         problems.AddRange(csharp.Keys.Where(member => !names.Contains(member)).Select(member => $"{kind} {member}: generated, not in the headers"));
     }
 
-    // LOUM_NOT_A_PREFAB: NotAPrefab, written apart from the generator's own, on purpose.
+    // LOUM_NOT_A_PREFAB: NotAPrefab, written apart from the build step's own, on purpose.
     private static string Pascal(string name) =>
         string.Concat(name["LOUM_".Length..].Split('_').Where(part => part.Length > 0)
             .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
@@ -119,7 +117,7 @@ public class NativeSignatureTests
 
     // Every LOUM_* macro with a number, as the preprocessor sees it. Any other LOUM_* macro must be
     // an include guard (empty) or one of the export macros: a computed one (1 << 4) would be
-    // skipped by the generator, so the headers keep plain numbers (CppRules H1).
+    // refused by the build step, so the headers keep plain numbers (CppRules H1).
     private static Dictionary<string, long> ReadDefines(List<string> problems)
     {
         var (exit, output) = Clang(["-x", "c", "-std=c11", "-dM", "-E", "-"], IncludeEveryHeader());
@@ -135,7 +133,7 @@ public class NativeSignatureTests
                 continue;
             }
             var text = parts.Length == 3 ? parts[2].Trim() : "";
-            // Decimal only, as the generator reads it: a leading zero would be C's octal.
+            // Decimal only, as the build step reads it: a leading zero would be C's octal.
             var plain = Regex.Match(text, @"^(?:\((-?(?:0|[1-9][0-9]*))\)|(-?(?:0|[1-9][0-9]*)))$");
             if (plain.Success && long.TryParse(plain.Groups[1].Success ? plain.Groups[1].Value : plain.Groups[2].Value,
                     System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value))
@@ -255,7 +253,7 @@ public class NativeSignatureTests
 
     private sealed record CFunction(string Return, (string Name, string Type)[] Parameters);
 
-    // Every header the generator reads (loum_*.h), included in order: clang sees all of them, not
+    // Every header the build step reads (loum_*.h), included in order: clang sees all of them, not
     // only what one of them includes.
     private static string IncludeEveryHeader() =>
         string.Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")

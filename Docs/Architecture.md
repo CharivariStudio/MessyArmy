@@ -1348,19 +1348,23 @@ with the other two, and a failure says which of the three moved.
   without the analyzer, a chunk kept past its loop fails loudly instead of reading reused memory.
   A loop written by hand must call the enumerator's `Dispose` in a `finally`: until it does, its
   query and world can't be disposed.
-- **C# never types a C constant** (decided 2026-10-31, decision 58). `LoumStatus`, `AbiVersion`
-  and the `LOUM_*` constants (`MaxTerms`, `DefaultLoops`, `LOUM_INOUT_*`...) were copies that
-  could drift: a renumbered status gives the wrong message, a changed limit lets C# accept what
-  the native side refuses. Loum.Generators now reads `loum_*.h` (AdditionalFiles of Loum.csproj)
-  and writes the values: `LoumStatuses` for the statuses, `Native` for the `#define`s, each with
-  its C comment as doc. The headers keep a plain form it reads (CppRules H1). Two parts stay
-  hand-written over the generated values: the `LoumStatus` enum's names, since `[LibraryImport]`'s
-  generator can't see a type another generator writes, and the public `Access` and `Source`
-  enums and `QueryBuilder`'s private `Oper`, whose values are `Native.InoutIn` and the like. A removed constant is then a
-  compile error; a status added in C and not in C# fails NativeSignatureTests, which also reads
-  the headers through clang (AST and preprocessor) and compares with what was generated, so the
-  generator and clang must agree. Generating the import signatures too was set aside (decision
-  56: a generator writes C's pointers back).
+- **C# never types a C constant** (decided 2026-10-31, decisions 58 and 60). `LoumStatus`,
+  `AbiVersion` and the `LOUM_*` constants (`MaxTerms`, `DefaultLoops`, `LOUM_INOUT_*`...) were
+  copies that could drift: a renumbered status gives the wrong message, a changed limit lets C#
+  accept what the native side refuses. A build step now writes them all from the headers,
+  before compilation: `Loum/Tools/HeaderConstants` (an MSBuild task, `HeaderConstants.targets`,
+  imported by Loum.csproj) reads `loum_*.h` and writes `obj/.../LoumNative.Constants.g.cs`, the
+  whole `LoumStatus` enum and `Native`'s constants, each with its C comment as doc. It reruns only
+  when a header changes, and runs in Rider's design-time builds too. Decision 58 first did it
+  with a Roslyn generator, but generators don't see each other's output, so `[LibraryImport]`
+  couldn't see a generated `LoumStatus` and its names had to stay hand-written; a step before
+  compilation gives ordinary source every generator sees (decision 60). The headers keep a plain
+  form it reads (CppRules H1), and any other form is a build error at the header line. Still
+  hand-written, over the generated values: `Status.Describe`'s messages (prose), and the public
+  `Access` and `Source` enums and `QueryBuilder`'s private `Oper`, whose values are
+  `Native.InoutIn` and the like. NativeSignatureTests reads the headers through clang (AST and
+  preprocessor) and compares with what was written, so the step and clang must agree. Generating
+  the import signatures too was set aside (decision 56: a generator writes C's pointers back).
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.

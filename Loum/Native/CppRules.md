@@ -31,17 +31,20 @@ would refuse it.
 
 ## H: the headers' constants
 
-C# never types a C value: Loum.Generators reads the headers and writes `LoumStatus`'s values and
-every `LOUM_*` constant (decision 58). So the headers keep the form it reads:
+C# never types a C value: before compilation, a build step (`Loum/Tools/HeaderConstants`) reads
+the headers and writes the `LoumStatus` enum and every `LOUM_*` constant (decisions 58 and 60).
+So the headers keep the form it reads:
 
-- **H1.** A constant is `#define LOUM_NAME <integer>` (or `(-<integer>)`), one per line, with an
-  optional trailing `/* comment */`, which becomes its C# doc. Statuses are the one `enum`, one
-  `LOUM_NAME = <integer>,` per line. No computed values (`1 << 4`), no second enum, no name
-  twice. Any `#define LOUM_*` with a value or `enum` line in another form is an error at its line,
-  never skipped. *(generator errors LOUM1201 to LOUM1203; NativeSignatureTests compares the
-  generated constants with clang's own reading of every header)*
-- **H2.** A new status also gets its C# name in `LoumStatus` and a message in `Status.Describe`
-  (`[LibraryImport]` can't see a generated enum). *(test: NativeSignatureTests says which)*
+- **H1.** A constant is `#define LOUM_NAME <integer>` (or `(-<integer>)`), in decimal, one per
+  line, with an optional trailing `/* comment */`, which becomes its C# doc. Statuses are the one
+  `enum`, opened by `enum {` alone on its line, one `LOUM_NAME = <integer>,` per line. No computed
+  values (`1 << 4`), no octal or hex, no macro with parameters, no second enum, no name twice,
+  and no two statuses with one value. Any `LOUM_*` macro with something after its name, or `enum`
+  line, in another form is a build error at its line, never skipped. *(build errors LOUM1201 to
+  LOUM1204; NativeSignatureTests compares the generated constants with clang's own reading of
+  every header)*
+- **H2.** A new status also gets a message in `Status.Describe`, the one hand-written part (prose
+  for C# users). *(test: NativeSignatureTests names the status)*
 
 ## O: ownership and lifetime
 

@@ -2,28 +2,33 @@ using System.Runtime.CompilerServices;
 
 namespace Loum.Interop;
 
-/// <summary>What every native function returns (<c>loum_status</c> in <c>loum_native.h</c>).</summary>
+/// <summary>
+/// What every native function returns (<c>loum_status</c> in <c>loum_native.h</c>). The values are
+/// the header's, generated into LoumStatuses (decision 58); this list of names is the one hand-made
+/// part, since [LibraryImport] can't see a generated type, and NativeSignatureTests fails when it
+/// misses a status of the header.
+/// </summary>
 internal enum LoumStatus
 {
-    Ok = 0,
-    BadWorld = 1,
-    DeadEntity = 2,
-    UnknownComponent = 3,
-    WrongSize = 4,
-    NotFound = 5,
-    BadArgument = 6,
-    AlreadyExists = 7,
-    TooManyWorlds = 8,
-    OutOfMemory = 9,
-    Failed = 10,
-    NotAPrefab = 11,
-    NotAQuery = 12,
-    QueryBusy = 13,
-    NotIterating = 14,
-    Iterating = 15,
-    TooManyLoops = 16,
-    InUse = 17,
-    AlreadySpawned = 18,
+    Ok = LoumStatuses.Ok,
+    BadWorld = LoumStatuses.BadWorld,
+    DeadEntity = LoumStatuses.DeadEntity,
+    UnknownComponent = LoumStatuses.UnknownComponent,
+    WrongSize = LoumStatuses.WrongSize,
+    NotFound = LoumStatuses.NotFound,
+    BadArgument = LoumStatuses.BadArgument,
+    AlreadyExists = LoumStatuses.AlreadyExists,
+    TooManyWorlds = LoumStatuses.TooManyWorlds,
+    OutOfMemory = LoumStatuses.OutOfMemory,
+    Failed = LoumStatuses.Failed,
+    NotAPrefab = LoumStatuses.NotAPrefab,
+    NotAQuery = LoumStatuses.NotAQuery,
+    QueryBusy = LoumStatuses.QueryBusy,
+    NotIterating = LoumStatuses.NotIterating,
+    Iterating = LoumStatuses.Iterating,
+    TooManyLoops = LoumStatuses.TooManyLoops,
+    InUse = LoumStatuses.InUse,
+    AlreadySpawned = LoumStatuses.AlreadySpawned,
 }
 
 /// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
@@ -69,6 +74,7 @@ internal static class Status
         LoumStatus.BadArgument => "a bad argument (null, negative length or unknown flag).",
         LoumStatus.AlreadyExists => "a component with this name is already registered.",
         LoumStatus.TooManyWorlds => "too many worlds alive at once (dispose them).",
+        LoumStatus.OutOfMemory => "out of native memory.",
         LoumStatus.Failed => "Flecs refused the operation.",
         LoumStatus.NotAPrefab => "not a prefab (only prefabs can be spawned, used as a base, or hold a shared component).",
         LoumStatus.NotAQuery => "not a live query of this world (disposed?).",

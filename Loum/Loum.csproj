@@ -20,6 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- loum_native's headers, for Loum.Generators' constants: LoumStatus and Native's LOUM_*
+         values come from them, never typed twice (decision 58). -->
+    <AdditionalFiles Include="Native/include/loum_*.h" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Loum.Tests" />
     <InternalsVisibleTo Include="Loum.Benchmarks" />
   </ItemGroup>

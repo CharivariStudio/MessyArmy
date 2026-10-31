@@ -1348,6 +1348,19 @@ with the other two, and a failure says which of the three moved.
   without the analyzer, a chunk kept past its loop fails loudly instead of reading reused memory.
   A loop written by hand must call the enumerator's `Dispose` in a `finally`: until it does, its
   query and world can't be disposed.
+- **C# never types a C constant** (decided 2026-10-31, decision 58). `LoumStatus`, `AbiVersion`
+  and the `LOUM_*` constants (`MaxTerms`, `DefaultLoops`, `LOUM_INOUT_*`...) were copies that
+  could drift: a renumbered status gives the wrong message, a changed limit lets C# accept what
+  the native side refuses. Loum.Generators now reads `loum_*.h` (AdditionalFiles of Loum.csproj)
+  and writes the values: `LoumStatuses` for the statuses, `Native` for the `#define`s, each with
+  its C comment as doc. The headers keep a plain form it reads (CppRules H1). Two parts stay
+  hand-written over the generated values: the `LoumStatus` enum's names, since `[LibraryImport]`'s
+  generator can't see a type another generator writes, and the public `Access` and `Source`
+  enums and `QueryBuilder`'s private `Oper`, whose values are `Native.InoutIn` and the like. A removed constant is then a
+  compile error; a status added in C and not in C# fails NativeSignatureTests, which also reads
+  the headers through clang (AST and preprocessor) and compares with what was generated, so the
+  generator and clang must agree. Generating the import signatures too was set aside (decision
+  56: a generator writes C's pointers back).
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.

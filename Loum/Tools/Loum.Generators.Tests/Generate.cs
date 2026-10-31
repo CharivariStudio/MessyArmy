@@ -1,6 +1,7 @@
 using Loum.Ecs;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Loum.Generators.Tests;
 
@@ -22,6 +23,19 @@ internal static class Generate
     /// <summary>Runs <paramref name="generator"/> on <paramref name="sources"/>, as assembly <paramref name="assembly"/>.</summary>
     internal static GeneratorDriver RunAs(string assembly, IIncrementalGenerator generator, params string[] sources) =>
         CSharpGeneratorDriver.Create(generator).RunGenerators(Compile(assembly, sources));
+
+    /// <summary>Runs <paramref name="generator"/> with <paramref name="files"/> as AdditionalFiles (a header's name and text).</summary>
+    internal static GeneratorDriver RunWithFiles(IIncrementalGenerator generator, params (string Name, string Text)[] files) =>
+        CSharpGeneratorDriver.Create([generator.AsSourceGenerator()],
+                additionalTexts: files.Select(file => (AdditionalText)new TextFile(file.Name, file.Text)))
+            .RunGenerators(Compile("Loum", []));
+
+    private sealed class TextFile(string path, string text) : AdditionalText
+    {
+        public override string Path => path;
+
+        public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(text);
+    }
 
     /// <summary>
     /// What the generator wrote for the sources (its files), the run's warnings and errors, and the

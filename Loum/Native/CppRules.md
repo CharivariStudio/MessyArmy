@@ -25,8 +25,23 @@ would refuse it.
 - **B4.** Every `extern "C"` function's body is `return boundary([&]() -> Status { ... });`. No
   exception crosses into C#, and `loum::Status` becomes `loum_status` nowhere else.
 - **B5.** No callback goes from native code into C#.
-- **B6.** A struct shared with C# has a `static_assert` on its size, and its C# twin a test of the
-  same size. Changing any header bumps `LOUM_ABI_VERSION` and `LoumNative.AbiVersion` together.
+- **B6.** A struct shared with C# has a `static_assert` on its size, and its C# twin is checked
+  field by field against the header (NativeSignatureTests). Changing any header bumps
+  `LOUM_ABI_VERSION`; C# reads it from the header, generated (decision 58).
+
+## H: the headers' constants
+
+C# never types a C value: Loum.Generators reads the headers and writes `LoumStatus`'s values and
+every `LOUM_*` constant (decision 58). So the headers keep the form it reads:
+
+- **H1.** A constant is `#define LOUM_NAME <integer>` (or `(-<integer>)`), one per line, with an
+  optional trailing `/* comment */`, which becomes its C# doc. Statuses are the one `enum`, one
+  `LOUM_NAME = <integer>,` per line. No computed values (`1 << 4`), no second enum, no name
+  twice. Any `#define LOUM_*` with a value or `enum` line in another form is an error at its line,
+  never skipped. *(generator errors LOUM1201 to LOUM1203; NativeSignatureTests compares the
+  generated constants with clang's own reading of every header)*
+- **H2.** A new status also gets its C# name in `LoumStatus` and a message in `Status.Describe`
+  (`[LibraryImport]` can't see a generated enum). *(test: NativeSignatureTests says which)*
 
 ## O: ownership and lifetime
 

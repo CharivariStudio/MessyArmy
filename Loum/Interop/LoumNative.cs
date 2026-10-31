@@ -13,8 +13,8 @@ namespace Loum.Interop;
 /// </summary>
 public static class LoumNative
 {
-    /// <summary>The <c>LOUM_ABI_VERSION</c> of <c>loum_native.h</c> this code was written for.</summary>
-    internal const int AbiVersion = 13;
+    /// <summary>The <c>LOUM_ABI_VERSION</c> of <c>loum_native.h</c> this code was built with (generated, decision 58).</summary>
+    internal const int AbiVersion = Native.AbiVersion;
 
     internal const string Library = "loum_native";
 

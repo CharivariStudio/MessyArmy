@@ -8,22 +8,22 @@ namespace Loum.Ecs;
 public enum Access
 {
     /// <summary>Written when owned, read when shared (Flecs' default).</summary>
-    Default = 0,
+    Default = Native.InoutDefault,
     /// <summary>Read only.</summary>
-    Read = 1,
+    Read = Native.InoutIn,
     /// <summary>Written only, never read.</summary>
-    Write = 2,
+    Write = Native.InoutOut,
     /// <summary>Read and written, as a span is.</summary>
-    ReadWrite = 3,
+    ReadWrite = Native.InoutInout,
 }
 
 /// <summary>Where a term's component may come from.</summary>
 public enum Source
 {
     /// <summary>The entity, or up its <c>is</c> chain for shared components.</summary>
-    Default = 0,
+    Default = Native.SourceDefault,
     /// <summary>The entity itself only.</summary>
-    Self = 1,
+    Self = Native.SourceSelf,
 }
 
 /// <summary>
@@ -112,7 +112,7 @@ public sealed class QueryBuilder
         return this;
     }
 
-    private enum Oper { And = 0, Optional = 1, Not = 2 }
+    private enum Oper { And = Native.OperAnd, Optional = Native.OperOptional, Not = Native.OperNot }
 }
 
 /// <summary>

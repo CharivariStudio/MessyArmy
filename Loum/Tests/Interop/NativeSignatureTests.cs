@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Loum.Ecs;
 using Loum.Interop;
 using Loum.Tests.Support;
@@ -38,6 +39,111 @@ public class NativeSignatureTests
         var problems = Compare(Imports(typeof(RawNative)), Raw);
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Fact]
+    public void The_generated_constants_are_the_headers_own()
+    {
+        // Two readers of the headers must agree (decision 58): clang here, Loum.Generators for the C#.
+        var problems = new List<string>();
+        Compare("status", ReadStatuses(problems), Constants(typeof(LoumStatuses)), problems);
+        Compare("#define", ReadDefines(problems), Constants(typeof(Native)), problems);
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Fact]
+    public void Every_status_has_its_CSharp_name_and_message()
+    {
+        // CppRules H2: the LoumStatus enum's names and Describe's messages are hand-written.
+        var problems = new List<string>();
+        foreach (var (name, value) in Constants(typeof(LoumStatuses)))
+        {
+            if (!Enum.TryParse<LoumStatus>(name, out var member) || (long)member != value)
+                problems.Add($"LoumStatus has no member {name} = {value}: add it, `{name} = LoumStatuses.{name},`");
+            else if (member != LoumStatus.Ok && Status.Describe(member).StartsWith("unknown status", StringComparison.Ordinal))
+                problems.Add($"Status.Describe has no message for {name}");
+        }
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    private static void Compare(string kind, Dictionary<string, long> c, Dictionary<string, long> csharp, List<string> problems)
+    {
+        foreach (var (name, value) in c)
+        {
+            var member = Pascal(name);
+            if (!csharp.TryGetValue(member, out var generated)) problems.Add($"{kind} {name} = {value}: not generated ({member})");
+            else if (generated != value) problems.Add($"{kind} {name}: {value} in C, {generated} generated");
+        }
+        var names = c.Keys.Select(Pascal).ToHashSet();
+        problems.AddRange(csharp.Keys.Where(member => !names.Contains(member)).Select(member => $"{kind} {member}: generated, not in the headers"));
+    }
+
+    // LOUM_NOT_A_PREFAB: NotAPrefab, written apart from the generator's own, on purpose.
+    private static string Pascal(string name) =>
+        string.Concat(name["LOUM_".Length..].Split('_').Where(part => part.Length > 0)
+            .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
+
+    private static Dictionary<string, long> Constants(Type type) =>
+        type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            .Where(field => field.IsLiteral && (field.FieldType == typeof(int) || field.FieldType == typeof(long)))
+            .ToDictionary(field => field.Name, field => Convert.ToInt64(field.GetRawConstantValue()));
+
+    // The status enum's constants, as clang evaluates them.
+    private static Dictionary<string, long> ReadStatuses(List<string> problems)
+    {
+        var (exit, output) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"], IncludeEveryHeader());
+        Assert.True(exit == 0, output);
+        using var dump = JsonDocument.Parse(output);
+        var values = new Dictionary<string, long>();
+        foreach (var declaration in dump.RootElement.GetProperty("inner").EnumerateArray())
+        {
+            if (declaration.GetProperty("kind").GetString() != "EnumDecl" || !declaration.TryGetProperty("inner", out var constants)) continue;
+            foreach (var constant in constants.EnumerateArray().Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl"))
+            {
+                var name = constant.GetProperty("name").GetString()!;   // !: every constant has a name
+                if (!name.StartsWith("LOUM_", StringComparison.Ordinal)) continue;
+                // A constant written with its value has it, evaluated, in its first child.
+                if (!constant.TryGetProperty("inner", out var evaluated) || !evaluated[0].TryGetProperty("value", out var value))
+                {
+                    problems.Add($"status {name} has no written value (CppRules H1)");
+                    continue;
+                }
+                values[name] = long.Parse(value.GetString()!, System.Globalization.CultureInfo.InvariantCulture);   // !: clang writes it as text
+            }
+        }
+        Assert.True(values.Count > 0, "clang found no status in the headers");
+        return values;
+    }
+
+    // Every LOUM_* macro with a number, as the preprocessor sees it. Any other LOUM_* macro must be
+    // an include guard (empty) or one of the export macros: a computed one (1 << 4) would be
+    // skipped by the generator, so the headers keep plain numbers (CppRules H1).
+    private static Dictionary<string, long> ReadDefines(List<string> problems)
+    {
+        var (exit, output) = Clang(["-x", "c", "-std=c11", "-dM", "-E", "-"], IncludeEveryHeader());
+        Assert.True(exit == 0, output);
+        var values = new Dictionary<string, long>();
+        foreach (var line in output.Split('\n'))
+        {
+            var parts = line.Trim().Split(' ', 3);
+            if (parts.Length < 2 || parts[0] != "#define" || !parts[1].StartsWith("LOUM_", StringComparison.Ordinal)) continue;
+            if (parts[1].Contains('('))
+            {
+                problems.Add($"#define {parts[1]}: a macro with parameters, not a constant (CppRules H1)");
+                continue;
+            }
+            var text = parts.Length == 3 ? parts[2].Trim() : "";
+            // Decimal only, as the generator reads it: a leading zero would be C's octal.
+            var plain = Regex.Match(text, @"^(?:\((-?(?:0|[1-9][0-9]*))\)|(-?(?:0|[1-9][0-9]*)))$");
+            if (plain.Success && long.TryParse(plain.Groups[1].Success ? plain.Groups[1].Value : plain.Groups[2].Value,
+                    System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value))
+                values[parts[1]] = value;
+            else if (text.Length > 0 && parts[1] is not ("LOUM_API" or "LOUM_NODISCARD"))
+                problems.Add($"#define {parts[1]} {text}: not a plain number, so not generated (CppRules H1)");
+        }
+        return values;
     }
 
     [Fact]
@@ -149,22 +255,28 @@ public class NativeSignatureTests
 
     private sealed record CFunction(string Return, (string Name, string Type)[] Parameters);
 
+    // Every header the generator reads (loum_*.h), included in order: clang sees all of them, not
+    // only what one of them includes.
+    private static string IncludeEveryHeader() =>
+        string.Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")
+            .Select(Path.GetFileName).Order(StringComparer.Ordinal).Select(name => $"#include \"{name}\"\n"));
+
     // Every loum_* function the headers declare, as clang sees it.
     private static Dictionary<string, CFunction> ReadHeaders()
     {
-        var (exit, output) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"],
-            "#include \"loum_ecs.h\"\n");
+        var (exit, output) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"], IncludeEveryHeader());
         Assert.True(exit == 0, output);
         using var dump = JsonDocument.Parse(output);
         var functions = new Dictionary<string, CFunction>();
         foreach (var declaration in dump.RootElement.GetProperty("inner").EnumerateArray())
         {
             if (declaration.GetProperty("kind").GetString() != "FunctionDecl") continue;
-            var name = declaration.GetProperty("name").GetString()!;
+            var name = declaration.GetProperty("name").GetString()!;   // !: clang names every function
             if (!name.StartsWith("loum_", StringComparison.Ordinal)) continue;
-            var type = declaration.GetProperty("type").GetProperty("qualType").GetString()!;
+            var type = declaration.GetProperty("type").GetProperty("qualType").GetString()!;   // !: and types it
             var parameters = declaration.TryGetProperty("inner", out var inner)
                 ? inner.EnumerateArray().Where(p => p.GetProperty("kind").GetString() == "ParmVarDecl")
+                    // !: the headers name every parameter (B1), and clang types each
                     .Select(p => (p.GetProperty("name").GetString()!, p.GetProperty("type").GetProperty("qualType").GetString()!)).ToArray()
                 : [];
             functions[name] = new CFunction(type[..type.IndexOf(" (", StringComparison.Ordinal)], parameters);

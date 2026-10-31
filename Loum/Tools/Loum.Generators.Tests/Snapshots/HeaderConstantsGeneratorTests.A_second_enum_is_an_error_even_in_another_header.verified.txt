@@ -1,0 +1,17 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: include\loum_ecs.h: (0,0)-(0,6),
+      Message: an enum besides the statuses' (at loum_native.h:1): the only enum is loum_status's values, other constants are #defines; this one's values aren't generated (CppRules H1, decision 58),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1203,
+        Title: The headers have one enum, the statuses,
+        MessageFormat: an enum besides the statuses' (at {0}): the only enum is loum_status's values, other constants are #defines; this one's values aren't generated (CppRules H1, decision 58),
+        Category: Loum.Native,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

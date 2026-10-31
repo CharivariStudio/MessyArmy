@@ -12,15 +12,7 @@ namespace Loum.Interop;
 /// </summary>
 internal static partial class Native
 {
-    internal const int InstantiateOverride = 0;
-    internal const int InstantiateInherit = 1;
-
-    internal const int DefaultLoops = 16;
-    internal const int MaxLoops = 256;
-    internal const int DefaultPendingDeletes = 1024;
-    internal const int MaxPendingDeletes = 65536;
-    internal const int MaxComponentSize = 65536;
-    internal const int MaxComponentAlignment = 16;
+    // The LOUM_* constants (MaxTerms, DefaultLoops...) are generated from the headers (decision 58).
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_world_new(int maxLoops, int maxPendingDeletes, out ulong world);
@@ -90,10 +82,6 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
-
-    internal const int MaxTerms = 16;
-    internal const int MaxVars = 8;
-    internal const int NoVar = -1;
 
     /// <summary>A query of <paramref name="terms"/>.</summary>
     internal static LoumStatus QueryNew(ulong world, ReadOnlySpan<LoumTerm> terms, out ulong query) =>

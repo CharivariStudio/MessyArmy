@@ -1283,6 +1283,17 @@ with the other two, and a failure says which of the three moved.
   behaviour that only struct padding made harmless. So `count_flecs_allocations`
   (`src/allocations.cpp`) sets Flecs' malloc, calloc, realloc and free (its OS API) once, before
   the first world, to functions that count atomically, in the same file as our own count.
+- **Sanitizers in CI** (decided 2026-10-31, decision 53). Reviews read code; some bugs only show
+  when it runs (decision 52's was found in a compiler warning, not by a reviewer). The
+  `clang-sanitize` preset builds loum_native, Flecs included, with AddressSanitizer (out of
+  bounds, use after free, double free) and UBSan (overflow, misaligned or mis-sized access, bad
+  cast), optimised with debug info, and `Loum/Tools/Sanitize` runs every test against it: ASan's
+  shared runtime is preloaded into the test processes only, with its leak report off (the .NET
+  runtime keeps memory until exit) and .NET's SIGSEGV handling left alone. A finding aborts the
+  run with its stack. Linux only, a fourth test pass of the Linux CI job. Proven on purpose with a
+  heap overflow (caught by UBSan's object-size check) and a use after free (caught by ASan).
+  ThreadSanitizer can't run inside .NET, whose runtime and JIT it can't instrument: races wait
+  for C++ tests of their own (with the first kernels).
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.

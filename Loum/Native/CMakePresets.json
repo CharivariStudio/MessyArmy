@@ -33,6 +33,15 @@
       }
     },
     {
+      "name": "clang-sanitize",
+      "inherits": "clang",
+      "displayName": "Clang, optimised with debug info, AddressSanitizer and UBSan on Flecs and ours (Linux; used by Loum/Tools/Sanitize)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "LOUM_SANITIZE": "ON"
+      }
+    },
+    {
       "name": "ide",
       "hidden": true,
       "inherits": "clang-debug",
@@ -164,6 +173,10 @@
     {
       "name": "clang-coverage",
       "configurePreset": "clang-coverage"
+    },
+    {
+      "name": "clang-sanitize",
+      "configurePreset": "clang-sanitize"
     },
     {
       "name": "ide-windows",

@@ -121,6 +121,12 @@ jobs:
       # but Flecs rejects aborts the run.
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
+      # The tests again, against the library built with AddressSanitizer and UBSan, Flecs included
+      # (decision 53): an out-of-bounds access, a use after free, an overflow or a misaligned access
+      # aborts the run with its stack. Linux only: the sanitizers barely exist for llvm-mingw.
+      - name: Test, native sanitized (ASan, UBSan)
+        if: matrix.os == 'linux'
+        run: dotnet run --file Loum/Tools/Sanitize/Sanitize.cs
 
       # The build servers outlive the job and keep files open; on Windows that stops the runner
       # from cleaning the work folder. Always run, even after a failure.

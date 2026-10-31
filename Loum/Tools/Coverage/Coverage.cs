@@ -120,5 +120,5 @@ Process Start(string file, string arguments, string? workingDirectory, Dictionar
         RedirectStandardOutput = redirect,
     };
     foreach (var (key, value) in environment ?? []) info.Environment[key] = value;
-    return Process.Start(info)!;
+    return Process.Start(info)!;   // !: null only when UseShellExecute reuses a process, which is off here
 }

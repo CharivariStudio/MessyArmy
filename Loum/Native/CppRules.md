@@ -101,6 +101,9 @@ would refuse it.
   function only reads (`const void* value`). *(tidy: locals, pointees, member functions, pointer
   parameters; the reviewer: reference parameters and the C headers)*
 - **T1.** Every status a native function can return has a test from C# that provokes it.
-- **T2.** The tests run against both native builds: the Release library (what ships: no Flecs
+- **T2.** The tests run against two native builds: the Release library (what ships: no Flecs
   asserts, only our checks guard it) and the debug one (`-p:LoumNativePreset=clang-debug`: Flecs'
-  asserts on, so a call our checks wrongly let through aborts). CI runs both.
+  asserts on, so a call our checks wrongly let through aborts). CI runs both, and on Linux a
+  third: AddressSanitizer and UBSan on Flecs and ours (`dotnet run --file
+  Loum/Tools/Sanitize/Sanitize.cs`, decision 53), where a memory error or undefined behaviour
+  aborts the run.

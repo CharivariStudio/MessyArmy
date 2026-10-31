@@ -87,3 +87,28 @@ if(LOUM_COVERAGE)
   target_compile_options(loum_sources PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(loum_native PRIVATE -fprofile-instr-generate)
 endif()
+
+# Sanitizers (the clang-sanitize preset, Linux): AddressSanitizer and UBSan on Flecs and on our
+# sources, decision 53. The tests load this library into .NET, so the ASan runtime is the shared
+# one, preloaded into the test process by the Sanitize tool (Loum/Tools/Sanitize); any finding
+# aborts the run. ThreadSanitizer can't run inside .NET: it waits for C++ tests of their own.
+# What it can't see here, both from our operator new and libstdc++ being local to the library:
+# - new/delete mismatches (new[] freed by delete, a wrong sized delete): our operator new
+#   (allocations.cpp) calls malloc, so ASan sees every block as a malloc. Overflows and use after
+#   free are caught; mismatches are what O1 (no raw new or delete) keeps out.
+# - an exception thrown inside the static libstdc++ (std::string's length_error) skips ASan's
+#   __cxa_throw hook, so its unwinding may leave stack poisoning behind: if a run ever aborts on a
+#   stack overflow after such a throw, suspect this first.
+# If a UBSan check fires inside Flecs, exclude flecs.c for that check (-fsanitize-ignorelist),
+# never the check for our code too.
+option(LOUM_SANITIZE "Build with AddressSanitizer and UBSan (Clang, Linux)" OFF)
+if(LOUM_SANITIZE)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "LOUM_SANITIZE needs Clang on Linux")
+  endif()
+  foreach(target loum_sources loum_native)
+    target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
+                                             -fno-omit-frame-pointer)
+  endforeach()
+  target_link_options(loum_native PRIVATE -fsanitize=address,undefined -shared-libsan)
+endif()

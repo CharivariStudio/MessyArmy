@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -18,6 +17,7 @@
 #include <string_view>
 #include <utility>
 
+#include "allocations.hpp"
 #include "iterations.hpp"
 #include "loum_native.h"
 #include "status.hpp"
@@ -320,11 +320,7 @@ auto loum_ecs_world_free(loum_world world) -> loum_status {
 auto loum_ecs_allocations(std::int64_t* out) -> loum_status {
     return boundary([&]() -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        // Flecs increments these atomically (FLECS_ACCURATE_COUNTERS, set in CMakeLists.txt): read them so.
-        const auto read = [](std::int64_t& counter) -> std::int64_t {
-            return std::atomic_ref<std::int64_t>{counter}.load(std::memory_order_relaxed);
-        };
-        *out = read(ecs_os_api_malloc_count) + read(ecs_os_api_calloc_count) + read(ecs_os_api_realloc_count);
+        *out = loum::flecs_allocations();
         return Status::ok;
     });
 }

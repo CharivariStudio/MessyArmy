@@ -29,7 +29,7 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_new(int32_t max_loops, int32_
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_world_free(loum_world world);
 
 /* How many allocations Flecs has made in this process, every world together: its malloc, calloc
- * and realloc calls, which our build makes it count atomically. For tests and benchmarks: two
+ * and realloc calls, counted atomically by the allocator we give it. For tests and benchmarks: two
  * readings around a tick tell whether it allocated, provided no other thread uses Flecs meanwhile
  * (decision 49). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_allocations(int64_t* out);

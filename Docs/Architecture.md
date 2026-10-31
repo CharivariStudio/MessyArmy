@@ -1243,7 +1243,8 @@ while the code is small, by two tools; a frame profiler (Tracy) comes with the t
 - **Allocation guards in the tests.** `AllocationGuard.AssertNone` (`Loum/Tests/Support`) runs a
   piece of per-tick work once to warm up, then a thousand times between two readings of its
   counters: the bytes the GC handed the thread, Flecs' own malloc, calloc and realloc count
-  (`loum_ecs_allocations`, made atomic by `FLECS_ACCURATE_COUNTERS`) and, since decision 51, our
+  (`loum_ecs_allocations`, counted by the allocator we give Flecs, decision 52) and, since
+  decision 51, our
   own C++'s. Any of them moving fails the test.
   `AllocationTests` covers a generated query's loop with its writes, `Get`/`Set`/`Has` of
   existing values and nested loops; every new hot path gets a case there. The guards found two
@@ -1275,6 +1276,13 @@ with the other two, and a failure says which of the three moved.
   (`src/exports.map`) exports only `loum_*` and binds every other symbol inside the library, so
   the .NET runtime and other libraries keep their own `operator new` (and the static libstdc++
   is no longer exported either); a DLL exports only `LOUM_API` by itself.
+- **Flecs allocates through our counting functions** (decided 2026-10-31, decision 52). Flecs'
+  own counters are plain increments, wrong as soon as two threads allocate, and its
+  `FLECS_ACCURATE_COUNTERS` option is broken in the version we pin: it applies 64-bit atomic
+  increments to 32-bit fields (`ecs_query_t::eval_count`, `ecs_map_t::change_count`), undefined
+  behaviour that only struct padding made harmless. So `count_flecs_allocations`
+  (`src/allocations.cpp`) sets Flecs' malloc, calloc, realloc and free (its OS API) once, before
+  the first world, to functions that count atomically, in the same file as our own count.
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.

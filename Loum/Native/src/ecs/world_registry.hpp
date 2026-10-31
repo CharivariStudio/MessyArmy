@@ -75,7 +75,7 @@ private:
     }
 
     std::array<Slot, capacity> slots_{};
-    std::mutex mutex_;   // guards create and destroy; find only reads atomics
+    std::mutex mutex_;   // guards create and destroy, Flecs' ecs_init and ecs_fini with them; find only reads atomics
 };
 
 // The one registry of the library.

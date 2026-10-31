@@ -1,41 +1,125 @@
-using YamlDotNet.RepresentationModel;
-
 namespace Loum.Authoring;
 
-public enum Severity
+/// <summary>How bad a diagnostic is, for the developer and the designer.</summary>
+internal enum Severity
 {
+    /// <summary>Data the code can't use: a syntax error, a missing required field, a wrong type.</summary>
     Error,
+
+    /// <summary>Data the code can use but probably isn't what was meant.</summary>
     Warning,
+
+    /// <summary>
+    /// A word, field or section the designer wrote that has no code yet: the developer's to-do
+    /// (decisions 76 and 79), shown in blue by the language server (decision 81).
+    /// </summary>
+    New,
 }
 
-/// <summary>One problem found in a data file, with its 1-based position.</summary>
-public sealed record Diagnostic(Severity Severity, string Message, int Line, int Column)
+/// <summary>Where something is in a data file: 1-based lines and columns, the end exclusive.</summary>
+/// <param name="File">The file's path relative to the data folder, with <c>/</c> separators.</param>
+internal readonly record struct SourceRange(string File, int Line, int Column, int EndLine, int EndColumn)
 {
-    public override string ToString() =>
-        $"{Line}:{Column}: {(Severity == Severity.Error ? "error" : "warning")}: {Message}";
+    /// <summary><c>units.yaml:12</c>: how a message points at another place.</summary>
+    public string Place => $"{File}:{Line}";
+
+    /// <inheritdoc/>
+    public override string ToString() => $"{File}:{Line}:{Column}";
 }
 
-/// <summary>Collects diagnostics while a data file is loaded and checked.</summary>
-public sealed class Diagnostics
+/// <summary>One problem or to-do found in the data.</summary>
+/// <param name="Subject">
+/// For <see cref="Severity.New"/>, the dotted path of what has no code yet (<c>destructible</c>,
+/// <c>needs.hunger.decy</c>): <c>check</c> groups the to-dos by it. Empty otherwise.
+/// </param>
+internal sealed record Diagnostic(Severity Severity, string Message, SourceRange Range, string Subject = "")
 {
-    private readonly List<Diagnostic> _items = new();
+    /// <inheritdoc/>
+    public override string ToString() => $"{Range}: {Name(Severity)}: {Message}";
 
-    public IReadOnlyList<Diagnostic> Items => _items;
-    public IEnumerable<Diagnostic> Errors => _items.Where(d => d.Severity == Severity.Error);
-    public IEnumerable<Diagnostic> Warnings => _items.Where(d => d.Severity == Severity.Warning);
-    public bool HasErrors => _items.Any(d => d.Severity == Severity.Error);
-
-    public void Error(YamlNode? at, string message) => Add(Severity.Error, at, message);
-
-    public void Warning(YamlNode? at, string message) => Add(Severity.Warning, at, message);
-
-    public void Add(Severity severity, int line, int column, string message) =>
-        _items.Add(new Diagnostic(severity, message, line, column));
-
-    private void Add(Severity severity, YamlNode? at, string message)
+    private static string Name(Severity severity) => severity switch
     {
-        var line = at is null ? 0 : Convert.ToInt32(at.Start.Line);
-        var column = at is null ? 0 : Convert.ToInt32(at.Start.Column);
-        Add(severity, line, column, message);
+        Severity.Error => "error",
+        Severity.Warning => "warning",
+        _ => "new",
+    };
+}
+
+/// <summary>Collects the diagnostics of a load: every one is reported, never only the first.</summary>
+internal sealed class Diagnostics
+{
+    private readonly List<Diagnostic> _items = [];
+
+    /// <summary>Every diagnostic, by file, then line, then column, then the order they were found.</summary>
+    public IReadOnlyList<Diagnostic> Items
+    {
+        get
+        {
+            List<(Diagnostic Item, int Index)> sorted = _items.Select((item, index) => (Item: item, Index: index)).ToList();
+            sorted.Sort(static (a, b) =>
+            {
+                var order = string.CompareOrdinal(a.Item.Range.File, b.Item.Range.File);
+                if (order == 0) order = a.Item.Range.Line.CompareTo(b.Item.Range.Line);
+                if (order == 0) order = a.Item.Range.Column.CompareTo(b.Item.Range.Column);
+                return order != 0 ? order : a.Index.CompareTo(b.Index);   // every tie broken (D5)
+            });
+            return [.. sorted.Select(pair => pair.Item)];
+        }
+    }
+
+    /// <summary>The errors, in the order of <see cref="Items"/>.</summary>
+    public IEnumerable<Diagnostic> Errors => Items.Where(d => d.Severity == Severity.Error);
+
+    /// <summary>The warnings, in the order of <see cref="Items"/>.</summary>
+    public IEnumerable<Diagnostic> Warnings => Items.Where(d => d.Severity == Severity.Warning);
+
+    /// <summary>What the designer wrote that has no code yet, in the order of <see cref="Items"/>.</summary>
+    public IEnumerable<Diagnostic> New => Items.Where(d => d.Severity == Severity.New);
+
+    /// <summary>True once any error is reported: such data never makes a sim (decision 69).</summary>
+    public bool HasErrors => _items.Exists(d => d.Severity == Severity.Error);
+
+    /// <summary>
+    /// The to-dos grouped by what has no code yet, in ordinal order of the subject, each with every
+    /// place it's used: <c>check</c>'s list for the developer (decision 76).
+    /// </summary>
+    public IReadOnlyList<(string Subject, IReadOnlyList<SourceRange> Places)> NewBySubject()
+    {
+        // Sorted by subject, ties kept in Items order (a stable sort over a list already in it).
+        List<(Diagnostic Item, int Index)> news = New.Select((item, index) => (Item: item, Index: index)).ToList();
+        news.Sort(static (a, b) =>
+        {
+            var order = string.CompareOrdinal(a.Item.Subject, b.Item.Subject);
+            return order != 0 ? order : a.Index.CompareTo(b.Index);
+        });
+        var groups = new List<(string Subject, IReadOnlyList<SourceRange> Places)>();
+        var places = new List<SourceRange>();
+        for (var i = 0; i < news.Count; i++)
+        {
+            places.Add(news[i].Item.Range);
+            if (i + 1 < news.Count && news[i + 1].Item.Subject == news[i].Item.Subject) continue;
+            groups.Add((news[i].Item.Subject, places));
+            places = [];
+        }
+        return groups;
+    }
+
+    /// <summary>Reports data the code can't use.</summary>
+    public void Error(SourceRange at, string message) => _items.Add(new Diagnostic(Severity.Error, message, at));
+
+    /// <summary>Reports data that is usable but probably not what was meant.</summary>
+    public void Warning(SourceRange at, string message) => _items.Add(new Diagnostic(Severity.Warning, message, at));
+
+    /// <summary>
+    /// Reports something with no code yet, "<c>destructible</c> isn't implemented yet", with a
+    /// "did you mean" when a known name is close (decision 76).
+    /// </summary>
+    /// <param name="subject">The dotted path of what has no code, as <c>check</c> groups it.</param>
+    /// <param name="known">The names that are implemented at this place, for the hint.</param>
+    public void NotImplemented(SourceRange at, string subject, string name, IEnumerable<string> known)
+    {
+        var message = $"`{subject}` isn't implemented yet";
+        if (Suggestions.Closest(name, known) is { } closest) message += $": did you mean `{closest}`?";
+        _items.Add(new Diagnostic(Severity.New, message, at, subject));
     }
 }

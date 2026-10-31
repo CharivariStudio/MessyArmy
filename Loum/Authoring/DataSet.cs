@@ -1,0 +1,169 @@
+namespace Loum.Authoring;
+
+/// <summary>A section the game's code declares: its name, and whether it's one block or entries keyed by id.</summary>
+/// <param name="Single">
+/// True for a section that is one block across all files (<c>sim:</c>); false for a section of
+/// entries keyed by id (<c>units:</c>), which may spread over several files.
+/// </param>
+internal sealed record SectionShape(string Name, bool Single);
+
+/// <summary>One entry of a section: a family, a unit, a building...</summary>
+/// <param name="Key">The id as written, for messages pointing at it.</param>
+/// <param name="Fields">The entry's fields; empty for an entry written with nothing under it.</param>
+internal sealed record DataEntry(string Section, string Id, DataValue Key, DataMap Fields);
+
+/// <summary>
+/// The game data: every <c>*.yaml</c> of a folder, merged (decision 70). Any file may hold any
+/// sections, and a section of entries may spread over several files. An id is unique within its
+/// section across all files, and entries come in ordinal order of their ids, so which file
+/// holds an entry changes nothing. A section the code doesn't declare is reported as new.
+/// </summary>
+internal sealed class DataSet
+{
+    private readonly Dictionary<string, List<DataEntry>> _entries;
+    private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
+    private readonly Dictionary<string, SectionShape> _shapes;
+
+    private DataSet(Dictionary<string, List<DataEntry>> entries, Dictionary<string, (DataValue Key, DataMap Fields)> singles,
+        Dictionary<string, SectionShape> shapes)
+    {
+        _entries = entries;
+        _singles = singles;
+        _shapes = shapes;
+    }
+
+    /// <summary>
+    /// Reads every <c>*.yaml</c> under <paramref name="folder"/>, its subfolders included. A file
+    /// that can't be read (a broken link, no permission) is an error, and the others still load.
+    /// </summary>
+    public static DataSet LoadFolder(string folder, IReadOnlyList<SectionShape> sections, Diagnostics diagnostics)
+    {
+        var files = new List<(string File, string Text)>();
+        foreach (var path in Directory.EnumerateFiles(folder, "*.yaml", SearchOption.AllDirectories))
+        {
+            if (!path.EndsWith(".yaml", StringComparison.Ordinal)) continue;   // Windows' pattern also matches `.yamlx`
+            var file = Path.GetRelativePath(folder, path).Replace('\\', '/');
+            try
+            {
+                files.Add((file, File.ReadAllText(path)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                diagnostics.Error(new SourceRange(file, 1, 1, 1, 1), $"Couldn't read the file: {e.Message}");
+            }
+        }
+        return Load(files, sections, diagnostics);
+    }
+
+    /// <summary>Merges files given as text: <c>File</c> is the path messages show, each one given once.</summary>
+    public static DataSet Load(IReadOnlyList<(string File, string Text)> files, IReadOnlyList<SectionShape> sections, Diagnostics diagnostics)
+    {
+        var shapes = new Dictionary<string, SectionShape>(StringComparer.Ordinal);
+        foreach (var shape in sections)
+            if (!shapes.TryAdd(shape.Name, shape))
+                throw new ArgumentException($"The section `{shape.Name}` is declared twice: declare each section once.", nameof(sections));
+        List<string> names = [.. sections.Select(shape => shape.Name)];
+
+        var entries = new Dictionary<string, List<DataEntry>>(StringComparer.Ordinal);
+        var singles = new Dictionary<string, (DataValue Key, DataMap Fields)>(StringComparer.Ordinal);
+        foreach (var shape in sections)
+            if (!shape.Single) entries.Add(shape.Name, []);
+
+        // Files in ordinal order of their paths: of two places, the later one is reported, the same on every machine.
+        List<(string File, string Text)> ordered = [.. files];
+        ordered.Sort(static (a, b) => string.CompareOrdinal(a.File, b.File));
+        for (var i = 1; i < ordered.Count; i++)
+            if (ordered[i].File == ordered[i - 1].File)
+                throw new ArgumentException($"The file `{ordered[i].File}` is given twice: give each file once.", nameof(files));
+        var firstAt = new Dictionary<(string Section, string Id), DataValue>();
+
+        foreach (var (file, text) in ordered)
+        {
+            if (DataParser.Parse(file, text, diagnostics) is not { } root) continue;
+            foreach (var (key, value) in root.Pairs)
+            {
+                if (!shapes.TryGetValue(key.Text, out var shape))
+                {
+                    diagnostics.NotImplemented(key.Range, key.Text, key.Text, names);
+                    continue;
+                }
+                if (shape.Single) AddSingle(key, value, singles, diagnostics);
+                else AddEntries(key, value, entries[shape.Name], firstAt, diagnostics);
+            }
+        }
+
+        foreach (var shape in sections)
+            if (!shape.Single) entries[shape.Name].Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
+        return new DataSet(entries, singles, shapes);
+    }
+
+    /// <summary>The entries of a section declared with entries, in ordinal order of their ids.</summary>
+    public IReadOnlyList<DataEntry> Entries(string section) =>
+        _entries.TryGetValue(section, out var list) ? list : throw Undeclared(section, single: false);
+
+    /// <summary>A section declared as one block, or null if no file writes it.</summary>
+    public DataMap? Single(string section)
+    {
+        if (!_shapes.TryGetValue(section, out var shape) || !shape.Single) throw Undeclared(section, single: true);
+        return _singles.TryGetValue(section, out var block) ? block.Fields : null;
+    }
+
+    private ArgumentException Undeclared(string section, bool single) =>
+        new(_shapes.TryGetValue(section, out var shape)
+                ? $"`{section}` is declared {(shape.Single ? "as one block: read it with Single" : "with entries: read it with Entries")}."
+                : $"`{section}` isn't declared: add `new SectionShape(\"{section}\", Single: {(single ? "true" : "false")})` to the sections the data is loaded with.",
+            nameof(section));
+
+    private static void AddSingle(DataValue key, DataNode value, Dictionary<string, (DataValue Key, DataMap Fields)> singles, Diagnostics diagnostics)
+    {
+        if (singles.TryGetValue(key.Text, out var first))
+        {
+            diagnostics.Error(key.Range, $"`{key.Text}` is already written at {first.Key.Range.Place}: it's one block across all files.");
+            return;
+        }
+        switch (value)
+        {
+            case DataMap map:
+                singles.Add(key.Text, (key, map));
+                break;
+            case DataValue { IsNull: true }:
+                singles.Add(key.Text, (key, new DataMap(value.Range, [])));
+                break;
+            default:
+                diagnostics.Error(value.Range, $"`{key.Text}` is a map of fields.");
+                break;
+        }
+    }
+
+    private static void AddEntries(DataValue section, DataNode value, List<DataEntry> into,
+        Dictionary<(string, string), DataValue> firstAt, Diagnostics diagnostics)
+    {
+        if (value is DataValue { IsNull: true }) return;
+        if (value is not DataMap map)
+        {
+            diagnostics.Error(value.Range, $"`{section.Text}` is a map of entries keyed by id.");
+            return;
+        }
+        foreach (var (id, fields) in map.Pairs)
+        {
+            if (firstAt.TryGetValue((section.Text, id.Text), out var first))
+            {
+                diagnostics.Error(id.Range, $"`{id.Text}` is already in `{section.Text}` at {first.Range.Place}: an id is unique in its section across all files.");
+                continue;
+            }
+            switch (fields)
+            {
+                case DataMap entry:
+                    into.Add(new DataEntry(section.Text, id.Text, id, entry));
+                    break;
+                case DataValue { IsNull: true }:
+                    into.Add(new DataEntry(section.Text, id.Text, id, new DataMap(fields.Range, [])));
+                    break;
+                default:
+                    diagnostics.Error(fields.Range, $"`{id.Text}` is a map of fields (`name:`, `is:`...).");
+                    continue;
+            }
+            firstAt.Add((section.Text, id.Text), id);
+        }
+    }
+}

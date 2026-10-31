@@ -156,8 +156,8 @@ Messy/                             the repo, and the Godot project root (res://)
 - **`.uid` files:** Godot writes one next to every `.cs` it sees. Only scripts that scenes attach
   need theirs in git, so `.gitignore` drops `*.cs.uid` except under `addons/` and
   `Messy/Presenter/`.
-- **Exports:** an export filter adds `Messy/Data/*.yaml`, since the engine loads `GD.yaml` at run
-  time (mods); another excludes `Loum/`, `Docs/`, the tests and the sources outside the game.
+- **Exports:** our `Messy/Data/*.yaml` isn't exported, since a release runs the content baked
+  into `Messy.Content` (decision 82) and only mods are YAML at run time; an export filter excludes `Loum/`, `Docs/`, the tests and the sources outside the game.
 - **The direction stays one way:** Messy depends on Loum, never the reverse (the analyzer's
   `Loum.*` → `Messy.*` check). When the RTS starts, `git filter-repo` keeps `Loum/` and
   `addons/loum_godot/` with their history to make Loum's own repo.
@@ -700,6 +700,37 @@ back into C# everywhere.
   its own concrete non-generic type (an interface would give several systems one stream, a
   generic type's name carries assembly versions). Renaming a system type reseeds its stream. Generated systems and delegates were
   set aside: more magic between the code and what runs, or state hidden in closures.
+- **Pure.DI wires the game, with a boundary around the sim** (decided 2026-10-31, decision
+  64). Each program (the game, the headless runner, the tools) has a Pure.DI composition root:
+  a source generator writes the wiring as plain `new` calls at build time, so a missing or
+  circular dependency is a build error, and there's no reflection to behave differently in
+  .NET, Godot or Unity. It wires the game's services freely (sounds, UI, input, presenters,
+  saves) and builds the systems too: their constructor dependencies come from the composition,
+  and the generated factories go to `sim.Add`, so a system is still its own concrete type
+  (decision 62). A system receives only sim-safe things: its `SystemSetup`, read-only game
+  definitions and other sim services, never a sound, UI or presentation service; it talks to
+  those through presentation events. The build enforces the boundary through project references
+  (decision 65): `Messy.Game` holds a sim-only composition (the systems and sim services), and
+  the game-side services live in their own project (a future `Messy.Presentation`) with the
+  main composition, which takes the sim composition's factories to fill `sim.Add`. `Messy.Game`
+  never references that project, so a system can't even name a sound service: the compiler
+  refuses it, no analyzer needed. One shared composition checked by an analyzer rule was set
+  aside (a rule to write and keep), and so was a convention checked only in review. Pure.DI
+  arrives with the first real system, the needs system (decision 66), so the sim composition is
+  built and tested around real code, how a system gets its `SystemSetup` at `sim.Add` included;
+  plumbing alone, ahead of it, was set aside. Reflex was the starting
+  wish but is Unity-only; Microsoft.Extensions.DependencyInjection and DryIoc were set aside
+  (they check the wiring at run time), and so was a container inside the sim that systems
+  resolve from (hidden dependencies, lookups at run time).
+- **Logging: the standard `ILogger`, ZLogger behind it** (decided 2026-10-31, decision 67).
+  Loum and `Messy.Game` reference only `Microsoft.Extensions.Logging.Abstractions`; each
+  program's composition root picks ZLogger and where it writes (console, file, the engine's
+  log). A system gets an `ILogger<T>` through the sim composition: a logger only writes out, so
+  it's sim-safe, and logging never changes the sim's state. The allocation guards (decision 49)
+  run with logging on, so a log call in a tick must stay zero-allocation (ZLogger's interpolated
+  logs are) or the test fails. It arrives with the needs system, as Pure.DI does. No logging in
+  the sim (diagnostic events only) was set aside as heavy for a simple trace, and so was a Loum
+  logging interface wrapping ZLogger (a wrapper over what is already the .NET standard).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -772,6 +803,177 @@ back into C# everywhere.
 - The loaded data becomes Flecs prefabs (`family_*`, `faction_*`, `unit_*`... with their `IsA`
   chain). Spawning a unit is `world.Entity().IsA(prefab)`: it gets its own copy of per-unit state
   and shares everything else.
+- **The readers read Loum's own nodes** (decided 2026-10-31, decision 85). `Loum.Authoring`
+  parses with YamlDotNet and turns the result into its own small node type (a map, a list or a
+  value, each with its file and exact range); the generated readers use only those, so no
+  YamlDotNet type reaches game code (as RandN behind `SimRandom`, decision 63), the ranges are
+  what the language server marks, and mods, `check`, the bake and the server read the same
+  nodes. Swapping the parser touches one file. Anchors (`&`), aliases (`*`, `<<:`) and explicit
+  tags (`!!str`) are refused with an error pointing to `is:` (decision 87): `is` is the one way
+  to share data, and a shared block would hide where a value comes from, from the designer and
+  the language server. Supporting them (a second way to share, errors reported at every use)
+  and allowing plain aliases without merges were set aside. Nesting is limited to 64 levels, so
+  a malformed or hostile file (a mod) is an error, never a stack overflow. YamlDotNet's node types in generated code (the
+  parser in every game's surface) and its object deserializer (none of our errors, one error
+  at a time) were set aside.
+- **The first loading slice ends in a running sim** (decided 2026-10-31, decision 68): the
+  `[Section]` and `[Word]` attributes and their generator, only as far as `families`,
+  `factions` and `units` need; their `is` chains as prefabs, units spawned from them; one word,
+  `needs`. Every other section and word is reported as planned, as `check` does. It ends with
+  `GD.yaml`'s units spawned in a `Sim` with their needs, what the needs system runs on. Every
+  section first (nothing runs until words come) and a hand-written loader for `units` and
+  `needs` (written twice, against "one declaration per word") were set aside. It's built in
+  three steps (decision 86), each committed after review and a green CI: d1, the loader's base
+  (nodes, a folder of files, diagnostics with "new" and "did you mean"); d2, the `[Section]`
+  and `[Word]` generator, `sim:`, and Messy's `families`, `factions`, `units` and `needs`, with
+  `check` on the real data; d3, prefabs, need entities, `new Sim(seed, register, data, start)`,
+  `MessyStart` and the presentation tables, ending with `GD.yaml`'s units spawned.
+- **Presentation fields stay out of the world** (decided 2026-10-31, decision 72). `name`,
+  `description`, `icon` and `color` are the presenter's: the loader checks them (`name`
+  required, `color` a `#RRGGBB`, the others strings) and the loaded data keeps them in a table
+  per entry, for presenters and `Messy.Content`'s handles. `Text` and `AssetRef` start as
+  checked strings; localizing and loading assets stay engine-side. Skipping them (less checked
+  than the Legacy checker) and interning them into components (data no tick reads) were set
+  aside.
+- **The data is part of the sim's construction** (decided 2026-10-31, decision 69):
+  `new Sim(seed, LoumComponents.Register, data)`, where `data` is the checked game data (all its
+  files, see below). The constructor registers the components, builds the prefabs and the
+  entities of keyed words (each need), then seals both, before any system is added: a system
+  finds what it needs at setup (`setup.Data.Need("hunger")` or the like), and the definitions
+  can't change during a run. Data with errors never makes a `Sim`: loading reports them first.
+  A separate `sim.Load(data)` (an order checked at run time, a `Sim` without data) and a loader
+  writing into the world from outside (the world's write access back in any holder's hands)
+  were set aside.
+- **The game data is several files, merged** (decided 2026-10-31, decision 70). `GD.yaml` will
+  be split by gameplay aspect to be easier to read and share. The loader reads every `*.yaml`
+  under `Messy/Data/`; any file may hold any sections, and a section may spread over several
+  files (`units.yaml`, a food file with resources, buildings and requests). An id is unique
+  within its section across all files and `is` works across files; the same id twice, or two
+  `sim:` blocks, is an error naming both places; every diagnostic gives its file and line. Ids
+  and order never depend on which file holds an entry, so moving an entry between files changes
+  neither the game nor the saves. Mods add files the same way. The header of conventions moves
+  to a file of its own. One file per section (an aspect spanning sections gets scattered) and
+  a main file listing its includes (a list to keep in sync) were set aside. The loader reads a
+  folder from the start, its tests using several files, but `GD.yaml` stays one file until the
+  new loader covers what `Legacy/Runner check` checks (it reads one file); then that checker is
+  retired and the file split (decision 71). Teaching the Legacy checker to merge files (work on
+  code that goes away) and dropping its check early (most of the data unchecked) were set aside.
+- **The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
+  Messy the player picks two factions, and the sim starts with N units of each, N set by each
+  faction in the data. The choice is a starting condition beside the seed and the data:
+  `new Sim(seed, LoumComponents.Register, data, start)`. The constructor builds the prefabs,
+  then spawns what the start asks for, before any system is added; the same seed, data and
+  start give the same game, and a save or replay records the start. A bad start never makes a
+  `Sim`. Loum spawns what a start asks; "exactly two factions" is Messy's rule, checked in
+  `Messy.Game`. Tests and benchmarks start the same way. A start command at tick 0 (the start
+  isn't mid-game intent, and commands come later) and spawning from outside after construction
+  (decision 69) were set aside. Loum's start is plain data (decision 77), a list of "this many
+  of that prefab" (`SimStart.Spawn("units", "goblin", 5)`); `Messy.Game`'s
+  `MessyStart.Of(data, "goblin", "orc")` checks the choice and turns each faction's `recruits`
+  into it. A save records that list, so a replay holds even if the data's `recruits` change.
+  Loum reading `recruits` itself (a Messy idea in the engine) and a hook expanding chosen
+  faction ids (a callback, harder to save and test) were set aside.
+- **A faction says what recruiting it brings** (decided 2026-10-31, decisions 74 and 75):
+  `recruits: { goblin: 5 }` on the faction, an entry field like `name` and `is`, not a trait.
+  The two starting factions are the first recruited, at tick 0; a faction recruited during play
+  brings its `recruits` too. It names each unit, so a faction with several unit types lists them
+  (`{ goblin: 4, goblin_shaman: 1 }`); each must exist with an `is` chain reaching the faction,
+  each count a whole number of at least 1. The name matches the `recruited:` condition and
+  "unlocking a faction recruits it". A bare count (`start_units: 5`, ambiguous with two unit
+  types), a count on each unit (N spread over units), and the names `start` (it's every
+  recruitment, not only the start), `band` and `arrives` were set aside.
+- **A word without code is the developer's to-do** (decided 2026-10-31, decision 76). The data
+  is how the designer tells the developer what to build: any key with no `[Word]` or
+  `[Section]` declaration is reported as new (its own severity, shown in blue by the language
+  server, decision 81), "`destructible` (units.yaml:12) isn't implemented yet",
+  and `check` groups them by word with every place each is used. A key close to a declared word
+  adds "did you mean `needs`?", so a typo shows without a list to maintain. The sim ignores what
+  it can't run yet. The same rule holds at every level (decision 79): an unknown field inside an
+  implemented word (`needs.hunger.decy`, a new `max`) is reported as new the same way, with its hint. Errors
+  are only what the code can't work around: a missing required field, a wrong type, a value
+  that doesn't convert. An error for unknown fields (the designer can't ask for one without
+  breaking `check`) and ignoring them (a typo silently means "no decay") were set aside. A plain warning without the hint (a typo reads as a feature request) and a
+  list of planned words in code (every new design word needing a code edit first) were set
+  aside.
+- **Code names a data key through a typed declaration** (decided 2026-10-31, decision 78). No
+  system holds a string for a need. A system that works on every need goes over all the data
+  declares; where the choice is the designer's (`restores: { needs: { hunger: 5 } }`) the
+  loader resolves the YAML name to its entity. Code that is about one need declares it once:
+  ```csharp
+  [Keys("needs")]
+  public sealed partial class Needs
+  {
+      public partial Entity Hunger { get; }   // the key is the name in snake_case: "hunger"
+  }
+  ```
+  The generator fills it while the `Sim` is built, and the sim composition hands it to systems
+  (`EatingSystem(SystemSetup setup, Needs needs)`, then `needs.Hunger`): compiler-checked,
+  renamed with Rider, found with Find Usages. A declaration the data doesn't provide is an
+  error that `check` reports, naming both sides ("`Needs.Hunger` (Needs.cs:5) expects
+  `needs.hunger`, which no unit declares"), and a `Sim` is never built with it. The rule that
+  makes every missing piece warn: **behaviour the designer expects is always a word in the
+  data**, never left in a comment, so a request with no code is an unknown word (decision 76),
+  however its code ends up written. Adding a need is then the designer's work alone unless it
+  asks for new behaviour. `setup.Data.Key("needs", "hunger")` (strings in code, checked only at
+  run time), constants generated from the data (a rebuild after every data edit, no hot
+  reload) and never naming a need in code (a data field even when one need will ever use it)
+  were set aside.
+- **`sim:` is Loum's** (decided 2026-10-31, decision 80): Loum declares
+  `[Section("sim", Single = true)] SimSettings { TicksPerSecond }` with the same attributes
+  as a game's sections, reads it before anything else (every duration and rate converts
+  through it), and checks it: once across all files, a whole number of at least 1, every
+  duration a whole number of ticks. The clock and presenters read it from the loaded data. A
+  constant in code (changing the rate means editing C#) and each game declaring it (the RTS
+  again) were set aside.
+- **Designers get a language server** (decided 2026-10-31, decision 81), after the first
+  loading slice, for Rider (through the LSP4IJ plugin) and VS Code (a small extension). It runs
+  the real loader as the designer types: what has no code yet shows in blue (an information
+  diagnostic, the "new" of decisions 76 and 79), warnings in yellow, errors in red, the same
+  messages as `check`. Completion comes from the `[Word]` and `[Section]` declarations (words,
+  fields) and from the data (`is: gob` offers `goblin`; need names; units in `recruits`), and
+  hovering a word shows its C# doc comment. So the loader reports exact ranges and gives "new"
+  its own severity from the start. A JSON Schema (no blue, no ids from the data, a second set
+  of checks) and a schema now plus a server later (two completions to keep in step) were set
+  aside.
+- **Our content ships baked into generated C#; mods are YAML** (decided 2026-10-31, decision
+  82). Players make mods but don't edit our content. A build step before compilation (as
+  decision 60, not a Roslyn generator: a generator runs in the compiler on `netstandard2.0`,
+  so it couldn't run the `net10` loader, YamlDotNet or the game's own `Bake` functions) runs the
+  real loader on our YAML and writes `.g.cs` files that fill the same data structs with
+  literals and call the same `Bake` functions:
+  ```csharp
+  // Content.Units.g.cs, from units.yaml:23
+  var goblin = data.Prefab("units", "goblin", @is: factionGoblin);
+  NeedData.Bake(goblin, hunger, new NeedData { Start = 10_000, Decay = new Rate(50, 100) });
+  ```
+  So the only difference between the two paths is who fills the structs, and CI checks that
+  building from the generated code and from the YAML gives identical prefabs and tables. The
+  step needs `Messy.Game`'s declarations compiled, so the generated content goes into
+  `Messy.Content`, built after it (its reference to `Messy.Game` turns around). In dev the game
+  loads the YAML (hot reload); a release runs the generated code: no parsing at start, the
+  baked values readable and steppable in the debugger. Mods load through the YAML loader at
+  run time, so YamlDotNet ships for them only; saves record the hash of our content (written
+  into the generated code) and of each mod. Nothing shipped is impossible to patch: the bake
+  keeps our content out of players' hands and makes changes to it detectable. The Godot editor
+  plugin (`addons/loum_godot/`) gets a "Bake content" action running the same step, with its
+  diagnostics in Godot's output and the generated files to open, to see the bake before
+  shipping. The bake is the slice right after the first loading slice, before the needs
+  system (decision 84), so the check that both paths build the same world starts with one word
+  and grows a word at a time; building it in the same slice (two moving parts at once) and
+  just before the first release (words tested on one path only until then) were set aside.
+  A binary pack (a format to version, opaque while debugging) and YAML embedded in
+  the DLL (parsed at every start, readable as text) were set aside.
+- **A mod adds, and changes ours only through existing mechanisms** (decided 2026-10-31,
+  decision 83). A mod adds units, factions, buildings, needs and requests, and its entries may
+  `is:` ours (a `goblin_shaman` that `is: goblin`). It changes our behaviour only with what the
+  data already has (`modifiers` on its own entries, requests, states): it can't rewrite our
+  `goblin`'s values, and an id of ours in a mod is an error. Our content stays what we shipped,
+  so a bug report with mods still runs it unchanged. Isolating mods from our entries entirely
+  (no new kind of goblin) was set aside. **Planned for later:** field-by-field overrides of our
+  entries (`goblin: { traits: { needs: { hunger: { start: 80 } } } }` merged over ours), a
+  feature of its own decided with "how mod files combine": a merge order between mods, their
+  conflicts, a way to reset a field, and saves recording which mods changed what. Nothing in
+  this decision blocks it.
 - **Hot reload** in dev is the loader reloading the file, then save, rebuild the world, load
   (see "Corner cases"); the diagnostics go to the editor.
 
@@ -1545,4 +1747,4 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 
 Next: create the layout of "Repo layout" (`SoftwareBrewer` and the old `Core` model are dropped),
 then decide how condition and effect trees are stored. Later, when the code needs them: the
-avoidance and collision trial, and how mod files combine.
+avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83).

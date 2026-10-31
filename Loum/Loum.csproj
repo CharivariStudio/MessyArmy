@@ -10,7 +10,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="YamlDotNet" />
+    <!-- Compile-private: the readers see Loum's own nodes, never YamlDotNet's (decision 85). -->
+    <PackageReference Include="YamlDotNet" PrivateAssets="compile" />
     <!-- Compile-private: RandN stays behind SimRandom (decision 63); game code can't reach its
          OS-seeded or float generators. Its runtime still ships with Loum. -->
     <PackageReference Include="RandN" PrivateAssets="compile" />

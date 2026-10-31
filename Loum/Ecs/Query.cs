@@ -98,12 +98,10 @@ public sealed class QueryBuilder
         Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
 
     /// <summary>Creates the query in the world.</summary>
-    public unsafe Query Build()
+    public Query Build()
     {
         var terms = _terms.ToArray();
-        ulong query;
-        fixed (LoumTerm* pointer = terms)
-            Status.Check(Native.loum_ecs_query_new(_world.Handle, pointer, terms.Length, &query), "Creating a query");
+        Status.Check(Native.QueryNew(_world.Handle, terms, out var query), "Creating a query");
         return new Query(_world, query, Array.ConvertAll(terms, term => term.First));
     }
 
@@ -132,13 +130,18 @@ public sealed class QueryBuilder
 /// written at once, while adds, removes and deletes apply when the last loop ends; spawning and
 /// creating components, prefabs or queries throw.
 /// </summary>
-public sealed unsafe class Query : IDisposable
+public sealed class Query : IDisposable
 {
     private readonly World _world;
     private readonly ulong[] _components;   // each term's component (a pair's first)
     private LoumChunk _chunk;               // the running loop's current chunk, filled by the native side
+    private bool _looping;                  // its loop started and hasn't ended: Dispose waits for it
+    private int _loop;                      // the running (or last) loop's number: only its enumerator acts on it
 
     internal ulong Id { get; private set; }
+
+    /// <summary>The running loop's number, 0 when none runs: for tests that rebuild its chunk.</summary>
+    internal int RunningLoop => _looping ? _loop : 0;
 
     internal Query(World world, ulong id, ulong[] components)
     {
@@ -153,8 +156,7 @@ public sealed unsafe class Query : IDisposable
     /// <summary>How many entities match now; an entity counts once per value of its variables.</summary>
     public int Count()
     {
-        int count;
-        Status.Check(Native.loum_ecs_query_count(_world.Handle, Id, &count), "Counting a query");
+        Status.Check(Native.loum_ecs_query_count(_world.Handle, Id, out var count), "Counting a query");
         return count;
     }
 
@@ -162,36 +164,54 @@ public sealed unsafe class Query : IDisposable
     public override string ToString()
     {
         if (_world.IsDisposed || Id == 0) return "(freed query)";
-        int length;
-        Status.Check(Native.loum_ecs_query_str(_world.Handle, Id, null, 0, &length), "Printing a query");
+        Status.Check(Native.QueryStr(_world.Handle, Id, [], out var length), "Printing a query");
         var text = new byte[length];
-        fixed (byte* pointer = text)
-            Status.Check(Native.loum_ecs_query_str(_world.Handle, Id, pointer, length, &length), "Printing a query");
+        Status.Check(Native.QueryStr(_world.Handle, Id, text, out _), "Printing a query");
         return Encoding.UTF8.GetString(text);
     }
 
-    /// <summary>Frees the query now (and ends its loop); its world frees it anyway.</summary>
+    /// <summary>Frees the query now; its world frees it anyway. Not during its own loop.</summary>
     public void Dispose()
     {
+        if (_looping)
+            throw new InvalidOperationException(
+                "A Query can't be disposed during its own loop: the current chunk points into it. " +
+                "Dispose it after the loop (decision 55).");
         if (Id == 0) return;
         if (!_world.IsDisposed) Status.Check(Native.loum_ecs_query_free(_world.Handle, Id), "Freeing a query");   // ends its loop
         Id = 0;
     }
 
-    private void Begin() => Status.Check(Native.loum_ecs_iter_begin(_world.Handle, Id), "Iterating a query");
-
-    private bool Next()
+    // Starts a loop and returns its number. An enumerator is a ref struct and can be copied: the
+    // number lets a stale copy's MoveNext or Dispose find that its loop has ended, instead of
+    // acting on a later loop of the same query.
+    private int Begin()
     {
-        byte more;
-        fixed (LoumChunk* chunk = &_chunk)
-            Status.Check(Native.loum_ecs_iter_next(_world.Handle, Id, chunk, &more), "Iterating a query");
-        return more != 0;
+        Status.Check(Native.loum_ecs_iter_begin(_world.Handle, Id), "Iterating a query");
+        _looping = true;
+        _world.LoopStarted();
+        _loop = _loop == int.MaxValue ? 1 : _loop + 1;   // never 0, which means "not started"
+        return _loop;
     }
 
-    // Freeing the query or its world ended the loop already.
-    private void End()
+    private bool Next(int loop)
     {
-        if (Id != 0 && !_world.IsDisposed) Status.Check(Native.loum_ecs_iter_end(_world.Handle, Id), "Ending a query's loop");
+        if (!_looping || loop != _loop)
+            throw new InvalidOperationException(
+                "This enumerator's loop has ended (a copy of an enumerator, used after its loop): iterate the query with " +
+                "foreach, and don't keep or copy its enumerator (decision 57).");
+        Status.Check(Native.loum_ecs_iter_next(_world.Handle, Id, ref _chunk, out var more), "Iterating a query");
+        return more;
+    }
+
+    // Neither the query nor its world can be freed while the loop runs (decision 55), so both are
+    // alive here.
+    private void End(int loop)
+    {
+        if (!_looping || loop != _loop) return;   // ended already, by this enumerator or a copy of it
+        _looping = false;
+        _world.LoopEnded();
+        Status.Check(Native.loum_ecs_iter_end(_world.Handle, Id), "Ending a query's loop");
     }
 
     /// <summary>
@@ -201,55 +221,74 @@ public sealed unsafe class Query : IDisposable
     public ref struct Enumerator
     {
         private readonly Query? _query;   // null only in a default value, never from GetEnumerator
-        private bool _started;
+        private int _loop;                // the loop it runs, once started; 0 before
 
         internal Enumerator(Query query) => _query = query;
 
         private readonly Query Owner =>
             _query ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
 
-        /// <summary>The current chunk.</summary>
-        public readonly Chunk Current => new(Owner);
+        /// <summary>The current chunk: only after <see cref="MoveNext"/>, until the loop moves on.</summary>
+        public readonly Chunk Current => _loop != 0
+            ? new(Owner, _loop)
+            : throw new InvalidOperationException("A query's Current exists only after MoveNext, inside its loop.");
 
         /// <summary>Moves to the next chunk, starting the native loop on the first call.</summary>
         public bool MoveNext()
         {
-            if (!_started)
-            {
-                Owner.Begin();
-                _started = true;
-            }
-            return Owner.Next();
+            if (_loop == 0) _loop = Owner.Begin();
+            return Owner.Next(_loop);
         }
 
-        /// <summary>Ends the native loop, if it started.</summary>
+        /// <summary>
+        /// Ends the native loop, if it started. A loop written by hand calls it in a <c>finally</c>:
+        /// until it does, the query and its world can't be disposed (decision 55).
+        /// </summary>
         public void Dispose()
         {
-            if (!_started) return;
-            _started = false;
-            Owner.End();
+            if (_loop == 0) return;
+            var loop = _loop;
+            _loop = 0;
+            Owner.End(loop);
         }
     }
 
     /// <summary>
     /// The current chunk of a query's loop: rows of one table. Its spans point into Flecs' memory
-    /// and are valid until the loop moves on, so neither is kept past the iteration.
+    /// and are valid until the loop moves on, so neither is kept past the iteration (LOUM2001).
     /// </summary>
+    [LoopScoped]
     public readonly ref struct Chunk
     {
         private readonly Query? _query;   // null only in a default value, never from a loop
+        private readonly int _loop;       // the loop it belongs to: its data is only read while that loop runs
 
-        internal Chunk(Query query) => _query = query;
+        internal Chunk(Query query, int loop)
+        {
+            _query = query;
+            _loop = loop;
+        }
 
         private Query Owner => _query ?? throw new InvalidOperationException("A chunk comes from a query's loop, never from default.");
 
-        private ref readonly LoumChunk Data => ref Owner._chunk;
+        // The native chunk, while this chunk's loop runs: after it, the addresses point into memory
+        // Flecs may have reused (decision 55).
+        private ref readonly LoumChunk Data
+        {
+            get
+            {
+                var owner = Owner;
+                if (!owner._looping || owner._loop != _loop)
+                    throw new InvalidOperationException("A chunk is only read inside its loop: this one's loop has ended.");
+                return ref owner._chunk;
+            }
+        }
 
         /// <summary>The rows.</summary>
         public int Count => Data.Count;
 
         /// <summary>Each row's entity.</summary>
-        public ReadOnlySpan<Entity> Entities => new(Data.Entities, Data.Count);   // an Entity is exactly its id
+        public ReadOnlySpan<Entity> Entities => ChunkMemory.Column<Entity>(Data.Entities, Data.Count);   // an Entity is exactly its id
 
         /// <summary>Whether term <paramref name="term"/> matched (an optional term may not).</summary>
         public bool IsSet(int term)
@@ -268,7 +307,7 @@ public sealed unsafe class Query : IDisposable
             if (!IsSet(term)) return default;
             if ((Data.SelfMask & Bit(term)) == 0)
                 throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) is shared in this chunk: read it with Shared.");
-            return new Span<T>((void*)Data.Fields[term], Data.Count);
+            return ChunkMemory.Column<T>(Data.Fields[term], Data.Count);
         }
 
         /// <summary>
@@ -281,7 +320,7 @@ public sealed unsafe class Query : IDisposable
             if (!IsSet(term)) throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) didn't match this chunk.");
             if ((Data.SelfMask & Bit(term)) != 0)
                 throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) is owned by these rows, not shared: read it with Field.");
-            return ref *(T*)Data.Fields[term];
+            return ref ChunkMemory.Value<T>(Data.Fields[term]);
         }
 
         /// <summary>The value of <paramref name="var"/> in this chunk, such as the need it's about.</summary>

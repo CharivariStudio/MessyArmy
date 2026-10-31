@@ -1,5 +1,6 @@
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -121,8 +122,8 @@ public class QueryTests
         query.Dispose();
         query.Dispose();                                       // twice is fine
 
-        Assert.Equal(LoumStatus.NotAQuery, Native.loum_ecs_query_free(world.Handle, id));
-        Assert.Equal(LoumStatus.NotAQuery, Native.loum_ecs_query_free(world.Handle, hunger.Id));   // not a query
+        Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_query_free(world.Handle, id));
+        Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_query_free(world.Handle, hunger.Id));   // not a query
         Assert.Equal("(freed query)", query.ToString());
     }
 
@@ -161,15 +162,15 @@ public class QueryTests
 
         var terms = stackalloc LoumTerm[Native.MaxTerms + 1];
         for (var i = 0; i <= Native.MaxTerms; i++) terms[i] = Term();
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_query_new(world.Handle, terms, 0, &query));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_query_new(world.Handle, terms, Native.MaxTerms + 1, &query));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_query_new(world.Handle, terms, Native.MaxTerms, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, terms, 0, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, terms, Native.MaxTerms + 1, &query));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_query_new(world.Handle, terms, Native.MaxTerms, &query));
     }
 
     private static unsafe LoumStatus NewQuery(World world, LoumTerm term)
     {
         ulong query;
-        return Native.loum_ecs_query_new(world.Handle, &term, 1, &query);
+        return RawNative.loum_ecs_query_new(world.Handle, &term, 1, &query);
     }
 
     [Fact]

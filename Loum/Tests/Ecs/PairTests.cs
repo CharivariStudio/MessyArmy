@@ -1,5 +1,6 @@
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -99,8 +100,8 @@ public class PairTests
         var pair = world.Pair<NeedValue>(hunger);
         ulong nested;
 
-        Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_pair(world.Handle, pair, thirst.Id, &nested));
-        Assert.Equal(LoumStatus.DeadEntity, Native.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), pair, &nested));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_pair(world.Handle, hunger.Id, thirst.Id, null));
+        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_pair(world.Handle, pair, thirst.Id, &nested));
+        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), pair, &nested));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_pair(world.Handle, hunger.Id, thirst.Id, null));
     }
 }

@@ -1,5 +1,6 @@
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -8,7 +9,7 @@ public class WorldTests
     [Fact]
     public void The_library_has_the_expected_abi_version()
     {
-        Assert.Equal(LoumNative.AbiVersion, Native.loum_abi_version());
+        Assert.Equal(LoumNative.AbiVersion, RawNative.loum_abi_version());
     }
 
     [Fact]

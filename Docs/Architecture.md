@@ -1156,7 +1156,7 @@ Three levels, from the most reliable to the least:
 | never iterate a `Dictionary` or `HashSet` | analyzer: `foreach`, `.Keys`, `.Values` or LINQ on these types; lookups stay allowed | near-full |
 | no sort without a full tie-break | LINQ `OrderBy` banned in the sim; a `SortBySimId()` helper instead | full |
 | never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
-| `unsafe` code and native imports only in the binding | analyzer: `[DllImport]` and `[LibraryImport]` only inside `Loum.Interop`; `unsafe` only inside `Loum.Interop` and `Loum.Ecs` | full |
+| `unsafe` code and native imports only in the binding | test (decision 56): `unsafe`, pointers, `fixed`, `&x` and memory-reinterpreting APIs only in `Loum/Interop/ChunkMemory.cs` (`UnsafeSurfaceTests`); every import checked against its header (`NativeSignatureTests`); analyzer, planned: `[LibraryImport]` only inside `Loum.Interop` | full |
 | all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
 | components without floats or references | `where T : unmanaged`, plus an analyzer on `[Trait]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
@@ -1178,7 +1178,7 @@ Three levels, from the most reliable to the least:
 |---|---|---|
 | no callbacks into C# | analyzer on `[DllImport]` / `[LibraryImport]` signatures: no delegate or function-pointer parameters | full |
 | no `.` in entity names | analyzer on string literals passed to `world.Entity(...)`, plus an assert in the binding | full |
-| spans can't escape their block | the compiler (`ref struct`) | full |
+| spans can't escape their block | the compiler (`ref struct`: fields, closures, and refs to shared values through `[UnscopedRef]`); analyzers LOUM2001 and LOUM2002 (decisions 54 and 57): nothing that points into memory is stored outside a chunk's loop or returned, and queries are iterated by `foreach` only | near-full: a span handed to a method that keeps it is left to review |
 
 ### Presenters
 
@@ -1209,8 +1209,10 @@ Three levels, from the most reliable to the least:
 
 ### Setup
 
-- `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested with
-  `Microsoft.CodeAnalysis.Testing`.
+- `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested in
+  `Loum.Tests/Analyzers`, which compiles small sources against Loum and the test assembly's own
+  generated queries and runs the analyzer on them (`CompilationWithAnalyzers`), with no extra
+  package.
 - Two rule profiles, applied by `Directory.Build.props` per project category: **sim** (the `Loum`
   assembly and `Messy.Game`) and **presenter**. Inside `Loum`, rules are scoped by namespace:
   the float ban covers every namespace but `Loum.Presentation`, `decimal` is only allowed in
@@ -1294,6 +1296,58 @@ with the other two, and a failure says which of the three moved.
   heap overflow (caught by UBSan's object-size check) and a use after free (caught by ASan).
   ThreadSanitizer can't run inside .NET, whose runtime and JIT it can't instrument: races wait
   for C++ tests of their own (with the first kernels).
+- **A chunk's spans don't outlive its iteration** (decided 2026-10-31, decisions 54 and 57).
+  They point into Flecs' memory, which the next chunk reuses. `ref struct` keeps a chunk out of
+  fields and closures, but not out of a local declared before the loop:
+  `Span<Hunger> saved; foreach (var chunk in needs) saved = chunk.Hunger;` compiles. So
+  `Query.Chunk` and every generated `Chunk` carry `[LoopScoped]`, and Loum.Analyzers checks two
+  rules, by place rather than by following data (decision 57: a first version tracked where data
+  flowed, and each review found another C# construct it missed):
+  - **LOUM2001**: inside a `foreach` over a chunk, a value that can point into memory (a span or
+    other ref struct, a `ref`, a pointer) is never written outside the loop body, whatever its
+    source, nor returned. Outside means anything not shown to be a local of the loop: a local
+    declared before it, a parameter, `this`, a static field, a class's field, an array element,
+    `*p`. And a memory-holding variable from outside the loop is read-only inside it: no compound
+    operator, increment, mutating method or getter on it (C# 14's instance operators and
+    extension blocks included), no `ref` or `&` taken to it, and no use in an operation the
+    analyzer doesn't recognise (a construct newer than it). So `buffer = pool.AsSpan(...)` into
+    an outer span is refused too, though safe: declare it in the loop. Lambdas and local functions
+    in the loop are left out, since they can't capture the chunk. Its tests compile with the
+    pinned SDK's own Roslyn (C# 14), while the analyzer builds against an older one any newer
+    compiler runs.
+  - **LOUM2002**: a query is iterated with `foreach` only, never with `GetEnumerator()` or
+    `Current` by hand (generated code excepted), so every chunk has a `foreach` body as its
+    scope and every loop ends in `foreach`'s `Dispose`.
+
+  Refs to shared values need no rule: the generated properties are `[UnscopedRef]`, so the
+  compiler already refuses those escapes (a test pins it). A span handed to a method that keeps
+  it is left to review (CSharpRules B2). The analyzer runs on every project with a profile (sim,
+  presenter); tests, tools and benchmarks have none.
+- **One file reads native memory by address** (decided 2026-10-31, decision 56). The imports
+  have no pointer: out-parameters are `out`, C buffers are spans, `[LibraryImport]` generates the
+  pinning, and an import taking a buffer and its length is private behind a wrapper that passes
+  the span's own length. Values cross as their bytes (`MemoryMarshal.AsBytes`), sized by their
+  type. What remains is `Loum/Interop/ChunkMemory.cs`: a chunk's columns and shared values, read
+  by address after the chunk's checks, about 20 lines. Two tests hold it: `UnsafeSurfaceTests`
+  parses every source of Loum and Messy and refuses `unsafe`, pointers, `fixed`, `&x` and the
+  memory-reinterpreting APIs anywhere else (`Unsafe.SizeOf` and `MemoryMarshal.AsBytes` allowed);
+  `NativeSignatureTests` asks the pinned clang for every `loum_*` declaration and checks each
+  import against it both ways, and the two shared structs field by field (`_Static_assert`s
+  clang compiles). Generating the imports from the headers was set aside: a generator writes C's
+  pointers back. The native-hardening tests, which pass NULL and wrong lengths on purpose, use a
+  raw mirror of the ABI in the test project, checked against the headers the same way.
+- **No dispose during a loop** (decided 2026-10-31, decision 55). Freeing a query or its world
+  ends the native loop and frees the memory the current chunk points into, so a span taken
+  before the `Dispose` would be used after free. `World.Dispose` and `Query.Dispose` throw while
+  a loop of theirs runs ("dispose after the loop"); `foreach` ends its loop on `break` and on
+  exceptions, so a correct program never meets the refusal, and the finalizer path never throws.
+  The C ABI keeps ending the loop itself when either is freed. Each loop has a number that its
+  enumerator keeps, so a stale copy of an enumerator (a ref struct copies) can neither advance
+  nor end a later loop of the same query. A chunk carries its loop's number too, and refuses to
+  be read once that loop has ended, and `Current` before the first `MoveNext` throws: in projects
+  without the analyzer, a chunk kept past its loop fails loudly instead of reading reused memory.
+  A loop written by hand must call the enumerator's `Dispose` in a `finally`: until it does, its
+  query and world can't be disposed.
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.

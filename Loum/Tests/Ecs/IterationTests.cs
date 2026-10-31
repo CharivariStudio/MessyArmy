@@ -1,5 +1,6 @@
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -143,7 +144,7 @@ public class IterationTests
     }
 
     // The loop's current chunk, for a lambda: a chunk is a ref struct, so no lambda can capture one.
-    private static Query.Chunk Current(Query query) => new(query);
+    private static Query.Chunk Current(Query query) => new(query, query.RunningLoop);
 
     [Fact]
     public void An_optional_term_that_did_not_match_is_empty()
@@ -225,10 +226,10 @@ public class IterationTests
     public unsafe void Max_loops_is_checked()
     {
         ulong handle;
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(-1, 0, &handle));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(Native.MaxLoops + 1, 0, &handle));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(Native.MaxLoops, 0, &handle));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(handle));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_world_new(-1, 0, &handle));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_world_new(Native.MaxLoops + 1, 0, &handle));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_new(Native.MaxLoops, 0, &handle));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
     }
 
     [Fact]
@@ -301,7 +302,7 @@ public class IterationTests
     }
 
     [Fact]
-    public void Freeing_the_query_inside_its_loop_ends_the_loop()
+    public void Disposing_the_query_inside_its_loop_is_refused()
     {
         using var world = NewWorld(out var hunger, out var thirst);
         var goblins = Goblins(world, hunger, thirst, 1);
@@ -310,28 +311,167 @@ public class IterationTests
         foreach (var _ in query)
         {
             world.Delete(goblins[0]);
-            query.Dispose();
-            break;
+            var error = Assert.Throws<InvalidOperationException>(query.Dispose);
+            Assert.Contains("after the loop", error.Message);
         }
 
-        Assert.False(world.IsAlive(goblins[0]));   // the queued delete applied
-        world.Spawn(world.CreatePrefab("units::orc"));
+        Assert.False(world.IsAlive(goblins[0]));   // the loop ended normally: the queued delete applied
+        query.Dispose();                           // after the loop: fine
     }
 
     [Fact]
-    public void Freeing_the_world_inside_a_loop_ends_it()
+    public void Disposing_the_world_inside_a_loop_is_refused()
     {
         var world = NewWorld(out var hunger, out var thirst);
         Goblins(world, hunger, thirst, 1);
         var query = world.Query().With<NeedValue>(hunger).Build();
 
+        var chunks = 0;
         foreach (var _ in query)
         {
-            world.Dispose();
-            break;
+            var error = Assert.Throws<InvalidOperationException>(world.Dispose);
+            Assert.Contains("after the loop", error.Message);
+            chunks++;
         }
 
-        Assert.Throws<ObjectDisposedException>(() => Loop(query));
+        Assert.Equal(1, chunks);   // the refusal was really tried
+        world.Dispose();           // after the loop: fine
+        Assert.True(world.IsDisposed);
+    }
+
+    [Fact]
+    public void A_loop_left_by_break_no_longer_holds_the_world()
+    {
+        var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 2);
+        var query = world.Query().With<NeedValue>(hunger).Build();
+
+        foreach (var _ in query) break;
+
+        query.Dispose();
+        world.Dispose();
+        Assert.True(world.IsDisposed);
+    }
+
+    [Fact]
+    public void A_loop_left_by_an_exception_no_longer_holds_the_world()
+    {
+        var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 2);
+        var query = world.Query().With<NeedValue>(hunger).Build();
+
+        Assert.Throws<TimeoutException>(() =>
+        {
+            foreach (var _ in query) throw new TimeoutException();
+        });
+
+        query.Dispose();
+        world.Dispose();
+        Assert.True(world.IsDisposed);
+    }
+
+    [Fact]
+    public void A_stale_copy_of_an_enumerator_cant_touch_a_later_loop()
+    {
+        using var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 1);
+        var query = world.Query().With<NeedValue>(hunger).Build();
+        var first = query.GetEnumerator();
+        Assert.True(first.MoveNext());
+        var copy = first;          // a ref struct: copied with its loop number
+        first.Dispose();           // the first loop ends
+
+        var chunks = 0;
+        foreach (var _ in query)
+        {
+            Assert.False(TryMoveNext(ref copy));   // a stale copy can't advance this loop
+            copy.Dispose();        // nor end it
+            Assert.Throws<InvalidOperationException>(query.Dispose);   // this loop still holds the query
+            chunks++;
+        }
+
+        Assert.Equal(1, chunks);
+        query.Dispose();
+    }
+
+    // A ref struct can't go into Assert.Throws' lambda: false when MoveNext refuses.
+    private static bool TryMoveNext(ref Query.Enumerator enumerator)
+    {
+        try
+        {
+            enumerator.MoveNext();
+            return true;
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("loop has ended"))
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public void A_chunk_kept_past_its_loop_refuses_to_be_read()
+    {
+        using var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 1);
+        using var query = world.Query().With<NeedValue>(hunger).Build();
+
+        Query.Chunk kept = default;
+        foreach (var chunk in query) kept = chunk;   // what LOUM2001 refuses in game code
+
+        Assert.True(Refuses(kept));
+        var later = query.GetEnumerator();
+        Assert.True(later.MoveNext());               // a later loop of the same query
+        Assert.True(Refuses(kept));                  // still not the chunk's loop
+        later.Dispose();
+    }
+
+    [Fact]
+    public void Current_before_MoveNext_is_refused()
+    {
+        using var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 1);
+        using var query = world.Query().With<NeedValue>(hunger).Build();
+        var loop = query.GetEnumerator();
+
+        var error = Assert.Throws<InvalidOperationException>(() => CurrentOf(query));
+        Assert.Contains("after MoveNext", error.Message);
+        loop.Dispose();
+    }
+
+    private static int CurrentOf(Query query) => query.GetEnumerator().Current.Count;
+
+    // A ref struct can't go into Assert.Throws' lambda: true when reading the chunk is refused.
+    private static bool Refuses(Query.Chunk chunk)
+    {
+        try
+        {
+            _ = chunk.Count;
+            return false;
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("only read inside its loop"))
+        {
+            return true;
+        }
+    }
+
+    [Fact]
+    public unsafe void Natively_freeing_the_query_or_its_world_still_ends_its_loop()
+    {
+        // C# refuses both during a loop (decision 55); the C ABI still ends the loop on its own.
+        var world = NewWorld(out var hunger, out var thirst);
+        Goblins(world, hunger, thirst, 1);
+        var query = world.Query().With<NeedValue>(hunger).Build();
+        var other = world.Query().With<NeedValue>(thirst).Build();
+        var handle = world.Handle;
+
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, query.Id));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_query_free(handle, query.Id));
+        Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_iter_end(handle, query.Id));
+
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, other.Id));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_iter_end(handle, other.Id));
+        GC.SuppressFinalize(world);   // its handle is already freed
     }
 
     [Fact]
@@ -345,21 +485,21 @@ public class IterationTests
         var handle = world.Handle;
 
         Assert.Equal(216, sizeof(LoumChunk));
-        Assert.Equal(LoumStatus.NotIterating, Native.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
-        Assert.Equal(LoumStatus.NotIterating, Native.loum_ecs_iter_end(handle, query.Id));
-        Assert.Equal(LoumStatus.NotAQuery, Native.loum_ecs_iter_begin(handle, hunger.Id));
+        Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+        Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_end(handle, query.Id));
+        Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_iter_begin(handle, hunger.Id));
 
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_iter_begin(handle, query.Id));
-        Assert.Equal(LoumStatus.QueryBusy, Native.loum_ecs_iter_begin(handle, query.Id));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_iter_next(handle, query.Id, null, &more));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, query.Id));
+        Assert.Equal(LoumStatus.QueryBusy, RawNative.loum_ecs_iter_begin(handle, query.Id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_iter_next(handle, query.Id, null, &more));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
         Assert.Equal((1, 1u, 1u), (chunk.Count, chunk.SetMask, chunk.SelfMask));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
         Assert.Equal(0, more);
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_iter_next(handle, query.Id, &chunk, &more));   // still done
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));   // still done
         Assert.Equal((0, (byte)0), (chunk.Count, more));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_iter_end(handle, query.Id));
-        Assert.Equal(LoumStatus.NotIterating, Native.loum_ecs_iter_end(handle, query.Id));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_end(handle, query.Id));
+        Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_end(handle, query.Id));
     }
 
     // Entities have no order of their own (by design); tests sort by id to compare sets.

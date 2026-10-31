@@ -37,8 +37,12 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   `Loum.Core` → `Loum.Ecs`, never back. `Messy.Game` uses `Loum.Core` and `Loum.Ecs`, never
   `Loum.Interop`. `Loum.*` never references `Messy.*`. *(analyzer, planned)*
 - **A2.** No Godot or Unity reference outside the presenter. *(compiler: project references)*
-- **A3.** `unsafe` only in `Loum.Interop` and `Loum.Ecs`; `[LibraryImport]` only in
-  `Loum.Interop`. *(analyzer, planned)*
+- **A3.** In code that ships, native memory is read by address in `Loum/Interop/ChunkMemory.cs`
+  only: no `unsafe`, pointer, `fixed`, `&x` or memory-reinterpreting API anywhere else
+  (`Unsafe.SizeOf` and `MemoryMarshal.AsBytes` allowed), so imports take spans and `out`s
+  (decision 56); and `[LibraryImport]` only in `Loum.Interop`. Tests and tools are outside the
+  rule: the native-hardening tests call the raw ABI through `RawNative`. *(test:
+  UnsafeSurfaceTests; analyzer, planned, for the imports' place)*
 - **A4.** `internal` by default; `public` only for what another assembly calls, and then as small
   as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43). *(review)*
 - **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
@@ -65,12 +69,22 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **B1.** Every native call's status is checked (`Status.Check`, or compared and handled); none is
   ignored except with a comment saying why. *(review)*
 - **B2.** A chunk, its spans and any pointer from native memory live only inside their loop:
-  `ref struct`s, never stored. *(compiler)*
-- **B3.** A C# twin of a native struct has a size test, and every header change bumps
-  `LoumNative.AbiVersion` with `LOUM_ABI_VERSION` (CppRules B6). *(test)*
+  `ref struct`s, never stored, never kept in a variable declared before the loop nor returned,
+  never handed to a method that keeps them. *(compiler: fields, closures, refs to shared values;
+  analyzer LOUM2001: inside a chunk's loop, nothing that points into memory is stored outside it
+  or returned, and outside memory-holding variables are read-only; LOUM2002: queries iterated by
+  foreach only; runtime: a chunk refuses to be read after its loop; review: a method that keeps a
+  span it was given)*
+- **B3.** Every import and C# twin of a native struct matches its header: NativeSignatureTests
+  reads the headers through the pinned clang and checks each function's parameters and each
+  struct's offsets, and every header change bumps `LoumNative.AbiVersion` with
+  `LOUM_ABI_VERSION` (CppRules B6). A buffer and its length cross as one span, behind a wrapper.
+  *(test)*
 - **B4.** No delegate or function pointer is passed to native code. *(analyzer, planned)*
 - **B5.** A type owning a native resource is `IDisposable`, frees it once, and tolerates being
-  disposed after its world (see `World`, `Query`). *(review, test)*
+  disposed after its world (see `World`, `Query`). Nothing is freed while memory it owns may still
+  be in use: `World` and `Query` refuse `Dispose` during their loops (decision 55). *(review,
+  test)*
 
 ## G: generators (`Loum/Tools/Loum.Generators`)
 

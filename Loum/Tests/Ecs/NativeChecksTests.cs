@@ -1,5 +1,6 @@
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -29,25 +30,25 @@ public unsafe class NativeChecksTests
     public void A_freed_world_handle_never_matches_again()
     {
         ulong first, second, entity;
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(0, 0, &first));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(first));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_new(0, 0, &first));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(first));
 
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(first, &entity));
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_world_free(first));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_entity_new(first, &entity));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_world_free(first));
 
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_new(0, 0, &second));   // may reuse the slot...
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_new(0, 0, &second));   // may reuse the slot...
         Assert.NotEqual(first, second);                                      // ...never the handle
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(first, &entity));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_world_free(second));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_entity_new(first, &entity));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(second));
     }
 
     [Fact]
     public void A_made_up_world_handle_is_refused()
     {
         ulong entity;
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(0, &entity));
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(0xDEAD_BEEF_0000_0003, &entity));
-        Assert.Equal(LoumStatus.BadWorld, Native.loum_ecs_entity_new(ulong.MaxValue, &entity));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_entity_new(0, &entity));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_entity_new(0xDEAD_BEEF_0000_0003, &entity));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_entity_new(ulong.MaxValue, &entity));
     }
 
     [Fact]
@@ -58,8 +59,8 @@ public unsafe class NativeChecksTests
         var unit = world.CreateEntity();
         var value = 1;   // 4 bytes, Health is 8
 
-        Assert.Equal(LoumStatus.WrongSize, Native.loum_ecs_set(world.Handle, unit.Id, world.Id<Health>(), sizeof(int), &value));
-        Assert.Equal(LoumStatus.WrongSize, Native.loum_ecs_get(world.Handle, unit.Id, world.Id<Health>(), sizeof(int), &value));
+        Assert.Equal(LoumStatus.WrongSize, RawNative.loum_ecs_set(world.Handle, unit.Id, world.Id<Health>(), sizeof(int), &value));
+        Assert.Equal(LoumStatus.WrongSize, RawNative.loum_ecs_get(world.Handle, unit.Id, world.Id<Health>(), sizeof(int), &value));
     }
 
     [Fact]
@@ -71,9 +72,9 @@ public unsafe class NativeChecksTests
         long value = 1;
         byte has;
 
-        Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_set(world.Handle, unit.Id, other.Id, sizeof(long), &value));
-        Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_set(world.Handle, unit.Id, 0, sizeof(long), &value));
-        Assert.Equal(LoumStatus.UnknownComponent, Native.loum_ecs_has(world.Handle, unit.Id, 0, &has));
+        Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, other.Id, sizeof(long), &value));
+        Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, 0, sizeof(long), &value));
+        Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_has(world.Handle, unit.Id, 0, &has));
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public unsafe class NativeChecksTests
         var unit = world.CreateEntity();
         Health value;
 
-        Assert.Equal(LoumStatus.NotFound, Native.loum_ecs_get(world.Handle, unit.Id, world.Id<Health>(), sizeof(Health), &value));
+        Assert.Equal(LoumStatus.NotFound, RawNative.loum_ecs_get(world.Handle, unit.Id, world.Id<Health>(), sizeof(Health), &value));
     }
 
     [Fact]
@@ -94,15 +95,15 @@ public unsafe class NativeChecksTests
         ulong id;
         byte name = (byte)'x';
 
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_world_new(0, 0, null));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_entity_new(world.Handle, null));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_allocations(null));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_native_allocations(null));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 3, 8, 8, 0, &id));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, &name, -1, 8, 8, 0, &id));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &id));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 0, 8, 3, 0, &id));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_component_new(world.Handle, null, 0, 8, 8, 2, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_world_new(0, 0, null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_entity_new(world.Handle, null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_allocations(null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_native_allocations(null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 3, 8, 8, 0, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, &name, -1, 8, 8, 0, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 8, 3, 0, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 8, 8, 2, &id));
     }
 
     [Fact]
@@ -113,8 +114,8 @@ public unsafe class NativeChecksTests
         var name = "Loum::Tests::Twice"u8.ToArray();
         fixed (byte* text = name)
         {
-            Assert.Equal(LoumStatus.Ok, Native.loum_ecs_component_new(world.Handle, text, name.Length, 8, 8, 0, &id));
-            Assert.Equal(LoumStatus.AlreadyExists, Native.loum_ecs_component_new(world.Handle, text, name.Length, 8, 8, 0, &id));
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_component_new(world.Handle, text, name.Length, 8, 8, 0, &id));
+            Assert.Equal(LoumStatus.AlreadyExists, RawNative.loum_ecs_component_new(world.Handle, text, name.Length, 8, 8, 0, &id));
         }
     }
 }

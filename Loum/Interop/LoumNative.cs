@@ -33,8 +33,10 @@ public static class LoumNative
     public static void SetDirectory(string directory) => _directory = directory;
 
     /// <summary>Called by <see cref="Native"/>'s static constructor, so before any native call.</summary>
-    internal static void InstallResolver() =>
-        NativeLibrary.SetDllImportResolver(typeof(LoumNative).Assembly, Resolve);
+    internal static void InstallResolver() => InstallResolver(typeof(LoumNative).Assembly);
+
+    /// <summary>The same resolver for another assembly's imports: the tests' raw mirror of the ABI.</summary>
+    internal static void InstallResolver(Assembly assembly) => NativeLibrary.SetDllImportResolver(assembly, Resolve);
 
     /// <summary>
     /// Checks once that the loaded library is the one this code expects, so a stale library fails

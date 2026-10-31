@@ -10,9 +10,10 @@ namespace Loum.Ecs;
 /// gameplay never creates or frees a world. Every call is checked on the native side too: a dead
 /// entity or a wrong size throws <see cref="LoumNativeException"/>, in every build.
 /// </summary>
-public sealed unsafe class World : IDisposable
+public sealed class World : IDisposable
 {
     private ulong _handle;   // a checked handle; 0 once disposed
+    private int _runningLoops;   // query loops started and not yet ended: Dispose waits for them
 
     // This world's Flecs id and kind for each component, indexed by ComponentIndex<T>.Value; id 0 =
     // not registered.
@@ -30,8 +31,7 @@ public sealed unsafe class World : IDisposable
     internal World(int maxLoops = Native.DefaultLoops, int maxPendingDeletes = Native.DefaultPendingDeletes)
     {
         LoumNative.EnsureCompatible();
-        ulong handle;
-        Status.Check(Native.loum_ecs_world_new(maxLoops, maxPendingDeletes, &handle), "Creating a world");
+        Status.Check(Native.loum_ecs_world_new(maxLoops, maxPendingDeletes, out var handle), "Creating a world");
         _handle = handle;
     }
 
@@ -66,13 +66,10 @@ public sealed unsafe class World : IDisposable
 
         var tag = kind == ComponentKind.Tag;
         var shared = kind is ComponentKind.SharedTrait or ComponentKind.SharedState;
-        var bytes = NameBytes(PathOf(typeof(T)));
-        ulong id;
-        fixed (byte* text = bytes)
-            Status.Check(Native.loum_ecs_component_new(Handle, bytes.Length == 0 ? null : text, bytes.Length,
-                tag ? 0 : sizeof(T), tag ? 0 : AlignmentOf<T>(),
-                shared ? Native.InstantiateInherit : Native.InstantiateOverride, &id),
-                "Registering", typeof(T));
+        Status.Check(Native.ComponentNew(Handle, NameBytes(PathOf(typeof(T))),
+                tag ? 0 : Unsafe.SizeOf<T>(), tag ? 0 : AlignmentOf<T>(),
+                shared ? Native.InstantiateInherit : Native.InstantiateOverride, out var id),
+            "Registering", typeof(T));
         _ids[index] = id;
         _kinds[index] = kind;
     }
@@ -96,8 +93,7 @@ public sealed unsafe class World : IDisposable
 
     internal Entity CreateEntity()
     {
-        ulong entity;
-        Status.Check(Native.loum_ecs_entity_new(Handle, &entity), "Creating an entity");
+        Status.Check(Native.loum_ecs_entity_new(Handle, out var entity), "Creating an entity");
         return new Entity(entity);
     }
 
@@ -108,11 +104,7 @@ public sealed unsafe class World : IDisposable
     /// </summary>
     internal Entity CreatePrefab(string name, Entity @base = default)
     {
-        var bytes = NameBytes(name);
-        ulong prefab;
-        fixed (byte* text = bytes)
-            Status.Check(Native.loum_ecs_prefab_new(Handle, bytes.Length == 0 ? null : text, bytes.Length, @base.Id, &prefab),
-                $"Creating prefab {name}");
+        Status.Check(Native.PrefabNew(Handle, NameBytes(name), @base.Id, out var prefab), $"Creating prefab {name}");
         return new Entity(prefab);
     }
 
@@ -124,8 +116,7 @@ public sealed unsafe class World : IDisposable
     internal void Spawn(Entity prefab, Span<Entity> into)
     {
         if (into.IsEmpty) return;
-        fixed (Entity* entities = into)   // an Entity is exactly its ulong id
-            Status.Check(Native.loum_ecs_spawn(Handle, prefab.Id, into.Length, (ulong*)entities, into.Length), "Spawning");
+        Status.Check(Native.Spawn(Handle, prefab.Id, into), "Spawning");   // an Entity is exactly its ulong id
     }
 
     internal Entity Spawn(Entity prefab)
@@ -142,9 +133,8 @@ public sealed unsafe class World : IDisposable
 
     internal bool IsAlive(Entity entity)
     {
-        byte alive;
-        Status.Check(Native.loum_ecs_is_alive(Handle, entity.Id, &alive), "Checking an entity");
-        return alive != 0;
+        Status.Check(Native.loum_ecs_is_alive(Handle, entity.Id, out var alive), "Checking an entity");
+        return alive;
     }
 
     /// <summary>
@@ -153,8 +143,7 @@ public sealed unsafe class World : IDisposable
     /// </summary>
     internal ulong Pair<T>(Entity target) where T : unmanaged
     {
-        ulong pair;
-        Status.Check(Native.loum_ecs_pair(Handle, Id<T>(), target.Id, &pair), "Pairing", typeof(T));
+        Status.Check(Native.loum_ecs_pair(Handle, Id<T>(), target.Id, out var pair), "Pairing", typeof(T));
         return pair;
     }
 
@@ -193,25 +182,22 @@ public sealed unsafe class World : IDisposable
     internal void Remove<T>(Entity entity) where T : unmanaged => RemoveId<T>(entity, Id<T>());
     internal void Remove<T>(Entity entity, Entity target) where T : unmanaged => RemoveId<T>(entity, Pair<T>(target));
 
-    // `id` is T's component or a pair whose first is T; the native side checks the size against it.
-    private void SetId<T>(Entity entity, ulong id, in T value) where T : unmanaged
-    {
-        fixed (T* pointer = &value)
-            Status.Check(Native.loum_ecs_set(Handle, entity.Id, id, sizeof(T), pointer), "Setting", typeof(T));
-    }
+    // `id` is T's component or a pair whose first is T; the native side checks the size against
+    // it. A value crosses as its bytes, the span's length being T's size.
+    private void SetId<T>(Entity entity, ulong id, in T value) where T : unmanaged =>
+        Status.Check(Native.Set(Handle, entity.Id, id, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value))), "Setting", typeof(T));
 
     private T GetId<T>(Entity entity, ulong id) where T : unmanaged
     {
-        T value;
-        Status.Check(Native.loum_ecs_get(Handle, entity.Id, id, sizeof(T), &value), "Getting", typeof(T));
+        T value = default;
+        Status.Check(Native.Get(Handle, entity.Id, id, MemoryMarshal.AsBytes(new Span<T>(ref value))), "Getting", typeof(T));
         return value;
     }
 
     private bool HasId<T>(Entity entity, ulong id) where T : unmanaged
     {
-        byte has;
-        Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, &has), "Checking", typeof(T));
-        return has != 0;
+        Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, out var has), "Checking", typeof(T));
+        return has;
     }
 
     private void RemoveId<T>(Entity entity, ulong id) where T : unmanaged =>
@@ -219,6 +205,11 @@ public sealed unsafe class World : IDisposable
 
     public void Dispose()
     {
+        if (_runningLoops > 0)
+            throw new InvalidOperationException(
+                "A World can't be disposed while one of its query loops runs: the loop's chunks point into the " +
+                "world's memory. Dispose it after the loop, and end a loop written by hand with its enumerator's " +
+                "Dispose, in a finally (decision 55).");
         Free();
         GC.SuppressFinalize(this);
     }
@@ -232,6 +223,12 @@ public sealed unsafe class World : IDisposable
 #endif
         Free();
     }
+
+    /// <summary>A query loop of this world started: Dispose waits for it (decision 55).</summary>
+    internal void LoopStarted() => _runningLoops++;
+
+    /// <summary>A query loop of this world ended.</summary>
+    internal void LoopEnded() => _runningLoops--;
 
     private void Free()
     {
@@ -252,7 +249,7 @@ public sealed unsafe class World : IDisposable
 #endif
     }
 
-    private static int AlignmentOf<T>() where T : unmanaged => sizeof(AlignmentProbe<T>) - sizeof(T);
+    private static int AlignmentOf<T>() where T : unmanaged => Unsafe.SizeOf<AlignmentProbe<T>>() - Unsafe.SizeOf<T>();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AlignmentProbe<T> where T : unmanaged

@@ -61,6 +61,7 @@ readonly partial struct NeedsQuery : global::System.IDisposable
     }
 
     /// <summary>One chunk: the rows of one table, its spans valid until the loop moves on.</summary>
+    [global::Loum.Ecs.LoopScoped]
     public readonly ref struct Chunk
     {
         private readonly global::Loum.Ecs.Query.Chunk __loumChunk;

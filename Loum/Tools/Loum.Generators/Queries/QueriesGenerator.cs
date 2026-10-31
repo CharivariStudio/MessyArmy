@@ -364,6 +364,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add("");
 
         Add("    /// <summary>One chunk: the rows of one table, its spans valid until the loop moves on.</summary>");
+        Add($"    [{Ecs}LoopScoped]");
         Add("    public readonly ref struct Chunk");
         Add("    {");
         Add($"        private readonly {Ecs}Query.Chunk __loumChunk;");

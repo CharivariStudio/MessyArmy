@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Loum.Ecs;
 using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
@@ -136,8 +137,8 @@ public class PrefabTests
         var goblin = world.CreatePrefab("units::goblin");
         var ids = stackalloc ulong[2];
 
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_spawn(world.Handle, goblin.Id, 3, ids, 2));
-        Assert.Equal(LoumStatus.BadArgument, Native.loum_ecs_spawn(world.Handle, goblin.Id, 0, ids, 2));
-        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 3, ids, 2));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 0, ids, 2));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2));
     }
 }

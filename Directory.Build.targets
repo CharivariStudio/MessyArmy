@@ -1,7 +1,7 @@
 <Project>
 
-  <!-- Loum.Analyzers runs on every project with a profile. Its rules are still to write; the
-       profile is passed to it so each rule knows where it applies. -->
+  <!-- Loum.Analyzers runs on every project with a profile (LOUM2001 and LOUM2002 so far; the
+       others are planned). The profile is passed to it so each rule knows where it applies. -->
   <ItemGroup Condition="'$(LoumProfile)' != 'none'">
     <ProjectReference Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

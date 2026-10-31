@@ -14,6 +14,8 @@ public sealed class World : IDisposable
 {
     private ulong _handle;   // a checked handle; 0 once disposed
     private int _runningLoops;   // query loops started and not yet ended: Dispose waits for them
+    private bool _ownedBySim;    // a Sim's world: only the Sim frees it, and its components are fixed once its systems exist
+    private bool _componentsSealed;
 
     // This world's Flecs id and kind for each component, indexed by ComponentIndex<T>.Value; id 0 =
     // not registered.
@@ -55,6 +57,8 @@ public sealed class World : IDisposable
     /// </summary>
     internal void Register<T>(ComponentKind kind) where T : unmanaged
     {
+        if (_componentsSealed)
+            throw new InvalidOperationException($"{typeof(T).Name}: a sim's components are registered once, before its systems are made.");
         var index = ComponentIndex<T>.Value;
         if (index >= _ids.Length)
         {
@@ -204,6 +208,20 @@ public sealed class World : IDisposable
         Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing", typeof(T));
 
     public void Dispose()
+    {
+        if (_ownedBySim)
+            throw new InvalidOperationException("This world belongs to a Sim: dispose the Sim, which frees its world after its last tick.");
+        Release();
+    }
+
+    /// <summary>Marks the world as a Sim's: its own Dispose is refused, the Sim calls <see cref="Release"/>.</summary>
+    internal void OwnBySim() => _ownedBySim = true;
+
+    /// <summary>No component is registered after this: the Sim's systems are being made.</summary>
+    internal void SealComponents() => _componentsSealed = true;
+
+    /// <summary>Frees the world (World.Dispose's work, without the Sim check): for the Sim.</summary>
+    internal void Release()
     {
         if (_runningLoops > 0)
             throw new InvalidOperationException(

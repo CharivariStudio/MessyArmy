@@ -685,6 +685,21 @@ back into C# everywhere.
   kinds.
 - `Loum.Core` never references `Messy.Game`. `Messy.Game` plugs in through registration
   points: systems in order, trait words, effects, conditions, event and command kinds, channels.
+- **The tick core first** (decided 2026-10-31, decision 61). `Loum.Core` starts as the smallest
+  piece the rest plugs into: `Sim` owns the world (the game's components registered first),
+  counts ticks and runs `Step()`; systems run in order; `SimRandom` gives each system its own
+  stream. Next slices, each decided on its own: loading `GD.yaml` into prefabs, the needs system,
+  commands with events and the snapshot, save and load.
+- **A system is a plain class** (decided 2026-10-31, decision 62). It builds its queries in its
+  constructor from a `SystemSetup` (the world, its random stream) and runs once per tick in
+  `Run(in Tick)`; the game adds systems with `sim.Add(setup => new NeedsSystem(setup))`, before
+  the first `Step`, and the order of the `Add` calls is the order they run, the same on every
+  machine. A system holds only what it built at setup (queries, ids, its stream). Each stream is
+  seeded from the sim's seed and the system's type (hashed once, at setup: no strings at run
+  time), so adding a system never shifts another's rolls; so each system type is added once, as
+  its own concrete non-generic type (an interface would give several systems one stream, a
+  generic type's name carries assembly versions). Renaming a system type reseeds its stream. Generated systems and delegates were
+  set aside: more magic between the code and what runs, or state hidden in closures.
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -1091,6 +1106,17 @@ runs. Expensive questions (a path preview across the map) go as requests answere
   slowest peer sets everyone's pace. What adapts per machine is only presentation (frame rate,
   quality), the sim thread, and how fast ticks run in real time.
 - The adapter never runs code during `Step()`: only events and the snapshot after it.
+- **One thread at a time per world, checked at `Loum.Core`'s doors** (decided 2026-10-31,
+  decision 59). Flecs corrupts its memory silently if two threads use one world at once. Game
+  code reaches a `World` only through `Loum.Core`: systems get it at setup to build their
+  queries, but every operation on it is internal, its `Dispose` is refused once a `Sim` owns it,
+  and no component is registered after the sim's setup. So the check lives at `Sim`'s entry
+  points (`Add`, `Step`, and later commands, snapshot, save and load), not on every `World` and
+  `Query` call: the sim remembers its thread, each entry point compares, and moving the sim to
+  another thread is one explicit handover by the runner (`MoveToCurrentThread`), between ticks.
+  Each entry point also claims the sim from idle with one atomic exchange, so no two run at
+  once from any thread; a system that throws mid-step faults the sim (half a tick matches no
+  replay), and only `Dispose` is left.
 
 ## Save and load
 
@@ -1365,6 +1391,16 @@ with the other two, and a failure says which of the three moved.
   `Native.InoutIn` and the like. NativeSignatureTests reads the headers through clang (AST and
   preprocessor) and compares with what was written, so the step and clang must agree. Generating
   the import signatures too was set aside (decision 56: a generator writes C's pointers back).
+- **The sim's random numbers are RandN's** (decided 2026-10-31, decision 63). A first,
+  hand-written generator shipped with a biased `Next` (a `uint` negation widened to `long`), so
+  the sim uses a maintained library: RandN's ChaCha8 with its uniform integer distributions,
+  which RandN marks portable (the same results on every platform). It stays behind `SimRandom`
+  (`Next`, `Range`, `Chance`): no RandN type reaches game code, and its float distributions are
+  out of reach. ChaCha is seekable, so a save keeps each stream's position and resumes exactly.
+  RandN is 0.x and promises no stable numbers across versions: it's pinned, and pinned-value
+  tests (computed by a script calling RandN directly) say when an upgrade changes them, which
+  would break old replays, not saves. ChaCha picks SIMD paths by CPU, so CI also runs those
+  tests with hardware intrinsics off.
 - **Investigating, by hand: heaptrack** (Linux) records every heap allocation of the process,
   Flecs, our C++ and the .NET runtime's native code, with call stacks. It isn't a test: it's
   where to look when a guard fails or memory grows.
@@ -1492,7 +1528,8 @@ and every game's own rules (`Messy.Game` is C# by design).
 
 ## Status
 
-Nothing in this file is implemented yet, apart from the trials. The C# `Core/Core/Sim` and
+Implemented: the binding (`Loum.Ecs`, `Loum.Interop`, `loum_native`), the component and query
+generators, and `Loum.Core`'s tick core (decisions 61 and 62). The rest of this file is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
 How the decision was reached (2026-10-26): four options were compared in

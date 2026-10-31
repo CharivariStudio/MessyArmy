@@ -11,6 +11,9 @@
 
   <ItemGroup>
     <PackageReference Include="YamlDotNet" />
+    <!-- Compile-private: RandN stays behind SimRandom (decision 63); game code can't reach its
+         OS-seeded or float generators. Its runtime still ships with Loum. -->
+    <PackageReference Include="RandN" PrivateAssets="compile" />
   </ItemGroup>
 
   <ItemGroup>

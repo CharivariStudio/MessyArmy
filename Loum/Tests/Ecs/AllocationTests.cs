@@ -58,6 +58,34 @@ public class AllocationTests
         Assert.DoesNotContain(" 0 loum_native allocations", error.Message);
     }
 
+    // A real system: each tick, every hunger grows by its stream's roll.
+    private sealed class GrowingHunger(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
+    {
+        private readonly NeedsQuery _needs = NeedsQuery.Build(setup.World);
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            foreach (var chunk in _needs)
+            foreach (ref var hunger in chunk.Hunger)
+                hunger.Value += setup.Random.Next(3);
+        }
+    }
+
+    [Fact]
+    public void A_sim_step_allocates_nothing()
+    {
+        using var sim = new Loum.Core.Sim(9, Loum.Tests.LoumComponents.Register);
+        var world = sim.World;
+        var hunger = world.CreateEntity();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, hunger, new HungerLimits { Max = 10_000 });
+        world.Set(goblin, hunger, new Hunger());
+        world.Spawn(goblin, new Entity[1_000]);
+        sim.Add(setup => new GrowingHunger(setup));
+
+        AllocationGuard.AssertNone(sim.Step, times: 200);
+    }
+
     [Fact]
     public void A_generated_query_loop_with_writes_allocates_nothing()
     {

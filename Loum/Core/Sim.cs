@@ -1,0 +1,198 @@
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// The simulation: one Flecs world, its systems in order, and the tick. A game makes one,
+/// registers its components, adds its systems, then calls <see cref="Step"/> once per tick
+/// (decision 61). Deterministic: the same seed, data and commands give the same ticks.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One thread at a time (decision 59): the sim remembers the thread that made it, and every entry
+/// point refuses any other. The runner hands the sim to its own thread with
+/// <see cref="MoveToCurrentThread"/>, between ticks.
+/// </para>
+/// <para>
+/// One operation at a time too: <see cref="Add{T}"/>, <see cref="Step"/>,
+/// <see cref="MoveToCurrentThread"/> and <see cref="Dispose"/> each claim the sim from idle with
+/// one atomic exchange and give it back when done, so none can start while another runs, from any
+/// thread. A system that throws mid-step leaves the tick half done: the sim is then faulted, and
+/// refuses everything but Dispose.
+/// </para>
+/// </remarks>
+public sealed class Sim : IDisposable
+{
+    private const int Idle = 0, Busy = 1, Faulted = 2, Disposed = 3;
+
+    private readonly World _world;
+    private readonly ulong _seed;
+    private ISystem[] _systems = [];
+    private readonly List<SimRandom> _streams = [];      // in Add order, for the save (Save and load)
+    private readonly HashSet<ulong> _streamKeys = [];
+    private int _thread = Environment.CurrentManagedThreadId;
+    private int _state = Idle;
+    private long _faultedTick;
+
+    /// <summary>A sim on the calling thread, with the game's components registered and no system yet.</summary>
+    /// <param name="seed">Every random stream comes from it.</param>
+    /// <param name="registerComponents">
+    /// Registers the game's components in the world, once, before any system: the game's
+    /// generated <c>LoumComponents.Register</c>. Nothing registers components after it.
+    /// </param>
+    public Sim(ulong seed, Action<World> registerComponents)
+    {
+        ArgumentNullException.ThrowIfNull(registerComponents);
+        _seed = seed;
+        _world = new World();
+        try
+        {
+            registerComponents(_world);
+        }
+        catch
+        {
+            _world.Release();
+            throw;
+        }
+        _world.SealComponents();
+        _world.OwnBySim();
+    }
+
+    /// <summary>The world, for Loum.Core's own services (loading, spawning) and tests.</summary>
+    internal World World => _world;
+
+    /// <summary>The streams handed to the systems, in the order they were added: what a save keeps.</summary>
+    internal IReadOnlyList<SimRandom> Streams => _streams;
+
+    /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>.</summary>
+    public long Tick { get; private set; }
+
+    /// <summary>
+    /// Adds a system after those already added: it runs after them every tick. Only before the
+    /// first <see cref="Step"/>, so every tick runs the same systems in the same order. Each system
+    /// type is added once, and named as itself (not an interface, a base type or a generic type):
+    /// its random stream comes from its type's name.
+    /// </summary>
+    public void Add<T>(Func<SystemSetup, T> create) where T : class, ISystem
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        var type = typeof(T);
+        if (type.IsInterface || type.IsAbstract || type.IsGenericType)
+            throw new ArgumentException($"Add the system as its own concrete, non-generic type, not {type.Name}: its random stream comes from that type's name.", nameof(create));
+        Claim();
+        try
+        {
+            if (Tick > 0) throw new InvalidOperationException("Systems are added before the first Step: every tick runs the same ones, in the same order.");
+            // The stream comes from the system's type: adding another system never shifts this one's rolls.
+            var key = SimRandom.StreamOf(type.FullName!);   // !: a concrete non-generic type has one
+            if (_streamKeys.Contains(key)) throw new InvalidOperationException($"{type.Name} is already added: each system type runs once, with its own stream.");
+            var random = new SimRandom(_seed, key);
+            var system = create(new SystemSetup(_world, random));
+            if (system is null) throw new InvalidOperationException($"The factory for {type.Name} returned null.");
+            if (system.GetType() != type) throw new InvalidOperationException($"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type.");
+            _streamKeys.Add(key);
+            _streams.Add(random);
+            _systems = [.. _systems, system];
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>One tick: every system's <see cref="ISystem.Run"/>, in the order they were added.</summary>
+    public void Step()
+    {
+        Claim();
+        try
+        {
+            var tick = new Tick(++Tick);
+            foreach (var system in _systems) system.Run(tick);
+        }
+        catch
+        {
+            // Earlier systems wrote this tick, later ones didn't: no replay matches this state.
+            _faultedTick = Tick;
+            Volatile.Write(ref _state, Faulted);
+            throw;
+        }
+        Release();
+    }
+
+    /// <summary>
+    /// Makes the calling thread the sim's: the runner's call when it moves the sim to its own
+    /// thread (decision 59). Between ticks: refused while another operation runs.
+    /// </summary>
+    public void MoveToCurrentThread()
+    {
+        // A faulted sim moves too: whoever holds it next must be able to dispose it.
+        var from = ClaimFrom(Idle, Faulted);
+        Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
+        Volatile.Write(ref _state, from);
+    }
+
+    /// <summary>Frees the world and everything in it, the systems' queries included. Allowed when faulted; a second call does nothing.</summary>
+    public void Dispose()
+    {
+        if (Volatile.Read(ref _state) == Disposed) return;
+        var from = ClaimFrom(Idle, Faulted);
+        try
+        {
+            CheckThread();
+            _world.Release();   // may refuse (a loop left running): the sim stays as it was
+        }
+        catch
+        {
+            Volatile.Write(ref _state, from);
+            throw;
+        }
+        Volatile.Write(ref _state, Disposed);
+    }
+
+    // Takes the sim from idle for one operation, then checks the thread: a handover can't slip in
+    // between the check and the claim.
+    private void Claim()
+    {
+        if (Interlocked.CompareExchange(ref _state, Busy, Idle) != Idle) ThrowNotIdle();
+        if (Volatile.Read(ref _thread) != Environment.CurrentManagedThreadId)
+        {
+            Release();
+            CheckThread();
+        }
+    }
+
+    // Takes the sim from one of two states, returning which.
+    private int ClaimFrom(int first, int second)
+    {
+        if (Interlocked.CompareExchange(ref _state, Busy, first) == first) return first;
+        if (Interlocked.CompareExchange(ref _state, Busy, second) == second) return second;
+        ThrowNotIdle();
+        return Busy;   // not reached
+    }
+
+    private void Release() => Volatile.Write(ref _state, Idle);
+
+    private void ThrowNotIdle()
+    {
+        switch (Volatile.Read(ref _state))
+        {
+            case Disposed: throw new ObjectDisposedException(nameof(Sim));
+            case Faulted:
+                throw new InvalidOperationException(
+                    $"A system threw during tick {_faultedTick}: the sim's state is half a tick, and matches no replay. Dispose it and load a save.");
+            default:
+                throw new InvalidOperationException(
+                    "The sim is busy (Step, Add or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in.");
+        }
+    }
+
+    private void CheckThread()
+    {
+        var current = Environment.CurrentManagedThreadId;
+        var owner = Volatile.Read(ref _thread);
+        if (current != owner)
+            throw new InvalidOperationException(
+                $"The sim is used from thread {current} but belongs to thread {owner}: one thread at a time (decision 59). " +
+                "The runner hands it over with MoveToCurrentThread, between ticks.");
+    }
+}

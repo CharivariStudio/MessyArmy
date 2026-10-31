@@ -121,6 +121,19 @@ jobs:
       # but Flecs rejects aborts the run.
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
+      # RandN's ChaCha picks a Vector256, Vector128 (ARM's NEON) or plain path by CPU (decision 63):
+      # the pinned random values must come out the same on each, or machines would disagree. The
+      # normal runs above take Vector256; these take the other two.
+      - name: Random numbers, Vector128 path
+        if: matrix.os == 'linux'
+        env:
+          DOTNET_EnableAVX2: "0"
+        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
+      - name: Random numbers, plain path
+        if: matrix.os == 'linux'
+        env:
+          DOTNET_EnableHWIntrinsic: "0"
+        run: dotnet test Loum/Tests --filter FullyQualifiedName~SimRandomTests
       # The tests again, against the library built with AddressSanitizer and UBSan, Flecs included
       # (decision 53): an out-of-bounds access, a use after free, an overflow or a misaligned access
       # aborts the run with its stack. Linux only: the sanitizers barely exist for llvm-mingw.

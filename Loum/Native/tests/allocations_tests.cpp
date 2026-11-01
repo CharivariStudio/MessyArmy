@@ -1,7 +1,8 @@
 // The counting allocators of allocations.cpp (decisions 49, 51 and 52): every replaceable form of
 // operator new counts once and gives a block its delete takes back, and Flecs' allocator refuses
 // what Flecs' asserts would. The library's own code calls only the plain forms, and C# none of
-// them. That each delete really frees is checked by the sanitized run, which runs these with
+// them (the sized deletes only where the compiler has sized deallocation: not clang for MinGW).
+// That each delete really frees is checked by the sanitized run, which runs these with
 // LeakSanitizer on (Sanitize.cs), and on Windows, where freeing an aligned block the wrong way
 // crashes.
 
@@ -57,10 +58,6 @@ auto every_form_of_new_counts_once() -> void {
                 [](void* block) -> void { ::operator delete(block, std::nothrow); }, "nothrow new");
     counts_once([]() -> void* { return ::operator new[](block_size, std::nothrow); },
                 [](void* block) -> void { ::operator delete[](block, std::nothrow); }, "nothrow new[]");
-    counts_once([]() -> void* { return ::operator new(block_size); },
-                [](void* block) -> void { ::operator delete(block, block_size); }, "sized delete");
-    counts_once([]() -> void* { return ::operator new[](block_size); },
-                [](void* block) -> void { ::operator delete[](block, block_size); }, "sized delete[]");
 }
 
 auto every_aligned_form_counts_once_and_is_aligned() -> void {
@@ -78,12 +75,23 @@ auto every_aligned_form_counts_once_and_is_aligned() -> void {
     counts_once([&]() -> void* { return checked(::operator new[](block_size, wide_alignment, std::nothrow)); },
                 [](void* block) -> void { ::operator delete[](block, wide_alignment, std::nothrow); },
                 "aligned nothrow new[]");
-    counts_once([&]() -> void* { return checked(::operator new(block_size, wide_alignment)); },
+}
+
+// The sized deletes, where the compiler has sized deallocation: clang for MinGW turns it off, so
+// <new> doesn't declare them there and nothing calls them; allocations.cpp still defines them.
+auto every_sized_delete_takes_its_block_back() -> void {
+#ifdef __cpp_sized_deallocation
+    counts_once([]() -> void* { return ::operator new(block_size); },
+                [](void* block) -> void { ::operator delete(block, block_size); }, "sized delete");
+    counts_once([]() -> void* { return ::operator new[](block_size); },
+                [](void* block) -> void { ::operator delete[](block, block_size); }, "sized delete[]");
+    counts_once([]() -> void* { return ::operator new(block_size, wide_alignment); },
                 [](void* block) -> void { ::operator delete(block, block_size, wide_alignment); },
                 "aligned sized delete");
-    counts_once([&]() -> void* { return checked(::operator new[](block_size, wide_alignment)); },
+    counts_once([]() -> void* { return ::operator new[](block_size, wide_alignment); },
                 [](void* block) -> void { ::operator delete[](block, block_size, wide_alignment); },
                 "aligned sized delete[]");
+#endif
 }
 
 // new never returns null for size 0, aligned or not.
@@ -145,6 +153,7 @@ auto flecs_realloc_to_zero_frees_the_block() noexcept -> void {
 auto loum::tests::allocations_tests() -> void {
     every_form_of_new_counts_once();
     every_aligned_form_counts_once_and_is_aligned();
+    every_sized_delete_takes_its_block_back();
     a_zero_size_still_gives_a_block();
     an_aligned_size_that_would_wrap_fails();
     flecs_allocator_counts_what_it_gives();

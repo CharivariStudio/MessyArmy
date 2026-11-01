@@ -56,7 +56,8 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   error and warning with its place, then what has no code yet, grouped, with every place it's used)
   and, until it retires, `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml` (the old
   checker, which still covers the sections the new one doesn't read yet). Run both after any
-  `GD.yaml` edit. Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  `GD.yaml` edit. `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs> <namespace>` writes
+  our content as C# (decisions 114 and 119; the build step comes with b2, decision 118). Messy's declarations of the data (`[Section]`, `[Word]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the

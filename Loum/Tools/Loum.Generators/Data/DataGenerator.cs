@@ -104,7 +104,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             reference.GetSyntax(token) is StructDeclarationSyntax syntax && syntax.Modifiers.Any(SyntaxKind.PartialKeyword));
         if (!partial) Report(Diagnostics.NotPartial, place, display);
         if (type.ContainingType != null || type.IsGenericType || type.IsFileLocal ||
-            type.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
+            type.DeclaredAccessibility != Accessibility.Public)
             Report(Diagnostics.Placement, place, display);
 
         if (!KeyPattern.IsMatch(key)) Report(Diagnostics.BadKey, place, key);
@@ -223,6 +223,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         var member = field.Name;
         var req = required ? "true" : "false";
         string Set(string valueType) => $"static (ref {owner} d, {valueType} v) => d.{member} = v";
+        string Get() => $"static (in {owner} d) => d.{member}";   // read back for the dump and the bake (decisions 114, 119)
 
         if (field.Name == "Is" && !(type is INamedTypeSymbol { Name: "Id" } && !isWord && !single) ||
             field.Name == "Traits" && !(IsAuthoring(type, "Traits") && !isWord && !single) ||
@@ -241,7 +242,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             }
             var kind = unit.AttributeClass!.Name switch { "CountAttribute" => "Integer", "PercentAttribute" => "Percent", _ => null };   // !: matched by name above
             if (kind is null) return null;
-            return $"{Ns}Field.Number<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("long")})";
+            return $"{Ns}Field.Number<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("long")}, {Get()})";
         }
         if (type is INamedTypeSymbol { Name: "Rate" } rate && rate.ContainingNamespace.ToDisplayString() == "Loum.Values")
         {
@@ -251,7 +252,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             }
             if (unit.AttributeClass!.Name != "RateAttribute" || EnumMember(unit.ConstructorArguments.FirstOrDefault()) is not { } kind) return null;   // !: matched by name above
-            return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Rate")})";
+            return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Rate")}, {Get()})";
         }
         if (type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } id && IsAuthoring(id, "Id"))
         {
@@ -263,7 +264,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             }
             var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var set = Set($"{Ns}Id<{targetName}>");
+            var set = $"{Set($"{Ns}Id<{targetName}>")}, {Get()}";
             return member == "Is"
                 ? $"{Ns}Field.Is<{owner}, {targetName}>({req}, {set})"
                 : $"{Ns}Field.Id<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {set})";
@@ -278,10 +279,10 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             }
             var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")})";
+            return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")}, {Get()})";
         }
         if (IsAuthoring(type, "Traits"))
-            return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Traits")})" : null;
+            return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Traits")}, {Get()})" : null;
         return null;
     }
 
@@ -433,7 +434,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         code.AppendLine("    public static class LoumGame");
         code.AppendLine("    {");
         code.AppendLine("        /// <summary>This assembly's <c>LoumData.Shapes</c> and <c>LoumComponents.Register</c>.</summary>");
-        code.AppendLine($"        public static {Ns}GameDefinition Definition {{ get; }} = new(LoumData.Shapes, LoumComponents.Register);");
+        code.AppendLine($"        public static {Ns}GameDefinition Definition {{ get; }} = new(LoumData.Shapes, LoumComponents.Register, typeof(LoumGame));");
         code.AppendLine("    }");
         code.AppendLine("}");
         return code.ToString();

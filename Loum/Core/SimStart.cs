@@ -6,7 +6,7 @@ namespace Loum.Core;
 /// What a sim starts with, at tick 0 (decisions 73 and 77): "this many of that entry", by typed ids
 /// (decision 105), and only of a section that spawns (decision 109). Plain data, beside the seed and
 /// the data: the same three give the same game, and a save records it. A game builds it from its
-/// own rules (<c>MessyStart.Of(data, goblin, orc)</c>); after tick 0, units come from systems.
+/// own rules (<c>MessyStart.Of(data, picks)</c>); after tick 0, units come from systems.
 /// </summary>
 /// <example><code>var start = SimStart.Empty.Spawn(goblin, 5).Spawn(orc, 3);</code></example>
 public sealed class SimStart

@@ -244,4 +244,95 @@ public sealed class SimDataTests
 
         Assert.Equal(10_003, Instances(sim).Count);
     }
+
+    [Fact]
+    public void Ids_and_keys_hash_to_their_place()
+    {
+        Assert.Equal(Unit("grunt").Index, Unit("grunt").GetHashCode());   // no runtime hash in it: the same on every run
+        Assert.Equal(Need("thirst").Index, Need("thirst").GetHashCode());
+    }
+
+    [Fact]
+    public void An_id_equals_only_itself()
+    {
+        var again = TestSims.Load(Units).Find<UnitEntry>("grunt");   // the same key, another load
+
+        Assert.False(Unit("grunt").Equals(again));
+        Assert.Contains(Unit("grunt"), new HashSet<Id<UnitEntry>> { Unit("grunt") });
+    }
+
+    // The same content as Units and more, written backwards: sections, entries, keys, recruits, and
+    // a section spread over files given in another order (decision 70).
+    private const string Forwards = """
+        sim: { ticks_per_second: 20 }
+        families:
+          brute: { traits: { mobile: { speed: 2 } } }
+          worker: { traits: { mobile: { speed: 1 } } }
+        factions:
+          goblin: { is: worker, traits: {}, recruits: { picker: 1, scout: 2 } }
+          orc: { is: brute, traits: {}, recruits: { grunt: 2, shaman: 1 } }
+        units:
+          grunt: { is: orc, traits: { needs: { hunger: { start: 80 }, thirst: { start: 100 } } } }
+          picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
+          scout: { is: goblin, traits: { needs: { thirst: { start: 40 } } } }
+          shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
+        """;
+
+    private static readonly (string File, string Text)[] Backwards =
+    [
+        ("b.yaml", """
+            units:
+              shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
+              grunt: { is: orc, traits: { needs: { thirst: { start: 100 }, hunger: { start: 80 } } } }
+            factions:
+              goblin: { is: worker, traits: {}, recruits: { scout: 2, picker: 1 } }
+            """),
+        ("a.yaml", """
+            units:
+              scout: { traits: { needs: { thirst: { start: 40 } } }, is: goblin }
+              picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
+            factions:
+              orc: { recruits: { shaman: 1, grunt: 2 }, traits: {}, is: brute }
+            """),
+        ("z/c.yaml", """
+            families:
+              worker: { traits: { mobile: { speed: 1 } } }
+              brute: { traits: { mobile: { speed: 2 } } }
+            sim: { ticks_per_second: 20 }
+            """),
+    ];
+
+    // The units in the world's order, and each one's need values: a start spawns each recruit of
+    // each faction, both in the order of the data's ids, as a game's own start does.
+    private static (List<Entity> Units, List<string> Needs) UnitsAndNeeds(GameData data)
+    {
+        var start = SimStart.Empty;
+        foreach (var faction in data.Ids<FactionEntry>())
+            foreach (var (unit, count) in data.Entry(faction).Recruits!)   // !: every faction here recruits
+                start = start.Spawn(unit, count);
+        using var sim = new Sim(1, data, start);
+        var needs = new SortedDictionary<string, Entity>(StringComparer.Ordinal);
+        foreach (var unit in data.Entries<UnitEntry>())
+            foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
+                needs[data.Key(need)] = sim.Content.KeyOf(need);
+        var units = Instances(sim);
+        var values = new List<string>();
+        foreach (var unit in units)
+            values.Add(string.Join(", ", needs.Select(need =>
+                $"{need.Key}={(sim.World.Has<Hunger>(unit, need.Value) ? sim.World.Get<Hunger>(unit, need.Value).Value : "-")}")));
+        return (units, values);
+    }
+
+    [Fact]
+    public void The_order_content_is_written_in_and_the_files_it_is_in_change_nothing()
+    {
+        var forwards = TestSims.Load(Forwards);
+        var backwards = TestSims.Load(Backwards);
+
+        Assert.Equal(forwards.Dump(), backwards.Dump());
+        var (units, needs) = UnitsAndNeeds(forwards);
+        var (unitsBackwards, needsBackwards) = UnitsAndNeeds(backwards);
+        Assert.Equal(needs, needsBackwards);
+        Assert.Equal(units, unitsBackwards);
+    }
 }

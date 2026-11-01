@@ -15,9 +15,12 @@ internal static class TestSims
     public static Sim New(ulong seed = 42) => new(seed, Minimal, SimStart.Empty);
 
     /// <summary>Data from one file's text, which must have no error.</summary>
-    public static GameData Load(string text)
+    public static GameData Load(string text) => Load([("data.yaml", text)]);
+
+    /// <summary>Data from several files' text, which must have no error.</summary>
+    public static GameData Load(IReadOnlyList<(string File, string Text)> files)
     {
-        var load = GameData.Load([("data.yaml", text)], LoumGame.Definition, Assets);
+        var load = GameData.Load(files, LoumGame.Definition, Assets);
         return load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics.Select(static d => d.Message)));
     }
 }

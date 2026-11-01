@@ -38,6 +38,24 @@ public abstract class FieldShape<T> : FieldShape where T : struct
     /// <param name="key">The field's key as written, where a message about the whole field points.</param>
     /// <param name="value">Never a null value: a field written with nothing is a field not written.</param>
     internal abstract void Read(DataValue key, DataNode value, ref T target, DataReader reader);
+
+    /// <summary>Writes the field's value as lines of the canonical dump (decision 119), under <paramref name="path"/>; nothing when it isn't set.</summary>
+    internal abstract void Dump(in T source, string path, DataDump dump);
+
+    /// <summary>The field's value as a C# expression for the bake (decision 114), or null when it isn't set.</summary>
+    internal abstract string? Code(in T source, ContentCode code);
+
+    /// <summary>The entry an <c>is</c> field names, for the chain; null for other fields, or when it isn't set.</summary>
+    internal virtual (Type Section, int Index)? LinkOf(in T source) => null;
+
+    /// <summary>The words a <c>traits</c> field holds; null for other fields, or when it isn't set.</summary>
+    internal virtual TraitsData? TraitsOf(in T source) => null;
+
+    /// <summary>
+    /// For the bake's builder: true when every id the field holds is one <paramref name="owns"/>
+    /// accepts (section, index, the id object), so data built from literals never names another load.
+    /// </summary>
+    internal virtual bool IdsOwned(in T source, Func<Type, int, object, bool> owns) => true;
 }
 
 /// <summary>The fields generated code builds, one factory per kind (decision 88).</summary>
@@ -46,32 +64,32 @@ public static class Field
 {
     /// <summary>A whole number in <paramref name="kind"/>, bounded in design units (decision 99).</summary>
     public static FieldShape<T> Number<T>(string name, string member, UnitKind kind, bool required, long min, long max, bool exclusive,
-        Setter<T, long> set) where T : struct =>
-        new NumberField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set);
+        Setter<T, long> set, Getter<T, long?> get) where T : struct =>
+        new NumberField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
 
     /// <summary>A <see cref="Rate"/>: <c>amount</c> in <paramref name="kind"/>, bounded, every a whole number of ticks.</summary>
     public static FieldShape<T> Rate<T>(string name, string member, UnitKind kind, bool required, long min, long max, bool exclusive,
-        Setter<T, Rate> set) where T : struct =>
-        new RateField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set);
+        Setter<T, Rate> set, Getter<T, Rate?> get) where T : struct =>
+        new RateField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
 
     /// <summary>An id of an entry of <typeparamref name="TTarget"/>'s section (decision 92).</summary>
-    public static FieldShape<T> Id<T, TTarget>(string name, string member, bool required, Setter<T, Id<TTarget>> set)
+    public static FieldShape<T> Id<T, TTarget>(string name, string member, bool required, Setter<T, Id<TTarget>> set, Getter<T, Id<TTarget>?> get)
         where T : struct where TTarget : struct, ISectionData<TTarget> =>
-        new IdField<T, TTarget>(name, member, required, chain: false, set);
+        new IdField<T, TTarget>(name, member, required, chain: false, set, get);
 
     /// <summary>The chain: <c>is</c>, an entry of <typeparamref name="TTarget"/>'s section (decision 96).</summary>
-    public static FieldShape<T> Is<T, TTarget>(bool required, Setter<T, Id<TTarget>> set)
+    public static FieldShape<T> Is<T, TTarget>(bool required, Setter<T, Id<TTarget>> set, Getter<T, Id<TTarget>?> get)
         where T : struct where TTarget : struct, ISectionData<TTarget> =>
-        new IdField<T, TTarget>("is", "Is", required, chain: true, set);
+        new IdField<T, TTarget>("is", "Is", required, chain: true, set, get);
 
     /// <summary>A map from ids of <typeparamref name="TTarget"/>'s section to whole numbers, bounded (decision 99).</summary>
     public static FieldShape<T> IdMap<T, TTarget>(string name, string member, bool required, long min, long max, bool exclusive,
-        Setter<T, IdMap<TTarget, long>> set) where T : struct where TTarget : struct, ISectionData<TTarget> =>
-        new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set);
+        Setter<T, IdMap<TTarget, long>> set, Getter<T, IdMap<TTarget, long>?> get) where T : struct where TTarget : struct, ISectionData<TTarget> =>
+        new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
     /// <summary>The entry's <c>traits:</c>, the words under it (decision 96).</summary>
-    public static FieldShape<T> Traits<T>(bool required, Setter<T, Traits> set) where T : struct =>
-        new TraitsField<T>(required, set);
+    public static FieldShape<T> Traits<T>(bool required, Setter<T, Traits> set, Getter<T, Traits?> get) where T : struct =>
+        new TraitsField<T>(required, set, get);
 }
 
 /// <summary>A field's bounds, in design units; <see cref="long.MinValue"/> and <see cref="long.MaxValue"/> mean none.</summary>
@@ -95,19 +113,34 @@ internal readonly record struct Bounds(long Min, long Max, bool Exclusive)
 }
 
 /// <summary>A whole number of sim units, from a number in design units.</summary>
-internal sealed class NumberField<T>(string name, string member, UnitKind kind, bool required, Bounds bounds, Setter<T, long> set)
-    : FieldShape<T>(name, member, required) where T : struct
+internal sealed class NumberField<T>(string name, string member, UnitKind kind, bool required, Bounds bounds, Setter<T, long> set,
+    Getter<T, long?> get) : FieldShape<T>(name, member, required) where T : struct
 {
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         if (reader.Number(Name, value, kind, bounds) is { } number) set(ref target, number);
     }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } number) dump.Line($"{path}.{Name}", DataDump.Number(number));
+    }
+
+    internal override string? Code(in T source, ContentCode code) => get(in source) is { } number ? ContentCode.Long(number) : null;
 }
 
 /// <summary>A <see cref="Rate"/>, from <c>{ amount, every }</c>.</summary>
-internal sealed class RateField<T>(string name, string member, UnitKind kind, bool required, Bounds bounds, Setter<T, Rate> set)
-    : FieldShape<T>(name, member, required) where T : struct
+internal sealed class RateField<T>(string name, string member, UnitKind kind, bool required, Bounds bounds, Setter<T, Rate> set,
+    Getter<T, Rate?> get) : FieldShape<T>(name, member, required) where T : struct
 {
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } rate) dump.Line($"{path}.{Name}", $"{DataDump.Number(rate.Amount)} every {DataDump.Number(rate.Every)}");
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } rate ? $"new global::Loum.Values.Rate({ContentCode.Long(rate.Amount)}, {ContentCode.Long(rate.Every)})" : null;
+
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         if (value is not DataMap map)
@@ -126,10 +159,22 @@ internal sealed class RateField<T>(string name, string member, UnitKind kind, bo
 }
 
 /// <summary>An id of an entry of <typeparamref name="TTarget"/>'s section; with <c>chain</c>, the entry's <c>is</c>.</summary>
-internal sealed class IdField<T, TTarget>(string name, string member, bool required, bool chain, Setter<T, Id<TTarget>> set)
-    : FieldShape<T>(name, member, required) where T : struct where TTarget : struct, ISectionData<TTarget>
+internal sealed class IdField<T, TTarget>(string name, string member, bool required, bool chain, Setter<T, Id<TTarget>> set,
+    Getter<T, Id<TTarget>?> get) : FieldShape<T>(name, member, required) where T : struct where TTarget : struct, ISectionData<TTarget>
 {
     internal override Type Target => typeof(TTarget);
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } id) dump.Line($"{path}.{Name}", $"{TTarget.Shape.Key}.{DataDump.Key(dump.Data.Key(id))}");
+    }
+
+    internal override string? Code(in T source, ContentCode code) => get(in source) is { } id ? code.Id(id) : null;
+
+    internal override (Type Section, int Index)? LinkOf(in T source) => chain && get(in source) is { } id ? (typeof(TTarget), id.Index) : null;
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns) =>
+        get(in source) is not { } id || owns(typeof(TTarget), id.Index, id);
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
@@ -140,10 +185,33 @@ internal sealed class IdField<T, TTarget>(string name, string member, bool requi
 }
 
 /// <summary>A map from ids of <typeparamref name="TTarget"/>'s section to whole numbers.</summary>
-internal sealed class IdMapField<T, TTarget>(string name, string member, bool required, Bounds bounds, Setter<T, IdMap<TTarget, long>> set)
-    : FieldShape<T>(name, member, required) where T : struct where TTarget : struct, ISectionData<TTarget>
+internal sealed class IdMapField<T, TTarget>(string name, string member, bool required, Bounds bounds, Setter<T, IdMap<TTarget, long>> set,
+    Getter<T, IdMap<TTarget, long>?> get) : FieldShape<T>(name, member, required) where T : struct where TTarget : struct, ISectionData<TTarget>
 {
     internal override Type Target => typeof(TTarget);
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } map) return;
+        if (map.Count == 0) dump.Line($"{path}.{Name}", "{}");
+        foreach (var (id, value) in map) dump.Line($"{path}.{Name}.{DataDump.Key(dump.Data.Key(id))}", DataDump.Number(value));
+    }
+
+    internal override string? Code(in T source, ContentCode code)
+    {
+        if (get(in source) is not { } map) return null;
+        var items = new List<string>();
+        foreach (var (id, value) in map) items.Add($"({code.Id(id)}, {ContentCode.Long(value)})");
+        return $"{ContentCode.Builder}.IdMap<{ContentCode.TypeName(typeof(TTarget))}>([{string.Join(", ", items)}])";
+    }
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns)
+    {
+        if (get(in source) is not { } map) return true;
+        foreach (var (id, _) in map)
+            if (!owns(typeof(TTarget), id.Index, id)) return false;
+        return true;
+    }
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
@@ -167,8 +235,18 @@ internal sealed class IdMapField<T, TTarget>(string name, string member, bool re
 }
 
 /// <summary>An entry's <c>traits:</c>: the words under it.</summary>
-internal sealed class TraitsField<T>(bool required, Setter<T, Traits> set) : FieldShape<T>("traits", "Traits", required) where T : struct
+internal sealed class TraitsField<T>(bool required, Setter<T, Traits> set, Getter<T, Traits?> get)
+    : FieldShape<T>("traits", "Traits", required) where T : struct
 {
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (TraitsOf(in source) is { } traits) dump.Traits(traits, $"{path}.{Name}");
+    }
+
+    internal override string? Code(in T source, ContentCode code) => TraitsOf(in source) is { } traits ? code.Traits(traits) : null;
+
+    internal override TraitsData? TraitsOf(in T source) => get(in source)?.Data;
+
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         var traits = new TraitsData();

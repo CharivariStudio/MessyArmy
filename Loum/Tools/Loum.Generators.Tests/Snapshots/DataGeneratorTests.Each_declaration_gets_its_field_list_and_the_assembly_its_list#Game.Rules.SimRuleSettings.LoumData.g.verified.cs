@@ -9,7 +9,7 @@ namespace Game.Rules
     {
         private static readonly global::Loum.Authoring.SectionShape<global::Game.Rules.SimRuleSettings> __LoumShape = new("sim_rules", true,
         [
-            global::Loum.Authoring.Field.Number<global::Game.Rules.SimRuleSettings>("speed", "Speed", global::Loum.Authoring.UnitKind.Integer, true, long.MinValue, long.MaxValue, false, static (ref global::Game.Rules.SimRuleSettings d, long v) => d.Speed = v),
+            global::Loum.Authoring.Field.Number<global::Game.Rules.SimRuleSettings>("speed", "Speed", global::Loum.Authoring.UnitKind.Integer, true, long.MinValue, long.MaxValue, false, static (ref global::Game.Rules.SimRuleSettings d, long v) => d.Speed = v, static (in global::Game.Rules.SimRuleSettings d) => d.Speed),
         ]);
 
         static global::Loum.Authoring.SectionShape<global::Game.Rules.SimRuleSettings> global::Loum.Authoring.ISectionData<global::Game.Rules.SimRuleSettings>.Shape => __LoumShape;

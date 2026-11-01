@@ -214,7 +214,7 @@ public sealed partial class Checker
         if (_doc.Section(Schema.Start) is not { } node) return;
         if (AsMap(node, "start") is not { } start) return;
         Fields(start, ["factions", "resources"], "start");
-        if (Yaml.Get(start, "factions") is { } factions) RefList(factions, Schema.Factions, "start.factions");
+        // start.factions is the new loader's now, a count (decision 120): skipped here (decision 98).
         if (Yaml.Get(start, "resources") is { } resources)
             CountMap(resources, Schema.Resources, "start.resources");
     }

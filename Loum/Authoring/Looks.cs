@@ -42,6 +42,20 @@ internal sealed partial class Looks
         _assets = assets;
     }
 
+    /// <summary>Looks given whole by the bake (decision 114): values only, checked when they were baked.</summary>
+    public static Looks Baked() => new(new Diagnostics(), "");
+
+    /// <summary>A look type's name in the data (<c>texture</c>).</summary>
+    public static string Name(LookType type) => TypeNames[(int)type];
+
+    /// <summary>The look type a name in the data stands for.</summary>
+    /// <exception cref="ArgumentException">No look type has that name.</exception>
+    public static LookType TypeOf(string name) =>
+        Array.IndexOf(TypeNames, name) is var at and >= 0 ? (LookType)at : throw new ArgumentException($"`{name}` isn't a look type.", nameof(name));
+
+    /// <summary>An entry's values, given whole by the bake.</summary>
+    public void Set(string section, int index, IReadOnlyList<LookValue> values) => _values[(section, index)] = values;
+
     /// <summary>An entry's values, or none.</summary>
     public IReadOnlyList<LookValue> Of(string section, int index) => _values.TryGetValue((section, index), out var values) ? values : [];
 

@@ -15,12 +15,12 @@
     },
     {
       Location: File0.cs: (13,44)-(13,56),
-      Message: GenericEntry<T> is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Message: GenericEntry<T> is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
         Id: LOUM1202,
-        Title: A data declaration is a top-level, non-generic, visible struct,
-        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Title: A data declaration is a top-level, non-generic, public struct,
+        MessageFormat: {0} is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -41,12 +41,12 @@
     },
     {
       Location: File0.cs: (14,41)-(14,52),
-      Message: HiddenEntry is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Message: HiddenEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
         Id: LOUM1202,
-        Title: A data declaration is a top-level, non-generic, visible struct,
-        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Title: A data declaration is a top-level, non-generic, public struct,
+        MessageFormat: {0} is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -93,12 +93,12 @@
     },
     {
       Location: File0.cs: (4,70)-(4,80),
-      Message: InnerEntry is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Message: InnerEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
         Id: LOUM1202,
-        Title: A data declaration is a top-level, non-generic, visible struct,
-        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Title: A data declaration is a top-level, non-generic, public struct,
+        MessageFormat: {0} is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -112,6 +112,19 @@
         Id: LOUM1215,
         Title: A word's Bake has the generator's signature,
         MessageFormat: {0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (19,45)-(19,56),
+      Message: SecretEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1202,
+        Title: A data declaration is a top-level, non-generic, public struct,
+        MessageFormat: {0} is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

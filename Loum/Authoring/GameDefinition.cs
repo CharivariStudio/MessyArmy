@@ -21,14 +21,19 @@ public sealed class GameDefinition
     private readonly Action<World> _registerComponents;
 
     /// <summary>One assembly's declarations and components; built by generated code.</summary>
+    /// <param name="origin">The generated class holding this definition (<c>LoumGame</c>), which baked content names; null when combined.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public GameDefinition(DataShapes shapes, Action<World> registerComponents)
+    public GameDefinition(DataShapes shapes, Action<World> registerComponents, Type? origin = null)
     {
         ArgumentNullException.ThrowIfNull(shapes);
         ArgumentNullException.ThrowIfNull(registerComponents);
         Shapes = shapes;
         _registerComponents = registerComponents;
+        Origin = origin;
     }
+
+    /// <summary>The class whose <c>Definition</c> this is, for the bake to name in the code it writes (decision 114).</summary>
+    internal Type? Origin { get; }
 
     /// <summary>The game's sections and words.</summary>
     public DataShapes Shapes { get; }

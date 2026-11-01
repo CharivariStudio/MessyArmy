@@ -86,6 +86,14 @@ public partial struct FaultData
     }
 }
 
+// A one-block section naming entries: what the bake writes after every id it names.
+[Section("rules", Single = true)]
+public partial struct RuleSettings
+{
+    public Id<UnitEntry>? Leader;
+    [Count(Min = 1)] public IdMap<UnitEntry, long>? Garrison;
+}
+
 // A check that misuses DataCheck: programming errors, refused at load.
 [Section("probes")]
 public partial struct ProbeEntry

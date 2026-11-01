@@ -13,7 +13,8 @@ public sealed class GameData
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
 
-    private GameData(GameDefinition game, DataShapes shapes, IReadOnlyList<SectionTable> tables, Dictionary<Type, WordKeys> wordKeys,
+    /// <summary>Loaded or baked data, whole: for the loader and <see cref="GameDataBuilder"/>.</summary>
+    internal GameData(GameDefinition game, DataShapes shapes, IReadOnlyList<SectionTable> tables, Dictionary<Type, WordKeys> wordKeys,
         Dictionary<(Type, int), (Type, int, SourceRange)> links, Dictionary<(Type, int), TraitsData> traits, Looks looks, int ticksPerSecond)
     {
         Game = game;
@@ -62,7 +63,8 @@ public sealed class GameData
         return Read(DataSet.Load(files, Layouts(all), diagnostics), game, all, assets, diagnostics);
     }
 
-    private static DataShapes Combined(GameDefinition game)
+    /// <summary>The game's declarations with Loum's own: what the data is read, and built, with.</summary>
+    internal static DataShapes Combined(GameDefinition game)
     {
         ArgumentNullException.ThrowIfNull(game);
         return DataShapes.Combine(LoumData.Shapes, game.Shapes);
@@ -154,6 +156,9 @@ public sealed class GameData
     /// <summary>The entries of <typeparamref name="T"/>'s section, in the order of their ids.</summary>
     public ReadOnlySpan<T> Entries<T>() where T : struct, ISectionData<T> => Table<T>().Entries;
 
+    /// <summary>The ids of <typeparamref name="T"/>'s section, in the order of their entries: to list them (a menu), or go over a set in a fixed order.</summary>
+    public ReadOnlySpan<Id<T>> Ids<T>() where T : struct, ISectionData<T> => Table<T>().Ids;
+
     /// <summary>An entry, by its id.</summary>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
     public ref readonly T Entry<T>(Id<T> id) where T : struct, ISectionData<T> => ref Table<T>().Entries[Own(id)];
@@ -184,6 +189,32 @@ public sealed class GameData
 
     /// <summary>How many keys a keyed word has across the data: one entity each in a sim.</summary>
     internal int KeyCount(WordShape word) => _wordKeys[word.Type].Names.Count;
+
+    /// <summary>A keyed word's keys, in ordinal order.</summary>
+    internal IReadOnlyList<string> KeyNames(WordShape word) => _wordKeys[word.Type].Names;
+
+    /// <summary>
+    /// The canonical dump (decision 119): one line per value, ids as their keys, so two loads of
+    /// the same content give the same text. The bake's check compares the dumps; it also shows,
+    /// as plain text, everything the data holds once read.
+    /// </summary>
+    public string Dump()
+    {
+        var dump = new DataDump(this);
+        foreach (var word in Words)
+            if (word.KeyedBy is not null) dump.Line($"keys.{word.Key}", string.Join(", ", KeyNames(word).Select(DataDump.Key)));
+        foreach (var table in _ordered)
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var path = table.Shape.Single ? table.Shape.Key : $"{table.Shape.Key}.{DataDump.Key(table.Keys[i])}";
+                dump.Entry(path);
+                table.Dump(i, path, dump);
+                // By field, not as written: reordering a `look:` map changes nothing.
+                foreach (var look in Looks.Of(table.Shape.Key, i).OrderBy(static look => look.Field, StringComparer.Ordinal))
+                    dump.Line($"{path}.look.{DataDump.Key(look.Field)}", $"{Looks.Name(look.Type)} {ContentCode.Text(look.Value)}");
+            }
+        return dump.ToString();
+    }
 
     // Keys are one object per key of one load (decision 106), as ids are.
     internal int Own<T>(WordKey<T> key) where T : struct, IWordData<T>

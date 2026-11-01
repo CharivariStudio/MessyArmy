@@ -29,6 +29,10 @@ public interface IWordData<T> where T : struct, IWordData<T>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public delegate void Setter<T, in TValue>(ref T target, TValue value);
 
+/// <summary>Reads one field of a data struct back, for the dump and the bake (decisions 114 and 119); generated.</summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public delegate TValue Getter<T, out TValue>(in T source);
+
 /// <summary>
 /// A game's own check of one entry, run once every file is read and every id resolved (decision 94).
 /// </summary>
@@ -136,6 +140,12 @@ public abstract class WordShape
     /// once, or once per key with that key's entity from <paramref name="keyEntities"/>.
     /// </summary>
     internal abstract void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities);
+
+    /// <summary>Writes the word's values on one entry, if it writes the word, as lines of the dump under <paramref name="path"/>.</summary>
+    internal abstract void Dump(TraitsData traits, string path, DataDump dump);
+
+    /// <summary>The word's values on one entry as the bake's C# (<c>builder.Word(...)</c>), or null when it doesn't write the word.</summary>
+    internal abstract string? Code(TraitsData traits, ContentCode code);
 }
 
 /// <summary>A word's keys in one load: their text in ordinal order, and the one key object of each (decision 106).</summary>
@@ -206,6 +216,38 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
         }
         foreach (ref readonly var item in word.Items.AsSpan())
             bake.Run(Baker, in item.Data, keyEntities[item.Key.Index]);
+    }
+
+    internal override void Dump(TraitsData traits, string path, DataDump dump)
+    {
+        if (traits.Find<T>() is not { } word) return;
+        if (!word.Keyed)
+        {
+            dump.Entry(path);
+            var value = word.Value;
+            foreach (var field in TypedFields) field.Dump(in value, path, dump);
+            return;
+        }
+        dump.Entry(path);   // written with no key at all is still written
+        foreach (ref readonly var item in word.Items.AsSpan())
+        {
+            var at = $"{path}.{DataDump.Key(dump.Data.Key(item.Key))}";
+            dump.Entry(at);
+            foreach (var field in TypedFields) field.Dump(in item.Data, at, dump);
+        }
+    }
+
+    internal override string? Code(TraitsData traits, ContentCode code)
+    {
+        if (traits.Find<T>() is not { } word) return null;
+        if (!word.Keyed)
+        {
+            var value = word.Value;
+            return $"{ContentCode.Builder}.Word({code.Struct(in value, TypedFields)})";
+        }
+        var items = new List<string>();
+        foreach (ref readonly var item in word.Items.AsSpan()) items.Add($"({code.Key(item.Key)}, {code.Struct(in item.Data, TypedFields)})");
+        return $"{ContentCode.Builder}.Keyed<{ContentCode.TypeName(typeof(T))}>([{string.Join(", ", items)}])";
     }
 }
 

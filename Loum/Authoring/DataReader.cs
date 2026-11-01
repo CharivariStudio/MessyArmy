@@ -32,6 +32,12 @@ internal abstract class SectionTable
 
     /// <summary>True when <paramref name="id"/> is this table's id object of the entry at <paramref name="index"/> (decision 103).</summary>
     public abstract bool Owns(int index, object id);
+
+    /// <summary>Writes one entry (or the one block) as lines of the dump under <paramref name="path"/>.</summary>
+    public abstract void Dump(int index, string path, DataDump dump);
+
+    /// <summary>One entry (or the one block) as the bake's C# struct literal.</summary>
+    public abstract string Code(int index, ContentCode code);
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -51,6 +57,27 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public override void RunCheck(int index, DataCheck check) => shape.Check?.Invoke(in Entries[index], Ids[index], check);
 
     public override bool Owns(int index, object id) => index >= 0 && index < Ids.Length && ReferenceEquals(Ids[index], id);
+
+    public override void Dump(int index, string path, DataDump dump)
+    {
+        foreach (var field in shape.TypedFields) field.Dump(in Entries[index], path, dump);
+    }
+
+    public override string Code(int index, ContentCode code) => code.Struct(in Entries[index], shape.TypedFields);
+
+    /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link and its words, as the reader records them.</summary>
+    public ((Type Section, int Index)? Link, TraitsData? Traits) Set(int index, in T entry)
+    {
+        Entries[index] = entry;
+        (Type, int)? link = null;
+        TraitsData? traits = null;
+        foreach (var field in shape.TypedFields)
+        {
+            link ??= field.LinkOf(in entry);
+            traits ??= field.TraitsOf(in entry);
+        }
+        return (link, traits);
+    }
 }
 
 /// <summary>

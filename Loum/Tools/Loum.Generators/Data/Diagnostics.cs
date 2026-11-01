@@ -16,8 +16,8 @@ internal static class Diagnostics
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor Placement = new(
-        "LOUM1202", "A data declaration is a top-level, non-generic, visible struct",
-        "{0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal",
+        "LOUM1202", "A data declaration is a top-level, non-generic, public struct",
+        "{0} is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114)",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     public static readonly DiagnosticDescriptor Name = new(

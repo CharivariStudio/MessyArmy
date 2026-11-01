@@ -138,6 +138,9 @@ Each unit in `recruits` must exist, its chain must reach that faction, and each 
 number of at least 1. A typo (`gobln`) gets you "`gobln` isn't in `units`: did you mean
 `goblin`?".
 
+How many factions the player picks at the start is yours too, in `start:`
+(`start: { factions: 2 }`). Each picked faction brings its `recruits`.
+
 6. Run the checker (section 6).
 
 ---

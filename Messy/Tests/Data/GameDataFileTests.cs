@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Loum.Authoring;
 using Loum.Values;
 using Messy.Game;
@@ -5,12 +6,16 @@ using Messy.Game;
 namespace Messy.Tests.Data;
 
 /// <summary>The real game data, <c>Messy/Data</c>, read with Messy's declarations.</summary>
-public sealed class GameDataFileTests
+public sealed partial class GameDataFileTests
 {
-    private static readonly string Root = FindRoot();
+    /// <summary>The repo root, found from the test's folder upward.</summary>
+    internal static readonly string Root = FindRoot();
+
+    /// <summary>Messy's content: every <c>*.yaml</c> under it is the data.</summary>
+    internal static readonly string Folder = Path.Combine(Root, "Messy", "Data");
 
     private static readonly DataLoad Load =
-        GameData.LoadFolder(Path.Combine(Root, "Messy", "Data"), LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
+        GameData.LoadFolder(Folder, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
 
     // The repo root, found from the test's folder upward: the data is read where it's written.
     private static string FindRoot()
@@ -20,6 +25,39 @@ public sealed class GameDataFileTests
         throw new InvalidOperationException("Messy.slnx isn't above the test's folder: run the tests from the repo.");
     }
 
+    /// <summary>
+    /// A YAML file cut into one text per top-level section, each section's entries in reverse when
+    /// <paramref name="backwards"/>: the same content, written in another order. It reads our files'
+    /// style only: every section a block mapping of <c>key:</c> entries indented by two spaces, a
+    /// comment going with the entry above it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A line indented by two spaces isn't an entry's <c>key:</c>.</exception>
+    internal static List<string> Sections(IReadOnlyList<string> lines, bool backwards)
+    {
+        var sections = new List<(string Head, List<List<string>> Entries)>();
+        foreach (var line in lines)
+        {
+            if (line.Length > 0 && line[0] is not (' ' or '#'))
+                sections.Add((line, []));
+            else if (sections.Count == 0)
+                continue;   // the header's comments
+            else if (line.StartsWith("  ", StringComparison.Ordinal) && line.Length > 2 && line[2] is not (' ' or '#'))
+            {
+                if (!EntryKey().IsMatch(line))
+                    throw new InvalidOperationException($"`{line.Trim()}` isn't an entry's `key:`: the cut reads block mappings only.");
+                sections[^1].Entries.Add([line]);
+            }
+            else if (sections[^1].Entries.Count > 0)
+                sections[^1].Entries[^1].Add(line);
+        }
+        return [.. sections.Select(section => string.Join("\n",
+            [section.Head, .. (backwards ? Enumerable.Reverse(section.Entries) : section.Entries).SelectMany(static entry => entry)]) + "\n")];
+    }
+
+    [GeneratedRegex(@"\A  [a-z0-9_]+:")]
+    private static partial Regex EntryKey();
+
+    /// <summary>The real data, which must have no error.</summary>
     internal static GameData Data => Load.Data ?? throw new InvalidOperationException(
         "The data has errors: " + string.Join("\n", Load.Diagnostics.Where(d => d.Severity == Severity.Error)));
 

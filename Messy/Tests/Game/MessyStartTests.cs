@@ -18,7 +18,7 @@ public sealed class MessyStartTests
     {
         private readonly NeedValuesQuery _needs = NeedValuesQuery.Build(setup.World);
 
-        public HashSet<Entity> Units { get; } = [];
+        public List<Entity> Units { get; } = [];
 
         public List<long> Values { get; } = [];
 
@@ -26,7 +26,7 @@ public sealed class MessyStartTests
         {
             foreach (var chunk in _needs)
             {
-                foreach (var unit in chunk.Entities) Units.Add(unit);
+                Units.AddRange(chunk.Entities);
                 foreach (var need in chunk.NeedValue) Values.Add(need.Value);
             }
         }
@@ -34,31 +34,132 @@ public sealed class MessyStartTests
 
     private static GameData Data => GameDataFileTests.Data;
 
-    [Fact]
-    public void Two_factions_start_with_their_recruits_and_each_unit_with_its_needs()
+    private static Id<FactionEntry> Faction(string key) => Data.Find<FactionEntry>(key);
+
+    // The units and their need values, in the world's order, after one tick.
+    private static Census Run(IReadOnlySet<Id<FactionEntry>> factions) => Run(Data, factions);
+
+    private static Census Run(GameData data, IReadOnlySet<Id<FactionEntry>> factions)
     {
-        var goblin = Data.Find<FactionEntry>("goblin");
-        var orc = Data.Find<FactionEntry>("orc");
-        var recruits = Data.Entry(goblin).Recruits.Items.ToArray().Sum(r => r.Value) + Data.Entry(orc).Recruits.Items.ToArray().Sum(r => r.Value);
-        using var sim = new Sim(42, Data, MessyStart.Of(Data, goblin, orc));
+        using var sim = new Sim(42, data, MessyStart.Of(data, factions));
         Census? census = null;
         sim.Add(setup => census = new Census(setup));
-
         sim.Step();
-
         Assert.NotNull(census);
-        Assert.Equal(recruits, census.Units.Count);
+        return census;
+    }
+
+    [Fact]
+    public void The_picked_factions_start_with_their_recruits_and_each_unit_with_its_needs()
+    {
+        var recruits = Data.Entry(Faction("goblin")).Recruits.Items.ToArray().Sum(r => r.Value) +
+                       Data.Entry(Faction("orc")).Recruits.Items.ToArray().Sum(r => r.Value);
+
+        var census = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("orc") });
+
+        Assert.Equal(recruits, census.Units.Distinct().Count());
         Assert.Contains(10_000L, census.Values);   // hunger starts at 100 %
         Assert.Contains(5_000L, census.Values);    // happiness at 50 %
     }
 
     [Fact]
-    public void The_same_faction_twice_is_refused()
+    public void The_order_the_factions_are_picked_in_changes_nothing()
     {
-        var goblin = Data.Find<FactionEntry>("goblin");
+        // Goblins and skeletons start with different needs, so the world's order of values tells them apart.
+        var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
+        var other = Run(new HashSet<Id<FactionEntry>> { Faction("skeleton"), Faction("goblin") });
 
-        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, goblin, goblin));
+        Assert.Equal(one.Values, other.Values);
+        Assert.Equal(one.Units, other.Units);
+    }
 
-        Assert.StartsWith("Pick two different factions: goblin is picked twice.", error.Message);
+    [Fact]
+    public void Too_few_factions_are_refused()
+    {
+        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin") }));
+
+        Assert.StartsWith("Pick 2 factions (`start.factions`): 1 is picked.", error.Message);
+    }
+
+    [Fact]
+    public void Too_many_factions_are_refused()
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("orc"), Faction("troll") }));
+
+        Assert.StartsWith("Pick 2 factions (`start.factions`): 3 are picked.", error.Message);
+    }
+
+    [Fact]
+    public void A_faction_of_another_load_is_refused()
+    {
+        var other = GameData.LoadFolder(GameDataFileTests.Folder, LoumGame.Definition,
+            Path.Combine(GameDataFileTests.Root, "Messy", "Art")).Data;
+        Assert.NotNull(other);
+
+        var error = Assert.Throws<ArgumentException>(() =>
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), other.Find<FactionEntry>("orc") }));
+
+        Assert.StartsWith("A picked faction isn't one of this data's", error.Message);
+    }
+
+    // Equal by place: what a set of its own could do with another load's ids.
+    private sealed class ByPlace : IEqualityComparer<Id<FactionEntry>>
+    {
+        public bool Equals(Id<FactionEntry>? x, Id<FactionEntry>? y) => x?.GetHashCode() == y?.GetHashCode();
+        public int GetHashCode(Id<FactionEntry> id) => id.GetHashCode();
+    }
+
+    [Fact]
+    public void A_sets_own_comparer_cant_pass_another_loads_faction_for_this_ones()
+    {
+        var other = GameData.LoadFolder(GameDataFileTests.Folder, LoumGame.Definition,
+            Path.Combine(GameDataFileTests.Root, "Messy", "Art")).Data;
+        Assert.NotNull(other);
+
+        Assert.Throws<ArgumentException>(() =>
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>>(new ByPlace()) { Faction("goblin"), other.Find<FactionEntry>("orc") }));
+    }
+
+    [Fact]
+    public void A_null_pick_is_refused()
+    {
+        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), null! }));
+
+        Assert.StartsWith("A picked faction isn't one of this data's", error.Message);
+    }
+
+    [Fact]
+    public void The_real_data_written_backwards_over_many_files_starts_the_same_world()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-order-");
+        try
+        {
+            var files = Directory.GetFiles(GameDataFileTests.Folder, "*.yaml", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.Ordinal);
+            var sections = new List<string>();
+            foreach (var file in files)
+            {
+                var lines = File.ReadAllLines(file);
+                var cut = GameDataFileTests.Sections(lines, backwards: true);
+                Assert.NotEqual(GameDataFileTests.Sections(lines, backwards: false), cut);   // the cut does reorder
+                sections.AddRange(cut);
+            }
+            for (var i = 0; i < sections.Count; i++)
+                File.WriteAllText(Path.Combine(folder.FullName, $"{sections.Count - i:D3}.yaml"), sections[i]);   // the files' order backwards too
+            var load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(GameDataFileTests.Root, "Messy", "Art"));
+            var backwards = load.Data ?? throw new InvalidOperationException(
+                "The data written backwards has errors: " + string.Join("\n", load.Diagnostics.Where(d => d.Severity == Severity.Error)));
+
+            Assert.Equal(Data.Dump(), backwards.Dump());
+            var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
+            var other = Run(backwards, new HashSet<Id<FactionEntry>> { backwards.Find<FactionEntry>("goblin"), backwards.Find<FactionEntry>("skeleton") });
+            Assert.Equal(one.Values, other.Values);
+            Assert.Equal(one.Units, other.Units);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 }

@@ -1,0 +1,52 @@
+using System.Globalization;
+using System.Text;
+
+namespace Loum.Authoring;
+
+/// <summary>
+/// The canonical dump of loaded data (decision 119): one line per value, in the order of the
+/// sections' keys, then of the entries' ids and the fields' declarations, ids written as their
+/// keys. Any two loads of the same content give the same text, so the bake's check compares two
+/// dumps, and a difference fails at its line.
+/// </summary>
+/// <example>
+/// <code>
+/// units.goblin:
+/// units.goblin.is: factions.goblin
+/// units.goblin.traits.needs.hunger:
+/// units.goblin.traits.needs.hunger.decay: 50 every 100
+/// units.goblin.look.name: text "Goblin"
+/// </code>
+/// </example>
+internal sealed class DataDump(GameData data)
+{
+    private readonly StringBuilder _text = new();
+
+    /// <summary>The data being dumped, for the keys of ids.</summary>
+    public GameData Data { get; } = data;
+
+    /// <summary>
+    /// A key (an entry's id, a word's key) as the dump writes it: as is when it's plain
+    /// (<c>[a-z0-9_]</c>), quoted and escaped otherwise, so no key can pass for the dump's own
+    /// <c>.</c>, <c>: </c>, <c>, </c> or line breaks.
+    /// </summary>
+    public static string Key(string key) =>
+        key.Length > 0 && key.All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') ? key : ContentCode.Text(key);
+
+    /// <summary>A whole number as the dump writes it: plain, in sim units.</summary>
+    public static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>A line holding one value.</summary>
+    public void Line(string path, string value) => _text.Append(path).Append(": ").Append(value).Append('\n');
+
+    /// <summary>A line marking an entry or a word's value, so one with no field set still shows.</summary>
+    public void Entry(string path) => _text.Append(path).Append(":\n");
+
+    /// <summary>The words of one entry, in the order of their keys.</summary>
+    public void Traits(TraitsData traits, string path)
+    {
+        foreach (var word in Data.Words) word.Dump(traits, $"{path}.{word.Key}", this);
+    }
+
+    public override string ToString() => _text.ToString();
+}

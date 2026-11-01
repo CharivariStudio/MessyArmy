@@ -13,6 +13,12 @@ public sealed class Id<T> where T : struct, ISectionData<T>
 
     /// <summary>The entry's place in its section, from 0.</summary>
     internal int Index { get; }
+
+    /// <summary>The same entry is the same object (decision 103): equal only to itself.</summary>
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+    /// <summary>The entry's place: the same on every run, unlike the runtime's identity hash (D5).</summary>
+    public override int GetHashCode() => Index;
 }
 
 /// <summary>
@@ -49,6 +55,12 @@ public sealed class WordKey<T> where T : struct, IWordData<T>
 
     /// <summary>The key's place among the word's keys, from 0.</summary>
     internal int Index { get; }
+
+    /// <summary>The same key is the same object (decision 106): equal only to itself.</summary>
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+    /// <summary>The key's place: the same on every run, unlike the runtime's identity hash (D5).</summary>
+    public override int GetHashCode() => Index;
 }
 
 /// <summary>An entry's <c>traits:</c>: the words written under it that have code (decision 76).</summary>
@@ -57,6 +69,9 @@ public readonly struct Traits
     private readonly TraitsData? _data;
 
     internal Traits(TraitsData data) => _data = data;
+
+    /// <summary>The words, or null for a <c>default</c> value that was never read.</summary>
+    internal TraitsData? Data => _data;
 
     /// <summary>True when the entry writes the word.</summary>
     public bool Has<T>() where T : struct, IWordData<T> => _data?.Find<T>() is not null;
@@ -84,6 +99,9 @@ public readonly struct Traits
 /// <summary>The words of one entry, by type: lookups only, never iterated (D2).</summary>
 internal sealed class TraitsData
 {
+    /// <summary>The builder that made these words, for the bake (decision 114); null when the loader read them.</summary>
+    public object? Owner { get; init; }
+
     private readonly Dictionary<Type, object> _words = [];
 
     /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
@@ -117,6 +135,13 @@ internal sealed class WordValues<T> where T : struct, IWordData<T>
 
     /// <summary>Adds a key's value as read.</summary>
     public void AddPending(string key, T data) => _pending.Add((key, data));
+
+    /// <summary>The values of a keyed word given whole, keys already made: the bake's (decision 114).</summary>
+    public void SetItems((WordKey<T> Key, T Data)[] items)
+    {
+        _items = items;
+        Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
+    }
 
     /// <summary>Gives each value its key once every entry is read, in the order of the keys.</summary>
     /// <param name="keys">The load's one key object per key, by its text.</param>

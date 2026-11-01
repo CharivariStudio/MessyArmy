@@ -1046,17 +1046,17 @@ back into C# everywhere.
   77's strings give way to the ids of decisions 92 and 103:
   ```csharp
   public SimStart Spawn<T>(Id<T> entry, long count) where T : struct, ISectionData<T>;   // Loum: any entry is a prefab
-  public static SimStart Of(GameData data, Id<FactionEntry> first, Id<FactionEntry> second);   // Messy.Game
+  public static SimStart Of(GameData data, IReadOnlySet<Id<FactionEntry>> picks);   // Messy.Game (decision 120)
 
   var goblin = data.Find<FactionEntry>("goblin");   // a key only where a person typed it (a test, a benchmark)
-  var sim = new Sim(seed, data, MessyStart.Of(data, goblin, orc));   // decision 111
+  var sim = new Sim(seed, data, MessyStart.Of(data, picks));   // decisions 111 and 120: picks, a set of faction ids
   ```
-  The player's picks come from `data.Entries<FactionEntry>()`; `MessyStart.Of` checks the
-  two-faction rule and adds each faction's `recruits`. `new Sim` refuses an id from another load
+  The player's picks come from `data.Ids<FactionEntry>()`; `MessyStart.Of` checks the count of
+  decision 120 and adds each faction's `recruits`. `new Sim` refuses an id from another load
   (as `GameData.Own` does). A save writes each spawn as text (`units.goblin × 5`) and reads it
   back through the data: the text lives in the file, never in code, and its form is settled
   with save and load. After the bake, the generated handles (`Content.Factions.Goblin`) replace
-  even a test's `Find`. Decision 77's strings (a typo found only at start, strings in code) and
+  even a test's `Find` (as typed keys: decision 117). Decision 77's strings (a typo found only at start, strings in code) and
   a second public type for the save's text form now (`SimStartRecord`, before save and load
   exist) were set aside.
 - **`WordKey` is a class too, one per key per load** (decided 2026-11-01, decision 106). A keyed
@@ -1148,12 +1148,12 @@ back into C# everywhere.
 - **A bad start is an exception at the call that's wrong** (decided 2026-11-01, decision 112).
   With typed ids (decision 105) a start can't name what the data lacks; what's left comes from
   code (the menu, a test, a save read back), never from the YAML, which `check` covers:
-  `MessyStart.Of(data, goblin, goblin)` throws "Pick two different factions: goblin is picked
-  twice."; `Spawn(unit, 0)` throws "A start spawns 1 to 2147483647 of a `units` entry." (an id
+  `MessyStart.Of(data, picks)` with too few or too many throws "Pick 2 factions (`start.factions`): 1 is
+  picked." (decision 120: a set, so none twice); `Spawn(unit, 0)` throws "A start spawns 1 to 2147483647 of a `units` entry." (an id
   carries no key without its data); `new Sim` refuses a start from another load, before any world
   exists. A count the YAML writes stays within what `check` allows (`recruits` is
   `[Count(Min = 1, Max = int.MaxValue)]`), so no start the data makes can fail. Each says what to do, as the binding and `Sim.Add` do; the menu
-  leaves the first pick out of the second list, so a player never meets the first. After tick 0,
+  offers as many picks as `start.factions` says, so a player never meets the first. After tick 0,
   a unit appears only inside a tick, spawned by a system (a `Recruit` command, a granted
   request), queued during a loop and applied in order, so `SimId`s match everywhere: a save
   holds the units as state, and a replay (seed, data, start, commands) spawns them again. The
@@ -1223,18 +1223,18 @@ back into C# everywhere.
   retired and the file split (decision 71). Teaching the Legacy checker to merge files (work on
   code that goes away) and dropping its check early (most of the data unchecked) were set aside.
 - **The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
-  Messy the player picks two factions, and the sim starts with N units of each, N set by each
+  Messy the player picks two factions (as many as `start.factions` says: decision 120), and the sim starts with N units of each, N set by each
   faction in the data. The choice is a starting condition beside the seed and the data:
   `new Sim(seed, LoumComponents.Register, data, start)` (now `new Sim(seed, data, start)`:
   decision 111). The constructor builds the prefabs,
   then spawns what the start asks for, before any system is added; the same seed, data and
   start give the same game, and a save or replay records the start. A bad start never makes a
-  `Sim`. Loum spawns what a start asks; "exactly two factions" is Messy's rule, checked in
+  `Sim`. Loum spawns what a start asks; "exactly two factions" (decision 120: as many as the data says) is Messy's rule, checked in
   `Messy.Game`. Tests and benchmarks start the same way. A start command at tick 0 (the start
   isn't mid-game intent, and commands come later) and spawning from outside after construction
   (decision 69) were set aside. Loum's start is plain data (decision 77), a list of "this many
   of that prefab" (`SimStart.Spawn(goblin, 5)`, typed ids: decision 105); `Messy.Game`'s
-  `MessyStart.Of(data, goblin, orc)` checks the choice and turns each faction's `recruits`
+  `MessyStart.Of(data, picks)` checks the choice and turns each faction's `recruits`
   into it. A save records that list, so a replay holds even if the data's `recruits` change.
   Loum reading `recruits` itself (a Messy idea in the engine) and a hook expanding chosen
   faction ids (a callback, harder to save and test) were set aside.
@@ -1328,6 +1328,102 @@ back into C# everywhere.
   just before the first release (words tested on one path only until then) were set aside.
   A binary pack (a format to version, opaque while debugging) and YAML embedded in
   the DLL (parsed at every start, readable as text) were set aside.
+  Decision 114 settles what the generated code builds: see below.
+- **The bake's generated code builds a `GameData`** (decided 2026-11-01, decision 114). Since d3
+  the `Sim` runs each word's `Bake` while it builds from a `GameData`, so `Messy.Content` hands it
+  one: the generated code fills the same entry structs and words with literals, through a
+  `GameDataBuilder` only generated code uses (public, since `Messy.Content` is another assembly,
+  and hidden from completion), and the game calls the same line as in dev:
+  ```csharp
+  // Messy.Content, generated from GD.yaml
+  var builder = new GameDataBuilder(global::Messy.Game.LoumGame.Definition);
+  var ids_units = builder.Section<UnitEntry>(["goblin", "orc", "skeleton", "troll"]);
+  var keys_needs = builder.Keys<NeedData>(["happiness", "heat", "hunger", "hygiene", "joy", "sleep"]);
+  builder.Settings(new SimSettings { TicksPerSecond = 20L });
+  builder.Entry(ids_units[0], new UnitEntry { Is = ids_factions[0],
+      Traits = builder.Traits([builder.Keyed<NeedData>([(keys_needs[2], new NeedData { Start = 10000L, Decay = new Rate(50L, 100L) })])]) });
+  return builder.Build();
+
+  var sim = new Sim(seed, BakedContent.Data, MessyStart.Of(BakedContent.Data, picks));
+  ```
+  Every id and key is declared before anything names it, a one-block section's fields included.
+  Data structs are public (LOUM1202), so the baked code in another assembly can name them. So one
+  path goes from data to prefabs, and CI's check that both paths build the same world is
+  "the baked `GameData` equals the loaded one, entry by entry": exact, and readable when it fails.
+  The sketch above (the generated code building prefabs and calling `Bake` itself: `Bake` made
+  callable from outside, prefabs built by two paths CI must keep proving identical) and the loaded
+  data embedded in a binary form (the pack decision 82 set aside) were set aside.
+- **The baked files live in `obj/`, written by the build** (decided 2026-11-01, decision 115). An
+  MSBuild target in `Messy.Content` runs `Messy/Cli bake` before compilation, as decision 60 does
+  for the header constants, and writes `Content.g.cs` under its intermediate folder: it reruns only
+  when a YAML file or `Messy.Game` changes, never goes stale, and runs in Rider's design-time
+  builds. `Messy.Content` references `Messy.Game` (the reference turns around, decision 82). The
+  baked code stays readable and steppable under `artifacts/obj/Messy.Content/`, where the Godot
+  plugin's "Bake content" action opens it; pull requests show the YAML, what a person edited.
+  Files committed under `Messy/Content/Baked/` with a CI freshness check (a forgotten bake fails
+  CI, every content change twice the size) and committed files the build rewrites (builds
+  dirtying the tree, two people's builds fighting over them) were set aside.
+- **The bake reports each severity as its MSBuild kind** (decided 2026-11-01, decision 116). The
+  bake runs the real loader in `dotnet build`, so the build hears what `check` says, each item at
+  its YAML line in MSBuild's format, so Rider jumps to it: an error is a build error
+  (`Messy/Data/GD.yaml(460,9): error LOUMDATA: ...`); a warning is a build warning, which
+  `TreatWarningsAsErrors` makes fail the build as a C# warning does, so the data stays as clean as
+  the code; "new" (decision 76) is a plain message in the build log that never fails it, and
+  `check` and the language server keep showing the to-do in full. "New" as warnings with their
+  code exempted (every build's noise hiding the real warnings, a hole in the rule) and errors only
+  (a data warning shipping unnoticed while a C# one can't) were set aside.
+- **A generated handle is a typed key, resolved against the data in use** (decided 2026-11-01,
+  decision 117). An `Id` belongs to one load (decision 103), and in dev the game loads the YAML,
+  so the bake's handles name keys, not ids:
+  ```csharp
+  public static class Factions { public static EntryKey<FactionEntry> Goblin { get; } = new("goblin"); }   // generated
+
+  var goblin = data.Id(Factions.Goblin);   // the baked data or a YAML load alike
+  ```
+  One handle works in dev and in release, hot reload included; the compiler checks its name, Rider
+  renames it and finds its usages. A hot reload that removes the entry makes `data.Id(...)` throw an
+  error naming both sides, as `[Keys]` does (decision 78): "`Factions.Goblin` expects
+  `factions.goblin`, which the data no longer has". The baked `Id` as the handle (only the baked
+  data accepts it: no hot reload for code that uses handles, the "another load" error in every dev
+  session) and no handles (decision 105's promise dropped, strings back in code) were set aside.
+- **The start's picks are a set, as many as the data says** (decided 2026-11-01, decision 120).
+  `MessyStart.Of(data, IReadOnlySet<Id<FactionEntry>> picks)`: a set, so no faction is picked
+  twice by construction, and the count is the designer's, Messy's one-block section
+  `start: { factions: 2 }` (`StartSettings`, `[Count(Min = 1)]`), which the menu reads to know how
+  many picks to offer; a set of another size throws "Pick 2 factions (`start.factions`): 1 is picked.",
+  a pick from another load is refused. Only the set's members count, each by reference: neither its
+  order nor a comparer of its own changes anything. The recruits are added in the order of the factions' ids
+  (`data.Ids<FactionEntry>()`), never the set's: a hash set's order is no rule (D2), and the spawn
+  order is the units' order in the world. `Id` and `WordKey` hash to their index, the same on
+  every run, and stay equal only to themselves. The Legacy checker skips `start.factions`, now a
+  count (decision 98). Any number from 1 in code (nothing in the data says how many the game
+  expects) and exactly two with the set (no more than two) were set aside.
+- **The bake goes in three reviewed steps** (decided 2026-11-01, decision 118), each committed
+  after review and a green CI, as the loading slice did (decision 86): b1, the
+  `GameDataBuilder` and `Messy/Cli bake <data> <file> <namespace>`, with a test that bakes `GD.yaml`, compiles
+  the output and checks it equals the YAML load entry by entry, looks included (decision 114
+  proven before any build plumbing); b2, the build step in `Messy.Content` (decision 115) with the
+  reference turned around and the diagnostics in MSBuild's format (decision 116), CI checking the
+  equality on every build; b3, the handles (decision 117), `MessyStartTests` moved onto them. b1
+  and b2 together (two kinds of failure in one review) and one step (some 1,500 lines in one
+  review) were set aside.
+- **Two `GameData`s are compared through a canonical dump** (decided 2026-11-01, decision 119).
+  `GameData.Dump()` (public, so the game's tests compare the baked content with the YAML; also a
+  plain-text view of everything loaded) walks the shapes and writes one line per value, ids as their keys,
+  so any two loads of the same content give the same text:
+  ```
+  units.goblin.is: factions.goblin
+  units.goblin.traits.needs.hunger.decay: 50 every 100
+  units.goblin.look.name: text "Goblin"
+  ```
+  A key that isn't plain (`[a-z0-9_]`) is quoted and escaped, so no key passes for the dump's own
+  punctuation; a word written with no key (`needs: {}`) still shows. The one difference it doesn't
+  show is an optional `traits` written empty versus left out, which the sim treats alike. The bake's
+  equality check compares the dumps, so a difference fails at its exact line; a new
+  field kind is covered once the reader knows it; and the content hash saves will record (decision
+  82) is a hash of the dump. Field-by-field equality through the shapes (a failure saying only
+  where, the values still to print) and equality generated per struct (a second generated artifact
+  per declaration, kept in step with the reader by hand) were set aside.
 - **A mod adds, and changes ours only through existing mechanisms** (decided 2026-10-31,
   decision 83). A mod adds units, factions, buildings, needs and requests, and its entries may
   `is:` ours (a `goblin_shaman` that `is: goblin`). It changes our behaviour only with what the
@@ -1800,6 +1896,30 @@ Three levels, from the most reliable to the least:
   startup warning; old saves, same-tick command conflicts and the map guarantees are covered by
   tests (golden saves, a lockstep test, many seeds); native code runs under ASan in CI.
 
+### C# style and lint, by tools as for C++
+
+- **An `.editorconfig`, `dotnet format` in CI and .NET's analyzers on every build** (decided
+  2026-11-01, decision 121). C# gets what clang-format and clang-tidy give the native code: the
+  `.editorconfig` holds the naming and code-style rules (`_camelCase` private fields, file-scoped
+  namespaces, `var` only where the type shows, braces), which Rider reads too;
+  `EnforceCodeStyleInBuild` and `AnalysisLevel=latest-recommended` make a breach a build error
+  (warnings are already errors); CI runs `dotnet format --verify-no-changes`, as it runs
+  clang-format's `--check`. CSharpRules X1 then becomes *(compiler)* where a rule can say it, and
+  the `csharp-reviewer` agent keeps what needs judgment (D, A, S, comments, messages). It lands as
+  its own step after b1: the analyzers' findings on today's code are fixed before they turn into
+  errors. `dotnet format` and its whitespace rules only (no analyzers: culture, `IDisposable` and
+  the like left to review) and the agent alone (style drifting as soon as more people write C#)
+  were set aside. Layout, which `dotnet format` doesn't do, is decision 122.
+- **Layout is CSharpier's** (decided 2026-11-01, decision 122): C#'s clang-format, an opinionated
+  formatter with a column limit (120, as the native code's `.clang-format`) and wrapping, pinned as a local `dotnet tool`
+  (`.config/dotnet-tools.json`), with a Rider plugin, and `dotnet csharpier check .` in CI. It
+  only lays code out, so it sits beside decision 121: CSharpier for layout, the `.editorconfig`
+  and the analyzers for naming and style, with `.editorconfig`'s whitespace rules kept from
+  fighting it. The existing code is reformatted once, in a commit holding nothing else, listed in
+  `.git-blame-ignore-revs` so `git blame` skips it. `dotnet format`'s whitespace rules only
+  (layout left to each writer: two shapes of the same call both pass) and Rider's formatter in CI
+  through `jb cleanupcode` (heavy, slow, tied to JetBrains' tools) were set aside.
+
 ### Setup
 
 - `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested in
@@ -2116,7 +2236,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: the content bake (decision 84), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: the content bake (decision 84) in steps b1 to b3 (decision 118), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between

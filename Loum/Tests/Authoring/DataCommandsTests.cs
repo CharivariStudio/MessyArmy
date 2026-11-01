@@ -66,4 +66,58 @@ public sealed class DataCommandsTests : IDisposable
         Assert.Equal(1, code);
         Assert.Contains("isn't a folder", output);
     }
+
+    [Fact]
+    public void Bake_writes_the_content_as_csharp_and_rewrites_it_only_when_it_changes()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\n");
+        var file = Path.Combine(_folder.FullName, "out", "Content.g.cs");
+
+        var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
+        var written = File.GetLastWriteTimeUtc(file);
+        File.SetLastWriteTimeUtc(file, written.AddHours(-1));
+        Run("bake", _folder.FullName, file, "Game.Baked");
+
+        Assert.Equal(0, code);
+        Assert.EndsWith($"Baked {_folder.FullName} into {file}.\n", output);
+        Assert.Contains("namespace @Game.@Baked", File.ReadAllText(file));
+        Assert.Equal(written.AddHours(-1), File.GetLastWriteTimeUtc(file));   // the same code: left as it was
+    }
+
+    [Fact]
+    public void Bake_rewrites_the_file_when_the_content_changes()
+    {
+        var file = Path.Combine(_folder.FullName, "Content.g.cs");
+        Write("sim: { ticks_per_second: 20 }\n");
+        Run("bake", _folder.FullName, file, "Game.Baked");
+
+        Write("sim: { ticks_per_second: 30 }\n");
+        Run("bake", _folder.FullName, file, "Game.Baked");
+
+        Assert.Contains("TicksPerSecond = 30L", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Bake_says_why_it_doesnt_bake_rather_than_crash()
+    {
+        Write("sim: { ticks_per_second: 20 }\n");
+
+        var (code, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "out.cs"), "Not A Namespace");
+
+        Assert.Equal(1, code);
+        Assert.StartsWith("Not baked: `Not A Namespace` isn't a namespace", output.Split('\n')[^2]);
+    }
+
+    [Fact]
+    public void Bake_refuses_data_with_errors_and_writes_nothing()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfactions:\n  orc: { is: brut, traits: {} }\n");
+        var file = Path.Combine(_folder.FullName, "Content.g.cs");
+
+        var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
+
+        Assert.Equal(1, code);
+        Assert.Contains("Not baked: the data has 1 error(s).", output);
+        Assert.False(File.Exists(file));
+    }
 }

@@ -1,7 +1,7 @@
 namespace Loum.Authoring;
 
 /// <summary>How bad a diagnostic is, for the developer and the designer.</summary>
-internal enum Severity
+public enum Severity
 {
     /// <summary>Data the code can't use: a syntax error, a missing required field, a wrong type.</summary>
     Error,
@@ -18,7 +18,7 @@ internal enum Severity
 
 /// <summary>Where something is in a data file: 1-based lines and columns, the end exclusive.</summary>
 /// <param name="File">The file's path relative to the data folder, with <c>/</c> separators.</param>
-internal readonly record struct SourceRange(string File, int Line, int Column, int EndLine, int EndColumn)
+public readonly record struct SourceRange(string File, int Line, int Column, int EndLine, int EndColumn)
 {
     /// <summary><c>units.yaml:12</c>: how a message points at another place.</summary>
     public string Place => $"{File}:{Line}";
@@ -32,7 +32,7 @@ internal readonly record struct SourceRange(string File, int Line, int Column, i
 /// For <see cref="Severity.New"/>, the dotted path of what has no code yet (<c>destructible</c>,
 /// <c>needs.hunger.decy</c>): <c>check</c> groups the to-dos by it. Empty otherwise.
 /// </param>
-internal sealed record Diagnostic(Severity Severity, string Message, SourceRange Range, string Subject = "")
+public sealed record Diagnostic(Severity Severity, string Message, SourceRange Range, string Subject = "")
 {
     /// <inheritdoc/>
     public override string ToString() => $"{Range}: {Name(Severity)}: {Message}";
@@ -116,10 +116,15 @@ internal sealed class Diagnostics
     /// </summary>
     /// <param name="subject">The dotted path of what has no code, as <c>check</c> groups it.</param>
     /// <param name="known">The names that are implemented at this place, for the hint.</param>
-    public void NotImplemented(SourceRange at, string subject, string name, IEnumerable<string> known)
+    /// <param name="shown">The path the message shows, when it says more than the subject (<c>needs.hunger.decy</c>).</param>
+    public void NotImplemented(SourceRange at, string subject, string name, IEnumerable<string> known, string? shown = null)
     {
-        var message = $"`{subject}` isn't implemented yet";
+        var message = $"`{shown ?? subject}` isn't implemented yet";
         if (Suggestions.Closest(name, known) is { } closest) message += $": did you mean `{closest}`?";
         _items.Add(new Diagnostic(Severity.New, message, at, subject));
     }
+
+    /// <summary>Reports something with no code yet, with a message of its own.</summary>
+    public void NotImplemented(SourceRange at, string subject, string message) =>
+        _items.Add(new Diagnostic(Severity.New, message, at, subject));
 }

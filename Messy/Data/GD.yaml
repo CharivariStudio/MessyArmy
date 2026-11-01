@@ -1,15 +1,14 @@
-# Game data spec: the source for the vertical slice. Not loaded by code yet.
-# Every key maps to a C# type or property; traits are named after their trait classes.
+# Game data spec: the source for the vertical slice. Check it with
+# `dotnet run --project Messy/Cli -- check Messy/Data` (and, until it retires, the old checker).
+# A key with code behind it is read; any other is listed as not implemented yet, the developer's
+# to-do. Docs/DesignerGuide.md explains how to write it.
 #
 # Hosts and traits
-# - Keys are snake_case ids, unique within their section. The loader maps them to ushort ids in a
-#   stable order.
-# - `traits` is a map keyed by trait name, so a host has at most one trait of each type.
-# - Instance hosts (units, buildings, map objects) get one trait container per entity and may
-#   carry stateful traits (destructible, needs, storage, slots, ...).
-# - Type-level hosts (families, factions, categories, resources) have one container shared by
-#   everything that uses them, so they only carry stateless traits (modifiers, on_<event>, while).
-#   The loader rejects stateful traits on them.
+# - Keys are snake_case ids, unique within their section across all files. The loader numbers
+#   them in ordinal order.
+# - `traits` is a map keyed by word, so a host has each word at most once.
+# - Each word says which sections it may appear in (`needs` on units); written anywhere else, it's
+#   listed as not implemented yet there.
 # - `is: id` is inheritance: a unit is a faction, a faction is a family, a resource is a
 #   category, a request is a template.
 #   Families, factions, units, categories and resources are linked at runtime (Parent chain): a
@@ -18,6 +17,9 @@
 #   Requests are merged at load time: each field of the request replaces the template's (its
 #   `on_decline` replaces only the template's `on_decline`). A template may itself have `is`.
 #   The chain of a host is itself plus everything it `is`, all the way up; cycles are an error.
+# - `recruits: { unit: count }` on a faction: the units recruiting it brings, each a unit whose
+#   chain reaches the faction, each count at least 1. The two factions the player picks are the
+#   first recruited, at the start.
 # - `slots: { category: count }` holds single items that act while there (an equipped sword, a
 #   relic on display): `{ held: true }` means "in a slot". One item per slot. Every building has
 #   `slots: { relic: 1 }` so any of them can display a relic.
@@ -88,17 +90,23 @@
 # - Placeholder values are marked TODO.
 #
 # Text and assets
-# - `name`, `description`: a string starting with `loc:` is a localization key, anything else is
-#   literal text (fine for drafts). `icon`: an asset path, relative to the assets root.
+# - What an entry shows is its `look`, checked against its section's `look_schema` (an entry may
+#   add fields with its own `look_schema`, never change one). Each schema field is a type:
+#   text, color, number (written in `look`), or texture, animation, sound, scene (assets: a path
+#   written in `look` belongs to the data and is locked in the engine; one not written is set by
+#   the artist in the engine). Every field is required for now.
+# - text: a string starting with `loc:` is a localization key, anything else is literal text
+#   (fine for drafts). color: "#RRGGBB". An asset path is relative to the assets root,
+#   Messy/Art, with `/` and no `..`.
 #
 # Shapes
 # - Map keyed by id when each key appears at most once; list when order matters or an entry can
 #   repeat (effects, modifiers, while); flow array `[a, b]` for a set of ids.
 # - Flow style `{ ... }` when an object fits on one line. Empty list `[]`, empty object `{}`.
 # - Definition fields, in this order, always written even when empty:
-#     family     name, description, icon, color, traits
-#     faction    name, description, icon, color, is, traits
-#     unit       name, description, icon, is, unlock_when (if any), traits
+#     family     look, traits
+#     faction    look, is, recruits, traits
+#     unit       look, is, unlock_when (if any), traits
 #     building   name, description, icon, faction (if any), unlock_when (if any), traits
 #                (`faction` is the owner, not inheritance: a building doesn't get its traits)
 #     map object name, description, icon, traits
@@ -309,38 +317,44 @@ states:
           modifiers: [ { stat: needs.happiness, flat: 5 } ]
 
 families:                         # keys match Messy.Core.Enums.FamilyType
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+    color: color
+
   brute:
-    name: Brute
-    description: ""
-    icon: ""
-    color: "#A05A3C"              # TODO: placeholder
+    look:
+      name: Brute
+      description: ""
+      color: "#A05A3C"            # TODO: placeholder
     traits:
       modifiers:
         - { stat: combatant.attack, percent: 10 }          # TODO: value
 
   worker:
-    name: Worker
-    description: ""
-    icon: ""
-    color: "#B4A064"              # TODO: placeholder
+    look:
+      name: Worker
+      description: ""
+      color: "#B4A064"            # TODO: placeholder
     traits:
       modifiers:
         - { stat: builder.rate, flat: 1 }                  # +1 point per second
 
   mage:
-    name: Mage
-    description: ""
-    icon: ""
-    color: "#6464C8"              # TODO: placeholder
+    look:
+      name: Mage
+      description: ""
+      color: "#6464C8"            # TODO: placeholder
     traits:
       unlocks: []                 # TODO: bonus ids (MageTrait)
       unlocks_meta: []            # TODO: meta-progression ids
 
   scout:
-    name: Scout
-    description: ""
-    icon: ""
-    color: "#64A064"              # TODO: placeholder
+    look:
+      name: Scout
+      description: ""
+      color: "#64A064"            # TODO: placeholder
     traits:
       modifiers:
         - { stat: awareness, flat: 1 }   # TODO: no trait has `awareness` yet; maybe explorer.reveal_radius
@@ -349,12 +363,19 @@ families:                         # keys match Messy.Core.Enums.FamilyType
       on_enter_happy: []           # TODO: effects; unit's own level, or on_faction_enter_happy?
 
 factions:
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+    color: color
+
   skeleton:
-    name: Skeleton
-    description: ""
-    icon: ""
-    color: "#C8C8B4"              # TODO: placeholder
+    look:
+      name: Skeleton
+      description: ""
+      color: "#C8C8B4"            # TODO: placeholder
     is: worker
+    recruits: { skeleton: 3 }          # TODO: value (decision 74)
     traits:
       on_die:                      # fires for each skeleton unit that dies
         - drop: { resource: bone, amount: { min: 3, max: 6 } }
@@ -362,11 +383,12 @@ factions:
         - leave: {}                # the skeletons walk out
 
   goblin:
-    name: Goblin
-    description: ""
-    icon: ""
-    color: "#5A8C3C"              # TODO: placeholder
+    look:
+      name: Goblin
+      description: ""
+      color: "#5A8C3C"            # TODO: placeholder
     is: scout
+    recruits: { goblin: 3 }            # TODO: value (decision 74)
     traits:
       on_shit:                     # goblins enjoy it
         - add: { stat: needs.happiness, amount: 5 }
@@ -374,32 +396,39 @@ factions:
         - kill: { building: any, count: 2, scope: camp }   # they break stuff
 
   orc:
-    name: Orc
-    description: ""
-    icon: ""
-    color: "#8C3C3C"              # TODO: placeholder
+    look:
+      name: Orc
+      description: ""
+      color: "#8C3C3C"            # TODO: placeholder
     is: brute
+    recruits: { orc: 3 }               # TODO: value (decision 74)
     traits:
       on_die:                      # each dead orc makes every other orc stronger, permanently
         - add: { stat: combatant.attack, flat: 1, scope: faction }
       on_faction_enter_furious: [] # TODO: they fight other factions, once combat exists
 
   troll:
-    name: Troll
-    description: ""
-    icon: ""
-    color: "#6E7882"              # TODO: placeholder
+    look:
+      name: Troll
+      description: ""
+      color: "#6E7882"            # TODO: placeholder
     is: brute                     # TODO: family
+    recruits: { troll: 3 }             # TODO: value (decision 74)
     traits:                       # TODO; the only faction that can harvest stumps
       on_faction_enter_furious:    # TODO: which faction does what
         - kill: { building: any, count: 1, scope: camp, pick: weakest }
         - leave: { chance: 50 }
 
 units:
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+
   skeleton:
-    name: Skeleton
-    description: ""
-    icon: ""
+    look:
+      name: Skeleton
+      description: ""
     is: skeleton
     traits:
       destructible: { health: 100, defense: 10 }
@@ -416,9 +445,9 @@ units:
       carrier: { weight: 20 }                     # max load; TODO: value
 
   goblin:
-    name: Goblin
-    description: ""
-    icon: ""
+    look:
+      name: Goblin
+      description: ""
     is: goblin
     traits:
       destructible: { health: 100, defense: 10 }
@@ -437,10 +466,32 @@ units:
       carrier: { weight: 20 }
       digests: { after: 1m, waste: poop }         # TODO: value
 
+  orc:                            # TODO: a placeholder, the troll's values, for `recruits`
+    look:
+      name: Orc
+      description: ""
+    is: orc
+    traits:
+      destructible: { health: 200, defense: 20 }
+      combatant: { attack: 15 }
+      mobile: { speed: 1.5 }
+      builder: { rate: 20 }
+      needs:
+        happiness: { start: 50 }
+        hygiene: { start: 100, decay: { amount: 1, every: 10s } }
+        hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
+        sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
+        joy: { start: 100, decay: { amount: 0.5, every: 10s } }
+        heat: { start: 50, decay: { amount: 0.5, every: 10s } }
+      slots: { equipment: 3 }
+      harvester: { rate: 20 }
+      carrier: { weight: 40 }
+      digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
+
   troll:                          # TODO: all values are placeholders (big, slow, strong)
-    name: Troll
-    description: ""
-    icon: ""
+    look:
+      name: Troll
+      description: ""
     is: troll
     traits:
       destructible: { health: 200, defense: 20 }

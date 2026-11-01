@@ -5,7 +5,7 @@ namespace Loum.Tests.Authoring;
 /// <summary>A folder of data files, merged (decision 70), and what's reported as new (decision 76).</summary>
 public class DataSetTests
 {
-    private static readonly SectionShape[] Sections = [new("units", Single: false), new("factions", Single: false), new("sim", Single: true)];
+    private static readonly SectionLayout[] Sections = [new("units", Single: false), new("factions", Single: false), new("sim", Single: true)];
 
     private static (DataSet Data, Diagnostics Diagnostics) Load(params (string File, string Text)[] files)
     {

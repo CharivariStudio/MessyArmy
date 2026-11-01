@@ -5,7 +5,7 @@ namespace Loum.Authoring;
 /// True for a section that is one block across all files (<c>sim:</c>); false for a section of
 /// entries keyed by id (<c>units:</c>), which may spread over several files.
 /// </param>
-internal sealed record SectionShape(string Name, bool Single);
+internal sealed record SectionLayout(string Name, bool Single);
 
 /// <summary>One entry of a section: a family, a unit, a building...</summary>
 /// <param name="Key">The id as written, for messages pointing at it.</param>
@@ -22,21 +22,26 @@ internal sealed class DataSet
 {
     private readonly Dictionary<string, List<DataEntry>> _entries;
     private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
-    private readonly Dictionary<string, SectionShape> _shapes;
+    private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
+    private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(Dictionary<string, List<DataEntry>> entries, Dictionary<string, (DataValue Key, DataMap Fields)> singles,
-        Dictionary<string, SectionShape> shapes)
+        Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas, Dictionary<string, SectionLayout> shapes)
     {
         _entries = entries;
         _singles = singles;
+        _lookSchemas = lookSchemas;
         _shapes = shapes;
     }
+
+    /// <summary>The first file, in ordinal order, for what no file writes; empty when there's none.</summary>
+    public string FirstFile { get; private init; } = "";
 
     /// <summary>
     /// Reads every <c>*.yaml</c> under <paramref name="folder"/>, its subfolders included. A file
     /// that can't be read (a broken link, no permission) is an error, and the others still load.
     /// </summary>
-    public static DataSet LoadFolder(string folder, IReadOnlyList<SectionShape> sections, Diagnostics diagnostics)
+    public static DataSet LoadFolder(string folder, IReadOnlyList<SectionLayout> sections, Diagnostics diagnostics)
     {
         var files = new List<(string File, string Text)>();
         foreach (var path in Directory.EnumerateFiles(folder, "*.yaml", SearchOption.AllDirectories))
@@ -56,9 +61,9 @@ internal sealed class DataSet
     }
 
     /// <summary>Merges files given as text: <c>File</c> is the path messages show, each one given once.</summary>
-    public static DataSet Load(IReadOnlyList<(string File, string Text)> files, IReadOnlyList<SectionShape> sections, Diagnostics diagnostics)
+    public static DataSet Load(IReadOnlyList<(string File, string Text)> files, IReadOnlyList<SectionLayout> sections, Diagnostics diagnostics)
     {
-        var shapes = new Dictionary<string, SectionShape>(StringComparer.Ordinal);
+        var shapes = new Dictionary<string, SectionLayout>(StringComparer.Ordinal);
         foreach (var shape in sections)
             if (!shapes.TryAdd(shape.Name, shape))
                 throw new ArgumentException($"The section `{shape.Name}` is declared twice: declare each section once.", nameof(sections));
@@ -76,6 +81,7 @@ internal sealed class DataSet
             if (ordered[i].File == ordered[i - 1].File)
                 throw new ArgumentException($"The file `{ordered[i].File}` is given twice: give each file once.", nameof(files));
         var firstAt = new Dictionary<(string Section, string Id), DataValue>();
+        var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
 
         foreach (var (file, text) in ordered)
         {
@@ -88,13 +94,13 @@ internal sealed class DataSet
                     continue;
                 }
                 if (shape.Single) AddSingle(key, value, singles, diagnostics);
-                else AddEntries(key, value, entries[shape.Name], firstAt, diagnostics);
+                else AddEntries(key, value, entries[shape.Name], firstAt, lookSchemas, diagnostics);
             }
         }
 
         foreach (var shape in sections)
             if (!shape.Single) entries[shape.Name].Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
-        return new DataSet(entries, singles, shapes);
+        return new DataSet(entries, singles, lookSchemas, shapes) { FirstFile = ordered.Count > 0 ? ordered[0].File : "" };
     }
 
     /// <summary>The entries of a section declared with entries, in ordinal order of their ids.</summary>
@@ -108,10 +114,13 @@ internal sealed class DataSet
         return _singles.TryGetValue(section, out var block) ? block.Fields : null;
     }
 
+    /// <summary>A section's <c>look_schema</c> (decision 97), or null if no file writes one.</summary>
+    public DataNode? LookSchema(string section) => _lookSchemas.TryGetValue(section, out var schema) ? schema.Schema : null;
+
     private ArgumentException Undeclared(string section, bool single) =>
         new(_shapes.TryGetValue(section, out var shape)
                 ? $"`{section}` is declared {(shape.Single ? "as one block: read it with Single" : "with entries: read it with Entries")}."
-                : $"`{section}` isn't declared: add `new SectionShape(\"{section}\", Single: {(single ? "true" : "false")})` to the sections the data is loaded with.",
+                : $"`{section}` isn't declared: add `new SectionLayout(\"{section}\", Single: {(single ? "true" : "false")})` to the sections the data is loaded with.",
             nameof(section));
 
     private static void AddSingle(DataValue key, DataNode value, Dictionary<string, (DataValue Key, DataMap Fields)> singles, Diagnostics diagnostics)
@@ -136,7 +145,8 @@ internal sealed class DataSet
     }
 
     private static void AddEntries(DataValue section, DataNode value, List<DataEntry> into,
-        Dictionary<(string, string), DataValue> firstAt, Diagnostics diagnostics)
+        Dictionary<(string, string), DataValue> firstAt, Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
+        Diagnostics diagnostics)
     {
         if (value is DataValue { IsNull: true }) return;
         if (value is not DataMap map)
@@ -146,9 +156,17 @@ internal sealed class DataSet
         }
         foreach (var (id, fields) in map.Pairs)
         {
-            if (firstAt.TryGetValue((section.Text, id.Text), out var first))
+            // Decision 97: what the section's entries show, never an id; one block across all files.
+            if (id.Text == DataReader.LookSchema)
             {
-                diagnostics.Error(id.Range, $"`{id.Text}` is already in `{section.Text}` at {first.Range.Place}: an id is unique in its section across all files.");
+                if (lookSchemas.TryGetValue(section.Text, out var first))
+                    diagnostics.Error(id.Range, $"`{section.Text}.{id.Text}` is already written at {first.Key.Range.Place}: it's one block across all files.");
+                else lookSchemas.Add(section.Text, (id, fields));
+                continue;
+            }
+            if (firstAt.TryGetValue((section.Text, id.Text), out var earlier))
+            {
+                diagnostics.Error(id.Range, $"`{id.Text}` is already in `{section.Text}` at {earlier.Range.Place}: an id is unique in its section across all files.");
                 continue;
             }
             switch (fields)

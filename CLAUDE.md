@@ -14,7 +14,8 @@ The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The
 exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`). `Loum/Authoring/` holds
-the generic loader parts; Messy's words are ported into `Messy/Game/` one at a time as the Flecs
+the loader (one reader over the generated field lists of `[Section]` and `[Word]` structs,
+decisions 88 to 103); Messy's words are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game
 data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
 `Core/GD.yaml` below as that. Until the new code replaces it, the old code lives under `Legacy/`
@@ -51,9 +52,12 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   agent and fix what it reports before calling the change done, and on Linux the tests under
   AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs` (CI runs it).
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
-- Check the game data: `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml`. It prints every error and
-  warning with its line, then the vocabulary the file uses that isn't implemented yet. Run it after
-  any `GD.yaml` edit. `bake` instead of `check` builds the Core definitions and lists them.
+- Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
+  error and warning with its place, then what has no code yet, grouped, with every place it's used)
+  and, until it retires, `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml` (the old
+  checker, which still covers the sections the new one doesn't read yet). Run both after any
+  `GD.yaml` edit. Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it

@@ -161,7 +161,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     }
 
     // The assembly's name as a namespace: Messy.Game gives Messy.Game.LoumComponents.
-    private static string Namespace(string assemblyName)
+    internal static string Namespace(string assemblyName)
     {
         var parts = assemblyName.Split(['.'], StringSplitOptions.RemoveEmptyEntries)
             .Select(part =>

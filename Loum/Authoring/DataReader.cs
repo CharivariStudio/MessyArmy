@@ -1,0 +1,265 @@
+using System.Globalization;
+
+namespace Loum.Authoring;
+
+/// <summary>A section's entries as read, with their keys: one per declared section.</summary>
+internal abstract class SectionTable
+{
+    private readonly Dictionary<string, int> _index;
+
+    protected SectionTable(SectionShape shape, IReadOnlyList<string> keys)
+    {
+        Shape = shape;
+        Keys = keys;
+        _index = new Dictionary<string, int>(keys.Count, StringComparer.Ordinal);
+        for (var i = 0; i < keys.Count; i++) _index.Add(keys[i], i);
+    }
+
+    /// <summary>The section's declaration.</summary>
+    public SectionShape Shape { get; }
+
+    /// <summary>The ids, in ordinal order: an entry's index is its place here.</summary>
+    public IReadOnlyList<string> Keys { get; }
+
+    /// <summary>The index of the entry keyed <paramref name="key"/>.</summary>
+    public bool TryIndex(string key, out int index) => _index.TryGetValue(key, out index);
+
+    /// <summary>Reads one entry's fields into its slot.</summary>
+    public abstract void Read(int index, DataValue key, DataNode fields, DataReader reader);
+
+    /// <summary>Runs the game's <c>Check</c> on one entry, if it declares one (decision 94).</summary>
+    public abstract void RunCheck(int index, DataCheck check);
+}
+
+/// <summary>The entries of one section, in their struct.</summary>
+internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<string> keys) : SectionTable(shape, keys)
+    where T : struct, ISectionData<T>
+{
+    /// <summary>The entries, in the order of their ids.</summary>
+    public T[] Entries { get; } = new T[keys.Count];
+
+    /// <summary>One id per entry, made once (decision 103).</summary>
+    public Id<T>[] Ids { get; } = [.. Enumerable.Range(0, keys.Count).Select(static index => new Id<T>(index))];
+
+    public override void Read(int index, DataValue key, DataNode fields, DataReader reader) =>
+        Entries[index] = reader.ReadFields(key, fields, shape.TypedFields, shape.Key, shape.Single ? shape.Key : $"{shape.Key}.{key.Text}",
+            entry: !shape.Single);
+
+    public override void RunCheck(int index, DataCheck check) => shape.Check?.Invoke(in Entries[index], Ids[index], check);
+}
+
+/// <summary>
+/// The one reader (decision 88): fills data structs from Loum's nodes through their generated
+/// field lists, reporting every problem with its place, and what has no code as new (decisions 76
+/// and 79). Load time only: nothing here runs in a tick.
+/// </summary>
+internal sealed class DataReader
+{
+    /// <summary>An entry's own keys, never fields: its look (decisions 97 and 100).</summary>
+    public const string Look = "look", LookSchema = "look_schema";
+
+    private readonly Dictionary<Type, SectionTable> _tables;
+    private readonly Dictionary<string, WordShape> _words;
+    private readonly List<string> _wordKeys;
+    private readonly Dictionary<WordShape, List<TraitsData>> _traits = [];
+    private (Type Section, int Index) _entry = (typeof(void), -1);
+    private bool _atEntry;   // reading an entry's own fields, not a word's or a one-block section's
+
+    public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<WordShape> words)
+    {
+        Diagnostics = diagnostics;
+        _tables = tables.ToDictionary(static table => table.Shape.Type);
+        _words = words.ToDictionary(static word => word.Key, StringComparer.Ordinal);
+        _wordKeys = [.. words.Select(static word => word.Key)];
+    }
+
+    /// <summary>Where every problem and to-do goes.</summary>
+    public Diagnostics Diagnostics { get; }
+
+    /// <summary><c>sim.ticks_per_second</c>, once read; null before, or when it's wrong (durations then aren't converted).</summary>
+    public int? TicksPerSecond { get; set; }
+
+    /// <summary>The dotted path of the field being read, for what has no code inside it (<c>needs.decay</c>).</summary>
+    public string Subject { get; private set; } = "";
+
+    /// <summary>Each entry's <c>is</c>: (section, index) → (section, index, where it's written).</summary>
+    public Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> Links { get; } = [];
+
+    /// <summary>Where each field of an entry is written, and each id in an id map (<see cref="DataCheck"/>).</summary>
+    public Dictionary<(Type Section, int Index, string Member, int Key), SourceRange> Ranges { get; } = [];
+
+    /// <summary>The table of a section, by its entry type.</summary>
+    /// <exception cref="InvalidOperationException">The section isn't among the loaded declarations.</exception>
+    public SectionTable Table(Type section) =>
+        _tables.TryGetValue(section, out var table)
+            ? table
+            : throw new InvalidOperationException($"{section.Name} isn't among the sections the data is loaded with: pass the LoumData.Shapes of its assembly.");
+
+    /// <summary>The entries' traits of each word, for numbering its keys.</summary>
+    public IReadOnlyList<TraitsData> TraitsOf(WordShape word) => _traits.TryGetValue(word, out var all) ? all : [];
+
+    /// <summary>Starts an entry: links, ranges and words in it are its own.</summary>
+    public void BeginEntry(Type section, int index) => _entry = (section, index);
+
+    /// <summary>Fills a <typeparamref name="T"/> from a map of fields, reporting each problem.</summary>
+    /// <param name="key">What the map is under, where a missing field is reported.</param>
+    /// <param name="subject">The path a field with no code is grouped under (<c>units</c>, <c>needs</c>).</param>
+    /// <param name="shown">The path messages show (<c>units.goblin</c>, <c>needs.hunger</c>).</param>
+    /// <param name="entry">True for an entry of a section: its fields' places are kept, and its look keys are its own.</param>
+    public T ReadFields<T>(DataValue key, DataNode node, IReadOnlyList<FieldShape<T>> fields, string subject, string shown, bool entry = false)
+        where T : struct
+    {
+        var target = default(T);
+        if (node is DataValue { IsNull: true }) node = new DataMap(node.Range, []);
+        if (node is not DataMap map)
+        {
+            Diagnostics.Error(node.Range, $"`{key.Text}` is a map of fields.");
+            return target;
+        }
+        var outer = _atEntry;
+        foreach (var (name, value) in map.Pairs)
+        {
+            if (entry && name.Text is Look or LookSchema) continue;
+            var field = Find(fields, name.Text);
+            if (field is null)
+            {
+                Diagnostics.NotImplemented(name.Range, $"{subject}.{name.Text}", name.Text, fields.Select(static f => f.Name), $"{shown}.{name.Text}");
+                continue;
+            }
+            if (value is DataValue { IsNull: true }) continue;   // written with nothing: not written, one rule for every kind
+            _atEntry = entry;
+            if (entry) Record(field.Member, -1, name.Range);
+            Subject = $"{subject}.{name.Text}";
+            field.Read(name, value, ref target, this);
+            _atEntry = outer;
+        }
+        foreach (var field in fields)
+            if (field.Required && map.Get(field.Name) is null or DataValue { IsNull: true })
+                Diagnostics.Error(key.Range, $"`{shown}` needs `{field.Name}`.");
+        return target;
+    }
+
+    private static FieldShape<T>? Find<T>(IReadOnlyList<FieldShape<T>> fields, string name) where T : struct
+    {
+        foreach (var field in fields)
+            if (field.Name == name) return field;
+        return null;
+    }
+
+    /// <summary>Reports each key of <paramref name="map"/> not in <paramref name="known"/> as new, under <paramref name="subject"/>.</summary>
+    public void ReportUnknown(DataMap map, IReadOnlyList<string> known, string subject)
+    {
+        foreach (var (name, _) in map.Pairs)
+            if (!known.Contains(name.Text))
+                Diagnostics.NotImplemented(name.Range, $"{subject}.{name.Text}", name.Text, known);
+    }
+
+    /// <summary>Reads the words under an entry's <c>traits:</c> (decision 95: each only in its sections).</summary>
+    public void ReadTraits(DataNode node, TraitsData traits)
+    {
+        if (node is DataValue { IsNull: true }) return;
+        if (node is not DataMap map)
+        {
+            Diagnostics.Error(node.Range, "`traits` is a map of words: `traits: { needs: { ... } }`.");
+            return;
+        }
+        var section = Table(_entry.Section).Shape;
+        foreach (var pair in map.Pairs)
+        {
+            if (!_words.TryGetValue(pair.Key.Text, out var word))
+            {
+                Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, _wordKeys);
+                continue;
+            }
+            if (!word.On.Contains(section.Type))
+            {
+                var on = string.Join(", ", word.On.Select(type => $"`{Table(type).Shape.Key}`"));
+                Diagnostics.NotImplemented(pair.Key.Range, $"{word.Key} on {section.Key}",
+                    $"`{word.Key}` on `{section.Key}` isn't implemented yet (it's on {on})");
+                continue;
+            }
+            word.Read(pair, traits, this);
+            if (!_traits.TryGetValue(word, out var all)) _traits.Add(word, all = []);
+            if (all.Count == 0 || !ReferenceEquals(all[^1], traits)) all.Add(traits);
+        }
+    }
+
+    /// <summary>A whole number of sim units in <paramref name="kind"/>, within <paramref name="bounds"/>; null when it isn't.</summary>
+    public long? Number(string name, DataNode node, UnitKind kind, Bounds bounds)
+    {
+        if (Decimal(name, node) is not { } value) return null;
+        if (!bounds.Holds(value))
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is {Text(value)}: it's {bounds.Describe()}.");
+            return null;
+        }
+        if (kind == UnitKind.TilesPerSecond && TicksPerSecond is null) return null;   // `sim:` is wrong, and reported
+        if (!DesignUnits.TryConvert(value, kind, TicksPerSecond ?? 1, out var sim))
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is {Text(value)}: write {DesignUnits.Describe(kind)}.");
+            return null;
+        }
+        return sim;
+    }
+
+    /// <summary>A duration (<c>500ms</c>, <c>30s</c>, <c>5m</c>) as a whole number of ticks, at least one.</summary>
+    public long? Duration(string name, DataNode node)
+    {
+        if (node is not DataValue { IsNull: false, Quoted: false } value || !DesignUnits.TryParseDuration(value.Text, out var seconds))
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is a duration: `500ms`, `30s`, `5m`.");
+            return null;
+        }
+        if (TicksPerSecond is not { } tps) return null;   // `sim:` is wrong, and reported
+        if (!DesignUnits.TryToTicks(seconds, tps, out var ticks))
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is {value.Text}: at {tps} ticks per second that isn't a whole number of ticks.");
+            return null;
+        }
+        if (ticks < 1)
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is {value.Text}: a period is at least one tick (1/{tps}s).");
+            return null;
+        }
+        return ticks;
+    }
+
+    private decimal? Decimal(string name, DataNode node)
+    {
+        if (node is DataValue { IsNull: false, Quoted: false } value &&
+            decimal.TryParse(value.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+            return number;
+        Diagnostics.Error(node.Range, node is DataValue { Quoted: true } ? $"`{name}` is a number, not text: remove the quotes." : $"`{name}` is a number.");
+        return null;
+    }
+
+    private static string Text(decimal value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The entry of <typeparamref name="TTarget"/>'s section an id names; reports one that isn't there.</summary>
+    public Id<TTarget>? Resolve<TTarget>(string name, DataNode node) where TTarget : struct, ISectionData<TTarget>
+    {
+        var table = (SectionTable<TTarget>)Table(typeof(TTarget));
+        if (node is not DataValue { IsNull: false } value)
+        {
+            Diagnostics.Error(node.Range, $"`{name}` is an id in `{table.Shape.Key}`.");
+            return null;
+        }
+        if (table.TryIndex(value.Text, out var index)) return table.Ids[index];
+        var message = $"`{value.Text}` isn't in `{table.Shape.Key}`";
+        if (Suggestions.Closest(value.Text, table.Keys) is { } closest) message += $": did you mean `{closest}`?";
+        Diagnostics.Error(value.Range, message + (message.EndsWith('?') ? "" : "."));
+        return null;
+    }
+
+    /// <summary>Records the current entry's <c>is</c>.</summary>
+    public void Link(Type section, int index, SourceRange at)
+    {
+        if (_atEntry && _entry.Index >= 0) Links[_entry] = (section, index, at);
+    }
+
+    /// <summary>Records where a field of the current entry, or an id in it (<paramref name="key"/> ≥ 0), is written.</summary>
+    public void Record(string member, int key, SourceRange at)
+    {
+        if (_atEntry && _entry.Index >= 0) Ranges[(_entry.Section, _entry.Index, member, key)] = at;
+    }
+}

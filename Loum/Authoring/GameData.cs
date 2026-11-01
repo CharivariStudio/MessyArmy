@@ -1,0 +1,294 @@
+namespace Loum.Authoring;
+
+/// <summary>
+/// The game data, read and checked: every section's entries in their structs, by id, and the
+/// looks kept apart for presenters (decision 72). Built once by <see cref="LoadFolder"/>, never
+/// changed; data with errors never makes one (decision 69).
+/// </summary>
+public sealed class GameData
+{
+    private readonly IReadOnlyList<SectionTable> _ordered;   // by key: what's reported comes in that order
+    private readonly Dictionary<Type, SectionTable> _tables;
+    private readonly Dictionary<Type, IReadOnlyList<string>> _wordKeys;
+    private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
+
+    private GameData(IReadOnlyList<SectionTable> tables, Dictionary<Type, IReadOnlyList<string>> wordKeys,
+        Dictionary<(Type, int), (Type, int, SourceRange)> links, Looks looks, int ticksPerSecond)
+    {
+        _ordered = tables;
+        _tables = tables.ToDictionary(static table => table.Shape.Type);
+        _wordKeys = wordKeys;
+        _links = links;
+        Looks = looks;
+        TicksPerSecond = ticksPerSecond;
+    }
+
+    /// <summary><c>sim.ticks_per_second</c> (decision 80): every duration and rate was converted with it.</summary>
+    public int TicksPerSecond { get; }
+
+    internal Looks Looks { get; }
+
+    /// <summary>
+    /// Reads every <c>*.yaml</c> under <paramref name="folder"/> (decision 70) with the game's
+    /// declarations, checks it, and returns the data, or null with the errors.
+    /// </summary>
+    /// <param name="shapes">The game's <c>LoumData.Shapes</c> (decision 89); Loum adds its own.</param>
+    /// <param name="assets">Our content's assets root (decision 102): an asset path is a file under it.</param>
+    public static DataLoad LoadFolder(string folder, DataShapes shapes, string assets)
+    {
+        var diagnostics = new Diagnostics();
+        var all = Combined(shapes);
+        return Read(DataSet.LoadFolder(folder, Layouts(all), diagnostics), all, assets, diagnostics);
+    }
+
+    /// <summary>Reads files given as text, as <see cref="LoadFolder"/> reads a folder.</summary>
+    internal static DataLoad Load(IReadOnlyList<(string File, string Text)> files, DataShapes shapes, string assets)
+    {
+        var diagnostics = new Diagnostics();
+        var all = Combined(shapes);
+        return Read(DataSet.Load(files, Layouts(all), diagnostics), all, assets, diagnostics);
+    }
+
+    private static DataShapes Combined(DataShapes shapes)
+    {
+        ArgumentNullException.ThrowIfNull(shapes);
+        return DataShapes.Combine(LoumData.Shapes, shapes);
+    }
+
+    private static SectionLayout[] Layouts(DataShapes shapes) => [.. shapes.Sections.Select(static s => new SectionLayout(s.Key, s.Single))];
+
+    private static DataLoad Read(DataSet set, DataShapes shapes, string assets, Diagnostics diagnostics)
+    {
+        var tables = new List<SectionTable>();
+        foreach (var shape in shapes.Sections)
+            tables.Add(shape.CreateTable(shape.Single ? [shape.Key] : [.. set.Entries(shape.Key).Select(static entry => entry.Id)]));
+        var reader = new DataReader(diagnostics, tables, shapes.Words);
+        var looks = new Looks(diagnostics, assets);
+
+        // `sim:` first: every duration and rate converts through it (decision 80).
+        var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
+        var errors = diagnostics.Errors.Count();
+        ReadSingle(sim, set, reader);
+        if (diagnostics.Errors.Count() == errors && set.Single(sim.Shape.Key) is not null)
+            reader.TicksPerSecond = (int)sim.Entries[0].TicksPerSecond;
+
+        foreach (var table in tables)
+        {
+            if (table == sim) continue;
+            if (table.Shape.Single)
+            {
+                ReadSingle(table, set, reader);
+                continue;
+            }
+            if (set.LookSchema(table.Shape.Key) is { } schema) looks.ReadSchema(table.Shape.Key, schema);
+            var entries = set.Entries(table.Shape.Key);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                reader.BeginEntry(table.Shape.Type, i);
+                looks.ReadEntry(table.Shape.Key, i, entries[i].Key, entries[i].Fields);
+                table.Read(i, entries[i].Key, entries[i].Fields, reader);
+            }
+        }
+        reader.BeginEntry(typeof(void), -1);
+
+        var wordKeys = new Dictionary<Type, IReadOnlyList<string>>();
+        foreach (var word in shapes.Words) wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
+
+        var data = new GameData(tables, wordKeys, reader.Links, looks, reader.TicksPerSecond ?? 0);
+        data.ReportCycles(diagnostics);
+        // Decision 94: a game's checks see data whose every field and id was read; on data with
+        // errors a required field may be missing, and a check would only add noise.
+        if (!diagnostics.HasErrors)
+            foreach (var table in tables)
+                for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+                    table.RunCheck(i, new DataCheck(data, reader.Ranges, table, i, set.Entries(table.Shape.Key)[i].Key.Range, diagnostics));
+        return new DataLoad(diagnostics.HasErrors ? null : data, diagnostics);
+    }
+
+    private static void ReadSingle(SectionTable table, DataSet set, DataReader reader)
+    {
+        reader.BeginEntry(typeof(void), -1);   // a one-block section isn't an entry: nothing of it is recorded
+        if (set.Single(table.Shape.Key) is { } block)
+        {
+            table.Read(0, new DataValue(block.Range, table.Shape.Key, quoted: false), block, reader);
+            return;
+        }
+        var required = table.Shape.Fields.Where(static field => field.Required).Select(static field => $"`{field.Name}`").ToList();
+        if (required.Count > 0)
+            reader.Diagnostics.Error(new SourceRange(set.FirstFile, 1, 1, 1, 1),
+                $"No file writes `{table.Shape.Key}:`, which needs {string.Join(", ", required)}.");
+    }
+
+    // An `is` chain that comes back to an entry would never end: each entry on it is an error.
+    private void ReportCycles(Diagnostics diagnostics)
+    {
+        foreach (var table in _ordered)
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var path = new List<string> { table.Keys[i] };
+                var at = (Section: table.Shape.Type, Index: i);
+                for (var steps = 0; _links.TryGetValue(at, out var next) && steps <= _links.Count; steps++)
+                {
+                    at = (next.Section, next.Index);
+                    path.Add(_tables[next.Section].Keys[next.Index]);
+                    if (at != (table.Shape.Type, i)) continue;
+                    diagnostics.Error(_links[(table.Shape.Type, i)].At, $"`{table.Keys[i]}` is in its own `is` chain: {string.Join(" → ", path)}.");
+                    break;
+                }
+            }
+    }
+
+    /// <summary>The entries of <typeparamref name="T"/>'s section, in the order of their ids.</summary>
+    public ReadOnlySpan<T> Entries<T>() where T : struct, ISectionData<T> => Table<T>().Entries;
+
+    /// <summary>An entry, by its id.</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    public ref readonly T Entry<T>(Id<T> id) where T : struct, ISectionData<T> => ref Table<T>().Entries[Own(id)];
+
+    /// <summary>The id of the entry keyed <paramref name="key"/>, for a choice made outside the data (a start, decision 77).</summary>
+    public bool TryFind<T>(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Id<T>? id) where T : struct, ISectionData<T>
+    {
+        var table = Table<T>();
+        id = table.TryIndex(key, out var index) ? table.Ids[index] : null;
+        return id is not null;
+    }
+
+    /// <summary>An entry's id as the data writes it, for messages and presenters.</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    public string Key<T>(Id<T> id) where T : struct, ISectionData<T> => Table<T>().Keys[Own(id)];
+
+    /// <summary>A key of a keyed word as the data writes it (<c>hunger</c>).</summary>
+    public string Key<T>(WordKey<T> key) where T : struct, IWordData<T> =>
+        Keys<T>() is var keys && key.Index >= 0 && key.Index < keys.Count ? keys[key.Index]
+            : throw new InvalidOperationException($"This key of `{T.Shape.Key}` comes from another load of the data: take keys from the data you read.");
+
+    /// <summary>Every key of a keyed word across the data, in ordinal order: <see cref="WordKey{T}"/> numbers them.</summary>
+    public IReadOnlyList<string> Keys<T>() where T : struct, IWordData<T> =>
+        _wordKeys.TryGetValue(typeof(T), out var keys) ? keys
+            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the words the data was loaded with: pass the LoumData.Shapes of its assembly.");
+
+    /// <summary>A one-block section (<c>sim:</c>).</summary>
+    public T Settings<T>() where T : struct, ISectionData<T> =>
+        T.Shape.Single ? Table<T>().Entries[0] : throw new InvalidOperationException($"`{T.Shape.Key}` has entries: read them with Entries<{typeof(T).Name}>().");
+
+    /// <summary>An entry and everything its <c>is</c> leads to, all the way up.</summary>
+    public EntryChain Chain<T>(Id<T> id) where T : struct, ISectionData<T> => new(this, typeof(T), Own(id));
+
+    // Ids are one object per entry of one load (decision 103): one kept from another load would
+    // silently name another entry.
+    internal int Own<T>(Id<T> id) where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var ids = Table<T>().Ids;
+        return id.Index < ids.Length && ReferenceEquals(ids[id.Index], id) ? id.Index
+            : throw new InvalidOperationException($"This id of `{T.Shape.Key}` comes from another load of the data: take ids from the data you read.");
+    }
+
+    internal bool ChainContains(Type section, int index, Type target, int targetIndex)
+    {
+        var at = (section, index);
+        for (var steps = 0; steps <= _links.Count; steps++)
+        {
+            if (at == (target, targetIndex)) return true;
+            if (!_links.TryGetValue(at, out var next)) return false;
+            at = (next.Section, next.Index);
+        }
+        return false;   // a cycle, reported as an error
+    }
+
+    private SectionTable<T> Table<T>() where T : struct, ISectionData<T> =>
+        _tables.TryGetValue(typeof(T), out var table)
+            ? (SectionTable<T>)table
+            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the sections the data was loaded with: pass the LoumData.Shapes of its assembly.");
+}
+
+/// <summary>An entry and the entries its <c>is</c> leads to, all the way up: what the entry "is".</summary>
+public readonly struct EntryChain
+{
+    private readonly GameData _data;
+    private readonly Type _section;
+    private readonly int _index;
+
+    internal EntryChain(GameData data, Type section, int index)
+    {
+        _data = data;
+        _section = section;
+        _index = index;
+    }
+
+    /// <summary>True when <paramref name="id"/> is the entry or on its chain (<c>goblin</c> is a <c>goblin</c> faction).</summary>
+    public bool Contains<T>(Id<T> id) where T : struct, ISectionData<T> => _data.ChainContains(_section, _index, typeof(T), _data.Own(id));
+}
+
+/// <summary>What loading the data gave: the data, or null when there are errors; and every diagnostic.</summary>
+public sealed class DataLoad
+{
+    internal DataLoad(GameData? data, Diagnostics diagnostics)
+    {
+        Data = data;
+        Found = diagnostics;
+        Diagnostics = diagnostics.Items;
+    }
+
+    /// <summary>The data; null when any error was reported.</summary>
+    public GameData? Data { get; }
+
+    /// <summary>Every error, warning and new, by file, line and column.</summary>
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
+
+    internal Diagnostics Found { get; }
+}
+
+/// <summary>
+/// What a game's <c>Check</c> reports with (decision 94): errors at the place of one of the entry's
+/// fields, or of one id in an id map.
+/// </summary>
+public sealed class DataCheck
+{
+    private readonly IReadOnlyDictionary<(Type Section, int Index, string Member, int Key), SourceRange> _ranges;
+    private readonly SectionTable _table;
+    private readonly int _index;
+    private readonly SourceRange _entry;
+    private readonly Diagnostics _diagnostics;
+
+    internal DataCheck(GameData data, IReadOnlyDictionary<(Type, int, string, int), SourceRange> ranges, SectionTable table, int index,
+        SourceRange entry, Diagnostics diagnostics)
+    {
+        Data = data;
+        _ranges = ranges;
+        _table = table;
+        _index = index;
+        _entry = entry;
+        _diagnostics = diagnostics;
+    }
+
+    /// <summary>Everything loaded, to check against.</summary>
+    public GameData Data { get; }
+
+    /// <summary>An error at a field of the entry: <c>check.Error(nameof(Recruits), "...")</c>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
+    public void Error(string member, string message) => _diagnostics.Error(At(member, -1), message);
+
+    /// <summary>An error at one id of an id map field: <c>check.Error(nameof(Recruits), unit, "...")</c>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
+    /// <exception cref="ArgumentException">The field doesn't hold ids of <typeparamref name="T"/>.</exception>
+    public void Error<T>(string member, Id<T> key, string message) where T : struct, ISectionData<T>
+    {
+        var field = Field(member);
+        if (field.Target != typeof(T))
+            throw new ArgumentException($"{_table.Shape.Type.Name}.{member} doesn't hold ids of {typeof(T).Name}: name the id it holds.", nameof(key));
+        _diagnostics.Error(At(member, Data.Own(key)), message);
+    }
+
+    private FieldShape Field(string member) =>
+        _table.Shape.Fields.FirstOrDefault(field => field.Member == member)
+        ?? throw new ArgumentException($"{_table.Shape.Type.Name} has no data field `{member}`: name one with nameof.", nameof(member));
+
+    private SourceRange At(string member, int key)
+    {
+        Field(member);
+        return _ranges.TryGetValue((_table.Shape.Type, _index, member, key), out var at) ? at
+            : _ranges.TryGetValue((_table.Shape.Type, _index, member, -1), out var field) ? field
+            : _entry;
+    }
+}

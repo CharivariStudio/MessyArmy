@@ -113,10 +113,11 @@ public sealed partial class Checker
             if (_doc.Section(schema.Name) is not YamlMappingNode section) continue;
             foreach (var (id, keyNode, value) in Yaml.Pairs(section))
             {
+                if (id == GdDocument.LookSchema) continue;
                 if (!IdPattern().IsMatch(id))
                     _d.Error(keyNode, $"{schema.Name}: id `{id}` must be snake_case");
                 if (value is YamlMappingNode node)
-                    ids[id] = new Entry(schema.Name, id, keyNode, node);
+                    ids[id] = new Entry(schema.Name, id, keyNode, GdDocument.WithLook(node));
                 else
                     _d.Error(value, $"{schema.Name}.{id} must be a map of fields");
             }
@@ -179,6 +180,8 @@ public sealed partial class Checker
             case "traits":
                 Traits(value, schema.Host, what);
                 break;
+            case "recruits":
+                break;   // the new loader checks it (decision 98)
             default:
                 RequestField(key, value, what);
                 break;

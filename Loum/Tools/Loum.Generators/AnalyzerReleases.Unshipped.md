@@ -19,3 +19,16 @@ LOUM1107 | Loum.Queries | Error | A query has at most 16 terms and 8 variables
 LOUM1108 | Loum.Queries | Error | A query's chunk members have different names
 LOUM1109 | Loum.Queries | Error | A query has a term that must match
 LOUM1110 | Loum.Queries | Error | A variable is bound by a term that must match
+LOUM1201 | Loum.Data | Error | A data declaration is a partial struct
+LOUM1202 | Loum.Data | Error | A data declaration is a top-level, non-generic, visible struct
+LOUM1203 | Loum.Data | Error | A data declaration is named after its key
+LOUM1204 | Loum.Data | Error | A data key is snake_case
+LOUM1205 | Loum.Data | Error | A data key is declared once
+LOUM1206 | Loum.Data | Error | A data field has a type the reader knows
+LOUM1207 | Loum.Data | Error | A data number says its unit
+LOUM1208 | Loum.Data | Error | An id points to a section of entries
+LOUM1209 | Loum.Data | Error | Is and Traits are an entry's chain and words
+LOUM1210 | Loum.Data | Error | A word names its sections
+LOUM1211 | Loum.Data | Error | A data check has the generator's signature
+LOUM1212 | Loum.Data | Error | Data is held in public fields
+LOUM1213 | Loum.Data | Error | A data field has a key of its own

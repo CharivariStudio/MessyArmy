@@ -1,0 +1,362 @@
+# Writing Messy's game data: a guide for designers
+
+Everything that makes Messy *Messy* (families, factions, units, buildings, resources, needs,
+requests) is written as YAML data. You write it; the game reads it; a checker tells you what's
+wrong before anyone launches the game.
+
+This guide covers the basics. The full reference is the header at the top of
+`Messy/Data/GD.yaml`: it lists every shape and word with its meaning. Use this guide to get
+going, and the header when you need the details.
+
+---
+
+## 1. Where the data lives
+
+All game data is under **`Messy/Data/`**. Today it's one big file, `GD.yaml`. Design gaps that
+aren't settled yet are listed in `Messy/Data/GD.backlog.md`.
+
+The game reads **every `.yaml` file in that folder** and merges them. So, once the data is
+split (this comes later, see "Coming soon"):
+
+- you split files however helps you think: by gameplay aspect, not by section. A `food.yaml` can
+  hold resources, buildings and requests about food, side by side;
+- a section (`units:`, `buildings:`...) can appear in several files;
+- **moving an entry from one file to another changes nothing**: not the game, not the saves;
+- `is:` (see below) works across files.
+
+The one rule: **an id is unique within its section, across all files**. Two `goblin` units in
+two files is an error, and the message names both places. A unit and a faction can both be
+called `goblin`, though: they're in different sections.
+
+---
+
+## 2. The shape of an entry
+
+Every entry lives in a section and has an id (its key). Here's a real faction:
+
+```yaml
+factions:
+  orc:                                 # the id
+    look:                              # what the player sees
+      name: Orc
+      description: ""
+      color: "#8C3C3C"
+    is: brute                          # orcs are brutes (a family)
+    recruits: { orc: 3 }               # recruiting this faction brings 3 orc units
+    traits:                            # what it does in the game
+      on_die:
+        - add: { stat: combatant.attack, flat: 1, scope: faction }
+```
+
+The four parts you'll see everywhere:
+
+| Part     | What it means                                                       |
+|----------|---------------------------------------------------------------------|
+| `look`   | what the entry shows: name, description, icon, color...            |
+| `is`     | what it inherits from: a unit `is` a faction, a faction `is` a family |
+| `traits` | the words that give it behaviour: `needs`, `mobile`, `on_die`...    |
+| other    | a few section-specific fields, like `recruits` on factions          |
+
+Write the fields in this order (the header lists it for each section):
+
+- family: `look`, `traits`
+- faction: `look`, `is`, `recruits`, `traits`
+- unit: `look`, `is`, `unlock_when` (only if it has one), `traits`
+
+### `is`: the chain
+
+`is` says "this is a kind of that". The orc unit `is` the orc faction, which `is` the brute
+family. That's the **chain**: the entry itself plus everything it `is`, all the way up.
+
+A unit sees its faction's traits, and the faction sees its family's. So the brute family's
+`+10% attack` reaches every orc and every troll without being written twice:
+
+```yaml
+families:
+  brute:
+    look: { name: Brute, description: "", color: "#A05A3C" }
+    traits:
+      modifiers:
+        - { stat: combatant.attack, percent: 10 }
+```
+
+A chain that loops back on itself (`a is b`, `b is a`) is an error.
+
+**`is` is the only way to share data.** YAML's own sharing tricks (anchors `&name`, aliases
+`*name`, merges `<<:`) and tags (`!!str`) are refused, with an error pointing you to `is:`. That
+way you can always see where a value comes from.
+
+### `traits`: the words
+
+`traits` is a map of **words**. Each word is a piece of behaviour, with its own settings:
+
+```yaml
+    traits:
+      mobile: { speed: 2.5 }           # tiles per second
+      builder: { rate: 20 }            # construction points per second
+      needs:
+        hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
+```
+
+A host has at most one of each word. Keys starting with `on_` (`on_die`, `on_shit`,
+`on_faction_enter_furious`) are events: a list of effects that run when it happens. Never write a
+bare `on:` key: YAML reads it as `true`.
+
+### Walkthrough: add a new unit
+
+Say you want a goblin shaman, a new kind of goblin.
+
+1. Put it under `units:`. Give it a fresh id: `goblin_shaman`.
+2. Its `look`: a value for each `text`, `color` and `number` field of the section's
+   `look_schema` (here `name` and `description`). Asset fields like `icon` can stay out: the
+   artist sets them in the engine (section 4).
+3. Its `is`: the faction it belongs to, `goblin`.
+4. Its `traits`: start from the goblin unit's and change what differs.
+5. If recruiting the goblins should bring shamans too, list it in the faction's `recruits`.
+
+```yaml
+units:
+  goblin_shaman:
+    look:
+      name: Goblin shaman
+      description: ""
+    is: goblin
+    traits:
+      destructible: { health: 80, defense: 5 }
+      mobile: { speed: 2.5 }
+      needs:
+        happiness: { start: 50 }
+        hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
+
+factions:
+  goblin:
+    # ...
+    recruits: { goblin: 4, goblin_shaman: 1 }
+```
+
+Each unit in `recruits` must exist, its chain must reach that faction, and each count is a whole
+number of at least 1. A typo (`gobln`) gets you "`gobln` isn't in `units`: did you mean
+`goblin`?".
+
+6. Run the checker (section 6).
+
+---
+
+## 3. Numbers you write
+
+You write numbers the way you think about them. The game converts them once, when it loads.
+
+**Percents**, 0 to 100, for needs: `start: 100` is a full need.
+
+**Durations**: a number and a unit.
+
+```yaml
+digests: { after: 1m, waste: poop }    # 500ms, 30s, 5m, 1m...
+```
+
+**Rates**: an amount, every so often. It's spread evenly over the period, so a need goes down
+smoothly, not in jumps:
+
+```yaml
+hunger: { start: 100, decay: { amount: 0.5, every: 5s } }   # loses 0.5% every 5 seconds
+```
+
+Speeds and work rates applied all the time are a plain number per second instead
+(`mobile: { speed: 2.5 }`, `builder: { rate: 20 }`).
+
+**Amounts**: a number, or a random range (both ends included):
+
+```yaml
+- drop: { resource: bone, amount: { min: 3, max: 6 } }
+```
+
+**Why `0.33s` can be rejected.** The game runs in ticks: 20 per second today (set in `sim:`,
+`ticks_per_second`). Every duration has to land on a whole number of ticks. `0.05s` is one tick,
+fine; `0.33s` is 6.6 ticks, so it's an error. The game never rounds behind your back. Pick
+`0.3s` or `0.35s`.
+
+**Bounds.** Some values have limits, and the checker tells you: a need's `start` is between 0
+and 100, so `start: 150` gets "`start` is 150: it's between 0 and 100".
+
+**Modifiers** change a stat, by a flat amount or by a percent:
+
+```yaml
+modifiers:
+  - { stat: builder.rate, flat: 1 }          # +1
+  - { stat: combatant.attack, percent: 10 }  # +10%
+```
+
+All modifiers on a stat add up, flats and percents separately, so their order never matters.
+
+---
+
+## 4. Presentation: `look_schema` and `look`
+
+Each section says what its entries show, in a `look_schema` at the top of the section. Each
+entry then fills in its values under `look`.
+
+```yaml
+units:
+  look_schema:                 # every unit shows these
+    name: text
+    description: text
+    icon: texture
+
+  goblin:
+    look:
+      name: Goblin
+      description: ""
+    is: goblin
+```
+
+In a `look_schema` you always write a **type**; in a `look` you always write a **value**.
+
+| Type        | You write in `look`                                    | Who sets it          |
+|-------------|--------------------------------------------------------|----------------------|
+| `text`      | `Goblin`, or a localization key `loc:units/goblin`    | you, always          |
+| `color`     | `"#5A8C3C"` (quote it, `#` starts a comment)          | you, always          |
+| `number`    | `3`                                                    | you, always          |
+| `texture`, `animation`, `sound`, `scene` | a file path, or nothing   | you **or** the artist |
+
+**The lock rule for assets.** For an asset field (texture, animation, sound, scene) there's
+exactly one owner:
+
+- **you write a path** in `look`: the data owns it. In the engine that slot is locked and shows
+  where it was set. Handy for placeholder art while prototyping.
+- **you don't write it**: the artist sets it in the engine (Godot). Until they do, it shows as
+  their to-do.
+
+Never both, so there's never a question of which one wins.
+
+**Asset paths** are relative to the content's art root (ours is `Messy/Art/`), not to the YAML file, so moving an
+entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing our art writes
+`messy:unit/goblin.png`. `..` and absolute paths are refused.
+
+**One entry can show more.** An entry may add fields with its own `look_schema`:
+
+```yaml
+  goblin_shaman:
+    look_schema: { aura: animation, title: text }   # added for this entry only
+    look: { name: Goblin shaman, description: "", title: Elder of the swamp }
+    is: goblin
+```
+
+It can only **add** fields, never change one: `icon: sound` when the section says
+`icon: texture` is an error naming both places.
+
+**Text, color and number fields are required, for now.** A `text`, `color` or `number` field missing from
+`look` is an error. If there's nothing to say yet, write it empty: `description: ""`.
+
+---
+
+## 5. Asking for something new
+
+The data is how you tell the developers what to build. If you need a behaviour that doesn't
+exist yet, **just write the word** where it belongs:
+
+```yaml
+    traits:
+      lucky_expedition: { percent: 25 }
+```
+
+If no code exists for it yet, the checker doesn't call it an error: it shows it as **new**
+(blue), "`lucky_expedition` isn't implemented yet". That's the developer's to-do list, grouped
+by word with every place it's used. The game simply ignores it until the code lands.
+
+The same goes for a new setting inside an existing word (a new `max` under a need), and for a
+known word used in a section it wasn't made for ("`needs` on `factions` isn't implemented yet
+(it's on `units`)").
+
+**Typos get a hint.** A word close to a real one gets "did you mean...?":
+
+```yaml
+      neds:                    # new: `neds`... did you mean `needs`?
+```
+
+So a typo never passes silently as "no decay", and it never reads as a feature request either.
+
+**Behaviour you expect always goes in the data as a word**, never only in a comment. A comment
+is invisible to the checker; a word lands on someone's to-do list.
+
+---
+
+## 6. Checking your work
+
+The checker reads all the data and lists everything it finds, each with its file and line:
+
+| Color  | Kind    | Meaning                                                            |
+|--------|---------|--------------------------------------------------------------------|
+| red    | error   | the game can't work around it: fix it                              |
+| yellow | warning | worth a look                                                       |
+| blue   | new     | a word with no code yet: the developer's to-do (section 5)         |
+
+Errors are things like a missing required field, a wrong type, a value that doesn't convert
+(`0.33s`), the same id twice, or a chain that loops. Data with errors never starts a game.
+
+**The commands.** Run these from the repository folder after every edit:
+
+```
+dotnet run --project Messy/Cli -- check Messy/Data
+dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml
+```
+
+The first is the new checker. It reads the whole `Messy/Data/` folder and prints every error and
+warning with its file, line and column. Then it lists what isn't implemented yet, grouped by
+word, with every place each one is used. Today it reads `sim`, `families`, `factions`, `units`
+and the `needs` word; every other section and word is on that list.
+
+The second is the old checker. It still covers the sections the new one doesn't read yet, so run
+both until it retires. It differs in a few ways:
+
+- it reads only `GD.yaml`, one file;
+- it calls an unknown word an **error**, not new;
+- it skips `look_schema`, `look` and `recruits`, which only the new checker checks.
+
+> **Coming soon**
+>
+> - **Split files.** `GD.yaml` stays one file until the new checker covers everything the old
+>   one checks. Then the old one retires and the data can be split freely.
+> - **Checking as you type, in Rider and VS Code.** Errors in red, warnings in yellow, new words
+>   in blue, right in the editor, with the same messages as `check`. Completion too: `is: gob`
+>   offers `goblin`, need names, units in `recruits`. Hovering a word explains it. Planned, not
+>   built yet.
+
+---
+
+## 7. Rules of thumb
+
+- **Few words.** Reuse a word that exists before inventing one. A new word is code someone has
+  to write.
+- **Share with `is:`**, never by copying blocks around (and never with YAML anchors: they're
+  refused).
+- **Write empty values, don't skip them**: `description: ""`, `traits: {}`, `on_die: []`.
+  A key with nothing after it (`traits:`) counts as not written, so a required one is an error.
+- **Placeholders say so**: mark a guessed value with `# TODO` (`# TODO: value`).
+- **Pick the shape by meaning**: a map keyed by id when each key appears once
+  (`recruits: { orc: 3 }`); a list when order matters or an item can repeat (effects,
+  modifiers); `[a, b]` for a set of ids (`gathers: [tree, stump]`).
+- **One line when it fits**: `{ amount: 1, every: 10s }`.
+- **Ids are `snake_case`**: `goblin_shaman`, `berry_bush`.
+- **Quote colors**: `"#A05A3C"`.
+- **Durations land on whole ticks**: at 20 ticks per second, steps of `0.05s`.
+- **A need missing from a unit doesn't exist for it**: skeletons have no `hunger`, so they never
+  eat, starve or ask to be fed. Leaving a need out is a design choice.
+- **Run the checker after every edit.**
+
+---
+
+## 8. Glossary
+
+- **Section**: a top-level group: `families`, `factions`, `units`, `buildings`, `resources`...
+- **Entry**: one thing in a section, under its id (`goblin` in `units`).
+- **Chain**: an entry plus everything it `is`, up to the top (goblin unit → goblin faction →
+  scout family).
+- **Word**: a key the game understands (`needs`, `mobile`, `recruits`). A word with no code yet
+  is "new".
+- **Trait**: a word under `traits`, giving an entry behaviour.
+- **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the
+  values.
+
+---
+
+Developers: the technical side of the data is in `Docs/Architecture.md`.

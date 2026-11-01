@@ -6,7 +6,6 @@
   <Folder Name="/Loum/Tools/">
     <Project Path="Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj" />
     <Project Path="Loum/Tools/Loum.Benchmarks/Loum.Benchmarks.csproj" />
-    <Project Path="Loum/Tools/Loum.Cli/Loum.Cli.csproj" />
     <Project Path="Loum/Tools/Loum.Generators/Loum.Generators.csproj" />
   </Folder>
   <Folder Name="/Loum/Tests/">
@@ -14,6 +13,7 @@
     <Project Path="Loum/Tools/Loum.Generators.Tests/Loum.Generators.Tests.csproj" />
   </Folder>
   <Folder Name="/Messy/">
+    <Project Path="Messy/Cli/Messy.Cli.csproj" />
     <Project Path="Messy/Content/Messy.Content.csproj" />
     <Project Path="Messy/Game/Messy.Game.csproj" />
   </Folder>

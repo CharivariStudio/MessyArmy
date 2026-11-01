@@ -46,10 +46,10 @@ public static class Schema
 
     public static readonly IReadOnlyList<SectionSchema> Definitions =
     [
-        new(Families, HostLevel.TypeLevel, ["name", "description", "icon", "color", "traits"], []),
-        new(Factions, HostLevel.TypeLevel, ["name", "description", "icon", "color", "is", "traits"], [],
+        new(Families, HostLevel.TypeLevel, ["name", "description", "color", "traits"], ["icon"]),   // icon: the artist's now (decision 100)
+        new(Factions, HostLevel.TypeLevel, ["name", "description", "color", "is", "traits"], ["icon", "recruits"],   // the new loader checks recruits (decision 98)
             IsTarget: Families),
-        new(Units, HostLevel.Instance, ["name", "description", "icon", "is", "traits"], ["unlock_when"],
+        new(Units, HostLevel.Instance, ["name", "description", "is", "traits"], ["icon", "unlock_when"],
             IsTarget: Factions),
         new(Buildings, HostLevel.Instance, ["name", "description", "icon", "traits"], ["faction", "unlock_when"]),
         new(MapObjects, HostLevel.Instance, ["name", "description", "icon", "traits"], []),

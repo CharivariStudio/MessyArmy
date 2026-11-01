@@ -107,7 +107,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   `sealed` classes unless designed for inheritance, expression bodies for one-liners, no `var`
   where the type isn't obvious from the line. *(review)*
 - **X2.** Nullable is on and warnings are errors: no `!` without a comment saying why it can't be
-  null. *(compiler)*
+  null. *(compiler for the unchecked use, CS8629 included; analyzer, planned, for the comment
+  beside a `!`, decision 90)*
 - **X3.** Comments say why, not what; a decision is cited by its number. Public and internal types
   and members have a `<summary>`. *(review)*
 - **X4.** Misuse throws `InvalidOperationException` (or `ArgumentException`) with a message saying

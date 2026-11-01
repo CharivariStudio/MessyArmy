@@ -113,7 +113,6 @@ Messy/                             the repo, and the Godot project root (res://)
 │  ├─ Tools/
 │  │  ├─ Loum.Generators/          Roslyn: content, queries, components
 │  │  ├─ Loum.Analyzers/           the rules, plus BannedSymbols files
-│  │  ├─ Loum.Cli/                 the loum CLI: check, bake, run
 │  │  └─ Coverage/                 Coverage.cs: the C# and native coverage report
 │  ├─ Native/                      loum_native, CMake presets
 │  │  ├─ Toolchain.props           the pinned clang, CMake and Ninja (URL + SHA-256)
@@ -136,6 +135,7 @@ Messy/                             the repo, and the Godot project root (res://)
    │  └─ buildings.points.yaml     written by the editor plugin
    ├─ Game/                        Messy.Game.csproj: rules, systems, effects
    ├─ Content/                     Messy.Content.csproj: generated only
+   ├─ Cli/                         Messy.Cli: check, bake, run (Loum's commands, Messy's declarations)
    ├─ Presenter/                   scenes, art, UI and their scripts
    └─ Tests/                       Messy.Tests.csproj: checksum, golden saves, lockstep
 ```
@@ -744,7 +744,7 @@ back into C# everywhere.
 
 - `Loum.Authoring` stays the loader: it parses, checks with line numbers, converts design units
   (`Duration` → ticks, `Percent` → basis points, `Tiles` → milli-tiles) and resolves ids, `is`
-  chains and request templates. `loum check` prints every error and warning with its line,
+  chains and request templates. `check` prints every error and warning with its line,
   then the planned words.
 - **One declaration per word** (decided 2026-10-27, on `needs`): a data struct says what the
   word may contain in `GD.yaml`, and a `Bake` function turns it into components. The generator
@@ -755,7 +755,7 @@ back into C# everywhere.
   public partial struct NeedData
   {
       [Percent] public long Start;
-      [Rate(UnitKind.Percent), Optional] public Rate? Decay;
+      [Rate(UnitKind.Percent)] public Rate? Decay;   // optional: nullable (decision 90)
 
       static void Bake(PrefabBuilder prefab, Entity need, in NeedData d)
       {
@@ -774,21 +774,21 @@ back into C# everywhere.
   attributed structs, and the generator writes their readers. The engine only knows that a
   section has entries, that entries chain by `is` and that each one becomes a prefab:
   ```csharp
-  [Section("units", Is = "factions", Spawns = true)]   // its prefabs are spawned into instances
+  [Section("units", Spawns = true)]                    // its prefabs are spawned into instances
   public partial struct UnitEntry
   {
-      [Text] public Text Name, Description;
-      [Asset] public AssetRef Icon;
-      [Optional, Condition] public Condition? UnlockWhen;
+      public Id<FactionEntry> Is;                        // the chain: required, to factions
+      public Traits Traits;                              // the words: required, `{}` when empty
+      public Condition? UnlockWhen;                      // optional (decision 90)
   }
 
-  [Section("factions", Is = "families")]               // a prefab in the chain, never spawned
+  [Section("factions")]                                // a prefab in the chain, never spawned
   [Section("requests", Entity = false)]                // data only, no prefab
   ```
-  `is` and `traits` are implied by the attribute. `Spawns` replaces the old `HostLevel`: on
+  `is` and `traits` are ordinary fields (decision 96). `Spawns` replaces the old `HostLevel`: on
   Flecs a `[State]` component on a prefab is copied into each instance, so the old reason to
   forbid stateful words on factions (one shared container) is gone. Whether a stateful word may
-  still sit on a faction (copied to all its units) is settled when a word first needs it.
+  still sit on a faction (copied to all its units) is each word's own choice, through the sections it names (decision 95).
 - **Stats from data are pairs:** each need is `(NeedValue, hunger)` on a unit and
   `(NeedLimits, hunger)` on its prefab, so the list of needs is `GD.yaml`'s and a unit without a
   need simply lacks the pair. A start value set on the prefab is copied by Flecs at spawn, so
@@ -816,6 +816,229 @@ back into C# everywhere.
   a malformed or hostile file (a mod) is an error, never a stack overflow. YamlDotNet's node types in generated code (the
   parser in every game's surface) and its object deserializer (none of our errors, one error
   at a time) were set aside.
+- **The generator writes a description of the fields; one reader in Loum reads them**
+  (decided 2026-10-31, decision 88). For each `[Word]` or `[Section]` struct the generator
+  writes its shape: the key, how it's keyed, and per field its name, unit kind, whether it's
+  required, and a static setter:
+  ```csharp
+  // NeedData.g.cs, generated
+  partial struct NeedData : IWordData<NeedData>
+  {
+      static WordShape<NeedData> IWordData<NeedData>.Shape { get; } = new("needs", keyedBy: "need",
+      [
+          Field.Percent<NeedData>("start", required: true, static (ref NeedData d, long v) => d.Start = v),
+          Field.Rate<NeedData>("decay", UnitKind.Percent, static (ref NeedData d, Rate v) => d.Decay = v),
+      ]);
+  }
+  ```
+  One reader in `Loum.Authoring` walks the nodes with it: required fields, unit conversion,
+  unknown fields reported as new with their hint, errors with exact ranges, written and tested
+  once for every word of every game. The nodes stay internal to Loum, and the same shape feeds
+  the language server (completion, hover), the bake (which field each literal fills) and
+  `check`. It runs at load time only, so the setter delegates cost no tick anything. Words
+  with an unusual structure keep a hand-written parse function. A full reader generated per
+  struct (the checks copied into every file, the nodes public, a field list still needed for
+  the server and the bake) and reading the structs by reflection at run time (declaration
+  errors found late, broken by trimming) were set aside.
+- **The loader gets the game's declarations from a generated list** (decided 2026-10-31,
+  decision 89). As with `LoumComponents.Register`, each assembly referencing the generator gets
+  `<AssemblyName>.LoumData.Shapes`, every `[Section]` and `[Word]` it declares, in order of full
+  name, and the caller passes it: `GameData.LoadFolder("Messy/Data", Messy.Game.LoumData.Shapes,
+  diagnostics)`, the same for the game, `check`, the language server and the bake. Loum adds its
+  own `sim:` itself. Several assemblies' lists combine, and the same key declared twice is an
+  error naming both types. Scanning loaded assemblies by reflection (the set depends on what
+  happens to be loaded, broken by trimming, the server and the game could disagree) and a list
+  written by hand (a word left out reads as new while its code exists) were set aside.
+- **A field is optional when its type is nullable** (decided 2026-11-01, decision 90). `long
+  Start` is required (missing: an error naming the field); `Rate? Decay` is optional (missing:
+  null). What absence means is written in `Bake`, in plain C# (`d.Decay ?? Rate.Never`). The data
+  structs stay structs (each entry its own copy, never null as a whole, as components are), and
+  so are `Text`, `AssetRef` and `Rate`, so an optional field is always a real `Nullable<T>`:
+  inline, no allocation, and, warnings being errors, every unchecked read (`d.Decay.Value`, a
+  cast) is refused at compile time (CS8629), as Rust refuses an unchecked `Option`. The one way
+  through is `!`, C#'s `unwrap()`; rule X2 asks a comment beside it, and a `Loum.Analyzers` rule
+  enforcing that comment is planned. An `[Optional]` attribute beside the `?` (the same thing
+  said twice, able to disagree), `[Optional(Default = ...)]` (attribute arguments are constants,
+  so defaults would sit in two places) and a strict `Option<T>` of our own (no stronger check,
+  `??` and `is { }` lost, a type to learn) were set aside. A field written with nothing
+  (`decay:`, `decay: ~`) is a field not written, for every kind: an optional one is absent, a
+  required one an error, so `recruits: ~` never passes as an empty map.
+- **A key is written once, on its own declaration, and the type is named after it** (decided
+  2026-11-01, decision 91). `[Section("units")]` and `[Word("needs")]` hold the designer's word,
+  the only string; everything that points at another declaration uses its type:
+  `Id<FactionEntry> Is` (decision 96), `[Keys(typeof(NeedData))]` (decision 78's example updated), so a
+  typo doesn't compile and Rider renames and finds the links. The generator checks that the type
+  is named after its key, the key in PascalCase and singular plus `Entry` for a section, `Data`
+  for a word and `Settings` for a one-block section (`families` → `FamilyEntry`, `map_objects` →
+  `MapObjectEntry`, `needs` → `NeedData`, `sim` → `SimSettings`; a last word ending in `ss`,
+  `us` or `is` is already singular, `status` → `StatusEntry`); a type renamed by itself is a
+  build error giving the expected name, and changing the designer's word is changing the string
+  and the type together. So code and data share one vocabulary, and the data (which mods use)
+  never moves because a type was renamed. `KeyedBy = "need"` stays a label (what the designer
+  and the language server see), not a reference. Strings for references too (checked only by
+  the generator, invisible to rename and Find Usages), the key derived from the type name (a
+  rename turns the data's word, ours and the mods', into something new, and the game runs
+  empty) and that derivation locked by a file of shipped keys (the string moved to a second file
+  to keep in step) were set aside.
+- **A field naming another entry holds a typed id** (decided 2026-11-01, decision 92).
+  `recruits: { goblin: 5 }` is `IdMap<UnitEntry, long> Recruits`; a single one is
+  `Id<UnitEntry>` (a class, one per entry: decision 103). The reader checks each id against its section across all files, at load
+  ("`gobln` isn't in `units`: did you mean `goblin`?"), and the field's type tells the language
+  server which ids to offer. An `Id<UnitEntry>` holds the entry's index (ids are sorted,
+  decision 70), can't be mixed up with another section's, becomes its prefab's `Entity` through
+  `data.Prefab(id)` once the prefabs exist, and is a literal in the bake. Checks particular to a
+  game (each recruited unit's `is` chain reaching its faction) are written by hand on top of
+  it. Plain strings looked up in `Bake` (a typo found only when that code runs, no hint, no
+  completion) and the prefab `Entity` in the struct (the structs are read before any prefab
+  exists, and an `Entity` can't be a literal) were set aside.
+- **Loum's commands are a library; each game's program passes its declarations** (decided
+  2026-11-01, decision 93). `check`, `bake` and later the language server live in
+  `Loum.Authoring` (`DataCommands.Run(args, shapes)`), tested there with test declarations, and
+  each game has a program of one line, `Messy/Cli`:
+  `return Loum.Authoring.DataCommands.Run(args, Messy.Game.LoumData.Shapes);`, run as
+  `dotnet run --project Messy/Cli -- check Messy/Data`. The compiler checks the link to the
+  game's declarations; the bake's MSBuild step and CI run the same program, and the RTS gets its
+  own line. `Loum/Tools/Loum.Cli` (an empty stub) is removed. A generic `loum` loading the game's
+  assembly by path (reflection, dependencies loaded by hand, a stale DLL checked silently) and
+  `Loum.Cli` referencing `Messy.Game` (`Loum.*` never references `Messy.*`) were set aside.
+- **A game's own checks are a static `Check` on the declaration** (decided 2026-11-01, decision
+  94), beside `Bake`: `static void Check(in FactionEntry faction, Id<FactionEntry> self,
+  DataCheck check)`, wired by the generator, run for each entry once every file is read and
+  every id resolved, by `check`, the language server and the bake alike. The reader keeps where
+  each field and key was read, so `check.Error(nameof(Recruits), unit, ...)` lands on that id
+  (`goblin`), not on the entry; `check.Data` sees everything loaded, so a rule spanning sections
+  fits there too. The checks run only once the data has no other error: on data with errors a
+  required field may be missing, and a check would add noise or fail; so a designer sees a check's
+  errors once the rest is fixed. The first one: each unit in a faction's `recruits` has an `is`
+  chain reaching that faction (decision 74). Check classes listed beside the shapes (the rule away from its
+  field, a list to forget) and checking in `MessyStart.Of` only (unseen by `check` and the
+  language server, found when a game starts) were set aside.
+- **A word names the sections it may appear in** (decided 2026-11-01, decision 95):
+  `[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]`. Anywhere else it's reported as
+  new, as an unknown word is (decisions 76 and 79): "`needs` on `factions` isn't implemented yet
+  (it's on `units`)", and the sim ignores it; the language server offers it only where it's
+  allowed. Putting a word on another section is a deliberate change that also decides what it
+  means there (for `needs` on a faction: a unit's own need replacing the faction's, nearly free
+  on Flecs since each need is its own pair, and how a unit drops an inherited one). Every word
+  allowed in every section, inherited down the `is` chain (a meaning nobody designed, given
+  silently), and an error outside the named sections (the designer can't ask without breaking
+  `check`) were set aside.
+- **`is` and `traits` are ordinary fields** (decided 2026-11-01, decision 96), so decision 90
+  says whether each is required: `Id<FactionEntry> Is` on units (required, and the type says
+  what it chains to), `Id<TemplateEntry>? Is` on request templates (optional), `Traits Traits`
+  where words go (`traits: {}` when empty, as the header asks), `Traits? Traits` on categories
+  and resources, as the old checker has it. The generator takes a field named `Is` of type
+  `Id<T>` as the chain and a `Traits` field as the place for words, and refuses either shape
+  under another name. This replaces the 2026-10-28 entry's "implied by the attribute" and its
+  `Is = typeof(...)`. Keeping them implied with `IsOptional` and `TraitsOptional` flags (a second
+  way to say optional) and implied and always optional (a unit with no faction, the header's
+  "always written" dropped) were set aside.
+- **The designer declares what each section shows** (decided 2026-11-01, decision 97; its
+  keys and who sets a value amended by decision 100, written here as amended). Each section
+  holds a schema under the reserved key `look_schema` (never an id), and each entry its values
+  under `look`, checked against it:
+  ```yaml
+  units:
+    look_schema:                  # the fields every unit shows, and their types
+      name: text                  # text, color, number: set in the data
+      description: text
+      icon: texture               # texture, animation, sound, scene: in the data or in the engine
+      body: animation
+    goblin:
+      look: { name: Goblin, description: "", icon: unit/goblin.png }   # body: the artist's
+      is: goblin
+    goblin_shaman:
+      look_schema: { aura: animation, title: text }   # this entry only, added to the section's
+      look: { name: Goblin shaman, description: "", title: Elder of the swamp }
+      is: goblin
+  ```
+  An entry's `look_schema` adds fields, never changes one (`icon: sound` against the section's
+  `texture` is an error naming both places, as mods only add, decision 83). No presentation
+  field is declared in C#: the sim's structs hold only what the sim uses (`UnitEntry` is `Is`,
+  `Traits`, `UnlockWhen`), so the sim can't read a name, with no analyzer to write. The values
+  are checked against the merged schema and kept in the presentation table, out of the world
+  (decision 72). Loum knows only that a section may have a `look_schema` and the agnostic
+  types; each engine kit maps them (`texture` is a `Texture2D` in Godot, a `Sprite` in Unity),
+  generates a typed class per section (`UnitLook : Resource`, and `GoblinShamanLook : UnitLook`
+  for an entry's additions) and one asset per entry named by its id (`units/goblin.tres`) with
+  exactly the slots asked for, and reports unset slots as the artist's to-do (blue), as unknown
+  words are the developer's. Presenters use the generated class, so a renamed field stops the
+  code that reads it from compiling. Sharing art between entries is a new word when asked for
+  (`look_as: goblin`). d2 takes the YAML side (the schemas, their merge, the values, the
+  presentation table); the generated classes and assets, the Godot dock and the manifest of set
+  slots come with the presentation work. Presentation fields declared in each C# struct and
+  fenced off from sim code by an analyzer, a separate Loum `Look` struct, a `looks:` section the
+  entries point to (Loum knowing a concept of look), assets only as paths in the YAML (every
+  visual detail through YAML and a developer), the look authored in Godot resources read back
+  by the loader (Loum reading an engine's format), and the schema in a block apart from its
+  section (away from the entries it describes) were set aside.
+- **A value written in the data owns its slot** (decided 2026-11-01, decision 100). One key per
+  concept: `look_schema` is the schema (a section's, extended per entry), `look` an entry's
+  values; in a `look_schema` a value is always a type, in a `look` always a value. `text`,
+  `color` and `number` are always set in the data. An asset field written in an entry's `look`
+  (`icon: unit/goblin.png`) belongs to the data for that entry: locked in the engine's asset,
+  shown there with its source ("set in units.yaml:12", an Edit in YAML button); one not written
+  is the artist's to set in the engine. So every value has exactly one source, a modder gives a
+  unit its art in YAML without a `.pck` (for plain files: `texture` a `.png`, `sound` an `.ogg`;
+  an `animation` or a `scene` path still names an engine file, there being no agnostic format),
+  and a designer prototypes with placeholder art. A path is checked as a file under the assets
+  root and completed by the language server. Writing makes it read-only: no `readonly` or
+  `set_in` word in the schema. An error for any asset value in the data (tedious for modders,
+  a `.pck` for every icon), a starting value copied into the asset (two sources, the YAML one
+  silently dead once the artist assigns), reporting it as new (a to-do nobody can do), and
+  values and additions under one `look` key told apart by `{ type: ... }` (one word for two
+  concepts) were set aside.
+- **Every look field is required, for now** (decided 2026-11-01, decision 101). A `text`,
+  `color` or `number` field missing from an entry's `look` is an error (`description: ""` is
+  written, so set); an asset field set neither in the data nor in the engine stays the artist's
+  to-do (blue) until set. A field allowed to stay unset is added when a design needs one; `sound?`
+  after the type, as in C# (decision 90), is the likely form. A `?` now and a map with
+  `optional: true` (the extra word decision 100 turned down) were set aside for now.
+- **An asset path is relative to its content's own root** (decided 2026-11-01, decision 102).
+  Ours is given by Messy's program beside its declarations
+  (`DataCommands.Run(args, Messy.Game.LoumData.Shapes, assets: "Messy/Art")`, decision 93); a
+  mod's is its own folder. An unprefixed path means the writer's root, so moving an entry between
+  files changes nothing (decision 70) and a mod stays self-contained; `messy:unit/goblin.png`
+  names our art from a mod, reused without being changed (decision 83), as `loc:` already marks a
+  localization key; another mod's art under its id comes when mods can depend on each other.
+  `..` and absolute paths are refused. Loum only checks that the file exists; each engine kit
+  maps a root to its own place (`res://Messy/Art/`). Paths relative to the YAML file (moving an
+  entry breaks them), Godot paths in the data (an engine's format, our layout known by mods) and
+  a mod's folder looked up first with ours as fallback (a mod shadowing our files, silently)
+  were set aside.
+- **`Id` and `IdMap` are classes, one id object per entry** (decided 2026-11-01, decision 103).
+  The runtime can't lay out two structs that point at each other through a generic struct
+  (`UnitEntry.Is: Id<FactionEntry>` and `FactionEntry.Recruits: IdMap<UnitEntry, long>` throw a
+  `TypeLoadException` at start-up; explicit layout doesn't help; a reference type anywhere in the
+  cycle does). So `Id<T>` and `IdMap<TKey, TValue>` are sealed classes, and the entries stay
+  structs, written as before. The loaded data makes one `Id` per entry, once, and every field
+  naming that entry holds that same object: no allocation per use, `==` and dictionary keys work,
+  and decision 92's typing is unchanged. An optional id (`Id<T>? Parent`) is a nullable reference
+  rather than a `Nullable<T>`, as strictly checked (CS8602 is an error here), so decision 90 holds
+  for every field. An `Id` never goes in a component (components are plain data): in the sim a
+  unit reaches its prefab through `IsA`, and ids serve loading, checks and the start. The cost is
+  one small object per entry at load, nothing per tick. Entries as classes (value semantics lost
+  for the whole entry), ids typed through a wrapper or a marker class (`Id<Ref<FactionEntry>>`, a
+  second name per section, a crash for whoever forgets it), untyped ids (decision 92 given up),
+  and a struct `Id` with a class `IdMap`, a generator error guarding any future cycle of single
+  ids (a trap whose fix is this decision anyway) were set aside.
+- **The Legacy checker skips what the new loader owns** (decided 2026-11-01, decision 98). d2
+  edits `GD.yaml` (a `look_schema` in `families`, `factions` and `units`, `name`,
+  `description`, `icon` and `color` moved under each entry's `look`, `recruits` on factions) while the Legacy checker still checks the file (decision 71).
+  A few lines in `Legacy/Authoring` make it skip those keys, so both checkers stay green on the
+  same file and the old one keeps covering what the new one doesn't reach yet. It skips keys,
+  nothing more (merging files stays set aside). A frozen copy for the Legacy checker (edits to
+  the real file unchecked meanwhile) and no data edits until it retires (`check` unable to show
+  d2 on real data) were set aside.
+- **A field's bounds sit on its attribute** (decided 2026-11-01, decision 99):
+  `[Percent(Min = 0, Max = 100)] public long Start`, `[Rate(UnitKind.Percent, Min = 0,
+  Exclusive = true)]`, `[Count(Min = 1)] public long TicksPerSecond`, in design units, as the
+  designer reads them. They join the field list (decision 88): the reader checks them with the
+  exact range ("`start` is 150: it's between 0 and 100"), the language server shows them on
+  hover, the bake can trust them. A unit kind implies no bounds (`Percent` is "×100", and
+  percent modifiers go below 0). A rule a single field can't say goes in `Check` (decision 94).
+  Every bound in `Check` (the same lines in each word, in sim units, unseen by the server) and
+  bounds implied by the kind (wrong for modifiers and counts) were set aside.
 - **The first loading slice ends in a running sim** (decided 2026-10-31, decision 68): the
   `[Section]` and `[Word]` attributes and their generator, only as far as `families`,
   `factions` and `units` need; their `is` chains as prefabs, units spawned from them; one word,
@@ -834,7 +1057,8 @@ back into C# everywhere.
   per entry, for presenters and `Messy.Content`'s handles. `Text` and `AssetRef` start as
   checked strings; localizing and loading assets stay engine-side. Skipping them (less checked
   than the Legacy checker) and interning them into components (data no tick reads) were set
-  aside.
+  aside. Which fields an entry shows, and who fills them, is now each section's `look_schema`
+  (decisions 97 and 100): no presentation field is declared in C#.
 - **The data is part of the sim's construction** (decided 2026-10-31, decision 69):
   `new Sim(seed, LoumComponents.Register, data)`, where `data` is the checked game data (all its
   files, see below). The constructor registers the components, builds the prefabs and the
@@ -900,7 +1124,7 @@ back into C# everywhere.
   declares; where the choice is the designer's (`restores: { needs: { hunger: 5 } }`) the
   loader resolves the YAML name to its entity. Code that is about one need declares it once:
   ```csharp
-  [Keys("needs")]
+  [Keys(typeof(NeedData))]
   public sealed partial class Needs
   {
       public partial Entity Hunger { get; }   // the key is the name in snake_case: "hunger"
@@ -1731,7 +1955,10 @@ and every game's own rules (`Messy.Game` is C# by design).
 ## Status
 
 Implemented: the binding (`Loum.Ecs`, `Loum.Interop`, `loum_native`), the component and query
-generators, and `Loum.Core`'s tick core (decisions 61 and 62). The rest of this file is the plan. The C# `Core/Core/Sim` and
+generators, `Loum.Core`'s tick core (decisions 61 to 63), and steps d1 and d2 of the first loading
+slice (decision 86: the data nodes, a folder of files, the diagnostics; the `[Section]` and
+`[Word]` generator and its one reader, `sim:`, looks, Messy's `families`, `factions`, `units` and
+`needs`, `Messy/Cli check` on the real data; decisions 88 to 103). The rest of this file is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
 How the decision was reached (2026-10-26): four options were compared in
@@ -1745,6 +1972,10 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next: create the layout of "Repo layout" (`SoftwareBrewer` and the old `Core` model are dropped),
-then decide how condition and effect trees are stored. Later, when the code needs them: the
+Next, in order: d3 of the first loading slice (decision 86), the content bake (decision
+84), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+server (decision 81). To decide when the code needs it: how condition and effect trees are
+stored; with the needs system, whether every write to a stat with limits goes through one
+clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between
+two ticks never leaves a value out of range. Later, when the code needs them: the
 avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83).

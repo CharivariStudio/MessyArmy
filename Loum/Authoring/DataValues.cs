@@ -1,0 +1,125 @@
+namespace Loum.Authoring;
+
+/// <summary>
+/// An entry of a section, by its place among the section's entries (ids in ordinal order,
+/// decision 70): <c>is: goblin</c>, <c>recruits: { goblin: 3 }</c> (decision 92). Can't be mixed
+/// up with another section's; its key is <see cref="GameData.Key{T}(Id{T})"/>. A class (decision
+/// 103): the loaded data makes one per entry, so the same entry is always the same object.
+/// </summary>
+/// <typeparam name="T">The section's entry type, <c>UnitEntry</c>.</typeparam>
+public sealed class Id<T> where T : struct, ISectionData<T>
+{
+    internal Id(int index) => Index = index;
+
+    /// <summary>The entry's place in its section, from 0.</summary>
+    internal int Index { get; }
+}
+
+/// <summary>
+/// A map from entries of a section to a whole number, <c>recruits: { goblin: 3 }</c>, in the order
+/// of the entries' ids, so its order never depends on how the data writes it. A class, as
+/// <see cref="Id{T}"/> is (decision 103).
+/// </summary>
+public sealed class IdMap<TKey, TValue> where TKey : struct, ISectionData<TKey> where TValue : struct
+{
+    private readonly (Id<TKey> Id, TValue Value)[] _items;
+
+    internal IdMap((Id<TKey> Id, TValue Value)[] items) => _items = items;
+
+    /// <summary>How many entries the map holds.</summary>
+    public int Count => _items.Length;
+
+    /// <summary>The pairs, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<TKey> Id, TValue Value)> Items => _items;
+
+    /// <summary>Iterates the pairs, in the order of the entries' ids.</summary>
+    public ReadOnlySpan<(Id<TKey> Id, TValue Value)>.Enumerator GetEnumerator() => Items.GetEnumerator();
+}
+
+/// <summary>
+/// One of the keys the designer picks under a keyed word: a need, <c>hunger</c>. Keys are numbered
+/// in ordinal order across all the data, so the same data gives the same keys.
+/// </summary>
+/// <typeparam name="T">The word's data type, <c>NeedData</c>.</typeparam>
+public readonly record struct WordKey<T> where T : struct, IWordData<T>
+{
+    internal WordKey(int index) => Index = index;
+
+    /// <summary>The key's place among the word's keys, from 0.</summary>
+    internal int Index { get; }
+}
+
+/// <summary>An entry's <c>traits:</c>: the words written under it that have code (decision 76).</summary>
+public readonly struct Traits
+{
+    private readonly TraitsData? _data;
+
+    internal Traits(TraitsData data) => _data = data;
+
+    /// <summary>True when the entry writes the word.</summary>
+    public bool Has<T>() where T : struct, IWordData<T> => _data?.Find<T>() is not null;
+
+    /// <summary>The value of a word holding one value; false when the entry doesn't write it.</summary>
+    /// <exception cref="InvalidOperationException">The word is keyed: read it with <see cref="Keyed{T}"/>.</exception>
+    public bool TryGet<T>(out T value) where T : struct, IWordData<T>
+    {
+        value = default;
+        if (_data?.Find<T>() is not { } word) return false;
+        if (word.Keyed) throw new InvalidOperationException($"`{T.Shape.Key}` is keyed by {T.Shape.KeyedBy}: read it with Keyed<{typeof(T).Name}>().");
+        value = word.Value;
+        return true;
+    }
+
+    /// <summary>The values of a keyed word, in the order of its keys; empty when the entry doesn't write it.</summary>
+    /// <exception cref="InvalidOperationException">The word holds one value: read it with <see cref="TryGet{T}"/>.</exception>
+    public ReadOnlySpan<(WordKey<T> Key, T Data)> Keyed<T>() where T : struct, IWordData<T>
+    {
+        if (T.Shape.KeyedBy is null) throw new InvalidOperationException($"`{T.Shape.Key}` holds one value: read it with TryGet<{typeof(T).Name}>().");
+        return _data?.Find<T>() is { } word ? word.Items : default;
+    }
+}
+
+/// <summary>The words of one entry, by type: lookups only, never iterated (D2).</summary>
+internal sealed class TraitsData
+{
+    private readonly Dictionary<Type, object> _words = [];
+
+    /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
+    public WordValues<T>? Find<T>() where T : struct, IWordData<T> =>
+        _words.TryGetValue(typeof(T), out var word) ? (WordValues<T>)word : null;
+
+    /// <summary>Adds a word read on this entry; a map's keys being unique, at most once.</summary>
+    public void Add<T>(WordValues<T> word) where T : struct, IWordData<T> => _words.Add(typeof(T), word);
+}
+
+/// <summary>A word's value on one entry: one value, or one per key once the keys are numbered.</summary>
+internal sealed class WordValues<T> where T : struct, IWordData<T>
+{
+    private readonly List<(string Key, T Data)> _pending = [];
+    private (WordKey<T> Key, T Data)[] _items = [];
+
+    /// <param name="keyed">True for a word with one value per key.</param>
+    public WordValues(bool keyed) => Keyed = keyed;
+
+    /// <summary>True for a word with one value per key.</summary>
+    public bool Keyed { get; }
+
+    /// <summary>The value of a word holding one.</summary>
+    public T Value { get; set; }
+
+    /// <summary>The values of a keyed word, once its keys are numbered.</summary>
+    public (WordKey<T> Key, T Data)[] Items => _items;
+
+    /// <summary>The values of a keyed word as read, by the keys as written.</summary>
+    public IReadOnlyList<(string Key, T Data)> Pending => _pending;
+
+    /// <summary>Adds a key's value as read.</summary>
+    public void AddPending(string key, T data) => _pending.Add((key, data));
+
+    /// <summary>Numbers the keys once every entry is read, in the order of their numbers.</summary>
+    public void Number(IReadOnlyDictionary<string, int> numbers)
+    {
+        _items = [.. _pending.Select(item => (new WordKey<T>(numbers[item.Key]), item.Data))];
+        Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
+    }
+}

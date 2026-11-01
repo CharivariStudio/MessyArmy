@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../Loum/Loum.csproj" />
     <ProjectReference Include="../Game/Messy.Game.csproj" />
   </ItemGroup>
 

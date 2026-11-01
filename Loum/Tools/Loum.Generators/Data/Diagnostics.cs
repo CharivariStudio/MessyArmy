@@ -1,0 +1,77 @@
+using Microsoft.CodeAnalysis;
+
+namespace Loum.Generators.Data;
+
+/// <summary>
+/// The data generator's errors (LOUM1201 and up): each says what's wrong and what to do; listed in
+/// AnalyzerReleases.Unshipped.md.
+/// </summary>
+internal static class Diagnostics
+{
+    private const string Category = "Loum.Data";
+
+    public static readonly DiagnosticDescriptor NotPartial = new(
+        "LOUM1201", "A data declaration is a partial struct",
+        "{0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor Placement = new(
+        "LOUM1202", "A data declaration is a top-level, non-generic, visible struct",
+        "{0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor Name = new(
+        "LOUM1203", "A data declaration is named after its key",
+        "{0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor BadKey = new(
+        "LOUM1204", "A data key is snake_case",
+        "`{0}` isn't a data key: write it in snake_case, lowercase letters and digits joined by `_`",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SameKey = new(
+        "LOUM1205", "A data key is declared once",
+        "`{0}` is declared by both {1} and {2}: declare each key once",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor FieldType = new(
+        "LOUM1206", "A data field has a type the reader knows",
+        "{0}.{1}: a data field is a long with [Count] or [Percent], a Rate with [Rate], an Id<…>, an IdMap<…, long> (with [Count] for its bounds), or Traits, each one nullable when optional, with at most one unit attribute",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NoUnit = new(
+        "LOUM1207", "A data number says its unit",
+        "{0}.{1} is a number: say its unit with [Count] or [Percent] (a Rate with [Rate(UnitKind.…)])",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotASection = new(
+        "LOUM1208", "An id points to a section of entries",
+        "{0} names {1}, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor ChainOrTraits = new(
+        "LOUM1209", "Is and Traits are an entry's chain and words",
+        "{0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NoSections = new(
+        "LOUM1210", "A word names its sections",
+        "{0} is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor CheckSignature = new(
+        "LOUM1211", "A data check has the generator's signature",
+        "{0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotAField = new(
+        "LOUM1212", "Data is held in public fields",
+        "{0}.{1} isn't a public, writable field: the reader fills public instance fields that aren't readonly; make it one, or move it out of the data struct",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor KeyTaken = new(
+        "LOUM1213", "A data field has a key of its own",
+        "{0}.{1} would be read from `{2}`, which is {3} key: rename the field",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+}

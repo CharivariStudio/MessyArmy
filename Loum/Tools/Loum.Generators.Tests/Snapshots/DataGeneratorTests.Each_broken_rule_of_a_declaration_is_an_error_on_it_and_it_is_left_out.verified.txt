@@ -1,0 +1,186 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (5,43)-(5,51),
+      Message: `Bad-Key` isn't a data key: write it in snake_case, lowercase letters and digits joined by `_`,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1204,
+        Title: A data key is snake_case,
+        MessageFormat: `{0}` isn't a data key: write it in snake_case, lowercase letters and digits joined by `_`,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (13,44)-(13,56),
+      Message: GenericEntry<T> is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1202,
+        Title: A data declaration is a top-level, non-generic, visible struct,
+        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (9,66)-(9,74),
+      Message: GlowData's On names NotASection, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1208,
+        Title: An id points to a section of entries,
+        MessageFormat: {0} names {1}, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (14,41)-(14,52),
+      Message: HiddenEntry is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1202,
+        Title: A data declaration is a top-level, non-generic, visible struct,
+        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (12,96)-(12,101),
+      Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1211,
+        Title: A data check has the generator's signature,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (8,38)-(8,46),
+      Message: NeedData is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1210,
+        Title: A word names its sections,
+        MessageFormat: {0} is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (6,43)-(6,51),
+      Message: OrcEntry declares `goblins`: name it GoblinEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1203,
+        Title: A data declaration is named after its key,
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (4,70)-(4,80),
+      Message: InnerEntry is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1202,
+        Title: A data declaration is a top-level, non-generic, visible struct,
+        MessageFormat: {0} is nested, generic, private or file-local: declare it at the top of a namespace, public or internal,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,110)-(11,115),
+      Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1211,
+        Title: A data check has the generator's signature,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,82)-(11,88),
+      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1209,
+        Title: Is and Traits are an entry's chain and words,
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,42)-(7,53),
+      Message: TrollsEntry declares `trolls`: name it TrollEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1203,
+        Title: A data declaration is named after its key,
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (2,33)-(2,42),
+      Message: UnitEntry is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1201,
+        Title: A data declaration is a partial struct,
+        MessageFormat: {0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,48)-(3,63),
+      Message: UnitRecordEntry is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1201,
+        Title: A data declaration is a partial struct,
+        MessageFormat: {0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,48)-(3,63),
+      Message: UnitRecordEntry declares `units`: name it UnitEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1203,
+        Title: A data declaration is named after its key,
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

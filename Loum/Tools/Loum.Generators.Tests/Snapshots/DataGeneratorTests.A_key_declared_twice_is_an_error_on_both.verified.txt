@@ -1,0 +1,30 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (1,66)-(1,75),
+      Message: `units` is declared by both Game.Rules.A.UnitEntry and Game.Rules.B.UnitEntry: declare each key once,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1205,
+        Title: A data key is declared once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (2,66)-(2,75),
+      Message: `units` is declared by both Game.Rules.B.UnitEntry and Game.Rules.A.UnitEntry: declare each key once,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1205,
+        Title: A data key is declared once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

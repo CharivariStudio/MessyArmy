@@ -1,0 +1,102 @@
+namespace Loum.Authoring;
+
+/// <summary>
+/// Declares a section of the game data, <c>units:</c>, as the struct its entries are read into
+/// (decision 88). The generator writes the struct's field list and adds it to the assembly's
+/// <c>LoumData.Shapes</c> (decision 89). The key is the designer's word, written once here; the
+/// type is named after it, <c>units</c> → <c>UnitEntry</c> (decision 91). What the section's
+/// entries show is the data's own <c>look_schema</c> (decision 97), never a field here.
+/// </summary>
+/// <param name="key">The section's key in the data, in snake_case.</param>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SectionAttribute(string key) : Attribute
+{
+    /// <summary>The section's key in the data.</summary>
+    public string Key { get; } = key;
+
+    /// <summary>
+    /// True for a section that is one block across all files (<c>sim:</c>), named
+    /// <c>…Settings</c>; false (the default) for entries keyed by id, named <c>…Entry</c>.
+    /// </summary>
+    public bool Single { get; set; }
+}
+
+/// <summary>
+/// Declares a word, a key under an entry's <c>traits:</c> (<c>needs:</c>), as the struct its value
+/// is read into (decision 88), named after it, <c>needs</c> → <c>NeedData</c> (decision 91).
+/// </summary>
+/// <param name="key">The word's key in the data, in snake_case.</param>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class WordAttribute(string key) : Attribute
+{
+    /// <summary>The word's key in the data.</summary>
+    public string Key { get; } = key;
+
+    /// <summary>
+    /// Set for a word holding one value per key the designer picks, <c>needs: { hunger: {...} }</c>:
+    /// what a key is, as the designer and the language server read it ("need"). Null for a word
+    /// holding one value.
+    /// </summary>
+    public string? KeyedBy { get; set; }
+
+    /// <summary>
+    /// The sections the word may appear in, by their entry types (decision 95); anywhere else it's
+    /// reported as new. At least one.
+    /// </summary>
+    public Type[] On { get; set; } = [];
+}
+
+/// <summary>A whole number written as is (counts, health, points): <c>x 1</c>.</summary>
+/// <remarks>
+/// On an id map, the bounds are its values'. Bounds are in design units (decision 99): <see cref="Min"/>
+/// and <see cref="Max"/> are inclusive unless <see cref="Exclusive"/>.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class CountAttribute : Attribute
+{
+    /// <summary>The smallest value allowed; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest value allowed; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the value must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}
+
+/// <summary>A value in % with at most two decimals, a need: basis points, <c>x 100</c>.</summary>
+/// <remarks>Bounds are in %, as the designer writes them (decision 99).</remarks>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class PercentAttribute : Attribute
+{
+    /// <summary>The smallest value allowed, in %; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest value allowed, in %; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the value must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}
+
+/// <summary>
+/// A <see cref="Core.Rate"/>, <c>{ amount, every }</c>: <c>amount</c> of <paramref name="kind"/>,
+/// <c>every</c> a duration (<c>5s</c>) that is a whole number of ticks.
+/// </summary>
+/// <param name="kind">The unit of <c>amount</c>.</param>
+/// <remarks>The bounds are <c>amount</c>'s, in design units (decision 99).</remarks>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class RateAttribute(UnitKind kind) : Attribute
+{
+    /// <summary>The unit of <c>amount</c>.</summary>
+    public UnitKind Kind { get; } = kind;
+
+    /// <summary>The smallest amount allowed; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest amount allowed; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the amount must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Messy's data commands (check; bake and run to come): Loum's DataCommands with Messy's
+       declarations (decision 93). Run from the repo root, see CLAUDE.md. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Messy.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum/Loum.csproj" />
+    <ProjectReference Include="../Game/Messy.Game.csproj" />
+  </ItemGroup>
+
+</Project>

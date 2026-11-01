@@ -12,7 +12,7 @@ public sealed class DataCommandsTests : IDisposable
     private (int Code, string Output) Run(params string[] args)
     {
         var output = new StringWriter();
-        var code = DataCommands.Run(args, LoumData.Shapes, _folder.FullName, output);
+        var code = DataCommands.Run(args, LoumGame.Definition, _folder.FullName, output);
         return (code, output.ToString().Replace("\r\n", "\n"));
     }
 

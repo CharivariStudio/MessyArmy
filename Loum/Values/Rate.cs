@@ -1,4 +1,4 @@
-namespace Loum.Core;
+namespace Loum.Values;
 
 /// <summary>
 /// <c>{ amount, every }</c> in sim units: <see cref="Amount"/> in total over every
@@ -7,4 +7,8 @@ namespace Loum.Core;
 /// </summary>
 /// <param name="Amount">How much over one period, in sim units (basis points for a need).</param>
 /// <param name="Every">The period in ticks, at least 1.</param>
-public readonly record struct Rate(long Amount, long Every);
+public readonly record struct Rate(long Amount, long Every)
+{
+    /// <summary>Nothing, ever: what an optional rate the data doesn't write means (<c>need.Decay ?? Rate.Never</c>).</summary>
+    public static Rate Never => new(0, 1);
+}

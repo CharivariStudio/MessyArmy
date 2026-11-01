@@ -88,7 +88,8 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   named **Loum** and the game stays **Messy**. The sim stays C#: `Authoring` and `Core/Core/Sim`
   grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the `GD.yaml`
   loader, `Loum.Ecs` for our Flecs binding, `Loum.Interop` for every native import,
-  `Loum.Presentation` for presenters) and
+  `Loum.Presentation` for presenters, `Loum.Values` for the sim's unit types like `Rate`; the
+  direction is decision 113) and
   `Messy.Game`. Speed-critical algorithms are C++ kernels in one native library
   (`loum_native`). `Samples/BindingTrial` is the working prototype of that stack, still under
   `Messy.*` names.

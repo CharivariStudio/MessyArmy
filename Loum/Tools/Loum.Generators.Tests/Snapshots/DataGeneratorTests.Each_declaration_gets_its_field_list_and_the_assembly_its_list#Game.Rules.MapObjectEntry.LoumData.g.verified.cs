@@ -5,7 +5,7 @@
 
 namespace Game.Rules
 {
-    partial struct MapObjectEntry : global::Loum.Authoring.ISectionData<global::Game.Rules.MapObjectEntry>
+    partial struct MapObjectEntry : global::Loum.Authoring.ISectionData<global::Game.Rules.MapObjectEntry>, global::Loum.Authoring.ISpawnData<global::Game.Rules.MapObjectEntry>
     {
         private static readonly global::Loum.Authoring.SectionShape<global::Game.Rules.MapObjectEntry> __LoumShape = new("map_objects", false,
         [

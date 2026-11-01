@@ -265,7 +265,9 @@ by word with every place it's used. The game simply ignores it until the code la
 
 The same goes for a new setting inside an existing word (a new `max` under a need), and for a
 known word used in a section it wasn't made for ("`needs` on `factions` isn't implemented yet
-(it's on `units`)").
+(it's on `units`)"). A word the developer has started on can also show as new: "`glows` has no
+Bake yet: it's read and checked, and not in the sim". Your values are already checked
+(typos, bounds), but the game doesn't use them yet.
 
 **Typos get a hint.** A word close to a real one gets "did you mean...?":
 

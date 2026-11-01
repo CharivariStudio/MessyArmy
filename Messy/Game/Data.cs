@@ -1,5 +1,5 @@
 using Loum.Authoring;
-using Loum.Core;
+using Loum.Values;
 
 namespace Messy.Game;
 
@@ -21,8 +21,8 @@ public partial struct FactionEntry
     /// <summary>The words every unit of the faction gets.</summary>
     public Traits Traits;
 
-    /// <summary>The units recruiting it brings, each a whole number of at least 1 (decision 74).</summary>
-    [Count(Min = 1)] public IdMap<UnitEntry, long> Recruits;
+    /// <summary>The units recruiting it brings, each a whole number of at least 1 (decision 74), at most what one spawn holds.</summary>
+    [Count(Min = 1, Max = int.MaxValue)] public IdMap<UnitEntry, long> Recruits;
 
     // Decision 74: a faction brings its own units, so each one's chain reaches it.
     private static void Check(in FactionEntry faction, Id<FactionEntry> self, DataCheck check)
@@ -35,7 +35,7 @@ public partial struct FactionEntry
 }
 
 /// <summary>A unit (<c>units:</c>): what's spawned, one of a faction.</summary>
-[Section("units")]
+[Section("units", Spawns = true)]
 public partial struct UnitEntry
 {
     /// <summary>The faction it belongs to.</summary>
@@ -57,4 +57,11 @@ public partial struct NeedData
 
     /// <summary>How much it goes down, spread evenly; never down without one.</summary>
     [Rate(UnitKind.Percent, Min = 0, Exclusive = true)] public Rate? Decay;
+
+    // Decision 104: each unit its own value, the limits shared on the prefab.
+    private static void Bake(in NeedData need, WordBake bake)
+    {
+        bake.Set(new NeedValue { Value = need.Start });
+        bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });
+    }
 }

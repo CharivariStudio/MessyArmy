@@ -15,12 +15,14 @@ using Microsoft.CodeAnalysis.Text;
 namespace Loum.Generators.Data;
 
 /// <summary>
-/// Writes, for each struct marked [Section] or [Word], its field list (decision 88), and the
-/// assembly's <c>LoumData.Shapes</c> listing them in order of full name (decision 89). It checks
+/// Writes, for each struct marked [Section] or [Word], its field list (decision 88), the
+/// assembly's <c>LoumData.Shapes</c> listing them in order of full name (decision 89), and its
+/// <c>LoumGame.Definition</c>, the shapes with the assembly's components (decision 111). It checks
 /// what the reader relies on: the type named after its key (decision 91), each field a kind the
 /// reader knows, optional when nullable (decision 90), <c>Is</c> and <c>Traits</c> (decision 96),
-/// a word's sections (decision 95), an entry's <c>Check</c> (decision 94). A declaration that breaks
-/// a rule is an error on it, and is left out.
+/// a word's sections (decision 95), an entry's <c>Check</c> (decision 94), a word's <c>Bake</c>
+/// (decision 104), a section that spawns (decision 109). A declaration that breaks a rule is an
+/// error on it, and is left out.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class DataGenerator : IIncrementalGenerator
@@ -50,7 +52,7 @@ public sealed class DataGenerator : IIncrementalGenerator
 
     // Plain values only (G1): a symbol or a Location would keep the whole compilation in the cache.
     private sealed record Declaration(string FullName, string Display, string Namespace, string Name, bool IsWord, string Key,
-        bool Single, string? KeyedBy, EquatableArray<string> On, EquatableArray<string> Fields, bool HasCheck, Place Place,
+        bool Single, bool Spawns, string? KeyedBy, EquatableArray<string> On, EquatableArray<string> Fields, bool HasCheck, bool HasBake, Place Place,
         EquatableArray<Problem> Problems);
 
     private sealed record Problem(string Id, EquatableArray<string> Arguments, Place Place);
@@ -86,12 +88,13 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         var attribute = attributed.Attributes[0];
         var key = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
-        bool single = false;
+        bool single = false, spawns = false;
         string? keyedBy = null;
         var on = new List<INamedTypeSymbol>();
         foreach (var named in attribute.NamedArguments)
         {
             if (named.Key == "Single" && named.Value.Value is bool value) single = value;
+            else if (named.Key == "Spawns" && named.Value.Value is bool spawning) spawns = spawning;
             else if (named.Key == "KeyedBy") keyedBy = named.Value.Value as string;
             else if (named.Key == "On" && !named.Value.IsNull)
                 on.AddRange(named.Value.Values.Select(v => v.Value).OfType<INamedTypeSymbol>());
@@ -108,6 +111,11 @@ public sealed class DataGenerator : IIncrementalGenerator
         else if (ExpectedName(key, isWord, single) is var expected && type.Name != expected)
             Report(Diagnostics.Name, place, display, key, expected);
 
+        if (spawns && single) Report(Diagnostics.SingleSpawns, place, display);
+        // Spawning is the attribute's to say (decision 109): ISpawnData written by hand would let a
+        // template be spawned with no Spawns anywhere.
+        if (!isWord && !spawns && type.AllInterfaces.Any(i => i.Name == "ISpawnData" && i.ContainingNamespace?.ToDisplayString() == "Loum.Authoring"))
+            Report(Diagnostics.SpawnsByHand, place, display);
         if (isWord && on.Count == 0) Report(Diagnostics.NoSections, place, display);
         foreach (var section in on)
             if (!IsEntrySection(section)) Report(Diagnostics.NotASection, place, $"{display}'s On", section.Name);
@@ -117,6 +125,13 @@ public sealed class DataGenerator : IIncrementalGenerator
         {
             if (!isWord && !single && IsCheck(method, type)) hasCheck = true;
             else Report(Diagnostics.CheckSignature, Place.Of(method, place, token), display);
+        }
+
+        var hasBake = false;
+        foreach (var method in type.GetMembers("Bake").OfType<IMethodSymbol>())
+        {
+            if (isWord && IsBake(method, type)) hasBake = true;
+            else Report(Diagnostics.BakeSignature, Place.Of(method, place, token), display);
         }
 
         var fields = new List<string>();
@@ -149,9 +164,9 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
 
         return new Declaration(full, display, type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString(),
-            type.Name, isWord, key, single, keyedBy,
+            type.Name, isWord, key, single, spawns, keyedBy,
             new EquatableArray<string>([.. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))]),
-            new EquatableArray<string>([.. fields]), hasCheck, place, new EquatableArray<Problem>([.. problems]));
+            new EquatableArray<string>([.. fields]), hasCheck, hasBake, place, new EquatableArray<Problem>([.. problems]));
     }
 
     // `{ get; set; }`: data the reader would never fill. Roslyn hides the backing field, so it's read
@@ -172,6 +187,12 @@ public sealed class DataGenerator : IIncrementalGenerator
         method.Parameters[1].RefKind == RefKind.None && method.Parameters[1].Type is INamedTypeSymbol { Name: "Id" } id &&
         id.ContainingNamespace.ToDisplayString() == "Loum.Authoring" && SymbolEqualityComparer.Default.Equals(id.TypeArguments[0], type) &&
         method.Parameters[2].RefKind == RefKind.None && method.Parameters[2].Type.ToDisplayString() == "Loum.Authoring.DataCheck";
+
+    // static void Bake(in T data, WordBake bake)
+    private static bool IsBake(IMethodSymbol method, INamedTypeSymbol type) =>
+        method.IsStatic && method.ReturnsVoid && !method.IsGenericMethod && method.Parameters.Length == 2 &&
+        method.Parameters[0].RefKind == RefKind.In && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, type) &&
+        method.Parameters[1].RefKind == RefKind.None && method.Parameters[1].Type.ToDisplayString() == "Loum.Authoring.WordBake";
 
     /// <summary>The factory call that builds one field's shape, or null with the rule it breaks.</summary>
     /// <param name="target">For an id pointing outside the sections, the type it names, for the message.</param>
@@ -222,7 +243,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             if (kind is null) return null;
             return $"{Ns}Field.Number<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("long")})";
         }
-        if (type is INamedTypeSymbol { Name: "Rate" } rate && rate.ContainingNamespace.ToDisplayString() == "Loum.Core")
+        if (type is INamedTypeSymbol { Name: "Rate" } rate && rate.ContainingNamespace.ToDisplayString() == "Loum.Values")
         {
             if (unit is null)
             {
@@ -230,7 +251,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             }
             if (unit.AttributeClass!.Name != "RateAttribute" || EnumMember(unit.ConstructorArguments.FirstOrDefault()) is not { } kind) return null;   // !: matched by name above
-            return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Core.Rate")})";
+            return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Rate")})";
         }
         if (type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } id && IsAuthoring(id, "Id"))
         {
@@ -332,7 +353,8 @@ public sealed class DataGenerator : IIncrementalGenerator
     {
         Diagnostics.NotPartial, Diagnostics.Placement, Diagnostics.Name, Diagnostics.BadKey, Diagnostics.FieldType,
         Diagnostics.NoUnit, Diagnostics.NotASection, Diagnostics.ChainOrTraits, Diagnostics.NoSections,
-        Diagnostics.CheckSignature, Diagnostics.NotAField, Diagnostics.KeyTaken,
+        Diagnostics.CheckSignature, Diagnostics.NotAField, Diagnostics.KeyTaken, Diagnostics.SingleSpawns,
+        Diagnostics.BakeSignature, Diagnostics.SpawnsByHand,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
@@ -360,9 +382,11 @@ public sealed class DataGenerator : IIncrementalGenerator
             written.Add(declaration);
             output.AddSource($"{declaration.FullName.Replace("global::", "")}.LoumData.g.cs", SourceText.From(WriteShape(declaration), Encoding.UTF8));
         }
-        if (written.Count > 0)
-            output.AddSource("LoumData.g.cs", SourceText.From(WriteList(ComponentsGenerator.Namespace(target.AssemblyName),
-                target.IsEngine ? "internal" : "public", written), Encoding.UTF8));
+        if (written.Count == 0) return;
+        var ns = ComponentsGenerator.Namespace(target.AssemblyName);
+        output.AddSource("LoumData.g.cs", SourceText.From(WriteList(ns, target.IsEngine ? "internal" : "public", written), Encoding.UTF8));
+        // The engine's own declarations join every game's at load; it's no game to load with.
+        if (!target.IsEngine) output.AddSource("LoumGame.g.cs", SourceText.From(WriteGame(ns), Encoding.UTF8));
     }
 
     private static string WriteShape(Declaration d)
@@ -380,7 +404,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         var kind = d.IsWord ? "Word" : "Section";
         var shape = $"{Ns}{kind}Shape<{d.FullName}>";
-        code.AppendLine($"{indent}partial struct {d.Name} : {Ns}I{kind}Data<{d.FullName}>");
+        code.AppendLine($"{indent}partial struct {d.Name} : {Ns}I{kind}Data<{d.FullName}>{(d.Spawns ? $", {Ns}ISpawnData<{d.FullName}>" : "")}");
         code.AppendLine($"{indent}{{");
         var head = d.IsWord
             ? $"\"{d.Key}\", {(d.KeyedBy is null ? "null" : SymbolDisplay.FormatLiteral(d.KeyedBy, quote: true))}, [{string.Join(", ", d.On.Select(t => $"typeof({t})"))}]"
@@ -388,11 +412,30 @@ public sealed class DataGenerator : IIncrementalGenerator
         code.AppendLine($"{indent}    private static readonly {shape} __LoumShape = new({head},");
         code.AppendLine($"{indent}    [");
         foreach (var field in d.Fields) code.AppendLine($"{indent}        {field},");
-        code.AppendLine($"{indent}    ]{(d.HasCheck ? ", check: Check" : "")});");
+        code.AppendLine($"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")});");
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");
         code.AppendLine($"{indent}}}");
         if (d.Namespace.Length > 0) code.AppendLine("}");
+        return code.ToString();
+    }
+
+    private static string WriteGame(string ns)
+    {
+        var code = new StringBuilder();
+        code.AppendLine("// <auto-generated/>");
+        code.AppendLine("// Loum.Generators: this assembly's data declarations and components, together (decision 111).");
+        code.AppendLine("#nullable enable");
+        code.AppendLine();
+        code.AppendLine($"namespace {ns}");
+        code.AppendLine("{");
+        code.AppendLine("    /// <summary>This game, for Loum: load its data with it, and the sims made from the data get its components.</summary>");
+        code.AppendLine("    public static class LoumGame");
+        code.AppendLine("    {");
+        code.AppendLine("        /// <summary>This assembly's <c>LoumData.Shapes</c> and <c>LoumComponents.Register</c>.</summary>");
+        code.AppendLine($"        public static {Ns}GameDefinition Definition {{ get; }} = new(LoumData.Shapes, LoumComponents.Register);");
+        code.AppendLine("    }");
+        code.AppendLine("}");
         return code.ToString();
     }
 

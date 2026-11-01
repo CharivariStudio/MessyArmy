@@ -1,11 +1,13 @@
+using Loum.Authoring;
 using Loum.Ecs;
 
 namespace Loum.Core;
 
 /// <summary>
-/// The simulation: one Flecs world, its systems in order, and the tick. A game makes one,
-/// registers its components, adds its systems, then calls <see cref="Step"/> once per tick
-/// (decision 61). Deterministic: the same seed, data and commands give the same ticks.
+/// The simulation: one Flecs world, its systems in order, and the tick. A game makes one from the
+/// seed, the checked data and the start (decisions 69, 73 and 110), adds its systems, then calls
+/// <see cref="Step"/> once per tick (decision 61). Deterministic: the same seed, data, start and
+/// commands give the same ticks.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,6 +29,7 @@ public sealed class Sim : IDisposable
 
     private readonly World _world;
     private readonly ulong _seed;
+    private readonly SimContent _content;
     private ISystem[] _systems = [];
     private readonly List<SimRandom> _streams = [];      // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
@@ -34,32 +37,48 @@ public sealed class Sim : IDisposable
     private int _state = Idle;
     private long _faultedTick;
 
-    /// <summary>A sim on the calling thread, with the game's components registered and no system yet.</summary>
+    /// <summary>
+    /// A sim on the calling thread at tick 0, with no system yet: the world with Loum's and the
+    /// game's components (decision 111), one prefab per entry of the data with each word baked on it
+    /// (decision 104), one entity per key of each keyed word, and the start spawned. If anything
+    /// fails, nothing is left half-built: the world is freed and the exception goes on.
+    /// </summary>
     /// <param name="seed">Every random stream comes from it.</param>
-    /// <param name="registerComponents">
-    /// Registers the game's components in the world, once, before any system: the game's
-    /// generated <c>LoumComponents.Register</c>. Nothing registers components after it.
-    /// </param>
-    public Sim(ulong seed, Action<World> registerComponents)
+    /// <param name="data">The checked data, loaded with the game's <c>LoumGame.Definition</c>: it brings the game's components.</param>
+    /// <param name="start">What exists at tick 0; <see cref="SimStart.Empty"/> for nothing.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
+    /// <exception cref="ArgumentException">The start names an entry from another load of the data (decision 112): checked before any world exists.</exception>
+    /// <exception cref="InvalidOperationException">A word's <c>Bake</c> sets a component the game doesn't register, or a tag.</exception>
+    /// <exception cref="Interop.LoumNativeException">The native side refuses a step of the build.</exception>
+    /// <remarks>A word's <c>Bake</c> is the game's code: what it throws comes out of here too, the world freed.</remarks>
+    public Sim(ulong seed, GameData data, SimStart start)
     {
-        ArgumentNullException.ThrowIfNull(registerComponents);
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(start);
+        SimContent.Check(data, start);
         _seed = seed;
         _world = new World();
         try
         {
-            registerComponents(_world);
+            LoumComponents.Register(_world);   // Loum's own, then the game's
+            data.Game.RegisterComponents(_world);
+            _world.SealComponents();
+            _content = SimContent.Build(_world, data);
+            _content.Spawn(_world, start);
         }
         catch
         {
             _world.Release();
             throw;
         }
-        _world.SealComponents();
         _world.OwnBySim();
     }
 
     /// <summary>The world, for Loum.Core's own services (loading, spawning) and tests.</summary>
     internal World World => _world;
+
+    /// <summary>The prefabs and keys' entities the data was built into, for Loum.Core's own services and tests.</summary>
+    internal SimContent Content => _content;
 
     /// <summary>The streams handed to the systems, in the order they were added: what a save keeps.</summary>
     internal IReadOnlyList<SimRandom> Streams => _streams;

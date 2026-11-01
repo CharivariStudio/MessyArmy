@@ -20,7 +20,7 @@ public sealed class LooksTests : IDisposable
     public void Dispose() => _assets.Delete(recursive: true);
 
     private DataLoad Load(params string[] texts) =>
-        GameData.Load([("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))], LoumData.Shapes, _assets.FullName);
+        GameData.Load([("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))], LoumGame.Definition, _assets.FullName);
 
     private static IReadOnlyList<Diagnostic> Errors(DataLoad load) => [.. load.Diagnostics.Where(d => d.Severity == Severity.Error)];
 

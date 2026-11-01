@@ -32,3 +32,6 @@ LOUM1210 | Loum.Data | Error | A word names its sections
 LOUM1211 | Loum.Data | Error | A data check has the generator's signature
 LOUM1212 | Loum.Data | Error | Data is held in public fields
 LOUM1213 | Loum.Data | Error | A data field has a key of its own
+LOUM1214 | Loum.Data | Error | Only a section of entries spawns
+LOUM1215 | Loum.Data | Error | A word's Bake has the generator's signature
+LOUM1216 | Loum.Data | Error | A section spawns through its attribute

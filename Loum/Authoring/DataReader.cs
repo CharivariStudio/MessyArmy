@@ -29,6 +29,9 @@ internal abstract class SectionTable
 
     /// <summary>Runs the game's <c>Check</c> on one entry, if it declares one (decision 94).</summary>
     public abstract void RunCheck(int index, DataCheck check);
+
+    /// <summary>True when <paramref name="id"/> is this table's id object of the entry at <paramref name="index"/> (decision 103).</summary>
+    public abstract bool Owns(int index, object id);
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -46,6 +49,8 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             entry: !shape.Single);
 
     public override void RunCheck(int index, DataCheck check) => shape.Check?.Invoke(in Entries[index], Ids[index], check);
+
+    public override bool Owns(int index, object id) => index >= 0 && index < Ids.Length && ReferenceEquals(Ids[index], id);
 }
 
 /// <summary>
@@ -85,6 +90,9 @@ internal sealed class DataReader
     /// <summary>Each entry's <c>is</c>: (section, index) → (section, index, where it's written).</summary>
     public Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> Links { get; } = [];
 
+    /// <summary>The words each entry writes under <c>traits:</c>, by its section and index: what a sim bakes (decision 104).</summary>
+    public Dictionary<(Type Section, int Index), TraitsData> EntryTraits { get; } = [];
+
     /// <summary>Where each field of an entry is written, and each id in an id map (<see cref="DataCheck"/>).</summary>
     public Dictionary<(Type Section, int Index, string Member, int Key), SourceRange> Ranges { get; } = [];
 
@@ -93,7 +101,7 @@ internal sealed class DataReader
     public SectionTable Table(Type section) =>
         _tables.TryGetValue(section, out var table)
             ? table
-            : throw new InvalidOperationException($"{section.Name} isn't among the sections the data is loaded with: pass the LoumData.Shapes of its assembly.");
+            : throw new InvalidOperationException($"{section.Name} isn't among the sections the data is loaded with: load with the LoumGame.Definition of its assembly.");
 
     /// <summary>The entries' traits of each word, for numbering its keys.</summary>
     public IReadOnlyList<TraitsData> TraitsOf(WordShape word) => _traits.TryGetValue(word, out var all) ? all : [];
@@ -164,6 +172,7 @@ internal sealed class DataReader
             return;
         }
         var section = Table(_entry.Section).Shape;
+        EntryTraits[_entry] = traits;
         foreach (var pair in map.Pairs)
         {
             if (!_words.TryGetValue(pair.Key.Text, out var word))
@@ -179,6 +188,9 @@ internal sealed class DataReader
                 continue;
             }
             word.Read(pair, traits, this);
+            if (!word.Bakes)   // decision 108: read and checked, and the developer's to-do until it bakes
+                Diagnostics.NotImplemented(pair.Key.Range, $"{word.Key} (no Bake: read and checked, not in the sim)",
+                    $"`{word.Key}` has no Bake yet: it's read and checked, and not in the sim");
             if (!_traits.TryGetValue(word, out var all)) _traits.Add(word, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits)) all.Add(traits);
         }

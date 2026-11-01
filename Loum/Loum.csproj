@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The engine: one assembly, a folder per namespace (Core, Authoring, Ecs, Interop, Presentation).
+  <!-- The engine: one assembly, a folder per namespace (Core, Authoring, Ecs, Values, Interop, Presentation).
        Tools/, Native/ and Tests/ are other projects, so they're left out of this one. -->
 
   <PropertyGroup>

@@ -74,7 +74,7 @@ public class AllocationTests
     [Fact]
     public void A_sim_step_allocates_nothing()
     {
-        using var sim = new Loum.Core.Sim(9, Loum.Tests.LoumComponents.Register);
+        using var sim = Loum.Tests.Core.TestSims.New(9);
         var world = sim.World;
         var hunger = world.CreateEntity();
         var goblin = world.CreatePrefab("units::goblin");

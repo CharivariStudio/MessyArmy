@@ -1,10 +1,11 @@
 using Loum.Authoring;
-using Loum.Core;
+using Loum.Values;
+using Loum.Tests.Ecs;
 
 namespace Loum.Tests.Authoring;
 
-// The declarations the loader's tests read data with, through this assembly's generated
-// LoumData.Shapes: one of each kind the reader knows.
+// The declarations the loader's and the sim's tests read data with, through this assembly's
+// generated LoumGame.Definition: one of each kind the reader knows.
 
 [Section("families")]
 public partial struct FamilyEntry
@@ -28,7 +29,7 @@ public partial struct FactionEntry
     }
 }
 
-[Section("units")]
+[Section("units", Spawns = true)]
 public partial struct UnitEntry
 {
     public Id<FactionEntry> Is;
@@ -41,6 +42,7 @@ public partial struct UnitEntry
 public partial struct TemplateEntry
 {
     public Id<TemplateEntry>? Is;
+    public Traits? Traits;
 }
 
 [Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
@@ -48,12 +50,40 @@ public partial struct NeedData
 {
     [Percent(Min = 0, Max = 100)] public long Start;
     [Rate(UnitKind.Percent, Min = 0, Exclusive = true)] public Rate? Decay;
+
+    private static void Bake(in NeedData need, WordBake bake)
+    {
+        bake.Set(new Hunger { Value = need.Start });
+        bake.Set(new HungerLimits { Min = 0, Max = 10_000 });
+    }
 }
 
-[Word("mobile", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+[Word("mobile", On = [typeof(UnitEntry), typeof(FamilyEntry), typeof(TemplateEntry)])]
 public partial struct MobileData
 {
     [Count(Min = 1)] public long Speed;
+
+    private static void Bake(in MobileData mobile, WordBake bake) => bake.Set(new Speed { MilliTilesPerTick = mobile.Speed });
+}
+
+// Read and checked, with no Bake yet: not in the sim, and reported as new (decision 108).
+[Word("drafts", On = [typeof(UnitEntry)])]
+public partial struct DraftData
+{
+    [Count(Min = 0)] public long Lines;
+}
+
+// A Bake that goes wrong, for the sim's failure paths: code 0 sets a tag, any other throws.
+[Word("faults", On = [typeof(UnitEntry)])]
+public partial struct FaultData
+{
+    [Count] public long Code;
+
+    private static void Bake(in FaultData fault, WordBake bake)
+    {
+        if (fault.Code != 0) throw new TimeoutException("a Bake failed");
+        bake.Set(new Asleep());
+    }
 }
 
 // A check that misuses DataCheck: programming errors, refused at load.

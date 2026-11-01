@@ -12,6 +12,12 @@ public interface ISectionData<T> where T : struct, ISectionData<T>
     static abstract SectionShape<T> Shape { get; }
 }
 
+/// <summary>
+/// A section whose entries are things in the world, <c>[Section("units", Spawns = true)]</c>: the
+/// generator adds it, and only its ids can be spawned (decision 109).
+/// </summary>
+public interface ISpawnData<T> : ISectionData<T> where T : struct, ISpawnData<T>;
+
 /// <summary>A struct declared with <see cref="WordAttribute"/>: the generator implements it with its field list.</summary>
 public interface IWordData<T> where T : struct, IWordData<T>
 {
@@ -31,6 +37,15 @@ public delegate void Setter<T, in TValue>(ref T target, TValue value);
 /// <param name="check">Reports errors at the place of a field or of an id in it.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check) where T : struct, ISectionData<T>;
+
+/// <summary>
+/// A word's own <c>Bake</c> (decision 104): writes one value of the word onto the prefab of the
+/// entry it's on, through <paramref name="bake"/>.
+/// </summary>
+/// <param name="data">The word's value, as read: one per key for a keyed word.</param>
+/// <param name="bake">Writes to the prefab being baked, and only during the call.</param>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public delegate void WordBaker<T>(in T data, WordBake bake) where T : struct, IWordData<T>;
 
 /// <summary>A section's key, kind and fields, for the reader, <c>check</c> and the language server.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -107,22 +122,44 @@ public abstract class WordShape
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 
+    /// <summary>True when the word has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
+    public abstract bool Bakes { get; }
+
     /// <summary>Reads the word under one entry's <c>traits:</c> into <paramref name="traits"/>.</summary>
     internal abstract void Read(DataPair word, TraitsData traits, DataReader reader);
 
-    /// <summary>Numbers the keys of every entry's value, once every entry is read.</summary>
-    internal abstract IReadOnlyList<string> NumberKeys(IReadOnlyList<TraitsData> all);
+    /// <summary>Makes the load's keys of a keyed word, one object each, and gives every entry's values theirs.</summary>
+    internal abstract WordKeys NumberKeys(IReadOnlyList<TraitsData> all);
+
+    /// <summary>
+    /// Bakes the word's values on one entry, if it writes the word, through <paramref name="bake"/>:
+    /// once, or once per key with that key's entity from <paramref name="keyEntities"/>.
+    /// </summary>
+    internal abstract void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities);
 }
+
+/// <summary>A word's keys in one load: their text in ordinal order, and the one key object of each (decision 106).</summary>
+internal sealed record WordKeys(IReadOnlyList<string> Names, Array Objects);
 
 /// <summary>The shape of one word's struct; built by generated code only.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
 {
     /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
-    public WordShape(string key, string? keyedBy, IReadOnlyList<Type> on, IReadOnlyList<FieldShape<T>> fields)
-        : base(key, keyedBy, on, typeof(T), fields) => TypedFields = fields;
+    /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
+    public WordShape(string key, string? keyedBy, IReadOnlyList<Type> on, IReadOnlyList<FieldShape<T>> fields, WordBaker<T>? bake = null)
+        : base(key, keyedBy, on, typeof(T), fields)
+    {
+        TypedFields = fields;
+        Baker = bake;
+    }
 
     internal IReadOnlyList<FieldShape<T>> TypedFields { get; }
+
+    private WordBaker<T>? Baker { get; }
+
+    /// <inheritdoc/>
+    public override bool Bakes => Baker is not null;
 
     internal override void Read(DataPair word, TraitsData traits, DataReader reader)
     {
@@ -143,24 +180,38 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
         traits.Add(values);
     }
 
-    internal override IReadOnlyList<string> NumberKeys(IReadOnlyList<TraitsData> all)
+    internal override WordKeys NumberKeys(IReadOnlyList<TraitsData> all)
     {
-        if (KeyedBy is null) return [];
-        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        if (KeyedBy is null) return new WordKeys([], Array.Empty<WordKey<T>>());
+        var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var traits in all)
             if (traits.Find<T>() is { } word)
-                foreach (var (key, _) in word.Pending) keys.Add(key);
-        List<string> ordered = [.. keys];
-        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < ordered.Count; i++) numbers.Add(ordered[i], i);
-        foreach (var traits in all) traits.Find<T>()?.Number(numbers);
-        return ordered;
+                foreach (var (key, _) in word.Pending) names.Add(key);
+        List<string> ordered = [.. names];
+        var objects = new WordKey<T>[ordered.Count];
+        var byName = new Dictionary<string, WordKey<T>>(StringComparer.Ordinal);
+        for (var i = 0; i < ordered.Count; i++) byName.Add(ordered[i], objects[i] = new WordKey<T>(i));
+        foreach (var traits in all) traits.Find<T>()?.Number(byName);
+        return new WordKeys(ordered, objects);
+    }
+
+    internal override void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities)
+    {
+        if (Baker is null || traits.Find<T>() is not { } word) return;
+        if (!word.Keyed)
+        {
+            var value = word.Value;
+            bake.Run(Baker, in value, Ecs.Entity.None);
+            return;
+        }
+        foreach (ref readonly var item in word.Items.AsSpan())
+            bake.Run(Baker, in item.Data, keyEntities[item.Key.Index]);
     }
 }
 
 /// <summary>
 /// Every section and word a game declares: the generated <c>LoumData.Shapes</c> of its assembly
-/// (decision 89), passed to <see cref="GameData.LoadFolder"/>. Loum adds its own (<c>sim:</c>).
+/// (decision 89), part of its <see cref="GameDefinition"/> (decision 111). Loum adds its own (<c>sim:</c>).
 /// </summary>
 public sealed class DataShapes
 {

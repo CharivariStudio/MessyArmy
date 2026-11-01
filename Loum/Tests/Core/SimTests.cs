@@ -71,7 +71,7 @@ public class SimTests
         public void Run(in Tick tick) { }
     }
 
-    private static Sim NewSim(ulong seed = 42) => new(seed, LoumComponents.Register);
+    private static Sim NewSim(ulong seed = 42) => TestSims.New(seed);
 
     // A goblin prefab with hunger and thirst, and its units.
     private static void Goblins(Sim sim, int count)
@@ -330,15 +330,5 @@ public class SimTests
             sim.MoveToCurrentThread();                            // back, to dispose it here
             sim.Dispose();
         }
-    }
-
-    [Fact]
-    public void A_failed_setup_frees_its_world()
-    {
-        // More failures than the native side has world slots (1024): a leaked world would run them out.
-        for (var i = 0; i < 1_100; i++)
-            Assert.Throws<InvalidOperationException>(() => new Sim(1, _ => throw new InvalidOperationException("bad registration")));
-
-        using var sim = NewSim();   // a slot is still free
     }
 }

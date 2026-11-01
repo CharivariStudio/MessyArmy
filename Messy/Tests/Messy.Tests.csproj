@@ -20,6 +20,9 @@
   <ItemGroup>
     <ProjectReference Include="../../Loum/Loum.csproj" />
     <ProjectReference Include="../Game/Messy.Game.csproj" />
+    <!-- Loum.Generators: the tests' own queries, to look into a sim as a system does. -->
+    <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

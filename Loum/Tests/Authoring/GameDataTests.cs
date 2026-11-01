@@ -1,5 +1,5 @@
 using Loum.Authoring;
-using Loum.Core;
+using Loum.Values;
 
 namespace Loum.Tests.Authoring;
 
@@ -22,7 +22,7 @@ public sealed class GameDataTests
     private static readonly string Assets = Path.Combine(Path.GetTempPath(), "loum-no-assets");   // never written: no test here has assets
 
     private static DataLoad Load(params string[] texts) =>
-        GameData.Load([("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))], LoumData.Shapes, Assets);
+        GameData.Load([("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))], LoumGame.Definition, Assets);
 
     private static GameData Data(params string[] texts)
     {
@@ -222,7 +222,7 @@ public sealed class GameDataTests
         var load = GameData.Load([
             ("a.yaml", "units:\n  grunt: { is: orc, traits: { needs: { joy: { start: 1, decay: { amount: 1, every: 1s } } } } }\n" +
                        "factions:\n  orc: { is: brute, traits: {} }\nfamilies:\n  brute: { traits: {} }\n"),
-            ("z.yaml", "sim: { ticks_per_second: 10 }\n")], LoumData.Shapes, Assets);
+            ("z.yaml", "sim: { ticks_per_second: 10 }\n")], LoumGame.Definition, Assets);
 
         Assert.NotNull(load.Data);
         Assert.True(load.Data.TryFind<UnitEntry>("grunt", out var grunt));
@@ -264,7 +264,7 @@ public sealed class GameDataTests
     public void Without_sim_the_data_is_an_error_and_durations_are_not_reported_again()
     {
         var load = GameData.Load([("a.yaml", "units:\n  grunt: { is: orc, traits: { needs: { joy: { start: 1, decay: { amount: 1, every: 0.33s } } } } }\n" +
-                                  "factions:\n  orc: { is: brute, traits: {} }\nfamilies:\n  brute: { traits: {} }\n")], LoumData.Shapes, Assets);
+                                  "factions:\n  orc: { is: brute, traits: {} }\nfamilies:\n  brute: { traits: {} }\n")], LoumGame.Definition, Assets);
 
         var error = Assert.Single(load.Diagnostics);
         Assert.Equal("No file writes `sim:`, which needs `ticks_per_second`.", error.Message);

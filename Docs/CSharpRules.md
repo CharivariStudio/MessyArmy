@@ -33,9 +33,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 
 ## A: architecture
 
-- **A1.** Namespaces point one way: `Loum.Presentation` → `Loum.Core`, `Loum.Authoring` →
-  `Loum.Core` → `Loum.Ecs`, never back. `Messy.Game` uses `Loum.Core` and `Loum.Ecs`, never
-  `Loum.Interop`. `Loum.*` never references `Messy.*`. *(analyzer, planned)*
+- **A1.** Namespaces point one way (decision 113): `Loum.Presentation` → `Loum.Core` →
+  `Loum.Authoring` → `Loum.Values` and `Loum.Ecs`, never back. `Messy.Game` uses `Loum.Core`,
+  `Loum.Authoring`, `Loum.Ecs` and `Loum.Values`, never `Loum.Interop`. `Loum.*` never references
+  `Messy.*`. *(analyzer, planned)*
 - **A2.** No Godot or Unity reference outside the presenter. *(compiler: project references)*
 - **A3.** In code that ships, native memory is read by address in `Loum/Interop/ChunkMemory.cs`
   only: no `unsafe`, pointer, `fixed`, `&x` or memory-reinterpreting API anywhere else

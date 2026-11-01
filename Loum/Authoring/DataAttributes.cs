@@ -19,6 +19,13 @@ public sealed class SectionAttribute(string key) : Attribute
     /// <c>…Settings</c>; false (the default) for entries keyed by id, named <c>…Entry</c>.
     /// </summary>
     public bool Single { get; set; }
+
+    /// <summary>
+    /// True for a section whose entries are things in the world (<c>units:</c>): only those can be
+    /// spawned, and the compiler refuses the others (decision 109). Families and factions are
+    /// templates in a chain: false, the default. Not on a one-block section.
+    /// </summary>
+    public bool Spawns { get; set; }
 }
 
 /// <summary>
@@ -80,7 +87,7 @@ public sealed class PercentAttribute : Attribute
 }
 
 /// <summary>
-/// A <see cref="Core.Rate"/>, <c>{ amount, every }</c>: <c>amount</c> of <paramref name="kind"/>,
+/// A <see cref="Values.Rate"/>, <c>{ amount, every }</c>: <c>amount</c> of <paramref name="kind"/>,
 /// <c>every</c> a duration (<c>5s</c>) that is a whole number of ticks.
 /// </summary>
 /// <param name="kind">The unit of <c>amount</c>.</param>

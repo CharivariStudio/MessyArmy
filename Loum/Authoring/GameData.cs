@@ -9,16 +9,20 @@ public sealed class GameData
 {
     private readonly IReadOnlyList<SectionTable> _ordered;   // by key: what's reported comes in that order
     private readonly Dictionary<Type, SectionTable> _tables;
-    private readonly Dictionary<Type, IReadOnlyList<string>> _wordKeys;
+    private readonly Dictionary<Type, WordKeys> _wordKeys;
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
+    private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
 
-    private GameData(IReadOnlyList<SectionTable> tables, Dictionary<Type, IReadOnlyList<string>> wordKeys,
-        Dictionary<(Type, int), (Type, int, SourceRange)> links, Looks looks, int ticksPerSecond)
+    private GameData(GameDefinition game, DataShapes shapes, IReadOnlyList<SectionTable> tables, Dictionary<Type, WordKeys> wordKeys,
+        Dictionary<(Type, int), (Type, int, SourceRange)> links, Dictionary<(Type, int), TraitsData> traits, Looks looks, int ticksPerSecond)
     {
+        Game = game;
+        Words = shapes.Words;
         _ordered = tables;
         _tables = tables.ToDictionary(static table => table.Shape.Type);
         _wordKeys = wordKeys;
         _links = links;
+        _traits = traits;
         Looks = looks;
         TicksPerSecond = ticksPerSecond;
     }
@@ -26,38 +30,47 @@ public sealed class GameData
     /// <summary><c>sim.ticks_per_second</c> (decision 80): every duration and rate was converted with it.</summary>
     public int TicksPerSecond { get; }
 
+    /// <summary>The game the data was loaded with: its components are registered in the sims made from it (decision 111).</summary>
+    internal GameDefinition Game { get; }
+
+    /// <summary>Every word, Loum's and the game's, in order of their keys.</summary>
+    internal IReadOnlyList<WordShape> Words { get; }
+
+    /// <summary>Every section, in order of their keys: what's reported, and what's baked, comes in that order.</summary>
+    internal IReadOnlyList<SectionTable> Tables => _ordered;
+
     internal Looks Looks { get; }
 
     /// <summary>
     /// Reads every <c>*.yaml</c> under <paramref name="folder"/> (decision 70) with the game's
     /// declarations, checks it, and returns the data, or null with the errors.
     /// </summary>
-    /// <param name="shapes">The game's <c>LoumData.Shapes</c> (decision 89); Loum adds its own.</param>
+    /// <param name="game">The game's <c>LoumGame.Definition</c> (decision 111): its declarations, Loum adding its own, and its components.</param>
     /// <param name="assets">Our content's assets root (decision 102): an asset path is a file under it.</param>
-    public static DataLoad LoadFolder(string folder, DataShapes shapes, string assets)
+    public static DataLoad LoadFolder(string folder, GameDefinition game, string assets)
     {
         var diagnostics = new Diagnostics();
-        var all = Combined(shapes);
-        return Read(DataSet.LoadFolder(folder, Layouts(all), diagnostics), all, assets, diagnostics);
+        var all = Combined(game);
+        return Read(DataSet.LoadFolder(folder, Layouts(all), diagnostics), game, all, assets, diagnostics);
     }
 
     /// <summary>Reads files given as text, as <see cref="LoadFolder"/> reads a folder.</summary>
-    internal static DataLoad Load(IReadOnlyList<(string File, string Text)> files, DataShapes shapes, string assets)
+    internal static DataLoad Load(IReadOnlyList<(string File, string Text)> files, GameDefinition game, string assets)
     {
         var diagnostics = new Diagnostics();
-        var all = Combined(shapes);
-        return Read(DataSet.Load(files, Layouts(all), diagnostics), all, assets, diagnostics);
+        var all = Combined(game);
+        return Read(DataSet.Load(files, Layouts(all), diagnostics), game, all, assets, diagnostics);
     }
 
-    private static DataShapes Combined(DataShapes shapes)
+    private static DataShapes Combined(GameDefinition game)
     {
-        ArgumentNullException.ThrowIfNull(shapes);
-        return DataShapes.Combine(LoumData.Shapes, shapes);
+        ArgumentNullException.ThrowIfNull(game);
+        return DataShapes.Combine(LoumData.Shapes, game.Shapes);
     }
 
     private static SectionLayout[] Layouts(DataShapes shapes) => [.. shapes.Sections.Select(static s => new SectionLayout(s.Key, s.Single))];
 
-    private static DataLoad Read(DataSet set, DataShapes shapes, string assets, Diagnostics diagnostics)
+    private static DataLoad Read(DataSet set, GameDefinition game, DataShapes shapes, string assets, Diagnostics diagnostics)
     {
         var tables = new List<SectionTable>();
         foreach (var shape in shapes.Sections)
@@ -91,10 +104,10 @@ public sealed class GameData
         }
         reader.BeginEntry(typeof(void), -1);
 
-        var wordKeys = new Dictionary<Type, IReadOnlyList<string>>();
+        var wordKeys = new Dictionary<Type, WordKeys>();
         foreach (var word in shapes.Words) wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
 
-        var data = new GameData(tables, wordKeys, reader.Links, looks, reader.TicksPerSecond ?? 0);
+        var data = new GameData(game, shapes, tables, wordKeys, reader.Links, reader.EntryTraits, looks, reader.TicksPerSecond ?? 0);
         data.ReportCycles(diagnostics);
         // Decision 94: a game's checks see data whose every field and id was read; on data with
         // errors a required field may be missing, and a check would only add noise.
@@ -145,7 +158,12 @@ public sealed class GameData
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
     public ref readonly T Entry<T>(Id<T> id) where T : struct, ISectionData<T> => ref Table<T>().Entries[Own(id)];
 
-    /// <summary>The id of the entry keyed <paramref name="key"/>, for a choice made outside the data (a start, decision 77).</summary>
+    /// <summary>The id of the entry keyed <paramref name="key"/>, where a person typed the key: a test, a benchmark (decision 105).</summary>
+    /// <exception cref="InvalidOperationException">No entry of the section is keyed <paramref name="key"/>.</exception>
+    public Id<T> Find<T>(string key) where T : struct, ISectionData<T> =>
+        TryFind<T>(key, out var id) ? id : throw new InvalidOperationException($"No `{T.Shape.Key}` entry is keyed `{key}`.");
+
+    /// <summary>The id of the entry keyed <paramref name="key"/>, for a choice made outside the data (a start, decision 105).</summary>
     public bool TryFind<T>(string key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Id<T>? id) where T : struct, ISectionData<T>
     {
         var table = Table<T>();
@@ -158,14 +176,27 @@ public sealed class GameData
     public string Key<T>(Id<T> id) where T : struct, ISectionData<T> => Table<T>().Keys[Own(id)];
 
     /// <summary>A key of a keyed word as the data writes it (<c>hunger</c>).</summary>
-    public string Key<T>(WordKey<T> key) where T : struct, IWordData<T> =>
-        Keys<T>() is var keys && key.Index >= 0 && key.Index < keys.Count ? keys[key.Index]
-            : throw new InvalidOperationException($"This key of `{T.Shape.Key}` comes from another load of the data: take keys from the data you read.");
+    /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
+    public string Key<T>(WordKey<T> key) where T : struct, IWordData<T> => WordKeysOf<T>().Names[Own(key)];
 
     /// <summary>Every key of a keyed word across the data, in ordinal order: <see cref="WordKey{T}"/> numbers them.</summary>
-    public IReadOnlyList<string> Keys<T>() where T : struct, IWordData<T> =>
+    public IReadOnlyList<string> Keys<T>() where T : struct, IWordData<T> => WordKeysOf<T>().Names;
+
+    /// <summary>How many keys a keyed word has across the data: one entity each in a sim.</summary>
+    internal int KeyCount(WordShape word) => _wordKeys[word.Type].Names.Count;
+
+    // Keys are one object per key of one load (decision 106), as ids are.
+    internal int Own<T>(WordKey<T> key) where T : struct, IWordData<T>
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        var keys = (WordKey<T>[])WordKeysOf<T>().Objects;
+        return key.Index < keys.Length && ReferenceEquals(keys[key.Index], key) ? key.Index
+            : throw new InvalidOperationException($"This key of `{T.Shape.Key}` comes from another load of the data: take keys from the data you read.");
+    }
+
+    private WordKeys WordKeysOf<T>() where T : struct, IWordData<T> =>
         _wordKeys.TryGetValue(typeof(T), out var keys) ? keys
-            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the words the data was loaded with: pass the LoumData.Shapes of its assembly.");
+            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the words the data was loaded with: load with the LoumGame.Definition of its assembly.");
 
     /// <summary>A one-block section (<c>sim:</c>).</summary>
     public T Settings<T>() where T : struct, ISectionData<T> =>
@@ -199,7 +230,22 @@ public sealed class GameData
     private SectionTable<T> Table<T>() where T : struct, ISectionData<T> =>
         _tables.TryGetValue(typeof(T), out var table)
             ? (SectionTable<T>)table
-            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the sections the data was loaded with: pass the LoumData.Shapes of its assembly.");
+            : throw new InvalidOperationException($"{typeof(T).Name} isn't among the sections the data was loaded with: load with the LoumGame.Definition of its assembly.");
+
+    /// <summary>The entry an entry's <c>is</c> names, if it has one: its prefab's base.</summary>
+    internal bool TryBase(Type section, int index, out (Type Section, int Index) @base)
+    {
+        var found = _links.TryGetValue((section, index), out var link);
+        @base = (link.Section, link.Index);
+        return found;
+    }
+
+    /// <summary>The words an entry writes under <c>traits:</c>, or null when it has none.</summary>
+    internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
+
+    /// <summary>True when <paramref name="id"/> is this load's id of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
+    internal bool Owns(Type section, int index, object id) =>
+        _tables.TryGetValue(section, out var table) && table.Owns(index, id);
 }
 
 /// <summary>An entry and the entries its <c>is</c> leads to, all the way up: what the entry "is".</summary>

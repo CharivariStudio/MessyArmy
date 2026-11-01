@@ -105,6 +105,19 @@
       }
     },
     {
+      Location: File0.cs: (17,73)-(17,77),
+      Message: RockEntry.Bake: a word bakes itself with `static void Bake(in RockEntry data, WordBake bake)` (decision 104); a section has none,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1215,
+        Title: A word's Bake has the generator's signature,
+        MessageFormat: {0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (11,110)-(11,115),
       Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
       Severity: Error,
@@ -125,6 +138,32 @@
         Id: LOUM1209,
         Title: Is and Traits are an entry's chain and words,
         MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (16,96)-(16,100),
+      Message: SoundData.Bake: a word bakes itself with `static void Bake(in SoundData data, WordBake bake)` (decision 104); a section has none,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1215,
+        Title: A word's Bake has the generator's signature,
+        MessageFormat: {0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (18,41)-(18,50),
+      Message: TreeEntry implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1216,
+        Title: A section spawns through its attribute,
+        MessageFormat: {0} implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -177,6 +216,19 @@
         Id: LOUM1203,
         Title: A data declaration is named after its key,
         MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (15,72)-(15,85),
+      Message: WorldSettings is a one-block section: Spawns is for a section of entries that are things in the world (decision 109),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1214,
+        Title: Only a section of entries spawns,
+        MessageFormat: {0} is a one-block section: Spawns is for a section of entries that are things in the world (decision 109),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

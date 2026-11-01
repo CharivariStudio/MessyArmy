@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
-using Loum.Core;
+using Loum.Values;
 
 namespace Loum.Authoring;
 

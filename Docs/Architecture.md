@@ -108,6 +108,7 @@ Messy/                             the repo, and the Godot project root (res://)
 │  ├─ Core/                        Loum.Core: tick, SimId, rules, save, checksum
 │  ├─ Authoring/                   Loum.Authoring: loads, checks, bakes GD.yaml
 │  ├─ Ecs/                         Loum.Ecs: our Flecs binding
+│  ├─ Values/                      Loum.Values: the sim's unit types (Rate), used by data and components
 │  ├─ Interop/                     Loum.Interop: loads loum_native, every native import
 │  ├─ Presentation/                Loum.Presentation: snapshot, events, envelope
 │  ├─ Tools/
@@ -757,7 +758,7 @@ back into C# everywhere.
       [Percent] public long Start;
       [Rate(UnitKind.Percent)] public Rate? Decay;   // optional: nullable (decision 90)
 
-      static void Bake(PrefabBuilder prefab, Entity need, in NeedData d)
+      static void Bake(PrefabBuilder prefab, Entity need, in NeedData d)   // now (in NeedData, WordBake): decision 104
       {
           prefab.Set(need, new NeedValue { Value = d.Start });   // copied to each unit at spawn
           prefab.Set(need, new NeedLimits { Min = 0, Max = 10_000, Decay = d.Decay ?? Rate.Never });
@@ -767,7 +768,7 @@ back into C# everywhere.
   [State]  public struct NeedValue  { public long Value; }
   [SharedTrait] public struct NeedLimits { public long Min, Max; public Rate Decay; }
   ```
-  A word whose data is its component can skip `Bake`. Words with an unusual structure (effects,
+  A word without `Bake` is read and checked, and reported as new (decision 108). Words with an unusual structure (effects,
   conditions, `while`, requests) keep a parse function. A key under a keyed word (`hunger`)
   becomes an entity the first time it appears.
 - **Sections are declared the same way** (decided 2026-10-28): the game declares its sections as
@@ -1022,6 +1023,144 @@ back into C# everywhere.
   second name per section, a crash for whoever forgets it), untyped ids (decision 92 given up),
   and a struct `Id` with a class `IdMap`, a generator error guarding any future cycle of single
   ids (a trap whose fix is this decision anyway) were set aside.
+- **A word bakes itself through a `WordBake`** (decided 2026-11-01, decision 104). A word's data
+  reaches the world through a static `Bake` on its own struct, beside its fields and its `Check`,
+  wired by the generator, which checks its signature:
+  ```csharp
+  private static void Bake(in NeedData need, WordBake bake)
+  {
+      bake.Set(new NeedValue { Value = need.Start });                                       // [State]: each unit its own copy
+      bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });  // [SharedTrait]: on the prefab
+  }
+  ```
+  `WordBake` is a small Loum type that writes only to the prefab being baked, so `Messy.Game`
+  never holds the world (whose methods stay internal). For a keyed word, `Set` writes the pair
+  with the key's entity (`(NeedValue, hunger)`) by itself; the component's mark decides whether
+  each unit gets its own copy (`[State]`) or shares the prefab's (`[SharedTrait]`), so one `Set`
+  covers both. This replaces the `Bake(PrefabBuilder prefab, Entity need, in NeedData d)` shape
+  sketched above. Attributes mapping fields to components (`[BakeTo(typeof(NeedValue), ...)]`:
+  no defaults like `Decay ?? Rate.Never`, no value made of two fields, member names in strings)
+  and a baker class per word listed in the game's setup (the rule away from its fields, a list to
+  forget, as set aside for checks in decision 94) were set aside.
+- **The start names what it spawns by typed ids** (decided 2026-11-01, decision 105). Decision
+  77's strings give way to the ids of decisions 92 and 103:
+  ```csharp
+  public SimStart Spawn<T>(Id<T> entry, long count) where T : struct, ISectionData<T>;   // Loum: any entry is a prefab
+  public static SimStart Of(GameData data, Id<FactionEntry> first, Id<FactionEntry> second);   // Messy.Game
+
+  var goblin = data.Find<FactionEntry>("goblin");   // a key only where a person typed it (a test, a benchmark)
+  var sim = new Sim(seed, data, MessyStart.Of(data, goblin, orc));   // decision 111
+  ```
+  The player's picks come from `data.Entries<FactionEntry>()`; `MessyStart.Of` checks the
+  two-faction rule and adds each faction's `recruits`. `new Sim` refuses an id from another load
+  (as `GameData.Own` does). A save writes each spawn as text (`units.goblin × 5`) and reads it
+  back through the data: the text lives in the file, never in code, and its form is settled
+  with save and load. After the bake, the generated handles (`Content.Factions.Goblin`) replace
+  even a test's `Find`. Decision 77's strings (a typo found only at start, strings in code) and
+  a second public type for the save's text form now (`SimStartRecord`, before save and load
+  exist) were set aside.
+- **`WordKey` is a class too, one per key per load** (decided 2026-11-01, decision 106). A keyed
+  word's key (`hunger` under `needs`) was a struct holding only its index, so a key from another
+  load was caught only when its index fell out of range, and a load with other needs could hand
+  `hunger`'s index to `thirst`. `WordKey<T>` becomes a sealed class, as `Id` did (decision 103):
+  the loaded data makes one per key, every place naming that key holds the same object, and
+  whatever takes a key (`GameData`, the `Sim` mapping keys to their entities) refuses one that
+  isn't its own load's, by reference. One small object per key at load, nothing per tick. A load
+  number beside the index (a second safety scheme beside `Id`'s) and leaving it as is (a wrong
+  need, silently) were set aside.
+- **The looks stay internal until the engine kit reads them** (decided 2026-11-01, decision
+  107). Game code never reads the looks: the game developer works with the engine's resources
+  (Godot) or ScriptableObjects (Unity). Their only outside reader is the engine kit
+  (`loum_godot`): its generator writes a resource type per `look_schema` and a `.tres` per entry,
+  and at run time it builds a mod's resources in memory from the same values. The bake, `check`
+  and the language server are Loum's own and read them inside. So d3 ships no presentation
+  table: the public shape is set with the kit, from its real needs; tests reach the internals as
+  the loader's tests do. A typed public table now (`data.Look(id)`, `data.LookSchema<T>()`: the
+  kit's needs guessed before it exists) and properties generated from the data (`look.Name`: a
+  rebuild after every data edit, as set aside in decision 78) were set aside.
+- **A declared word without `Bake` is reported as new** (decided 2026-11-01, decision 108). Its
+  data is read and checked (fields, bounds, "did you mean"), and `check` lists it with the
+  developer's to-do, with every place it's used: "`glows` (no Bake: read and checked, not in the
+  sim)". So a declaration lands before its behaviour, and declaring a word is never mistaken for
+  running it: the same signal as an unknown word (decision 76). A generator error demanding a
+  `Bake` (no declaration before the behaviour, an empty `Bake` to silence it passing as done) and
+  the struct itself copied as the component (data structs hold `Id`s and `Rate?`, not plain
+  components; whether a word runs left implicit) were set aside.
+- **A section says it spawns, and the compiler enforces it** (decided 2026-11-01, decision 109).
+  Every entry is a prefab and `is` chains are `IsA`, so a word on a family or a faction reaches
+  every unit below it; but only some sections are things in the world:
+  ```csharp
+  [Section("units", Spawns = true)] public partial struct UnitEntry { … }   // gets ISpawnData<UnitEntry>
+  public SimStart Spawn<T>(Id<T> entry, long count) where T : struct, ISpawnData<T>;
+  start.Spawn(goblinFaction, 5);   // CS0315: FactionEntry isn't spawnable
+  ```
+  The generator adds the interface, refuses `Spawns` on a one-block section (LOUM1214) and
+  `ISpawnData` written by hand (LOUM1216): whether a section spawns is said in one place. Families and
+  factions are templates; units are things. Anything spawning, kept to units by convention (a
+  faction instance possible, silently), and a run-time check that the prefab has no children (a
+  property of the data, not a rule: a unit another unit `is:` stops spawning, found at start)
+  were set aside.
+- **One `Sim` constructor; tests load a tiny data set** (decided 2026-11-01, decision 110).
+  `new Sim(seed, registerComponents, data, start)` (now `new Sim(seed, data, start)`: decision
+  111) is the only way to make a `Sim`: the
+  data-less `Sim(seed, register)` goes. Loum's tests make theirs through one helper on the real
+  path, with the smallest data (`sim: { ticks_per_second: 20 }`) and `SimStart.Empty` (no
+  spawns); the sim's benchmarks will spawn their units through a start, as the game does (the
+  binding's benchmarks keep measuring a bare `World`, which is what they measure). So every test
+  covers the construction the game uses, and `ticks_per_second` always comes from the data.
+  Keeping `Sim(seed, register)` internal for Loum's tests (two paths, the game's untested by the
+  engine's tests) and keeping both public (a `Sim` whose data can be missing, against decision
+  69) were set aside.
+- **One generated `LoumGame` per game assembly, carried by its data** (decided 2026-11-01,
+  decision 111). A game's data shapes (decision 89) and its components (decision 42) come from
+  the same assembly but were handed over apart, so Messy data with another game's components
+  compiled, failing only when a `Bake` set an unregistered component. The generator now also
+  writes `LoumGame.Definition` (a `GameDefinition`: the shapes and the components' registration)
+  in each assembly; loading takes it and the loaded data keeps it:
+  ```csharp
+  var load = GameData.LoadFolder("Messy/Data", Messy.Game.LoumGame.Definition, assets: "Messy/Art");
+  var sim  = new Sim(seed, data, start);   // the components come from data.Game
+  ```
+  So the constructor of decision 110 takes only inputs: `new Sim(seed, data, start)`. The baked
+  path (`Messy.Content`, decision 82) builds its `GameData` with the same `Definition`; Loum's
+  tests use their own; a game over several assemblies combines definitions as `DataShapes.Combine`
+  does. `LoumData` and `LoumComponents` stay, as what a `Definition` is made of. Keeping both
+  arguments with a check at construction (an error only at start, only for a `Bake` that ran)
+  and leaving it as it was (the mismatch possible, an argument that isn't an input) were set
+  aside.
+  The constructor was weighed again (2026-11-01) against a staged builder
+  (`Sim.Create(seed).WithData(data).Spawn(goblin, 5).Build()`, each stage its own type, so the
+  order is still the compiler's) and a mutable sim (`new Sim(seed)`, then `RegisterComponents`,
+  `Load` and `Spawn` calls, the order checked at run time and spawns outside a tick escaping
+  saves), and kept: the start is one value that `MessyStart` already builds, and a builder would
+  only spell it again.
+- **Namespaces: the sim uses the data, both use the sim's values** (decided 2026-11-01, decision
+  113). Decision 69 makes the `Sim` (`Loum.Core`) take `GameData` (`Loum.Authoring`), while the
+  loader used `Loum.Core`'s `Rate`: the two used each other, against rule A1. The direction is now
+  `Loum.Presentation` → `Loum.Core` → `Loum.Authoring` → `Loum.Values`, `Loum.Ecs`: the sim is
+  built from the data, and the loader never sees the `Sim`. The value types both sides share,
+  `Rate` first (durations and milli-tiles to come), live in `Loum.Values` (`Loum/Values/`), which
+  uses nothing else of Loum, so a component like `NeedLimits` names a sim unit without the loader's
+  namespace. `Messy.Game` uses `Loum.Core`, `Loum.Authoring` (its declarations, since d2),
+  `Loum.Ecs` and `Loum.Values`. `Rate` moved into `Loum.Authoring` (the loader's namespace in every
+  component) and `GameData` with the ids moved down into `Loum.Core` (the whole data model and the
+  generated code's namespace moved) were set aside.
+- **A bad start is an exception at the call that's wrong** (decided 2026-11-01, decision 112).
+  With typed ids (decision 105) a start can't name what the data lacks; what's left comes from
+  code (the menu, a test, a save read back), never from the YAML, which `check` covers:
+  `MessyStart.Of(data, goblin, goblin)` throws "Pick two different factions: goblin is picked
+  twice."; `Spawn(unit, 0)` throws "A start spawns 1 to 2147483647 of a `units` entry." (an id
+  carries no key without its data); `new Sim` refuses a start from another load, before any world
+  exists. A count the YAML writes stays within what `check` allows (`recruits` is
+  `[Count(Min = 1, Max = int.MaxValue)]`), so no start the data makes can fail. Each says what to do, as the binding and `Sim.Add` do; the menu
+  leaves the first pick out of the second list, so a player never meets the first. After tick 0,
+  a unit appears only inside a tick, spawned by a system (a `Recruit` command, a granted
+  request), queued during a loop and applied in order, so `SimId`s match everywhere: a save
+  holds the units as state, and a replay (seed, data, start, commands) spawns them again. The
+  spawn API for systems is settled with the first system that spawns (recruitment). A result
+  the caller must read (`StartResult`: every caller remembering to check, its one real source,
+  an older save, settled with save and load) and a diagnostic in the data's style (no file or
+  line to point at) were set aside.
 - **The Legacy checker skips what the new loader owns** (decided 2026-11-01, decision 98). d2
   edits `GD.yaml` (a `look_schema` in `families`, `factions` and `units`, `name`,
   `description`, `icon` and `color` moved under each entry's `look`, `recruits` on factions) while the Legacy checker still checks the file (decision 71).
@@ -1050,7 +1189,8 @@ back into C# everywhere.
   (nodes, a folder of files, diagnostics with "new" and "did you mean"); d2, the `[Section]`
   and `[Word]` generator, `sim:`, and Messy's `families`, `factions`, `units` and `needs`, with
   `check` on the real data; d3, prefabs, need entities, `new Sim(seed, register, data, start)`,
-  `MessyStart` and the presentation tables, ending with `GD.yaml`'s units spawned.
+  `MessyStart`, ending with `GD.yaml`'s units spawned (the looks' public shape moved to the
+  Godot kit: decision 107).
 - **Presentation fields stay out of the world** (decided 2026-10-31, decision 72). `name`,
   `description`, `icon` and `color` are the presenter's: the loader checks them (`name`
   required, `color` a `#RRGGBB`, the others strings) and the loaded data keeps them in a table
@@ -1085,15 +1225,16 @@ back into C# everywhere.
 - **The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
   Messy the player picks two factions, and the sim starts with N units of each, N set by each
   faction in the data. The choice is a starting condition beside the seed and the data:
-  `new Sim(seed, LoumComponents.Register, data, start)`. The constructor builds the prefabs,
+  `new Sim(seed, LoumComponents.Register, data, start)` (now `new Sim(seed, data, start)`:
+  decision 111). The constructor builds the prefabs,
   then spawns what the start asks for, before any system is added; the same seed, data and
   start give the same game, and a save or replay records the start. A bad start never makes a
   `Sim`. Loum spawns what a start asks; "exactly two factions" is Messy's rule, checked in
   `Messy.Game`. Tests and benchmarks start the same way. A start command at tick 0 (the start
   isn't mid-game intent, and commands come later) and spawning from outside after construction
   (decision 69) were set aside. Loum's start is plain data (decision 77), a list of "this many
-  of that prefab" (`SimStart.Spawn("units", "goblin", 5)`); `Messy.Game`'s
-  `MessyStart.Of(data, "goblin", "orc")` checks the choice and turns each faction's `recruits`
+  of that prefab" (`SimStart.Spawn(goblin, 5)`, typed ids: decision 105); `Messy.Game`'s
+  `MessyStart.Of(data, goblin, orc)` checks the choice and turns each faction's `recruits`
   into it. A save records that list, so a replay holds even if the data's `recruits` change.
   Loum reading `recruits` itself (a Messy idea in the engine) and a hook expanding chosen
   faction ids (a callback, harder to save and test) were set aside.
@@ -1601,7 +1742,7 @@ Three levels, from the most reliable to the least:
 |---|---|---|
 | no `float` or `double` | analyzer: any use of these types (fields, locals, literals, `Math.Sqrt`...) in `Loum.Core`, `Loum.Authoring`, `Loum.Ecs` and `Messy.Game`; allowed in `Loum.Presentation`, which converts to presenter units | full |
 | `decimal` only to read `GD.yaml` | analyzer: `decimal` allowed in `Loum.Authoring` only, where design values are parsed exactly at load and converted to integers | full |
-| the sim never uses presentation code | `N:Loum.Presentation` banned in `Loum.Core`, `Loum.Authoring`, `Loum.Ecs` and `Messy.Game`; namespace direction `Loum.Presentation` → `Loum.Core`, `Loum.Authoring` → `Loum.Core` → `Loum.Ecs`, never back; `Messy.Game` uses `Loum.Core` (registration, services) and `Loum.Ecs` (queries, spans), never native code directly | full |
+| the sim never uses presentation code | `N:Loum.Presentation` banned in `Loum.Core`, `Loum.Authoring`, `Loum.Ecs` and `Messy.Game`; namespace direction `Loum.Presentation` → `Loum.Core` → `Loum.Authoring` → `Loum.Values`, `Loum.Ecs`, never back (decision 113); `Messy.Game` uses `Loum.Core` (the sim, systems), `Loum.Authoring` (its data declarations), `Loum.Ecs` (queries, spans) and `Loum.Values` (sim units), never native code directly | full |
 | no `System.Random`, `DateTime.Now`, `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid` | BannedApiAnalyzers | full |
 | no `Parallel`, `Task.Run`, `Thread` | BannedApiAnalyzers | full |
 | no Godot or Unity references | analyzer on referenced assemblies and namespaces, plus the project structure | full |
@@ -1955,10 +2096,13 @@ and every game's own rules (`Messy.Game` is C# by design).
 ## Status
 
 Implemented: the binding (`Loum.Ecs`, `Loum.Interop`, `loum_native`), the component and query
-generators, `Loum.Core`'s tick core (decisions 61 to 63), and steps d1 and d2 of the first loading
-slice (decision 86: the data nodes, a folder of files, the diagnostics; the `[Section]` and
-`[Word]` generator and its one reader, `sim:`, looks, Messy's `families`, `factions`, `units` and
-`needs`, `Messy/Cli check` on the real data; decisions 88 to 103). The rest of this file is the plan. The C# `Core/Core/Sim` and
+generators, `Loum.Core`'s tick core (decisions 61 to 63), and the first loading slice (decision
+86): d1, the data nodes, a folder of files, the diagnostics; d2, the `[Section]` and `[Word]`
+generator and its one reader, `sim:`, looks, Messy's `families`, `factions`, `units` and `needs`,
+`Messy/Cli check` on the real data (decisions 88 to 103); d3, `new Sim(seed, data, start)`
+building one prefab per entry with each word's `Bake`, an entity per need, `LoumGame.Definition`,
+`SimStart` and `MessyStart`, ending with `GD.yaml`'s units spawned (decisions 104 to 112). The
+rest of this file is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
 How the decision was reached (2026-10-26): four options were compared in
@@ -1972,10 +2116,11 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: d3 of the first loading slice (decision 86), the content bake (decision
-84), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: the content bake (decision 84), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between
-two ticks never leaves a value out of range. Later, when the code needs them: the
+two ticks never leaves a value out of range; with the map layout, how a start gives each spawn
+its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
+hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the
 avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83).

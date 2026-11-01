@@ -38,10 +38,12 @@ public sealed class IdMap<TKey, TValue> where TKey : struct, ISectionData<TKey> 
 
 /// <summary>
 /// One of the keys the designer picks under a keyed word: a need, <c>hunger</c>. Keys are numbered
-/// in ordinal order across all the data, so the same data gives the same keys.
+/// in ordinal order across all the data, so the same data gives the same keys. A class, as
+/// <see cref="Id{T}"/> is (decision 106): the loaded data makes one per key, so a key from another
+/// load is refused rather than read as another key.
 /// </summary>
 /// <typeparam name="T">The word's data type, <c>NeedData</c>.</typeparam>
-public readonly record struct WordKey<T> where T : struct, IWordData<T>
+public sealed class WordKey<T> where T : struct, IWordData<T>
 {
     internal WordKey(int index) => Index = index;
 
@@ -116,10 +118,11 @@ internal sealed class WordValues<T> where T : struct, IWordData<T>
     /// <summary>Adds a key's value as read.</summary>
     public void AddPending(string key, T data) => _pending.Add((key, data));
 
-    /// <summary>Numbers the keys once every entry is read, in the order of their numbers.</summary>
-    public void Number(IReadOnlyDictionary<string, int> numbers)
+    /// <summary>Gives each value its key once every entry is read, in the order of the keys.</summary>
+    /// <param name="keys">The load's one key object per key, by its text.</param>
+    public void Number(IReadOnlyDictionary<string, WordKey<T>> keys)
     {
-        _items = [.. _pending.Select(item => (new WordKey<T>(numbers[item.Key]), item.Data))];
+        _items = [.. _pending.Select(item => (keys[item.Key], item.Data))];
         Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
     }
 }

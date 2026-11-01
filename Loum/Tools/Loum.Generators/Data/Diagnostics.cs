@@ -74,4 +74,19 @@ internal static class Diagnostics
         "LOUM1213", "A data field has a key of its own",
         "{0}.{1} would be read from `{2}`, which is {3} key: rename the field",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SingleSpawns = new(
+        "LOUM1214", "Only a section of entries spawns",
+        "{0} is a one-block section: Spawns is for a section of entries that are things in the world (decision 109)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor BakeSignature = new(
+        "LOUM1215", "A word's Bake has the generator's signature",
+        "{0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor SpawnsByHand = new(
+        "LOUM1216", "A section spawns through its attribute",
+        "{0} implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109)",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 }

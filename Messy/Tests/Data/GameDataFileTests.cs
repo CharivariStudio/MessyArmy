@@ -1,5 +1,5 @@
 using Loum.Authoring;
-using Loum.Core;
+using Loum.Values;
 using Messy.Game;
 
 namespace Messy.Tests.Data;
@@ -10,7 +10,7 @@ public sealed class GameDataFileTests
     private static readonly string Root = FindRoot();
 
     private static readonly DataLoad Load =
-        GameData.LoadFolder(Path.Combine(Root, "Messy", "Data"), LoumData.Shapes, Path.Combine(Root, "Messy", "Art"));
+        GameData.LoadFolder(Path.Combine(Root, "Messy", "Data"), LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
 
     // The repo root, found from the test's folder upward: the data is read where it's written.
     private static string FindRoot()
@@ -20,7 +20,7 @@ public sealed class GameDataFileTests
         throw new InvalidOperationException("Messy.slnx isn't above the test's folder: run the tests from the repo.");
     }
 
-    private static GameData Data => Load.Data ?? throw new InvalidOperationException(
+    internal static GameData Data => Load.Data ?? throw new InvalidOperationException(
         "The data has errors: " + string.Join("\n", Load.Diagnostics.Where(d => d.Severity == Severity.Error)));
 
     [Fact]

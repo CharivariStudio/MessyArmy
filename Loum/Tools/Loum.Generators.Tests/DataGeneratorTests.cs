@@ -1,3 +1,4 @@
+using Loum.Generators.Components;
 using Loum.Generators.Data;
 
 namespace Loum.Generators.Tests;
@@ -8,14 +9,15 @@ namespace Loum.Generators.Tests;
 /// </summary>
 public sealed class DataGeneratorTests
 {
-    // Every kind of field, in two files: a section with a check, a one-block section, two words.
+    // Every kind of field, in two files: a section that spawns with a check, a one-block section,
+    // two words, one with a Bake.
     private static readonly string[] AcceptedShapes =
     [
         """
         using Loum.Authoring;
-        using Loum.Core;
+        using Loum.Values;
         namespace Game.Rules;
-        [Section("map_objects")]
+        [Section("map_objects", Spawns = true)]
         public partial struct MapObjectEntry
         {
             public Id<FactionEntry> Is;
@@ -34,10 +36,15 @@ public sealed class DataGeneratorTests
         """,
         """
         using Loum.Authoring;
-        using Loum.Core;
+        using Loum.Values;
         namespace Game.Rules;
         [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)])]
-        public partial struct NeedData { [Percent(Min = 0, Max = 100)] public long Start; [Rate(UnitKind.Percent, Min = 0)] public Rate? Decay; }
+        public partial struct NeedData
+        {
+            [Percent(Min = 0, Max = 100)] public long Start;
+            [Rate(UnitKind.Percent, Min = 0)] public Rate? Decay;
+            private static void Bake(in NeedData need, WordBake bake) { }
+        }
         [Word("glows", On = [typeof(MapObjectEntry), typeof(FactionEntry)])]
         public partial struct GlowData { [Count] public long LightRadius; }
         """,
@@ -50,9 +57,32 @@ public sealed class DataGeneratorTests
     [Fact]
     public void The_generated_code_compiles()
     {
-        var (files, problems) = Generate.CompileWithOutput(new DataGenerator(), AcceptedShapes);
-        Assert.Equal(7, files);   // six declarations and the list
+        // With the components generator, as a build runs both: LoumGame uses its LoumComponents.
+        var (files, problems) = Generate.CompileWithOutput([new DataGenerator(), new ComponentsGenerator()], AcceptedShapes);
+        Assert.Equal(9, files);   // six declarations, the list, the game, the components
         Assert.Empty(problems);
+    }
+
+    [Fact]
+    public void Only_an_entry_of_a_section_that_spawns_can_be_in_a_start()
+    {
+        var (_, problems) = Generate.CompileWithOutput([new DataGenerator(), new ComponentsGenerator()],
+            """
+            using Loum.Authoring;
+            using Loum.Core;
+            namespace Game.Rules;
+            [Section("factions")] public partial struct FactionEntry { }
+            [Section("units", Spawns = true)] public partial struct UnitEntry { public Id<FactionEntry> Is; }
+            public static class Starts
+            {
+                public static SimStart Of(Id<UnitEntry> unit, Id<FactionEntry> faction) =>
+                    SimStart.Empty.Spawn(unit, 5).Spawn(faction, 5);
+            }
+            """);
+
+        var problem = Assert.Single(problems);
+        Assert.Equal("CS0315", problem.Id);   // FactionEntry isn't ISpawnData<FactionEntry> (decision 109)
+        Assert.Equal(8, problem.Location.GetLineSpan().StartLinePosition.Line);   // the Spawn(faction, 5) line, from 0
     }
 
     [Fact]
@@ -78,6 +108,10 @@ public sealed class DataGeneratorTests
             [Word("lights", On = [typeof(OrcEntry)])] public partial struct LightData { private static void Check(in LightData d, Id<OrcEntry> self, DataCheck check) { } }
             [Section("generics")] public partial struct GenericEntry<T> { }
             [Section("hiddens")] file partial struct HiddenEntry { }
+            [Section("worlds", Single = true, Spawns = true)] public partial struct WorldSettings { }   // one block: never spawned
+            [Word("sounds", On = [typeof(OrcEntry)])] public partial struct SoundData { private static void Bake(SoundData d) { } }
+            [Section("rocks")] public partial struct RockEntry { private static void Bake(in RockEntry r, WordBake bake) { } }   // a section has no Bake
+            [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
             """));
 
     [Fact]
@@ -85,7 +119,7 @@ public sealed class DataGeneratorTests
         Verify(Generate.Run(new DataGenerator(),
             """
             using Loum.Authoring;
-            using Loum.Core;
+            using Loum.Values;
             namespace Game.Rules;
             [Section("units")]
             public partial struct UnitEntry

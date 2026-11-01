@@ -29,9 +29,16 @@ internal static class Generate
     /// (CS8785) with no file.
     /// </summary>
     internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(IIncrementalGenerator generator,
+        params string[] sources) => CompileWithOutput([generator], sources);
+
+    /// <summary>
+    /// As <see cref="CompileWithOutput(IIncrementalGenerator, string[])"/>, with several generators
+    /// run together, as a build runs them: what one writes may use what another writes.
+    /// </summary>
+    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(IIncrementalGenerator[] generators,
         params string[] sources)
     {
-        var driver = CSharpGeneratorDriver.Create(generator)
+        var driver = CSharpGeneratorDriver.Create(generators)
             .RunGeneratorsAndUpdateCompilation(Compile("Game.Rules", sources), out var output, out var run);
         var files = driver.GetRunResult().GeneratedTrees.Length;
         // The run's warnings too (CS8785: the generator threw); the sources' own warnings (a field

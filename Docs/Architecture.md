@@ -73,7 +73,7 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 | `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
 | `Loum.Generators` | C# (Roslyn, `netstandard2.0`) | the generators: a game's constants from its data, queries, component registration |
-| `Messy.Content` | C# (generated) | Messy's constants, typed commands and command/event kinds, generated from its `GD.yaml` |
+| `Messy.Content` | C# (generated) | our content, baked from `Messy/Data` by the build (`BakedContent.Data`, decisions 115 and 123); then the handles (decision 117), typed commands and command/event kinds |
 | `loum_godot` | C# (Godot addon) | the Godot kit |
 | `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
 
@@ -1424,6 +1424,36 @@ back into C# everywhere.
   82) is a hash of the dump. Field-by-field equality through the shapes (a failure saying only
   where, the values still to print) and equality generated per struct (a second generated artifact
   per declaration, kept in step with the reader by hand) were set aside.
+- **The build runs the bake as the built `Messy.Cli`, in a process of its own** (decided
+  2026-11-01, decision 123). `Messy.Content` references `Messy.Cli` to build it first
+  (`ReferenceOutputAssembly="false"`), and its target `Exec`s `dotnet Messy.Cli.dll bake`: the
+  code path `check` and the tests' `bake` use, a fresh process each time, so no DLL stays locked
+  and `Messy.Game`'s code is never stale. `Exec` reads lines in MSBuild's format as errors and
+  warnings, so decision 116 is the Cli printing them so. A stamp skips it unless a YAML file or the
+  code changed, as decision 60 does. `Messy.Cli` can then never reference `Messy.Content`: the CLI
+  is a dev tool, which loads the YAML. An MSBuild task assembly referencing `Loum` and
+  `Messy.Game` (no process start, but MSBuild's and Rider's reused nodes keep the DLLs loaded:
+  locked files on Windows, a bake running old code after a change) and a separate bake tool
+  project (a second front end over `DataCommands`, for a need there is none of) were set aside.
+- **A data warning fails the build through one MSBuild code** (decided 2026-11-01, decision
+  124). `TreatWarningsAsErrors` covers the C# compiler only, so a warning `Exec` reads from the
+  bake would show and pass. The bake prints every item with the code `LOUMDATA`
+  (`/…/Messy/Data/GD.yaml(460,9,460,13): warning LOUMDATA: ...`, decision 125), and `Messy.Content` sets
+  `MSBuildWarningsAsErrors` to `LOUMDATA`: Rider shows a warning as a warning at its line, and the
+  build fails on it, as decision 116 asks. One code for all, since the message says what's wrong;
+  "new" stays a plain message. A code per severity (`LOUMDATA1`, `LOUMDATA2`: the word `error` or
+  `warning` said twice) and the bake printing warnings as errors itself (Rider showing a warning
+  as an error, the policy in a CLI flag rather than the build) were set aside.
+- **`bake` prints for MSBuild, `check` for a person** (decided 2026-11-01, decision 125). The two
+  print the same messages; only the place and the severity are written for their reader. `bake`,
+  read by the build, writes MSBuild's format with an absolute path and the range, so Rider jumps
+  to it whatever folder the build runs in:
+  `/…/Messy/Data/GD.yaml(460,9,460,13): warning LOUMDATA: ...`. `check`, read by a person, keeps
+  `Messy/Data/GD.yaml:460:9: warning: ...`, the form terminals link. Both print every error and
+  warning; `bake` prints only the count of "new" items, `check` lists them (decision 116). Both
+  in MSBuild's format (a code and absolute paths in the designer's command, a form terminals
+  don't always link) and a `--msbuild` flag on `bake` (a flag kept working for a command people
+  hardly run by hand) were set aside.
 - **A mod adds, and changes ours only through existing mechanisms** (decided 2026-10-31,
   decision 83). A mod adds units, factions, buildings, needs and requests, and its entries may
   `is:` ours (a `goblin_shaman` that `is: goblin`). It changes our behaviour only with what the
@@ -1920,6 +1950,38 @@ Three levels, from the most reliable to the least:
   (layout left to each writer: two shapes of the same call both pass) and Rider's formatter in CI
   through `jb cleanupcode` (heavy, slow, tied to JetBrains' tools) were set aside.
 
+- **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
+  `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 90 --min-native 90`: coverlet's C# and the
+  pinned clang's source-based native coverage, measured apart, each failing the run below 90 % of
+  its lines, so good C# numbers can't hide untested C++. The HTML report is kept with the run. A
+  floor is raised by hand, in the commit that earns it. A report only (nobody opens an artifact on
+  a green run: a slow drop unseen) and a ratchet on a committed baseline (every commit touching
+  coverage also edits the baseline, and a refactor removing covered lines fails it) were set aside.
+  The C# floor names the assemblies it covers (`Loum`, `Loum.Analyzers`, `Loum.Generators`,
+  `Messy.Game`): one coverlet fails to instrument is only a warning in its log, and a floor
+  passing on what's left would measure nothing (coverlet 6 skipped `Loum` so). Native lines are
+  counted once each, as the HTML report does (`llvm-cov report` counts a lambda's lines twice).
+- **The native code's first gap is closed by tests, not by the floor** (decided 2026-11-01,
+  decision 127). The first native measure was under 90 %, all of it in `allocations.cpp`: the
+  forms of `operator new` and `delete` our code never calls (array, `nothrow`, aligned), there so
+  no allocation goes uncounted (decisions 51 and 52), and out of C#'s reach. They get tests of
+  their own (decision 128). Leaving the file out of the measure (a bug in a form never seen),
+  counting with `llvm-cov`'s higher number (the forms still untested) and an 85 % floor were set
+  aside.
+- **Native tests are a plain executable that `Loum.Tests` runs** (decided 2026-11-01, decision
+  128). `loum_native_tests` (`Loum/Native/tests`) is built by every preset from our compiled
+  sources and Flecs, each compiled once for both (the library keeps its `operator new` to itself,
+  so a test can't reach it through it), with our sources' strictness and clang-tidy, and on every
+  build, on purpose: a test that no longer compiles fails it at once. Its one tool is `check()`;
+  a failed check prints its place to stderr without allocating (the allocator may be what's
+  under test). In the sanitized run it has LeakSanitizer on, which the .NET host can't. `NativeTests.cs` runs it beside the library under test
+  (`LOUM_NATIVE_DIR`'s, else the copy beside the tests), so every build `dotnet test` already
+  runs (Release, Flecs debug, sanitized, coverage, Linux and Windows) runs it too, with no CI
+  step of its own. What C# can reach is still tested from C# (CppRules T1); this is for the
+  rest (T3). CTest in steps of its own (each variant to wire up, one easily forgotten) and
+  doctest (a dependency and C++ idiom for a handful of tests; worth it once kernels have tests)
+  were set aside.
+
 ### Setup
 
 - `Loum.Analyzers` targets `netstandard2.0` (Roslyn requires it) and is tested in
@@ -2221,8 +2283,12 @@ generators, `Loum.Core`'s tick core (decisions 61 to 63), and the first loading 
 generator and its one reader, `sim:`, looks, Messy's `families`, `factions`, `units` and `needs`,
 `Messy/Cli check` on the real data (decisions 88 to 103); d3, `new Sim(seed, data, start)`
 building one prefab per entry with each word's `Bake`, an entity per need, `LoumGame.Definition`,
-`SimStart` and `MessyStart`, ending with `GD.yaml`'s units spawned (decisions 104 to 112). The
-rest of this file is the plan. The C# `Core/Core/Sim` and
+`SimStart` and `MessyStart`, ending with `GD.yaml`'s units spawned (decisions 104 to 113). The
+bake (decision 118): b1, the `GameDataBuilder`, `Messy/Cli bake` and the canonical dump, the
+start's picks as a set (decisions 114, 119 and 120); b2, the build step: `Messy.Content` bakes
+`Messy/Data` before compilation through `Loum/Tools/Bake/Bake.targets`, each data error and
+warning failing the build at its line (decisions 115, 116 and 123 to 125). The rest of this file
+is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
 How the decision was reached (2026-10-26): four options were compared in
@@ -2236,7 +2302,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: the content bake (decision 84) in steps b1 to b3 (decision 118), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: b3, the handles (decision 117), then C# style by tools (decisions 121 and 122), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between

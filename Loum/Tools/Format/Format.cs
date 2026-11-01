@@ -1,4 +1,4 @@
-// Lays out our C++ (Loum/Native/src) with the pinned clang-format and Loum/Native/.clang-format
+// Lays out our C++ (Loum/Native/src and tests) with the pinned clang-format and Loum/Native/.clang-format
 // (CppRules.md S5). Run from anywhere, after `dotnet build` has fetched the toolchain:
 //
 //   dotnet run --file Loum/Tools/Format/Format.cs               formats the files in place
@@ -24,7 +24,8 @@ if (!File.Exists(exe))
     return 1;
 }
 
-var files = Directory.GetFiles(Path.Combine(native, "src"), "*.*", SearchOption.AllDirectories)
+var files = new[] { "src", "tests" }   // our sources and the native tests (decision 128)
+    .SelectMany(folder => Directory.GetFiles(Path.Combine(native, folder), "*.*", SearchOption.AllDirectories))
     .Where(f => f.EndsWith(".cpp") || f.EndsWith(".hpp"))
     .Order(StringComparer.Ordinal)
     .ToArray();

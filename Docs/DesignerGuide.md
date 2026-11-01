@@ -310,6 +310,10 @@ warning with its file, line and column. Then it lists what isn't implemented yet
 word, with every place each one is used. Today it reads `sim`, `families`, `factions`, `units`
 and the `needs` word; every other section and word is on that list.
 
+**The build checks it too.** Building the game (`dotnet build`, or Build in Rider) runs the same
+checks before it compiles: an error *or a warning* in the data fails the build, with a link to
+its line, so data with a warning never ships. A new word doesn't: it only shows in the build log.
+
 The second is the old checker. It still covers the sections the new one doesn't read yet, so run
 both until it retires. It differs in a few ways:
 

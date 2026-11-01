@@ -1,0 +1,29 @@
+// check.hpp: the native tests' one tool (CppRules T3, decision 128). No framework: a test is a
+// function that calls `check`, and main runs them; a failed check prints its place and what
+// failed, and the run exits non-zero. Loum.Tests runs the executable (NativeTests.cs).
+
+#ifndef LOUM_TESTS_CHECK_HPP
+#define LOUM_TESTS_CHECK_HPP
+
+#include <source_location>
+#include <string_view>
+
+namespace loum::tests {
+
+// Writes `text` to stderr, unbuffered, so nothing written is lost if a later check aborts the
+// process (a sanitizer finding), and without allocating: the allocator may be what's under test.
+auto say(std::string_view text) noexcept -> void;
+
+// Records `what` as failed unless `holds`, with the place of the check.
+auto check(bool holds, std::string_view what, std::source_location where = std::source_location::current()) noexcept
+    -> void;
+
+// How many checks have failed so far: the run's result.
+[[nodiscard]] auto failures() noexcept -> int;
+
+// The tests of each file, run by main.
+auto allocations_tests() -> void;
+
+}   // namespace loum::tests
+
+#endif

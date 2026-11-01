@@ -1,20 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Generated only: constants, typed commands and kinds, written from Data/GD.yaml by
-       Loum.Generators at build time. No handwritten code here. -->
+  <!-- Generated only: our content, baked from Messy/Data by Messy.Cli before compilation
+       (decisions 115 and 123), as Messy.Content.BakedContent.Data. No handwritten code here. -->
 
   <PropertyGroup>
     <RootNamespace>Messy.Content</RootNamespace>
+    <!-- A data warning fails the build, as a C# warning does (decisions 116 and 124). -->
+    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);LOUMDATA</MSBuildWarningsAsErrors>
+    <LoumBakeCli>$(MSBuildThisFileDirectory)../Cli/Messy.Cli.csproj</LoumBakeCli>
+    <LoumBakeWorkingDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))</LoumBakeWorkingDirectory>
+    <LoumBakeData>Messy/Data</LoumBakeData>
+    <!-- The assets root Messy.Cli reads (Messy/Cli/Program.cs): the two name the same folder. -->
+    <LoumBakeAssets>Messy/Art</LoumBakeAssets>
+    <LoumBakeNamespace>Messy.Content</LoumBakeNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <AdditionalFiles Include="../Data/GD.yaml" />
+    <ProjectReference Include="../../Loum/Loum.csproj" />
+    <ProjectReference Include="../Game/Messy.Game.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <ProjectReference Include="../../Loum/Loum.csproj" />
-    <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
-                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-  </ItemGroup>
+  <Import Project="../../Loum/Tools/Bake/Bake.targets" />
 
 </Project>

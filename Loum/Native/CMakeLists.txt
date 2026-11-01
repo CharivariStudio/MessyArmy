@@ -23,15 +23,27 @@ add_library(loum_sources OBJECT
   src/ecs/iterations.cpp
   src/ecs/world_state.cpp
   src/ecs/loum_ecs.cpp)
-target_include_directories(loum_sources PRIVATE include src)   # src: headers shared inside the library (status.hpp)
-target_include_directories(loum_sources SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header
-target_compile_definitions(loum_sources PRIVATE LOUM_BUILDING)
-if(MSVC)
-  target_compile_options(loum_sources PRIVATE /W4 /WX /permissive-)
-else()
-  target_compile_options(loum_sources PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
-                                              -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
-endif()
+
+# The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
+# new our code never calls. Their own sources get the same strictness as ours; the executable
+# links our compiled sources and Flecs directly, since the library keeps its operator new to
+# itself. Loum.Tests runs it beside the library under test (NativeTests.cs).
+add_library(loum_test_sources OBJECT
+  tests/main.cpp
+  tests/check.cpp
+  tests/allocations_tests.cpp)
+
+foreach(target loum_sources loum_test_sources)
+  target_include_directories(${target} PRIVATE include src)   # src: headers shared inside the library (status.hpp)
+  target_include_directories(${target} SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header
+  target_compile_definitions(${target} PRIVATE LOUM_BUILDING)   # the tests link our code in: nothing is imported
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion
+                                             -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
+  endif()
+endforeach()
 
 # clang-tidy (.clang-tidy, rules in CppRules.md) checks our sources as they compile; a finding
 # fails the build like a warning does. Only the pinned toolchain's clang-tidy is used, never one
@@ -44,18 +56,26 @@ if(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR AND WIN32)
 elseif(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR)
   find_program(LOUM_CLANG_TIDY_EXE clang-tidy PATHS ${LOUM_LLVM_DIR}/bin NO_DEFAULT_PATH)
   if(LOUM_CLANG_TIDY_EXE)
-    set_target_properties(loum_sources PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")
+    set_target_properties(loum_sources loum_test_sources PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")
   else()
     message(WARNING "The pinned toolchain has no clang-tidy: our sources aren't checked here (CI checks them).")
   endif()
 endif()
 
-add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> ${FLECS_DIR}/flecs.c)
-target_include_directories(loum_native PRIVATE include ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
+# Flecs, compiled once for the library and the tests.
+add_library(flecs_objects OBJECT ${FLECS_DIR}/flecs.c)
+target_include_directories(flecs_objects PRIVATE ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
+
+add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:flecs_objects>)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler
 
+# Built with the library on every build, on purpose: a test that no longer compiles fails the
+# build at once, as the library's own code would.
+add_executable(loum_native_tests
+  $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
+
 # Determinism: no contraction into FMA, no fast math (see "Determinism"), for Flecs and for us.
-foreach(target loum_sources loum_native)
+foreach(target loum_sources loum_test_sources flecs_objects)
   if(MSVC)
     target_compile_options(${target} PRIVATE /fp:precise /utf-8)
   else()
@@ -64,9 +84,11 @@ foreach(target loum_sources loum_native)
 endforeach()
 if(WIN32)
   target_link_libraries(loum_native PRIVATE ws2_32 dbghelp)
+  target_link_libraries(loum_native_tests PRIVATE ws2_32 dbghelp)
 endif()
 if(MINGW)
   target_link_options(loum_native PRIVATE -static)   # no C++ runtime DLL to ship
+  target_link_options(loum_native_tests PRIVATE -static)   # runs from any folder
 elseif(UNIX AND NOT APPLE)
   target_link_options(loum_native PRIVATE -static-libstdc++ -static-libgcc)
   # Only loum_* is exported, and every other symbol binds inside the library: so our operator new
@@ -86,6 +108,7 @@ if(LOUM_COVERAGE)
   endif()
   target_compile_options(loum_sources PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(loum_native PRIVATE -fprofile-instr-generate)
+  target_link_options(loum_native_tests PRIVATE -fprofile-instr-generate)   # the tests' own code isn't measured
 endif()
 
 # Sanitizers (the clang-sanitize preset, Linux): AddressSanitizer and UBSan on Flecs and on our
@@ -106,9 +129,12 @@ if(LOUM_SANITIZE)
   if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "LOUM_SANITIZE needs Clang on Linux")
   endif()
-  foreach(target loum_sources loum_native)
+  foreach(target loum_sources loum_test_sources flecs_objects)
     target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
                                              -fno-omit-frame-pointer)
   endforeach()
+  # The shared runtime for the tests too: they run inside the test process's environment, where
+  # the Sanitize tool preloads it, and a second, static copy would clash with it.
   target_link_options(loum_native PRIVATE -fsanitize=address,undefined -shared-libsan)
+  target_link_options(loum_native_tests PRIVATE -fsanitize=address,undefined -shared-libsan)
 endif()

@@ -105,7 +105,7 @@ public sealed class DataCommandsTests : IDisposable
         var (code, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "out.cs"), "Not A Namespace");
 
         Assert.Equal(1, code);
-        Assert.StartsWith("Not baked: `Not A Namespace` isn't a namespace", output.Split('\n')[^2]);
+        Assert.StartsWith("bake: error LOUMDATA: Not baked: `Not A Namespace` isn't a namespace", output.Split('\n')[^2]);
     }
 
     [Fact]
@@ -119,5 +119,51 @@ public sealed class DataCommandsTests : IDisposable
         Assert.Equal(1, code);
         Assert.Contains("Not baked: the data has 1 error(s).", output);
         Assert.False(File.Exists(file));
+    }
+
+    [Fact]
+    public void Bake_prints_each_error_for_MSBuild_and_only_counts_the_to_dos()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: {} }\n");
+
+        var (code, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "Content.g.cs"), "Game.Baked");
+
+        Assert.Equal(1, code);
+        var path = Path.Combine(_folder.FullName, "data.yaml");
+        Assert.Equal($"""
+            {path}(5,14,5,18): error LOUMDATA: `brut` isn't in `families`: did you mean `brute`?
+            1 not implemented yet: `check` lists them.
+            Not baked: the data has 1 error(s).
+
+            """.Replace("\r\n", "\n"), output);
+    }
+
+    [Fact]
+    public void Bake_keeps_each_message_on_one_line()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfactions:\n  orc: { is: \"no\\nwarning: here\", traits: {} }\n");
+
+        var (_, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "Content.g.cs"), "Game.Baked");
+
+        var line = Assert.Single(output.Split('\n'), l => l.Contains("LOUMDATA", StringComparison.Ordinal));
+        Assert.Contains("no\\nwarning: here", line);
+    }
+
+    [Fact]
+    public void Bake_of_a_missing_folder_is_an_error_MSBuild_reads()
+    {
+        var (code, output) = Run("bake", Path.Combine(_folder.FullName, "none"), Path.Combine(_folder.FullName, "out.cs"), "Game.Baked");
+
+        Assert.Equal(1, code);
+        Assert.StartsWith("bake: error LOUMDATA: ", output);
+    }
+
+    [Fact]
+    public void Bake_writes_a_warning_as_an_MSBuild_warning()
+    {
+        var warning = new Diagnostic(Severity.Warning, "worth a look", new SourceRange("a.yaml", 2, 3, 2, 5));
+
+        Assert.Equal($"{Path.Combine(_folder.FullName, "a.yaml")}(2,3,2,5): warning LOUMDATA: worth a look",
+            DataCommands.BuildLine(_folder.FullName, warning));
     }
 }

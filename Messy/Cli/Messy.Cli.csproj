@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Messy's data commands (check; bake and run to come): Loum's DataCommands with Messy's
-       declarations (decision 93). Run from the repo root, see CLAUDE.md. -->
+  <!-- Messy's data commands (check and bake; run to come): Loum's DataCommands with Messy's
+       declarations (decision 93). Run from the repo root, see CLAUDE.md; Messy.Content's build
+       runs bake. -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>

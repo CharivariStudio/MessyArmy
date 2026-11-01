@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- Which native build a project uses, said once: Native.targets builds and copies the library
+       from it, and Loum.Tests copies loum_native_tests from the same folder (decision 128), so
+       the tests beside the library are always the same preset's. -p:LoumNativePreset=<preset>
+       picks another. -->
+
+  <PropertyGroup>
+    <LoumNativePreset Condition="'$(LoumNativePreset)' == ''">clang</LoumNativePreset>
+    <LoumNativeBuildDir>$(MSBuildThisFileDirectory)../../artifacts/native/$(LoumNativePreset)</LoumNativeBuildDir>
+    <LoumNativeTestsFile>loum_native_tests</LoumNativeTestsFile>
+    <LoumNativeTestsFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">loum_native_tests.exe</LoumNativeTestsFile>
+  </PropertyGroup>
+
+</Project>

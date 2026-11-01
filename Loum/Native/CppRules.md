@@ -1,7 +1,7 @@
 # C++ rules for loum_native
 
-The rules every change under `Loum/Native/src` follows (decisions 33 and 34 in
-`Docs/Architecture.md`). Two things check them:
+The rules every change under `Loum/Native/src` and `Loum/Native/tests` follows (decisions 33
+and 34 in `Docs/Architecture.md`). Two things check them:
 
 - **clang-tidy** (`.clang-tidy`), on every build and in CI, as errors: everything a tool can see.
   The rules it covers are marked *(tidy)*.
@@ -112,12 +112,13 @@ So the headers keep the form it reads:
   Loum/Tools/Format/Format.cs` (or the IDE, which reads the same file); CI fails on code that
   isn't. *(clang-format)*
 
-## T: tests
-
 - **S6.** `const` by default: every variable, reference, pointee, member function and reference
   parameter that isn't written is `const`, and so is every pointer in the C headers that the
   function only reads (`const void* value`). *(tidy: locals, pointees, member functions, pointer
   parameters; the reviewer: reference parameters and the C headers)*
+
+## T: tests
+
 - **T1.** Every status a native function can return has a test from C# that provokes it.
 - **T2.** The tests run against two native builds: the Release library (what ships: no Flecs
   asserts, only our checks guard it) and the debug one (`-p:LoumNativePreset=clang-debug`: Flecs'
@@ -125,3 +126,7 @@ So the headers keep the form it reads:
   third: AddressSanitizer and UBSan on Flecs and ours (`dotnet run --file
   Loum/Tools/Sanitize/Sanitize.cs`, decision 53), where a memory error or undefined behaviour
   aborts the run.
+- **T3.** What C# can't reach (the forms of `operator new` our code never calls, internal
+  helpers) is tested in `loum_native_tests` (`tests/`, decision 128): a function per behaviour,
+  named as a sentence of what holds, calling `check()`. `Loum.Tests` runs it against each of the
+  builds of T2, so it needs no step of its own.

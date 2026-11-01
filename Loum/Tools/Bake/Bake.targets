@@ -1,0 +1,102 @@
+<Project>
+
+  <!-- A game's content baked into C# before compilation (decisions 115, 116 and 123 to 125): the
+       game's own CLI, built first and run in a process of its own, runs `bake` on the data and
+       writes Content.g.cs under obj/. Reruns only when a data file, an asset, the CLI's code, the
+       bake's arguments or this file is newer than its stamp; the file itself is rewritten only
+       when its text changes. Each error and warning comes back in MSBuild's format, at its YAML
+       line. Imported by the content project, which sets, before the import:
+         LoumBakeCli               the game's CLI project (Messy/Cli)
+         LoumBakeWorkingDirectory  where the CLI runs: its relative paths (the assets) start there
+         LoumBakeData              the data folder, relative to that directory
+         LoumBakeAssets            the assets folder, relative to it too, the one the CLI reads:
+                                   a deleted asset rebakes
+         LoumBakeNamespace         the generated class's namespace -->
+
+  <ItemGroup>
+    <!-- Built first, never referenced, nothing of it copied (Private): the bake runs it, and its
+         launcher files have no place in the game's output. -->
+    <ProjectReference Include="$(LoumBakeCli)" ReferenceOutputAssembly="false" Private="false" />
+    <!-- The data is this project's input: IDE up-to-date checks see a YAML edit, and the files
+         show in the project. -->
+    <UpToDateCheckInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
+    <UpToDateCheckInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeAssets)/**" Condition="'$(LoumBakeAssets)' != ''" />
+    <None Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" Link="Data/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Where everything is: the CLI's dll once it's built, the dotnet to run it, and the file in
+       obj/, known only once the SDK has set IntermediateOutputPath, so set here, in a target, as
+       absolute paths. -->
+  <Target Name="LoumBakePaths" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="$(LoumBakeCli)" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" PropertyName="_LoumBakeCliDll" />
+    </MSBuild>
+    <PropertyGroup>
+      <!-- The dotnet running this build, else the SDK's own: the pinned SDK in .dotnet/ runs the
+           CLI too, never a system dotnet that may lack its runtime. -->
+      <_LoumBakeDotnet>$(DOTNET_HOST_PATH)</_LoumBakeDotnet>
+      <_LoumBakeDotnet Condition="'$(_LoumBakeDotnet)' == '' and '$(OS)' == 'Windows_NT'">$(NetCoreRoot)dotnet.exe</_LoumBakeDotnet>
+      <_LoumBakeDotnet Condition="'$(_LoumBakeDotnet)' == ''">$(NetCoreRoot)dotnet</_LoumBakeDotnet>
+      <LoumBakeFile>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'Content.g.cs'))</LoumBakeFile>
+      <_LoumBakeStamp>$(LoumBakeFile).stamp</_LoumBakeStamp>
+      <_LoumBakeList>$(LoumBakeFile).inputs</_LoumBakeList>
+    </PropertyGroup>
+    <ItemGroup>
+      <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
+      <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeAssets)/**" Condition="'$(LoumBakeAssets)' != ''" />
+      <_LoumBakeTool Include="$([System.IO.Path]::GetDirectoryName('$(_LoumBakeCliDll)'))/*.dll" />
+      <!-- The arguments, then which files there are: a changed namespace, or a file deleted or
+           renamed (which file times alone miss), changes this list, so the bake reruns. -->
+      <_LoumBakeListLine Include="data=$(LoumBakeData);assets=$(LoumBakeAssets);namespace=$(LoumBakeNamespace)" />
+      <_LoumBakeListLine Include="@(_LoumBakeInput->'%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_LoumBakeList)" Lines="@(_LoumBakeListLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <!-- A missing file is rebaked even when its stamp is newer than the inputs. -->
+    <Delete Files="$(_LoumBakeStamp)" Condition="!Exists('$(LoumBakeFile)')" />
+  </Target>
+
+  <!-- Bakes when an input changed. Only a bake that succeeded stamps, and with the time it
+       started: a file saved during the bake, or a newer Messy.Game.dll copied in meanwhile, is
+       newer than the stamp and bakes again next time; a failed or cancelled bake leaves none (a
+       failed one deletes it), so the next build tries again. A design-time build (Rider) never
+       stamps, so the next real build always bakes with the built code; until the CLI has been
+       built once, it skips the bake rather than fail. -->
+  <Target Name="LoumBake" DependsOnTargets="LoumBakePaths"
+          Inputs="@(_LoumBakeInput);@(_LoumBakeTool);$(_LoumBakeList);$(MSBuildThisFileFullPath)" Outputs="$(_LoumBakeStamp)">
+    <Error Condition="!Exists('$(_LoumBakeCliDll)') and '$(DesignTimeBuild)' != 'true'"
+           Text="The bake's CLI isn't built: `$(_LoumBakeCliDll)`." />
+    <PropertyGroup>
+      <_LoumBakeStart>$([System.DateTime]::Now.ToString("o"))</_LoumBakeStart>
+    </PropertyGroup>
+    <!-- The exit code alone adds nothing: a failed bake printed its errors, each at its line, and
+         those fail the build (a warning too, through MSBuildWarningsAsErrors, which makes the exit
+         code -1). Only a bake that failed without a LOUMDATA line (a crash) gets an error here.
+         UTF-8 always: a message may hold `→` or a key's own letters. -->
+    <Exec Condition="Exists('$(_LoumBakeCliDll)')"
+          Command="&quot;$(_LoumBakeDotnet)&quot; &quot;$(_LoumBakeCliDll)&quot; bake &quot;$(LoumBakeData)&quot; &quot;$(LoumBakeFile)&quot; $(LoumBakeNamespace)"
+          WorkingDirectory="$(LoumBakeWorkingDirectory)" StandardOutputImportance="normal" IgnoreExitCode="true"
+          ConsoleToMSBuild="true" UseUtf8Encoding="Always">
+      <Output TaskParameter="ExitCode" PropertyName="_LoumBakeExit" />
+      <Output TaskParameter="ConsoleOutput" ItemName="_LoumBakeOutput" />
+    </Exec>
+    <Delete Condition="'$(_LoumBakeExit)' != '' and '$(_LoumBakeExit)' != '0'" Files="$(_LoumBakeStamp)" />
+    <Touch Condition="'$(_LoumBakeExit)' == '0' and '$(DesignTimeBuild)' != 'true'" Files="$(_LoumBakeStamp)"
+           Time="$(_LoumBakeStart)" AlwaysCreate="true" />
+    <PropertyGroup>
+      <_LoumBakeSaidWhy>@(_LoumBakeOutput->Contains(' LOUMDATA: '))</_LoumBakeSaidWhy>
+    </PropertyGroup>
+    <Error Condition="'$(_LoumBakeExit)' != '' and '$(_LoumBakeExit)' != '0' and !$(_LoumBakeSaidWhy.Contains('True'))"
+           Text="The bake crashed (exit code $(_LoumBakeExit)): its output, the stack trace included, is in the build log (`dotnet build -v n`)." />
+  </Target>
+
+  <!-- Always adds it to the compilation, design-time builds included, even when the bake was up
+       to date and skipped, or failed on the data (the build fails on its errors; the last good
+       file keeps the IDE's view of the project whole meanwhile). -->
+  <Target Name="LoumAddBake" BeforeTargets="BeforeCompile;CoreCompile" DependsOnTargets="LoumBake">
+    <ItemGroup>
+      <Compile Include="$(LoumBakeFile)" Condition="Exists('$(LoumBakeFile)')" />
+      <FileWrites Include="$(LoumBakeFile);$(_LoumBakeStamp);$(_LoumBakeList)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

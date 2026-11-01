@@ -7,11 +7,10 @@
        -p:LoumBuildNative=false skips it; -p:LoumNativePreset=<preset> picks another preset. -->
 
   <Import Project="Toolchain.props" />
+  <Import Project="Native.props" />
 
   <PropertyGroup>
-    <LoumNativePreset Condition="'$(LoumNativePreset)' == ''">clang</LoumNativePreset>
     <LoumNativeSourceDir>$(MSBuildThisFileDirectory)</LoumNativeSourceDir>
-    <LoumNativeBuildDir>$(MSBuildThisFileDirectory)../../artifacts/native/$(LoumNativePreset)</LoumNativeBuildDir>
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">loum_native.dll</LoumNativeFile>
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">loum_native.so</LoumNativeFile>
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">loum_native.dylib</LoumNativeFile>

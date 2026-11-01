@@ -1,0 +1,54 @@
+using System.Diagnostics;
+using Loum.Interop;
+
+namespace Loum.Tests.Interop;
+
+/// <summary>
+/// The C++ tests of what C# can't reach (CppRules T3, decision 128), such as the forms of operator
+/// new our code never calls: <c>loum_native_tests</c>, run beside the library under test, so each
+/// build the C# tests run against (Release, debug, sanitized, coverage) runs them too.
+/// </summary>
+public sealed class NativeTests
+{
+    private const string NativeTestsAsanOptions = "LOUM_NATIVE_TESTS_ASAN_OPTIONS";
+
+    // LOUM_NATIVE_DIR's when set (the sanitized and coverage runs point it at their build), else
+    // the copy beside the tests, from the same preset as the library copied here.
+    private static string Executable()
+    {
+        var folder = Environment.GetEnvironmentVariable(LoumNative.DirectoryVariable) is { Length: > 0 } set
+            ? set
+            : AppContext.BaseDirectory;
+        return Path.Combine(folder, OperatingSystem.IsWindows() ? "loum_native_tests.exe" : "loum_native_tests");
+    }
+
+    [Fact]
+    public async Task The_native_tests_pass()
+    {
+        var path = Executable();
+        Assert.True(File.Exists(path), $"{path} isn't there: `dotnet build` builds it with the library.");
+
+        var info = new ProcessStartInfo(path) { RedirectStandardOutput = true, RedirectStandardError = true };
+        // The sanitized run's options for this executable (Sanitize.cs), not the test host's,
+        // which turn leak detection off for the .NET runtime.
+        if (Environment.GetEnvironmentVariable(NativeTestsAsanOptions) is { Length: > 0 } options)
+            info.Environment["ASAN_OPTIONS"] = options;
+        using var process = Process.Start(info)!;   // !: null only when UseShellExecute reuses a process, which is off here
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);   // both read at once: a full pipe would block the other
+        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill();
+            Assert.Fail("loum_native_tests ran over a minute.");
+        }
+
+        // 127: the executable couldn't start. The sanitized one needs the ASan runtime, which only
+        // Sanitize.cs preloads: run it through that tool, not by hand.
+        Assert.True(process.ExitCode == 0, $"loum_native_tests exited with {process.ExitCode}:\n{await output}{await errors}");
+    }
+}

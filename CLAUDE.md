@@ -13,7 +13,8 @@ must not depend on any engine.
 The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The new projects
 exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
-use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`). `Loum/Authoring/` holds
+use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
+on Linux with 90 % floors for each, decision 126). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[Section]` and `[Word]` structs,
 decisions 88 to 103); Messy's words are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game
@@ -46,7 +47,8 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   tests in one): `heaptrack dotnet artifacts/bin/Loum.Benchmarks/release/Loum.Benchmarks.dll
   --filter '*Spawn*' --inProcess --job dry`, after a Release build. Its "leaks" in libcoreclr,
   libclrjit or ICU are the .NET runtime's, freed by the OS at exit: only `loum_native.so` is ours.
-- Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. `dotnet build` runs clang-tidy on
+- Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. What C# can't reach is tested in
+  `Loum/Native/tests` (`loum_native_tests`, decision 128), which `dotnet test` runs. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
   (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`
   agent and fix what it reports before calling the change done, and on Linux the tests under
@@ -56,8 +58,10 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   error and warning with its place, then what has no code yet, grouped, with every place it's used)
   and, until it retires, `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml` (the old
   checker, which still covers the sections the new one doesn't read yet). Run both after any
-  `GD.yaml` edit. `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs> <namespace>` writes
-  our content as C# (decisions 114 and 119; the build step comes with b2, decision 118). Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  `GD.yaml` edit. `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
+  runs `Messy/Cli bake`, decisions 115 and 123), so a data error or warning fails the build at its
+  YAML line (decisions 116 and 124); `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs>
+  <namespace>` does the same by hand, printing for MSBuild (decision 125). Messy's declarations of the data (`[Section]`, `[Word]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the

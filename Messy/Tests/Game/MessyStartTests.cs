@@ -162,4 +162,16 @@ public sealed class MessyStartTests
             folder.Delete(recursive: true);
         }
     }
+
+    [Fact]
+    public void The_baked_content_starts_the_same_world_as_the_YAML()
+    {
+        var baked = Messy.Content.BakedContent.Data;
+
+        var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
+        var other = Run(baked, new HashSet<Id<FactionEntry>> { baked.Find<FactionEntry>("goblin"), baked.Find<FactionEntry>("skeleton") });
+
+        Assert.Equal(one.Values, other.Values);
+        Assert.Equal(one.Units, other.Units);
+    }
 }

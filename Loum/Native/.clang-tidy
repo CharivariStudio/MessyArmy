@@ -25,7 +25,7 @@ Checks: >
 #   against its bound in the same function; the reviewer agent enforces it.
 
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/Loum/Native/src/.*'
+HeaderFilterRegex: '.*/Loum/Native/(src|tests)/.*'
 ExcludeHeaderFilterRegex: '.*/extern/.*'
 SystemHeaders: false
 

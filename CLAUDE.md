@@ -14,7 +14,7 @@ The repo is moving to the layout in "Repo layout" of `Docs/Architecture.md`. The
 exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotnet build` also
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
-on Linux with 90 % floors for each, decision 126). `Loum/Authoring/` holds
+on Linux with 95 % floors for each, decision 126). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[Section]` and `[Word]` structs,
 decisions 88 to 103); Messy's words are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game

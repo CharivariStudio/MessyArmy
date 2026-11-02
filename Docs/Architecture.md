@@ -1951,10 +1951,11 @@ Three levels, from the most reliable to the least:
   through `jb cleanupcode` (heavy, slow, tied to JetBrains' tools) were set aside.
 
 - **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
-  `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 90 --min-native 90`: coverlet's C# and the
-  pinned clang's source-based native coverage, measured apart, each failing the run below 90 % of
+  `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95`: coverlet's C# and the
+  pinned clang's source-based native coverage, measured apart, each failing the run below 95 % of
   its lines, so good C# numbers can't hide untested C++. The HTML report is kept with the run. A
-  floor is raised by hand, in the commit that earns it. A report only (nobody opens an artifact on
+  floor is raised by hand, in the commit that earns it: first 90 %, raised to 95 % on 2026-11-02
+  once both stood above it (C# 95.76 %, native 98.61 %). A report only (nobody opens an artifact on
   a green run: a slow drop unseen) and a ratchet on a committed baseline (every commit touching
   coverage also edits the baseline, and a refactor removing covered lines fails it) were set aside.
   The C# floor names the assemblies it covers (`Loum`, `Loum.Analyzers`, `Loum.Generators`,

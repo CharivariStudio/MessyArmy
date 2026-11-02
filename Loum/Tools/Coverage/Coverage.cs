@@ -3,7 +3,7 @@
 //
 //   dotnet run --file Loum/Tools/Coverage/Coverage.cs                  C# and native
 //   dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --no-native   C# only
-//   dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 90 --min-native 90
+//   dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95
 //                                                                     fails below either floor (CI)
 //
 // A floor is line coverage, per language (decision 126): C# and native are measured apart, so

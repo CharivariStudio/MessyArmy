@@ -142,11 +142,11 @@ jobs:
         run: dotnet run --file Loum/Tools/Sanitize/Sanitize.cs
 
       # Coverage of C# and of our C++, each against its floor (decision 126): a run that leaves
-      # either below 90 % of its lines fails. Linux only, like the sanitizers: the native coverage
+      # either below 95 % of its lines fails. Linux only, like the sanitizers: the native coverage
       # is the pinned clang's. The HTML report is kept with the run.
-      - name: Coverage (C# and native, 90 % floors)
+      - name: Coverage (C# and native, 95 % floors)
         if: matrix.os == 'linux'
-        run: dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 90 --min-native 90
+        run: dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95
       - name: Keep the coverage report
         if: matrix.os == 'linux' && always()
         continue-on-error: true

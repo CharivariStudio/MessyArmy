@@ -112,6 +112,12 @@ jobs:
         if: matrix.os == 'linux'
         run: dotnet run --file Loum/Tools/Format/Format.cs -- --check
 
+      # The build already enforced C#'s style and analyzers (decisions 133 and 134); this checks
+      # its layout, CSharpier's (decisions 122 and 135). setup restored the pinned tool.
+      - name: C# laid out
+        if: matrix.os == 'linux'
+        run: dotnet csharpier check .
+
       - name: Test, Debug
         run: dotnet test Messy.slnx
       - name: Test, Release

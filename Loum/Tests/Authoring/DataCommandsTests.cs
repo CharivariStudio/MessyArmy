@@ -167,12 +167,10 @@ public sealed class DataCommandsTests : IDisposable
         var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
 
         Assert.Equal(1, code);
+        var path = Path.Combine(_folder.FullName, "data.yaml");
         Assert.Equal(
             $"""
-            {Path.Combine(
-                _folder.FullName,
-                "data.yaml"
-            )}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
+            {path}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
             Not baked: the data has 1 error(s).
 
             """.Replace("\r\n", "\n"),

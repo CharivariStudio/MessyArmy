@@ -31,7 +31,9 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   system libraries and runs the first build. Rerunning it is cheap.
 - C# (outside `Legacy/` and `Samples/`): follow `Docs/CSharpRules.md`. The build enforces its
   style through `.editorconfig` and .NET's recommended analyzers, as errors (decisions 121, 133
-  and 134); a rule turned off says why beside it. Most of our own analyzers are still to write, so
+  and 134); a rule turned off says why beside it. Layout is CSharpier's (decision 122, a pinned
+  local tool): `dotnet csharpier format .` before committing, or its Rider plugin on save; CI
+  checks it. Most of our own analyzers are still to write, so
   after any C# change run the `csharp-reviewer` agent and fix what it reports before calling the
   change done.
 - Generators (`Loum/Tools/Loum.Generators`): their snapshot tests are in

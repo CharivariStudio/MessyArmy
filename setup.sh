@@ -5,7 +5,8 @@
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet/);
 #  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU);
-#  4. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet/ (for CI).
 #
@@ -93,6 +94,9 @@ if [[ "$(uname -s)" == "Linux" ]]; then
     fi
     echo "g++, libstdc++ and ICU are there."
 fi
+
+step "The pinned .NET tools (dotnet-tools.json)"
+"$dotnet" tool restore
 
 step "Build (fetches the native toolchain on the first run)"
 "$dotnet" build Messy.slnx

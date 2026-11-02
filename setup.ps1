@@ -3,7 +3,8 @@
 #  1. fetches the submodules (Flecs);
 #  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet\);
-#  3. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
+#  3. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
+#  4. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet\ (CI keeps it outside the
 # work folder, so later runs find it and the runner can clean up).
@@ -64,6 +65,10 @@ if ($dotnet) {
     # The system dotnet now finds .dotnet\ through global.json.
     if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
 }
+
+Step 'The pinned .NET tools (dotnet-tools.json)'
+& $dotnet tool restore
+if ($LASTEXITCODE -ne 0) { Fail 'restoring the .NET tools failed (see above).' }
 
 Step 'Build (fetches the native toolchain on the first run)'
 & $dotnet build Messy.slnx

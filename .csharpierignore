@@ -1,0 +1,13 @@
+# Out of the C# rules (Docs/CSharpRules.md).
+Legacy/
+Samples/
+artifacts/
+.godot/
+# Verify's snapshots: generated output, compared byte for byte.
+**/Snapshots/
+# C# only (decision 122): MSBuild and XML files keep their hand-placed comments.
+**/*.csproj
+**/*.props
+**/*.targets
+**/*.slnx
+**/*.xml

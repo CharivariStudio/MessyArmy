@@ -2011,7 +2011,11 @@ Three levels, from the most reliable to the least:
   were set aside. Layout, which `dotnet format` doesn't do, is decision 122.
 - **Layout is CSharpier's** (decided 2026-11-01, decision 122): C#'s clang-format, an opinionated
   formatter with a column limit (120, as the native code's `.clang-format`) and wrapping, pinned as a local `dotnet tool`
-  (`.config/dotnet-tools.json`), with a Rider plugin, and `dotnet csharpier check .` in CI. It
+  (`dotnet-tools.json`, 1.3.0), with a Rider plugin, and `dotnet csharpier check .` in CI. It lays
+  out C# only (`.csharpierignore`: MSBuild and XML files keep their hand-placed comments, Verify's
+  snapshots are compared byte for byte). Seen on our code before it went in (2026-11-02): an
+  embedded statement always on its own line, a long call or signature one argument per line,
+  trailing comments one space from the code, nothing to configure but the width; taken as is. It
   only lays code out, so it sits beside decision 121: CSharpier for layout, the `.editorconfig`
   and the analyzers for naming and style, with `.editorconfig`'s whitespace rules kept from
   fighting it. The existing code is reformatted once, in a commit holding nothing else, listed in
@@ -2045,16 +2049,28 @@ Three levels, from the most reliable to the least:
   (`csharp_prefer_braces = when_multiline`), so a line added under an unbraced `if` can't seem
   inside it:
   ```csharp
-  if (key is null) return;                     // one line: no braces
+  if (key is null)
+      return; // one line: no braces (CSharpier puts it under its `if`)
   if (DataKeys.Pascal(section) == Baked)
   {
-      throw new InvalidOperationException(...);   // spans lines: braces
+      throw new InvalidOperationException( // spans lines: braces
+          ...
+      );
   }
   ```
   `var` is allowed wherever C# takes it; a name says what it holds, which review checks (X1).
   Measured on the code of b3: 89 bodies get braces, nothing else moves. Explicit types where the
   analyzer can't see the type (1,281 rewrites, generic types spelled out) and `var` with no rule on
   braces were set aside.
+- **The build checks style, CSharpier checks layout; no `dotnet format` in CI** (decided
+  2026-11-02, decision 135). Once the build enforces every `.editorconfig` rule and analyzer as an
+  error (decisions 133 and 134), on both runners, what `dotnet format --verify-no-changes` (decision
+  121) has left to check is whitespace, which is CSharpier's (decision 122) and which the two lay
+  out differently. So CI runs `dotnet csharpier check .` for layout and nothing else: one checker
+  per rule. `dotnet format style` stays a tool to apply fixes in bulk by hand. `dotnet format`'s
+  style and analyzers passes in CI (the build's checks run twice) and its whitespace pass with
+  settings tuned to CSharpier's (never quite the same, and broken by CSharpier's releases) were
+  set aside.
 
 - **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
   `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95`: coverlet's C# and the

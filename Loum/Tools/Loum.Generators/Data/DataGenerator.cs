@@ -190,6 +190,8 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.NoSections, place, display);
         if (stats && keyedBy is null)
             Report(Diagnostics.StatsUnkeyed, place, display);
+        if (isWord && key is "include" or "look")
+            Report(Diagnostics.ReservedWord, place, display, key);
         foreach (var section in on)
         {
             if (!IsEntrySection(section))
@@ -359,8 +361,8 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         if (
             field.Name == "Is" && !(type is INamedTypeSymbol { Name: "Id" } && !isWord && !single)
-            || field.Name == "Traits" && !(IsAuthoring(type, "Traits") && !isWord && !single)
-            || field.Name != "Traits" && IsAuthoring(type, "Traits")
+            || field.Name == "Traits" && !(IsAuthoring(type, "Words") && !isWord && !single)
+            || field.Name != "Traits" && IsAuthoring(type, "Words")
         )
         {
             problem = Diagnostics.ChainOrTraits;
@@ -439,8 +441,8 @@ public sealed class DataGenerator : IIncrementalGenerator
             var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")}, {Get()})";
         }
-        if (IsAuthoring(type, "Traits"))
-            return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Traits")}, {Get()})" : null;
+        if (IsAuthoring(type, "Words"))
+            return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Words")}, {Get()})" : null;
         if (IsAuthoring(type, "Stat")) // decision 160
         {
             return unit is null
@@ -582,6 +584,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.SpawnsByHand,
         Diagnostics.BakedKey,
         Diagnostics.StatsUnkeyed,
+        Diagnostics.ReservedWord,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)

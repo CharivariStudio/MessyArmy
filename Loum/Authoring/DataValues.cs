@@ -154,19 +154,22 @@ public sealed class WordKey<T>
     public override int GetHashCode() => Index;
 }
 
-/// <summary>An entry's <c>traits:</c>: the words written under it that have code (decision 76).</summary>
-public readonly struct Traits
+/// <summary>
+/// An entry's <c>traits:</c>: the words written under it that have code (decision 76), with those of the
+/// named traits it includes, its own winning (decision 165).
+/// </summary>
+public readonly struct Words
 {
     private readonly TraitsData? _data;
 
-    internal Traits(TraitsData data) => _data = data;
+    internal Words(TraitsData data) => _data = data;
 
     /// <summary>The words, or null for a <c>default</c> value that was never read.</summary>
     internal TraitsData? Data => _data;
 
-    /// <summary>True when the entry writes the word.</summary>
+    /// <summary>True when the entry writes the word, itself or through what it includes.</summary>
     public bool Has<T>()
-        where T : struct, IWordData<T> => _data?.Find<T>() is not null;
+        where T : struct, IWordData<T> => _data?.Baked.Find<T>() is not null;
 
     /// <summary>The value of a word holding one value; false when the entry doesn't write it.</summary>
     /// <exception cref="InvalidOperationException">The word is keyed: read it with <see cref="Keyed{T}"/>.</exception>
@@ -174,7 +177,7 @@ public readonly struct Traits
         where T : struct, IWordData<T>
     {
         value = default;
-        if (_data?.Find<T>() is not { } word)
+        if (_data?.Baked.Find<T>() is not { } word)
             return false;
         if (word.Keyed)
         {
@@ -199,7 +202,7 @@ public readonly struct Traits
             );
         }
 
-        return _data?.Find<T>() is { } word ? word.Items : default;
+        return _data?.Baked.Find<T>() is { } word ? word.Items : default;
     }
 }
 
@@ -210,6 +213,18 @@ internal sealed class TraitsData
     public object? Owner { get; init; }
 
     private readonly Dictionary<Type, object> _words = [];
+
+    /// <summary>The named traits it includes (decision 165), each with where it's named; in the order written.</summary>
+    public List<(int Trait, SourceRange At)> Includes { get; } = [];
+
+    /// <summary>
+    /// Its words with every included trait's, once the load expands them: its own winning, as the
+    /// bake reads them. Null until then, and for words that include nothing.
+    /// </summary>
+    public TraitsData? Expanded { get; set; }
+
+    /// <summary>What the bake and every reader of the words read: the expanded words, or these.</summary>
+    public TraitsData Baked => Expanded ?? this;
 
     /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
     public WordValues<T>? Find<T>()

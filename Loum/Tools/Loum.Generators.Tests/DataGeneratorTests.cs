@@ -21,7 +21,7 @@ public sealed class DataGeneratorTests
             public partial struct MapObjectEntry
             {
                 public Id<FactionEntry> Is;
-                public Traits Traits;
+                public Words Traits;
                 public Id<FactionEntry>? Owner;
                 [Count(Min = 1)] public IdMap<MapObjectEntry, long>? Drops;
                 [Count(Min = 0, Max = 9, Exclusive = true)] public long Size;
@@ -32,7 +32,7 @@ public sealed class DataGeneratorTests
                 public static long AlsoNotData;
                 private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check) { }
             }
-            [Section("factions")] public partial struct FactionEntry { public Traits? Traits; }
+            [Section("factions")] public partial struct FactionEntry { public Words? Traits; }
             [Section("sim_rules", Single = true)] public partial struct SimRuleSettings { [Count] public long Speed; }
             [Section("status")] public partial struct StatusEntry { }   // already singular: kept, not StatuEntry
             """,
@@ -113,7 +113,7 @@ public sealed class DataGeneratorTests
                 [Word("needs")] public partial struct NeedData { }                     // no On
                 [Word("glows", On = [typeof(NotASection)])] public partial struct GlowData { }
                 public struct NotASection { }
-                [Section("sim", Single = true)] public partial struct SimSettings { public Traits Traits; private static void Check(in SimSettings s, Id<SimSettings> self, DataCheck check) { } }
+                [Section("sim", Single = true)] public partial struct SimSettings { public Words Traits; private static void Check(in SimSettings s, Id<SimSettings> self, DataCheck check) { } }
                 [Word("lights", On = [typeof(OrcEntry)])] public partial struct LightData { private static void Check(in LightData d, Id<OrcEntry> self, DataCheck check) { } }
                 [Section("generics")] public partial struct GenericEntry<T> { }
                 [Section("hiddens")] file partial struct HiddenEntry { }
@@ -124,6 +124,8 @@ public sealed class DataGeneratorTests
                 [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
                 [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
                 [Word("pulses", On = [typeof(OrcEntry)], Stats = true)] public partial struct PulseData { }   // stats with no keys
+                [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
+                [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
                 """
             )
         );
@@ -150,7 +152,7 @@ public sealed class DataGeneratorTests
                     [Count] public Stat Measured;
                     public NameMap Unitless;
                     public Id<UnitEntry> Parent;
-                    public Traits Words;
+                    public Words Words;
                     public long Is;
                     internal long Hidden;
                     [Count] public readonly long Fixed;

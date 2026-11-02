@@ -9,7 +9,7 @@ namespace Game.Rules
     {
         private static readonly global::Loum.Authoring.SectionShape<global::Game.Rules.FactionEntry> __LoumShape = new("factions", false,
         [
-            global::Loum.Authoring.Field.Traits<global::Game.Rules.FactionEntry>(false, static (ref global::Game.Rules.FactionEntry d, global::Loum.Authoring.Traits v) => d.Traits = v, static (in global::Game.Rules.FactionEntry d) => d.Traits),
+            global::Loum.Authoring.Field.Traits<global::Game.Rules.FactionEntry>(false, static (ref global::Game.Rules.FactionEntry d, global::Loum.Authoring.Words v) => d.Traits = v, static (in global::Game.Rules.FactionEntry d) => d.Traits),
         ]);
 
         static global::Loum.Authoring.SectionShape<global::Game.Rules.FactionEntry> global::Loum.Authoring.ISectionData<global::Game.Rules.FactionEntry>.Shape => __LoumShape;

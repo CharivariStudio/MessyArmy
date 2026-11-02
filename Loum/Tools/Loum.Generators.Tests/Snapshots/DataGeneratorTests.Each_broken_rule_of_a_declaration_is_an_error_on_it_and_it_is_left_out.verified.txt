@@ -66,6 +66,19 @@
       }
     },
     {
+      Location: File0.cs: (22,65)-(22,76),
+      Message: IncludeData declares the word `include`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1219,
+        Title: A word isn't named include or look,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (12,96)-(12,101),
       Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
       Severity: Error,
@@ -73,6 +86,19 @@
         Id: LOUM1211,
         Title: A data check has the generator's signature,
         MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (23,62)-(23,70),
+      Message: LookData declares the word `look`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1219,
+        Title: A word isn't named include or look,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -157,7 +183,7 @@
       }
     },
     {
-      Location: File0.cs: (11,110)-(11,115),
+      Location: File0.cs: (11,109)-(11,114),
       Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
       Severity: Error,
       Descriptor: {
@@ -170,13 +196,13 @@
       }
     },
     {
-      Location: File0.cs: (11,82)-(11,88),
-      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+      Location: File0.cs: (11,81)-(11,87),
+      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
       Severity: Error,
       Descriptor: {
         Id: LOUM1209,
         Title: Is and Traits are an entry's chain and words,
-        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

@@ -166,6 +166,7 @@ public sealed class GameData
                 ),
         };
         data.ReportCycles(diagnostics);
+        data.ExpandIncludes(diagnostics.Error);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
         {
@@ -479,7 +480,246 @@ public sealed class GameData
     }
 
     /// <summary>The words an entry writes under <c>traits:</c>, or null when it has none.</summary>
-    internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
+    internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index))?.Baked;
+
+    /// <summary>The words an entry writes itself, its includes not expanded: what its trait tree shows (decision 166).</summary>
+    internal TraitsData? OwnTraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
+
+    /// <summary>
+    /// Expands every block of words with the named traits it includes (decision 165): its own words
+    /// win; two included traits writing the same key, an include coming back to its trait, or a
+    /// word an include brings onto a section it isn't on (decision 95) are each an error at the
+    /// include. Once every word's keys are numbered.
+    /// </summary>
+    internal void ExpandIncludes(Action<SourceRange, string> error)
+    {
+        var traitTable = _tables[typeof(TraitEntry)];
+        var done = new (TraitsData Words, Dictionary<(WordShape, int), int> Origins)?[traitTable.Keys.Count];
+        var path = new List<int>(); // the traits being expanded, outermost first: a cycle's path
+
+        // A trait's words expanded, with the trait whose own words wrote each key (its origin), so
+        // two includes sharing a base trait aren't a collision: the same key from the same place.
+        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Trait(int index, SourceRange at)
+        {
+            if (done[index] is { } expanded)
+                return expanded;
+            if (path.Contains(index))
+            {
+                var cycle = path[path.IndexOf(index)..].AsValueEnumerable().Select(t => traitTable.Keys[t]).ToList();
+                cycle.Add(traitTable.Keys[index]);
+                error(at, $"`{traitTable.Keys[index]}` comes back to itself: {string.Join(" → ", cycle)}.");
+                return (new TraitsData(), []);
+            }
+            path.Add(index);
+            var own = _traits.GetValueOrDefault((typeof(TraitEntry), index)) ?? new TraitsData();
+            var result = Expand(own, index);
+            path.RemoveAt(path.Count - 1);
+            done[index] = result;
+            return result;
+        }
+
+        // Own words first, then each include's: what the block writes itself settles any collision.
+        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Expand(TraitsData own, int origin)
+        {
+            var origins = new Dictionary<(WordShape, int), int>();
+            foreach (var word in Words)
+            {
+                foreach (var key in word.Writes(own))
+                    origins[(word, key)] = origin;
+            }
+            if (own.Includes.Count == 0)
+                return (own, origins);
+            var result = new TraitsData();
+            foreach (var word in Words)
+                word.Fill(result, own);
+            var parts = own
+                .Includes.AsValueEnumerable()
+                .Select(include => (include, Expanded: Trait(include.Trait, include.At)))
+                .ToArray();
+            for (var b = 0; b < parts.Length; b++)
+            {
+                foreach (var word in Words)
+                {
+                    foreach (var key in word.Writes(parts[b].Expanded.Words))
+                    {
+                        var from = parts[b].Expanded.Origins[(word, key)];
+                        if (!origins.TryGetValue((word, key), out var kept))
+                        {
+                            origins[(word, key)] = from;
+                            continue;
+                        }
+                        // The block's own key, or the same key from the same trait through two paths: no collision.
+                        if (kept == origin || kept == from)
+                            continue;
+                        var earlier = parts[..b]
+                            .AsValueEnumerable()
+                            .First(p => p.Expanded.Origins.GetValueOrDefault((word, key), -2) == kept);
+                        error(
+                            parts[b].include.At,
+                            $"`{traitTable.Keys[earlier.include.Trait]}` and `{traitTable.Keys[parts[b].include.Trait]}` both write `{Written(word, key)}`: write it in the entry itself, which wins over its includes."
+                        );
+                    }
+                }
+            }
+            foreach (var part in parts)
+            {
+                foreach (var word in Words)
+                    word.Fill(result, part.Expanded.Words);
+            }
+            own.Expanded = result;
+            return (result, origins);
+        }
+
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+            {
+                if (table.Shape.Type == typeof(TraitEntry))
+                {
+                    Trait(i, default);
+                    continue;
+                }
+                if (_traits.GetValueOrDefault((table.Shape.Type, i)) is not { } own || own.Includes.Count == 0)
+                    continue;
+                var expanded = Expand(own, -1).Words;
+                // Decision 95 through includes: only what they bring; the entry's own words were checked as read.
+                foreach (var word in Words)
+                {
+                    if (
+                        word.On.AsValueEnumerable().Contains(table.Shape.Type)
+                        || word.Writes(own).AsValueEnumerable().Any()
+                        || !word.Writes(expanded).AsValueEnumerable().Any()
+                    )
+                    {
+                        continue;
+                    }
+                    var from = own
+                        .Includes.AsValueEnumerable()
+                        .FirstOrDefault(include =>
+                            word.Writes(Trait(include.Trait, include.At).Words).AsValueEnumerable().Any()
+                        );
+                    error(
+                        from.At,
+                        $"`{traitTable.Keys[from.Trait]}` gives `{word.Key}`, which isn't on `{table.Shape.Key}`."
+                    );
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The traits of an entry (decision 166): what an inspector shows, a presenter's or the
+    /// <c>traits</c> command's; see <see cref="TraitTree(string, string)"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    public IReadOnlyList<TraitLine> TraitTree<T>(Id<T> id)
+        where T : struct, ISectionData<T> => TraitTree(T.Shape.Key, Key(id))!; // !: an id of this data names an entry
+
+    /// <summary>
+    /// The traits of the entry <paramref name="key"/> of the section <paramref name="section"/>
+    /// (decision 166): its own words, each named trait it includes as a tree, then the same up its
+    /// <c>is</c> chain, each line with its source, a word or key written nearer the entry marked as
+    /// replaced (decision 165); null when there's no such entry.
+    /// </summary>
+    internal IReadOnlyList<TraitLine>? TraitTree(string section, string key)
+    {
+        var table = _ordered.AsValueEnumerable().FirstOrDefault(t => t.Shape.Key == section && !t.Shape.Single);
+        if (table is null || !table.TryIndex(key, out var index))
+            return null;
+        var lines = new List<TraitLine>();
+        var written = new HashSet<string>(StringComparer.Ordinal); // what's written nearer the entry: what replaces
+        (Type Section, int Index)? at = (table.Shape.Type, index);
+        var first = true;
+        while (at is { } level)
+        {
+            var source = first
+                ? "own"
+                : $"{_tables[level.Section].Keys[level.Index]} ({_tables[level.Section].Shape.Key})";
+            if (OwnTraitsOf(level.Section, level.Index) is { } own)
+            {
+                var here = new HashSet<string>(StringComparer.Ordinal);
+                lines.AddRange(Block(own, source, first ? null : source, written, here));
+                written.UnionWith(here); // D2: a set union, the same whatever the order
+            }
+            first = false;
+            at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+        }
+
+        return lines;
+    }
+
+    // A block's own words, then its includes as trees: a word or key in `before` (nearer the entry)
+    // or written earlier in the block is replaced; what this block writes goes into `here`. Its
+    // words come from `source`; its includes are included by `includer`, or by the entry itself.
+    private List<TraitLine> Block(
+        TraitsData traits,
+        string source,
+        string? includer,
+        HashSet<string> before,
+        HashSet<string> here
+    )
+    {
+        var lines = new List<TraitLine>();
+        foreach (var (label, text) in WordLines(traits))
+        {
+            lines.Add(new TraitLine(text, source, [], before.Contains(label) || here.Contains(label)));
+            here.Add(label);
+        }
+        var ids = Ids<TraitEntry>().ToArray();
+        foreach (var (trait, _) in traits.Includes)
+        {
+            var inner = new HashSet<string>(StringComparer.Ordinal);
+            var name = Key(ids[trait]);
+            var children = OwnTraitsOf(typeof(TraitEntry), trait) is { } words
+                ? Block(words, name, name, Union(before, here), inner)
+                : [];
+            lines.Add(new TraitLine(name, includer is null ? "included" : $"included by {includer}", children, false));
+            here.UnionWith(inner); // D2: a set union, the same whatever the order
+        }
+
+        return lines;
+    }
+
+    // D2: set unions, the same whatever the order.
+    private static HashSet<string> Union(HashSet<string> a, HashSet<string> b)
+    {
+        var union = new HashSet<string>(a, StringComparer.Ordinal);
+        union.UnionWith(b);
+        return union;
+    }
+
+    // Each word's values, one line per word or key: (`needs.hunger`, `needs.hunger: start 8000, decay 100 every 200`).
+    private List<(string Label, string Text)> WordLines(TraitsData traits)
+    {
+        var lines = new List<(string, string)>();
+        foreach (var word in Words)
+        {
+            var dump = new DataDump(this);
+            word.Dump(traits, word.Key, dump);
+            var fields = new List<(string Label, List<string> Values)>();
+            foreach (var line in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var colon = line.IndexOf(':', StringComparison.Ordinal);
+                var path = line[..colon].Split('.');
+                var depth = word.KeyedBy is null ? 1 : 2;
+                if (path.Length < depth)
+                    continue;
+                var label = string.Join('.', path[..depth]);
+                if (fields.Count == 0 || fields[^1].Label != label)
+                    fields.Add((label, []));
+                var value = line[(colon + 1)..].Trim();
+                if (value.Length > 0)
+                    fields[^1].Values.Add($"{string.Join('.', path[depth..])} {value}".Trim());
+            }
+            foreach (var (label, values) in fields)
+                lines.Add((label, values.Count == 0 ? label : $"{label}: {string.Join(", ", values)}"));
+        }
+
+        return lines;
+    }
+
+    // `needs.hunger`, or `mobile` for a word holding one value.
+    private string Written(WordShape word, int key) => key < 0 ? word.Key : $"{word.Key}.{KeyNames(word)[key]}";
 
     /// <summary>True when <paramref name="id"/> is this load's id of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
     internal bool Owns(Type section, int index, object id) =>

@@ -102,6 +102,47 @@ A host has at most one of each word. Keys starting with `on_` (`on_die`, `on_shi
 `on_faction_enter_furious`) are events: a list of effects that run when it happens. Never write a
 bare `on:` key: YAML reads it as `true`.
 
+### Named traits and `include`
+
+A bundle of words you use in several places is a **named trait**, written once in the `traits:`
+section, its words directly under its name, with a `look` like any entry:
+
+```yaml
+traits:
+  look_schema: { name: text }
+  big_appetite:
+    look: { name: Big appetite }
+    needs: { hunger: { start: 80, decay: { amount: 1, every: 2s } } }
+  glutton:
+    look: { name: Glutton }
+    include: [ big_appetite ]          # a trait can be made of other traits
+```
+
+Any `traits:` block, or a trait, lists the named traits it takes with `include`:
+
+```yaml
+units:
+  grunt:
+    is: orc
+    traits:
+      include: [ glutton ]
+      needs: { hunger: { start: 50 } } # its own words win: this hunger replaces big_appetite's
+```
+
+The rules, all checked by `check` at their line:
+- The entry's own words win over what it includes, a word or a key replaced whole, as a unit type
+  replaces its family's.
+- Two included traits writing the same key (`needs.hunger`) is an error: write that key in the
+  entry itself.
+- An include can't come back to its own trait, and a word a trait brings must be allowed where it
+  lands (`mobile` can't reach a faction through a trait).
+- No word is named `include` or `look`.
+
+To see what an entry ends up with, and where each word comes from:
+`dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each line says its source (its
+own, a named trait, or an entry up its `is` chain), and what something nearer the unit replaces
+is marked `replaced`.
+
 ### Walkthrough: add a new unit
 
 Say you want a goblin shaman, a new kind of goblin.

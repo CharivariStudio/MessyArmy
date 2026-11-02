@@ -41,7 +41,7 @@ internal sealed class SimContent
         }
         foreach (var table in data.Tables)
         {
-            if (!table.Shape.Single)
+            if (!table.Shape.Single && table.Shape.Type != typeof(TraitEntry)) // a named trait has no prefab (decision 165)
                 content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
         }
 
@@ -49,6 +49,9 @@ internal sealed class SimContent
         content._states = content.States(world, bake);
         foreach (var table in data.Tables)
         {
+            // A named trait is a bundle of words its includers bake (decision 165): no prefab of its own.
+            if (table.Shape.Type == typeof(TraitEntry))
+                continue;
             for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
                 content.Prefab(world, bake, table.Shape.Type, i);
         }
@@ -192,6 +195,13 @@ internal sealed class SimContent
         {
             throw new InvalidOperationException(
                 $"This id of `{T.Shape.Key}` comes from another load of the data: take ids from the data the sim is made with."
+            );
+        }
+
+        if (typeof(T) == typeof(TraitEntry))
+        {
+            throw new InvalidOperationException(
+                "A named trait is a bundle of words baked into what includes it (decision 165): it has no entity."
             );
         }
 

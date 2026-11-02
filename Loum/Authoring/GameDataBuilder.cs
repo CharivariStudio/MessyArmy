@@ -222,11 +222,21 @@ public sealed class GameDataBuilder
 
     /// <summary>An entry's words.</summary>
     /// <exception cref="ArgumentException">A word is there twice.</exception>
-    public Traits Traits(BakedWord[] words)
+    public Words Traits(BakedWord[] words) => Traits(words, []);
+
+    /// <summary>An entry's words, and the named traits it includes (decision 165), in the order written.</summary>
+    /// <exception cref="ArgumentException">A word is there twice, or a trait isn't this builder's.</exception>
+    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include)
     {
         ArgumentNullException.ThrowIfNull(words);
+        ArgumentNullException.ThrowIfNull(include);
         Open();
         var traits = new TraitsData { Owner = this };
+        foreach (var trait in include)
+        {
+            Own(trait);
+            traits.Includes.Add((trait.Index, default));
+        }
         var seen = new HashSet<Type>();
         foreach (var word in words)
         {
@@ -243,7 +253,7 @@ public sealed class GameDataBuilder
                 throw new ArgumentException($"An entry's words name {word.Type.Name} twice.", nameof(words));
             word.AddTo(traits);
         }
-        return new Traits(traits);
+        return new Words(traits);
     }
 
     /// <summary>A word holding one value.</summary>
@@ -300,7 +310,10 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>The data, once: every section the game declares, those given no entries empty.</summary>
-    /// <exception cref="InvalidOperationException">Built twice, or an entry not given.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Built twice, an entry not given, or includes the loader would refuse (decision 165): two
+    /// writing the same key, one coming back to its trait, or a word brought where it isn't allowed.
+    /// </exception>
     public GameData Build()
     {
         if (_built)
@@ -337,7 +350,9 @@ public sealed class GameDataBuilder
         var sim = (
             (SectionTable<SimSettings>)tables.AsValueEnumerable().First(static t => t.Shape.Type == typeof(SimSettings))
         ).Entries[0];
-        return new GameData(_game, _shapes, tables, keys, _links, _traits, _looks, (int)sim.TicksPerSecond);
+        var data = new GameData(_game, _shapes, tables, keys, _links, _traits, _looks, (int)sim.TicksPerSecond);
+        data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
+        return data;
     }
 
     private void Declared<T>()

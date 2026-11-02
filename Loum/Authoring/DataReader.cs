@@ -54,12 +54,26 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public override void Read(int index, DataValue key, DataNode fields, DataReader reader) =>
         Entries[index] = reader.ReadFields(
             key,
-            fields,
+            // A named trait is written flat (decision 167): its words are the entry's own keys, read
+            // as the `traits:` its struct declares; its `look` stays the entry's.
+            typeof(T) == typeof(TraitEntry)
+                ? Flat(fields)
+                : fields,
             shape.TypedFields,
             shape.Key,
             shape.Single ? shape.Key : $"{shape.Key}.{key.Text}",
             entry: !shape.Single
         );
+
+    private static DataNode Flat(DataNode fields)
+    {
+        if (fields is not DataMap map)
+            return fields;
+        var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != DataReader.Look).ToArray();
+        var looks = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text == DataReader.Look).ToArray();
+        var traitsKey = new DataValue(map.Range, TraitEntry.Section.Fields[0].Name, quoted: false); // its one field, `traits`
+        return new DataMap(map.Range, [.. looks, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
+    }
 
     public override void RunCheck(int index, DataCheck check) =>
         shape.Check?.Invoke(in Entries[index], Ids[index], check);
@@ -243,12 +257,26 @@ internal sealed class DataReader
         EntryTraits[_entry] = traits;
         foreach (var pair in map.Pairs)
         {
+            if (pair.Key.Text == Include)
+            {
+                ReadIncludes(pair.Value, traits);
+                continue;
+            }
+            if (section.Type == typeof(TraitEntry) && pair.Key.Text is "traits" or "is")
+            {
+                Diagnostics.Error(
+                    pair.Key.Range,
+                    $"A named trait is written flat (decision 167): put its words directly under `{section.Key}.{Table(_entry.Section).Keys[_entry.Index]}`, without `{pair.Key.Text}`."
+                );
+                continue;
+            }
             if (!_words.TryGetValue(pair.Key.Text, out var word))
             {
                 Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, _wordKeys);
                 continue;
             }
-            if (!word.On.AsValueEnumerable().Contains(section.Type))
+            // A named trait may hold any word: the entry including it is where a word's sections are checked.
+            if (section.Type != typeof(TraitEntry) && !word.On.AsValueEnumerable().Contains(section.Type))
             {
                 var on = word.On.AsValueEnumerable().Select(type => $"`{Table(type).Shape.Key}`").JoinToString(", ");
                 Diagnostics.NotImplemented(
@@ -272,6 +300,30 @@ internal sealed class DataReader
                 _traits.Add(word, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
                 all.Add(traits);
+        }
+    }
+
+    /// <summary>The key that lists the named traits a block of words includes (decision 165): never a word's.</summary>
+    public const string Include = "include";
+
+    // `include: [glutton, big_appetite]`: each a named trait, resolved now (the traits' keys are known).
+    private void ReadIncludes(DataNode node, TraitsData traits)
+    {
+        if (node is not DataList list)
+        {
+            Diagnostics.Error(node.Range, "`include` is a list of traits: `include: [ glutton ]`.");
+            return;
+        }
+        foreach (var item in list.Items)
+        {
+            if (Resolve<TraitEntry>(Include, item) is not { } id)
+                continue;
+            if (traits.Includes.AsValueEnumerable().Any(included => included.Trait == id.Index))
+            {
+                Diagnostics.Error(item.Range, $"`{((DataValue)item).Text}` is included twice: once is enough.");
+                continue;
+            }
+            traits.Includes.Add((id.Index, item.Range));
         }
     }
 

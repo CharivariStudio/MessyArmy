@@ -154,7 +154,7 @@ public sealed class GameDataTests
         Assert.Equal("joy", data.Key(data.Entry(Find<UnitEntry>(data, "a")).Traits.Keyed<NeedData>()[0].Key));
     }
 
-    private static Traits GruntTraits(string traits) =>
+    private static Words GruntTraits(string traits) =>
         Data($"units:\n  grunt: {{ is: orc, traits: {traits} }}\n") is var data
             ? data.Entry(Find<UnitEntry>(data, "grunt")).Traits
             : default;

@@ -9,7 +9,7 @@ namespace Messy.Game;
 public partial struct FamilyEntry
 {
     /// <summary>The words that apply to every faction of the family and their units.</summary>
-    public Traits Traits;
+    public Words Traits;
 }
 
 /// <summary>A faction (<c>factions:</c>): a family's member, the player recruits whole factions.</summary>
@@ -20,7 +20,7 @@ public partial struct FactionEntry
     public Id<FamilyEntry> Is;
 
     /// <summary>The words every unit of the faction gets.</summary>
-    public Traits Traits;
+    public Words Traits;
 
     /// <summary>The units recruiting it brings, each a whole number of at least 1 (decision 74), at most what one spawn holds.</summary>
     [Count(Min = 1, Max = int.MaxValue)]
@@ -60,7 +60,7 @@ public partial struct UnitEntry
     public Id<FactionEntry> Is;
 
     /// <summary>The unit's own words: its needs.</summary>
-    public Traits Traits;
+    public Words Traits;
 }
 
 /// <summary>

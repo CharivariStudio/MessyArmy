@@ -85,7 +85,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor ChainOrTraits = new(
         "LOUM1209",
         "Is and Traits are an entry's chain and words",
-        "{0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96)",
+        "{0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -158,6 +158,15 @@ internal static class Diagnostics
         "LOUM1217",
         "A section leaves the bake its class's name",
         "{0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ReservedWord = new(
+        "LOUM1219",
+        "A word isn't named include or look",
+        "{0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

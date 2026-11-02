@@ -11,14 +11,14 @@ namespace Loum.Tests.Authoring;
 [Section("families")]
 public partial struct FamilyEntry
 {
-    public Traits Traits;
+    public Words Traits;
 }
 
 [Section("factions")]
 public partial struct FactionEntry
 {
     public Id<FamilyEntry> Is;
-    public Traits Traits;
+    public Words Traits;
 
     [Count(Min = 1)]
     public IdMap<UnitEntry, long>? Recruits;
@@ -39,7 +39,7 @@ public partial struct FactionEntry
 public partial struct UnitEntry
 {
     public Id<FactionEntry> Is;
-    public Traits Traits;
+    public Words Traits;
     public Id<FactionEntry>? Rival;
 
     [Count(Min = 0)]
@@ -50,7 +50,7 @@ public partial struct UnitEntry
 public partial struct TemplateEntry
 {
     public Id<TemplateEntry>? Is;
-    public Traits? Traits;
+    public Words? Traits;
 
     // Names with numbers, empty or not (decision 160's NameMap beyond states).
     [Count]

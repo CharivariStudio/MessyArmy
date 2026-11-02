@@ -31,7 +31,7 @@ public sealed class BakeTests
               unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
               emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
               finalize: { is: orc, traits: {} }
-              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+              sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             templates:
               a: { is: b, tiers: {} }
               b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
@@ -39,6 +39,10 @@ public sealed class BakeTests
             states:
               temper: { stat: moods.calm, margin: 2, levels: { raging: 0, calm: 40 } }
               edge: { stat: moods.calm, levels: { blunt: 0 } }
+            traits:
+              look_schema: { name: text }
+              hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } } }
+              steady: { look: { name: Steady } }
             """;
 
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
@@ -81,7 +85,7 @@ public sealed class BakeTests
     }
 
     // The baked code's BakedContent.Data.
-    private static GameData Baked(GameData loaded) => Data(Compiled(loaded));
+    internal static GameData Baked(GameData loaded) => Data(Compiled(loaded));
 
     private static GameData Data(Assembly baked) =>
         (GameData)baked.GetType("Game.Baked.BakedContent", throwOnError: true)!.GetProperty("Data")!.GetValue(null)!; // !: throwOnError; the generated class has it, built
@@ -143,7 +147,7 @@ public sealed class BakeTests
 
         // One class per section of entries, that of `probes` empty; none for a one-block section.
         Assert.Equal(
-            ["BakedContent", "Factions", "Families", "Probes", "States", "Templates", "Units"],
+            ["BakedContent", "Factions", "Families", "Probes", "States", "Templates", "Traits", "Units"],
             compiled.GetTypes().AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
@@ -501,6 +505,15 @@ public sealed class BakeTests
         var builder = Started();
 
         Assert.Throws<ArgumentException>(() => builder.Stat(builder.Keys<NeedData>(["hunger"])[0]));
+    }
+
+    [Fact]
+    public void Words_include_only_the_builders_traits()
+    {
+        var builder = Started();
+        builder.Section<TraitEntry>(["hardy"]);
+
+        Assert.Throws<ArgumentException>(() => builder.Traits([], Started().Section<TraitEntry>(["hardy"])));
     }
 
     [Theory]

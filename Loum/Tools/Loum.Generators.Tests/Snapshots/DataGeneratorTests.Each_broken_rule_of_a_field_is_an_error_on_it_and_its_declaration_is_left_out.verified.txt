@@ -131,13 +131,13 @@
       }
     },
     {
-      Location: File0.cs: (16,18)-(16,23),
-      Message: UnitEntry.Words: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+      Location: File0.cs: (16,17)-(16,22),
+      Message: UnitEntry.Words: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
       Severity: Error,
       Descriptor: {
         Id: LOUM1209,
         Title: Is and Traits are an entry's chain and words,
-        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -145,12 +145,12 @@
     },
     {
       Location: File0.cs: (17,16)-(17,18),
-      Message: UnitEntry.Is: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+      Message: UnitEntry.Is: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
       Severity: Error,
       Descriptor: {
         Id: LOUM1209,
         Title: Is and Traits are an entry's chain and words,
-        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Traits, both only in a section of entries (decision 96),
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

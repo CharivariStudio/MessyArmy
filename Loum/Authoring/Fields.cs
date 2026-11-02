@@ -152,7 +152,7 @@ public static class Field
         new NameMapField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
 
     /// <summary>The entry's <c>traits:</c>, the words under it (decision 96).</summary>
-    public static FieldShape<T> Traits<T>(bool required, Setter<T, Traits> set, Getter<T, Traits?> get)
+    public static FieldShape<T> Traits<T>(bool required, Setter<T, Words> set, Getter<T, Words?> get)
         where T : struct => new TraitsField<T>(required, set, get);
 }
 
@@ -478,7 +478,7 @@ internal sealed class IdMapField<T, TTarget>(
 }
 
 /// <summary>An entry's <c>traits:</c>: the words under it.</summary>
-internal sealed class TraitsField<T>(bool required, Setter<T, Traits> set, Getter<T, Traits?> get)
+internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter<T, Words?> get)
     : FieldShape<T>("traits", "Traits", required)
     where T : struct
 {
@@ -497,6 +497,6 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Traits> set, Gette
     {
         var traits = new TraitsData();
         reader.ReadTraits(value, traits);
-        set(ref target, new Traits(traits));
+        set(ref target, new Words(traits));
     }
 }

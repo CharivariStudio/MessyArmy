@@ -38,3 +38,4 @@ LOUM1215 | Loum.Data | Error | A word's Bake has the generator's signature
 LOUM1216 | Loum.Data | Error | A section spawns through its attribute
 LOUM1217 | Loum.Data | Error | A section leaves the bake its class's name
 LOUM1218 | Loum.Data | Error | A word of stats is keyed
+LOUM1219 | Loum.Data | Error | A word isn't named include or look

@@ -114,6 +114,54 @@ public sealed class DataCommandsTests : IDisposable
     }
 
     [Fact]
+    public void Traits_prints_an_entrys_tree_with_each_lines_source()
+    {
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { mobile: { speed: 2 } } }\nfactions:\n  orc: { is: brute, traits: {} }\n"
+                + "units:\n  grunt: { is: orc, traits: { include: [ quick ] } }\n"
+                + "traits:\n  look_schema: { name: text }\n  quick: { look: { name: Quick }, mobile: { speed: 5 } }\n"
+        );
+
+        var (code, output) = Run("traits", _folder.FullName, "units.grunt");
+
+        Assert.Equal(0, code);
+        Assert.Equal(
+            [
+                "units.grunt",
+                "  quick                                                  included",
+                "    mobile: speed 5                                      quick",
+                "  mobile: speed 2                                        brute (families), replaced",
+            ],
+            output.TrimEnd().Split('\n')
+        );
+    }
+
+    [Theory]
+    [InlineData("units.nobody")]
+    [InlineData("grunt")]
+    [InlineData(".grunt")]
+    public void Traits_of_no_entry_says_how_to_name_one(string entry)
+    {
+        Write("sim: { ticks_per_second: 20 }\n");
+
+        var (code, output) = Run("traits", _folder.FullName, entry);
+
+        Assert.Equal(1, code);
+        Assert.Equal($"`{entry}` isn't an entry of the data: write `section.key`, as `units.grunt`.\n", output);
+    }
+
+    [Fact]
+    public void Traits_of_data_with_errors_lists_them_and_stops()
+    {
+        Write("sim: { ticks_per_second: 0 }\n");
+
+        var (code, output) = Run("traits", _folder.FullName, "units.grunt");
+
+        Assert.Equal(1, code);
+        Assert.EndsWith("error(s): `check` lists them all.\n", output);
+    }
+
+    [Fact]
     public void Check_of_a_missing_folder_is_refused()
     {
         var (code, output) = Run("check", Path.Combine(_folder.FullName, "none"));

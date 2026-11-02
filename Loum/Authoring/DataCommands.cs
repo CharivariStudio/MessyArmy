@@ -8,7 +8,8 @@ namespace Loum.Authoring;
 /// </summary>
 public static class DataCommands
 {
-    private const string Usage = "usage: check <data folder> | bake <data folder> <output .cs file> <namespace>";
+    private const string Usage =
+        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> | traits <data folder> <section.key>";
 
     // The MSBuild code of every item the bake prints (decision 124): the message says what's wrong.
     private const string BuildCode = "LOUMDATA";
@@ -47,6 +48,8 @@ public static class DataCommands
                 return Check(folder, game, assets, output);
             case ["bake", var folder, var file, var ns]:
                 return Bake(folder, file, ns, game, assets, output);
+            case ["traits", var folder, var entry]:
+                return Traits(folder, entry, game, assets, output);
             default:
                 output.WriteLine(
                     string.Concat(Usage, commands.AsValueEnumerable().Select(static c => " | " + c).JoinToString(""))
@@ -74,6 +77,39 @@ public static class DataCommands
         output.WriteLine();
         output.WriteLine($"{errors} error(s), {warnings} warning(s), {news.Count} not implemented yet");
         return errors == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// An entry's traits (decisions 166 and 168): its own words, its named traits as a tree, then
+    /// up its <c>is</c> chain, each line with its source, what something nearer replaces marked so.
+    /// </summary>
+    private static int Traits(string folder, string entry, GameDefinition game, string assets, TextWriter output)
+    {
+        if (Load(folder, game, assets, output) is not { } data)
+            return 1;
+        var dot = entry.IndexOf('.', StringComparison.Ordinal);
+        if (dot <= 0 || data.TraitTree(entry[..dot], entry[(dot + 1)..]) is not { } tree)
+        {
+            output.WriteLine($"`{entry}` isn't an entry of the data: write `section.key`, as `units.grunt`.");
+            return 1;
+        }
+        output.WriteLine(entry);
+        WriteLines(tree, 1, output);
+        return 0;
+    }
+
+    private const int TraitColumn = 56;
+
+    private static void WriteLines(IReadOnlyList<TraitLine> lines, int depth, TextWriter output)
+    {
+        foreach (var line in lines)
+        {
+            var text = new string(' ', depth * 2) + line.Text;
+            output.WriteLine(
+                $"{text.PadRight(TraitColumn)} {line.Source}{(line.Replaced ? ", replaced" : "")}".TrimEnd()
+            );
+            WriteLines(line.Children, depth + 1, output);
+        }
     }
 
     /// <summary>

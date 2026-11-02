@@ -47,6 +47,17 @@ internal sealed class DataDump(GameData data)
     /// <summary>The words of one entry, in the order of their keys.</summary>
     public void Traits(TraitsData traits, string path)
     {
+        if (traits.Includes.Count > 0)
+        {
+            var ids = Data.Ids<TraitEntry>().ToArray();
+            Line(
+                $"{path}.include",
+                traits
+                    .Includes.AsValueEnumerable()
+                    .Select(include => Key(Data.Key(ids[include.Trait])))
+                    .JoinToString(", ")
+            );
+        }
         foreach (var word in Data.Words)
             word.Dump(traits, $"{path}.{word.Key}", this);
     }

@@ -202,7 +202,13 @@ internal sealed partial class ContentCode
                 words.Add(part);
         }
 
-        return $"{Builder}.Traits([{string.Join(", ", words)}])";
+        if (traits.Includes.Count == 0)
+            return $"{Builder}.Traits([{string.Join(", ", words)}])";
+        var includes = traits
+            .Includes.AsValueEnumerable()
+            .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
+            .JoinToString(", ");
+        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}])";
     }
 
     /// <summary>A struct literal setting every field that has a value.</summary>

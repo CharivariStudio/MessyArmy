@@ -122,7 +122,10 @@ public sealed class SectionShape<T> : SectionShape
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class WordShape
 {
-    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204).</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or is
+    /// `include` or `look` (decision 167; LOUM1219).
+    /// </exception>
     private protected WordShape(
         string key,
         string? keyedBy,
@@ -140,6 +143,14 @@ public abstract class WordShape
         On = on;
         Type = type;
         Fields = fields;
+        if (key is DataReader.Include or DataReader.Look)
+        {
+            throw new ArgumentException(
+                $"No word is named `{key}`: `include` lists a block's named traits and `look` is an entry's (decision 167).",
+                nameof(key)
+            );
+        }
+
         if (stats && keyedBy is null)
         {
             throw new ArgumentException(
@@ -189,6 +200,12 @@ public abstract class WordShape
 
     /// <summary>The word's values on one entry as the bake's C# (<c>builder.Word(...)</c>), or null when it doesn't write the word.</summary>
     internal abstract string? Code(TraitsData traits, ContentCode code);
+
+    /// <summary>What the word writes on these words: each key's place, or -1 for a word holding one value; nothing when it isn't there.</summary>
+    internal abstract IEnumerable<int> Writes(TraitsData traits);
+
+    /// <summary>Adds to <paramref name="into"/> what <paramref name="from"/> writes of the word and it doesn't yet: the earlier wins (decision 165).</summary>
+    internal abstract void Fill(TraitsData into, TraitsData from);
 }
 
 /// <summary>A word's keys in one load: their text in ordinal order, and the one key object of each (decision 106).</summary>
@@ -202,7 +219,9 @@ public sealed class WordShape<T> : WordShape
     /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
     /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
     /// <param name="stats">True when each key is a stat (decision 160): only for a keyed word.</param>
-    /// <exception cref="ArgumentException"><paramref name="stats"/> on a word with no <paramref name="keyedBy"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="stats"/> on a word with no <paramref name="keyedBy"/>, or a key `include` or `look`.
+    /// </exception>
     public WordShape(
         string key,
         string? keyedBy,
@@ -247,6 +266,37 @@ public sealed class WordShape<T> : WordShape
             );
         }
         traits.Add(values);
+    }
+
+    internal override IEnumerable<int> Writes(TraitsData traits)
+    {
+        if (traits.Find<T>() is not { } word)
+            return [];
+        return word.Keyed ? word.Items.AsValueEnumerable().Select(static item => item.Key.Index).ToArray() : [-1];
+    }
+
+    internal override void Fill(TraitsData into, TraitsData from)
+    {
+        if (from.Find<T>() is not { } word)
+            return;
+        var have = into.Find<T>();
+        if (!word.Keyed)
+        {
+            if (have is null)
+                into.Add(new WordValues<T>(keyed: false) { Value = word.Value });
+            return;
+        }
+        var items = have?.Items ?? [];
+        var added = word
+            .Items.AsValueEnumerable()
+            .Where(item => !items.AsValueEnumerable().Any(kept => kept.Key.Index == item.Key.Index))
+            .ToArray();
+        if (have is null)
+        {
+            have = new WordValues<T>(keyed: true);
+            into.Add(have);
+        }
+        have.SetItems([.. items, .. added]);
     }
 
     internal override WordKeys NumberKeys(IReadOnlyList<TraitsData> all)

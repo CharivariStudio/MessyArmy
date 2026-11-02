@@ -1151,6 +1151,70 @@ back into C# everywhere.
   0 (simpler, but identical units crossing thresholds together, variety then to come from the
   data or randomness at spawn, as RimWorld randomizes starting needs; and a stat starting at a
   bound would still be placed below it after the first decay).
+- **An entry's own words win over what it includes; two included traits writing the same key are
+  an error** (decided 2026-11-02, decision 165). With `include: [big_eater]` and its own
+  `needs: { hunger: {...} }`, the entry's hunger replaces the included one whole, as a unit type's
+  word replaces its family's down the `is` chain. Two included traits both writing `needs.hunger`
+  are refused at the `include` line ("`big_eater` and `glutton` both write `needs.hunger`"), so
+  no hidden order decides, unless the entry writes that key itself, which settles it; the same key
+  reaching an entry through two traits that share a base trait comes from one place, and isn't a
+  collision. Modifiers stack instead, as up the chain (decision 153). Set aside:
+  merging field by field (a word's values in no one place, the inspector explaining each field,
+  against the replacement `is` already does) and the last one listed winning (an order that
+  silently matters).
+- **An entity's static traits are built from the data when inspected; pairs come for the traits a
+  condition queries** (decided 2026-11-02, decision 166). The list walks the entity's prefab, its
+  entry, up the `is` chain, each level's own block then each `include` expanded, each line with
+  its source, overridden words shown as replaced (decision 165); s4's instances follow. Nothing is
+  stored per unit or prefab and the data never changes in play, so it's always right and costs no
+  tick. When a condition first queries trait membership (`{ has: brute }`), the bake adds
+  `(HasTrait, brute)` to the prefabs made of that trait, and only that one, so the query is
+  Flecs' through inheritance. As RimWorld's defs, The Sims 4's tuning and Dwarf Fortress' raws:
+  definitions referenced, per-entity effects as instances, explanations built when shown. Set
+  aside: a pair per trait on every prefab now (a copy of the data in the world, tables depending
+  on it, for a query nothing in the data asks for yet).
+- **A named trait is written flat: its words under its key, `look` and `include` beside them**
+  (decided 2026-11-02, decision 167). `traits: { glutton: { look: { name: Glutton, ... },
+  include: [big_appetite], modifiers: [...] } }`: a trait reads as the bundle of words it is, and
+  its `look` gives the inspector a name, a description and an icon, as every entry's does. `look`
+  and `include` are the only keys that aren't words: the loader reserves both, so no word may be
+  named either. Set aside: nested under `traits:` like other entries (`traits.glutton.traits`, a
+  level that means nothing) and flat without `look` (the inspector showing only keys until
+  localization exists).
+- **s2 shows an entry's trait tree with a `traits` command, from the data alone** (decided
+  2026-11-02, decision 168). `Messy/Cli traits <data folder> units.grunt` prints the entry's
+  traits: its own words, each `include` expanded as a tree, then up the `is` chain, each line with
+  its source and overridden words shown as replaced, so designers check a composition right after
+  editing, with no sim. The command prints `data.TraitTree(id)`, the API the inspector and
+  presenters call later, with s4's dynamic instances added after the static ones; `run --inspect
+  <SimId>` can join in s4. Set aside: only the API until a presenter (nothing visible in s2, and
+  `include` and overrides unchecked without code) and `run --inspect` now (a sim and a unit id
+  for a question about the data alone).
+- **A stat path to a word not implemented yet is new, not an error** (decided 2026-11-02,
+  decision 169). `{ stat: combatant.attack, percent: 10 }` on `brute`, before any `combatant`
+  word exists, is read and skipped in the sim, and reported as new at its line, as a planned word
+  under `traits:` is (decision 108): `check` lists it in the developer's to-do with every place
+  it's used, and the writer sees it at the line (the language server's "new" marker, decision 81),
+  with a suggestion when the name is close to an implemented word (`neds.hunger`: "did you mean
+  `needs`?"), since a typo and a planned word look alike. A path to an implemented word that
+  names no stat stays an error (`needs.hungr`, a word whose keys aren't stats). Once the word is
+  ported with the stat, the modifiers work with no data change. Set aside: always an error (the
+  data stops loading until combat and building exist, against how planned words are treated) and
+  read and ignored with no report (a misspelt word's name never reported).
+- **A modifier's `flat` is written in its stat's own design unit** (decided 2026-11-02, decision
+  170). On a need, `{ stat: needs.happiness, flat: -20 }` is −20 %, written as the need's
+  `start: 50` is, and the loader converts it with the stat's kind (−2 000 basis points); on a
+  stat in points (health), points; on `.decay`, the rate's amount; `percent` is a percentage of
+  what it modifies. Designers never see sim units (decision 99). Set aside: `flat` in sim units
+  (`flat: -2000` for −20 %, against every other number of the data) and a unit per modifier
+  (`flat: -20 %`, a second way to write units, when the stat already says its own).
+- **Loum's type for an entry's words is `Words`** (decided 2026-11-02, decision 171). Loum's
+  `traits:` section gives the bake a handle class `Traits` (`Traits.Glutton`), which clashed with
+  the type of every entry's `traits` field; that type is renamed `Words` (`public Words Traits;`),
+  as the data itself says a `traits:` block is a map of words, so the handle class keeps its
+  section's name with no special case. Set aside: another class name for Loum's section's handles
+  (`NamedTraits`, a special case beside `BakedContent`) and qualifying the clash wherever it
+  meets (the files using traits and content together).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2845,7 +2909,9 @@ run by the sim after the game's (decisions 142 to 151); n3, `Messy/Cli run`, the
 headless with each need's average every few ticks (decision 157). The states slice (decision
 158): s1, states and levels: the `states:` section with `Stat` paths and level maps, each unit's
 level kept by Loum's levels pass after the decay, `LevelChanged` events, `run`'s levels and
-`--events` (decisions 159 to 163). The rest of this file
+`--events` (decisions 159 to 163); a unit's first level from its starting value (decision 164);
+s2, named traits: Loum's `traits:` section written flat, `include` in any block of words, the
+expansion with its checks, `data.TraitTree` and the `traits` command (decisions 165 to 168). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2860,7 +2926,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order (decisions 156 to 158): the states slice's s2 to s4, bringing traits and modifiers
+Next, in order (decisions 156 to 158): the states slice's s3 and s4, bringing modifiers
 (decisions 152 to 154), Pure.DI and ZLogger with Messy's first system (decisions 64 and 67); then
 the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn

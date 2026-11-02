@@ -94,7 +94,7 @@ public sealed class WordBake
             );
         }
 
-        // Decision 160: a word of stats promises its keys run from 0 to 100 %, what states read.
+        // Decision 160: a word of stats promises its keys run from 0 to 100 %, what gauges read.
         if (_stats && (limits.Min < 0 || limits.Max > 10_000))
         {
             throw new InvalidOperationException(

@@ -6,8 +6,8 @@ using Loum.Values;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// Loum's levels pass on a tick with no change (decision 159): every unit's level in two states,
-/// checked against its stat with the margin. Must report 0 bytes allocated.
+/// Loum's zones pass on a tick with no change (decisions 159 and 174): every unit's zone in two
+/// gauges, checked against its stat with the margin. Must report 0 bytes allocated.
 /// </summary>
 [MemoryDiagnoser]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -15,10 +15,10 @@ namespace Loum.Benchmarks;
     "CA1001",
     Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
 )]
-public class LevelsBenchmarks
+public class ZonesBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs
-    private LevelsSystem _levels = null!;
+    private ZonesSystem _zones = null!;
 
     [Params(1_000, 10_000, 100_000, 1_000_000)]
     public int Count { get; set; }
@@ -35,13 +35,13 @@ public class LevelsBenchmarks
         Loum.LoumComponents.Register(_world);
         var hunger = _world.CreateEntity();
         var sleep = _world.CreateEntity();
-        var hungerLevel = _world.CreateEntity();
-        var rest = _world.CreateEntity();
+        var hungerGauge = _world.CreateEntity();
+        var sleepGauge = _world.CreateEntity();
         var goblin = _world.CreatePrefab("units::goblin");
         StatColumns.Set(_world, goblin, hunger, 10_000, new Limits(0, 10_000, Rate.Never));
         StatColumns.Set(_world, goblin, sleep, 7_000, new Limits(0, 10_000, Rate.Never));
-        _world.Set(goblin, hungerLevel, StateLevel.None);
-        _world.Set(goblin, rest, StateLevel.None);
+        _world.Set(goblin, hungerGauge, GaugeZone.None);
+        _world.Set(goblin, sleepGauge, GaugeZone.None);
         if (Modified)
         {
             _world.Set(goblin, hunger, new StatFlat { Value = 100 });
@@ -49,22 +49,22 @@ public class LevelsBenchmarks
         }
         _world.Spawn(goblin, new Entity[Count]);
         var events = new SimEvents();
-        _levels = new LevelsSystem(
+        _zones = new ZonesSystem(
             _world,
             [
-                new SimContent.StateInfo(hungerLevel, hunger, [0, 2_000, 5_000], 200),
-                new SimContent.StateInfo(rest, sleep, [0, 2_000, 5_000], 200),
+                new SimContent.GaugeInfo(hungerGauge, hunger, [0, 2_000, 5_000], 200),
+                new SimContent.GaugeInfo(sleepGauge, sleep, [0, 2_000, 5_000], 200),
             ],
-            events.Add<LevelChanged>()
+            events.Add<ZoneChanged>()
         );
-        _levels.Run(default); // every unit placed: the ticks measured change nothing
+        _zones.Run(default); // every unit placed: the ticks measured change nothing
         events.NextTick();
     }
 
     [GlobalCleanup]
     public void Cleanup() => _world.Dispose();
 
-    /// <summary>Both states of every unit checked: no level changes.</summary>
+    /// <summary>Both gauges of every unit checked: no zone changes.</summary>
     [Benchmark]
-    public void Levels() => _levels.Run(default);
+    public void Zones() => _zones.Run(default);
 }

@@ -160,21 +160,21 @@ public sealed class ModifiersTests
     }
 
     [Fact]
-    public void A_state_splits_the_value_as_read()
+    public void A_gauge_splits_the_value_as_read()
     {
         var data = Load(
             sage: "modifiers: [ { stat: moods.calm, flat: 30 } ]",
-            extra: "\nstates:\n  temper: { stat: moods.calm, levels: { tense: 0, serene: 60 } }\n"
+            extra: "\ngauges:\n  moods:\n    calm: { zones: { tense: 0, serene: 60 } }\n"
         );
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));
         sim.Step();
 
-        using var levels = sim
+        using var zones = sim
             .World.Query()
-            .With<StateLevel>(sim.Content.PrefabOf(data.Find<StateEntry>("temper")), Access.Read)
+            .With<GaugeZone>(sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm")), Access.Read)
             .Build();
-        foreach (var chunk in levels)
-            Assert.Equal(1, chunk.Field<StateLevel>(0)[0].Index); // 50 % stored, 80 % as read: serene
+        foreach (var chunk in zones)
+            Assert.Equal(1, chunk.Field<GaugeZone>(0)[0].Index); // 50 % stored, 80 % as read: serene
     }
 
     [Fact]

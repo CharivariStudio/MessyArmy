@@ -61,8 +61,8 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// The entity of an entry (a state, <c>hunger_level</c>), the target of its pairs: what a query
-    /// with a fixed target is built with, <c>LevelQuery.Build(setup.World, state: setup.EntityOf(hungerLevel))</c>.
+    /// The entity of an entry (a gauge, <c>needs.hunger</c>), the target of its pairs: what a query
+    /// with a fixed target is built with, <c>ZoneQuery.Build(setup.World, gauge: setup.EntityOf(hunger))</c>.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data, or names a one-block section.</exception>
@@ -75,7 +75,7 @@ public sealed class SystemSetup
 
     /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
-    /// <see cref="LevelChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
+    /// <see cref="ZoneChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
     /// now on, each event once.
     /// </summary>
     /// <exception cref="InvalidOperationException">The sim has no events of that kind.</exception>

@@ -86,6 +86,12 @@ public abstract class SectionShape
     /// <summary>The struct its entries are read into.</summary>
     public Type Type { get; }
 
+    /// <summary>
+    /// True for Loum's <c>gauges:</c>, whose entries are written under a word and keyed by their
+    /// stat's path, <c>needs.hunger</c> (decision 174); false for every other section.
+    /// </summary>
+    internal bool Grouped => Type == typeof(GaugeEntry);
+
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 

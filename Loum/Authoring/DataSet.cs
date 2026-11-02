@@ -5,7 +5,11 @@ namespace Loum.Authoring;
 /// True for a section that is one block across all files (<c>sim:</c>); false for a section of
 /// entries keyed by id (<c>units:</c>), which may spread over several files.
 /// </param>
-internal sealed record SectionLayout(string Name, bool Single);
+/// <param name="Grouped">
+/// True for a section of entries written under a word, <c>gauges: { needs: { hunger: {...} } }</c>
+/// (decision 174): each entry keyed <c>needs.hunger</c>.
+/// </param>
+internal sealed record SectionLayout(string Name, bool Single, bool Grouped = false);
 
 /// <summary>One entry of a section: a family, a unit, a building...</summary>
 /// <param name="Key">The id as written, for messages pointing at it.</param>
@@ -126,7 +130,7 @@ internal sealed class DataSet
                 if (shape.Single)
                     AddSingle(key, value, singles, diagnostics);
                 else
-                    AddEntries(key, value, entries[shape.Name], firstAt, lookSchemas, diagnostics);
+                    AddEntries(key, value, shape.Grouped, entries[shape.Name], firstAt, lookSchemas, diagnostics);
             }
         }
 
@@ -198,6 +202,7 @@ internal sealed class DataSet
     private static void AddEntries(
         DataValue section,
         DataNode value,
+        bool grouped,
         List<DataEntry> into,
         Dictionary<(string, string), DataValue> firstAt,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
@@ -208,7 +213,12 @@ internal sealed class DataSet
             return;
         if (value is not DataMap map)
         {
-            diagnostics.Error(value.Range, $"`{section.Text}` is a map of entries keyed by id.");
+            diagnostics.Error(
+                value.Range,
+                grouped
+                    ? $"`{section.Text}` is a map of words, each a map of entries keyed by its keys: `{section.Text}: {{ needs: {{ hunger: {{...}} }} }}`."
+                    : $"`{section.Text}` is a map of entries keyed by id."
+            );
             return;
         }
         foreach (var (id, fields) in map.Pairs)
@@ -231,27 +241,66 @@ internal sealed class DataSet
                 continue;
             }
             DataKeys.Check(id, diagnostics); // decision 131: still read, so what names it isn't also an error
-            if (firstAt.TryGetValue((section.Text, id.Text), out var earlier))
+            if (!grouped)
+            {
+                AddEntry(section, id, fields, into, firstAt, diagnostics);
+                continue;
+            }
+            // Decision 174: `needs: { hunger: {...} }`, each key an entry keyed `needs.hunger`.
+            if (fields is DataValue { IsNull: true })
+                continue;
+            if (fields is not DataMap group)
             {
                 diagnostics.Error(
-                    id.Range,
-                    $"`{id.Text}` is already in `{section.Text}` at {earlier.Range.Place}: an id is unique in its section across all files."
+                    fields.Range,
+                    $"`{section.Text}.{id.Text}` is a map of entries keyed by `{id.Text}`'s keys: `{id.Text}: {{ hunger: {{...}} }}`."
                 );
                 continue;
             }
-            switch (fields)
+            foreach (var (key, entry) in group.Pairs)
             {
-                case DataMap entry:
-                    into.Add(new DataEntry(section.Text, id.Text, id, entry));
-                    break;
-                case DataValue { IsNull: true }:
-                    into.Add(new DataEntry(section.Text, id.Text, id, new DataMap(fields.Range, [])));
-                    break;
-                default:
-                    diagnostics.Error(fields.Range, $"`{id.Text}` is a map of fields (`name:`, `is:`...).");
-                    continue;
+                DataKeys.Check(key, diagnostics);
+                AddEntry(
+                    section,
+                    new DataValue(key.Range, $"{id.Text}.{key.Text}", quoted: false),
+                    entry,
+                    into,
+                    firstAt,
+                    diagnostics
+                );
             }
-            firstAt.Add((section.Text, id.Text), id);
         }
+    }
+
+    private static void AddEntry(
+        DataValue section,
+        DataValue id,
+        DataNode fields,
+        List<DataEntry> into,
+        Dictionary<(string, string), DataValue> firstAt,
+        Diagnostics diagnostics
+    )
+    {
+        if (firstAt.TryGetValue((section.Text, id.Text), out var earlier))
+        {
+            diagnostics.Error(
+                id.Range,
+                $"`{id.Text}` is already in `{section.Text}` at {earlier.Range.Place}: an id is unique in its section across all files."
+            );
+            return;
+        }
+        switch (fields)
+        {
+            case DataMap entry:
+                into.Add(new DataEntry(section.Text, id.Text, id, entry));
+                break;
+            case DataValue { IsNull: true }:
+                into.Add(new DataEntry(section.Text, id.Text, id, new DataMap(fields.Range, [])));
+                break;
+            default:
+                diagnostics.Error(fields.Range, $"`{id.Text}` is a map of fields (`name:`, `is:`...).");
+                return;
+        }
+        firstAt.Add((section.Text, id.Text), id);
     }
 }

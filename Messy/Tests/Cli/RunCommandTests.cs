@@ -16,19 +16,19 @@ public sealed class RunCommandTests
     }
 
     // A row of the table, its cells by the header's names: fixed widths, as the command writes them
-    // (10 for the tick, the units and each need, right-aligned; 2 + 24 for each state, left-aligned).
+    // (10 for the tick, the units and each need, right-aligned; 2 + 24 for each gauge, left-aligned).
     private static Dictionary<string, string> Row(string[] lines, long tick)
     {
         var header = lines
             .AsValueEnumerable()
             .First(static l => l.TrimStart().StartsWith("tick", StringComparison.Ordinal));
-        // As many state columns as the data has states; the rest, 10 wide.
-        var states = GameDataFileTests.Data.Ids<Loum.Authoring.StateEntry>().Length;
-        var narrow = header.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - states;
+        // As many gauge columns as the data has gauges; the rest, 10 wide.
+        var gauges = GameDataFileTests.Data.Ids<Loum.Authoring.GaugeEntry>().Length;
+        var narrow = header.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - gauges;
         var columns = new List<(string Name, int Start, int Width)>();
         for (var i = 0; i < narrow; i++)
             columns.Add((Cell(header, i * 10, 10), i * 10, 10));
-        // Each state's column starts 2 after the one before ends, at its name: as wide as the next start allows.
+        // Each gauge's column starts 2 after the one before ends, at its name: as wide as the next start allows.
         var names = header.Split(' ', StringSplitOptions.RemoveEmptyEntries)[narrow..];
         var starts = new int[names.Length + 1];
         var from = narrow * 10;
@@ -218,7 +218,7 @@ public sealed class RunCommandTests
     }
 
     [Fact]
-    public void Each_state_shows_its_units_per_level_none_before_the_first_tick()
+    public void Each_gauge_shows_its_units_per_zone_none_before_the_first_tick()
     {
         var (code, lines) = Run(
             GameDataFileTests.Folder,
@@ -231,21 +231,21 @@ public sealed class RunCommandTests
         );
 
         Assert.Equal(0, code);
-        Assert.Equal("none 6", Row(lines, 0)["hunger_level"]); // no unit placed yet (decision 161)
-        Assert.Equal("fed 6", Row(lines, 200)["hunger_level"]); // every hunger still above 50 %
+        Assert.Equal("none 6", Row(lines, 0)["needs.hunger"]); // no unit placed yet (decision 161)
+        Assert.Equal("fed 6", Row(lines, 200)["needs.hunger"]); // every hunger still above 50 %
     }
 
     [Fact]
-    public void Events_prints_each_level_change_with_its_tick()
+    public void Events_prints_each_zone_change_with_its_tick()
     {
         var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2", "--events");
 
         Assert.Equal(0, code);
-        Assert.Contains("  tick 1  unit 1  hunger_level  none → fed", lines);
+        Assert.Contains("  tick 1  unit 1  needs.hunger  none → fed", lines);
         Assert.Equal(
             6 * 6,
             lines.AsValueEnumerable().Count(static l => l.StartsWith("  tick 1  ", StringComparison.Ordinal))
-        ); // 6 units, 6 states
+        ); // 6 units, 6 gauges
     }
 
     [Fact]

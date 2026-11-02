@@ -169,6 +169,30 @@ stat, by a `flat` amount or a `percent`:
   implemented yet, and does nothing until the word exists. A typo close to a word that exists
   gets a suggestion.
 
+### `gauges`: zones of a stat
+
+A **gauge** splits a stat into named **zones**, so the game knows a unit is starving rather than at
+14 % hunger. It is written in the `gauges:` section under the stat's word and key, so the gauge
+`needs.hunger` is hunger's, and each stat has at most one gauge:
+
+```yaml
+gauges:
+  needs:
+    hunger:
+      margin: 2                    # %: back down only 2 below a zone's bound, so no flicker
+      zones: { starving: 0, hungry: 20, fed: 50 }   # each zone's lower bound, in %
+```
+
+- A unit is always in exactly one zone: each runs from its bound to the next one's. The first
+  starts at 0, and each starts above the one before.
+- A unit goes up a zone as soon as it reaches the bound, and back down only `margin` below it, so
+  a value sitting at a bound doesn't flicker. The margin must be narrower than every zone.
+- Zone names are unique across all gauges: an event (`enter_starving`) or a condition
+  (`{ zone: starving }`) names a zone on its own.
+- Don't write `stat:`: the gauge's place says which stat it is. A gauge on a word with no code yet
+  is listed by `check` as not implemented yet.
+- `dotnet run --project Messy/Cli -- run Messy/Data` shows each gauge's units per zone.
+
 ### Walkthrough: add a new unit
 
 Say you want a goblin shaman, a new kind of goblin.
@@ -432,6 +456,8 @@ both until it retires. It differs in a few ways:
 - **Word**: a key the game understands (`needs`, `mobile`, `recruits`). A word with no code yet
   is "new".
 - **Trait**: a word under `traits`, giving an entry behaviour.
+- **Gauge**: a stat split into named zones (`needs.hunger`: starving, hungry, fed).
+- **Zone**: one named range of a gauge; a unit is always in exactly one.
 - **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the
   values.
 

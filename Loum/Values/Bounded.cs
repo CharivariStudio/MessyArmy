@@ -10,7 +10,7 @@ namespace Loum.Values;
 /// </summary>
 /// <param name="Value">
 /// The value as read (decision 152): the stored one with the unit's value modifiers, from
-/// <paramref name="Min"/> to <paramref name="Max"/>; what states, the UI and averages read.
+/// <paramref name="Min"/> to <paramref name="Max"/>; what gauges, the UI and averages read.
 /// </param>
 /// <param name="Min">The unit's effective lowest value: the data's, modifiers applied.</param>
 /// <param name="Max">The unit's effective highest value.</param>

@@ -12,9 +12,9 @@ namespace Messy.Cli;
 [Read<Bounded>("need")]
 internal readonly partial struct NeedQuery;
 
-// Every unit's level in one state: the state's entity is the fixed target (decision 159).
-[Read<StateLevel>("state")]
-internal readonly partial struct LevelQuery;
+// Every unit's zone in one gauge: the gauge's entity is the fixed target (decisions 159 and 174).
+[Read<GaugeZone>("gauge")]
+internal readonly partial struct ZoneQuery;
 
 // Every unit the sim gave a SimId: each spawned one.
 [Read<SimId>]
@@ -192,8 +192,8 @@ internal static class RunCommand
     }
 
     /// <summary>
-    /// Writes a row of each need's average, in %, and each state's units per level, every few ticks
-    /// and after the last; with <c>--events</c>, each level change as it's read.
+    /// Writes a row of each need's average, in %, and each gauge's units per zone, every few ticks
+    /// and after the last; with <c>--events</c>, each zone change as it's read.
     /// </summary>
     private sealed class Census : ISystem
     {
@@ -203,9 +203,9 @@ internal static class RunCommand
         private const long PerPercent = 100;
 
         private readonly (string Name, NeedQuery Query)[] _needs;
-        private readonly (string Name, string[] Levels, int Width, LevelQuery Query)[] _states;
+        private readonly (string Name, string[] Zones, int Width, ZoneQuery Query)[] _gauges;
         private readonly UnitsQuery _units;
-        private readonly EventReader<LevelChanged> _changes;
+        private readonly EventReader<ZoneChanged> _changes;
         private readonly long _every;
         private readonly long _last;
         private readonly bool _events;
@@ -226,34 +226,34 @@ internal static class RunCommand
                 .AsValueEnumerable()
                 .Select(need => (need.Name, NeedQuery.Build(setup.World, need: setup.KeyOf(need.Key))))
                 .ToArray();
-            // Each state's column as wide as its widest cell, every level and "none" shown with the
+            // Each gauge's column as wide as its widest cell, every zone and "none" shown with the
             // most units, so no cell pushes the columns after it.
             var digits = units.ToString(CultureInfo.InvariantCulture).Length;
-            _states = data.Ids<StateEntry>()
+            _gauges = data.Ids<GaugeEntry>()
                 .AsValueEnumerable()
                 .Select(id =>
                 {
-                    var levels = data.Entry(id)
-                        .Levels.Items.ToArray()
+                    var zones = data.Entry(id)
+                        .Zones.Items.ToArray()
                         .AsValueEnumerable()
-                        .Select(static l => l.Name)
+                        .Select(static z => z.Name)
                         .ToArray();
                     var widest =
-                        levels.AsValueEnumerable().Sum(static l => l.Length)
+                        zones.AsValueEnumerable().Sum(static z => z.Length)
                         + "none".Length
-                        + ((levels.Length + 1) * (digits + 1))
-                        + (levels.Length * " · ".Length);
-                    var name = data.Key(id);
+                        + ((zones.Length + 1) * (digits + 1))
+                        + (zones.Length * " · ".Length);
+                    var name = data.Key(id); // its stat's path, `needs.hunger` (decision 174)
                     return (
                         name,
-                        levels,
+                        zones,
                         Math.Max(widest, name.Length),
-                        LevelQuery.Build(setup.World, state: setup.EntityOf(id))
+                        ZoneQuery.Build(setup.World, gauge: setup.EntityOf(id))
                     );
                 })
                 .ToArray();
             _units = UnitsQuery.Build(setup.World);
-            _changes = setup.Events<LevelChanged>();
+            _changes = setup.Events<ZoneChanged>();
             _every = options.Every;
             _last = options.Ticks;
             _events = options.Events;
@@ -265,9 +265,9 @@ internal static class RunCommand
                 "tick".PadLeft(Width)
                     + "units".PadLeft(Width)
                     + _needs.AsValueEnumerable().Select(need => need.Name.PadLeft(Width)).JoinToString("")
-                    + _states
+                    + _gauges
                         .AsValueEnumerable()
-                        .Select(state => "  " + state.Name.PadRight(state.Width))
+                        .Select(gauge => "  " + gauge.Name.PadRight(gauge.Width))
                         .JoinToString("")
             );
 
@@ -280,12 +280,12 @@ internal static class RunCommand
             {
                 foreach (var change in changes)
                 {
-                    var (name, levels, _, _) = _states[change.State];
-                    var from = change.From < 0 ? "none" : levels[change.From];
+                    var (name, zones, _, _) = _gauges[change.Gauge];
+                    var from = change.From < 0 ? "none" : zones[change.From];
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"  tick {elapsed}  unit {change.Unit.Value}  {name}  {from} → {levels[change.To]}"
+                            $"  tick {elapsed}  unit {change.Unit.Value}  {name}  {from} → {zones[change.To]}"
                         )
                     );
                 }
@@ -300,8 +300,8 @@ internal static class RunCommand
                 .Append(units.ToString(CultureInfo.InvariantCulture).PadLeft(Width));
             foreach (var (_, query) in _needs)
                 row.Append(Average(query).PadLeft(Width));
-            foreach (var (_, levels, width, query) in _states)
-                row.Append("  ").Append(Counts(levels, query).PadRight(width));
+            foreach (var (_, zones, width, query) in _gauges)
+                row.Append("  ").Append(Counts(zones, query).PadRight(width));
             _output.WriteLine(row.ToString());
         }
 
@@ -323,26 +323,26 @@ internal static class RunCommand
             return string.Create(CultureInfo.InvariantCulture, $"{tenths / 10}.{tenths % 10} %");
         }
 
-        // The state's units per level, in the levels' order, the empty ones left out: "fed 3 · hungry 3";
+        // The gauge's units per zone, in the zones' order, the empty ones left out: "fed 3 · hungry 3";
         // units not placed yet (their first tick to come, decision 161) as "none"; "-" when no unit has its stat.
-        private static string Counts(string[] levels, LevelQuery query)
+        private static string Counts(string[] zones, ZoneQuery query)
         {
-            var counts = new int[levels.Length];
+            var counts = new int[zones.Length];
             var none = 0;
             foreach (var chunk in query)
             {
-                foreach (var level in chunk.StateLevel)
+                foreach (var zone in chunk.GaugeZone)
                 {
-                    if (level.Index >= 0)
-                        counts[level.Index]++;
+                    if (zone.Index >= 0)
+                        counts[zone.Index]++;
                     else
                         none++;
                 }
             }
             var parts = ValueEnumerable
-                .Range(0, levels.Length)
+                .Range(0, zones.Length)
                 .Where(i => counts[i] > 0)
-                .Select(i => string.Create(CultureInfo.InvariantCulture, $"{levels[i]} {counts[i]}"))
+                .Select(i => string.Create(CultureInfo.InvariantCulture, $"{zones[i]} {counts[i]}"))
                 .ToList();
             if (none > 0)
                 parts.Insert(0, string.Create(CultureInfo.InvariantCulture, $"none {none}"));

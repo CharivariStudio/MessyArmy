@@ -1221,6 +1221,40 @@ back into C# everywhere.
   section's name with no special case. Set aside: another class name for Loum's section's handles
   (`NamedTraits`, a special case beside `BakedContent`) and qualifying the clash wherever it
   meets (the files using traits and content together).
+- **A unit's own modifier sums are a column on every unit with the stat** (decided 2026-11-02,
+  decision 172). `(OwnMods, hunger)`, a `[State]` of eight ints (value, decay, min and max, each a
+  flat and a percent sum), set to zeros with the stat's other columns at bake. The grant service
+  (s4) adds or subtracts a source's modifiers and marks the unit (decision 146); the stats system,
+  recomputing, adds them to its chain's (decision 153). No table move when a grant comes or goes,
+  and nothing per tick reads it: the decay and the levels pass don't. 32 bytes a stat a unit,
+  about 190 MB at 1M units with six needs, mostly zeros; 16-bit sums are an option if memory ever
+  limits. Set aside: the column only on units with own modifiers (a table move on the first grant
+  and the last removal, a unit flickering in and out of a level moving each time) and summing a
+  unit's instances at recompute (a walk of its children per marked unit, a million in a famine).
+- **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
+  decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
+  is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:
+  { hunger: { margin: 2, zones: { starving: 0, hungry: 20, fed: 50 }, while: [...] } } }`: the
+  gauge `needs.hunger` is its stat, so no `stat:` (writing one is an error), and exactly one gauge
+  per stat; a second view of one stat, if a design ever wants one, can come as a named sub-gauge.
+  Zone names stay unique across gauges, so `enter_starving` and a condition's `zone: starving`
+  name one zone alone. A gauge on a word with no code yet is new (decision 169). Loum reads the
+  section's two levels itself, as it reads `traits:` flat (decision 167): each gauge an entry
+  keyed `needs.hunger`, its `Stat` filled from that path, and its handle nested,
+  `Gauges.Needs.Hunger`, each part checked as a handle's name is (decision 131); its prefab is
+  named `gauges::needs::hunger`, one flat name (decision 44). The dump shows the filled `stat`,
+  so the bake's comparison of loaded and baked data covers it; a key refused as not snake_case is
+  read as its fix (`moods.Calm` as `moods.calm`), so its stat isn't a second error. In code `StateEntry` becomes
+  `GaugeEntry`, `(StateLevel, hunger_level)` becomes `(GaugeZone, gauge)`, `LevelChanged` becomes
+  `ZoneChanged` and the levels pass the zones pass; conditions write `zone:` for `level:`; `run`
+  heads each gauge's column with its path. The Legacy checker reads the new form (decision 98):
+  its document shows `gauges:` as the `states:` it knows and its conditions take `zone`, so it
+  checks everything it checked before. Set aside: keeping `states:` with `stat:` (the names
+  misleading, and a stat's gauge written apart from it), a `[Section]` option for two-level
+  sections in the generator (a generator change, a rule and snapshots for one section, kept for
+  a second user), rewriting the data into the old shape before reading it (messages and the dump
+  showing what no designer wrote), and for Legacy skipping the new keys (events and conditions
+  naming zones then checked by neither checker) or a frozen copy (against decision 98).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2920,7 +2954,8 @@ s2, named traits: Loum's `traits:` section written flat, `include` in any block 
 expansion with its checks, `data.TraitTree` and the `traits` command (decisions 165 to 168);
 s3, static modifiers: `modifiers:` in any block of words, each prefab's sums walked up the chain by
 the stats system, the effective decay and limits, and the value as read (decisions 152, 153, 169
-and 170). The rest of this file
+and 170); states renamed gauges and their levels zones, the section keyed by each stat's path
+(decision 174). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 

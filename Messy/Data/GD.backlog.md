@@ -61,7 +61,7 @@ See "Messy's commands and events" in `Docs/Architecture.md`.
 
 - **Mage**: `unlocks` and `unlocks_meta` ids.
 - **Scout**: `awareness` stat (no trait has it), and whether `on_enter_happy` is the unit's own
-  level or the faction's.
+  zone or the faction's.
 - **`more_storage`**: `on_fail` is empty.
 - **Skeleton `respawn` vs `on_die`**: does a respawning skeleton drop bones at each death?
 - **`rarity`**: on every resource, used by nothing.

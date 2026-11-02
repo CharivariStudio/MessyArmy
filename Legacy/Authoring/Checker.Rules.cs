@@ -363,7 +363,7 @@ public sealed partial class Checker
             Use(word);
             switch (key)
             {
-                case "level" or "min" or "max":
+                case "level" or "zone" or "min" or "max":   // `zone` is the new loader's `level` (decision 174)
                     var level = Yaml.Str(value) ?? "";
                     if (!_levels.ContainsKey(level)) _d.Error(value, $"{what}: unknown level `{level}`");
                     break;

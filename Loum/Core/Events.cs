@@ -87,7 +87,7 @@ internal sealed class SimEvents
         _byType.TryGetValue(typeof(T), out var events)
             ? (Events<T>)events
             : throw new InvalidOperationException(
-                $"The sim has no events of {typeof(T).Name}: read a kind it publishes, such as LevelChanged."
+                $"The sim has no events of {typeof(T).Name}: read a kind it publishes, such as ZoneChanged."
             );
 
     /// <summary>Moves every kind to the next tick.</summary>

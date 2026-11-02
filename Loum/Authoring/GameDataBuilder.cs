@@ -48,7 +48,7 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A section's ids, in ordinal order as the loader numbers them: one id object per entry.</summary>
-    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
+    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't an entry's key (snake_case; a gauge's <c>word.key</c>, decision 174).</exception>
     public Id<T>[] Section<T>(string[] keys)
         where T : struct, ISectionData<T>
     {
@@ -57,7 +57,7 @@ public sealed class GameDataBuilder
         if (T.Shape.Single)
             throw new InvalidOperationException($"`{T.Shape.Key}` is one block: give it with Settings.");
         string[] copy = [.. keys];
-        Ordered(copy, T.Shape.Key, nameof(keys));
+        Ordered(copy, T.Shape.Key, nameof(keys), T.Shape.Grouped);
         return [.. ((SectionTable<T>)Table<T>(copy)).Ids]; // a copy: the table's own stays as built
     }
 
@@ -461,14 +461,16 @@ public sealed class GameDataBuilder
     }
 
     // In the loader's order and form (decisions 70 and 131): data built from literals has the keys a load would.
-    private static void Ordered(string[] keys, string of, string parameter)
+    private static void Ordered(string[] keys, string of, string parameter, bool grouped = false)
     {
         foreach (var key in keys)
         {
-            if (key is null || !DataKeys.IsSnakeCase(key))
+            if (key is null || !DataKeys.IsEntryKey(key, grouped))
             {
                 throw new ArgumentException(
-                    key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}",
+                    key is null
+                        ? $"A key of `{of}` is null."
+                        : $"A key of `{of}`: {DataKeys.EntryKeyRefusal(key, grouped)}",
                     parameter
                 );
             }

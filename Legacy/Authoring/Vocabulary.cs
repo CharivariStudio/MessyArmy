@@ -78,6 +78,7 @@ public static class Vocabulary
 
     public static readonly IReadOnlyDictionary<string, Word> Conditions = Index(WordKind.Condition,
         new Word("level", WordKind.Condition, Implemented),
+        new Word("zone", WordKind.Condition, Implemented),   // the new loader's `level` (decision 174)
         new Word("min", WordKind.Condition, Implemented),
         new Word("max", WordKind.Condition, Implemented),
         new Word("recruited", WordKind.Condition, Implemented),

@@ -33,20 +33,23 @@ public sealed class EntryKey<T>
     where T : struct, ISectionData<T>
 {
     /// <summary>The handle of the entry keyed <paramref name="key"/>; the bake writes one per entry (decisions 129 and 130).</summary>
-    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case, so no data could have it (decision 131).</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="key"/> isn't snake_case, or for a gauge <c>word.key</c>, each part
+    /// snake_case (decision 174), so no data could have it (decision 131).
+    /// </exception>
     public EntryKey(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!DataKeys.IsSnakeCase(key))
-            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (!DataKeys.IsEntryKey(key, T.Shape.Grouped))
+            throw new ArgumentException(DataKeys.EntryKeyRefusal(key, T.Shape.Grouped), nameof(key));
         Key = key;
     }
 
     /// <summary>The entry's key, as the data writes it: <c>goblin</c>.</summary>
     public string Key { get; }
 
-    /// <summary>The handle as code names it: <c>Factions.Goblin</c>.</summary>
-    internal string Handle => $"{DataKeys.Pascal(T.Shape.Key)}.{DataKeys.Pascal(Key)}";
+    /// <summary>The handle as code names it: <c>Factions.Goblin</c>, <c>Gauges.Needs.Hunger</c>.</summary>
+    internal string Handle => DataKeys.Handle(T.Shape.Key, Key);
 
     /// <summary>The entry as the data names it: <c>factions.goblin</c>.</summary>
     public override string ToString() => $"{T.Shape.Key}.{Key}";
@@ -114,7 +117,7 @@ public sealed class Stat
 
 /// <summary>
 /// Names the designer picks, each with a whole number, in the order the data writes them: a
-/// state's <c>levels: { starving: 0, hungry: 20, fed: 50 }</c>. A class, as <see cref="IdMap{TKey, TValue}"/> is.
+/// gauge's <c>zones: { starving: 0, hungry: 20, fed: 50 }</c>. A class, as <see cref="IdMap{TKey, TValue}"/> is.
 /// </summary>
 public sealed class NameMap
 {

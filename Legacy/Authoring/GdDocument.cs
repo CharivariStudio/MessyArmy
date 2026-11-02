@@ -40,7 +40,49 @@ public sealed class GdDocument
             return null;
         }
 
-        return new GdDocument(root);
+        return new GdDocument(WithStates(root, diagnostics));
+    }
+
+    /// <summary>
+    /// The new loader's `gauges:` (decision 174), shown as the `states:` this checker reads:
+    /// `gauges: { needs: { hunger: { zones: {...} } } }` becomes the state `hunger` with
+    /// `stat: needs.hunger` and its `zones` as `levels`. Keys and values keep their places; the
+    /// added `stat` (key and value) and `levels` key have none, so what's said of them points at 1:1.
+    /// A `states:` beside it is refused: the new loader reads only `gauges:`.
+    /// </summary>
+    private static YamlMappingNode WithStates(YamlMappingNode root, Diagnostics diagnostics)
+    {
+        if (Yaml.Get(root, "gauges") is not YamlMappingNode gauges) return root;
+        var states = new YamlMappingNode();
+        foreach (var (word, _, group) in Yaml.Pairs(gauges))
+        {
+            if (word == LookSchema || group is not YamlMappingNode keys) continue;
+            foreach (var (key, keyNode, value) in Yaml.Pairs(keys))
+            {
+                if (value is not YamlMappingNode gauge) continue;
+                if (states.Children.ContainsKey(keyNode))
+                {
+                    diagnostics.Error(keyNode, $"gauges.{word}.{key}: this checker reads gauges by their key, and `{key}` is another word's too");
+                    continue;
+                }
+                var state = new YamlMappingNode { { "stat", $"{word}.{key}" } };
+                foreach (var (field, fieldNode, fieldValue) in Yaml.Pairs(gauge))
+                {
+                    if (field == "stat") continue;   // the new loader's error: a gauge's stat is its path
+                    if (field == "zones") state.Add("levels", fieldValue);
+                    else state.Add(fieldNode, fieldValue);
+                }
+                states.Add(keyNode, state);
+            }
+        }
+        var shown = new YamlMappingNode();
+        foreach (var (key, keyNode, value) in Yaml.Pairs(root))
+        {
+            if (key == "gauges") shown.Add("states", states);
+            else if (key == "states") diagnostics.Error(keyNode, "`states:` is now `gauges:` (decision 174): move each state under its stat's word and key");
+            else shown.Add(keyNode, value);
+        }
+        return shown;
     }
 
     public YamlNode? Section(string name) => Yaml.Get(Root, name);

@@ -52,7 +52,7 @@ public partial struct TemplateEntry
     public Id<TemplateEntry>? Is;
     public Words? Traits;
 
-    // Names with numbers, empty or not (decision 160's NameMap beyond states).
+    // Names with numbers, empty or not (decision 160's NameMap beyond gauges).
     [Count]
     public NameMap? Tiers;
 }
@@ -118,7 +118,7 @@ public partial struct FaultData
     }
 }
 
-// Stats in %, as states read them (decisions 158 to 160): each unit its own value from 0 to 100 %.
+// Stats in %, as gauges read them (decisions 158 to 160): each unit its own value from 0 to 100 %.
 [Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)], Stats = true)]
 public partial struct MoodData
 {
@@ -143,7 +143,7 @@ public partial struct SparkData
         bake.SetStat(0, new Limits(0, spark.Max, Rate.Never));
 }
 
-// A word of stats with no Bake: a state over it would never have a unit.
+// A word of stats with no Bake: a gauge over it would never have a unit.
 [Word("silences", KeyedBy = "silence", On = [typeof(UnitEntry)], Stats = true)]
 public partial struct SilenceData
 {

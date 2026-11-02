@@ -66,8 +66,8 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   checker, which still covers the sections the new one doesn't read yet). Run both after any
   `GD.yaml` edit. Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
   goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events]` (decisions 157 and 163: the start
-  spawned, each need's average and each state's units per level every few ticks; `--events`, each
-  level change). An entry's traits, its named traits as a tree and its `is` chain, each line with
+  spawned, each need's average and each gauge's units per zone every few ticks; `--events`, each
+  zone change). An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error or warning fails the build at its

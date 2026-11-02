@@ -54,10 +54,11 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public override void Read(int index, DataValue key, DataNode fields, DataReader reader) =>
         Entries[index] = reader.ReadFields(
             key,
-            // A named trait is written flat (decision 167): its words are the entry's own keys, read
-            // as the `traits:` its struct declares; its `look` stays the entry's.
-            typeof(T) == typeof(TraitEntry)
-                ? Flat(fields)
+                // A named trait is written flat (decision 167): its words are the entry's own keys, read
+                // as the `traits:` its struct declares; its `look` stays the entry's.
+                typeof(T) == typeof(TraitEntry)
+                    ? Flat(fields)
+                : typeof(T) == typeof(GaugeEntry) ? WithStat(key, fields, reader)
                 : fields,
             shape.TypedFields,
             shape.Key,
@@ -73,6 +74,38 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         var looks = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text == DataReader.Look).ToArray();
         var traitsKey = new DataValue(map.Range, TraitEntry.Section.Fields[0].Name, quoted: false); // its one field, `traits`
         return new DataMap(map.Range, [.. looks, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
+    }
+
+    // A gauge is its stat's (decision 174): `needs.hunger`, its key, read as the `stat` its struct
+    // declares, at the key's line; a `stat` written in it is refused, not read over the path. A key
+    // the data set refused (decision 131) is read as its fix, `moods.Calm` as `moods.calm`, so its
+    // stat isn't a second error. An entry is always a map here: the data set refuses anything else.
+    private static DataMap WithStat(DataValue key, DataNode fields, DataReader reader)
+    {
+        var map = (DataMap)fields;
+        var name = GaugeEntry.Section.Fields[0].Name; // its first field, `stat`
+        var path = key
+            .Text.Split('.')
+            .AsValueEnumerable()
+            .Select(static part => DataKeys.Fixed(part))
+            .JoinToString('.');
+        List<DataPair> pairs =
+        [
+            new(new DataValue(key.Range, name, quoted: false), new DataValue(key.Range, path, quoted: false)),
+        ];
+        foreach (var pair in map.Pairs)
+        {
+            if (pair.Key.Text == name)
+            {
+                reader.Diagnostics.Error(
+                    pair.Key.Range,
+                    $"A gauge's stat is its path (decision 174): `{key.Text}` already names it; remove `{name}`."
+                );
+                continue;
+            }
+            pairs.Add(pair);
+        }
+        return new DataMap(map.Range, pairs);
     }
 
     public override void RunCheck(int index, DataCheck check) =>

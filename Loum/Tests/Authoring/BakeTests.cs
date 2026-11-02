@@ -31,14 +31,18 @@ public sealed class BakeTests
               unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
               emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
               finalize: { is: orc, traits: {} }
+              sparky: { is: orc, traits: { sparks: { hot: { max: 10000 } } } }
               sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } }, modifiers: [ { stat: moods.calm.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
             templates:
               a: { is: b, tiers: {} }
               b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
             rules: { leader: grunt, garrison: {} }
-            states:
-              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, calm: 40 } }
-              edge: { stat: moods.calm, levels: { blunt: 0 } }
+            gauges:
+              moods:
+                calm: { margin: 2, zones: { raging: 0, calm: 40 } }
+                grit: { zones: { blunt: 0 } }
+              sparks:
+                hot: { zones: { cool: 0, glowing: 50 } }
             traits:
               look_schema: { name: text }
               hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } }, modifiers: [ { stat: moods.grit.max, flat: -5 } ] }
@@ -145,19 +149,43 @@ public sealed class BakeTests
         var compiled = Compiled(loaded);
         var baked = Data(compiled);
 
-        // One class per section of entries, that of `probes` empty; none for a one-block section.
+        // One class per section of entries, that of `probes` empty; none for a one-block section;
+        // gauges' nested by word (decision 174).
         Assert.Equal(
-            ["BakedContent", "Factions", "Families", "Probes", "States", "Templates", "Traits", "Units"],
+            [
+                "BakedContent",
+                "Factions",
+                "Families",
+                "Gauges",
+                "Moods",
+                "Probes",
+                "Sparks",
+                "Templates",
+                "Traits",
+                "Units",
+            ],
             compiled.GetTypes().AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
         Assert.Equal(
-            ["Drafter", "Emile", "Finalize", "Grunt", "Sage", "Shaman", "Unnamed"],
+            ["Drafter", "Emile", "Finalize", "Grunt", "Sage", "Shaman", "Sparky", "Unnamed"],
             units.GetProperties().AsValueEnumerable().Select(static p => p.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
         Assert.Same(loaded.Find<UnitEntry>("drafter"), loaded.Id(drafter));
         Assert.Same(baked.Find<UnitEntry>("drafter"), baked.Id(drafter));
+        var moods = compiled.GetType("Game.Baked.Gauges+Moods", throwOnError: true)!; // !: throwOnError
+        Assert.Equal(
+            ["Calm", "Grit"],
+            moods.GetProperties().AsValueEnumerable().Select(static p => p.Name).Order(StringComparer.Ordinal).ToArray()
+        );
+        var grit = (EntryKey<GaugeEntry>)moods.GetProperty("Grit")!.GetValue(null)!; // !: listed just above
+        Assert.Same(loaded.Find<GaugeEntry>("moods.grit"), loaded.Id(grit));
+        Assert.Same(baked.Find<GaugeEntry>("moods.grit"), baked.Id(grit));
+        var hot =
+            (EntryKey<GaugeEntry>)
+                compiled.GetType("Game.Baked.Gauges+Sparks", throwOnError: true)!.GetProperty("Hot")!.GetValue(null)!; // !: throwOnError, then written in the data
+        Assert.Same(baked.Find<GaugeEntry>("sparks.hot"), baked.Id(hot));
     }
 
     [Fact]
@@ -286,8 +314,15 @@ public sealed class BakeTests
     {
         var section = Assert.Throws<ArgumentException>(() => Started().Section<UnitEntry>(["Grunt"]));
         var keys = Assert.Throws<ArgumentException>(() => Started().Keys<NeedData>(["hunger", null!]));
+        var dotted = Assert.Throws<ArgumentException>(() => Started().Section<UnitEntry>(["orc.sage"]));
+        var gauge = Assert.Throws<ArgumentException>(() => Started().Section<GaugeEntry>(["calm"]));
 
         Assert.StartsWith("A key of `units`: `Grunt` isn't snake_case: write `grunt` ", section.Message);
+        Assert.StartsWith("A key of `units`: `orc.sage` isn't snake_case", dotted.Message);
+        Assert.StartsWith(
+            "A key of `gauges`: `calm` isn't a grouped entry's key: write the word's key and the entry's, `needs.hunger`",
+            gauge.Message
+        );
         Assert.StartsWith("A key of `needs` is null.", keys.Message);
     }
 

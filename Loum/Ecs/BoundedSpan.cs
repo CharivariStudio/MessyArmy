@@ -80,7 +80,7 @@ public readonly ref struct BoundedRef
 
     /// <summary>
     /// The value as read (decision 152): the stored one with the unit's value modifiers, from
-    /// <see cref="Min"/> to <see cref="Max"/>; what states, the UI and averages read.
+    /// <see cref="Min"/> to <see cref="Max"/>; what gauges, the UI and averages read.
     /// </summary>
     public int Value => Bounded.Read(_value, _flat, _percent, Min, Max);
 

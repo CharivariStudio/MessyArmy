@@ -14,7 +14,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, SectionTable> _tables;
     private readonly Dictionary<Type, Entity[]> _prefabs = [];
     private readonly Dictionary<Type, Entity[]> _keys = [];
-    private StateInfo[]? _states; // null until every state's entity is made: then each prefab baked gets its levels
+    private GaugeInfo[]? _gauges; // null until every gauge's entity is made: then each prefab baked gets its zones
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
     private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
 
@@ -48,7 +48,7 @@ internal sealed class SimContent
         }
 
         var bake = new WordBake(world);
-        content._states = content.States(world, bake);
+        content._gauges = content.Gauges(world, bake);
         foreach (var table in data.Tables)
         {
             // A named trait is a bundle of words its includers bake (decision 165): no prefab of its own.
@@ -59,15 +59,14 @@ internal sealed class SimContent
         }
 
         content.StatKeys = bake.StatKeys;
-        // A state's stat that no Bake gave with SetStat would never have a unit: said now, not as an empty state.
-        for (var i = 0; i < content.StateInfos.Count; i++)
+        // A gauge's stat that no Bake gave with SetStat would never have a unit: said now, not as an empty gauge.
+        for (var i = 0; i < content.GaugeInfos.Count; i++)
         {
-            var stat = content.StateInfos[i].Stat;
+            var stat = content.GaugeInfos[i].Stat;
             if (!stat.IsNone && !bake.StatKeys.AsValueEnumerable().Contains(stat))
             {
-                var state = data.Entry(data.Ids<StateEntry>()[i]);
                 throw new InvalidOperationException(
-                    $"`{state.Stat}` is a stat, but no Bake gives it with SetStat: the state `{data.Key(data.Ids<StateEntry>()[i])}` would never have a unit."
+                    $"`{data.Entry(data.Ids<GaugeEntry>()[i]).Stat}` is a stat, but no Bake gives it with SetStat: its gauge would never have a unit."
                 );
             }
         }
@@ -76,11 +75,12 @@ internal sealed class SimContent
     }
 
     /// <summary>
-    /// What a state is in the sim (decision 159): its entity, the target of its <see cref="StateLevel"/>
-    /// pairs; its stat's key entity (None for a stat of a word not implemented yet: the state is left
-    /// out, decision 169); each level's lower bound and the margin, in sim units.
+    /// What a gauge is in the sim (decisions 159 and 174): its entity, the target of its
+    /// <see cref="GaugeZone"/> pairs; its stat's key entity (None for a stat of a word not
+    /// implemented yet: the gauge is left out, decision 169); each zone's lower bound and the
+    /// margin, in sim units.
     /// </summary>
-    internal sealed record StateInfo(Entity State, Entity Stat, int[] Bounds, int Margin);
+    internal sealed record GaugeInfo(Entity Gauge, Entity Stat, int[] Bounds, int Margin);
 
     /// <summary>
     /// The modifiers on <paramref name="stat"/> of <paramref name="prefab"/> and every prefab above it,
@@ -94,31 +94,31 @@ internal sealed class SimContent
         return sum;
     }
 
-    /// <summary>The data's states, in its order: what Loum's levels pass runs (decision 159).</summary>
-    public IReadOnlyList<StateInfo> StateInfos => _states ?? [];
+    /// <summary>The data's gauges, in its order: what Loum's zones pass runs (decisions 159 and 174).</summary>
+    public IReadOnlyList<GaugeInfo> GaugeInfos => _gauges ?? [];
 
-    // Every state's entity first, before any prefab with a stat is baked: a prefab's per-unit
-    // components are fixed once one derives from it (decision 45), so its levels go on as it's baked.
-    private StateInfo[] States(World world, WordBake bake)
+    // Every gauge's entity first, before any prefab with a stat is baked: a prefab's per-unit
+    // components are fixed once one derives from it (decision 45), so its zones go on as it's baked.
+    private GaugeInfo[] Gauges(World world, WordBake bake)
     {
-        var ids = _data.Ids<StateEntry>();
-        var states = new StateInfo[ids.Length];
+        var ids = _data.Ids<GaugeEntry>();
+        var gauges = new GaugeInfo[ids.Length];
         for (var i = 0; i < ids.Length; i++)
         {
             ref readonly var entry = ref _data.Entry(ids[i]);
             var stat = entry.Stat;
-            var bounds = new int[entry.Levels.Count];
-            for (var level = 0; level < bounds.Length; level++)
-                bounds[level] = (int)entry.Levels.Items[level].Value; // a % stat's basis points: within an int
-            states[i] = new StateInfo(
-                Prefab(world, bake, typeof(StateEntry), i),
+            var bounds = new int[entry.Zones.Count];
+            for (var zone = 0; zone < bounds.Length; zone++)
+                bounds[zone] = (int)entry.Zones.Items[zone].Value; // a % stat's basis points: within an int
+            gauges[i] = new GaugeInfo(
+                Prefab(world, bake, typeof(GaugeEntry), i),
                 stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
                 bounds,
                 (int)(entry.Margin ?? 0)
             );
         }
 
-        return states;
+        return gauges;
     }
 
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
@@ -150,11 +150,11 @@ internal sealed class SimContent
                 _ownMods[(prefab, stat)] = _ownMods.GetValueOrDefault((prefab, stat)).With(modifier);
             }
         }
-        // Decision 161: a prefab with a state's stat, its own or inherited, starts each unit at no level.
-        foreach (var state in _states ?? [])
+        // Decision 161: a prefab with a gauge's stat, its own or inherited, starts each unit at no zone.
+        foreach (var gauge in _gauges ?? [])
         {
-            if (!state.Stat.IsNone && world.Has<StatValue>(prefab, state.Stat))
-                world.Set(prefab, state.State, StateLevel.None);
+            if (!gauge.Stat.IsNone && world.Has<StatValue>(prefab, gauge.Stat))
+                world.Set(prefab, gauge.Gauge, GaugeZone.None);
         }
         return prefabs[index] = prefab;
     }
@@ -246,8 +246,12 @@ internal sealed class SimContent
     // Flecs names are a debugging aid (dev builds only): `units::goblin` when the id is a plain
     // Flecs segment (name characters only, and not `_` or `this`, Flecs' "any" and "this"),
     // anonymous otherwise, so an unusual id never fails a build, in any configuration.
-    private static string Name(string section, string key) =>
-        IsPlainSegment(section) && IsPlainSegment(key) ? $"{section}::{key}" : "";
+    internal static string Name(string section, string key)
+    {
+        // A gauge's key, `needs.hunger`, is one name too (decision 174): `gauges::needs::hunger`.
+        var path = $"{section}::{key.Replace(".", "::", StringComparison.Ordinal)}";
+        return path.Split("::").AsValueEnumerable().All(IsPlainSegment) ? path : "";
+    }
 
     // The native side's rule for one segment of a path (is_plain_segment in loum_ecs.cpp).
     private static bool IsPlainSegment(string segment) =>

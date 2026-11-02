@@ -83,7 +83,7 @@ public sealed class GameData
     }
 
     private static SectionLayout[] Layouts(DataShapes shapes) =>
-        [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single))];
+        [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single, s.Grouped))];
 
     private static DataLoad Read(
         DataSet set,
@@ -175,7 +175,7 @@ public sealed class GameData
                 for (var i = 0; i < table.Keys.Count; i++)
                 {
                     if (
-                        DataKeys.IsSnakeCase(table.Keys[i])
+                        DataKeys.IsEntryKey(table.Keys[i], table.Shape.Grouped)
                         && DataKeys.HandleRefusal(table.Shape.Key, table.Keys[i]) is { } refusal
                     )
                     {

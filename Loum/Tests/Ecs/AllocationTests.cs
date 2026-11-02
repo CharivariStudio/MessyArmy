@@ -120,9 +120,9 @@ public class AllocationTests
     }
 
     [Fact]
-    public void A_sim_step_with_states_allocates_nothing()
+    public void A_sim_step_with_gauges_allocates_nothing()
     {
-        // A state over a decaying stat, the levels pass on every unit, and a reader of its events.
+        // A gauge over a decaying stat, the zones pass on every unit, and a reader of its events.
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
@@ -130,8 +130,9 @@ public class AllocationTests
             factions: { orc: { is: brute, traits: {} } }
             units:
               sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
-            states:
-              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, tense: 40, serene: 60 } }
+            gauges:
+              moods:
+                calm: { margin: 2, zones: { raging: 0, tense: 40, serene: 60 } }
             """
         );
         using var sim = new Loum.Core.Sim(
@@ -139,7 +140,7 @@ public class AllocationTests
             data,
             Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
         );
-        sim.Add(setup => new LevelReader(setup));
+        sim.Add(setup => new ZoneReader(setup));
         for (var tick = 0; tick < 235; tick++)
             sim.Step(); // the first tick places every unit, growing the events once: not every tick's work
 
@@ -150,7 +151,7 @@ public class AllocationTests
     [Fact]
     public void A_sim_step_reading_values_with_modifiers_allocates_nothing()
     {
-        // A value modifier on every sage: the levels pass reads each value as read (decision 152).
+        // A value modifier on every sage: the zones pass reads each value as read (decision 152).
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
@@ -158,8 +159,9 @@ public class AllocationTests
             factions: { orc: { is: brute, traits: { modifiers: [ { stat: moods.calm, flat: 5 } ] } } }
             units:
               sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
-            states:
-              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, tense: 40, serene: 60 } }
+            gauges:
+              moods:
+                calm: { margin: 2, zones: { raging: 0, tense: 40, serene: 60 } }
             """
         );
         using var sim = new Loum.Core.Sim(
@@ -172,10 +174,9 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step, times: 100);
     }
 
-    private sealed class LevelReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
+    private sealed class ZoneReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
-        private readonly Loum.Core.EventReader<Loum.Core.LevelChanged> _changes =
-            setup.Events<Loum.Core.LevelChanged>();
+        private readonly Loum.Core.EventReader<Loum.Core.ZoneChanged> _changes = setup.Events<Loum.Core.ZoneChanged>();
 
         public int Seen { get; private set; }
 

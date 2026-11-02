@@ -24,6 +24,27 @@ internal static partial class DataKeys
     /// <summary>True for lowercase letters, digits and single <c>_</c>, starting with a letter: <c>wheat_seed</c>, <c>wave_2</c>.</summary>
     public static bool IsSnakeCase(string key) => SnakeCase().IsMatch(key);
 
+    /// <summary>
+    /// True for an entry's key: snake_case, or for a grouped section (decision 174) a word's key
+    /// and its own joined by a dot, <c>needs.hunger</c>, each snake_case.
+    /// </summary>
+    public static bool IsEntryKey(string key, bool grouped) =>
+        grouped ? key.Split('.') is [var word, var own] && IsSnakeCase(word) && IsSnakeCase(own) : IsSnakeCase(key);
+
+    /// <summary>Why <paramref name="key"/> isn't an entry's key (<see cref="IsEntryKey"/>).</summary>
+    public static string EntryKeyRefusal(string key, bool grouped) =>
+        grouped
+            ? $"`{key}` isn't a grouped entry's key: write the word's key and the entry's, `needs.hunger`, each snake_case (lowercase letters, digits and single `_`, starting with a letter)."
+            : Refusal(key);
+
+    /// <summary>
+    /// An entry's handle as code names it: <c>Factions.Goblin</c>, or nested for a grouped
+    /// section's, <c>Gauges.Needs.Hunger</c> (decision 174). The keys are snake_case, a grouped
+    /// entry's each part.
+    /// </summary>
+    public static string Handle(string section, string key) =>
+        $"{Pascal(section)}.{key.Split('.').AsValueEnumerable().Select(Pascal).JoinToString('.')}";
+
     /// <summary>Reports <paramref name="key"/> unless it's snake_case.</summary>
     public static void Check(DataValue key, Diagnostics diagnostics)
     {
@@ -59,20 +80,31 @@ internal static partial class DataKeys
     /// <summary>
     /// Why the entry <paramref name="key"/> of <paramref name="section"/> can't have a handle, or
     /// null when it can (decision 131): one named as its own class (<c>units.units</c>, CS0542) or
-    /// as a member every class has (<c>Equals</c>). Both keys are snake_case.
+    /// as a member every class has (<c>Equals</c>). A grouped entry's handle is nested
+    /// (<c>Gauges.Needs.Hunger</c>, decision 174), so each part is checked against the class it's
+    /// in. The keys are entry keys (<see cref="IsEntryKey"/>).
     /// </summary>
     public static string? HandleRefusal(string section, string key)
     {
-        var type = Pascal(section);
-        var name = Pascal(key);
-        var why =
-            name == type ? "its own class's name"
-            : ObjectMembers.Contains(name) ? $"the name of `object.{name}`, which every class has"
-            : null;
-        return why is null
-            ? null
-            : $"`{section}.{key}` can't have a handle: it would be named `{type}.{name}`, {why}. Rename the entry.";
+        var enclosing = Pascal(section);
+        var path = enclosing;
+        foreach (var part in key.Split('.'))
+        {
+            var name = Pascal(part);
+            path = $"{path}.{name}";
+            var why =
+                name == enclosing ? "its own class's name"
+                : ObjectMembers.Contains(name) ? $"the name of `object.{name}`, which every class has"
+                : null;
+            if (why is not null)
+                return $"`{section}.{key}` can't have a handle: it would be named `{path}`, {why}. Rename the entry.";
+            enclosing = name;
+        }
+        return null;
     }
+
+    /// <summary><paramref name="key"/> if it's snake_case, else the fix its refusal suggests, else itself.</summary>
+    public static string Fixed(string key) => IsSnakeCase(key) ? key : Suggested(key) ?? key;
 
     // `Berry-Bush` → `berry_bush`, `BerryBush` → `berry_bush`; null when no plain fix makes it snake_case (`2nd`, `épée`).
     private static string? Suggested(string key)

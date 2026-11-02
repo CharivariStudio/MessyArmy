@@ -147,22 +147,42 @@ internal sealed partial class ContentCode
         return text.ToString();
     }
 
-    // `public static class Factions { ... Goblin ... }`: one handle per entry, its summary where the entry is written.
+    // `public static class Factions { ... Goblin ... }`: one handle per entry, its summary where the
+    // entry is written; a grouped section's nested by word, `Gauges { Needs { Hunger } }` (decision 174).
     private static void WriteHandles(GameData data, SectionTable table, string source, StringBuilder text)
     {
         var key = table.Shape.Key;
         var places = data.Places.GetValueOrDefault(table.Shape.Type);
         var example =
             table.Keys.Count > 0
-                ? $": <c>data.Id({DataKeys.Pascal(key)}.{DataKeys.Pascal(table.Keys[0])})</c> is the entry's id in that data"
+                ? $": <c>data.Id({DataKeys.Handle(key, table.Keys[0])})</c> is the entry's id in that data"
                 : "";
         text.Append(
             CultureInfo.InvariantCulture,
             $"\n    /// <summary>The handles of <c>{key}</c>' entries (decision 117){example}.</summary>\n"
         );
         text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(key)}\n    {{\n");
+        var word = ""; // the word whose class is open, for a grouped section; its keys come together, in ordinal order
         for (var i = 0; i < table.Keys.Count; i++)
         {
+            var indent = "        ";
+            var name = table.Keys[i];
+            if (table.Shape.Grouped)
+            {
+                var dot = name.IndexOf('.', StringComparison.Ordinal);
+                if (name[..dot] != word)
+                {
+                    if (word.Length > 0)
+                        text.Append("        }\n");
+                    word = name[..dot];
+                    text.Append(
+                        CultureInfo.InvariantCulture,
+                        $"        /// <summary>The handles of <c>{key}.{word}</c>' entries.</summary>\n        public static class {DataKeys.Pascal(word)}\n        {{\n"
+                    );
+                }
+                indent = "            ";
+                name = name[(dot + 1)..];
+            }
             var at = places is null
                 ? ""
                 : string.Create(
@@ -171,13 +191,15 @@ internal sealed partial class ContentCode
                 );
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"        /// <summary><c>{key}.{table.Keys[i]}</c>{at}.</summary>\n"
+                $"{indent}/// <summary><c>{key}.{table.Keys[i]}</c>{at}.</summary>\n"
             );
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"        public static global::Loum.Authoring.EntryKey<{TypeName(table.Shape.Type)}> {DataKeys.Pascal(table.Keys[i])} {{ get; }} = new({Text(table.Keys[i])});\n"
+                $"{indent}public static global::Loum.Authoring.EntryKey<{TypeName(table.Shape.Type)}> {DataKeys.Pascal(name)} {{ get; }} = new({Text(table.Keys[i])});\n"
             );
         }
+        if (word.Length > 0)
+            text.Append("        }\n");
         text.Append("    }\n");
     }
 

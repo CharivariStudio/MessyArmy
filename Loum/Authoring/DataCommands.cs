@@ -16,21 +16,29 @@ public static class DataCommands
     /// <summary>Runs the command in <paramref name="args"/>, writing to the console.</summary>
     /// <param name="game">The game's <c>LoumGame.Definition</c> (decision 111).</param>
     /// <param name="assets">Our content's assets root (decision 102), relative to the working directory.</param>
+    /// <param name="commands">The game's own commands, as its program runs them (<c>run &lt;data folder&gt; ...</c>), shown in the usage after Loum's.</param>
     /// <returns>The exit code: 0 when the data has no error.</returns>
-    public static int Run(string[] args, GameDefinition game, string assets)
+    public static int Run(string[] args, GameDefinition game, string assets, params string[] commands)
     {
         ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(commands);
         if (args is not ["bake", ..])
-            return Run(args, game, assets, Console.Out);
+            return Run(args, game, assets, Console.Out, commands);
         // The bake's reader is MSBuild, which reads it as UTF-8 (decision 125): a message may hold
         // `→` or a key's own letters, which Windows' code page would turn into `?`. Written so
         // without touching the console's own encoding, which a person's terminal keeps.
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
-        return Run(args, game, assets, output);
+        return Run(args, game, assets, output, commands);
     }
 
     /// <summary>Runs the command in <paramref name="args"/>, writing to <paramref name="output"/>.</summary>
-    internal static int Run(string[] args, GameDefinition game, string assets, TextWriter output)
+    internal static int Run(
+        string[] args,
+        GameDefinition game,
+        string assets,
+        TextWriter output,
+        params string[] commands
+    )
     {
         ArgumentNullException.ThrowIfNull(args);
         switch (args)
@@ -39,11 +47,10 @@ public static class DataCommands
                 return Check(folder, game, assets, output);
             case ["bake", var folder, var file, var ns]:
                 return Bake(folder, file, ns, game, assets, output);
-            case ["run", ..]:
-                output.WriteLine("`run` isn't written yet.");
-                return 1;
             default:
-                output.WriteLine(Usage);
+                output.WriteLine(
+                    string.Concat(Usage, commands.AsValueEnumerable().Select(static c => " | " + c).JoinToString(""))
+                );
                 return 1;
         }
     }
@@ -60,14 +67,39 @@ public static class DataCommands
             return 1;
         }
         var load = GameData.LoadFolder(folder, game, assets);
-        string Place(SourceRange at) => $"{Path.Combine(folder, at.File).Replace('\\', '/')}:{at.Line}:{at.Column}";
-        WriteFound(load, Place, output);
+        WriteFound(load, at => Place(folder, at), output);
         var news = load.Found.NewBySubject();
         var errors = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error);
         var warnings = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Warning);
         output.WriteLine();
         output.WriteLine($"{errors} error(s), {warnings} warning(s), {news.Count} not implemented yet");
         return errors == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Loads <paramref name="folder"/> for a game's own command (Messy's <c>run</c>), writing every
+    /// error and warning with its place as <c>check</c> does, then the count of errors if any.
+    /// </summary>
+    /// <returns>The data, or null when it has an error or the folder doesn't exist (said on <paramref name="output"/>).</returns>
+    public static GameData? Load(string folder, GameDefinition game, string assets, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(output);
+        if (!Directory.Exists(folder))
+        {
+            output.WriteLine($"`{folder}` isn't a folder.");
+            return null;
+        }
+        var load = GameData.LoadFolder(folder, game, assets);
+        WriteDiagnostics(load, at => Place(folder, at), output);
+        if (load.Data is null)
+        {
+            output.WriteLine(
+                $"{load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error)} error(s): `check` lists them all."
+            );
+        }
+
+        return load.Data;
     }
 
     /// <summary>
@@ -145,8 +177,12 @@ public static class DataCommands
     private static string OneLine(string message) =>
         message.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
 
-    // Every error and warning with its place, then what has no code yet, grouped (decision 76).
-    private static void WriteFound(DataLoad load, Func<SourceRange, string> place, TextWriter output)
+    // A place in the data as a person reads it: the file under the folder, its line and column.
+    private static string Place(string folder, SourceRange at) =>
+        $"{Path.Combine(folder, at.File).Replace('\\', '/')}:{at.Line}:{at.Column}";
+
+    // Every error and warning with its place.
+    private static void WriteDiagnostics(DataLoad load, Func<SourceRange, string> place, TextWriter output)
     {
         foreach (var diagnostic in load.Diagnostics)
         {
@@ -157,7 +193,12 @@ public static class DataCommands
                 );
             }
         }
+    }
 
+    // Every error and warning with its place, then what has no code yet, grouped (decision 76).
+    private static void WriteFound(DataLoad load, Func<SourceRange, string> place, TextWriter output)
+    {
+        WriteDiagnostics(load, place, output);
         var news = load.Found.NewBySubject();
         if (news.Count == 0)
             return;

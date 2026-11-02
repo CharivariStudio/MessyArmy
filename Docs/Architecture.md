@@ -1040,6 +1040,16 @@ back into C# everywhere.
   (decision 147). Set aside: n2b's three steps first, tested through test words only (a design
   mistake found only when states use them, after the commits), and n2b in one step (the largest
   diff yet, with no caller).
+- **n3 is the `run` command; Pure.DI and ZLogger come with Messy's first system** (decided
+  2026-11-02, decision 157). Since decision 149 the sim runs Loum's stat systems itself, so
+  `Messy.Game` has no system for a composition to build, and wiring Pure.DI now would be the
+  plumbing ahead of real code that decision 66 set aside. n3 is `Messy/Cli run`: the start
+  spawned from the real data, N ticks headless, a table of each need's average every few ticks,
+  read by a census system the command adds with `sim.Add` through a generated `Read<Bounded>`
+  query, the stat API's first use outside tests. Pure.DI (decision 64) and ZLogger (decision 67)
+  arrive with the states slice, whose systems need a composition and loggers. Set aside: n3 as
+  planned (a composition of zero systems, its shape guessed) and no n3 (the first sight of the
+  sim running a slice later, and a larger states slice).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2728,7 +2738,8 @@ analyzers and `.editorconfig` as build errors, CSharpier's layout checked in CI,
 out with `System.Linq` banned (decisions 121, 122, 133 to 135, 137, 138). The needs slice
 (decision 136): n1, `SimId`, given at spawn in the same native call (decisions 139 and 140); n2,
 stats: `Bounded` over split columns, `WordBake.SetStat`, the stats system and the decay system
-run by the sim after the game's (decisions 142 to 151). The rest of this file
+run by the sim after the game's (decisions 142 to 151); n3, `Messy/Cli run`, the start run
+headless with each need's average every few ticks (decision 157). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2743,9 +2754,9 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order (decision 156): r0, the `[Fixed]` rename; n3, the wiring with Pure.DI and ZLogger
-(decisions 66, 67 and 136); the states slice, bringing traits and modifiers (decisions 152 to
-154); then the language server (decision 81). To decide when
+Next, in order (decisions 156 and 157): the states slice, bringing traits
+and modifiers (decisions 152 to 154), and Pure.DI and ZLogger with its systems (decisions 64 and
+67); then the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
 hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the

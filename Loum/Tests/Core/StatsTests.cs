@@ -18,6 +18,10 @@ public readonly partial struct ReadVitalsQuery;
 [Read<Bounded>("$vital"), Read<SimId>(Optional = true)]
 public readonly partial struct MaybeNumberedQuery;
 
+// A stat with a fixed target, given to Build.
+[Read<Bounded>("stamina")]
+public readonly partial struct StaminaQuery;
+
 /// <summary>
 /// Stats (decisions 142 to 150): baked with SetStat, computed by the stats system at the first tick
 /// after a spawn, decayed every tick by their rate spread over its period, always within their
@@ -443,6 +447,62 @@ public sealed class StatsTests
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
 
         Assert.Equal("A stat's limits cross: Min 4 is above Max 3.", error.Message);
+    }
+
+    // A system that builds a fixed-target query from a data key, as a game's would.
+    private sealed class Stamina : ISystem
+    {
+        private readonly StaminaQuery _query;
+
+        public Stamina(SystemSetup setup, WordKey<VitalData> stamina) =>
+            _query = StaminaQuery.Build(setup.World, stamina: setup.KeyOf(stamina));
+
+        public long Total { get; private set; }
+
+        public void Run(in Tick tick)
+        {
+            Total = 0;
+            foreach (var chunk in _query)
+            {
+                foreach (var stat in chunk.Bounded)
+                    Total += stat.Value;
+            }
+        }
+    }
+
+    [Fact]
+    public void A_system_finds_a_keys_entity_to_build_its_query_with()
+    {
+        using var sim = Walkers(3);
+        Stamina? system = null;
+        sim.Add(setup => system = new Stamina(setup, Vital("stamina")));
+
+        sim.Step();
+
+        Assert.Equal(3_000, system!.Total); // !: Add ran the factory
+    }
+
+    [Fact]
+    public void A_key_from_another_load_is_refused()
+    {
+        var other = TestSims.Load(Data);
+        WordKey<VitalData>? foreign = null;
+        foreach (var unit in other.Entries<UnitEntry>())
+        {
+            foreach (var (vital, _) in unit.Traits.Keyed<VitalData>())
+                foreign ??= vital;
+        }
+        using var sim = Walkers(1);
+
+        Assert.Throws<InvalidOperationException>(() => sim.Add(setup => new Stamina(setup, foreign!)));
+    }
+
+    [Fact]
+    public void No_key_is_refused()
+    {
+        using var sim = Walkers(1);
+
+        Assert.Throws<ArgumentNullException>(() => sim.Add(setup => new Stamina(setup, null!)));
     }
 
     [Fact]

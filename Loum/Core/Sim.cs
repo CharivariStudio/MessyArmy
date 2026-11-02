@@ -130,7 +130,7 @@ public sealed class Sim : IDisposable
             }
 
             var random = new SimRandom(_seed, key);
-            var system = create(new SystemSetup(_world, random));
+            var system = create(new SystemSetup(_world, random, _content));
             if (system is null)
                 throw new InvalidOperationException($"The factory for {type.Name} returned null.");
             if (system.GetType() != type)

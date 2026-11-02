@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -22,13 +23,19 @@ public readonly struct Tick
     public long Number { get; }
 }
 
-/// <summary>What a system gets when it's made: the world for its queries, and its random stream.</summary>
+/// <summary>
+/// What a system gets when it's made: the world for its queries, its random stream, and the
+/// entities of the data's keys, the fixed targets of its queries.
+/// </summary>
 public sealed class SystemSetup
 {
-    internal SystemSetup(World world, SimRandom random)
+    private readonly SimContent _content;
+
+    internal SystemSetup(World world, SimRandom random, SimContent content)
     {
         World = world;
         Random = random;
+        _content = content;
     }
 
     /// <summary>The sim's world, to build the system's queries (<c>NeedsQuery.Build(setup.World)</c>).</summary>
@@ -36,4 +43,17 @@ public sealed class SystemSetup
 
     /// <summary>The system's own stream: seeded from the sim's seed and the system's type.</summary>
     public SimRandom Random { get; }
+
+    /// <summary>
+    /// The entity of a keyed word's key (<c>hunger</c>), the target of its pairs: what a query with a
+    /// fixed target is built with (decision 46), <c>NeedQuery.Build(setup.World, need: setup.KeyOf(hunger))</c>.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
+    public Entity KeyOf<T>(WordKey<T> key)
+        where T : struct, IWordData<T>
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return _content.KeyOf(key);
+    }
 }

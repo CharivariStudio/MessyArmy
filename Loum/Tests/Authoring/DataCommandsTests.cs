@@ -55,12 +55,62 @@ public sealed class DataCommandsTests : IDisposable
     [InlineData]
     [InlineData("check")]
     [InlineData("lint", "x")]
+    [InlineData("run", "x")] // a game's own command: Loum's don't include it
     public void A_command_it_doesnt_know_prints_the_usage(params string[] args)
     {
         var (code, output) = Run(args);
 
         Assert.Equal(1, code);
         Assert.StartsWith("usage:", output);
+    }
+
+    [Fact]
+    public void Load_prints_each_error_and_their_count_and_gives_no_data()
+    {
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brut, traits: {} }\n"
+        );
+        var output = new StringWriter();
+
+        var data = DataCommands.Load(_folder.FullName, LoumGame.Definition, _folder.FullName, output);
+
+        Assert.Null(data);
+        var place = Path.Combine(_folder.FullName, "data.yaml").Replace('\\', '/');
+        Assert.Equal(
+            $"{place}:5:14: error: `brut` isn't in `families`: did you mean `brute`?\n1 error(s): `check` lists them all.\n",
+            output.ToString().Replace("\r\n", "\n")
+        );
+    }
+
+    [Fact]
+    public void Load_gives_the_data_without_errors()
+    {
+        Write("sim: { ticks_per_second: 20 }\n");
+        var output = new StringWriter();
+
+        Assert.NotNull(DataCommands.Load(_folder.FullName, LoumGame.Definition, _folder.FullName, output));
+        Assert.Empty(output.ToString());
+    }
+
+    [Fact]
+    public void Load_refuses_a_missing_folder()
+    {
+        var output = new StringWriter();
+
+        Assert.Null(
+            DataCommands.Load(Path.Combine(_folder.FullName, "none"), LoumGame.Definition, _folder.FullName, output)
+        );
+        Assert.EndsWith("none` isn't a folder.", output.ToString().TrimEnd());
+    }
+
+    [Fact]
+    public void The_usage_lists_the_games_own_commands_after_Loums()
+    {
+        var output = new StringWriter();
+
+        DataCommands.Run(["lint"], LoumGame.Definition, _folder.FullName, output, "run <data folder>", "show <x>");
+
+        Assert.EndsWith(" | run <data folder> | show <x>", output.ToString().TrimEnd());
     }
 
     [Fact]

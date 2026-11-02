@@ -57,6 +57,7 @@ internal sealed class Diagnostics
         get
         {
             List<(Diagnostic Item, int Index)> sorted = _items
+                .AsValueEnumerable()
                 .Select((item, index) => (Item: item, Index: index))
                 .ToList();
             sorted.Sort(
@@ -70,18 +71,18 @@ internal sealed class Diagnostics
                     return order != 0 ? order : a.Index.CompareTo(b.Index); // every tie broken (D5)
                 }
             );
-            return [.. sorted.Select(pair => pair.Item)];
+            return [.. sorted.AsValueEnumerable().Select(pair => pair.Item)];
         }
     }
 
     /// <summary>The errors, in the order of <see cref="Items"/>.</summary>
-    public IEnumerable<Diagnostic> Errors => Items.Where(d => d.Severity == Severity.Error);
+    public Diagnostic[] Errors => Items.AsValueEnumerable().Where(d => d.Severity == Severity.Error).ToArray();
 
     /// <summary>The warnings, in the order of <see cref="Items"/>.</summary>
-    public IEnumerable<Diagnostic> Warnings => Items.Where(d => d.Severity == Severity.Warning);
+    public Diagnostic[] Warnings => Items.AsValueEnumerable().Where(d => d.Severity == Severity.Warning).ToArray();
 
     /// <summary>What the designer wrote that has no code yet, in the order of <see cref="Items"/>.</summary>
-    public IEnumerable<Diagnostic> New => Items.Where(d => d.Severity == Severity.New);
+    public Diagnostic[] New => Items.AsValueEnumerable().Where(d => d.Severity == Severity.New).ToArray();
 
     /// <summary>True once any error is reported: such data never makes a sim (decision 69).</summary>
     public bool HasErrors => _items.Exists(d => d.Severity == Severity.Error);
@@ -93,7 +94,9 @@ internal sealed class Diagnostics
     public IReadOnlyList<(string Subject, IReadOnlyList<SourceRange> Places)> NewBySubject()
     {
         // Sorted by subject, ties kept in Items order (a stable sort over a list already in it).
-        List<(Diagnostic Item, int Index)> news = New.Select((item, index) => (Item: item, Index: index)).ToList();
+        List<(Diagnostic Item, int Index)> news = New.AsValueEnumerable()
+            .Select((item, index) => (Item: item, Index: index))
+            .ToList();
         news.Sort(
             static (a, b) =>
             {

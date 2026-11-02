@@ -89,7 +89,10 @@ public sealed class GameDataBuilder
         var table = Own(id);
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
         if (
-            T.Shape.TypedFields.Select(field => field.TraitsOf(in entry)).FirstOrDefault(static t => t is not null)
+            T
+                .Shape.TypedFields.AsValueEnumerable()
+                .Select(field => field.TraitsOf(in entry))
+                .FirstOrDefault(static t => t is not null)
                 is { } words
             && !ReferenceEquals(words.Owner, this)
         )
@@ -257,8 +260,15 @@ public sealed class GameDataBuilder
         {
             // A one-block section not given holds its default values, as when the data doesn't write
             // it; unless it has a required field, which the loader would have reported missing.
-            if (shape.Single && !_tables.ContainsKey(shape.Type) && shape.Fields.Any(static field => field.Required))
+            if (
+                shape.Single
+                && !_tables.ContainsKey(shape.Type)
+                && shape.Fields.AsValueEnumerable().Any(static field => field.Required)
+            )
+            {
                 throw new InvalidOperationException($"`{shape.Key}` isn't given: give it with Settings.");
+            }
+
             var table = _tables.TryGetValue(shape.Type, out var given)
                 ? given
                 : shape.CreateTable(shape.Single ? [shape.Key] : []);
@@ -273,14 +283,16 @@ public sealed class GameDataBuilder
         var keys = new Dictionary<Type, WordKeys>();
         foreach (var word in _shapes.Words)
             keys.Add(word.Type, _keys.GetValueOrDefault(word.Type) ?? word.NumberKeys([]));
-        var sim = ((SectionTable<SimSettings>)tables.First(static t => t.Shape.Type == typeof(SimSettings))).Entries[0];
+        var sim = (
+            (SectionTable<SimSettings>)tables.AsValueEnumerable().First(static t => t.Shape.Type == typeof(SimSettings))
+        ).Entries[0];
         return new GameData(_game, _shapes, tables, keys, _links, _traits, _looks, (int)sim.TicksPerSecond);
     }
 
     private void Declared<T>()
         where T : struct, IWordData<T>
     {
-        if (!_shapes.Words.Contains(T.Shape))
+        if (!_shapes.Words.AsValueEnumerable().Contains(T.Shape))
             throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's words.");
     }
 
@@ -320,7 +332,7 @@ public sealed class GameDataBuilder
     {
         if (_tables.ContainsKey(typeof(T)))
             throw new InvalidOperationException($"`{T.Shape.Key}` is given once.");
-        if (!_shapes.Sections.Contains(T.Shape))
+        if (!_shapes.Sections.AsValueEnumerable().Contains(T.Shape))
             throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's sections.");
         var table = T.Shape.CreateTable(keys);
         _tables.Add(typeof(T), table);

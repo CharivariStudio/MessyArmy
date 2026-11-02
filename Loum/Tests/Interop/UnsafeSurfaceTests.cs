@@ -48,8 +48,8 @@ public class UnsafeSurfaceTests
     [Fact]
     public void Only_ChunkMemory_reads_memory_by_address()
     {
-        var sources = Sources().ToList();
-        var findings = sources.SelectMany(Findings).Distinct().ToList();
+        var sources = Sources().AsValueEnumerable().ToList();
+        var findings = sources.AsValueEnumerable().SelectMany(Findings).Distinct().ToList();
 
         Assert.Contains(sources, source => source.Path.StartsWith("Loum", StringComparison.Ordinal)); // the scan saw the engine
         Assert.True(
@@ -89,6 +89,7 @@ public class UnsafeSurfaceTests
                     """
                 )
             )
+            .AsValueEnumerable()
             .Distinct()
             .ToList();
 
@@ -119,9 +120,11 @@ public class UnsafeSurfaceTests
             if (parts.Contains("bin") || parts.Contains("obj"))
                 continue; // build outputs in any project
             if (
-                Skipped.Any(skipped =>
-                    relative.StartsWith(skipped + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                )
+                Skipped
+                    .AsValueEnumerable()
+                    .Any(skipped =>
+                        relative.StartsWith(skipped + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    )
             )
             {
                 continue;
@@ -140,7 +143,10 @@ public class UnsafeSurfaceTests
         const int MostSymbols = 6; // 64 parses; more would say the file's conditions need simplifying
         var symbols = Regex
             .Matches(source.Text, @"^\s*#\s*(?:el)?if\b(.*)$", RegexOptions.Multiline)
-            .SelectMany(match => Regex.Matches(match.Groups[1].Value, @"[A-Za-z_]\w*").Select(name => name.Value))
+            .AsValueEnumerable()
+            .SelectMany(match =>
+                Regex.Matches(match.Groups[1].Value, @"[A-Za-z_]\w*").AsValueEnumerable().Select(name => name.Value)
+            )
             .Where(name => name is not ("true" or "false"))
             .Distinct()
             .ToArray();
@@ -148,9 +154,9 @@ public class UnsafeSurfaceTests
             symbols.Length <= MostSymbols,
             $"{source.Path}: its #if directives name {symbols.Length} symbols; the scan covers {MostSymbols}."
         );
-        return Enumerable
+        return ValueEnumerable
             .Range(0, 1 << symbols.Length)
-            .Select(mask => symbols.Where((_, bit) => (mask & (1 << bit)) != 0).ToArray())
+            .Select(mask => symbols.AsValueEnumerable().Where((_, bit) => (mask & (1 << bit)) != 0).ToArray())
             .SelectMany(defined =>
                 Scan(
                     source.Path,
@@ -161,26 +167,31 @@ public class UnsafeSurfaceTests
                         )
                         .GetRoot()
                 )
-            );
+            )
+            .ToArray();
     }
 
     private static IEnumerable<string> Scan(string path, SyntaxNode root)
     {
         string At(SyntaxNodeOrToken node) => $"{path}:{node.GetLocation()!.GetLineSpan().StartLinePosition.Line + 1}"; // !: parsed nodes have one
 
-        foreach (var token in root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.UnsafeKeyword)))
-            yield return $"{At(token)}: unsafe";
+        // A plain loop: an iterator can't hold ZLinq's enumerator, a ref struct, across a yield.
+        foreach (var token in root.DescendantTokens())
+        {
+            if (token.IsKind(SyntaxKind.UnsafeKeyword))
+                yield return $"{At(token)}: unsafe";
+        }
         foreach (var node in root.DescendantNodes())
         {
             switch (node)
             {
                 case UsingDirectiveSyntax @using
                     when (@using.Alias is not null || !@using.StaticKeyword.IsKind(SyntaxKind.None))
-                        && ReinterpretingTypes.Contains(@using.NamespaceOrType.ToString().Split('.').Last()):
+                        && ReinterpretingTypes.Contains(@using.NamespaceOrType.ToString().Split('.')[^1]):
                     yield return $"{At(node)}: {@using.ToString().TrimEnd(';')}";
                     break;
                 case AttributeSyntax attribute
-                    when attribute.Name.ToString().Split('.').Last() is "SkipLocalsInit" or "SkipLocalsInitAttribute":
+                    when attribute.Name.ToString().Split('.')[^1] is "SkipLocalsInit" or "SkipLocalsInitAttribute":
                     yield return $"{At(node)}: [SkipLocalsInit]";
                     break;
                 case PointerTypeSyntax or FunctionPointerTypeSyntax:
@@ -196,7 +207,7 @@ public class UnsafeSurfaceTests
                     yield return $"{At(node)}: {access.Name.Identifier.Text}";
                     break;
                 case MemberAccessExpressionSyntax access
-                    when access.Expression.ToString().Split('.').Last() is var type
+                    when access.Expression.ToString().Split('.')[^1] is var type
                         && ReinterpretingTypes.Contains(type)
                         && !AllowedCalls.Contains($"{type}.{access.Name.Identifier.Text}"):
                     yield return $"{At(node)}: {type}.{access.Name.Identifier.Text}";

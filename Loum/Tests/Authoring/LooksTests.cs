@@ -21,13 +21,13 @@ public sealed class LooksTests : IDisposable
 
     private DataLoad Load(params string[] texts) =>
         GameData.Load(
-            [("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))],
+            [("base.yaml", Base), .. texts.AsValueEnumerable().Select((text, i) => ($"f{i}.yaml", text))],
             LoumGame.Definition,
             _assets.FullName
         );
 
     private static IReadOnlyList<Diagnostic> Errors(DataLoad load) =>
-        [.. load.Diagnostics.Where(d => d.Severity == Severity.Error)];
+        [.. load.Diagnostics.AsValueEnumerable().Where(d => d.Severity == Severity.Error)];
 
     private static IReadOnlyList<LookValue> Look(DataLoad load, string unit)
     {
@@ -44,7 +44,10 @@ public sealed class LooksTests : IDisposable
         );
 
         Assert.Empty(load.Diagnostics);
-        Assert.Equal([("name", "Grunt"), ("color", "#A05A3C")], Look(load, "grunt").Select(v => (v.Field, v.Value)));
+        Assert.Equal(
+            [("name", "Grunt"), ("color", "#A05A3C")],
+            Look(load, "grunt").AsValueEnumerable().Select(v => (v.Field, v.Value)).ToArray()
+        );
     }
 
     [Fact]
@@ -106,7 +109,10 @@ public sealed class LooksTests : IDisposable
         );
 
         Assert.Empty(load.Diagnostics);
-        Assert.Contains(("title", "Elder"), Look(load, "grunt").Select(v => (v.Field, v.Value)));
+        Assert.Contains(
+            ("title", "Elder"),
+            Look(load, "grunt").AsValueEnumerable().Select(v => (v.Field, v.Value)).ToArray()
+        );
     }
 
     [Fact]
@@ -162,7 +168,10 @@ public sealed class LooksTests : IDisposable
         );
 
         Assert.Empty(load.Diagnostics);
-        Assert.Contains(("icon", "unit/grunt.png"), Look(load, "grunt").Select(v => (v.Field, v.Value)));
+        Assert.Contains(
+            ("icon", "unit/grunt.png"),
+            Look(load, "grunt").AsValueEnumerable().Select(v => (v.Field, v.Value)).ToArray()
+        );
     }
 
     [Fact]

@@ -18,7 +18,8 @@ public class DataSetTests
         return (DataSet.Load(files, Sections, diagnostics), diagnostics);
     }
 
-    private static string[] Ids(DataSet data, string section) => [.. data.Entries(section).Select(entry => entry.Id)];
+    private static string[] Ids(DataSet data, string section) =>
+        [.. data.Entries(section).AsValueEnumerable().Select(entry => entry.Id)];
 
     [Fact]
     public void A_section_spreads_over_several_files()
@@ -141,7 +142,7 @@ public class DataSetTests
         Assert.Empty(diagnostics.Errors);
         Assert.Equal(
             ["`buildings` isn't implemented yet", "`unts` isn't implemented yet: did you mean `units`?"],
-            diagnostics.New.Select(d => d.Message)
+            diagnostics.New.AsValueEnumerable().Select(d => d.Message).ToArray()
         );
     }
 

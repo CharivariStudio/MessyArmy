@@ -62,7 +62,10 @@ public class DataParserTests
     {
         var tags = Assert.IsType<DataList>(Root("tags: [b, a, c]\n").Get("tags"));
 
-        Assert.Equal(["b", "a", "c"], tags.Items.Select(item => Assert.IsType<DataValue>(item).Text));
+        Assert.Equal(
+            ["b", "a", "c"],
+            tags.Items.AsValueEnumerable().Select(item => Assert.IsType<DataValue>(item).Text).ToArray()
+        );
     }
 
     [Fact]
@@ -122,7 +125,7 @@ public class DataParserTests
         var (root, diagnostics) = Parse(text);
 
         Assert.Null(root);
-        Assert.Contains("share data with `is:`", diagnostics.Errors.First().Message);
+        Assert.Contains("share data with `is:`", diagnostics.Errors[0].Message);
     }
 
     [Fact]

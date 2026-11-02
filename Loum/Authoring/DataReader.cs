@@ -49,7 +49,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public T[] Entries { get; } = new T[keys.Count];
 
     /// <summary>One id per entry, made once (decision 103).</summary>
-    public Id<T>[] Ids { get; } = [.. Enumerable.Range(0, keys.Count).Select(static index => new Id<T>(index))];
+    public Id<T>[] Ids { get; } = [.. ValueEnumerable.Range(0, keys.Count).Select(static index => new Id<T>(index))];
 
     public override void Read(int index, DataValue key, DataNode fields, DataReader reader) =>
         Entries[index] = reader.ReadFields(
@@ -111,9 +111,9 @@ internal sealed class DataReader
     public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<WordShape> words)
     {
         Diagnostics = diagnostics;
-        _tables = tables.ToDictionary(static table => table.Shape.Type);
-        _words = words.ToDictionary(static word => word.Key, StringComparer.Ordinal);
-        _wordKeys = [.. words.Select(static word => word.Key)];
+        _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
+        _words = words.AsValueEnumerable().ToDictionary(static word => word.Key, StringComparer.Ordinal);
+        _wordKeys = [.. words.AsValueEnumerable().Select(static word => word.Key)];
     }
 
     /// <summary>Where every problem and to-do goes.</summary>
@@ -184,7 +184,7 @@ internal sealed class DataReader
                     name.Range,
                     $"{subject}.{name.Text}",
                     name.Text,
-                    fields.Select(static f => f.Name),
+                    fields.AsValueEnumerable().Select(static f => f.Name).ToArray(),
                     $"{shown}.{name.Text}"
                 );
                 continue;
@@ -224,7 +224,7 @@ internal sealed class DataReader
     {
         foreach (var (name, _) in map.Pairs)
         {
-            if (!known.Contains(name.Text))
+            if (!known.AsValueEnumerable().Contains(name.Text))
                 Diagnostics.NotImplemented(name.Range, $"{subject}.{name.Text}", name.Text, known);
         }
     }
@@ -248,9 +248,9 @@ internal sealed class DataReader
                 Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, _wordKeys);
                 continue;
             }
-            if (!word.On.Contains(section.Type))
+            if (!word.On.AsValueEnumerable().Contains(section.Type))
             {
-                var on = string.Join(", ", word.On.Select(type => $"`{Table(type).Shape.Key}`"));
+                var on = word.On.AsValueEnumerable().Select(type => $"`{Table(type).Shape.Key}`").JoinToString(", ");
                 Diagnostics.NotImplemented(
                     pair.Key.Range,
                     $"{word.Key} on {section.Key}",

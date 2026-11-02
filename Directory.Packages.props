@@ -11,6 +11,10 @@
     <!-- The sim's random numbers (decision 63): pinned, since a new version may change the numbers
          a seed gives; SimRandomTests' pinned values say when. -->
     <PackageVersion Include="RandN" Version="0.5.0" />
+    <!-- LINQ without allocations, written out as .AsValueEnumerable() (decisions 137 and 138). -->
+    <PackageVersion Include="ZLinq" Version="1.6.1" />
+    <!-- Bans what BannedSymbols.txt lists, System.Linq.Enumerable among it (decision 138). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
 
     <!-- Compiler plugins (netstandard2.0) -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />

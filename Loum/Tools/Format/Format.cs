@@ -32,11 +32,12 @@ if (!File.Exists(exe))
 
 string[] folders = ["src", "tests"]; // our sources and the native tests (decision 128)
 var files = folders
+    .AsValueEnumerable()
     .SelectMany(folder => Directory.GetFiles(Path.Combine(native, folder), "*.*", SearchOption.AllDirectories))
     .Where(f => f.EndsWith(".cpp", StringComparison.Ordinal) || f.EndsWith(".hpp", StringComparison.Ordinal))
     .Order(StringComparer.Ordinal)
     .ToArray();
-var list = string.Join(" ", files.Select(f => $"\"{f}\""));
+var list = files.AsValueEnumerable().Select(f => $"\"{f}\"").JoinToString(" ");
 
 using var process = Process.Start(
     new ProcessStartInfo(exe, (check ? "--dry-run --Werror " : "-i ") + list) { WorkingDirectory = native }

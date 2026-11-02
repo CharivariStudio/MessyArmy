@@ -18,7 +18,7 @@ internal sealed class SimContent
     private SimContent(GameData data)
     {
         _data = data;
-        _tables = data.Tables.ToDictionary(static table => table.Shape.Type);
+        _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
     }
 
     /// <summary>
@@ -146,5 +146,5 @@ internal sealed class SimContent
     private static bool IsPlainSegment(string segment) =>
         segment.Length > 0
         && segment is not ("_" or "this")
-        && segment.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+        && segment.AsValueEnumerable().All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 }

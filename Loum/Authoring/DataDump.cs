@@ -31,7 +31,7 @@ internal sealed class DataDump(GameData data)
     /// <c>.</c>, <c>: </c>, <c>, </c> or line breaks.
     /// </summary>
     public static string Key(string key) =>
-        key.Length > 0 && key.All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')
+        key.Length > 0 && key.AsValueEnumerable().All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')
             ? key
             : ContentCode.Text(key);
 

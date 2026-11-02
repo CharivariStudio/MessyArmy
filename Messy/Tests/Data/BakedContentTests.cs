@@ -22,6 +22,7 @@ public sealed class BakedContentTests
     {
         var handles = typeof(BakedContent)
             .Assembly.GetTypes()
+            .AsValueEnumerable()
             .SelectMany(static type => type.GetProperties(BindingFlags.Public | BindingFlags.Static))
             .Where(static property =>
                 property.PropertyType.IsGenericType

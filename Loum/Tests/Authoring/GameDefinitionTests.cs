@@ -18,7 +18,10 @@ public sealed class GameDefinitionTests
         both.RegisterComponents(world);
 
         Assert.Equal(["first", "second"], registered);
-        Assert.Equal(LoumData.Shapes.Sections.Select(s => s.Key), both.Shapes.Sections.Select(s => s.Key));
+        Assert.Equal(
+            LoumData.Shapes.Sections.AsValueEnumerable().Select(s => s.Key).ToArray(),
+            both.Shapes.Sections.AsValueEnumerable().Select(s => s.Key).ToArray()
+        );
     }
 
     [Fact]

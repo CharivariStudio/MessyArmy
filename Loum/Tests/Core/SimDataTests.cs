@@ -66,7 +66,7 @@ public sealed class SimDataTests
         var units = Instances(sim);
 
         Assert.Equal(5, units.Count);
-        Assert.Equal(3, units.Count(unit => sim.World.Has<Hunger>(unit, thirst)));
+        Assert.Equal(3, units.AsValueEnumerable().Count(unit => sim.World.Has<Hunger>(unit, thirst)));
     }
 
     [Fact]
@@ -351,12 +351,12 @@ public sealed class SimDataTests
         foreach (var unit in units)
         {
             values.Add(
-                string.Join(
-                    ", ",
-                    needs.Select(need =>
+                needs
+                    .AsValueEnumerable()
+                    .Select(need =>
                         $"{need.Key}={(sim.World.Has<Hunger>(unit, need.Value) ? sim.World.Get<Hunger>(unit, need.Value).Value : "-")}"
                     )
-                )
+                    .JoinToString(", ")
             );
         }
 

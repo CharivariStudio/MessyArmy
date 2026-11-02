@@ -63,8 +63,8 @@ public static class DataCommands
         string Place(SourceRange at) => $"{Path.Combine(folder, at.File).Replace('\\', '/')}:{at.Line}:{at.Column}";
         WriteFound(load, Place, output);
         var news = load.Found.NewBySubject();
-        var errors = load.Diagnostics.Count(d => d.Severity == Severity.Error);
-        var warnings = load.Diagnostics.Count(d => d.Severity == Severity.Warning);
+        var errors = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error);
+        var warnings = load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Warning);
         output.WriteLine();
         output.WriteLine($"{errors} error(s), {warnings} warning(s), {news.Count} not implemented yet");
         return errors == 0 ? 0 : 1;
@@ -104,7 +104,7 @@ public static class DataCommands
         if (load.Data is not { } data)
         {
             output.WriteLine(
-                $"Not baked: the data has {load.Diagnostics.Count(d => d.Severity == Severity.Error)} error(s)."
+                $"Not baked: the data has {load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error)} error(s)."
             );
             return 1;
         }
@@ -164,6 +164,10 @@ public static class DataCommands
         output.WriteLine();
         output.WriteLine($"Not implemented yet ({news.Count}), the developer's to-do:");
         foreach (var (subject, places) in news)
-            output.WriteLine($"  {subject}: {string.Join(", ", places.Select(at => $"{at.File}:{at.Line}"))}");
+        {
+            output.WriteLine(
+                $"  {subject}: {places.AsValueEnumerable().Select(at => $"{at.File}:{at.Line}").JoinToString(", ")}"
+            );
+        }
     }
 }

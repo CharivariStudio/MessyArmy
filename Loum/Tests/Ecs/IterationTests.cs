@@ -79,7 +79,10 @@ public class IterationTests
         var thirsty = Assert.Single(seen, s => s.Need == thirst);
         Assert.Equal((100L, 1_000L), (hungry.Value, hungry.Max));
         Assert.Equal((200L, 2_000L), (thirsty.Value, thirsty.Max));
-        Assert.Equal(goblins.Order(EntityOrder.Instance), hungry.Rows.Order(EntityOrder.Instance));
+        Assert.Equal(
+            goblins.AsValueEnumerable().Order(EntityOrder.Instance).ToArray(),
+            hungry.Rows.AsValueEnumerable().Order(EntityOrder.Instance).ToArray()
+        );
     }
 
     [Fact]
@@ -174,7 +177,7 @@ public class IterationTests
         {
             if (chunk.IsSet(1))
             {
-                asleep.AddRange(chunk.Field<Asleep>(1).ToArray().Select(a => a.Since));
+                asleep.AddRange(chunk.Field<Asleep>(1).AsValueEnumerable().Select(a => a.Since).ToArray());
             }
             else
             {

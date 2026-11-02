@@ -16,7 +16,10 @@ public class DiagnosticsTests
         diagnostics.Warning(At("a.yaml", 2, 5), "first");
         diagnostics.Error(At("b.yaml", 1), "fourth"); // same place: the order found
 
-        Assert.Equal(["first", "second", "third", "fourth"], diagnostics.Items.Select(d => d.Message));
+        Assert.Equal(
+            ["first", "second", "third", "fourth"],
+            diagnostics.Items.AsValueEnumerable().Select(d => d.Message).ToArray()
+        );
     }
 
     [Theory]
@@ -55,8 +58,11 @@ public class DiagnosticsTests
 
         var groups = diagnostics.NewBySubject();
 
-        Assert.Equal(["destructible", "mobile"], groups.Select(group => group.Subject));
-        Assert.Equal(["buildings.yaml:7", "units.yaml:3"], groups[0].Places.Select(place => place.Place));
+        Assert.Equal(["destructible", "mobile"], groups.AsValueEnumerable().Select(group => group.Subject).ToArray());
+        Assert.Equal(
+            ["buildings.yaml:7", "units.yaml:3"],
+            groups[0].Places.AsValueEnumerable().Select(place => place.Place).ToArray()
+        );
     }
 
     [Fact]

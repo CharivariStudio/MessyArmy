@@ -345,8 +345,8 @@ public sealed class DataShapes
     /// <exception cref="ArgumentException">Two declarations share a key: each key is declared once.</exception>
     public static DataShapes Combine(params DataShapes[] parts)
     {
-        List<SectionShape> sections = [.. parts.SelectMany(part => part.Sections)];
-        List<WordShape> words = [.. parts.SelectMany(part => part.Words)];
+        List<SectionShape> sections = [.. parts.AsValueEnumerable().SelectMany(part => part.Sections)];
+        List<WordShape> words = [.. parts.AsValueEnumerable().SelectMany(part => part.Words)];
         // By key, then type: two declarations of one key are named in the same order every time (D5).
         sections.Sort(
             static (a, b) =>

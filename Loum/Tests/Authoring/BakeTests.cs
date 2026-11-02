@@ -42,6 +42,7 @@ public sealed class BakeTests
     [
         .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!) // !: set by every .NET host
             .Split(Path.PathSeparator)
+            .AsValueEnumerable()
             .Select(static path => MetadataReference.CreateFromFile(path)),
         MetadataReference.CreateFromFile(typeof(GameData).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(BakeTests).Assembly.Location),
@@ -61,9 +62,17 @@ public sealed class BakeTests
         var emitted = compilation.Emit(image);
         Assert.True(
             emitted.Success,
-            string.Join("\n", emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error))
+            emitted
+                .Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)
+                .JoinToString("\n")
         );
-        Assert.Empty(emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Warning)); // the doc comments are well formed, no handle hides a member
+        Assert.Empty(
+            emitted
+                .Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == DiagnosticSeverity.Warning)
+                .ToArray()
+        ); // the doc comments are well formed, no handle hides a member
         return Assembly.Load(image.ToArray());
     }
 
@@ -131,12 +140,12 @@ public sealed class BakeTests
         // One class per section of entries, that of `probes` empty; none for a one-block section.
         Assert.Equal(
             ["BakedContent", "Factions", "Families", "Probes", "Templates", "Units"],
-            compiled.GetTypes().Select(static t => t.Name).Order(StringComparer.Ordinal)
+            compiled.GetTypes().AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
         Assert.Equal(
             ["Drafter", "Emile", "Finalize", "Grunt", "Shaman", "Unnamed"],
-            units.GetProperties().Select(static p => p.Name).Order(StringComparer.Ordinal)
+            units.GetProperties().AsValueEnumerable().Select(static p => p.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
         Assert.Same(loaded.Find<UnitEntry>("drafter"), loaded.Id(drafter));
@@ -504,7 +513,13 @@ public sealed class BakeTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
         );
 
-        Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(
+            compilation
+                .GetDiagnostics()
+                .AsValueEnumerable()
+                .Where(static d => d.Severity == DiagnosticSeverity.Error)
+                .ToArray()
+        );
     }
 
     [Fact]

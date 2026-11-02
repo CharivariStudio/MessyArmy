@@ -75,7 +75,7 @@ internal sealed partial class ContentCode
         // Each part as a verbatim identifier, so a keyword (`Game.event`) names a namespace too.
         text.Append(
             CultureInfo.InvariantCulture,
-            $"namespace {string.Join('.', ns.Split('.').Select(static part => "@" + part))}\n{{\n"
+            $"namespace {ns.Split('.').AsValueEnumerable().Select(static part => "@" + part).JoinToString('.')}\n{{\n"
         );
         text.Append("    /// <summary>Our content, baked: the same data the YAML loads, as literals.</summary>\n");
         text.Append(CultureInfo.InvariantCulture, $"    public static class {Baked}\n    {{\n");
@@ -93,7 +93,7 @@ internal sealed partial class ContentCode
             {
                 text.Append(
                     CultureInfo.InvariantCulture,
-                    $"            var {Ids(table.Shape.Key)} = {Builder}.Section<{TypeName(table.Shape.Type)}>([{string.Join(", ", table.Keys.Select(Text))}]);\n"
+                    $"            var {Ids(table.Shape.Key)} = {Builder}.Section<{TypeName(table.Shape.Type)}>([{table.Keys.AsValueEnumerable().Select(Text).JoinToString(", ")}]);\n"
                 );
             }
         }
@@ -104,7 +104,7 @@ internal sealed partial class ContentCode
             {
                 text.Append(
                     CultureInfo.InvariantCulture,
-                    $"            var {Keys(word.Key)} = {Builder}.Keys<{TypeName(word.Type)}>([{string.Join(", ", data.KeyNames(word).Select(Text))}]);\n"
+                    $"            var {Keys(word.Key)} = {Builder}.Keys<{TypeName(word.Type)}>([{data.KeyNames(word).AsValueEnumerable().Select(Text).JoinToString(", ")}]);\n"
                 );
             }
         }
@@ -130,7 +130,7 @@ internal sealed partial class ContentCode
                 {
                     text.Append(
                         CultureInfo.InvariantCulture,
-                        $"            {Builder}.Look({Ids(table.Shape.Key)}[{i}], [{string.Join(", ", looks.Select(v => $"({Text(v.Field)}, {Text(Looks.Name(v.Type))}, {Text(v.Value)})"))}]);\n"
+                        $"            {Builder}.Look({Ids(table.Shape.Key)}[{i}], [{looks.AsValueEnumerable().Select(v => $"({Text(v.Field)}, {Text(Looks.Name(v.Type))}, {Text(v.Value)})").JoinToString(", ")}]);\n"
                     );
                 }
             }
@@ -249,7 +249,8 @@ internal sealed partial class ContentCode
     }
 
     // Text for a comment: anything but printable ASCII as `?`, so nothing ends the line.
-    private static string Printable(string text) => new([.. text.Select(static c => c is >= ' ' and <= '~' ? c : '?')]);
+    private static string Printable(string text) =>
+        new([.. text.AsValueEnumerable().Select(static c => c is >= ' ' and <= '~' ? c : '?')]);
 
     // Text for an XML doc comment.
     private static string Xml(string text) =>

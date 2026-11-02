@@ -105,7 +105,12 @@ internal static class DataParser
                     parser.MoveNext();
                     _depth--;
                     return new DataList(
-                        Span(sequence.Start, sequence.Style == SequenceStyle.Flow, closeList, items.LastOrDefault()),
+                        Span(
+                            sequence.Start,
+                            sequence.Style == SequenceStyle.Flow,
+                            closeList,
+                            items.AsValueEnumerable().LastOrDefault()
+                        ),
                         items
                     );
                 case MappingStart mapping:

@@ -28,7 +28,7 @@ public sealed class GameData
         Game = game;
         Words = shapes.Words;
         _ordered = tables;
-        _tables = tables.ToDictionary(static table => table.Shape.Type);
+        _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _wordKeys = wordKeys;
         _links = links;
         _traits = traits;
@@ -83,7 +83,7 @@ public sealed class GameData
     }
 
     private static SectionLayout[] Layouts(DataShapes shapes) =>
-        [.. shapes.Sections.Select(static s => new SectionLayout(s.Key, s.Single))];
+        [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single))];
 
     private static DataLoad Read(
         DataSet set,
@@ -98,7 +98,9 @@ public sealed class GameData
         {
             tables.Add(
                 shape.CreateTable(
-                    shape.Single ? [shape.Key] : [.. set.Entries(shape.Key).Select(static entry => entry.Id)]
+                    shape.Single
+                        ? [shape.Key]
+                        : [.. set.Entries(shape.Key).AsValueEnumerable().Select(static entry => entry.Id)]
                 )
             );
         }
@@ -108,9 +110,9 @@ public sealed class GameData
 
         // `sim:` first: every duration and rate converts through it (decision 80).
         var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
-        var errors = diagnostics.Errors.Count();
+        var errors = diagnostics.Errors.Length;
         ReadSingle(sim, set, reader);
-        if (diagnostics.Errors.Count() == errors && set.Single(sim.Shape.Key) is not null)
+        if (diagnostics.Errors.Length == errors && set.Single(sim.Shape.Key) is not null)
             reader.TicksPerSecond = (int)sim.Entries[0].TicksPerSecond;
 
         foreach (var table in tables)
@@ -150,10 +152,15 @@ public sealed class GameData
         )
         {
             Places = tables
+                .AsValueEnumerable()
                 .Where(static table => !table.Shape.Single)
                 .ToDictionary(
                     static table => table.Shape.Type,
-                    table => set.Entries(table.Shape.Key).Select(static entry => entry.Key.Range).ToArray()
+                    table =>
+                        set.Entries(table.Shape.Key)
+                            .AsValueEnumerable()
+                            .Select(static entry => entry.Key.Range)
+                            .ToArray()
                 ),
         };
         data.ReportCycles(diagnostics);
@@ -209,7 +216,11 @@ public sealed class GameData
             return;
         }
         var fields = table.Shape.Fields;
-        var required = fields.Where(static field => field.Required).Select(static field => $"`{field.Name}`").ToList();
+        var required = fields
+            .AsValueEnumerable()
+            .Where(static field => field.Required)
+            .Select(static field => $"`{field.Name}`")
+            .ToList();
         if (required.Count > 0)
         {
             reader.Diagnostics.Error(
@@ -316,7 +327,12 @@ public sealed class GameData
         foreach (var word in Words)
         {
             if (word.KeyedBy is not null)
-                dump.Line($"keys.{word.Key}", string.Join(", ", KeyNames(word).Select(DataDump.Key)));
+            {
+                dump.Line(
+                    $"keys.{word.Key}",
+                    KeyNames(word).AsValueEnumerable().Select(DataDump.Key).JoinToString(", ")
+                );
+            }
         }
 
         foreach (var table in _ordered)
@@ -327,7 +343,10 @@ public sealed class GameData
                 dump.Entry(path);
                 table.Dump(i, path, dump);
                 // By field, not as written: reordering a `look:` map changes nothing.
-                var looks = Looks.Of(table.Shape.Key, i).OrderBy(static look => look.Field, StringComparer.Ordinal);
+                var looks = Looks
+                    .Of(table.Shape.Key, i)
+                    .AsValueEnumerable()
+                    .OrderBy(static look => look.Field, StringComparer.Ordinal);
                 foreach (var look in looks)
                 {
                     dump.Line(
@@ -520,7 +539,7 @@ public sealed class DataCheck
     }
 
     private FieldShape Field(string member) =>
-        _table.Shape.Fields.FirstOrDefault(field => field.Member == member)
+        _table.Shape.Fields.AsValueEnumerable().FirstOrDefault(field => field.Member == member)
         ?? throw new ArgumentException(
             $"{_table.Shape.Type.Name} has no data field `{member}`: name one with nameof.",
             nameof(member)

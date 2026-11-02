@@ -23,7 +23,7 @@ public sealed class GameDataTests
 
     private static DataLoad Load(params string[] texts) =>
         GameData.Load(
-            [("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))],
+            [("base.yaml", Base), .. texts.AsValueEnumerable().Select((text, i) => ($"f{i}.yaml", text))],
             LoumGame.Definition,
             Assets
         );
@@ -324,7 +324,7 @@ public sealed class GameDataTests
 
         Assert.Equal(
             ["`a` is in its own `is` chain: a → b → a.", "`b` is in its own `is` chain: b → a → b."],
-            load.Diagnostics.Select(d => d.Message)
+            load.Diagnostics.AsValueEnumerable().Select(d => d.Message).ToArray()
         );
     }
 
@@ -337,7 +337,10 @@ public sealed class GameDataTests
 
         var recruits = data.Entry(Find<FactionEntry>(data, "troll")).Recruits;
         Assert.NotNull(recruits);
-        Assert.Equal([("a", 2L), ("b", 1L)], recruits.Items.ToArray().Select(pair => (data.Key(pair.Id), pair.Value)));
+        Assert.Equal(
+            [("a", 2L), ("b", 1L)],
+            recruits.Items.AsValueEnumerable().Select(pair => (data.Key(pair.Id), pair.Value)).ToArray()
+        );
     }
 
     [Fact]

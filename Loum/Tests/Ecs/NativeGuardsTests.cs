@@ -141,7 +141,7 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin::sword", 0, out var sword)); // just another name
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::units::Hp::max", out var max));
 
-        Assert.Equal([goblin, hp, sword, max], OurEntities(world).Order().ToArray());
+        Assert.Equal([goblin, hp, sword, max], OurEntities(world).AsValueEnumerable().Order().ToArray());
     }
 
     [Fact]
@@ -466,16 +466,16 @@ public unsafe class NativeGuardsTests
         world.Register<NeedValue>(ComponentKind.State);
         var unit = world.CreateEntity();
         world.Set(unit, new NeedValue());
-        var targets = Enumerable.Range(0, 40).Select(_ => world.CreateEntity()).ToArray();
+        var targets = ValueEnumerable.Range(0, 40).Select(_ => world.CreateEntity()).ToArray();
         using var query = world.Query().With<NeedValue>().Build();
         var value = world.Id<NeedValue>();
 
         foreach (var _ in query)
         {
             // Descending, then the odd ones again: each insert lands before the ones already kept.
-            foreach (var target in targets.Reverse())
+            foreach (var target in targets.AsValueEnumerable().Reverse())
                 world.Delete(target);
-            foreach (var target in targets.Where((_, i) => i % 2 == 1))
+            foreach (var target in targets.AsValueEnumerable().Where((_, i) => i % 2 == 1))
                 world.Delete(target);
             foreach (var target in targets)
                 Assert.Equal(LoumStatus.DeadEntity, PairOf(world, value, target.Id));

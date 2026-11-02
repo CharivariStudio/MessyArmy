@@ -86,7 +86,7 @@ public class GeneratedQueryTests
 
         var values = new List<long>();
         foreach (var chunk in query)
-            values.AddRange(chunk.Hunger.ToArray().Select(h => h.Value));
+            values.AddRange(chunk.Hunger.AsValueEnumerable().Select(h => h.Value).ToArray());
 
         Assert.Equal([7], values);
     }

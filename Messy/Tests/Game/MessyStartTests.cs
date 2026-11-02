@@ -55,12 +55,12 @@ public sealed class MessyStartTests
     public void The_picked_factions_start_with_their_recruits_and_each_unit_with_its_needs()
     {
         var recruits =
-            Data.Entry(Faction(Factions.Goblin)).Recruits.Items.ToArray().Sum(r => r.Value)
-            + Data.Entry(Faction(Factions.Orc)).Recruits.Items.ToArray().Sum(r => r.Value);
+            Data.Entry(Faction(Factions.Goblin)).Recruits.Items.AsValueEnumerable().Sum(r => r.Value)
+            + Data.Entry(Faction(Factions.Orc)).Recruits.Items.AsValueEnumerable().Sum(r => r.Value);
 
         var census = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Orc) });
 
-        Assert.Equal(recruits, census.Units.Distinct().Count());
+        Assert.Equal(recruits, census.Units.AsValueEnumerable().Distinct().Count());
         Assert.Contains(10_000L, census.Values); // hunger starts at 100 %
         Assert.Contains(5_000L, census.Values); // happiness at 50 %
     }
@@ -188,7 +188,9 @@ public sealed class MessyStartTests
                 load.Data
                 ?? throw new InvalidOperationException(
                     "The data written backwards has errors: "
-                        + string.Join("\n", load.Diagnostics.Where(d => d.Severity == Severity.Error))
+                        + load.Diagnostics.AsValueEnumerable()
+                            .Where(d => d.Severity == Severity.Error)
+                            .JoinToString("\n")
                 );
 
             Assert.Equal(Data.Dump(), backwards.Dump());

@@ -732,6 +732,37 @@ back into C# everywhere.
   logs are) or the test fails. It arrives with the needs system, as Pure.DI does. No logging in
   the sim (diagnostic events only) was set aside as heavy for a simple trace, and so was a Loum
   logging interface wrapping ZLogger (a wrapper over what is already the .NET standard).
+- **The needs slice goes in three reviewed steps** (decided 2026-11-02, decision 136), each
+  committed after review and a green CI, as the loading slice and the bake did (decisions 86 and
+  118): n1, `SimId`, the stable id `Loum.Core` gives every spawned entity in spawn order (a
+  `[State]`, the sim's counter), which saves, sorts (D5, D6) and the decay's phase need; n2, the
+  `NeedsSystem`: decay by "Rates are continuous" with `phase = SimId % every`, clamped to
+  `NeedLimits` each tick, exact over `every` ticks, zero allocations per tick, benchmarked 1k to
+  1M; n3, the wiring: `Messy.Game`'s sim composition (Pure.DI, decision 64) builds the system and
+  fills `sim.Add`, its `ILogger` from ZLogger picked by `Messy/Cli` (decision 67), and a first
+  `run` command running a start headless for N ticks. States, `restores` and requests come after,
+  each a slice of its own. Two steps (what an id is and how a need moves in one review) and no
+  `SimId` yet (a phase of 0 crosses every threshold together; a spawn index is a `SimId` with no
+  save or sort story) were set aside.
+- **ZLinq instead of LINQ, everywhere** (decided 2026-11-02, decision 137). Cysharp's ZLinq runs
+  LINQ over struct enumerators, spans included, without allocating, so the same query style
+  works in a tick as in the loader. It replaces `System.Linq`; how (drop-in or explicit, what a
+  Roslyn component does, how a stray `System.Linq` is caught) is decided with its step. It changes
+  no ordering rule: no `Dictionary` or `HashSet` iterated in the sim (D2), every sort breaking its
+  ties (D5).
+- **ZLinq written out, `System.Linq.Enumerable` banned** (decided 2026-11-02, decision 138). A
+  query says it's ZLinq: `chunk.NeedValue.AsValueEnumerable().Count(n => n.Value < 2_000)`; one
+  that has to be an `IEnumerable<T>` (an API taking one) ends in `.ToArray()`, and a joined string
+  uses `JoinToString`. BannedApiAnalyzers bans `System.Linq.Enumerable` and
+  `System.Linq.ImmutableArrayExtensions` (an `ImmutableArray`'s own LINQ, which Roslyn's APIs
+  return), so a forgotten `.AsValueEnumerable()` is a build error at its line. Plain C#, no generator: a reader, Rider and
+  a review see which LINQ a line is on (a ZLinq query is a struct, not an `IEnumerable<T>`). The
+  Roslyn components (generators and analyzers, `netstandard2.0`, loaded inside the compiler, where
+  a package dependency would have to ship inside the analyzer) and `HeaderConstants.cs` (MSBuild's
+  inline task) keep `System.Linq`, said beside their exemption. It lands as its own step before
+  n1. ZLinq's drop-in generator (plain LINQ syntax routed to ZLinq by which extension method C#
+  picks: a generator and a precedence rule to debug, and no sign on the line) and drop-in without
+  the ban (a call on an `IEnumerable<T>` quietly staying on `System.Linq`) were set aside.
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2427,7 +2458,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: C# style by tools (decisions 121 and 122), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: the needs slice, n1 to n3 (decision 136), with ZLinq (decision 137), Pure.DI and ZLogger (decisions 66 and 67), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between

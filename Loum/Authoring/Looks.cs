@@ -104,7 +104,7 @@ internal sealed partial class Looks
                     name.Range,
                     $"{section}.look.{name.Text}",
                     name.Text,
-                    fields.Select(f => f.Name),
+                    fields.AsValueEnumerable().Select(f => f.Name).ToArray(),
                     $"{section}.{id.Text}.look.{name.Text}"
                 );
                 continue;
@@ -150,7 +150,7 @@ internal sealed partial class Looks
                 _diagnostics.NotImplemented(word.Range, $"look type {word.Text}", message);
                 continue;
             }
-            if (section.FirstOrDefault(field => field.Name == name.Text) is { } existing)
+            if (section.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text) is { } existing)
             {
                 _diagnostics.Error(
                     name.Range,
@@ -214,7 +214,7 @@ internal sealed partial class Looks
             || colon == 1
             || Path.IsPathRooted(path)
             || path.Contains('\\', StringComparison.Ordinal)
-            || path.Split('/').Any(static part => part is "" or "." or "..")
+            || path.Split('/').AsValueEnumerable().Any(static part => part is "" or "." or "..")
         )
         {
             _diagnostics.Error(
@@ -246,8 +246,15 @@ internal sealed partial class Looks
                 return false;
             var last = i == parts.Length - 1;
             var names = last ? Directory.EnumerateFiles(at) : Directory.EnumerateDirectories(at);
-            if (!names.Any(name => string.Equals(Path.GetFileName(name), parts[i], StringComparison.Ordinal)))
+            if (
+                !names
+                    .AsValueEnumerable()
+                    .Any(name => string.Equals(Path.GetFileName(name), parts[i], StringComparison.Ordinal))
+            )
+            {
                 return false;
+            }
+
             at = Path.Combine(at, parts[i]);
         }
         return true;

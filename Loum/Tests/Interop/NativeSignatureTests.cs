@@ -29,8 +29,10 @@ public class NativeSignatureTests
         // A buffer crosses with its length: such an import is private, behind a wrapper passing the span's own.
         problems.AddRange(
             imports
-                .Values.Where(import => !import.IsPrivate && import.GetParameters().Any(IsSpan))
+                .Values.AsValueEnumerable()
+                .Where(import => !import.IsPrivate && import.GetParameters().AsValueEnumerable().Any(IsSpan))
                 .Select(import => $"{import.Name}: takes a span but isn't private behind a wrapper")
+                .ToArray()
         );
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
@@ -54,7 +56,9 @@ public class NativeSignatureTests
         Compare(
             "status",
             ReadStatuses(problems),
-            Enum.GetNames<LoumStatus>().ToDictionary(name => name, name => (long)Enum.Parse<LoumStatus>(name)),
+            Enum.GetNames<LoumStatus>()
+                .AsValueEnumerable()
+                .ToDictionary(name => name, name => (long)Enum.Parse<LoumStatus>(name)),
             problems
         );
         Compare("#define", ReadDefines(problems), Constants(typeof(Native)), problems);
@@ -67,6 +71,7 @@ public class NativeSignatureTests
     {
         // CppRules H2: Describe's messages are the one hand-written part, prose for C# users.
         var missing = Enum.GetValues<LoumStatus>()
+            .AsValueEnumerable()
             .Where(status =>
                 status != LoumStatus.Ok
                 && Status.Describe(status).StartsWith("unknown status", StringComparison.Ordinal)
@@ -91,25 +96,28 @@ public class NativeSignatureTests
             else if (generated != value)
                 problems.Add($"{kind} {name}: {value} in C, {generated} generated");
         }
-        var names = c.Keys.Select(Pascal).ToHashSet();
+        var names = c.Keys.AsValueEnumerable().Select(Pascal).ToHashSet();
         problems.AddRange(
             csharp
-                .Keys.Where(member => !names.Contains(member))
+                .Keys.AsValueEnumerable()
+                .Where(member => !names.Contains(member))
                 .Select(member => $"{kind} {member}: generated, not in the headers")
+                .ToArray()
         );
     }
 
     // LOUM_NOT_A_PREFAB: NotAPrefab, written apart from the build step's own, on purpose.
     private static string Pascal(string name) =>
-        string.Concat(
-            name["LOUM_".Length..]
-                .Split('_')
-                .Where(part => part.Length > 0)
-                .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant())
-        );
+        name["LOUM_".Length..]
+            .Split('_')
+            .AsValueEnumerable()
+            .Where(part => part.Length > 0)
+            .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant())
+            .JoinToString("");
 
     private static Dictionary<string, long> Constants(Type type) =>
         type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            .AsValueEnumerable()
             .Where(field => field.IsLiteral && (field.FieldType == typeof(int) || field.FieldType == typeof(long)))
             .ToDictionary(
                 field => field.Name,
@@ -138,6 +146,7 @@ public class NativeSignatureTests
 
             var enumConstants = constants
                 .EnumerateArray()
+                .AsValueEnumerable()
                 .Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl");
             foreach (var constant in enumConstants)
             {
@@ -207,11 +216,12 @@ public class NativeSignatureTests
         // Each C# offset becomes a C static assert: clang compiles them or names the one that differs.
         string Checks(Type type, string c, (string CSharp, string C)[] fields) =>
             $"_Static_assert(sizeof({c}) == {Marshal.SizeOf(type)}, \"{c}: size\");\n"
-            + string.Concat(
-                fields.Select(field =>
+            + fields
+                .AsValueEnumerable()
+                .Select(field =>
                     $"_Static_assert(offsetof({c}, {field.C}) == {Marshal.OffsetOf(type, field.CSharp)}, \"{c}.{field.C}\");\n"
                 )
-            );
+                .JoinToString("");
 
         var source =
             "#include <stddef.h>\n#include \"loum_ecs.h\"\n"
@@ -299,8 +309,20 @@ public class NativeSignatureTests
     {
         var header = Header.Value;
         var problems = new List<string>();
-        problems.AddRange(header.Keys.Except(imports.Keys).Select(name => $"{name}: in the headers, not imported"));
-        problems.AddRange(imports.Keys.Except(header.Keys).Select(name => $"{name}: imported, not in the headers"));
+        problems.AddRange(
+            header
+                .Keys.AsValueEnumerable()
+                .Except(imports.Keys)
+                .Select(name => $"{name}: in the headers, not imported")
+                .ToArray()
+        );
+        problems.AddRange(
+            imports
+                .Keys.AsValueEnumerable()
+                .Except(header.Keys)
+                .Select(name => $"{name}: imported, not in the headers")
+                .ToArray()
+        );
         foreach (var (name, function) in header)
         {
             if (!imports.TryGetValue(name, out var import))
@@ -338,8 +360,10 @@ public class NativeSignatureTests
     // unnoticed. C's `out` (C#'s keyword) may have any C# name.
     private static bool SameName(string c, string? csharp) =>
         c == "out"
-        || string.Concat(c.Split('_').Select((part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..]))
-            == csharp;
+        || c.Split('_')
+            .AsValueEnumerable()
+            .Select((part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..])
+            .JoinToString("") == csharp;
 
     private static bool IsSpan(ParameterInfo parameter) =>
         parameter.ParameterType.IsGenericType
@@ -351,6 +375,7 @@ public class NativeSignatureTests
 
     private static Dictionary<string, MethodInfo> Imports(Type type) =>
         type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .AsValueEnumerable()
             .Where(method => method.GetCustomAttribute<LibraryImportAttribute>() is not null)
             .ToDictionary(method => method.GetCustomAttribute<LibraryImportAttribute>()!.EntryPoint ?? method.Name); // !: just filtered
 
@@ -359,13 +384,13 @@ public class NativeSignatureTests
     // Every header the build step reads (loum_*.h), included in order: clang sees all of them, not
     // only what one of them includes.
     private static string IncludeEveryHeader() =>
-        string.Concat(
-            Directory
-                .EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")
-                .Select(Path.GetFileName)
-                .Order(StringComparer.Ordinal)
-                .Select(name => $"#include \"{name}\"\n")
-        );
+        Directory
+            .EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")
+            .AsValueEnumerable()
+            .Select(Path.GetFileName)
+            .Order(StringComparer.Ordinal)
+            .Select(name => $"#include \"{name}\"\n")
+            .JoinToString("");
 
     // Every loum_* function the headers declare, as clang sees it.
     private static Dictionary<string, CFunction> ReadHeaders()
@@ -388,6 +413,7 @@ public class NativeSignatureTests
             var parameters = declaration.TryGetProperty("inner", out var inner)
                 ? inner
                     .EnumerateArray()
+                    .AsValueEnumerable()
                     .Where(p => p.GetProperty("kind").GetString() == "ParmVarDecl")
                     // !: the headers name every parameter (B1), and clang types each
                     .Select(p =>
@@ -410,11 +436,12 @@ public class NativeSignatureTests
         if (!Directory.Exists(native))
             throw new InvalidOperationException($"No native build in {native}: run `dotnet build` first.");
         var caches = new[] { Path.Combine(native, "clang", "CMakeCache.txt") }
+            .AsValueEnumerable()
             .Concat(Directory.EnumerateFiles(native, "CMakeCache.txt", SearchOption.AllDirectories))
             .Where(File.Exists);
         var llvm =
             caches
-                .SelectMany(File.ReadLines)
+                .SelectMany(static cache => File.ReadLines(cache))
                 .Where(line => line.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal))
                 .Select(line => line.Split('=', 2)[1])
                 .FirstOrDefault(Directory.Exists)
@@ -427,8 +454,15 @@ public class NativeSignatureTests
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var argument in arguments.Prepend("-I" + Path.Combine(Repository.Root, "Loum", "Native", "include")))
+        foreach (
+            var argument in arguments
+                .AsValueEnumerable()
+                .Prepend("-I" + Path.Combine(Repository.Root, "Loum", "Native", "include"))
+        )
+        {
             info.ArgumentList.Add(argument);
+        }
+
         using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, which is off here
         process.StandardInput.Write(input);
         process.StandardInput.Close();

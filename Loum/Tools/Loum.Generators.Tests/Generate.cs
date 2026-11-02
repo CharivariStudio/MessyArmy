@@ -9,6 +9,7 @@ internal static class Generate
 {
     private static readonly MetadataReference[] References = AppDomain
         .CurrentDomain.GetAssemblies()
+        .AsValueEnumerable()
         .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
         .Append(typeof(World).Assembly)
         .Distinct()
@@ -50,8 +51,14 @@ internal static class Generate
         // never assigned in a sample) don't count, only errors.
         return (
             files,
-            run.Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
-                .Concat(output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+            run.AsValueEnumerable()
+                .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+                .Concat(
+                    output
+                        .GetDiagnostics()
+                        .AsValueEnumerable()
+                        .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+                )
                 .ToList()
         );
     }
@@ -59,7 +66,10 @@ internal static class Generate
     private static CSharpCompilation Compile(string assembly, string[] sources) =>
         CSharpCompilation.Create(
             assembly,
-            sources.Select((source, i) => CSharpSyntaxTree.ParseText(source, path: $"File{i}.cs")),
+            sources
+                .AsValueEnumerable()
+                .Select((source, i) => CSharpSyntaxTree.ParseText(source, path: $"File{i}.cs"))
+                .ToArray(),
             References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
         );

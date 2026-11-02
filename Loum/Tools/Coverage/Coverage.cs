@@ -123,9 +123,10 @@ bool Below(string language, string languageReports, decimal floor, string[] requ
         .RootElement.GetProperty("coverage")
         .GetProperty("assemblies")
         .EnumerateArray()
+        .AsValueEnumerable()
         .Select(static assembly => assembly.GetProperty("name").GetString())
         .ToHashSet(StringComparer.Ordinal);
-    var missing = required.Where(name => !found.Contains(name)).ToArray();
+    var missing = required.AsValueEnumerable().Where(name => !found.Contains(name)).ToArray();
     foreach (var name in missing)
         Console.WriteLine($"{language}: {name} wasn't measured (see coverlet's warnings above).");
     var failed = coverage < floor || missing.Length > 0;
@@ -153,7 +154,7 @@ string NativeReport()
     var profdata = Path.Combine(profiles, "native.profdata");
     Run(
         Path.Combine(llvm, "llvm-profdata"),
-        $"merge -sparse {string.Join(" ", raw.Select(f => $"\"{f}\""))} -o \"{profdata}\""
+        $"merge -sparse {raw.AsValueEnumerable().Select(f => $"\"{f}\"").JoinToString(" ")} -o \"{profdata}\""
     );
 
     // The instrumented binaries the preset builds, by name: a glob would also pick up what another
@@ -169,8 +170,12 @@ string NativeReport()
             ),
         "loum_native_tests" + (OperatingSystem.IsWindows() ? ".exe" : ""),
     ];
-    var objects = binaries.Select(b => Path.Combine(nativeBuild, b)).Where(File.Exists).Select(f => $"-object \"{f}\"");
-    var common = $"-instr-profile=\"{profdata}\" -ignore-filename-regex=\"extern\" {string.Join(" ", objects)}";
+    var objects = binaries
+        .AsValueEnumerable()
+        .Select(b => Path.Combine(nativeBuild, b))
+        .Where(File.Exists)
+        .Select(f => $"-object \"{f}\"");
+    var common = $"-instr-profile=\"{profdata}\" -ignore-filename-regex=\"extern\" {objects.JoinToString(" ")}";
     Console.WriteLine("Native, by file (llvm-cov counts a lambda's lines twice: the floor uses the report's numbers):");
     Run(Path.Combine(llvm, "llvm-cov"), $"report {common}");
     File.WriteAllText(lcov, Capture(Path.Combine(llvm, "llvm-cov"), $"export -format=lcov {common}"));
@@ -182,7 +187,7 @@ string LlvmBin()
 {
     var cache = File.ReadAllLines(Path.Combine(nativeBuild, "CMakeCache.txt"));
     return Path.Combine(
-        cache.First(l => l.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal)).Split('=', 2)[1],
+        cache.AsValueEnumerable().First(l => l.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal)).Split('=', 2)[1],
         "bin"
     );
 }

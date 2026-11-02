@@ -506,7 +506,7 @@ public class ChunkEscapeTests
             )
         );
 
-        Assert.Equal(["LOUM2002", "LOUM2002"], errors.Select(error => error[..8]));
+        Assert.Equal(["LOUM2002", "LOUM2002"], errors.AsValueEnumerable().Select(error => error[..8]).ToArray());
     }
 
     [Fact]
@@ -535,7 +535,7 @@ public class ChunkEscapeTests
                 """
         );
 
-        Assert.Equal(["CS8168", "CS8374"], errors.Select(e => e.Id).Order());
+        Assert.Equal(["CS8168", "CS8374"], errors.AsValueEnumerable().Select(e => e.Id).Order().ToArray());
     }
 
     [Fact]
@@ -598,13 +598,14 @@ public class ChunkEscapeTests
             {
                 static void Run(NeedsQuery needs, Query raw, Span<Hunger> parameter)
                 {
-            {{string.Join("\n", body.Split('\n').Select(line => "        " + line))}}
+            {{body.Split('\n').AsValueEnumerable().Select(line => "        " + line).JoinToString("\n")}}
                 }
             }
             """;
 
     private static readonly MetadataReference[] References = AppDomain
         .CurrentDomain.GetAssemblies()
+        .AsValueEnumerable()
         .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
         .Append(typeof(World).Assembly)
         .Append(typeof(NeedsQuery).Assembly)
@@ -618,11 +619,12 @@ public class ChunkEscapeTests
     {
         var compilation = Compile(Prelude + source);
         var compileErrors = CompileErrors(compilation);
-        Assert.True(compileErrors.Length == 0, string.Join("\n", compileErrors.AsEnumerable()));
+        Assert.True(compileErrors.Length == 0, compileErrors.AsValueEnumerable().JoinToString("\n"));
 
         var all = compilation.WithAnalyzers([new ChunkEscapeAnalyzer()]).GetAnalyzerDiagnosticsAsync().Result;
         Assert.DoesNotContain(all, d => d.Id == "AD0001");
-        return all.Where(d => d.Id is "LOUM2001" or "LOUM2002")
+        return all.AsValueEnumerable()
+            .Where(d => d.Id is "LOUM2001" or "LOUM2002")
             .Select(d =>
                 $"{d.Id} {d.Location.GetLineSpan().StartLinePosition.Line}: {d.GetMessage(CultureInfo.InvariantCulture)}"
             )
@@ -640,5 +642,5 @@ public class ChunkEscapeTests
     private static Diagnostic[] CompileErrors(string source) => CompileErrors(Compile(source));
 
     private static Diagnostic[] CompileErrors(Compilation compilation) =>
-        compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        compilation.GetDiagnostics().AsValueEnumerable().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
 }

@@ -69,19 +69,22 @@ public sealed partial class GameDataFileTests
                 sections[^1].Entries[^1].Add(line);
             }
         }
+        if (backwards)
+        {
+            foreach (var section in sections)
+                section.Entries.Reverse();
+        }
         return
         [
-            .. sections.Select(section =>
-                string.Join(
-                    "\n",
-                    [
-                        section.Head,
-                        .. (backwards ? Enumerable.Reverse(section.Entries) : section.Entries).SelectMany(
-                            static entry => entry
-                        ),
-                    ]
-                ) + "\n"
-            ),
+            .. sections
+                .AsValueEnumerable()
+                .Select(section =>
+                    section
+                        .Entries.AsValueEnumerable()
+                        .SelectMany(static entry => entry)
+                        .Prepend(section.Head)
+                        .JoinToString("\n") + "\n"
+                ),
         ];
     }
 
@@ -92,7 +95,8 @@ public sealed partial class GameDataFileTests
     internal static GameData Data =>
         Load.Data
         ?? throw new InvalidOperationException(
-            "The data has errors: " + string.Join("\n", Load.Diagnostics.Where(d => d.Severity == Severity.Error))
+            "The data has errors: "
+                + Load.Diagnostics.AsValueEnumerable().Where(d => d.Severity == Severity.Error).JoinToString("\n")
         );
 
     [Fact]

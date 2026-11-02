@@ -25,7 +25,7 @@ public class SimRandomTests
 
         Assert.Equal(
             [836425229u, 1229767254u, 3904681649u, 4235934667u, 2937311369u],
-            Enumerable.Range(0, 5).Select(_ => random.NextUInt())
+            ValueEnumerable.Range(0, 5).Select(_ => random.NextUInt()).ToArray()
         );
     }
 
@@ -34,7 +34,7 @@ public class SimRandomTests
     {
         var random = new SimRandom(42, Stream);
 
-        Assert.Equal([3, 2, 1, 6, 6, 2, 4, 4], Enumerable.Range(0, 8).Select(_ => random.Next(7)));
+        Assert.Equal([3, 2, 1, 6, 6, 2, 4, 4], ValueEnumerable.Range(0, 8).Select(_ => random.Next(7)).ToArray());
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class SimRandomTests
 
         Assert.Equal(
             [-861544490492L, -133346764519L, -617329899230L, 58077751861L],
-            Enumerable.Range(0, 4).Select(_ => random.Range(-1_000_000_000_000L, 1_000_000_000_000L))
+            ValueEnumerable.Range(0, 4).Select(_ => random.Range(-1_000_000_000_000L, 1_000_000_000_000L)).ToArray()
         );
     }
 
@@ -77,7 +77,7 @@ public class SimRandomTests
 
         Assert.Equal(
             [-2L, -1L, 0L, 1L, 2L],
-            Enumerable.Range(0, 1_000).Select(_ => random.Range(-2, 2)).Distinct().Order()
+            ValueEnumerable.Range(0, 1_000).Select(_ => random.Range(-2, 2)).Distinct().Order().ToArray()
         );
         Assert.Equal(5L, random.Range(5, 5));
         Assert.Throws<ArgumentOutOfRangeException>(() => random.Range(2, 1));
@@ -87,7 +87,7 @@ public class SimRandomTests
     public void Range_over_all_of_long_reaches_both_halves()
     {
         var random = new SimRandom(3, 4);
-        var values = Enumerable.Range(0, 1_000).Select(_ => random.Range(long.MinValue, long.MaxValue)).ToList();
+        var values = ValueEnumerable.Range(0, 1_000).Select(_ => random.Range(long.MinValue, long.MaxValue)).ToList();
 
         Assert.Contains(values, value => value < 0);
         Assert.Contains(values, value => value > 0);
@@ -98,8 +98,8 @@ public class SimRandomTests
     {
         var random = new SimRandom(5, 6);
 
-        Assert.DoesNotContain(true, Enumerable.Range(0, 1_000).Select(_ => random.Chance(0)));
-        Assert.DoesNotContain(false, Enumerable.Range(0, 1_000).Select(_ => random.Chance(100)));
+        Assert.DoesNotContain(true, ValueEnumerable.Range(0, 1_000).Select(_ => random.Chance(0)).ToArray());
+        Assert.DoesNotContain(false, ValueEnumerable.Range(0, 1_000).Select(_ => random.Chance(100)).ToArray());
     }
 
     [Fact]
@@ -110,10 +110,10 @@ public class SimRandomTests
         for (var i = 0; i < 37; i++)
             played.NextUInt();
         var saved = played.Position;
-        var expected = Enumerable.Range(0, 10).Select(_ => played.Next(1_000)).ToList();
+        var expected = ValueEnumerable.Range(0, 10).Select(_ => played.Next(1_000)).ToList();
 
         var loaded = new SimRandom(42, Stream) { Position = saved };
 
-        Assert.Equal(expected, Enumerable.Range(0, 10).Select(_ => loaded.Next(1_000)));
+        Assert.Equal(expected, ValueEnumerable.Range(0, 10).Select(_ => loaded.Next(1_000)).ToArray());
     }
 }

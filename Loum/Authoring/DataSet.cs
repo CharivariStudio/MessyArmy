@@ -84,7 +84,7 @@ internal sealed class DataSet
             }
         }
 
-        List<string> names = [.. sections.Select(shape => shape.Name)];
+        List<string> names = [.. sections.AsValueEnumerable().Select(shape => shape.Name)];
 
         var entries = new Dictionary<string, List<DataEntry>>(StringComparer.Ordinal);
         var singles = new Dictionary<string, (DataValue Key, DataMap Fields)>(StringComparer.Ordinal);

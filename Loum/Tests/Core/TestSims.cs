@@ -22,6 +22,8 @@ internal static class TestSims
     {
         var load = GameData.Load(files, LoumGame.Definition, Assets);
         return load.Data
-            ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics.Select(static d => d.Message)));
+            ?? throw new InvalidOperationException(
+                load.Diagnostics.AsValueEnumerable().Select(static d => d.Message).JoinToString("\n")
+            );
     }
 }

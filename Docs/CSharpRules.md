@@ -120,11 +120,17 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   and members have a `<summary>`. *(review)*
 - **X4.** Misuse throws `InvalidOperationException` (or `ArgumentException`) with a message saying
   what to do instead; a refused native call throws `LoumNativeException`. *(review)*
-- **X5.** No allocation per tick in system code: no LINQ, closures over loop state or temporary
-  collections in per-tick paths; spans and pooled buffers instead. A checked native call on a
+- **X5.** No allocation per tick in system code: no closures over loop state or temporary
+  collections in per-tick paths, and a query only where it allocates nothing (ZLinq over a
+  chunk's spans, without `ToArray`); spans and pooled buffers instead. A checked native call on a
   per-tick path takes its message as constants (`Status.Check(status, "Getting", typeof(T))`),
   never an interpolated string, which would be built on every call. *(review; the binding's hot paths by
   `AllocationTests`, decision 49)*
+- **X6.** LINQ is ZLinq, written out: `items.AsValueEnumerable().Where(...)`, a joined string by
+  `.JoinToString(", ")`, an API that needs an `IEnumerable<T>` given `.ToArray()` (decisions 137
+  and 138). The Roslyn components and `HeaderConstants.cs` keep `System.Linq`.
+  *(compiler: BannedApiAnalyzers bans `System.Linq.Enumerable` and `ImmutableArrayExtensions`,
+  Roslyn's `ImmutableArray` having LINQ of its own; BannedSymbols.txt)*
 
 ## T: tests
 

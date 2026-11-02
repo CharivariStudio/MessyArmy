@@ -86,7 +86,7 @@ internal static partial class DataKeys
             text.Append(char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_');
         }
         var suggested = string.Join('_', text.ToString().Split('_', StringSplitOptions.RemoveEmptyEntries));
-        return IsSnakeCase(suggested) && key.All(char.IsAscii) ? suggested : null;
+        return IsSnakeCase(suggested) && key.AsValueEnumerable().All(char.IsAscii) ? suggested : null;
     }
 
     [GeneratedRegex(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z")]

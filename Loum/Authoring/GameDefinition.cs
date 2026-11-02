@@ -50,7 +50,7 @@ public sealed class GameDefinition
         foreach (var part in all)
             ArgumentNullException.ThrowIfNull(part, nameof(parts));
         return new GameDefinition(
-            DataShapes.Combine([.. all.Select(static part => part.Shapes)]),
+            DataShapes.Combine([.. all.AsValueEnumerable().Select(static part => part.Shapes)]),
             world =>
             {
                 foreach (var part in all)

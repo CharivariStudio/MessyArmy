@@ -199,7 +199,7 @@ internal sealed class WordValues<T>
     /// <param name="keys">The load's one key object per key, by its text.</param>
     public void Number(IReadOnlyDictionary<string, WordKey<T>> keys)
     {
-        _items = [.. _pending.Select(item => (keys[item.Key], item.Data))];
+        _items = [.. _pending.AsValueEnumerable().Select(item => (keys[item.Key], item.Data))];
         Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
     }
 }

@@ -1,0 +1,2 @@
+T:System.Linq.Enumerable;ZLinq instead (decision 138): add .AsValueEnumerable() before the first operator
+T:System.Linq.ImmutableArrayExtensions;ZLinq instead (decision 138): add .AsValueEnumerable() before the first operator

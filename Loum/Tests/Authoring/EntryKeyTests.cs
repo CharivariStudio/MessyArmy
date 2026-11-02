@@ -23,7 +23,8 @@ public sealed class EntryKeyTests
         [
             .. GameData
                 .Load([("data.yaml", Base + "\n" + text)], LoumGame.Definition, Assets)
-                .Diagnostics.Where(static d => d.Severity == Severity.Error),
+                .Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == Severity.Error),
         ];
 
     [Theory]
@@ -138,9 +139,9 @@ public sealed class EntryKeyTests
                 "`units.equals` can't have a handle: it would be named `Units.Equals`, the name of `object.Equals`, which every class has. Rename the entry.",
                 "`units.to_string` can't have a handle: it would be named `Units.ToString`, the name of `object.ToString`, which every class has. Rename the entry.",
             ],
-            errors.Select(static d => d.Message)
+            errors.AsValueEnumerable().Select(static d => d.Message).ToArray()
         );
-        Assert.Equal([7, 8, 9], errors.Select(static d => d.Range.Line));
+        Assert.Equal([7, 8, 9], errors.AsValueEnumerable().Select(static d => d.Range.Line).ToArray());
     }
 
     [Fact]

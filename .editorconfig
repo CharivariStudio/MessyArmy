@@ -26,6 +26,27 @@ csharp_style_namespace_declarations = file_scoped:error
 dotnet_diagnostic.IDE0161.severity = error
 csharp_prefer_braces = when_multiline:error
 dotnet_diagnostic.IDE0011.severity = error
+# Rider has its own brace rule, which reads `when_multiline` neither way the compiler does (the
+# body spanning lines, or anything spanning lines with a body under its `if` counted). The
+# compiler's IDE0011, which Rider shows too, is the one checker: Rider's own stays quiet and
+# never adds or removes braces.
+resharper_braces_for_ifelse = not_required
+resharper_braces_for_for = not_required
+resharper_braces_for_foreach = not_required
+resharper_braces_for_while = not_required
+resharper_braces_for_dowhile = not_required
+resharper_braces_for_using = not_required
+resharper_braces_for_lock = not_required
+resharper_braces_for_fixed = not_required
+resharper_enforce_if_statement_braces_highlighting = none
+resharper_enforce_for_statement_braces_highlighting = none
+resharper_enforce_foreach_statement_braces_highlighting = none
+resharper_enforce_while_statement_braces_highlighting = none
+resharper_enforce_do_while_statement_braces_highlighting = none
+resharper_enforce_using_statement_braces_highlighting = none
+resharper_enforce_lock_statement_braces_highlighting = none
+resharper_enforce_fixed_statement_braces_highlighting = none
+resharper_remove_redundant_braces_highlighting = none
 dotnet_diagnostic.IDE0005.severity = error   # no unused using
 dotnet_style_readonly_field = true:error
 dotnet_diagnostic.IDE0044.severity = error

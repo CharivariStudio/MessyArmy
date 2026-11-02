@@ -165,8 +165,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ReservedWord = new(
         "LOUM1219",
-        "A word isn't named include or look",
-        "{0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name",
+        "A word isn't named include, look or modifiers",
+        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

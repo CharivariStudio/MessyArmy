@@ -31,7 +31,7 @@ public sealed class BakeTests
               unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
               emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
               finalize: { is: orc, traits: {} }
-              sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+              sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } }, modifiers: [ { stat: moods.calm.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
             templates:
               a: { is: b, tiers: {} }
               b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
@@ -41,7 +41,7 @@ public sealed class BakeTests
               edge: { stat: moods.calm, levels: { blunt: 0 } }
             traits:
               look_schema: { name: text }
-              hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } } }
+              hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } }, modifiers: [ { stat: moods.grit.max, flat: -5 } ] }
               steady: { look: { name: Steady } }
             """;
 

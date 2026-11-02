@@ -23,6 +23,10 @@ public class LevelsBenchmarks
     [Params(1_000, 10_000, 100_000, 1_000_000)]
     public int Count { get; set; }
 
+    /// <summary>With a value modifier on every unit: each value read with it (decision 152), no fast path.</summary>
+    [Params(false, true)]
+    public bool Modified { get; set; }
+
     [GlobalSetup]
     public void Setup()
     {
@@ -38,6 +42,11 @@ public class LevelsBenchmarks
         StatColumns.Set(_world, goblin, sleep, 7_000, new Limits(0, 10_000, Rate.Never));
         _world.Set(goblin, hungerLevel, StateLevel.None);
         _world.Set(goblin, rest, StateLevel.None);
+        if (Modified)
+        {
+            _world.Set(goblin, hunger, new StatFlat { Value = 100 });
+            _world.Set(goblin, sleep, new StatFlat { Value = 100 });
+        }
         _world.Spawn(goblin, new Entity[Count]);
         var events = new SimEvents();
         _levels = new LevelsSystem(

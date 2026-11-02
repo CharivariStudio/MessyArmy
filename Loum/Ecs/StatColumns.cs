@@ -30,6 +30,8 @@ internal static class StatColumns
         world.Set(prefab, key, new StatEvery());
         world.Set(prefab, key, new StatMin { Value = (int)limits.Min });
         world.Set(prefab, key, new StatMax { Value = (int)limits.Max });
+        world.Set(prefab, key, new StatFlat());
+        world.Set(prefab, key, new StatPercent());
         world.Set(prefab, new StatsDirty { Value = true });
     }
 
@@ -105,6 +107,20 @@ internal struct StatMin : IStatColumn
 /// <summary>The effective highest value.</summary>
 [State]
 internal struct StatMax : IStatColumn
+{
+    public int Value;
+}
+
+/// <summary>The unit's value modifiers' flats, summed (decision 152): added to the stored value as read.</summary>
+[State]
+internal struct StatFlat : IStatColumn
+{
+    public int Value;
+}
+
+/// <summary>The unit's value modifiers' percents, summed: the value as read is that much more, or less.</summary>
+[State]
+internal struct StatPercent : IStatColumn
 {
     public int Value;
 }

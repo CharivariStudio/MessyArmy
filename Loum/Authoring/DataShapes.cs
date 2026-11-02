@@ -124,7 +124,7 @@ public abstract class WordShape
 {
     /// <exception cref="ArgumentException">
     /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or is
-    /// `include` or `look` (decision 167; LOUM1219).
+    /// `include`, `look` or `modifiers` (decisions 152 and 167; LOUM1219).
     /// </exception>
     private protected WordShape(
         string key,
@@ -143,10 +143,10 @@ public abstract class WordShape
         On = on;
         Type = type;
         Fields = fields;
-        if (key is DataReader.Include or DataReader.Look)
+        if (key is DataReader.Include or DataReader.Look or DataReader.Modifiers)
         {
             throw new ArgumentException(
-                $"No word is named `{key}`: `include` lists a block's named traits and `look` is an entry's (decision 167).",
+                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167).",
                 nameof(key)
             );
         }
@@ -220,7 +220,7 @@ public sealed class WordShape<T> : WordShape
     /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
     /// <param name="stats">True when each key is a stat (decision 160): only for a keyed word.</param>
     /// <exception cref="ArgumentException">
-    /// <paramref name="stats"/> on a word with no <paramref name="keyedBy"/>, or a key `include` or `look`.
+    /// <paramref name="stats"/> on a word with no <paramref name="keyedBy"/>, or a key `include`, `look` or `modifiers`.
     /// </exception>
     public WordShape(
         string key,

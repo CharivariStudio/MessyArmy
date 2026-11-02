@@ -74,7 +74,7 @@ public sealed class Sim : IDisposable
             var levelChanges = _events.Add<LevelChanged>();
             _after =
             [
-                new StatsSystem(_world, _content.StatKeys),
+                new StatsSystem(_world, _content.StatKeys, _content),
                 new LevelsSystem(_world, _content.StateInfos, levelChanges, placing: true), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys),
                 new LevelsSystem(_world, _content.StateInfos, levelChanges),

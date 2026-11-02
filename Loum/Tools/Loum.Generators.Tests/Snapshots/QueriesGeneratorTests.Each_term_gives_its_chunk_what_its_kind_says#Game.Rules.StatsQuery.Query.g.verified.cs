@@ -85,17 +85,17 @@ readonly partial struct StatsQuery : global::System.IDisposable
         public global::Loum.Ecs.BoundedSpan Bounded => __loumChunk.Stat(0);
 
         /// <summary>Bounded: one stat per row, read only.</summary>
-        public global::Loum.Ecs.ReadOnlyBoundedSpan Food => __loumChunk.ReadStat(3);
+        public global::Loum.Ecs.ReadOnlyBoundedSpan Food => __loumChunk.ReadStat(5);
 
         /// <summary>Speed: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(6);
+        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(10);
 
         /// <summary>Whether this chunk has Morale.</summary>
-        public bool HasMorale => __loumChunk.IsSet(7);
+        public bool HasMorale => __loumChunk.IsSet(11);
 
         /// <summary>Morale: one value for every row, read from their prefab.</summary>
         [global::System.Diagnostics.CodeAnalysis.UnscopedRef]
-        public ref readonly global::Game.Rules.Morale Morale => ref __loumChunk.Shared<global::Game.Rules.Morale>(7);
+        public ref readonly global::Game.Rules.Morale Morale => ref __loumChunk.Shared<global::Game.Rules.Morale>(11);
 
         /// <summary>The target $need matched in this chunk.</summary>
         public global::Loum.Ecs.Entity Need => __loumChunk.Var(__loumVar_need);

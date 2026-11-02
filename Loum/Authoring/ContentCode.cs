@@ -202,13 +202,21 @@ internal sealed partial class ContentCode
                 words.Add(part);
         }
 
-        if (traits.Includes.Count == 0)
+        // Modifiers on a word not implemented yet are new, not data (decision 169): left out, as from the dump.
+        var modifiers = traits
+            .Modifiers.AsValueEnumerable()
+            .Where(static m => m.Stat.Shape is not null)
+            .Select(static m =>
+                $"{Builder}.Modifier({Stat(m.Stat)}, global::Loum.Authoring.StatPart.{m.Part}, {Long(m.Flat)}, {Long(m.Percent)})"
+            )
+            .JoinToString(", ");
+        if (traits.Includes.Count == 0 && modifiers.Length == 0)
             return $"{Builder}.Traits([{string.Join(", ", words)}])";
         var includes = traits
             .Includes.AsValueEnumerable()
             .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
             .JoinToString(", ");
-        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}])";
+        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}])";
     }
 
     /// <summary>A struct literal setting every field that has a value.</summary>

@@ -126,6 +126,7 @@ public sealed class DataGeneratorTests
                 [Word("pulses", On = [typeof(OrcEntry)], Stats = true)] public partial struct PulseData { }   // stats with no keys
                 [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
                 [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
+                [Word("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers
                 """
             )
         );

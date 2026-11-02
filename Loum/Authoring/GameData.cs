@@ -222,13 +222,19 @@ public sealed class GameData
         var words = shapes.Words.AsValueEnumerable().Where(static w => w.Stats).ToArray();
         if (words.AsValueEnumerable().FirstOrDefault(w => w.Key == stat.Word) is not { } word)
         {
-            var known = shapes.Words.AsValueEnumerable().Any(w => w.Key == stat.Word);
-            var closest = Suggestions.Closest(stat.Word, words.AsValueEnumerable().Select(static w => w.Key).ToArray());
-            diagnostics.Error(
+            if (shapes.Words.AsValueEnumerable().Any(w => w.Key == stat.Word))
+            {
+                diagnostics.Error(at, $"`{stat.Word}`'s keys aren't stats: `{stat}` names no stat.");
+                return;
+            }
+            // Decision 169: a word with no code yet is planned, not wrong: new, left out of the sim,
+            // with a suggestion when it's close to a word of stats (a typo and a planned word look alike).
+            diagnostics.NotImplemented(
                 at,
-                known
-                    ? $"`{stat.Word}`'s keys aren't stats: `{stat}` names no stat."
-                    : $"`{stat.Word}` isn't a word of stats{(closest is null ? "." : $": did you mean `{closest}`?")}"
+                stat.Word,
+                stat.Word,
+                words.AsValueEnumerable().Select(static w => w.Key).ToArray(),
+                stat.ToString()
             );
             return;
         }
@@ -496,6 +502,7 @@ public sealed class GameData
         var traitTable = _tables[typeof(TraitEntry)];
         var done = new (TraitsData Words, Dictionary<(WordShape, int), int> Origins)?[traitTable.Keys.Count];
         var path = new List<int>(); // the traits being expanded, outermost first: a cycle's path
+        var reached = new SortedSet<int>?[traitTable.Keys.Count]; // each trait's includes, all the way down
 
         // A trait's words expanded, with the trait whose own words wrote each key (its origin), so
         // two includes sharing a base trait aren't a collision: the same key from the same place.
@@ -513,9 +520,23 @@ public sealed class GameData
             path.Add(index);
             var own = _traits.GetValueOrDefault((typeof(TraitEntry), index)) ?? new TraitsData();
             var result = Expand(own, index);
+            reached[index] = Reached(own);
             path.RemoveAt(path.Count - 1);
             done[index] = result;
             return result;
+        }
+
+        // Every trait a block reaches through its includes, each once, in the traits' order.
+        SortedSet<int> Reached(TraitsData own)
+        {
+            var all = new SortedSet<int>();
+            foreach (var (trait, _) in own.Includes)
+            {
+                all.Add(trait);
+                if (reached[trait] is { } below)
+                    all.UnionWith(below);
+            }
+            return all;
         }
 
         // Own words first, then each include's: what the block writes itself settles any collision.
@@ -566,6 +587,10 @@ public sealed class GameData
                 foreach (var word in Words)
                     word.Fill(result, part.Expanded.Words);
             }
+            // Modifiers stack (decision 153), each trait's once, however many paths reach it.
+            result.Modifiers.AddRange(own.Modifiers);
+            foreach (var trait in Reached(own))
+                result.Modifiers.AddRange(_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Modifiers ?? []);
             own.Expanded = result;
             return (result, origins);
         }
@@ -638,7 +663,7 @@ public sealed class GameData
             if (OwnTraitsOf(level.Section, level.Index) is { } own)
             {
                 var here = new HashSet<string>(StringComparer.Ordinal);
-                lines.AddRange(Block(own, source, first ? null : source, written, here));
+                lines.AddRange(Block(own, source, first ? null : source, written, here, [], repeat: false));
                 written.UnionWith(here); // D2: a set union, the same whatever the order
             }
             first = false;
@@ -651,12 +676,16 @@ public sealed class GameData
     // A block's own words, then its includes as trees: a word or key in `before` (nearer the entry)
     // or written earlier in the block is replaced; what this block writes goes into `here`. Its
     // words come from `source`; its includes are included by `includer`, or by the entry itself.
+    // A trait reached again within the same level (a diamond) is counted once by the sim (decision
+    // 165): `shown` holds those already listed, and a `repeat`'s modifiers are marked as not counted.
     private List<TraitLine> Block(
         TraitsData traits,
         string source,
         string? includer,
         HashSet<string> before,
-        HashSet<string> here
+        HashSet<string> here,
+        HashSet<int> shown,
+        bool repeat
     )
     {
         var lines = new List<TraitLine>();
@@ -665,13 +694,20 @@ public sealed class GameData
             lines.Add(new TraitLine(text, source, [], before.Contains(label) || here.Contains(label)));
             here.Add(label);
         }
+        // Modifiers stack (decision 153): never replaced. Those on a word not implemented yet are new, not shown.
+        foreach (var modifier in traits.Modifiers)
+        {
+            if (modifier.Stat.Shape is not null)
+                lines.Add(new TraitLine($"modifier: {modifier}", source, [], repeat));
+        }
         var ids = Ids<TraitEntry>().ToArray();
         foreach (var (trait, _) in traits.Includes)
         {
             var inner = new HashSet<string>(StringComparer.Ordinal);
             var name = Key(ids[trait]);
+            var again = !shown.Add(trait);
             var children = OwnTraitsOf(typeof(TraitEntry), trait) is { } words
-                ? Block(words, name, name, Union(before, here), inner)
+                ? Block(words, name, name, Union(before, here), inner, shown, repeat || again)
                 : [];
             lines.Add(new TraitLine(name, includer is null ? "included" : $"included by {includer}", children, false));
             here.UnionWith(inner); // D2: a set union, the same whatever the order

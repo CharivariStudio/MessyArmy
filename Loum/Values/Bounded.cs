@@ -8,11 +8,27 @@ namespace Loum.Values;
 /// Underneath, Loum stores a stat as columns of its own (decision 150); this is a copy of one
 /// unit's, read only.
 /// </summary>
-/// <param name="Value">The value, from <paramref name="Min"/> to <paramref name="Max"/>.</param>
+/// <param name="Value">
+/// The value as read (decision 152): the stored one with the unit's value modifiers, from
+/// <paramref name="Min"/> to <paramref name="Max"/>; what states, the UI and averages read.
+/// </param>
 /// <param name="Min">The unit's effective lowest value: the data's, modifiers applied.</param>
 /// <param name="Max">The unit's effective highest value.</param>
-public readonly record struct Bounded(int Value, int Min, int Max)
+/// <param name="Base">The stored value, before the value modifiers: what the decay and changes move.</param>
+public readonly record struct Bounded(int Value, int Min, int Max, int Base)
 {
+    /// <summary>
+    /// The value as read (decision 152): <c>(base + flat) × (100 + percent) / 100</c>, the percent
+    /// never below -100 and the division toward zero (the <c>GD.yaml</c> header), kept within the limits.
+    /// </summary>
+    internal static int Read(int value, int flat, int percent, int min, int max)
+    {
+        var read = (long)value + flat;
+        if (percent != 0) // most units: no percent, and no division per read
+            read = read * (100 + Math.Max(-100, percent)) / 100;
+        return (int)Math.Max(min, Math.Min(max, read));
+    }
+
     /// <summary>
     /// <paramref name="value"/> plus <paramref name="delta"/>, kept from <paramref name="min"/> to
     /// <paramref name="max"/>: saturating, so no delta wraps around; never throws, even if the

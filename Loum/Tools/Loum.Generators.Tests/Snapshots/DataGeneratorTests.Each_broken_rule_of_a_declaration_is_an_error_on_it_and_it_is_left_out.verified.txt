@@ -67,12 +67,12 @@
     },
     {
       Location: File0.cs: (22,65)-(22,76),
-      Message: IncludeData declares the word `include`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include or look,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+        Title: A word isn't named include, look or modifiers,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -93,12 +93,38 @@
     },
     {
       Location: File0.cs: (23,62)-(23,70),
-      Message: LookData declares the word `look`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include or look,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits and `look` is an entry's (decision 167), so no word takes either name,
+        Title: A word isn't named include, look or modifiers,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (24,67)-(24,80),
+      Message: ModifiersData declares `modifiers`: name it ModifierData, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1203,
+        Title: A data declaration is named after its key,
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (24,67)-(24,80),
+      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1219,
+        Title: A word isn't named include, look or modifiers,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

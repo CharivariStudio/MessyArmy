@@ -15,6 +15,8 @@ internal sealed class SimContent
     private readonly Dictionary<Type, Entity[]> _prefabs = [];
     private readonly Dictionary<Type, Entity[]> _keys = [];
     private StateInfo[]? _states; // null until every state's entity is made: then each prefab baked gets its levels
+    private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
+    private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
 
     private SimContent(GameData data)
     {
@@ -60,7 +62,8 @@ internal sealed class SimContent
         // A state's stat that no Bake gave with SetStat would never have a unit: said now, not as an empty state.
         for (var i = 0; i < content.StateInfos.Count; i++)
         {
-            if (!bake.StatKeys.AsValueEnumerable().Contains(content.StateInfos[i].Stat))
+            var stat = content.StateInfos[i].Stat;
+            if (!stat.IsNone && !bake.StatKeys.AsValueEnumerable().Contains(stat))
             {
                 var state = data.Entry(data.Ids<StateEntry>()[i]);
                 throw new InvalidOperationException(
@@ -74,9 +77,22 @@ internal sealed class SimContent
 
     /// <summary>
     /// What a state is in the sim (decision 159): its entity, the target of its <see cref="StateLevel"/>
-    /// pairs; its stat's key entity; each level's lower bound and the margin, in sim units.
+    /// pairs; its stat's key entity (None for a stat of a word not implemented yet: the state is left
+    /// out, decision 169); each level's lower bound and the margin, in sim units.
     /// </summary>
     internal sealed record StateInfo(Entity State, Entity Stat, int[] Bounds, int Margin);
+
+    /// <summary>
+    /// The modifiers on <paramref name="stat"/> of <paramref name="prefab"/> and every prefab above it,
+    /// summed (decision 153): three lookups for a unit type, its faction and its family.
+    /// </summary>
+    internal StatMods ChainMods(Entity prefab, Entity stat)
+    {
+        var sum = default(StatMods);
+        for (var at = prefab; !at.IsNone; at = _bases.GetValueOrDefault(at))
+            sum += _ownMods.GetValueOrDefault((at, stat));
+        return sum;
+    }
 
     /// <summary>The data's states, in its order: what Loum's levels pass runs (decision 159).</summary>
     public IReadOnlyList<StateInfo> StateInfos => _states ?? [];
@@ -96,7 +112,7 @@ internal sealed class SimContent
                 bounds[level] = (int)entry.Levels.Items[level].Value; // a % stat's basis points: within an int
             states[i] = new StateInfo(
                 Prefab(world, bake, typeof(StateEntry), i),
-                _keys[stat.Shape!.Type][stat.Index], // !: a loaded or built Stat is resolved
+                stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
                 bounds,
                 (int)(entry.Margin ?? 0)
             );
@@ -118,16 +134,26 @@ internal sealed class SimContent
         var @base = _data.TryBase(section, index, out var at) ? Prefab(world, bake, at.Section, at.Index) : Entity.None;
         var table = _tables[section];
         var prefab = world.CreatePrefab(Name(table.Shape.Key, table.Keys[index]), @base);
+        _bases[prefab] = @base;
+        world.Set(prefab, new OwnPrefab(prefab));
         if (_data.TraitsOf(section, index) is { } traits)
         {
             bake.Target(prefab);
             foreach (var word in _data.Words)
                 word.Bake(traits, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : []);
+            // This prefab's own modifiers (decision 153); those on a word not implemented yet are new, left out (decision 169).
+            foreach (var modifier in traits.Modifiers)
+            {
+                if (modifier.Stat.Shape is not { } word)
+                    continue;
+                var stat = _keys[word.Type][modifier.Stat.Index];
+                _ownMods[(prefab, stat)] = _ownMods.GetValueOrDefault((prefab, stat)).With(modifier);
+            }
         }
         // Decision 161: a prefab with a state's stat, its own or inherited, starts each unit at no level.
         foreach (var state in _states ?? [])
         {
-            if (world.Has<StatValue>(prefab, state.Stat))
+            if (!state.Stat.IsNone && world.Has<StatValue>(prefab, state.Stat))
                 world.Set(prefab, state.State, StateLevel.None);
         }
         return prefabs[index] = prefab;

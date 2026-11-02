@@ -166,7 +166,8 @@ public sealed class TraitsTests
     [Theory]
     [InlineData("include")]
     [InlineData("look")]
-    public void A_word_named_include_or_look_is_refused(string key)
+    [InlineData("modifiers")]
+    public void A_reserved_key_is_refused_as_a_word_name(string key)
     {
         var error = Assert.Throws<ArgumentException>(() =>
             new WordShape<MobileData>(key, null, [typeof(UnitEntry)], [])

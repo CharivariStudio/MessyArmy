@@ -1,4 +1,5 @@
 using Loum.Ecs;
+using Loum.Values;
 
 namespace Loum.Core;
 
@@ -13,7 +14,7 @@ namespace Loum.Core;
 internal sealed class LevelsSystem : ISystem
 {
     private readonly World _world;
-    private readonly (SimContent.StateInfo Info, Query Query)[] _states; // one query each: fixed targets keep it cached
+    private readonly (SimContent.StateInfo Info, Query? Query)[] _states; // one query each: fixed targets keep it cached
     private readonly Events<LevelChanged> _changes;
     private readonly bool _placing;
 
@@ -30,17 +31,24 @@ internal sealed class LevelsSystem : ISystem
     {
         _world = world;
         _placing = placing;
-        _states = new (SimContent.StateInfo, Query)[states.Count];
+        _states = new (SimContent.StateInfo, Query?)[states.Count];
         for (var i = 0; i < states.Count; i++)
         {
+            var stat = states[i].Stat;
             _states[i] = (
                 states[i],
-                world
-                    .Query()
-                    .With<StatValue>(states[i].Stat, Access.Read) // 0
-                    .With<StateLevel>(states[i].State, Access.ReadWrite) // 1
-                    .Optional<SimId>(Access.Read) // 2: every unit Loum spawns has one
-                    .Build()
+                stat.IsNone // a stat of a word not implemented yet: no unit has it (decision 169)
+                    ? null
+                    : world
+                        .Query()
+                        .With<StatValue>(stat, Access.Read) // 0
+                        .With<StateLevel>(states[i].State, Access.ReadWrite) // 1
+                        .Optional<SimId>(Access.Read) // 2: every unit Loum spawns has one
+                        .With<StatMin>(stat, Access.Read) // 3
+                        .With<StatMax>(stat, Access.Read) // 4
+                        .With<StatFlat>(stat, Access.Read) // 5
+                        .With<StatPercent>(stat, Access.Read) // 6
+                        .Build()
             );
         }
         _changes = changes;
@@ -58,17 +66,28 @@ internal sealed class LevelsSystem : ISystem
         for (var state = 0; state < _states.Length; state++)
         {
             var (info, query) = _states[state];
+            if (query is null)
+                continue;
             foreach (var chunk in query)
             {
                 var values = chunk.Ints<StatValue>(0);
                 var levels = chunk.Field<StateLevel>(1);
                 var ids = chunk.Field<SimId>(2); // empty without one
+                var min = chunk.Ints<StatMin>(3);
+                var max = chunk.Ints<StatMax>(4);
+                var flat = chunk.Ints<StatFlat>(5);
+                var percent = chunk.Ints<StatPercent>(6);
+                // Most chunks have no value modifier: one SIMD scan each, then the stored values as they are
+                // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
+                var plain = flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0;
                 for (var i = 0; i < levels.Length; i++)
                 {
                     var from = levels[i].Index;
                     if (_placing && from >= 0)
                         continue; // placed already: the pass after the decay moves it
-                    var to = Level(info.Bounds, info.Margin, from, values[i]);
+                    // The value as read, its modifiers applied (decision 152): what a state splits.
+                    var value = plain ? values[i] : Bounded.Read(values[i], flat[i], percent[i], min[i], max[i]);
+                    var to = Level(info.Bounds, info.Margin, from, value);
                     if (to == from)
                         continue;
                     levels[i] = new StateLevel(to);

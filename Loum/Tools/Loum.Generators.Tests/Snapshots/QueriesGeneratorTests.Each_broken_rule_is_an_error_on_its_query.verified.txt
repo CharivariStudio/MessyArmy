@@ -353,7 +353,7 @@
     },
     {
       Location: File1.cs: (40,31)-(40,43),
-      Message: TooManyStats has 18 native terms (a Bounded is 3): a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+      Message: TooManyStats has 30 native terms (a Bounded is 5): a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
         Id: LOUM1107,

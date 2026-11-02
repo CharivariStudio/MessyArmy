@@ -86,7 +86,6 @@ public sealed class StatesTests
 
     [Theory]
     [InlineData("  t: { stat: moods.clam, levels: { a: 0 } }", "`moods.clam` isn't a mood: did you mean `calm`?")]
-    [InlineData("  t: { stat: mood.calm, levels: { a: 0 } }", "`mood` isn't a word of stats: did you mean `moods`?")]
     [InlineData(
         "  t: { stat: vitals.stamina, levels: { a: 0 } }",
         "`vitals`'s keys aren't stats: `vitals.stamina` names no stat."
@@ -150,6 +149,25 @@ public sealed class StatesTests
             load.Diagnostics,
             d => d.Severity == Severity.New && d.Message.Contains("while", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public void A_stat_of_a_word_not_implemented_yet_is_new_and_left_out()
+    {
+        var load = GameData.Load(
+            [("data.yaml", Units + "\nstates:\n  t: { stat: mood.calm, levels: { a: 0 } }\n")],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        Assert.NotNull(load.Data); // decision 169: planned, not wrong
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.New && d.Message == "`mood.calm` isn't implemented yet: did you mean `moods`?"
+        );
+        using var sim = new Sim(1, load.Data, SimStart.Empty.Spawn(load.Data.Find<UnitEntry>("sage"), 1));
+        sim.Step(); // the state has no unit, and the sim runs
     }
 
     [Theory]

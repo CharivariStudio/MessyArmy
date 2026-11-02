@@ -16,6 +16,8 @@ public sealed class GameDataBuilder
     private readonly DataShapes _shapes;
     private readonly Dictionary<Type, SectionTable> _tables = [];
     private readonly Dictionary<Type, WordKeys> _keys = [];
+    private readonly HashSet<Stat> _stats = new(ReferenceEqualityComparer.Instance); // the stats Stat handed out
+    private readonly HashSet<Modifier> _modifiers = new(ReferenceEqualityComparer.Instance); // those Modifier made
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
     private readonly HashSet<(Type Section, int Index)> _given = [];
@@ -199,6 +201,7 @@ public sealed class GameDataBuilder
 
         var stat = new Stat(T.Shape.Key, keys.Names[key.Index]);
         stat.Resolve(T.Shape, key.Index);
+        _stats.Add(stat);
         return stat;
     }
 
@@ -222,16 +225,59 @@ public sealed class GameDataBuilder
 
     /// <summary>An entry's words.</summary>
     /// <exception cref="ArgumentException">A word is there twice.</exception>
-    public Words Traits(BakedWord[] words) => Traits(words, []);
+    public Words Traits(BakedWord[] words) => Traits(words, [], []);
 
-    /// <summary>An entry's words, and the named traits it includes (decision 165), in the order written.</summary>
+    /// <summary>An entry's words and the named traits it includes, with no modifier.</summary>
     /// <exception cref="ArgumentException">A word is there twice, or a trait isn't this builder's.</exception>
-    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include)
+    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include) => Traits(words, include, []);
+
+    /// <summary>A modifier (decision 152): <paramref name="flat"/> in sim units, or <paramref name="percent"/>, not both.</summary>
+    /// <exception cref="ArgumentException">The stat isn't this builder's, both numbers are set, or one is past ±<see cref="Ecs.Limits.Bound"/>.</exception>
+    public Modifier Modifier(Stat stat, StatPart part, long flat, long percent)
+    {
+        ArgumentNullException.ThrowIfNull(stat);
+        Open();
+        if (!_stats.Contains(stat))
+            throw new ArgumentException("The stat isn't this builder's: make it with its Stat.", nameof(stat));
+        if (flat != 0 && percent != 0)
+            throw new ArgumentException("A modifier is `flat` or `percent`, one of them.", nameof(percent));
+        if (flat is > Ecs.Limits.Bound or < -Ecs.Limits.Bound || percent is > Ecs.Limits.Bound or < -Ecs.Limits.Bound)
+        {
+            throw new ArgumentException(
+                $"A modifier's numbers stay within ±{Ecs.Limits.Bound} (decision 151): {flat}, {percent}.",
+                nameof(flat)
+            );
+        }
+
+        var modifier = new Modifier(stat, part, flat, percent);
+        _modifiers.Add(modifier);
+        return modifier;
+    }
+
+    /// <summary>
+    /// An entry's words, the named traits it includes (decision 165) and its modifiers (decision
+    /// 152), in the order written.
+    /// </summary>
+    /// <exception cref="ArgumentException">A word is there twice, or a trait isn't this builder's.</exception>
+    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include, Modifier[] modifiers)
     {
         ArgumentNullException.ThrowIfNull(words);
         ArgumentNullException.ThrowIfNull(include);
+        ArgumentNullException.ThrowIfNull(modifiers);
         Open();
         var traits = new TraitsData { Owner = this };
+        foreach (var modifier in modifiers)
+        {
+            if (modifier is null || !_modifiers.Contains(modifier))
+            {
+                throw new ArgumentException(
+                    "A modifier isn't this builder's: make it with its Modifier.",
+                    nameof(modifiers)
+                );
+            }
+        }
+
+        traits.Modifiers.AddRange(modifiers);
         foreach (var trait in include)
         {
             Own(trait);

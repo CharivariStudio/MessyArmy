@@ -254,12 +254,22 @@ public sealed class World : IDisposable
         where T : unmanaged => GetId<T>(entity, Pair<T>(target));
 
     /// <summary>The stat (decision 150) paired with <paramref name="target"/> on the entity, copied; throws if it has none.</summary>
-    internal Bounded GetStat(Entity entity, Entity target) =>
-        new(
+    internal Bounded GetStat(Entity entity, Entity target)
+    {
+        var (value, min, max) = (
             Get<StatValue>(entity, target).Value,
             Get<StatMin>(entity, target).Value,
             Get<StatMax>(entity, target).Value
         );
+        var read = Bounded.Read(
+            value,
+            Get<StatFlat>(entity, target).Value,
+            Get<StatPercent>(entity, target).Value,
+            min,
+            max
+        );
+        return new(read, min, max, value);
+    }
 
     internal bool Has<T>(Entity entity)
         where T : unmanaged => HasId<T>(entity, Id<T>());

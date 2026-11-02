@@ -1,0 +1,63 @@
+using Loum.Authoring;
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// A prefab's modifiers on one stat, summed per part (decisions 152 and 153): what the stats system
+/// adds up the <c>is</c> chain when it computes a unit. Flats in the stat's sim units, percents whole.
+/// </summary>
+internal readonly record struct StatMods(
+    long ValueFlat,
+    long ValuePercent,
+    long DecayFlat,
+    long DecayPercent,
+    long MinFlat,
+    long MinPercent,
+    long MaxFlat,
+    long MaxPercent
+)
+{
+    /// <summary>The sums with one more modifier.</summary>
+    public StatMods With(Modifier modifier) =>
+        modifier.Part switch
+        {
+            StatPart.Value => this with
+            {
+                ValueFlat = ValueFlat + modifier.Flat,
+                ValuePercent = ValuePercent + modifier.Percent,
+            },
+            StatPart.Decay => this with
+            {
+                DecayFlat = DecayFlat + modifier.Flat,
+                DecayPercent = DecayPercent + modifier.Percent,
+            },
+            StatPart.Min => this with { MinFlat = MinFlat + modifier.Flat, MinPercent = MinPercent + modifier.Percent },
+            StatPart.Max => this with { MaxFlat = MaxFlat + modifier.Flat, MaxPercent = MaxPercent + modifier.Percent },
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(modifier),
+                modifier.Part,
+                "A stat part Loum doesn't know."
+            ),
+        };
+
+    /// <summary>Two prefabs' sums, added: a unit's are its chain's (decision 153).</summary>
+    public static StatMods operator +(StatMods a, StatMods b) =>
+        new(
+            a.ValueFlat + b.ValueFlat,
+            a.ValuePercent + b.ValuePercent,
+            a.DecayFlat + b.DecayFlat,
+            a.DecayPercent + b.DecayPercent,
+            a.MinFlat + b.MinFlat,
+            a.MinPercent + b.MinPercent,
+            a.MaxFlat + b.MaxFlat,
+            a.MaxPercent + b.MaxPercent
+        );
+}
+
+/// <summary>
+/// Which prefab a unit comes from: on every prefab, naming itself, so a unit reads its own prefab's
+/// through <c>IsA</c> (the nearest wins), and the stats system walks the chain from there (decision 153).
+/// </summary>
+[SharedFixed]
+internal readonly record struct OwnPrefab(Entity Prefab);

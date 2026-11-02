@@ -262,6 +262,11 @@ internal sealed class DataReader
                 ReadIncludes(pair.Value, traits);
                 continue;
             }
+            if (pair.Key.Text == Modifiers)
+            {
+                ReadModifiers(pair.Value, traits);
+                continue;
+            }
             if (section.Type == typeof(TraitEntry) && pair.Key.Text is "traits" or "is")
             {
                 Diagnostics.Error(
@@ -305,6 +310,99 @@ internal sealed class DataReader
 
     /// <summary>The key that lists the named traits a block of words includes (decision 165): never a word's.</summary>
     public const string Include = "include";
+
+    /// <summary>The key that lists a block of words's modifiers (decision 152): never a word's.</summary>
+    public const string Modifiers = "modifiers";
+
+    // `modifiers: [ { stat: needs.happiness, flat: -20 }, { stat: needs.hunger.decay, percent: 50 } ]`.
+    private void ReadModifiers(DataNode node, TraitsData traits)
+    {
+        if (node is not DataList list)
+        {
+            Diagnostics.Error(
+                node.Range,
+                "`modifiers` is a list: `modifiers: [ { stat: needs.happiness, flat: -20 } ]`."
+            );
+            return;
+        }
+        foreach (var item in list.Items)
+        {
+            if (item is not DataMap map)
+            {
+                Diagnostics.Error(item.Range, "A modifier is `{ stat, flat }` or `{ stat, percent }`.");
+                continue;
+            }
+            foreach (var (name, _) in map.Pairs)
+            {
+                if (name.Text is not ("stat" or "flat" or "percent"))
+                    Diagnostics.Error(name.Range, $"A modifier has `stat` and `flat` or `percent`, not `{name.Text}`.");
+            }
+            var flatNode = map.Get("flat");
+            var percentNode = map.Get("percent");
+            if (map.Get("stat") is not DataValue { IsNull: false, Quoted: false } path)
+            {
+                Diagnostics.Error(item.Range, "A modifier names its `stat`: `{ stat: needs.happiness, flat: -20 }`.");
+                continue;
+            }
+            if ((flatNode is null) == (percentNode is null))
+            {
+                Diagnostics.Error(
+                    item.Range,
+                    "A modifier has `flat` or `percent`, one of them: `{ stat: needs.happiness, flat: -20 }`."
+                );
+                continue;
+            }
+            if (ModifierStat(path) is not var (stat, part))
+                continue;
+            // Decision 170: `flat` in the stat's own unit; a word of stats is in % (decision 160).
+            var bounds = new Bounds(-Ecs.Limits.Bound / 100, Ecs.Limits.Bound / 100, Exclusive: false);
+            var flat = flatNode is null ? 0 : Number("flat", flatNode, UnitKind.Percent, bounds);
+            var percent = percentNode is null ? 0 : Number("percent", percentNode, UnitKind.Integer, bounds);
+            if (flat is { } f && percent is { } p)
+                traits.Modifiers.Add(new Modifier(stat, part, f, p));
+        }
+    }
+
+    // `needs.hunger` or `needs.hunger.decay`: the stat, kept to resolve once every key is known, and its part.
+    private (Stat, StatPart)? ModifierStat(DataValue path)
+    {
+        var parts = path.Text.Split('.');
+        // A single name that isn't a word with code is planned, as a word under `traits:` (decision 169).
+        if (parts is [var alone] && DataKeys.IsSnakeCase(alone) && !_words.ContainsKey(alone))
+        {
+            Diagnostics.NotImplemented(path.Range, alone, alone, _wordKeys, path.Text);
+            return null;
+        }
+        if (parts.Length is < 2 or > 3 || !DataKeys.IsSnakeCase(parts[0]) || !DataKeys.IsSnakeCase(parts[1]))
+        {
+            Diagnostics.Error(
+                path.Range,
+                $"`{path.Text}` isn't a stat: write `word.key`, as `needs.hunger`, or with `.decay`, `.min` or `.max`."
+            );
+            return null;
+        }
+        StatPart? part =
+            parts.Length == 2
+                ? StatPart.Value
+                : parts[2] switch
+                {
+                    "decay" => StatPart.Decay,
+                    "min" => StatPart.Min,
+                    "max" => StatPart.Max,
+                    _ => null,
+                };
+        if (part is not { } known)
+        {
+            Diagnostics.Error(
+                path.Range,
+                $"`{parts[2]}` isn't part of a stat: write `.decay`, `.min` or `.max`, or nothing for its value."
+            );
+            return null;
+        }
+        var stat = new Stat(parts[0], parts[1]);
+        Pending(stat, path.Range);
+        return (stat, known);
+    }
 
     // `include: [glutton, big_appetite]`: each a named trait, resolved now (the traits' keys are known).
     private void ReadIncludes(DataNode node, TraitsData traits)

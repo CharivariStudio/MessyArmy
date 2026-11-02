@@ -7,14 +7,14 @@ using Loum.Values;
 
 namespace Loum.Tests.Core;
 
-// A game's view of stats (decision 150): one term, three columns underneath.
+// A game's view of stats (decision 150): one term, nine columns underneath.
 [Write<Bounded>("$vital")]
 public readonly partial struct VitalsQuery;
 
 [Read<Bounded>("$vital"), Read<SimId>]
 public readonly partial struct ReadVitalsQuery;
 
-// An optional term after a stat: its native index is past the stat's three.
+// An optional term after a stat: its native index is past the stat's five.
 [Read<Bounded>("$vital"), Read<SimId>(Optional = true)]
 public readonly partial struct MaybeNumberedQuery;
 
@@ -117,8 +117,8 @@ public sealed class StatsTests
         for (var tick = 0; tick < 10; tick++)
             sim.Step();
 
-        Assert.All(Stats(sim, "grit"), unit => Assert.Equal(new Bounded(10, 10, 100), unit.Stat)); // 1 a tick, down to 10
-        Assert.All(Stats(sim, "calm"), unit => Assert.Equal(new Bounded(50, 0, 100), unit.Stat));
+        Assert.All(Stats(sim, "grit"), unit => Assert.Equal(new Bounded(10, 10, 100, 10), unit.Stat)); // 1 a tick, down to 10
+        Assert.All(Stats(sim, "calm"), unit => Assert.Equal(new Bounded(50, 0, 100, 50), unit.Stat));
     }
 
     [Fact]
@@ -388,7 +388,7 @@ public sealed class StatsTests
             .ToArray();
         var sizeOf = typeof(Unsafe).GetMethod(nameof(Unsafe.SizeOf))!;
 
-        Assert.Equal(7, columns.Length);
+        Assert.Equal(9, columns.Length);
         Assert.All(columns, column => Assert.Equal(sizeof(int), sizeOf.MakeGenericMethod(column).Invoke(null, null)));
     }
 

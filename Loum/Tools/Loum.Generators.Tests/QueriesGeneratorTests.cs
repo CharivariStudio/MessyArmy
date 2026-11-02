@@ -39,8 +39,8 @@ public class QueriesGeneratorTests
                 [Read<Speed>] internal readonly partial struct NestedQuery;
             }
 
-            // Stats (decision 150): each Bounded term is three native terms, so Speed is term 6 and Morale 7. A stat's
-            // variable may stand alone: its three terms share it.
+            // Stats (decisions 150 and 152): each Bounded term is five native terms, so Speed is term 10 and Morale 11. A stat's
+            // variable may stand alone: its five terms share it.
             [Write<Loum.Values.Bounded>("$need"), Read<Loum.Values.Bounded>("food", Name = "Food"), Read<Speed>,
              Read<Morale>(Optional = true)]
             public readonly partial struct StatsQuery;

@@ -190,7 +190,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.NoSections, place, display);
         if (stats && keyedBy is null)
             Report(Diagnostics.StatsUnkeyed, place, display);
-        if (isWord && key is "include" or "look")
+        if (isWord && key is "include" or "look" or "modifiers")
             Report(Diagnostics.ReservedWord, place, display, key);
         foreach (var section in on)
         {

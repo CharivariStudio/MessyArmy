@@ -7,21 +7,25 @@ namespace Loum.Core;
 /// Computes the marked units' stats (decisions 145 and 146): each stat's effective limits and rate
 /// from its base (<see cref="Limits"/>, on the prefab), then clears the marks. Run by the sim after
 /// the game's systems and before the decay (decision 149). Nothing to do on most ticks: it works
-/// only when a spawn made units since its last pass. Modifiers join the base in n2b.
+/// only when a spawn made units since its last pass. Its limits and rate are the base's with the modifiers of its prefab chain (decision 153).
 /// </summary>
 internal sealed class StatsSystem : ISystem
 {
     private readonly World _world;
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
     private readonly Query _marks;
+    private readonly Entity[] _keys;
+    private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
 
     // S1: state outside Flecs, on purpose for n2: it only says whether to look, every instance starting
     // marked anyway, and nothing is saved yet; n2b replaces it with the modifier service's count.
     private long _seen; // World.Spawned at the last pass
 
-    public StatsSystem(World world, IReadOnlyList<Entity> keys)
+    public StatsSystem(World world, IReadOnlyList<Entity> keys, SimContent? content = null)
     {
         _world = world;
+        _content = content;
+        _keys = [.. keys];
         _stats = new Query[keys.Count];
         for (var k = 0; k < keys.Count; k++)
         {
@@ -38,6 +42,9 @@ internal sealed class StatsSystem : ISystem
                 .With<StatValue>(stat, Access.ReadWrite) // 7: kept within the new limits
                 .Optional<SimId>(Access.Read) // 8: every unit Loum spawns has one; any other still gets computed, as it decays
                 .With<StatsDirty>(Access.Read) // 9
+                .With<StatFlat>(stat, Access.Write) // 10
+                .With<StatPercent>(stat, Access.Write) // 11
+                .Optional<OwnPrefab>(Access.Read) // 12: on the prefab; every prefab of the data has it
                 .Build();
         }
         _marks = world.Query().With<StatsDirty>(Access.ReadWrite).Build();
@@ -49,18 +56,25 @@ internal sealed class StatsSystem : ISystem
             return; // nothing marked: most ticks
         _seen = _world.Spawned;
 
-        foreach (var query in _stats)
-            Recompute(query);
+        for (var k = 0; k < _stats.Length; k++)
+            Recompute(_stats[k], _keys[k]);
         foreach (var chunk in _marks)
             chunk.Field<StatsDirty>(0).Clear();
     }
 
-    private static void Recompute(Query query)
+    private void Recompute(Query query, Entity stat)
     {
         foreach (var chunk in query)
         {
             ref readonly var limits = ref chunk.Shared<Limits>(0);
-            var effective = Effective(limits.Decay);
+            // Every row of a chunk comes from one prefab: its chain's modifiers once (decision 153).
+            var mods =
+                _content is not null && chunk.IsSet(12)
+                    ? _content.ChainMods(chunk.Shared<OwnPrefab>(12).Prefab, stat)
+                    : default;
+            var (effective, low, high, valueFlat, valuePercent) = Compute(limits, mods);
+            var flat = chunk.Ints<StatFlat>(10);
+            var percent = chunk.Ints<StatPercent>(11);
             var acc = chunk.Ints<StatAcc>(1);
             var q = chunk.Ints<StatQ>(2);
             var r = chunk.Ints<StatR>(3);
@@ -83,11 +97,57 @@ internal sealed class StatsSystem : ISystem
                 q[i] = (int)effective.Q;
                 r[i] = (int)effective.R;
                 every[i] = (int)effective.Every;
-                min[i] = (int)limits.Min;
-                max[i] = (int)limits.Max;
-                value[i] = (int)Bounded.Changed(value[i], 0, limits.Min, limits.Max);
+                min[i] = low;
+                max[i] = high;
+                flat[i] = valueFlat;
+                percent[i] = valuePercent;
+                value[i] = (int)Bounded.Changed(value[i], 0, low, high);
             }
         }
+    }
+
+    /// <summary>
+    /// A stat's effective values from its base and its modifiers (decisions 145, 152 and 153), by the
+    /// <c>GD.yaml</c> rule, <c>(base + Σflat) × (100 + Σpercent) / 100</c>, the percent never below
+    /// -100: the decay as an exact fraction, the limits, and the value's sums for the value as read.
+    /// Every number kept within <see cref="Limits.Bound"/>, so the columns stay ints (decision 151):
+    /// a value flat sum past it is brought to it before the percent applies, where the limits are
+    /// computed exactly; with each flat within ±Bound/100 % (the reader's), only many stacked ones reach it.
+    /// </summary>
+    internal static (EffectiveRate Rate, int Min, int Max, int ValueFlat, int ValuePercent) Compute(
+        in Limits limits,
+        StatMods mods
+    )
+    {
+        // The decay: amount × (100 + p) over every × 100, exact; scaled down in the rare case it won't fit.
+        var amount = ((Int128)limits.Decay.Amount + mods.DecayFlat) * (100 + Math.Max(-100, mods.DecayPercent));
+        var every = (Int128)limits.Decay.Every * 100;
+        var gcd = Gcd(Int128.Abs(amount), every);
+        (amount, every) = (amount / gcd, every / gcd);
+        while (Int128.Abs(amount) > Limits.Bound || every > Limits.Bound)
+            (amount, every) = (amount / 2, Int128.Max(1, every / 2));
+        var low = Within(Stack(limits.Min, mods.MinFlat, mods.MinPercent));
+        var high = Math.Max(low, Within(Stack(limits.Max, mods.MaxFlat, mods.MaxPercent)));
+        return (
+            Effective(new Rate((long)amount, (long)every)),
+            low,
+            high,
+            Within(mods.ValueFlat),
+            (int)Math.Clamp(mods.ValuePercent, -100, Limits.Bound)
+        );
+    }
+
+    // (base + flat) × (100 + percent) / 100, toward zero, the percent never below -100.
+    private static Int128 Stack(long value, long flat, long percent) =>
+        ((Int128)value + flat) * (100 + Math.Max(-100, percent)) / 100;
+
+    private static int Within(Int128 value) => (int)Int128.Clamp(value, -Limits.Bound, Limits.Bound);
+
+    private static Int128 Gcd(Int128 a, Int128 b)
+    {
+        while (b != 0)
+            (a, b) = (b, a % b);
+        return a == 0 ? 1 : a;
     }
 
     /// <summary>A rate per tick as whole points <c>Q</c> plus <c>R / Every</c>, <c>R</c> from 0 to <c>Every</c> excluded.</summary>

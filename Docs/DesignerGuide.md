@@ -143,6 +143,32 @@ To see what an entry ends up with, and where each word comes from:
 own, a named trait, or an entry up its `is` chain), and what something nearer the unit replaces
 is marked `replaced`.
 
+### `modifiers`: changing a stat
+
+Any block of words, an entry's `traits:` or a named trait, can list `modifiers`. Each changes one
+stat, by a `flat` amount or a `percent`:
+
+```yaml
+    traits:
+      modifiers:
+        - { stat: needs.happiness, flat: -20 }      # happiness reads 20 lower
+        - { stat: needs.hunger.decay, percent: 50 } # hunger falls 50 % faster
+        - { stat: needs.hunger.max, flat: -10 }     # the hunger bar tops out 10 lower
+```
+
+- `stat` names a stat as `word.key`. On its own it changes the **value as read**: the stored value
+  isn't touched, so when the modifier goes, the value is exactly where it was. Add `.decay` to
+  change how fast it falls, `.min` or `.max` to move a limit.
+- `flat` is in the stat's own unit: for a need, % of the bar, so `flat: -10` is 10 points of the
+  bar, whatever its range (on a bar stretched to 150 it's still 10 points, not 10 % of it). Use
+  `percent` for a share: `percent: -10` is 10 % of the current value.
+- Modifiers add up, from the unit itself, its faction, its family and every trait included,
+  each trait counted once: `value = (base + all flats) × (100 + all percents) / 100`, the
+  percents never below -100.
+- A modifier on a stat whose word has no code yet (`combatant.attack`) is listed by `check` as not
+  implemented yet, and does nothing until the word exists. A typo close to a word that exists
+  gets a suggestion.
+
 ### Walkthrough: add a new unit
 
 Say you want a goblin shaman, a new kind of goblin.

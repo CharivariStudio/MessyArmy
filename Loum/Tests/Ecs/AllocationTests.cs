@@ -147,6 +147,31 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step, times: 10);
     }
 
+    [Fact]
+    public void A_sim_step_reading_values_with_modifiers_allocates_nothing()
+    {
+        // A value modifier on every sage: the levels pass reads each value as read (decision 152).
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { brute: { traits: {} } }
+            factions: { orc: { is: brute, traits: { modifiers: [ { stat: moods.calm, flat: 5 } ] } } }
+            units:
+              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+            states:
+              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, tense: 40, serene: 60 } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+        );
+        sim.Step();
+
+        AllocationGuard.AssertNone(sim.Step, times: 100);
+    }
+
     private sealed class LevelReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
         private readonly Loum.Core.EventReader<Loum.Core.LevelChanged> _changes =

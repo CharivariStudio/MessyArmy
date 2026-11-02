@@ -39,8 +39,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     ];
 
     private const int MaxTerms = 16; // LOUM_MAX_TERMS
-    private const string StatType = "Loum.Values.Bounded"; // a stat: three terms (decision 150)
-    private const int StatWidth = 3; // its value, its effective Min and Max (QueryBuilder.Stat)
+    private const string StatType = "Loum.Values.Bounded"; // a stat: five terms (decisions 150 and 152)
+    private const int StatWidth = 5; // its value, its effective Min and Max, its value modifiers' sums (QueryBuilder.Stat)
     private const int MaxVars = 8; // LOUM_MAX_VARS
 
     /// <summary>Sets up the pipeline: each declaration with a term attribute, then its source.</summary>
@@ -231,7 +231,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             );
         }
 
-        // Each term's first native term: a stat takes three.
+        // Each term's first native term: a stat takes five.
         for (int i = 0, index = 0; i < terms.Count; i++)
         {
             terms[i] = terms[i] with { Index = index };
@@ -251,7 +251,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 new Problem(
                     Diagnostics.TooMany.Id,
                     name,
-                    nativeTerms == terms.Count ? $"{nativeTerms} terms" : $"{nativeTerms} native terms (a Bounded is 3)"
+                    nativeTerms == terms.Count
+                        ? $"{nativeTerms} terms"
+                        : $"{nativeTerms} native terms (a Bounded is {StatWidth})"
                 )
             );
         }
@@ -260,7 +262,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         foreach (var variable in variables)
         {
             var uses = terms.Where(term => term.Target == TargetKind.Variable && term.TargetName == variable).ToList();
-            // A stat's three terms share its variable: alone, it's every stat of the unit.
+            // A stat's five terms share its variable: alone, it's every stat of the unit.
             if (uses.Count < 2 && !uses.Any(term => term.Stat))
                 problems.Add(new Problem(Diagnostics.LoneVariable.Id, name, variable));
             // Flecs binds a variable only through a term that must match: in optional or Without

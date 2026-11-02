@@ -972,6 +972,12 @@ back into C# everywhere.
   falls between, 10 - 20 clamping to 0 and coming back as 20, and the faction average drifting),
   and one fixed effect per kind of stat (a trait making hunger fall faster and a state lowering
   happiness both target a need and couldn't both be written).
+  Built in s3 as a key every block of words may hold, `modifiers:`, like `include:` (a word must
+  name its sections, and modifiers go everywhere), so no word is named `modifiers` (LOUM1219); a
+  stat is stored as nine columns, the value modifiers' two sums among them. The levels pass reads
+  the value as read only in chunks with a value modifier, found with one SIMD scan per chunk:
+  `LevelsBenchmarks`, two states at 1M units: 1.9 ms before modifiers; 3.3 ms with no value
+  modifier (the scan, then the stored values); 4.9 ms when every unit has one (49 µs at 10k).
 - **A prefab's modifiers reach its units by a walk up the chain at recompute** (decided
   2026-11-02, decision 153). Each prefab keeps only the modifiers applied to it, `(PrefabMods,
   hunger)`, a `[SharedState]` the modifier service sets; adding or removing one is one write and
@@ -2911,7 +2917,10 @@ headless with each need's average every few ticks (decision 157). The states sli
 level kept by Loum's levels pass after the decay, `LevelChanged` events, `run`'s levels and
 `--events` (decisions 159 to 163); a unit's first level from its starting value (decision 164);
 s2, named traits: Loum's `traits:` section written flat, `include` in any block of words, the
-expansion with its checks, `data.TraitTree` and the `traits` command (decisions 165 to 168). The rest of this file
+expansion with its checks, `data.TraitTree` and the `traits` command (decisions 165 to 168);
+s3, static modifiers: `modifiers:` in any block of words, each prefab's sums walked up the chain by
+the stats system, the effective decay and limits, and the value as read (decisions 152, 153, 169
+and 170). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2926,8 +2935,8 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order (decisions 156 to 158): the states slice's s3 and s4, bringing modifiers
-(decisions 152 to 154), Pure.DI and ZLogger with Messy's first system (decisions 64 and 67); then
+Next, in order (decisions 156 to 158): the states slice's s4, `while` grants and modifiers added
+in play (decision 154), Pure.DI and ZLogger with Messy's first system (decisions 64 and 67); then
 the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town

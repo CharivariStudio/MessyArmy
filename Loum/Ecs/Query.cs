@@ -104,8 +104,8 @@ public sealed class QueryBuilder
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
 
     /// <summary>
-    /// The stat (decision 150) paired with <paramref name="var"/>, as three terms: its value, read
-    /// or written by <paramref name="access"/>, and its effective limits, read. For the code
+    /// The stat (decision 150) paired with <paramref name="var"/>, as five terms: its value, read
+    /// or written by <paramref name="access"/>, and its effective limits and value modifiers, read. For the code
     /// Loum.Generators writes for a <c>Bounded</c> term; the chunk reads it with
     /// <see cref="Query.Chunk.Stat"/> or <see cref="Query.Chunk.ReadStat"/>.
     /// </summary>
@@ -113,7 +113,11 @@ public sealed class QueryBuilder
     public QueryBuilder Stat(QueryVar var, Access access)
     {
         CheckStatAccess(access);
-        return With<StatValue>(var, access).With<StatMin>(var, Access.Read).With<StatMax>(var, Access.Read);
+        return With<StatValue>(var, access)
+            .With<StatMin>(var, Access.Read)
+            .With<StatMax>(var, Access.Read)
+            .With<StatFlat>(var, Access.Read)
+            .With<StatPercent>(var, Access.Read);
     }
 
     /// <summary>The stat paired with <paramref name="target"/>, as <see cref="Stat(QueryVar, Access)"/>.</summary>
@@ -121,7 +125,11 @@ public sealed class QueryBuilder
     public QueryBuilder Stat(Entity target, Access access)
     {
         CheckStatAccess(access);
-        return With<StatValue>(target, access).With<StatMin>(target, Access.Read).With<StatMax>(target, Access.Read);
+        return With<StatValue>(target, access)
+            .With<StatMin>(target, Access.Read)
+            .With<StatMax>(target, Access.Read)
+            .With<StatFlat>(target, Access.Read)
+            .With<StatPercent>(target, Access.Read);
     }
 
     private static void CheckStatAccess(Access access)
@@ -402,17 +410,29 @@ public sealed class Query : IDisposable
         }
 
         /// <summary>
-        /// The stat whose three terms start at <paramref name="first"/>
+        /// The stat whose five terms start at <paramref name="first"/>
         /// (<see cref="QueryBuilder.Stat(QueryVar, Access)"/>), written in place. For generated code.
         /// </summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public BoundedSpan Stat(int first) =>
-            new(Ints<StatValue>(first), Ints<StatMin>(first + 1), Ints<StatMax>(first + 2));
+            new(
+                Ints<StatValue>(first),
+                Ints<StatMin>(first + 1),
+                Ints<StatMax>(first + 2),
+                Ints<StatFlat>(first + 3),
+                Ints<StatPercent>(first + 4)
+            );
 
-        /// <summary>The stat whose three terms start at <paramref name="first"/>, read only. For generated code.</summary>
+        /// <summary>The stat whose five terms start at <paramref name="first"/>, read only. For generated code.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public ReadOnlyBoundedSpan ReadStat(int first) =>
-            new(Ints<StatValue>(first), Ints<StatMin>(first + 1), Ints<StatMax>(first + 2));
+            new(
+                Ints<StatValue>(first),
+                Ints<StatMin>(first + 1),
+                Ints<StatMax>(first + 2),
+                Ints<StatFlat>(first + 3),
+                Ints<StatPercent>(first + 4)
+            );
 
         /// <summary>
         /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when

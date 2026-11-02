@@ -58,6 +58,13 @@ internal sealed class DataDump(GameData data)
                     .JoinToString(", ")
             );
         }
+        var modifiers = traits
+            .Modifiers.AsValueEnumerable()
+            .Where(static m => m.Stat.Shape is not null) // a word not implemented yet: new, not data (decision 169)
+            .Select(static m => m.ToString())
+            .JoinToString("; ");
+        if (modifiers.Length > 0)
+            Line($"{path}.modifiers", modifiers);
         foreach (var word in Data.Words)
             word.Dump(traits, $"{path}.{word.Key}", this);
     }

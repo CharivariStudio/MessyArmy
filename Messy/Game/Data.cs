@@ -1,4 +1,5 @@
 using Loum.Authoring;
+using Loum.Ecs;
 using Loum.Values;
 
 namespace Messy.Game;
@@ -77,17 +78,7 @@ public partial struct NeedData
     [Rate(UnitKind.Percent, Min = 0, Exclusive = true)]
     public Rate? Decay;
 
-    // Decision 104: each unit its own value, the limits shared on the prefab.
-    private static void Bake(in NeedData need, WordBake bake)
-    {
-        bake.Set(new NeedValue { Value = need.Start });
-        bake.Set(
-            new NeedLimits
-            {
-                Min = 0,
-                Max = 10_000,
-                Decay = need.Decay ?? Rate.Never,
-            }
-        );
-    }
+    // A stat (decisions 145 and 150): each unit its own value, decaying, kept from 0 to 100 %.
+    private static void Bake(in NeedData need, WordBake bake) =>
+        bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay ?? Rate.Never));
 }

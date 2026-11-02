@@ -39,6 +39,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     ];
 
     private const int MaxTerms = 16; // LOUM_MAX_TERMS
+    private const string StatType = "Loum.Values.Bounded"; // a stat: three terms (decision 150)
+    private const int StatWidth = 3; // its value, its effective Min and Max (QueryBuilder.Stat)
     private const int MaxVars = 8; // LOUM_MAX_VARS
 
     /// <summary>Sets up the pipeline: each declaration with a term attribute, then its source.</summary>
@@ -85,7 +87,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         TargetKind Target,
         string TargetName,
         bool Optional,
-        string Property
+        string Property,
+        bool Stat,
+        int Index
     );
 
     private sealed record Container(string Keyword, string Name);
@@ -172,7 +176,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 continue;
             var component = attributeClass.TypeArguments[0];
             var componentName = component.Name;
-            var kind = KindOf(component);
+            var stat = component.ToDisplayString() == StatType && component.ContainingAssembly?.Name == "Loum";
+            var kind = stat ? "Stat" : KindOf(component);
             var target =
                 attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
             var optional =
@@ -182,7 +187,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
 
             if (kind == null)
                 problems.Add(new Problem(Diagnostics.Unmarked.Id, name, componentName));
-            if (op == Op.Write && kind != null && kind != "State")
+            if (stat && (op is not (Op.Read or Op.Write) || optional || target == null))
+                problems.Add(new Problem(Diagnostics.StatTerm.Id, name));
+            if (op == Op.Write && kind != null && kind is not ("State" or "Stat"))
                 problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
             if (op is Op.Read or Op.Write && kind == "Tag")
                 problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));
@@ -216,11 +223,21 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                     kind ?? "",
                     targetKind,
                     targetName,
-                    optional && op is Op.Read or Op.Write,
-                    property
+                    optional && op is Op.Read or Op.Write && !stat, // an optional stat is LOUM1111's, alone
+                    property,
+                    stat,
+                    0
                 )
             );
         }
+
+        // Each term's first native term: a stat takes three.
+        for (int i = 0, index = 0; i < terms.Count; i++)
+        {
+            terms[i] = terms[i] with { Index = index };
+            index += terms[i].Stat ? StatWidth : 1;
+        }
+        var nativeTerms = terms.Sum(term => term.Stat ? StatWidth : 1);
 
         // Limits, variables, names, and a term that must match.
         var variables = terms
@@ -228,14 +245,23 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             .Select(term => term.TargetName)
             .Distinct()
             .ToList();
-        if (terms.Count > MaxTerms)
-            problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{terms.Count} terms"));
+        if (nativeTerms > MaxTerms)
+        {
+            problems.Add(
+                new Problem(
+                    Diagnostics.TooMany.Id,
+                    name,
+                    nativeTerms == terms.Count ? $"{nativeTerms} terms" : $"{nativeTerms} native terms (a Bounded is 3)"
+                )
+            );
+        }
         if (variables.Count > MaxVars)
             problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{variables.Count} variables"));
         foreach (var variable in variables)
         {
             var uses = terms.Where(term => term.Target == TargetKind.Variable && term.TargetName == variable).ToList();
-            if (uses.Count < 2)
+            // A stat's three terms share its variable: alone, it's every stat of the unit.
+            if (uses.Count < 2 && !uses.Any(term => term.Stat))
                 problems.Add(new Problem(Diagnostics.LoneVariable.Id, name, variable));
             // Flecs binds a variable only through a term that must match: in optional or Without
             // terms alone, chunk.<Var> would read an unbound value.
@@ -353,6 +379,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Diagnostics.SameName,
         Diagnostics.NothingMustMatch,
         Diagnostics.UnboundVariable,
+        Diagnostics.StatTerm,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<QueryModel> found)
@@ -460,6 +487,14 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             Add($"        var {Var(variable)} = __loumBuilder.Var();");
         foreach (var term in terms)
         {
+            if (term.Stat)
+            {
+                var statTarget = term.Target == TargetKind.Variable ? Var(term.TargetName) : Camel(term.TargetName);
+                var statAccess = term.Op == Op.Write ? "ReadWrite" : "Read";
+                Add($"        __loumBuilder.Stat({statTarget}, {Ecs}Access.{statAccess});");
+                continue;
+            }
+
             var method = term.Op switch
             {
                 Op.Without => "Without",
@@ -540,9 +575,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add("");
         Add("        /// <summary>Each row's entity.</summary>");
         Add($"        public global::System.ReadOnlySpan<{Ecs}Entity> Entities => __loumChunk.Entities;");
-        for (var i = 0; i < terms.Length; i++)
+        foreach (var term in terms)
         {
-            var term = terms[i];
+            var i = term.Index;
             if (term.Property == "")
                 continue;
             var property = Escape(term.Property);
@@ -553,7 +588,19 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 Add($"        public bool Has{term.Property} => __loumChunk.IsSet({i});");
                 Add("");
             }
-            if (term.Kind is "SharedTrait" or "SharedState")
+            if (term.Stat && term.Op == Op.Write)
+            {
+                Add(
+                    $"        /// <summary>{term.ComponentName}: one stat per row, changed in place within its limits.</summary>"
+                );
+                Add($"        public global::Loum.Ecs.BoundedSpan {property} => __loumChunk.Stat({i});");
+            }
+            else if (term.Stat)
+            {
+                Add($"        /// <summary>{term.ComponentName}: one stat per row, read only.</summary>");
+                Add($"        public global::Loum.Ecs.ReadOnlyBoundedSpan {property} => __loumChunk.ReadStat({i});");
+            }
+            else if (term.Kind is "SharedTrait" or "SharedState")
             {
                 Add(
                     $"        /// <summary>{term.ComponentName}: one value for every row, read from their prefab.</summary>"

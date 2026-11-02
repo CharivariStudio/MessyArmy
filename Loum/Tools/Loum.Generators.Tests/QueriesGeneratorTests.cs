@@ -39,6 +39,12 @@ public class QueriesGeneratorTests
                 [Read<Speed>] internal readonly partial struct NestedQuery;
             }
 
+            // Stats (decision 150): each Bounded term is three native terms, so Speed is term 6 and Morale 7. A stat's
+            // variable may stand alone: its three terms share it.
+            [Write<Loum.Values.Bounded>("$need"), Read<Loum.Values.Bounded>("food", Name = "Food"), Read<Speed>,
+             Read<Morale>(Optional = true)]
+            public readonly partial struct StatsQuery;
+
             // Names that would clash with the generated code's own: theirs are __loum..., so these work.
             [Read<NeedValue>("$query", Name = "class"), Read<NeedLimits>("$query"), Read<Speed>("builder")]
             public readonly partial struct OddNamesQuery;
@@ -53,7 +59,7 @@ public class QueriesGeneratorTests
     public void The_generated_queries_compile()
     {
         var (files, problems) = Generate.CompileWithOutput(new QueriesGenerator(), Accepted);
-        Assert.Equal(4, files);
+        Assert.Equal(5, files);
         Assert.Empty(problems);
     }
 
@@ -98,6 +104,13 @@ public class QueriesGeneratorTests
                  Read<NeedValue>("$g", Name = "G1"), Read<NeedValue>("$g", Name = "G2"), Read<NeedValue>("$h", Name = "H1"),
                  Read<NeedValue>("$h", Name = "H2"), Read<NeedValue>("$i", Name = "I1"), Read<NeedValue>("$i", Name = "I2")]
                 public readonly partial struct TooMany;
+                [With<Loum.Values.Bounded>("$s"), Read<Speed>] public readonly partial struct StatAsWith;
+                [Read<Loum.Values.Bounded>, Read<Speed>] public readonly partial struct StatWithoutTarget;
+                [Read<Loum.Values.Bounded>("$s", Optional = true), Read<Speed>] public readonly partial struct OptionalStat;
+                [Read<Loum.Values.Bounded>("a", Name = "A"), Read<Loum.Values.Bounded>("b", Name = "B"),
+                 Read<Loum.Values.Bounded>("c", Name = "C"), Read<Loum.Values.Bounded>("d", Name = "D"),
+                 Read<Loum.Values.Bounded>("e", Name = "E"), Read<Loum.Values.Bounded>("f", Name = "F")]
+                public readonly partial struct TooManyStats;
                 """
             )
         );

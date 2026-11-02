@@ -91,6 +91,15 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor StatTerm = new(
+        "LOUM1111",
+        "A stat is read or written, with its target",
+        "{0} uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key (\"$need\" or \"hunger\"), as its columns are pairs (decision 150)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor NothingMustMatch = new(
         "LOUM1109",
         "A query has a term that must match",

@@ -1,14 +1,15 @@
 using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
+using Loum.Values;
 using Messy.Content;
 using Messy.Game;
 using Messy.Tests.Data;
 
 namespace Messy.Tests.Game;
 
-// Every unit's value of every need, with its limits and its SimId: one chunk per need, as a needs system reads them.
-[Read<NeedValue>("$need"), Read<NeedLimits>("$need"), Read<SimId>]
+// Every unit's value of every need, with its SimId: one chunk per need, as a game's system reads them.
+[Read<Bounded>("$need"), Read<SimId>]
 public readonly partial struct NeedValuesQuery;
 
 /// <summary>The real data, built into a sim and started with two factions (decisions 73 to 75, 105, 112).</summary>
@@ -32,7 +33,7 @@ public sealed class MessyStartTests
                 Units.AddRange(chunk.Entities);
                 foreach (var id in chunk.SimId)
                     Ids.Add(id.Value);
-                foreach (var need in chunk.NeedValue)
+                foreach (var need in chunk.Bounded)
                     Values.Add(need.Value);
             }
         }

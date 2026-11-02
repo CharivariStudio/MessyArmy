@@ -126,4 +126,35 @@ public sealed partial class GameDataFileTests
     {
         Assert.Contains(Load.Diagnostics, d => d.Severity == Severity.New && d.Subject == "destructible");
     }
+
+    [Fact]
+    public void A_decay_period_past_what_a_stat_holds_is_an_error_at_its_line()
+    {
+        var file = Path.Combine(Folder, "GD.yaml");
+        var text = File.ReadAllText(file)
+            .Replace(
+                "decay: { amount: 1, every: 10s }",
+                "decay: { amount: 1, every: 999999999s }",
+                StringComparison.Ordinal
+            );
+        Assert.Contains("every: 999999999s", text, StringComparison.Ordinal); // the data still has such a decay to change
+
+        var folder = Directory.CreateTempSubdirectory("messy-data-");
+        DataLoad load;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Message.StartsWith("`every` is at most 1073741823 ticks (decision 151)", StringComparison.Ordinal)
+        );
+    }
 }

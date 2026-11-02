@@ -799,6 +799,164 @@ back into C# everywhere.
   ever spawned, its 32-bit ceiling) was set aside, and so were a `Dictionary` now (no caller,
   five times the memory, a destroy rule guessed) and a scan of the `SimId` columns (O(n) a
   lookup).
+- **A value with limits is a `Bounded`, which keeps itself in range** (decided 2026-11-02,
+  decision 142). `Loum.Values` holds one type for every stat with limits (needs now; health,
+  morale later): `Bounded`, whose `Value` has no public setter and changes only through
+  `Change(delta, in Limits)` (since decision 150, `Change(delta)` on the chunk's view, against the
+  unit's own effective limits), clamped with `Math.Min`/`Math.Max` (no throw path in a tick, the
+  data check keeping `Min <= Max`); and `Limits(Min, Max, Decay)`, shared on the prefab. Messy's
+  needs are pairs of them, `(Bounded, hunger)` and `(Limits, hunger)`. No code can leave a value
+  out of range, whoever writes it (the decay, a bed's `restores`, an effect, eating), so a state
+  reading between two systems never sees one: "values clamp each tick" becomes "a value is always
+  within its limits", as SoftwareBrewer's `MinMaxProp` clamped on every set, in a span. Only the
+  needs system clamping, once a tick (a value out of range between writers), and a helper every
+  writer is asked to call (a convention only review holds) were set aside.
+- **The decay runs division-free, in SIMD** (decided 2026-11-02, decision 143). "Rates are
+  continuous" is computed as `q + ((c + s) mod e < r ? 1 : 0)`: `q`, `r` the rate's quotient and
+  remainder, `c = r·t mod e` once per chunk per tick, `s = r·(SimId mod e) mod e` the unit's
+  phase offset, kept in its `Bounded` (written at spawn); the same decrements, exactly. (With a
+  rate per unit, decision 145, `c + s` becomes a running remainder per unit, the same decrements.) A tick is
+  then adds, compares and min/max, four units per AVX instruction. Measured, one need at 1M units
+  (Ryzen 9 7950X, Release): the formula with its two 64-bit divisions 2.52 ms, the offset
+  branch-free 1.38 ms, the offset in SIMD 0.18 ms; six needs, about 15 ms against 1.1 ms of a
+  50 ms tick. Performance follows robustness by default: the layout that allows the fast path is
+  chosen before saves exist (a field added later is a migration), the loop body can change any
+  time. The formula as written (the divisions on every unit, every tick) and the offset without
+  SIMD were set aside.
+- **The SIMD decay reads memory directly, in the audited file** (decided 2026-11-02, decision
+  144; replaced by decision 150: split columns, portable SIMD, no `unsafe`). The kernel takes one `Span<Bounded>` (the phase is inside; with decision 145, also the
+  chunk's `ReadOnlySpan<Effective>`, its length checked equal once per chunk), computes its bound once from that length, and runs `Vector256.LoadUnsafe` /
+  `StoreUnsafe` with no check per load, the tail a scalar loop with the same math: 0.17 ms per need
+  at 1M units against 0.30 bounds-checked. Turning the chunk's `Span<Bounded>` into longs is a
+  reinterpretation either way, which A3 keeps in one audited place, so the kernel sits there,
+  `UnsafeSurfaceTests` allowing it by name, under the same guards as `ChunkMemory.cs`: a test of
+  `Bounded`'s layout (its size and field offsets, so a new field can't silently change the stride),
+  the kernel against the scalar version on every length from 0 to 9 and random rates, and
+  review. What's left to fail is a later edit of that one file, which those tests watch. SIMD
+  bounds-checked on every load (it needs the same reinterpretation, for a check the tests already
+  make) and a C++ kernel (a struct twin and an ABI function for code C# runs well, and a team that
+  writes C#; the path if a profile ever shows the decay hot, by "Moving to native") were set aside.
+- **Every modifiable stat has an effective value per unit, recomputed only when a modifier
+  changes** (decided 2026-11-02, decision 145). Modifiers are everywhere and come and go at any
+  time: on a unit (a trait, an illness), on any prefab of its chain (a faction's research, a
+  family trait), from the world (an aura, the weather). Each stat a system reads per tick is a
+  derived per-unit component, `(Effective, hunger)` (`Q`, `R`, `Every`, `Min`, `Max` for a need):
+  the base from the data (decision 42's `[SharedTrait]`, `Limits` on the prefab) stacked with
+  every modifier by the `GD.yaml` rule, `(base + Σflat) × (100 + Σpercent) / 100`, a rate kept as
+  an exact fraction (`amount × (100 + p)` over `every × 100`, no rounding). A modifier service,
+  which effects call, adds and removes modifiers: on a unit into its `[State]` sum, on a prefab
+  into the sum kept on it and every prefab below (Flecs inheritance gives the nearest value, not
+  a sum), and marks the units concerned; timed ones go in a queue by tick that an expiry system
+  pops. A stats system recomputes the marked units in one batch, at spawn too, and nothing on
+  other ticks; the needs system reads only `Effective` and writes `Bounded`, one SIMD path that
+  knows nothing about modifiers. `Effective` isn't saved: a load recomputes it, so a data fix
+  still reaches saves. With a rate per lane, decision 143's chunk-wide `c` becomes a running
+  remainder in `Bounded` (`Value`, `Acc`): `Acc += R`, and past `Every` it loses `Every` and the
+  unit one more point; the same decrements, division-free; the phase is `Acc`'s first value, from
+  `SimId`, and a rate change rescales it once (`Acc × new Every / old Every`). Measured at 1M
+  units: 1.1 ms per need against 0.18 ms for one shared rate (memory-bound, 56 bytes a unit
+  against 16), identical results for equal rates; narrower fields can come later behind the same
+  tests. Sketched in the needs slice's notes, to settle in their own questions: how a unit is
+  marked (a tag moves it between tables, a bitset by `SimId` doesn't), how a prefab's sum is kept
+  down the chain, which stats are modifiable. Set aside: the rate on the prefab only (no unit
+  could differ, against decision 42); two levels, effective per prefab plus per unit for units
+  with their own modifiers (with modifiers everywhere, many units leave the fast path, a timed
+  buff moves a unit between tables twice, and every stat gets two paths and two invalidations);
+  and computing base plus modifiers in each system every tick (every tick pays for every
+  modifier, chain lookups included).
+- **A unit is marked for recompute by a byte of its own** (decided 2026-11-02, decision 146).
+  `[State] StatsDirty { bool Value }`, a column of its own (one byte a unit, not a field of
+  `Effective`, whose 48-byte stride would make the scan read the whole component), is `true` on
+  every prefab, so each instance starts marked whatever spawned it, and a load does too
+  (`Effective` isn't saved). The modifier service marks by setting the byte and counting; the
+  stats system returns at once when the count is 0 (most ticks), otherwise makes one pass over the
+  bytes, recomputes the units marked (the first time: `Acc` from `SimId`'s phase; after: rescaled)
+  and clears them. Marking every goblin for a faction's research is one pass writing bytes; no
+  unit changes table. Set aside: a Flecs tag (a unit moves tables when marked and again when
+  cleared, every component copied: 2M row moves for 1M goblins, and tables split for no gameplay
+  reason) and a bitset by `SimId` (state outside Flecs against rule 1 of "Moving to native",
+  needing decision 141's lookup array, and a bitset out of step leaves a unit never recomputed,
+  silently).
+- **n2 splits in two, n2 and n2b** (decided 2026-11-02, decision 147), since decisions 145 and
+  146 grew it. n2: `Bounded` (`Value`, `Acc`), `Effective` and `StatsDirty` in place of
+  `NeedValue` and `NeedLimits`; the stats system, recomputing the marked units from the base
+  (the phase the first time); the needs system with its SIMD kernel in the audited file, with the
+  layout, oracle, allocation and 1k-to-1M benchmark tests. n2b, before n3: the modifier service
+  (a unit's and a prefab's modifiers, the sums down the chain, marking), timed modifiers and the
+  expiry system, after their own questions (how a prefab's sum is kept, which stats are
+  modifiable). Each step reviewed and committed after a green CI, none shipping code without a
+  caller. Set aside: all of it in n2 (one large review, open questions blocking the decay) and
+  n2 without the stats system (`Effective` filled by throwaway code meanwhile).
+- **The stat machinery is Loum's, generic over any `(Bounded, $stat)` pair** (decided
+  2026-11-02, decision 148). `Bounded` in `Loum.Values`; the stats system and the decay system in
+  `Loum.Core`; the storage in `Loum.Ecs` (`Limits`, `StatsDirty`, the columns of decision 150 and
+  their chunk views, `BoundedSpan`), so `Loum.Values` stays a leaf that uses nothing else of Loum
+  (decision 113) and `Loum.Ecs` uses it, not the reverse; the kernel in the audited file (decision
+  144). One decay system serves every stat that decays (a need, a building's durability, the
+  RTS's morale), so a second one adds data, not code; Messy's needs word only bakes its pairs
+  (`(Limits, hunger)` and `(Bounded, hunger)` on the prefab), and Messy has no `NeedsSystem`.
+  These aren't words, so "Promotion rules" doesn't hold them in `Messy.Game`: they hold no game
+  rule, only the clamp, the decay and `GD.yaml`'s stacking rule (a game needing another stacking
+  rule is a question for then). Set aside: the systems in `Messy.Game`, promoted later (nothing
+  in them is Messy's, and a second decaying stat would copy them meanwhile), and everything in
+  `Messy.Game` (undoing decision 142, and a second audited file).
+- **The sim runs Loum's stat systems itself, around the game's** (decided 2026-11-02, decision
+  149). `Sim` builds them in its constructor and `Step` runs, in order: Loum's before (empty in
+  n2; the expiry system in n2b), the game's in `Add` order (decision 62, unchanged), Loum's after
+  (the stats system, then the decay system). The game adds only its own rules; `Add` refuses
+  Loum's system types. Loum's systems roll no dice, so they get no stream and add nothing to the
+  save; a throw in one faults the sim as any system's does. The game's systems in tick T read the
+  state at the end of T−1, decay included; a modifier added in T counts in T. A game can't forget
+  them or misorder them, and each failure that could cause is silent (an empty `Effective`
+  clamps every need to 0, a missing decay leaves needs still, a decay before the recompute
+  clamps new units): decision 146's guarantee holds for every game. If a game ever needs another
+  place in the tick, a setting can come then, no game's code changing. Set aside: the game
+  adding them with `sim.Add` (the order each game's to get right, forever, every mistake silent)
+  and the same with the sim checking the order at the first `Step` (a rule every game meets by
+  hand, for a freedom no game needs).
+- **A stat is stored as split columns, hidden in Loum** (decided 2026-11-02, decision 150). With
+  a rate per unit (decision 145) the decay is bound by memory, and SIMD over struct columns needs
+  shuffles: measured at 1M units, one need, the real Flecs layout (`Bounded` 16 B, `Effective`
+  40 B): plain C# 1.75 ms, AVX2 loads and a transpose 1.23 ms (x86 only), AVX2 gather 4.51 ms.
+  Each stat is therefore seven pair columns private to Loum (`Value`, `Acc`, `Q`, `R`, `Every`,
+  `Min`, `Max`), and the decay runs portable `Vector256` over their spans, bounds-checked, with no
+  `unsafe`: 1.04 ms, on every CPU. The game sees one stat: a `Bounded` term in a query is turned
+  by Loum.Generators into the stat's columns (a special case for Loum's own stat type, not a
+  general split feature), the chunk giving a view whose `Change(delta)` clamps to the unit's own
+  effective limits, so no caller can pass wrong ones; `world.Get` assembles a read-only copy; a
+  word's `Bake` sets a stat with one call (`bake.SetStat(start, limits)`), which also sets the
+  stat's other columns and `StatsDirty`. Only the stats system writes `Q`, `R`, `Every`, `Min`
+  and `Max`. Built in n2 as: the kernel on `Vector<long>`, `Vector<int>` since decision 151 (the CPU's
+  widest: AVX2's eight int lanes, NEON's four), a scalar tail with the same math, checked against plain math on every length from
+  0 to 9; and one query per stat key in each Loum stat system, not one with a `$stat` variable.
+  Flecs gives each loop a 992-byte scratch page and each step of a query's plan takes 152 bytes,
+  so a query of more than about six steps with a variable allocates on every loop, which decision
+  49 refuses; a fixed target makes the query cached, and allocation-free. A game query with
+  several stats and a variable can reach that limit: `AllocationTests` is what finds it. Measured
+  in `StatsBenchmarks`, on Flecs' own storage, two stats a unit: 1.3 µs at 1k units, 9.5 µs at
+  10k, 0.10 ms at 100k, 3.9 ms at 1M (about 2 ms a stat; the kernel on plain arrays is 1.25 ms a
+  stat once its data no longer fits the CPU's cache, the earlier 1.04 ms having mostly fit it).
+  Decision 144's audited kernel, its `UnsafeSurfaceTests` exception and its layout test
+  go; the oracle tests stay. Chosen now, before saves exist, since a layout changed later is a
+  migration. Set aside: struct columns with a plain loop (1.75 ms; switching later changes the
+  game-facing types) and struct columns with AVX2 in the audited file (1.23 ms on x86 only, two
+  implementations of the math, pointers).
+- **A stat's columns are 32-bit** (decided 2026-11-02, decision 151). The decay reads every
+  column of every stat each tick, so its time is memory: halving the bytes (28 a stat instead of
+  56) and doubling the lanes (eight per AVX2 instruction) took `StatsBenchmarks`, 1M units with
+  two stats each on Flecs' storage, from 3.9 ms to 1.14 ms (0.87 µs at 1k, 4.3 µs at 10k, 48 µs at
+  100k): six needs at 1M, about 3.4 ms of a 50 ms tick. `WordBake.SetStat` refuses limits, a decay
+  amount or a period past ±(2^30 - 1) (`Limits.Bound`), and the reader refuses a rate past it at
+  its YAML line (a word has no `Check` yet), so a value minus a tick's whole
+  points minus one, and a remainder plus its rate, never leave an int: the decay needn't saturate,
+  and the oracle test, run at the bound, fails with a bound one larger. A need runs to 10,000; a
+  stat needing more (a treasury) would be another type. Chosen before saves exist, a width
+  changed later being a migration. Measured for later, not chosen: splitting the decay across
+  threads (units are independent, so determinism holds) gives 1.9 times at most, from 1.09 to
+  0.57 ms on plain arrays with 8 threads, memory bandwidth capping it from four threads on; and
+  decaying each stat every N ticks in turn, exact at its ticks, divides the cost per tick by N at
+  the price of bars moving in steps. Set aside: keeping 64-bit columns (2.4 times the time, for
+  a range no stat of the slice needs).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -857,7 +1015,8 @@ back into C# everywhere.
   Flecs a `[State]` component on a prefab is copied into each instance, so the old reason to
   forbid stateful words on factions (one shared container) is gone. Whether a stateful word may
   still sit on a faction (copied to all its units) is each word's own choice, through the sections it names (decision 95).
-- **Stats from data are pairs:** each need is `(NeedValue, hunger)` on a unit and
+- **Stats from data are pairs** (since decision 150, a stat's pairs are Loum's columns behind one
+  `Bounded` term; what follows is the first version): each need is `(NeedValue, hunger)` on a unit and
   `(NeedLimits, hunger)` on its prefab, so the list of needs is `GD.yaml`'s and a unit without a
   need simply lacks the pair. A start value set on the prefab is copied by Flecs at spawn, so
   spawning needs no code. Other stats (`destructible.health`, `builder.rate`) follow the same
@@ -1100,6 +1259,8 @@ back into C# everywhere.
       bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });  // [SharedTrait]: on the prefab
   }
   ```
+  (Since decision 150, a need is a stat: `bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay
+  ?? Rate.Never))`, and `NeedValue` and `NeedLimits` are gone; `Set` stays for other components.)
   `WordBake` is a small Loum type that writes only to the prefab being baked, so `Messy.Game`
   never holds the world (whose methods stay internal). For a keyed word, `Set` writes the pair
   with the key's entity (`(NeedValue, hunger)`) by itself; the component's mark decides whether
@@ -2482,7 +2643,9 @@ key in snake_case, and a static class of `EntryKey`s per keyed section beside `B
 resolved by `data.Id(Factions.Goblin)` (decisions 117 and 129 to 132). C# style by tools: the
 analyzers and `.editorconfig` as build errors, CSharpier's layout checked in CI, ZLinq written
 out with `System.Linq` banned (decisions 121, 122, 133 to 135, 137, 138). The needs slice
-(decision 136): n1, `SimId`, given at spawn in the same native call (decisions 139 and 140). The rest of this file
+(decision 136): n1, `SimId`, given at spawn in the same native call (decisions 139 and 140); n2,
+stats: `Bounded` over split columns, `WordBake.SetStat`, the stats system and the decay system
+run by the sim after the game's (decisions 142 to 151). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2497,11 +2660,9 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: the needs slice's n2, the `NeedsSystem`, and n3, its wiring with Pure.DI and ZLogger (decisions 66, 67 and 136), then the language
-server (decision 81). To decide when the code needs it: how condition and effect trees are
-stored; with the needs system, whether every write to a stat with limits goes through one
-clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between
-two ticks never leaves a value out of range; with the map layout, how a start gives each spawn
+Next, in order: the needs slice's n2b, modifiers (decision 147), and n3, the wiring with Pure.DI
+and ZLogger (decisions 66, 67 and 136), then the language server (decision 81). To decide when
+the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
 hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the
 avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83).

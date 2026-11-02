@@ -21,6 +21,7 @@ public class ChunkEscapeTests
         using System;
         using Loum.Ecs;
         using Loum.Tests.Ecs;
+        using ZLinq;
 
         static unsafe class Helpers
         {
@@ -324,6 +325,20 @@ public class ChunkEscapeTests
             foreach (var chunk in needs) buffer = pool.AsSpan(0, chunk.Count);
             """
     )]
+    [InlineData(
+        "a ZLinq query built over the chunk's span",
+        """
+            var saved = ZLinq.ValueEnumerable.AsValueEnumerable(Span<Hunger>.Empty);
+            foreach (var chunk in needs) saved = ZLinq.ValueEnumerable.AsValueEnumerable(chunk.Hunger);
+            """
+    )]
+    [InlineData(
+        "a stat's view (decision 150)",
+        """
+            Loum.Ecs.BoundedSpan saved = default;
+            foreach (var chunk in default(Loum.Tests.Core.VitalsQuery)) saved = chunk.Bounded;
+            """
+    )]
     public void Storing_memory_outside_a_chunks_loop_is_an_error(string what, string body)
     {
         var errors = Analyze(Method(body));
@@ -574,6 +589,7 @@ public class ChunkEscapeTests
                         ref var first = ref values[0];
                         first.Value = 1;                            // writing a value through a ref
                         var pick = Pick(new Hunger[2]);
+                        total += values.AsValueEnumerable().Select(h => h.Value).Sum(); // a query of the loop, its result copied
                         _ = chunk.Hunger;                           // discards
                         Helpers.Try(chunk.Hunger, out _);
 

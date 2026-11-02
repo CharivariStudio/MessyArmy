@@ -92,6 +92,34 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_sim_step_with_stats_allocates_nothing()
+    {
+        // Two stats a unit, one decaying, one still: the stats system's quiet pass and the decay.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { brute: { traits: {} } }
+            factions: { orc: { is: brute, traits: {} } }
+            units:
+              walker:
+                is: orc
+                traits:
+                  vitals:
+                    stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+                    calm: { start: 50, max: 100 }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("walker"), 1_000)
+        );
+        sim.Step(); // the first tick computes every unit: not every tick's work
+
+        AllocationGuard.AssertNone(sim.Step, times: 200);
+    }
+
+    [Fact]
     public void A_generated_query_loop_with_writes_allocates_nothing()
     {
         using var world = NewWorld(out _, out _);

@@ -34,7 +34,8 @@ public sealed class Sim : IDisposable
     private readonly ulong _seed;
     private readonly SimContent _content;
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
-    private ISystem[] _systems = [];
+    private ISystem[] _systems = []; // the game's, in Add order
+    private readonly ISystem[] _after; // Loum's, after the game's (decision 149): the stats, then the decay
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
@@ -42,7 +43,7 @@ public sealed class Sim : IDisposable
     private long _faultedTick;
 
     /// <summary>
-    /// A sim on the calling thread at tick 0, with no system yet: the world with Loum's and the
+    /// A sim on the calling thread at tick 0, with none of the game's systems yet: the world with Loum's and the
     /// game's components (decision 111), one prefab per entry of the data with each word baked on it
     /// (decision 104), one entity per key of each keyed word, and the start spawned. If anything
     /// fails, nothing is left half-built: the world is freed and the exception goes on.
@@ -69,6 +70,7 @@ public sealed class Sim : IDisposable
             _world.SealComponents();
             _content = SimContent.Build(_world, data);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
+            _after = [new StatsSystem(_world, _content.StatKeys), new DecaySystem(_world, _content.StatKeys)];
         }
         catch
         {
@@ -148,7 +150,11 @@ public sealed class Sim : IDisposable
         }
     }
 
-    /// <summary>One tick: every system's <see cref="ISystem.Run"/>, in the order they were added.</summary>
+    /// <summary>
+    /// One tick: every system's <see cref="ISystem.Run"/>, in the order they were added, then Loum's
+    /// own (decision 149): the stats system, then every stat's decay. A game's systems read the
+    /// stats as the last tick left them.
+    /// </summary>
     public void Step()
     {
         Claim();
@@ -156,6 +162,8 @@ public sealed class Sim : IDisposable
         {
             var tick = new Tick(++Tick);
             foreach (var system in _systems)
+                system.Run(tick);
+            foreach (var system in _after)
                 system.Run(tick);
         }
         catch

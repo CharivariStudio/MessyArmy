@@ -103,6 +103,33 @@ public sealed class QueryBuilder
     public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default)
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
 
+    /// <summary>
+    /// The stat (decision 150) paired with <paramref name="var"/>, as three terms: its value, read
+    /// or written by <paramref name="access"/>, and its effective limits, read. For the code
+    /// Loum.Generators writes for a <c>Bounded</c> term; the chunk reads it with
+    /// <see cref="Query.Chunk.Stat"/> or <see cref="Query.Chunk.ReadStat"/>.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public QueryBuilder Stat(QueryVar var, Access access)
+    {
+        CheckStatAccess(access);
+        return With<StatValue>(var, access).With<StatMin>(var, Access.Read).With<StatMax>(var, Access.Read);
+    }
+
+    /// <summary>The stat paired with <paramref name="target"/>, as <see cref="Stat(QueryVar, Access)"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public QueryBuilder Stat(Entity target, Access access)
+    {
+        CheckStatAccess(access);
+        return With<StatValue>(target, access).With<StatMin>(target, Access.Read).With<StatMax>(target, Access.Read);
+    }
+
+    private static void CheckStatAccess(Access access)
+    {
+        if (access is not (Access.Read or Access.ReadWrite))
+            throw new ArgumentOutOfRangeException(nameof(access), "A stat is read, or read and written.");
+    }
+
     /// <summary>Creates the query in the world.</summary>
     public Query Build()
     {
@@ -360,6 +387,32 @@ public sealed class Query : IDisposable
 
             return ChunkMemory.Column<T>(Data.Fields[term], Data.Count);
         }
+
+        /// <summary>
+        /// Term <paramref name="term"/>'s column of a stat (decisions 150 and 151) as ints, one per row:
+        /// each column is exactly one, so the decay reads it with SIMD. Per-unit only, and set.
+        /// </summary>
+        internal Span<int> Ints<T>(int term)
+            where T : unmanaged, IStatColumn
+        {
+            Check<T>(term);
+            if (!IsSet(term) || (Data.SelfMask & Bit(term)) == 0)
+                throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) isn't owned by these rows.");
+            return ChunkMemory.Column<int>(Data.Fields[term], Data.Count); // T is one int (StatsTests.Each_stat_column_is_one_int)
+        }
+
+        /// <summary>
+        /// The stat whose three terms start at <paramref name="first"/>
+        /// (<see cref="QueryBuilder.Stat(QueryVar, Access)"/>), written in place. For generated code.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public BoundedSpan Stat(int first) =>
+            new(Ints<StatValue>(first), Ints<StatMin>(first + 1), Ints<StatMax>(first + 2));
+
+        /// <summary>The stat whose three terms start at <paramref name="first"/>, read only. For generated code.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public ReadOnlyBoundedSpan ReadStat(int first) =>
+            new(Ints<StatValue>(first), Ints<StatMin>(first + 1), Ints<StatMax>(first + 2));
 
         /// <summary>
         /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Loum.Interop;
+using Loum.Values;
 
 namespace Loum.Ecs;
 
@@ -140,7 +141,14 @@ public sealed class World : IDisposable
         if (into.IsEmpty)
             return;
         Status.Check(Native.Spawn(Handle, prefab.Id, into), "Spawning"); // an Entity is exactly its ulong id
+        Spawned += into.Length;
     }
+
+    /// <summary>
+    /// How many instances every spawn so far made: the stats system recomputes when it moves, so
+    /// no spawner has to tell it (decision 146).
+    /// </summary>
+    internal long Spawned { get; private set; }
 
     /// <summary>
     /// Spawns as <see cref="Spawn(Entity, Span{Entity})"/> does, each instance also getting its own
@@ -172,6 +180,7 @@ public sealed class World : IDisposable
             "Spawning with",
             typeof(T)
         );
+        Spawned += into.Length;
     }
 
     internal Entity Spawn(Entity prefab)
@@ -243,6 +252,14 @@ public sealed class World : IDisposable
 
     internal T Get<T>(Entity entity, Entity target)
         where T : unmanaged => GetId<T>(entity, Pair<T>(target));
+
+    /// <summary>The stat (decision 150) paired with <paramref name="target"/> on the entity, copied; throws if it has none.</summary>
+    internal Bounded GetStat(Entity entity, Entity target) =>
+        new(
+            Get<StatValue>(entity, target).Value,
+            Get<StatMin>(entity, target).Value,
+            Get<StatMax>(entity, target).Value
+        );
 
     internal bool Has<T>(Entity entity)
         where T : unmanaged => HasId<T>(entity, Id<T>());

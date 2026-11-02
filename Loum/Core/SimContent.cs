@@ -51,8 +51,12 @@ internal sealed class SimContent
                 content.Prefab(world, bake, table.Shape.Type, i);
         }
 
+        content.StatKeys = bake.StatKeys;
         return content;
     }
+
+    /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
+    public IReadOnlyList<Entity> StatKeys { get; private set; } = [];
 
     /// <summary>The prefab of an entry, made (with its base first) and baked the first time it's asked for.</summary>
     private Entity Prefab(World world, WordBake bake, Type section, int index)

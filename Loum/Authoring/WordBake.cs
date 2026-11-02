@@ -11,8 +11,8 @@ namespace Loum.Authoring;
 /// <code>
 /// private static void Bake(in NeedData need, WordBake bake)
 /// {
-///     bake.Set(new NeedValue { Value = need.Start });                                       // [State]: each unit its own copy
-///     bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });  // [SharedTrait]: on the prefab
+///     bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay ?? Rate.Never)); // a stat: each unit its value, decaying
+///     bake.Set(new Speed { Value = need.Pace });                                  // [State]: each unit its own copy
 /// }
 /// </code>
 /// </example>
@@ -22,12 +22,13 @@ public sealed class WordBake
     private Entity _prefab;
     private Entity _key;
     private bool _open;
+    private readonly List<Entity> _statKeys = []; // in the order the bake first met them
 
     internal WordBake(World world) => _world = world;
 
     /// <summary>
     /// Sets <paramref name="value"/> on the prefab. For a keyed word it's the pair with the key's
-    /// entity, <c>(NeedValue, hunger)</c>. The component's mark decides the rest (decision 42): each
+    /// entity, <c>(Speed, fast)</c>. The component's mark decides the rest (decision 42): each
     /// unit gets its own copy of a <c>[State]</c> or <c>[Trait]</c>, and reads a <c>[SharedTrait]</c>
     /// or <c>[SharedState]</c> from the prefab.
     /// </summary>
@@ -44,6 +45,13 @@ public sealed class WordBake
             );
         }
 
+        if (typeof(T) == typeof(Limits))
+        {
+            throw new InvalidOperationException(
+                "Limits are a stat's base: set the stat with SetStat, which gives it its value and columns too."
+            );
+        }
+
         if (_world.KindOf<T>() == ComponentKind.Tag)
         {
             throw new InvalidOperationException(
@@ -56,6 +64,42 @@ public sealed class WordBake
         else
             _world.Set(_prefab, _key, value);
     }
+
+    /// <summary>
+    /// Gives the prefab's units a stat (decisions 145 and 150): the pair with the key's entity,
+    /// <c>(hunger)</c>, starting at <paramref name="start"/>, within <paramref name="limits"/> and
+    /// decaying by its rate. Each unit gets its own value; the stats system computes its effective
+    /// limits and rate, modifiers included, before its first decay, whatever spawned it (decision
+    /// 146).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// Used outside its <c>Bake</c> call or by a word without a key (a stat is a pair, so the
+    /// systems see every stat alike), or <paramref name="limits"/> cross, or its decay's period is
+    /// under one tick, or a number is past <see cref="Limits.Bound"/> (decision 151).
+    /// </exception>
+    public void SetStat(long start, in Limits limits)
+    {
+        if (!_open)
+        {
+            throw new InvalidOperationException(
+                "A WordBake writes only during the Bake call it's handed to: keep no reference to it."
+            );
+        }
+
+        if (_key.IsNone)
+        {
+            throw new InvalidOperationException(
+                "A stat is set by a keyed word ([Word(KeyedBy = ...)]): it's the pair with its key, as (hunger)."
+            );
+        }
+
+        StatColumns.Set(_world, _prefab, _key, start, limits);
+        if (!_statKeys.Contains(_key))
+            _statKeys.Add(_key);
+    }
+
+    /// <summary>The key of every stat set so far, in the order first set: one query each for Loum's stat systems.</summary>
+    internal IReadOnlyList<Entity> StatKeys => _statKeys;
 
     /// <summary>Runs one <c>Bake</c> on the prefab given to <see cref="Target"/>, with <paramref name="key"/>'s entity for a keyed word.</summary>
     internal void Run<T>(WordBaker<T> baker, in T data, Entity key)

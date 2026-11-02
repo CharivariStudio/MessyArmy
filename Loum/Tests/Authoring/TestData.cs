@@ -1,4 +1,5 @@
 using Loum.Authoring;
+using Loum.Ecs;
 using Loum.Tests.Ecs;
 using Loum.Values;
 
@@ -86,7 +87,8 @@ public partial struct DraftData
     public long Lines;
 }
 
-// A Bake that goes wrong, for the sim's failure paths: code 0 sets a tag, any other throws.
+// A Bake that goes wrong, for the sim's failure paths: code 0 sets a tag, 2 a stat on a word with
+// no key, 3 a stat's limits alone, any other throws.
 [Word("faults", On = [typeof(UnitEntry)])]
 public partial struct FaultData
 {
@@ -95,10 +97,42 @@ public partial struct FaultData
 
     private static void Bake(in FaultData fault, WordBake bake)
     {
-        if (fault.Code != 0)
-            throw new TimeoutException("a Bake failed");
-        bake.Set(new Asleep());
+        switch (fault.Code)
+        {
+            case 0:
+                bake.Set(new Asleep());
+                break;
+            case 2:
+                bake.SetStat(5, new Limits(0, 10, Rate.Never));
+                break;
+            case 3:
+                bake.Set(new Limits(0, 10, Rate.Never));
+                break;
+            default:
+                throw new TimeoutException("a Bake failed");
+        }
     }
+}
+
+// A stat (decision 150), for the stat systems: each unit its own value from 0 to `max`, decaying
+// by `decay`, or by `fault`'s broken limits (Max below Min).
+[Word("vitals", KeyedBy = "vital", On = [typeof(UnitEntry)])]
+public partial struct VitalData
+{
+    [Count]
+    public long Start;
+
+    [Count(Min = 0)]
+    public long Max;
+
+    [Rate(UnitKind.Integer)]
+    public Rate? Decay;
+
+    [Count]
+    public long? Floor;
+
+    private static void Bake(in VitalData vital, WordBake bake) =>
+        bake.SetStat(vital.Start, new Limits(vital.Floor ?? 0, vital.Max, vital.Decay ?? Rate.Never));
 }
 
 // A one-block section naming entries: what the bake writes after every id it names.

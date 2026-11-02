@@ -183,6 +183,19 @@
       }
     },
     {
+      Location: File1.cs: (36,95)-(36,107),
+      Message: OptionalStat uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1111,
+        Title: A stat is read or written, with its target,
+        MessageFormat: {0} uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File1.cs: (12,66)-(12,78),
       Message: InNonPartial declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
@@ -261,6 +274,32 @@
       }
     },
     {
+      Location: File1.cs: (34,78)-(34,88),
+      Message: StatAsWith uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1111,
+        Title: A stat is read or written, with its target,
+        MessageFormat: {0} uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (35,72)-(35,89),
+      Message: StatWithoutTarget uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1111,
+        Title: A stat is read or written, with its target,
+        MessageFormat: {0} uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File1.cs: (23,54)-(23,70),
       Message: TargetNamedWorld would have two chunk members or Build parameters named world (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
@@ -302,6 +341,19 @@
     {
       Location: File1.cs: (33,31)-(33,38),
       Message: TooMany has 9 variables: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1107,
+        Title: A query has at most 16 terms and 8 variables,
+        MessageFormat: {0} has {1}: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (40,31)-(40,43),
+      Message: TooManyStats has 18 native terms (a Bounded is 3): a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
         Id: LOUM1107,

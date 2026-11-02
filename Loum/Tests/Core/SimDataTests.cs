@@ -57,6 +57,79 @@ public sealed class SimDataTests
         return found;
     }
 
+    // Each unit's SimId, with whether it's a grunt (only grunts have thirst), sorted by SimId.
+    private static (long Id, bool Grunt)[] SimIds(Sim sim, WordKey<NeedData> thirst)
+    {
+        var key = sim.Content.KeyOf(thirst);
+        var found = new List<(long, bool)>();
+        foreach (var unit in Instances(sim))
+            found.Add((sim.World.Get<SimId>(unit).Value, sim.World.Has<Hunger>(unit, key)));
+        return found.AsValueEnumerable().OrderBy(static pair => pair.Item1).ToArray();
+    }
+
+    [Fact]
+    public void Each_spawned_unit_gets_the_next_SimId_in_the_starts_order()
+    {
+        using var sim = new Sim(1, _data, SimStart.Empty.Spawn(Unit("grunt"), 3).Spawn(Unit("shaman"), 2));
+
+        Assert.Equal([(1L, true), (2L, true), (3L, true), (4L, false), (5L, false)], SimIds(sim, Need("thirst")));
+        Assert.False(sim.World.Has<SimId>(sim.Content.PrefabOf(Unit("grunt")))); // a prefab is data: no id
+    }
+
+    [Fact]
+    public void SimIds_run_on_across_the_spawns_batches()
+    {
+        // More grunts than one batch of the spawn holds (4,096), then shamans after them.
+        using var sim = new Sim(1, _data, SimStart.Empty.Spawn(Unit("grunt"), 5_000).Spawn(Unit("shaman"), 2));
+
+        var ids = SimIds(sim, Need("thirst"));
+
+        Assert.Equal(
+            ValueEnumerable.Range(1, 5_002).Select(static id => (long)id).ToArray(),
+            ids.AsValueEnumerable().Select(static pair => pair.Id).ToArray()
+        );
+        Assert.All(ids.AsSpan(0, 5_000).ToArray(), static pair => Assert.True(pair.Grunt));
+        Assert.All(ids.AsSpan(5_000).ToArray(), static pair => Assert.False(pair.Grunt));
+    }
+
+    [Fact]
+    public void SimIds_rise_in_spawn_order_within_each_batch()
+    {
+        // One prefab, one table: its rows are the units in the order they were made.
+        using var sim = new Sim(1, _data, SimStart.Empty.Spawn(Unit("grunt"), 5_000));
+
+        var ids = Instances(sim).AsValueEnumerable().Select(unit => sim.World.Get<SimId>(unit).Value).ToArray();
+
+        Assert.Equal(ValueEnumerable.Range(1, 5_000).Select(static id => (long)id).ToArray(), ids); // unsorted
+    }
+
+    [Fact]
+    public void SimIds_dont_depend_on_the_seed()
+    {
+        using var one = new Sim(1, _data, SimStart.Empty.Spawn(Unit("grunt"), 3).Spawn(Unit("shaman"), 2));
+        using var other = new Sim(2, _data, SimStart.Empty.Spawn(Unit("grunt"), 3).Spawn(Unit("shaman"), 2));
+
+        // Each unit, in the world's order, with its id: the same entities get the same ids.
+        static (Entity, long)[] Pairs(Sim sim) =>
+            Instances(sim).AsValueEnumerable().Select(unit => (unit, sim.World.Get<SimId>(unit).Value)).ToArray();
+
+        Assert.Equal(Pairs(one), Pairs(other));
+    }
+
+    [Fact]
+    public void A_SimId_orders_by_spawn()
+    {
+        var first = new SimId(1);
+        var second = new SimId(2);
+        var again = new SimId(1);
+
+        Assert.True(first < second && second > first && first <= again && again >= first);
+        Assert.False(second < first || first > second || second <= first || first >= second);
+        Assert.True(first.CompareTo(second) < 0);
+        Assert.True(second.CompareTo(first) > 0);
+        Assert.Equal(0, first.CompareTo(again));
+    }
+
     [Fact]
     public void The_start_is_spawned_from_the_prefabs_of_its_entries()
     {

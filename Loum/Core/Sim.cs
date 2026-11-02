@@ -33,6 +33,7 @@ public sealed class Sim : IDisposable
     private readonly World _world;
     private readonly ulong _seed;
     private readonly SimContent _content;
+    private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = [];
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
@@ -67,7 +68,7 @@ public sealed class Sim : IDisposable
             data.Game.RegisterComponents(_world);
             _world.SealComponents();
             _content = SimContent.Build(_world, data);
-            _content.Spawn(_world, start);
+            _nextSimId = _content.Spawn(_world, start, _nextSimId);
         }
         catch
         {

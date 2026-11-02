@@ -30,12 +30,15 @@ public class PrefabTests
         public int Value;
     }
 
+    private struct Marked;
+
     private static World NewWorld()
     {
         var world = new World();
         world.Register<Hunger>(ComponentKind.State);
         world.Register<HungerLimits>(ComponentKind.SharedTrait);
         world.Register<Speed>(ComponentKind.State);
+        world.Register<Marked>(ComponentKind.Tag);
         return world;
     }
 
@@ -151,8 +154,137 @@ public class PrefabTests
         var goblin = world.CreatePrefab("units::goblin");
         var ids = stackalloc ulong[2];
 
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 3, ids, 2));
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 0, ids, 2));
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2));
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 3, ids, 2, 0, 0, null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 0, ids, 2, 0, 0, null, 0)
+        );
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, 0, 0, null, 0));
+    }
+
+    [Fact]
+    public void A_spawn_with_values_gives_each_instance_its_own_in_order()
+    {
+        using var world = NewWorld();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, new Hunger { Value = 10_000 });
+        world.Set(goblin, new HungerLimits { Min = 0, Max = 10_000 });
+        var units = new Entity[3];
+
+        world.Spawn(goblin, units, [new Speed { Value = 1 }, new Speed { Value = 2 }, new Speed { Value = 3 }]);
+
+        Assert.Equal([1, 2, 3], units.AsValueEnumerable().Select(unit => world.Get<Speed>(unit).Value).ToArray());
+        Assert.All(units, unit => Assert.Equal(10_000, world.Get<Hunger>(unit).Value)); // the chain's copies still made
+        Assert.All(units, unit => Assert.Equal(10_000, world.Get<HungerLimits>(unit).Max)); // and the shared read
+        Assert.False(world.Has<Speed>(goblin)); // the values are the instances', never the prefab's
+    }
+
+    [Fact]
+    public void A_value_given_at_spawn_replaces_the_prefabs_copy()
+    {
+        using var world = NewWorld();
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, new Hunger { Value = 10_000 });
+        var units = new Entity[2];
+
+        world.Spawn(goblin, units, [new Hunger { Value = 1 }, new Hunger { Value = 2 }]);
+
+        Assert.Equal(1, world.Get<Hunger>(units[0]).Value);
+        Assert.Equal(2, world.Get<Hunger>(units[1]).Value);
+        Assert.Equal(10_000, world.Get<Hunger>(goblin).Value);
+    }
+
+    [Fact]
+    public void A_spawn_takes_one_value_per_instance_and_only_a_per_unit_component()
+    {
+        using var world = NewWorld();
+        var goblin = world.CreatePrefab("units::goblin");
+        var units = new Entity[2];
+
+        var count = Assert.Throws<ArgumentException>(() => world.Spawn(goblin, units, [new Speed { Value = 1 }]));
+        var shared = Assert.Throws<InvalidOperationException>(() =>
+            world.Spawn(goblin, units, [new HungerLimits(), new HungerLimits()])
+        );
+        var tag = Assert.Throws<InvalidOperationException>(() =>
+            world.Spawn(goblin, units, [new Marked(), new Marked()])
+        );
+
+        Assert.StartsWith("2 instances need 2 values of Speed, not 1", count.Message);
+        Assert.Contains("isn't a [State] or a [Trait]", shared.Message);
+        Assert.Contains("isn't a [State] or a [Trait]", tag.Message);
+        Assert.Equal(units, new Entity[2]); // nothing spawned
+    }
+
+    [Fact]
+    public unsafe void The_native_spawn_checks_its_values_as_a_set_does()
+    {
+        using var world = NewWorld();
+        var goblin = world.CreatePrefab("units::goblin");
+        var ids = stackalloc ulong[2];
+        var values = stackalloc long[4];
+        var hunger = world.Id<Hunger>();
+
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, hunger, sizeof(long), null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, 0, 0, values, 2 * sizeof(long))
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, 0, sizeof(long), null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.WrongSize,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, hunger, sizeof(int), values, 2 * sizeof(long))
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument, // a shared component lives on the prefab
+            RawNative.loum_ecs_spawn(
+                world.Handle,
+                goblin.Id,
+                2,
+                ids,
+                2,
+                world.Id<HungerLimits>(),
+                2 * sizeof(long),
+                values,
+                4 * sizeof(long) // two limits of two longs each: the whole buffer
+            )
+        );
+        Assert.Equal(
+            LoumStatus.UnknownComponent,
+            RawNative.loum_ecs_spawn(
+                world.Handle,
+                goblin.Id,
+                2,
+                ids,
+                2,
+                world.Id<Marked>(),
+                0,
+                values,
+                2 * sizeof(long)
+            )
+        );
+        values[0] = 7;
+        values[1] = 8;
+        Assert.Equal( // one value short: the native side reads `count * size` bytes, so it refuses
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, hunger, sizeof(long), values, sizeof(long))
+        );
+        Assert.Equal( // no column, yet a length
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, 0, 0, null, sizeof(long))
+        );
+        Assert.Equal(
+            LoumStatus.Ok,
+            RawNative.loum_ecs_spawn(world.Handle, goblin.Id, 2, ids, 2, hunger, sizeof(long), values, 2 * sizeof(long))
+        );
+        Assert.Equal(8, world.Get<Hunger>(new Entity(ids[1])).Value);
     }
 }

@@ -89,16 +89,30 @@ internal sealed class SimContent
         }
     }
 
-    /// <summary>Spawns <paramref name="start"/>'s instances, checked by <see cref="Check"/>, in its order (decision 73).</summary>
-    public void Spawn(World world, SimStart start)
+    /// <summary>
+    /// Spawns <paramref name="start"/>'s instances, checked by <see cref="Check"/>, in its order
+    /// (decision 73), each with its <see cref="SimId"/>, counted on from <paramref name="next"/>
+    /// (decisions 139 and 140).
+    /// </summary>
+    /// <returns>The next <see cref="SimId"/> to give.</returns>
+    public long Spawn(World world, SimStart start, long next)
     {
         // The new entities aren't kept: one buffer, reused batch after batch, however many units.
-        var buffer = new Entity[Math.Min(SpawnBatch, MaxCount(start))];
+        var size = Math.Min(SpawnBatch, MaxCount(start));
+        var buffer = new Entity[size];
+        var ids = new SimId[size];
         foreach (var spawn in start.Spawns)
         {
             for (var left = spawn.Count; left > 0; left -= SpawnBatch)
-                world.Spawn(_prefabs[spawn.Section][spawn.Index], buffer.AsSpan(0, Math.Min(left, SpawnBatch)));
+            {
+                var count = Math.Min(left, SpawnBatch);
+                for (var i = 0; i < count; i++)
+                    ids[i] = new SimId(next + i);
+                world.Spawn(_prefabs[spawn.Section][spawn.Index], buffer.AsSpan(0, count), ids.AsSpan(0, count));
+                next += count;
+            }
         }
+        return next;
     }
 
     private const int SpawnBatch = 4_096;

@@ -7,14 +7,14 @@ using Messy.Tests.Data;
 
 namespace Messy.Tests.Game;
 
-// Every unit's value of every need, with its limits: one chunk per need, as a needs system reads them.
-[Read<NeedValue>("$need"), Read<NeedLimits>("$need")]
+// Every unit's value of every need, with its limits and its SimId: one chunk per need, as a needs system reads them.
+[Read<NeedValue>("$need"), Read<NeedLimits>("$need"), Read<SimId>]
 public readonly partial struct NeedValuesQuery;
 
 /// <summary>The real data, built into a sim and started with two factions (decisions 73 to 75, 105, 112).</summary>
 public sealed class MessyStartTests
 {
-    // Looks into the sim as a system does: the units, and the values they started with.
+    // Looks into the sim as a system does: the units, their SimIds, and the values they started with.
     private sealed class Census(SystemSetup setup) : ISystem
     {
         private readonly NeedValuesQuery _needs = NeedValuesQuery.Build(setup.World);
@@ -23,11 +23,15 @@ public sealed class MessyStartTests
 
         public List<long> Values { get; } = [];
 
+        public List<long> Ids { get; } = [];
+
         public void Run(in Tick tick)
         {
             foreach (var chunk in _needs)
             {
                 Units.AddRange(chunk.Entities);
+                foreach (var id in chunk.SimId)
+                    Ids.Add(id.Value);
                 foreach (var need in chunk.NeedValue)
                     Values.Add(need.Value);
             }
@@ -61,6 +65,10 @@ public sealed class MessyStartTests
         var census = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Orc) });
 
         Assert.Equal(recruits, census.Units.AsValueEnumerable().Distinct().Count());
+        Assert.Equal( // every recruit's SimId, 1 to the last, none twice (decision 139)
+            ValueEnumerable.Range(1, (int)recruits).Select(static id => (long)id).ToArray(),
+            census.Ids.AsValueEnumerable().Distinct().Order().ToArray()
+        );
         Assert.Contains(10_000L, census.Values); // hunger starts at 100 %
         Assert.Contains(5_000L, census.Values); // happiness at 50 %
     }
@@ -74,6 +82,7 @@ public sealed class MessyStartTests
 
         Assert.Equal(one.Values, other.Values);
         Assert.Equal(one.Units, other.Units);
+        Assert.Equal(one.Ids, other.Ids);
     }
 
     [Fact]
@@ -201,6 +210,7 @@ public sealed class MessyStartTests
             );
             Assert.Equal(one.Values, other.Values);
             Assert.Equal(one.Units, other.Units);
+            Assert.Equal(one.Ids, other.Ids);
         }
         finally
         {
@@ -221,5 +231,6 @@ public sealed class MessyStartTests
 
         Assert.Equal(one.Values, other.Values);
         Assert.Equal(one.Units, other.Units);
+        Assert.Equal(one.Ids, other.Ids);
     }
 }

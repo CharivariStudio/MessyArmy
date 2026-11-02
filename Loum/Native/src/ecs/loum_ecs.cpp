@@ -298,6 +298,22 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
     return !ecs_has_id(&world, entity, state.spawned) || is_inherited(world, component_id);
 }
 
+// A spawn's value column (decision 140): none (`component` 0, nothing else given), or a per-unit
+// component whose buffer holds all `count` values. Flecs copies `count * size` bytes from it,
+// counted here in 64 bits so the product can't wrap.
+[[nodiscard]] auto check_column(const ecs_world_t& world, const WorldState& state, std::int32_t count,
+                                std::uint64_t component, std::int32_t size, const void* values,
+                                std::int32_t values_length) noexcept -> Status {
+    if (component == 0) {
+        return size == 0 && values == nullptr && values_length == 0 ? Status::ok : Status::bad_argument;
+    }
+    if (values == nullptr || size < 0 || static_cast<std::int64_t>(count) * size > values_length) {
+        return Status::bad_argument;
+    }
+    if (const Status status = check_data(world, state, component, size); status != Status::ok) { return status; }
+    return is_inherited(world, component) ? Status::bad_argument : Status::ok;   // shared: it lives on the prefab
+}
+
 }   // namespace
 
 extern "C" {
@@ -414,16 +430,29 @@ auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_
 }
 
 auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count, std::uint64_t* out,
-                    std::int32_t out_length) -> loum_status {
+                    std::int32_t out_length, std::uint64_t component, std::int32_t size, const void* values,
+                    std::int32_t values_length) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || count <= 0 || out_length < count) { return Status::bad_argument; }
         if (!is_prefab(world, prefab)) { return Status::not_a_prefab; }
         if (state.loops.any()) { return Status::iterating; }   // Flecs' bulk spawn can't be deferred
+        if (const Status status = check_column(world, state, count, component, size, values, values_length);
+            status != Status::ok) {
+            return status;
+        }
 
         const std::span<std::uint64_t> ids{out, static_cast<std::size_t>(count)};
+        // Flecs moves the values out (is_move): a memcpy that only reads them, since our components
+        // have no move hook (none is ever set). Its descriptor just isn't const.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+        std::array<void*, 2> data{nullptr, const_cast<void*>(values)};
         ecs_bulk_desc_t desc{};
         desc.count = count;
         desc.ids[0] = ecs_pair(EcsIsA, prefab);
+        if (component != 0) {
+            desc.ids[1] = component;   // decision 140: each instance's own value, set as it's made
+            desc.data = data.data();
+        }
         const ecs_entity_t* created = ecs_bulk_init(&world, &desc);   // Flecs' storage: copied out at once
         if (created == nullptr) { return Status::failed; }
         std::copy_n(created, ids.size(), ids.begin());

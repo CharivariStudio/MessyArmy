@@ -142,6 +142,38 @@ public sealed class World : IDisposable
         Status.Check(Native.Spawn(Handle, prefab.Id, into), "Spawning"); // an Entity is exactly its ulong id
     }
 
+    /// <summary>
+    /// Spawns as <see cref="Spawn(Entity, Span{Entity})"/> does, each instance also getting its own
+    /// value of <typeparamref name="T"/>, the one at its place in <paramref name="values"/>, set as
+    /// it's made: no instance moves to another table afterwards (decision 140).
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="values"/> doesn't hold one value per instance.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered per-unit component with data.</exception>
+    internal void Spawn<T>(Entity prefab, Span<Entity> into, ReadOnlySpan<T> values)
+        where T : unmanaged
+    {
+        if (values.Length != into.Length)
+        {
+            throw new ArgumentException(
+                $"{into.Length} instances need {into.Length} values of {typeof(T).Name}, not {values.Length}: give one per instance.",
+                nameof(values)
+            );
+        }
+        if (KindOf<T>() is not (ComponentKind.State or ComponentKind.Trait))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} isn't a [State] or a [Trait]: a spawn gives each instance its own value, which a shared component or a tag doesn't have. Spawn with a per-unit component; set a shared value on the prefab."
+            );
+        }
+        if (into.IsEmpty)
+            return;
+        Status.Check(
+            Native.Spawn(Handle, prefab.Id, into, Id<T>(), Unsafe.SizeOf<T>(), MemoryMarshal.AsBytes(values)),
+            "Spawning with",
+            typeof(T)
+        );
+    }
+
     internal Entity Spawn(Entity prefab)
     {
         Entity entity = default;

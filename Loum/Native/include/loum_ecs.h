@@ -74,14 +74,20 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_prefab_new(loum_world world, const 
 
 /* Spawns `count` instances of `prefab` in one call, writing their ids to `out` (`out_length`
  * entries, at least `count`). Each instance gets its own copy of the chain's override components
- * and reads the inherited ones from the prefabs. */
+ * and reads the inherited ones from the prefabs. With `component` not 0, each instance also gets
+ * its own value of it, read from `values`: `count` values of `size` bytes, the first for the first
+ * instance (an entity's SimId, decision 140), within the buffer's `values_length` bytes. It's a
+ * per-unit component or pair, checked as loum_ecs_set checks one; a shared one, which lives on
+ * prefabs, is LOUM_BAD_ARGUMENT. With `component` 0, `size` and `values_length` are 0 and
+ * `values` NULL. */
 /* After its first spawn, or the first prefab derived from it, a prefab (and every base above it)
  * keeps its list of per-unit components: adding a new one (set or add) or removing one it has is
  * LOUM_ALREADY_SPAWNED, since Flecs keeps building instances and derived prefabs with the list it
  * had then. Their values still change (later spawns copy the new ones), and shared (inherited)
  * components change freely. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_spawn(loum_world world, uint64_t prefab, int32_t count,
-                                                   uint64_t* out, int32_t out_length);
+                                                   uint64_t* out, int32_t out_length, uint64_t component,
+                                                   int32_t size, const void* values, int32_t values_length);
 
 /* The id of the pair (`first`, `second`), such as (NeedValue, hunger): a component and the entity
  * it's about. Both must be live entities, neither a pair nor a wildcard. The id stays valid while

@@ -72,7 +72,21 @@ internal static partial class Native
 
     /// <summary>As many instances of <paramref name="prefab"/> as <paramref name="into"/> holds.</summary>
     internal static LoumStatus Spawn(ulong world, ulong prefab, Span<Entity> into) =>
-        loum_ecs_spawn(world, prefab, into.Length, into, into.Length);
+        loum_ecs_spawn(world, prefab, into.Length, into, into.Length, 0, 0, default, 0);
+
+    /// <summary>
+    /// As many instances as <paramref name="into"/> holds, each with its own value of
+    /// <paramref name="component"/>: <paramref name="values"/>, <paramref name="size"/> bytes each,
+    /// in the instances' order (decision 140).
+    /// </summary>
+    internal static LoumStatus Spawn(
+        ulong world,
+        ulong prefab,
+        Span<Entity> into,
+        ulong component,
+        int size,
+        ReadOnlySpan<byte> values
+    ) => loum_ecs_spawn(world, prefab, into.Length, into, into.Length, component, size, values, values.Length);
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_ecs_spawn(
@@ -80,7 +94,11 @@ internal static partial class Native
         ulong prefab,
         int count,
         Span<Entity> entities,
-        int outLength
+        int outLength,
+        ulong component,
+        int size,
+        ReadOnlySpan<byte> values,
+        int valuesLength
     );
 
     [LibraryImport(LoumNative.Library)]

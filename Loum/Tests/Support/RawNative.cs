@@ -65,7 +65,11 @@ internal static unsafe partial class RawNative
         ulong prefab,
         int count,
         ulong* entities,
-        int outLength
+        int outLength,
+        ulong component,
+        int size,
+        void* values,
+        int valuesLength
     );
 
     [LibraryImport(LoumNative.Library)]

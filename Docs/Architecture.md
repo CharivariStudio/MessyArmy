@@ -763,6 +763,42 @@ back into C# everywhere.
   n1. ZLinq's drop-in generator (plain LINQ syntax routed to ZLinq by which extension method C#
   picks: a generator and a precedence rule to debug, and no sign on the line) and drop-in without
   the ban (a call on an `IEnumerable<T>` quietly staying on `System.Linq`) were set aside.
+- **`SimId` is a `long`, a component, counted by the sim from 1, never reused** (decided
+  2026-11-02, decision 139). `readonly record struct SimId(long Value) : IComparable<SimId>` in
+  `Loum.Core`, a `[State]` on every entity the sim spawns (the start's units now; buildings,
+  items, waste later); prefabs and keys are data and have none. Only the sim makes one (its
+  constructor is internal) and writes it; a system reads it, and a query that would write it is
+  to be refused with the query generator's S3 rule. The `Sim` holds the next one,
+  from 1 (`default`, 0, is none), never reused: a `long` lasts 290,000 years at a million spawns
+  a second, and saves will hold the counter. A component, so state stays in Flecs (S1) and a
+  query reads it beside `NeedValue` (the decay's phase); comparable, so a sort by it (D5) is a
+  plain sort. Why not the Flecs id (D6): Flecs recycles ids, so they stop following spawn order;
+  its own entities shift them, dev builds' names adding scope entities release builds don't
+  have; an update may renumber them; and a save loads into a new world, which needs an id of its
+  own to map. An `int` (2.1 billion spawns reachable, and widening it breaks saves) and a C# table
+  from `Entity` to `SimId` (state outside the components, a lookup for every phase, kept in step
+  with every destroy) were set aside.
+- **A spawn writes its `SimId`s in the same native call** (decided 2026-11-02, decision 140).
+  `loum_ecs_spawn` takes one column of starting values (a component, its size, `count` values),
+  which `ecs_bulk_init` puts in each instance as it creates it (`ids[1]`, `data[1]`), checked as
+  `loum_ecs_set` checks a value; `Loum.Core` fills it with the next `count` ids from the sim's
+  counter. One call per batch as before, and no instance moved to another table afterwards. The
+  same column is what a start will use to give each spawn its own values (a position, an owner:
+  the open map-layout item). A `World.Set` per unit after the spawn (each a table move: a
+  million at a 1M spawn) and a `SimId` on the prefab rewritten per instance (a call per unit
+  still, and an id on data that has none) were set aside.
+- **Finding an entity by its `SimId` comes with its first user, as a dense array** (decided
+  2026-11-02, decision 141). Commands from the presenter and loading a save need it; neither
+  exists yet, and n1 only hands ids out. When they come, it's an array indexed by `SimId - 1`
+  (ids are dense: 1, 2, 3...): one read, no hash, no native call, 8 bytes per entity ever
+  spawned, pageable or compacted at a save. It isn't a second copy of Flecs' entity index: that
+  maps a Flecs id to its table and row, and every `World` call already uses it; this maps our
+  stable id to Flecs' handle, which exists only because Flecs ids aren't stable (decision 139).
+  Making Flecs ids themselves stable (`ecs_set_entity_range`, `ecs_make_alive`: our determinism
+  resting on how bulk spawns and recycling treat the range, Flecs' index growing with every id
+  ever spawned, its 32-bit ceiling) was set aside, and so were a `Dictionary` now (no caller,
+  five times the memory, a destroy rule guessed) and a scan of the `SimId` columns (O(n) a
+  lookup).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2443,7 +2479,10 @@ start's picks as a set (decisions 114, 119 and 120); b2, the build step: `Messy.
 `Messy/Data` before compilation through `Loum/Tools/Bake/Bake.targets`, each data error and
 warning failing the build at its line (decisions 115, 116 and 123 to 125); b3, the handles: every
 key in snake_case, and a static class of `EntryKey`s per keyed section beside `BakedContent`,
-resolved by `data.Id(Factions.Goblin)` (decisions 117 and 129 to 132). The rest of this file
+resolved by `data.Id(Factions.Goblin)` (decisions 117 and 129 to 132). C# style by tools: the
+analyzers and `.editorconfig` as build errors, CSharpier's layout checked in CI, ZLinq written
+out with `System.Linq` banned (decisions 121, 122, 133 to 135, 137, 138). The needs slice
+(decision 136): n1, `SimId`, given at spawn in the same native call (decisions 139 and 140). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2458,7 +2497,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: the needs slice, n1 to n3 (decision 136), with ZLinq (decision 137), Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: the needs slice's n2, the `NeedsSystem`, and n3, its wiring with Pure.DI and ZLogger (decisions 66, 67 and 136), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between

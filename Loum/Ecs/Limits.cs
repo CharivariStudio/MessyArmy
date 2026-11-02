@@ -13,7 +13,7 @@ namespace Loum.Ecs;
 /// How fast the value goes down; <see cref="Rate.Never"/> for a stat that doesn't. Its amount within
 /// ±<see cref="Bound"/>, its period at most that many ticks.
 /// </param>
-[SharedTrait]
+[SharedFixed]
 public readonly record struct Limits(long Min, long Max, Rate Decay)
 {
     /// <summary>

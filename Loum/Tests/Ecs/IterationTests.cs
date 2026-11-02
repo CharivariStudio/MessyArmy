@@ -31,7 +31,7 @@ public class IterationTests
     {
         var world = new World();
         world.Register<NeedValue>(ComponentKind.State);
-        world.Register<NeedLimits>(ComponentKind.SharedTrait);
+        world.Register<NeedLimits>(ComponentKind.SharedFixed);
         world.Register<Asleep>(ComponentKind.State);
         hunger = world.CreateEntity();
         thirst = world.CreateEntity();
@@ -220,7 +220,7 @@ public class IterationTests
     {
         using var world = new World(maxLoops: 2);
         world.Register<NeedValue>(ComponentKind.State);
-        world.Register<NeedLimits>(ComponentKind.SharedTrait);
+        world.Register<NeedLimits>(ComponentKind.SharedFixed);
         var hunger = world.CreateEntity();
         var thirst = world.CreateEntity();
         Goblins(world, hunger, thirst, 1);

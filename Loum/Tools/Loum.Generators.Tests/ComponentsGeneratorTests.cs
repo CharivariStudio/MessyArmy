@@ -18,13 +18,13 @@ public class ComponentsGeneratorTests
                 using Loum.Ecs;
                 namespace Game.Rules.Needs;
                 [State] public struct NeedValue { public long Value; }
-                [SharedTrait] public struct NeedLimits { public long Min, Max; }
+                [SharedFixed] public struct NeedLimits { public long Min, Max; }
                 [Tag] public struct Starving;
                 """,
                 """
                 using Loum.Ecs;
                 namespace Game.Rules;
-                [Trait] public struct Speed { public long Value; }
+                [Fixed] public struct Speed { public long Value; }
                 [SharedState] public struct Morale { public long Bonus; }
                 public static class Holder { [State] internal struct Timer { public int Ticks; } }
                 """
@@ -43,7 +43,7 @@ public class ComponentsGeneratorTests
                 """
                 using Loum.Ecs;
                 namespace Game.Rules;
-                [State, Trait] public struct TwoMarks { public long Value; }
+                [State, Fixed] public struct TwoMarks { public long Value; }
                 [State] public struct HoldsText { public string Text; }
                 [Tag] public struct TagWithData { public int Value; }
                 [State] public struct Generic<T> where T : unmanaged { public T Value; }
@@ -60,15 +60,15 @@ public class ComponentsGeneratorTests
             using Loum.Ecs;
             namespace Game.Rules;
             [State] public record struct Position(long X, long Y);
-            [Trait] public readonly struct Capacity { public readonly int Value; public Capacity(int v) => Value = v; }
+            [Fixed] public readonly struct Capacity { public readonly int Value; public Capacity(int v) => Value = v; }
             [Tag] public struct Hungry { public const int Threshold = 3; public static int Seen; }
             [State] public readonly record struct Facing(long X, long Y);
             [Tag] public readonly record struct Marked;
             public record Owner { [State] public struct InRecord { public long Value; } }
             [State] public struct Hunger { public long Value; [Tag] public struct Starving; }   // flat names: no scope
             public struct Holder { [State] public struct InStruct { public long Value; } }
-            internal class Rules { [Trait] protected internal struct InClass { public long Value; } }
-            [SharedTrait] public partial struct Split;
+            internal class Rules { [Fixed] protected internal struct InClass { public long Value; } }
+            [SharedFixed] public partial struct Split;
             """,
         """
             namespace Game.Rules;
@@ -104,7 +104,7 @@ public class ComponentsGeneratorTests
                 [Tag] public struct TagWithProperty { public int Value { get; set; } }
                 [Tag] public record struct PositionalTag(int Value);
                 [Tag] public partial struct SplitTag;
-                [State, Trait, Tag] public partial struct ThreeMarks;
+                [State, Fixed, Tag] public partial struct ThreeMarks;
                 """,
                 """
                 namespace Game.Rules;

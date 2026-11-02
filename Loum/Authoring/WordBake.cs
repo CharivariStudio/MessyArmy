@@ -29,7 +29,7 @@ public sealed class WordBake
     /// <summary>
     /// Sets <paramref name="value"/> on the prefab. For a keyed word it's the pair with the key's
     /// entity, <c>(Speed, fast)</c>. The component's mark decides the rest (decision 42): each
-    /// unit gets its own copy of a <c>[State]</c> or <c>[Trait]</c>, and reads a <c>[SharedTrait]</c>
+    /// unit gets its own copy of a <c>[State]</c> or <c>[Fixed]</c>, and reads a <c>[SharedFixed]</c>
     /// or <c>[SharedState]</c> from the prefab.
     /// </summary>
     /// <exception cref="InvalidOperationException">

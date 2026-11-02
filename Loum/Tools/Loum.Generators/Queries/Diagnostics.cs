@@ -22,7 +22,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor Unmarked = new(
         "LOUM1102",
         "A query's component is marked",
-        "{1}, a term of {0}, carries none of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42): mark it",
+        "{1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42): mark it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

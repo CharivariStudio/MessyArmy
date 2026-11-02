@@ -9,13 +9,13 @@ namespace Loum.Ecs;
 public enum ComponentKind
 {
     /// <summary>Per unit, from the data, never changes: copied to each instance at spawn.</summary>
-    Trait,
+    Fixed,
 
     /// <summary>Per unit, changes during play: copied to each instance at spawn, saved.</summary>
     State,
 
     /// <summary>One value per prefab, from the data, never changes: inherited by its units.</summary>
-    SharedTrait,
+    SharedFixed,
 
     /// <summary>One value per prefab, changed during play with SetShared: inherited, saved.</summary>
     SharedState,
@@ -26,7 +26,7 @@ public enum ComponentKind
 
 /// <summary>A per-unit value from the data, read-only: a speed, a capacity.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class TraitAttribute : Attribute;
+public sealed class FixedAttribute : Attribute;
 
 /// <summary>A per-unit value that systems change: a need, a timer. Saved.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
@@ -34,7 +34,7 @@ public sealed class StateAttribute : Attribute;
 
 /// <summary>One value per prefab, from the data, read-only, inherited by its units: a need's limits.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class SharedTraitAttribute : Attribute;
+public sealed class SharedFixedAttribute : Attribute;
 
 /// <summary>
 /// One value per prefab that play changes (a faction-wide upgrade), through SetShared only, inherited

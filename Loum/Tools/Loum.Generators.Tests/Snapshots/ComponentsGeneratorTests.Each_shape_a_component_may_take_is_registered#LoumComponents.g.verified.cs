@@ -11,7 +11,7 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Capacity>(world, global::Loum.Ecs.ComponentKind.Trait);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Capacity>(world, global::Loum.Ecs.ComponentKind.Fixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Facing>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.InStruct>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Hunger>(world, global::Loum.Ecs.ComponentKind.State);
@@ -20,8 +20,8 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Marked>(world, global::Loum.Ecs.ComponentKind.Tag);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Owner.InRecord>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Position>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Rules.InClass>(world, global::Loum.Ecs.ComponentKind.Trait);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Split>(world, global::Loum.Ecs.ComponentKind.SharedTrait);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Rules.InClass>(world, global::Loum.Ecs.ComponentKind.Fixed);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Split>(world, global::Loum.Ecs.ComponentKind.SharedFixed);
         }
     }
 }

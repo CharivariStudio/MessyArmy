@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoMarks = new(
         "LOUM1001",
         "A component has one mark",
-        "{0} has several marks, {1}: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42)",
+        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -31,7 +31,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TagWithFields = new(
         "LOUM1003",
         "A tag has no fields",
-        "{0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait]",
+        "{0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Fixed]",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

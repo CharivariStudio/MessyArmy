@@ -360,7 +360,7 @@ back into C# everywhere.
   ```
   Each term is a named property, so a term the query didn't declare doesn't compile. `Write`
   gives a `Span<T>`, `Read` a `ReadOnlySpan<T>`. Whether a term is a span or one value comes from
-  the component's declaration: `[SharedTrait]` and `[SharedState]` components live on prefabs
+  the component's declaration: `[SharedFixed]` and `[SharedState]` components live on prefabs
   (Flecs' `OnInstantiate: Inherit`) and are read as one value per chunk, never written from a
   query (`[Write<T>]` on one is a generator error); every other component is copied onto each
   instance at spawn (`OnInstantiate: Override`). A `$name` variable makes Flecs match several terms on the same
@@ -369,16 +369,16 @@ back into C# everywhere.
   iterator, even on `break` or an exception, and forbids keeping a chunk or its spans past the
   loop.
 - **Five component marks, by who changes the value and where it lives** (decided 2026-10-30,
-  decision 42):
+  decision 42; `[Fixed]` and `[SharedFixed]` were `[Trait]` and `[SharedTrait]` until decision 155):
 
   | | per unit (copied to each instance at spawn) | per prefab (one value, inherited) |
   |---|---|---|
-  | from data, never changes | `[Trait]` | `[SharedTrait]` |
+  | from data, never changes | `[Fixed]` | `[SharedFixed]` |
   | changes during play | `[State]` | `[SharedState]` |
 
-  plus `[Tag]`, presence only (a Flecs tag, size 0; a field is a generator error). `[Trait]` and
-  `[SharedTrait]` are read-only everywhere: `[Write<T>]` on one is a generator error. Modifiers
-  never need to write them: the base stays in the trait, authored modifiers are `[SharedTrait]`
+  plus `[Tag]`, presence only (a Flecs tag, size 0; a field is a generator error). `[Fixed]` and
+  `[SharedFixed]` are read-only everywhere: `[Write<T>]` on one is a generator error. Modifiers
+  never need to write them: the base stays in the trait, authored modifiers are `[SharedFixed]`
   on the prefab they're declared on (Flecs inheritance carries them down the `is` chain), a unit's
   own are `[State]`, and the effective value is computed from them (the stats system decides how).
   `[SharedState]` (a faction-wide upgrade, a faction or camp modifier) changes only through
@@ -387,7 +387,7 @@ back into C# everywhere.
   rewritten per unit, in iteration order. Both shared kinds live on prefabs only: `loum_ecs_set`
   refuses one on any other entity (`LOUM_NOT_A_PREFAB`), since a unit's own copy would stop
   following its prefab. **Saves store what play changed**: `[State]` per unit,
-  `[SharedState]` per prefab; `[Trait]` and `[SharedTrait]` come back from `GD.yaml`, so a data
+  `[SharedState]` per prefab; `[Fixed]` and `[SharedFixed]` come back from `GD.yaml`, so a data
   fix in a new version reaches existing saves. Ruled out: two marks (`[Component]`, `[Shared]`),
   where nothing stops a system writing data; and a single writable `[Shared]`, which would make
   every prefab value part of the save. Each mark is on an `unmanaged` struct; anything else is a
@@ -646,7 +646,7 @@ back into C# everywhere.
   would need checking again).
 - **A prefab keeps its list of per-unit components once it has spawned** (decided 2026-10-30,
   decision 45): Flecs caches how it builds an instance of a prefab, with the components the prefab
-  had at its first spawn, so a `[Trait]` or `[State]` added to it later silently never reaches
+  had at its first spawn, so a `[Fixed]` or `[State]` added to it later silently never reaches
   later instances. Deriving a prefab goes through the same cache, so the first spawn or the first
   prefab derived from it marks the prefab and every base above it (an internal tag, under Flecs'
   scope and never inherited); after that, adding a new per-unit component to it or removing one it
@@ -841,7 +841,7 @@ back into C# everywhere.
   time: on a unit (a trait, an illness), on any prefab of its chain (a faction's research, a
   family trait), from the world (an aura, the weather). Each stat a system reads per tick is a
   derived per-unit component, `(Effective, hunger)` (`Q`, `R`, `Every`, `Min`, `Max` for a need):
-  the base from the data (decision 42's `[SharedTrait]`, `Limits` on the prefab) stacked with
+  the base from the data (decision 42's `[SharedFixed]`, `Limits` on the prefab) stacked with
   every modifier by the `GD.yaml` rule, `(base + Σflat) × (100 + Σpercent) / 100`, a rate kept as
   an exact fraction (`amount × (100 + p)` over `every × 100`, no rounding). A modifier service,
   which effects call, adds and removes modifiers: on a unit into its `[State]` sum, on a prefab
@@ -957,6 +957,89 @@ back into C# everywhere.
   decaying each stat every N ticks in turn, exact at its ticks, divides the cost per tick by N at
   the price of bars moving in steps. Set aside: keeping 64-bit columns (2.4 times the time, for
   a range no stat of the slice needs).
+- **A modifier on a stat names what it changes: the value as read, the decay or a limit**
+  (decided 2026-11-02, decision 152). `GD.yaml` already writes moodlets: a starving unit's
+  `{ stat: needs.happiness, flat: -20 }` while it starves, faction happiness averaging values
+  "modifiers included". So a stat path alone (`needs.happiness`) modifies the value as read,
+  `(base + Σflat) × (100 + Σpercent) / 100` kept within the limits, and never the stored value:
+  the decay runs on the base, and when a modifier ends the value is exactly where the base is.
+  `needs.hunger.decay` modifies the rate and `needs.hunger.max` or `.min` a limit (decision 145).
+  The stats system keeps a value's two sums per stat, recomputed only when a modifier changes;
+  `chunk.Bounded[i].Value` returns the modified value (states, the UI and the faction average all
+  read it), one multiply and one divide on read, nothing added to the decay pass; `Change` and
+  `add: { stat, amount }` change the base, permanently. Set aside: only decay and limits
+  modifiable, a moodlet applied to the stored value and given back at its end (wrong once a clamp
+  falls between, 10 - 20 clamping to 0 and coming back as 20, and the faction average drifting),
+  and one fixed effect per kind of stat (a trait making hunger fall faster and a state lowering
+  happiness both target a need and couldn't both be written).
+- **A prefab's modifiers reach its units by a walk up the chain at recompute** (decided
+  2026-11-02, decision 153). Each prefab keeps only the modifiers applied to it, `(PrefabMods,
+  hunger)`, a `[SharedState]` the modifier service sets; adding or removing one is one write and
+  the units below marked. The stats system, per marked chunk, finds its prefab (the chunk's `IsA`)
+  and sums each prefab's own up the `is` chain (unit type, faction, family: three lookups per
+  table, not per unit), adds each unit's own, and writes each unit's final sums and effective
+  values into its columns, so reading a value (decision 152) never walks the chain. Nothing
+  derived is stored, so nothing can go out of step: a save keeps each prefab's own modifiers and
+  a load sums again. Every option costs nothing on a tick without change; on a recompute tick the
+  pass over the marked units dominates. Set aside: each prefab storing its chain's sum (one
+  lookup instead of three per table, for a derived copy updated at every level and every prefab
+  below, stale if one update is missed, and a save rule to choose) and copying a prefab's
+  modifiers into every unit (a faction's research written into a million units and taken back
+  from each, and every later spawn having to receive it).
+- **Everything is composed of traits, and an entity is the list of its traits** (decided
+  2026-11-02, decision 154). The vision: clicking any entity shows the list of its traits, and
+  that list says all it does, where each trait came from, and nothing acts outside it.
+  - A trait is one word with its values on an entity: a `need`, `mobile`, a `modifier`, a
+    `drain`. A modifier is one kind of trait, listed like the others. `traits:` on an entry and
+    `grants:` in a `while` hold the same words.
+  - Named traits are defined once in a `traits:` section and compose others with `include`
+    (`glutton: { include: [big_appetite], modifiers: [...] }`); an entry, a grant or an effect
+    (`add: { trait: glutton }`) uses them like any word, and the inspector shows the tree. The
+    loader refuses cycles at their line, as `is` cycles; the same trait reached twice from one
+    source counts once. No parameters at first (`glutton` and `strong_glutton` are two traits).
+  - Static traits come from the data through the `is` chain, baked on prefabs: shared data read
+    through `IsA`, per-unit data copied at spawn, modifiers summed up the chain (decision 153).
+    Other words override down the chain, the nearest winning (a unit type's `mobile` over its
+    family's), and the inspector shows what was overridden.
+  - Dynamic traits are added and removed in play by a source: a `while` (until its condition
+    stops holding, on the granter, which the state system already evaluates), an effect (for
+    good), a gained trait. The engine stores one instance per source per host, a child entity
+    pointing at the source's words, flattened at bake (nesting costs only at load); removing a
+    source is one delete, undoing exactly what it applied (a modifier: subtract from the host's
+    sums, kept by the service). Adding a source a host already has from it is a no-op; the same
+    permanent trait added again by the same source stacks with a count ("attack +1 ×300, orc
+    deaths"). A trait on a prefab (a faction's research) is one instance on that prefab,
+    whatever the number of units below.
+  - Each word declares whether it can be added in play (`modifiers` and `drain` can; `needs`
+    can't yet, a stat's columns appearing being a table move), and the loader refuses the rest in
+    anything added in play, through every `include`, at its line: freedom grows word by word.
+  - Nothing per tick: effects go into the sums, the list is built only when an entity is
+    inspected. Set aside: sums only (an effect with no line in the list, and a missed or doubled
+    removal corrupting the sums silently), one entity per added word (about three times the
+    entities and the work when a mass event flips a level, for the same list, flattened anyway),
+    every trait as a child entity on every unit (a dozen per unit for a list the prefab chain
+    already gives), and a fixed effect per stat kind or a separate modifier concept (two ways to
+    compose, against the vision).
+- **"Trait" is the gameplay word; the component mark becomes `[Fixed]`** (decided 2026-11-02,
+  decision 155). Decision 42's `[Trait]` and `[SharedTrait]`, per-unit or per-prefab data from
+  the data that never changes, are renamed `[Fixed]` and `[SharedFixed]`, opposite `[State]` and
+  `[SharedState]`, so "trait" means only what designers and players see (decision 154). A
+  mechanical rename across Loum, the generators and their diagnostics, the tests, snapshots and
+  docs, in one commit. Set aside: keeping the mark and naming the gameplay concept otherwise
+  ("perk": against the data's `traits:` and the game's language, and positive where `starving`
+  isn't) and both keeping the word (they meet in the code, a trait definition stored as marked
+  components, and every text about either turns ambiguous).
+- **Traits and modifiers come with their first user, the states slice** (decided 2026-11-02,
+  decision 156). Nothing Messy runs today would call them: the data's static modifiers (brute's
+  attack, worker's build rate) are on stats not yet in code, and every modifier on a need comes
+  from a state's `while`. So, in order: r0, the `[Fixed]` rename (decision 155), one mechanical
+  commit; n3, the wiring (Pure.DI, ZLogger, a `run` command), so the sim runs sooner; then a
+  states slice, in reviewed steps: named traits, `include` and the inspector's list; modifiers
+  and their sums (decisions 152 and 153); sources and dynamic instances (decision 154); and the
+  states, levels and `while` grants using them, each piece built with the code that calls it
+  (decision 147). Set aside: n2b's three steps first, tested through test words only (a design
+  mistake found only when states use them, after the commits), and n2b in one step (the largest
+  diff yet, with no caller).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -991,7 +1074,7 @@ back into C# everywhere.
   }
 
   [State]  public struct NeedValue  { public long Value; }
-  [SharedTrait] public struct NeedLimits { public long Min, Max; public Rate Decay; }
+  [SharedFixed] public struct NeedLimits { public long Min, Max; public Rate Decay; }
   ```
   A word without `Bake` is read and checked, and reported as new (decision 108). Words with an unusual structure (effects,
   conditions, `while`, requests) keep a parse function. A key under a keyed word (`hunger`)
@@ -1256,7 +1339,7 @@ back into C# everywhere.
   private static void Bake(in NeedData need, WordBake bake)
   {
       bake.Set(new NeedValue { Value = need.Start });                                       // [State]: each unit its own copy
-      bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });  // [SharedTrait]: on the prefab
+      bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });  // [SharedFixed]: on the prefab
   }
   ```
   (Since decision 150, a need is a stat: `bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay
@@ -1264,7 +1347,7 @@ back into C# everywhere.
   `WordBake` is a small Loum type that writes only to the prefab being baked, so `Messy.Game`
   never holds the world (whose methods stay internal). For a keyed word, `Set` writes the pair
   with the key's entity (`(NeedValue, hunger)`) by itself; the component's mark decides whether
-  each unit gets its own copy (`[State]`) or shares the prefab's (`[SharedTrait]`), so one `Set`
+  each unit gets its own copy (`[State]`) or shares the prefab's (`[SharedFixed]`), so one `Set`
   covers both. This replaces the `Bake(PrefabBuilder prefab, Entity need, in NeedData d)` shape
   sketched above. Attributes mapping fields to components (`[BakeTo(typeof(NeedValue), ...)]`:
   no defaults like `Decay ?? Rate.Never`, no value made of two fields, member names in strings)
@@ -2174,7 +2257,7 @@ Three levels, from the most reliable to the least:
 | never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
 | `unsafe` code and native imports only in the binding | test (decision 56): `unsafe`, pointers, `fixed`, `&x` and memory-reinterpreting APIs only in `Loum/Interop/ChunkMemory.cs` (`UnsafeSurfaceTests`); every import checked against its header (`NativeSignatureTests`); analyzer, planned: `[LibraryImport]` only inside `Loum.Interop` | full |
 | all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
-| components without floats or references | `where T : unmanaged`, plus an analyzer on `[Trait]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
+| components without floats or references | `where T : unmanaged`, plus an analyzer on `[Fixed]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
 | no integer overflow | `<CheckForOverflowUnderflow>` in debug builds | runtime, in tests |
 | block-based engine services | analyzer heuristic: `entity.Get<T>()` inside a loop over a `chunk`, "use `chunk.Field`" | partial |
@@ -2185,7 +2268,7 @@ Three levels, from the most reliable to the least:
 | structural changes only queued | type system: the immediate structural API is `internal` to `Loum` | full |
 | destroys only in the reaper step | type system: the raw `Destruct` is `internal` to `Loum`; analyzer: cleanup policies only in `Loum.Ecs` | full |
 | engine-owned components (`Position`) written only by `Loum.Core` | type system: read-only properties, `internal` constructor; analyzer: no whole-value write outside `Loum` | full |
-| every component is marked (decision 42 says which are saved) | analyzer: a struct used as a component must carry `[Trait]`, `[State]`, `[SharedTrait]`, `[SharedState]` or `[Tag]` | full |
+| every component is marked (decision 42 says which are saved) | analyzer: a struct used as a component must carry `[Fixed]`, `[State]`, `[SharedFixed]`, `[SharedState]` or `[Tag]` | full |
 | `SimId` is never a bare integer | type system: `SimId` is a struct wrapping an `int64` | full |
 
 ### The binding (the `Loum.Ecs` namespace, checked with the sim's profile)
@@ -2660,8 +2743,9 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: the needs slice's n2b, modifiers (decision 147), and n3, the wiring with Pure.DI
-and ZLogger (decisions 66, 67 and 136), then the language server (decision 81). To decide when
+Next, in order (decision 156): r0, the `[Fixed]` rename; n3, the wiring with Pure.DI and ZLogger
+(decisions 66, 67 and 136); the states slice, bringing traits and modifiers (decisions 152 to
+154); then the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
 hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the

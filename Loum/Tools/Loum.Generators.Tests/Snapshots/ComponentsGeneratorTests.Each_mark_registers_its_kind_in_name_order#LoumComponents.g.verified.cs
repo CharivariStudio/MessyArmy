@@ -13,10 +13,10 @@ namespace Game.Rules
         {
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.Timer>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Morale>(world, global::Loum.Ecs.ComponentKind.SharedState);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedLimits>(world, global::Loum.Ecs.ComponentKind.SharedTrait);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedLimits>(world, global::Loum.Ecs.ComponentKind.SharedFixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedValue>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.Starving>(world, global::Loum.Ecs.ComponentKind.Tag);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Speed>(world, global::Loum.Ecs.ComponentKind.Trait);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Speed>(world, global::Loum.Ecs.ComponentKind.Fixed);
         }
     }
 }

@@ -312,7 +312,7 @@ public class SimTests
         var error = Assert.Throws<InvalidOperationException>(kept!.Dispose);
         Assert.Contains("belongs to a Sim", error.Message);
         Assert.Throws<InvalidOperationException>(() =>
-            ComponentRegistration.Register<Speed>(kept, ComponentKind.Trait)
+            ComponentRegistration.Register<Speed>(kept, ComponentKind.Fixed)
         );
     }
 

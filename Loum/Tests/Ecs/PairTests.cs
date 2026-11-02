@@ -27,7 +27,7 @@ public class PairTests
     {
         var world = new World();
         world.Register<NeedValue>(ComponentKind.State);
-        world.Register<NeedLimits>(ComponentKind.SharedTrait);
+        world.Register<NeedLimits>(ComponentKind.SharedFixed);
         hunger = world.CreateEntity();
         thirst = world.CreateEntity();
         return world;

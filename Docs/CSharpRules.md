@@ -54,10 +54,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **S1.** All sim state lives in Flecs components: no mutable `static`, no C# `event` or
   delegate-typed field; a system holds only `readonly` fields of queries and ids.
   *(analyzer, planned)*
-- **S2.** Every component is an `unmanaged` struct with exactly one of `[Trait]`, `[State]`,
-  `[SharedTrait]`, `[SharedState]`, `[Tag]` (decision 42), registered by the generator.
+- **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
+  `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), registered by the generator.
   *(compiler: the generator's LOUM1001-1005)*
-- **S3.** `[Trait]` and `[SharedTrait]` are never written after the data built them; a
+- **S3.** `[Fixed]` and `[SharedFixed]` are never written after the data built them; a
   `[SharedState]` changes only through `World.SetShared`; never write a shared value from a query.
   *(test: SetShared refuses; query generator, planned)*
 - **S4.** No strings at runtime: ids, channels and stats are integer handles, named through

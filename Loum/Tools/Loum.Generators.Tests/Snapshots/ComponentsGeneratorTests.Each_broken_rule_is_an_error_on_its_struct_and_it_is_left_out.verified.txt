@@ -41,12 +41,12 @@
     },
     {
       Location: File0.cs: (4,20)-(4,31),
-      Message: TagWithData is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+      Message: TagWithData is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Fixed],
       Severity: Error,
       Descriptor: {
         Id: LOUM1003,
         Title: A tag has no fields,
-        MessageFormat: {0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait],
+        MessageFormat: {0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Fixed],
         Category: Loum.Components,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -54,12 +54,12 @@
     },
     {
       Location: File0.cs: (2,29)-(2,37),
-      Message: TwoMarks has several marks, [Trait], [State]: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42),
+      Message: TwoMarks has several marks, [Fixed], [State]: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42),
       Severity: Error,
       Descriptor: {
         Id: LOUM1001,
         Title: A component has one mark,
-        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42),
+        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42),
         Category: Loum.Components,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

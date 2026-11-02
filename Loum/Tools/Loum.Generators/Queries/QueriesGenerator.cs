@@ -31,9 +31,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
 
     private static readonly (string Attribute, string Kind)[] Marks =
     [
-        ("Loum.Ecs.TraitAttribute", "Trait"),
+        ("Loum.Ecs.FixedAttribute", "Fixed"),
         ("Loum.Ecs.StateAttribute", "State"),
-        ("Loum.Ecs.SharedTraitAttribute", "SharedTrait"),
+        ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
     ];
@@ -600,7 +600,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 Add($"        /// <summary>{term.ComponentName}: one stat per row, read only.</summary>");
                 Add($"        public global::Loum.Ecs.ReadOnlyBoundedSpan {property} => __loumChunk.ReadStat({i});");
             }
-            else if (term.Kind is "SharedTrait" or "SharedState")
+            else if (term.Kind is "SharedFixed" or "SharedState")
             {
                 Add(
                     $"        /// <summary>{term.ComponentName}: one value for every row, read from their prefab.</summary>"

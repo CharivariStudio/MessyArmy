@@ -77,7 +77,7 @@ public sealed class World : IDisposable
             throw new InvalidOperationException($"{typeof(T).Name} is already registered in this world.");
 
         var tag = kind == ComponentKind.Tag;
-        var shared = kind is ComponentKind.SharedTrait or ComponentKind.SharedState;
+        var shared = kind is ComponentKind.SharedFixed or ComponentKind.SharedState;
         Status.Check(
             Native.ComponentNew(
                 Handle,
@@ -167,10 +167,10 @@ public sealed class World : IDisposable
                 nameof(values)
             );
         }
-        if (KindOf<T>() is not (ComponentKind.State or ComponentKind.Trait))
+        if (KindOf<T>() is not (ComponentKind.State or ComponentKind.Fixed))
         {
             throw new InvalidOperationException(
-                $"{typeof(T).Name} isn't a [State] or a [Trait]: a spawn gives each instance its own value, which a shared component or a tag doesn't have. Spawn with a per-unit component; set a shared value on the prefab."
+                $"{typeof(T).Name} isn't a [State] or a [Fixed]: a spawn gives each instance its own value, which a shared component or a tag doesn't have. Spawn with a per-unit component; set a shared value on the prefab."
             );
         }
         if (into.IsEmpty)

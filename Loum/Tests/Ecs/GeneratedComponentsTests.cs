@@ -5,7 +5,7 @@ namespace Loum.Tests.Ecs;
 
 // Marked components of the test assembly, one of each kind plus a record struct and a nested one:
 // Loum.Generators registers them in Loum.Tests.LoumComponents.Register (decisions 42 and 43).
-[Loum.Ecs.Trait] // spelled out: xunit has a [Trait] too
+[Fixed]
 public struct Speed
 {
     public long MilliTilesPerTick;
@@ -20,7 +20,7 @@ public struct Hunger
     public struct Starving; // nested in a component: named Hunger::Starving, a flat name (decision 44)
 }
 
-[SharedTrait]
+[SharedFixed]
 public struct HungerLimits
 {
     public long Min;
@@ -69,9 +69,9 @@ public class GeneratedComponentsTests
     {
         using var world = NewWorld();
 
-        Assert.Equal(ComponentKind.Trait, world.KindOf<Speed>());
+        Assert.Equal(ComponentKind.Fixed, world.KindOf<Speed>());
         Assert.Equal(ComponentKind.State, world.KindOf<Hunger>());
-        Assert.Equal(ComponentKind.SharedTrait, world.KindOf<HungerLimits>());
+        Assert.Equal(ComponentKind.SharedFixed, world.KindOf<HungerLimits>());
         Assert.Equal(ComponentKind.SharedState, world.KindOf<FactionMorale>());
         Assert.Equal(ComponentKind.Tag, world.KindOf<Asleep>());
         Assert.Equal(ComponentKind.State, world.KindOf<Wrapper.NestedTimer>());

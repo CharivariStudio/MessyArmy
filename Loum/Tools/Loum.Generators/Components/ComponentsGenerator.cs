@@ -12,8 +12,8 @@ using Microsoft.CodeAnalysis.Text;
 namespace Loum.Generators.Components;
 
 /// <summary>
-/// Writes each assembly's <c>LoumComponents.Register(World)</c> from the structs marked [Trait],
-/// [State], [SharedTrait], [SharedState] or [Tag] (decision 42), through the door generated code
+/// Writes each assembly's <c>LoumComponents.Register(World)</c> from the structs marked [Fixed],
+/// [State], [SharedFixed], [SharedState] or [Tag] (decision 42), through the door generated code
 /// uses, <c>Loum.Ecs.ComponentRegistration</c> (decision 43). Components are registered in order of
 /// their full name, so every world gets the same ids whatever the order of the files. A mark that
 /// breaks a rule is an error on the struct, and the struct isn't registered.
@@ -23,9 +23,9 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 {
     private static readonly (string Attribute, string Kind)[] Marks =
     [
-        ("Loum.Ecs.TraitAttribute", "Trait"),
+        ("Loum.Ecs.FixedAttribute", "Fixed"),
         ("Loum.Ecs.StateAttribute", "State"),
-        ("Loum.Ecs.SharedTraitAttribute", "SharedTrait"),
+        ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
     ];

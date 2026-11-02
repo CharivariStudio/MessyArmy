@@ -134,7 +134,7 @@ template <class Fn>
 }
 
 // Whether a component or pair id is inherited from prefabs ((OnInstantiate, Inherit): a
-// [SharedTrait] or [SharedState], decision 42): its first's rule, for a pair. Called after
+// [SharedFixed] or [SharedState], decision 42): its first's rule, for a pair. Called after
 // is_data_id, so a pair's first is alive.
 [[nodiscard]] auto is_inherited(const ecs_world_t& world, std::uint64_t component_id) noexcept -> bool {
     return ecs_has_pair(&world, first_of(world, component_id), EcsOnInstantiate, EcsInherit);

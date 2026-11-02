@@ -36,7 +36,7 @@ public class PrefabTests
     {
         var world = new World();
         world.Register<Hunger>(ComponentKind.State);
-        world.Register<HungerLimits>(ComponentKind.SharedTrait);
+        world.Register<HungerLimits>(ComponentKind.SharedFixed);
         world.Register<Speed>(ComponentKind.State);
         world.Register<Marked>(ComponentKind.Tag);
         return world;
@@ -213,8 +213,8 @@ public class PrefabTests
         );
 
         Assert.StartsWith("2 instances need 2 values of Speed, not 1", count.Message);
-        Assert.Contains("isn't a [State] or a [Trait]", shared.Message);
-        Assert.Contains("isn't a [State] or a [Trait]", tag.Message);
+        Assert.Contains("isn't a [State] or a [Fixed]", shared.Message);
+        Assert.Contains("isn't a [State] or a [Fixed]", tag.Message);
         Assert.Equal(units, new Entity[2]); // nothing spawned
     }
 

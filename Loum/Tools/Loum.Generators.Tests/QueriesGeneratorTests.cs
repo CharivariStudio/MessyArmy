@@ -12,8 +12,8 @@ public class QueriesGeneratorTests
         using Loum.Ecs;
         namespace Game.Rules;
         [State] public struct NeedValue { public long Value; }
-        [SharedTrait] public struct NeedLimits { public long Min, Max; }
-        [Trait] public struct Speed { public long Value; }
+        [SharedFixed] public struct NeedLimits { public long Min, Max; }
+        [Fixed] public struct Speed { public long Value; }
         [SharedState] public struct Morale { public long Bonus; }
         [Tag] public struct Asleep;
         public struct Unmarked { public long Value; }
@@ -75,7 +75,7 @@ public class QueriesGeneratorTests
                 [Read<Speed>] public partial struct NotReadonly;
                 [Read<Speed>] public readonly struct NotPartial;
                 [Read<Unmarked>] public readonly partial struct ReadsUnmarked;
-                [Write<Speed>] public readonly partial struct WritesTrait;
+                [Write<Speed>] public readonly partial struct WritesFixed;
                 [Write<Morale>] public readonly partial struct WritesSharedState;
                 [Read<Asleep>] public readonly partial struct ReadsTag;
                 [Read<NeedValue>("$"), Read<NeedValue>("bad name")] public readonly partial struct BadTargets;

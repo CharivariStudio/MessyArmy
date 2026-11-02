@@ -128,7 +128,8 @@ public abstract class WordShape
         string? keyedBy,
         IReadOnlyList<Type> on,
         Type type,
-        IReadOnlyList<FieldShape> fields
+        IReadOnlyList<FieldShape> fields,
+        bool stats
     )
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -139,6 +140,15 @@ public abstract class WordShape
         On = on;
         Type = type;
         Fields = fields;
+        if (stats && keyedBy is null)
+        {
+            throw new ArgumentException(
+                $"`{key}` holds one value: a word of stats is keyed (decision 160).",
+                nameof(stats)
+            );
+        }
+
+        Stats = stats;
     }
 
     /// <summary>The word's key in the data.</summary>
@@ -155,6 +165,9 @@ public abstract class WordShape
 
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
+
+    /// <summary>True when each of its keys is a stat from 0 to 100 % (decision 160): what a <see cref="Stat"/> may name.</summary>
+    public bool Stats { get; }
 
     /// <summary>True when the word has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
     public abstract bool Bakes { get; }
@@ -188,14 +201,17 @@ public sealed class WordShape<T> : WordShape
 {
     /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
     /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
+    /// <param name="stats">True when each key is a stat (decision 160): only for a keyed word.</param>
+    /// <exception cref="ArgumentException"><paramref name="stats"/> on a word with no <paramref name="keyedBy"/>.</exception>
     public WordShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
         IReadOnlyList<FieldShape<T>> fields,
-        WordBaker<T>? bake = null
+        WordBaker<T>? bake = null,
+        bool stats = false
     )
-        : base(key, keyedBy, on, typeof(T), fields)
+        : base(key, keyedBy, on, typeof(T), fields, stats)
     {
         TypedFields = fields;
         Baker = bake;

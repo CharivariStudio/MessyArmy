@@ -31,10 +31,14 @@ public sealed class BakeTests
               unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
               emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
               finalize: { is: orc, traits: {} }
+              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             templates:
-              a: { is: b }
-              b: { traits: { mobile: { speed: 3 } } }
+              a: { is: b, tiers: {} }
+              b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
             rules: { leader: grunt, garrison: {} }
+            states:
+              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, calm: 40 } }
+              edge: { stat: moods.calm, levels: { blunt: 0 } }
             """;
 
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
@@ -139,12 +143,12 @@ public sealed class BakeTests
 
         // One class per section of entries, that of `probes` empty; none for a one-block section.
         Assert.Equal(
-            ["BakedContent", "Factions", "Families", "Probes", "Templates", "Units"],
+            ["BakedContent", "Factions", "Families", "Probes", "States", "Templates", "Units"],
             compiled.GetTypes().AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
         Assert.Equal(
-            ["Drafter", "Emile", "Finalize", "Grunt", "Shaman", "Unnamed"],
+            ["Drafter", "Emile", "Finalize", "Grunt", "Sage", "Shaman", "Unnamed"],
             units.GetProperties().AsValueEnumerable().Select(static p => p.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
@@ -473,6 +477,37 @@ public sealed class BakeTests
             builder.Keyed<NeedData>([(Started().Keys<NeedData>(["hunger"])[0], new NeedData())])
         );
     }
+
+    [Fact]
+    public void A_stat_names_a_key_of_a_word_of_stats()
+    {
+        var builder = Started();
+
+        Assert.Equal("moods.calm", builder.Stat(builder.Keys<MoodData>(["calm"])[0]).ToString());
+    }
+
+    [Fact]
+    public void A_stat_from_another_builders_key_is_refused()
+    {
+        var builder = Started();
+        builder.Keys<MoodData>(["calm"]);
+
+        Assert.Throws<ArgumentException>(() => builder.Stat(Started().Keys<MoodData>(["calm"])[0]));
+    }
+
+    [Fact]
+    public void A_stat_of_a_word_without_stats_is_refused()
+    {
+        var builder = Started();
+
+        Assert.Throws<ArgumentException>(() => builder.Stat(builder.Keys<NeedData>(["hunger"])[0]));
+    }
+
+    [Theory]
+    [InlineData("Low", "fine")]
+    [InlineData("same", "same")]
+    public void A_name_map_refuses_a_name_not_snake_case_or_twice(string first, string second) =>
+        Assert.Throws<ArgumentException>(() => Started().NameMap([(first, 0), (second, 1)]));
 
     [Fact]
     public void Each_kind_of_word_is_given_its_own_way()

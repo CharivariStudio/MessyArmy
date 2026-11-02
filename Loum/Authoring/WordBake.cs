@@ -22,6 +22,7 @@ public sealed class WordBake
     private Entity _prefab;
     private Entity _key;
     private bool _open;
+    private bool _stats; // the word baking is a word of stats (decision 160)
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
 
     internal WordBake(World world) => _world = world;
@@ -93,6 +94,14 @@ public sealed class WordBake
             );
         }
 
+        // Decision 160: a word of stats promises its keys run from 0 to 100 %, what states read.
+        if (_stats && (limits.Min < 0 || limits.Max > 10_000))
+        {
+            throw new InvalidOperationException(
+                $"A word of stats runs from 0 to 100 %, 0 to 10_000: these limits are {limits.Min} to {limits.Max}."
+            );
+        }
+
         StatColumns.Set(_world, _prefab, _key, start, limits);
         if (!_statKeys.Contains(_key))
             _statKeys.Add(_key);
@@ -106,6 +115,7 @@ public sealed class WordBake
         where T : struct, IWordData<T>
     {
         _key = key;
+        _stats = T.Shape.Stats;
         _open = true;
         try
         {

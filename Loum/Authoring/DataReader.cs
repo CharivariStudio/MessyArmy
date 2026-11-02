@@ -369,6 +369,12 @@ internal sealed class DataReader
         return null;
     }
 
+    /// <summary>The stats read so far with where each is written: resolved once every key is known (decision 160).</summary>
+    public List<(Stat Stat, SourceRange At)> Stats { get; } = [];
+
+    /// <summary>Keeps <paramref name="stat"/> to resolve once every word's keys are numbered.</summary>
+    public void Pending(Stat stat, SourceRange at) => Stats.Add((stat, at));
+
     /// <summary>Records the current entry's <c>is</c>.</summary>
     public void Link(Type section, int index, SourceRange at)
     {

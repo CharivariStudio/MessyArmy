@@ -51,6 +51,10 @@ public partial struct TemplateEntry
 {
     public Id<TemplateEntry>? Is;
     public Traits? Traits;
+
+    // Names with numbers, empty or not (decision 160's NameMap beyond states).
+    [Count]
+    public NameMap? Tiers;
 }
 
 [Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
@@ -112,6 +116,39 @@ public partial struct FaultData
                 throw new TimeoutException("a Bake failed");
         }
     }
+}
+
+// Stats in %, as states read them (decisions 158 to 160): each unit its own value from 0 to 100 %.
+[Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)], Stats = true)]
+public partial struct MoodData
+{
+    [Percent(Min = 0, Max = 100)]
+    public long Start;
+
+    [Rate(UnitKind.Percent, Min = 0)]
+    public Rate? Decay;
+
+    private static void Bake(in MoodData mood, WordBake bake) =>
+        bake.SetStat(mood.Start, new Limits(0, 10_000, mood.Decay ?? Rate.Never));
+}
+
+// A word of stats whose Bake gives limits past 100 %, which SetStat refuses (decision 160).
+[Word("sparks", KeyedBy = "spark", On = [typeof(UnitEntry)], Stats = true)]
+public partial struct SparkData
+{
+    [Count(Min = 0)]
+    public long Max;
+
+    private static void Bake(in SparkData spark, WordBake bake) =>
+        bake.SetStat(0, new Limits(0, spark.Max, Rate.Never));
+}
+
+// A word of stats with no Bake: a state over it would never have a unit.
+[Word("silences", KeyedBy = "silence", On = [typeof(UnitEntry)], Stats = true)]
+public partial struct SilenceData
+{
+    [Count]
+    public long Depth;
 }
 
 // A stat (decision 150), for the stat systems: each unit its own value from 0 to `max`, decaying

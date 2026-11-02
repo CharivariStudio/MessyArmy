@@ -139,6 +139,8 @@ public sealed class GameData
         var wordKeys = new Dictionary<Type, WordKeys>();
         foreach (var word in shapes.Words)
             wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
+        foreach (var (stat, at) in reader.Stats)
+            ResolveStat(stat, at, shapes, wordKeys, diagnostics);
 
         var data = new GameData(
             game,
@@ -205,6 +207,44 @@ public sealed class GameData
         }
 
         return new DataLoad(diagnostics.HasErrors ? null : data, diagnostics);
+    }
+
+    // Decision 160: a stat's path names a key of a word of stats; anything else is an error at its line.
+    private static void ResolveStat(
+        Stat stat,
+        SourceRange at,
+        DataShapes shapes,
+        Dictionary<Type, WordKeys> wordKeys,
+        Diagnostics diagnostics
+    )
+    {
+        var words = shapes.Words.AsValueEnumerable().Where(static w => w.Stats).ToArray();
+        if (words.AsValueEnumerable().FirstOrDefault(w => w.Key == stat.Word) is not { } word)
+        {
+            var known = shapes.Words.AsValueEnumerable().Any(w => w.Key == stat.Word);
+            var closest = Suggestions.Closest(stat.Word, words.AsValueEnumerable().Select(static w => w.Key).ToArray());
+            diagnostics.Error(
+                at,
+                known
+                    ? $"`{stat.Word}`'s keys aren't stats: `{stat}` names no stat."
+                    : $"`{stat.Word}` isn't a word of stats{(closest is null ? "." : $": did you mean `{closest}`?")}"
+            );
+            return;
+        }
+        var names = wordKeys[word.Type].Names;
+        for (var i = 0; i < names.Count; i++)
+        {
+            if (names[i] == stat.Key)
+            {
+                stat.Resolve(word, i);
+                return;
+            }
+        }
+        var suggestion = Suggestions.Closest(stat.Key, names);
+        diagnostics.Error(
+            at,
+            $"`{stat}` isn't a {word.KeyedBy}{(suggestion is null ? $": no entry writes `{stat.Key}` under `{word.Key}`." : $": did you mean `{suggestion}`?")}"
+        );
     }
 
     private static void ReadSingle(SectionTable table, DataSet set, DataReader reader)

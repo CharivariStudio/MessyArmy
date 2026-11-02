@@ -76,6 +76,63 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
+/// A stat named in the data by its path, <c>needs.hunger</c> (decision 160): a key of a word whose
+/// keys are stats. The reader resolves it once every key is known, reporting a path that names no
+/// stat at its line; at bake it becomes the key's entity, so no path reaches the sim. A class, as
+/// <see cref="Id{T}"/> is (decision 103).
+/// </summary>
+public sealed class Stat
+{
+    internal Stat(string word, string key)
+    {
+        Word = word;
+        Key = key;
+    }
+
+    /// <summary>The word's key in the data, <c>needs</c>.</summary>
+    internal string Word { get; }
+
+    /// <summary>The stat's key under the word, <c>hunger</c>.</summary>
+    internal string Key { get; }
+
+    /// <summary>The word, once resolved; null until then, or when the path names no stat.</summary>
+    internal WordShape? Shape { get; private set; }
+
+    /// <summary>The key's place among the word's keys, once resolved.</summary>
+    internal int Index { get; private set; } = -1;
+
+    /// <summary>Points the path at the word and its key: the reader's, after every key is numbered, or the builder's.</summary>
+    internal void Resolve(WordShape shape, int index)
+    {
+        Shape = shape;
+        Index = index;
+    }
+
+    /// <summary>The path as the data writes it: <c>needs.hunger</c>.</summary>
+    public override string ToString() => $"{Word}.{Key}";
+}
+
+/// <summary>
+/// Names the designer picks, each with a whole number, in the order the data writes them: a
+/// state's <c>levels: { starving: 0, hungry: 20, fed: 50 }</c>. A class, as <see cref="IdMap{TKey, TValue}"/> is.
+/// </summary>
+public sealed class NameMap
+{
+    private readonly (string Name, long Value)[] _items;
+
+    internal NameMap((string Name, long Value)[] items) => _items = items;
+
+    /// <summary>How many names the map holds.</summary>
+    public int Count => _items.Length;
+
+    /// <summary>The pairs, in the order the data writes them.</summary>
+    public ReadOnlySpan<(string Name, long Value)> Items => _items;
+
+    /// <summary>Iterates the pairs, in the order the data writes them.</summary>
+    public ReadOnlySpan<(string Name, long Value)>.Enumerator GetEnumerator() => Items.GetEnumerator();
+}
+
+/// <summary>
 /// One of the keys the designer picks under a keyed word: a need, <c>hunger</c>. Keys are numbered
 /// in ordinal order across all the data, so the same data gives the same keys. A class, as
 /// <see cref="Id{T}"/> is (decision 106): the loaded data makes one per key, so a key from another

@@ -126,6 +126,31 @@ public static class Field
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
+    /// <summary>A stat's path, <c>needs.hunger</c> (decision 160): a key of a word of stats, resolved once every key is known.</summary>
+    public static FieldShape<T> Stat<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, Stat> set,
+        Getter<T, Stat?> get
+    )
+        where T : struct => new StatField<T>(name, member, required, set, get);
+
+    /// <summary>Names the designer picks, each with a whole number in <paramref name="kind"/>, bounded, in the data's order.</summary>
+    public static FieldShape<T> NameMap<T>(
+        string name,
+        string member,
+        UnitKind kind,
+        bool required,
+        long min,
+        long max,
+        bool exclusive,
+        Setter<T, NameMap> set,
+        Getter<T, NameMap?> get
+    )
+        where T : struct =>
+        new NameMapField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
+
     /// <summary>The entry's <c>traits:</c>, the words under it (decision 96).</summary>
     public static FieldShape<T> Traits<T>(bool required, Setter<T, Traits> set, Getter<T, Traits?> get)
         where T : struct => new TraitsField<T>(required, set, get);
@@ -243,6 +268,105 @@ internal sealed class RateField<T>(
         }
         if (amount is { } a && every is { } e)
             set(ref target, new Rate(a, e));
+    }
+}
+
+/// <summary>A stat's path, <c>needs.hunger</c>, resolved by the reader once every key is known (decision 160).</summary>
+internal sealed class StatField<T>(string name, string member, bool required, Setter<T, Stat> set, Getter<T, Stat?> get)
+    : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } stat)
+            dump.Line($"{path}.{Name}", stat.ToString());
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } stat ? ContentCode.Stat(stat) : null;
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataValue { IsNull: false, Quoted: false } text)
+        {
+            reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat: `word.key`, as `needs.hunger`.");
+            return;
+        }
+        var parts = text.Text.Split('.');
+        if (parts.Length == 3 && DataKeys.IsSnakeCase(parts[0]) && DataKeys.IsSnakeCase(parts[1]))
+        {
+            reader.Diagnostics.Error(
+                text.Range,
+                $"`{text.Text}` names the stat's `{parts[2]}`: `{Name}` reads a stat's value, `{parts[0]}.{parts[1]}`."
+            );
+            return;
+        }
+        if (parts.Length != 2 || !DataKeys.IsSnakeCase(parts[0]) || !DataKeys.IsSnakeCase(parts[1]))
+        {
+            reader.Diagnostics.Error(text.Range, $"`{text.Text}` isn't a stat: write `word.key`, as `needs.hunger`.");
+            return;
+        }
+        var stat = new Stat(parts[0], parts[1]);
+        reader.Pending(stat, text.Range);
+        set(ref target, stat);
+    }
+}
+
+/// <summary>Names the designer picks, each with a whole number: <c>{ starving: 0, hungry: 20 }</c>, in the data's order.</summary>
+internal sealed class NameMapField<T>(
+    string name,
+    string member,
+    UnitKind kind,
+    bool required,
+    Bounds bounds,
+    Setter<T, NameMap> set,
+    Getter<T, NameMap?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } map)
+            return;
+        if (map.Count == 0)
+            dump.Line($"{path}.{Name}", "{}");
+        foreach (var (key, value) in map)
+            dump.Line($"{path}.{Name}.{DataDump.Key(key)}", DataDump.Number(value));
+    }
+
+    internal override string? Code(in T source, ContentCode code)
+    {
+        if (get(in source) is not { } map)
+            return null;
+        var items = map
+            .Items.ToArray()
+            .AsValueEnumerable()
+            .Select(static pair => $"({ContentCode.Text(pair.Name)}, {ContentCode.Long(pair.Value)})");
+        return $"{ContentCode.Builder}.NameMap([{items.JoinToString(", ")}])";
+    }
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataMap map)
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` is a map of names to numbers: `{{ starving: 0, hungry: 20 }}`."
+            );
+            return;
+        }
+        var items = new List<(string, long)>();
+        foreach (var (name, node) in map.Pairs)
+        {
+            if (!DataKeys.IsSnakeCase(name.Text))
+            {
+                reader.Diagnostics.Error(name.Range, DataKeys.Refusal(name.Text));
+                continue;
+            }
+            if (reader.Number(name.Text, node, kind, bounds) is { } number)
+                items.Add((name.Text, number));
+        }
+        set(ref target, new NameMap([.. items]));
     }
 }
 

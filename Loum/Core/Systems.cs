@@ -6,7 +6,8 @@ namespace Loum.Core;
 /// <summary>
 /// A system: builds its queries once, in its constructor from a <see cref="SystemSetup"/>, then
 /// runs once per tick, in the order the game added it (decision 62). It holds only what it built
-/// at setup (queries, ids, its random stream): the sim's state lives in Flecs components.
+/// at setup (queries, ids, its random stream, its event readers): the sim's state lives in Flecs
+/// components, and a reader's place is the sim's (decision 162).
 /// </summary>
 public interface ISystem
 {
@@ -24,18 +25,20 @@ public readonly struct Tick
 }
 
 /// <summary>
-/// What a system gets when it's made: the world for its queries, its random stream, and the
-/// entities of the data's keys, the fixed targets of its queries.
+/// What a system gets when it's made: the world for its queries, its random stream, the entities
+/// of the data's keys and entries, the fixed targets of its queries, and readers of the sim's events.
 /// </summary>
 public sealed class SystemSetup
 {
     private readonly SimContent _content;
+    private readonly SimEvents _events;
 
-    internal SystemSetup(World world, SimRandom random, SimContent content)
+    internal SystemSetup(World world, SimRandom random, SimContent content, SimEvents events)
     {
         World = world;
         Random = random;
         _content = content;
+        _events = events;
     }
 
     /// <summary>The sim's world, to build the system's queries (<c>NeedsQuery.Build(setup.World)</c>).</summary>
@@ -56,4 +59,26 @@ public sealed class SystemSetup
         ArgumentNullException.ThrowIfNull(key);
         return _content.KeyOf(key);
     }
+
+    /// <summary>
+    /// The entity of an entry (a state, <c>hunger_level</c>), the target of its pairs: what a query
+    /// with a fixed target is built with, <c>LevelQuery.Build(setup.World, state: setup.EntityOf(hungerLevel))</c>.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data, or names a one-block section.</exception>
+    public Entity EntityOf<T>(Id<T> id)
+        where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return _content.PrefabOf(id);
+    }
+
+    /// <summary>
+    /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
+    /// <see cref="LevelChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
+    /// now on, each event once.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim has no events of that kind.</exception>
+    public EventReader<T> Events<T>()
+        where T : unmanaged => _events.Of<T>().Reader();
 }

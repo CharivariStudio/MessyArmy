@@ -120,6 +120,44 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_sim_step_with_states_allocates_nothing()
+    {
+        // A state over a decaying stat, the levels pass on every unit, and a reader of its events.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { brute: { traits: {} } }
+            factions: { orc: { is: brute, traits: {} } }
+            units:
+              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+            states:
+              temper: { stat: moods.calm, margin: 2, levels: { raging: 0, tense: 40, serene: 60 } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+        );
+        sim.Add(setup => new LevelReader(setup));
+        for (var tick = 0; tick < 235; tick++)
+            sim.Step(); // the first tick places every unit, growing the events once: not every tick's work
+
+        // calm loses 5 a tick: on tick 241 every sage leaves serene, 1 000 changes published and read.
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+    }
+
+    private sealed class LevelReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
+    {
+        private readonly Loum.Core.EventReader<Loum.Core.LevelChanged> _changes =
+            setup.Events<Loum.Core.LevelChanged>();
+
+        public int Seen { get; private set; }
+
+        public void Run(in Loum.Core.Tick tick) => Seen += _changes.Read().Length;
+    }
+
+    [Fact]
     public void A_generated_query_loop_with_writes_allocates_nothing()
     {
         using var world = NewWorld(out _, out _);

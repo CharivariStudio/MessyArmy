@@ -15,31 +15,48 @@ public sealed class RunCommandTests
         return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
     }
 
-    // A row of the table, its columns by the header's names.
+    // A row of the table, its cells by the header's names: fixed widths, as the command writes them
+    // (10 for the tick, the units and each need, right-aligned; 2 + 24 for each state, left-aligned).
     private static Dictionary<string, string> Row(string[] lines, long tick)
     {
         var header = lines
             .AsValueEnumerable()
-            .First(line => line.TrimStart().StartsWith("tick", StringComparison.Ordinal));
-        var names = header.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            .First(static l => l.TrimStart().StartsWith("tick", StringComparison.Ordinal));
+        // As many state columns as the data has states; the rest, 10 wide.
+        var states = GameDataFileTests.Data.Ids<Loum.Authoring.StateEntry>().Length;
+        var narrow = header.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - states;
+        var columns = new List<(string Name, int Start, int Width)>();
+        for (var i = 0; i < narrow; i++)
+            columns.Add((Cell(header, i * 10, 10), i * 10, 10));
+        // Each state's column starts 2 after the one before ends, at its name: as wide as the next start allows.
+        var names = header.Split(' ', StringSplitOptions.RemoveEmptyEntries)[narrow..];
+        var starts = new int[names.Length + 1];
+        var from = narrow * 10;
+        for (var i = 0; i < names.Length; i++)
+            from = starts[i] = header.IndexOf("  " + names[i], from, StringComparison.Ordinal) + 2;
+        starts[^1] = int.MaxValue / 2;
+        for (var i = 0; i < names.Length; i++)
+            columns.Add((names[i], starts[i], starts[i + 1] - 2 - starts[i]));
+
+        var label = tick.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var line in lines)
         {
-            var cells = line.Replace(" %", "%", StringComparison.Ordinal)
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (
-                cells.Length == names.Length
-                && cells[0] == tick.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            )
+            if (line.Length >= 10 && line[..10].Trim() == label)
             {
-                return names
+                return columns
                     .AsValueEnumerable()
-                    .Zip(cells)
-                    .ToDictionary(static pair => pair.First, static pair => pair.Second);
+                    .ToDictionary(
+                        static c => c.Name,
+                        c => Cell(line, c.Start, c.Width).Replace(" %", "%", StringComparison.Ordinal)
+                    );
             }
         }
 
         throw new InvalidOperationException($"No row for tick {tick}.");
     }
+
+    private static string Cell(string line, int start, int width) =>
+        start >= line.Length ? "" : line.Substring(start, Math.Min(width, line.Length - start)).Trim();
 
     [Fact]
     public void A_run_prints_each_needs_average_every_few_ticks_and_after_the_last()
@@ -198,5 +215,44 @@ public sealed class RunCommandTests
 
         Assert.Equal(1, code);
         Assert.EndsWith("none` isn't a folder.", lines[0]);
+    }
+
+    [Fact]
+    public void Each_state_shows_its_units_per_level_none_before_the_first_tick()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,orc",
+            "--ticks",
+            "200",
+            "--every",
+            "200"
+        );
+
+        Assert.Equal(0, code);
+        Assert.Equal("none 6", Row(lines, 0)["hunger_level"]); // no unit placed yet (decision 161)
+        Assert.Equal("fed 6", Row(lines, 200)["hunger_level"]); // every hunger still above 50 %
+    }
+
+    [Fact]
+    public void Events_prints_each_level_change_with_its_tick()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2", "--events");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  unit 1  hunger_level  none → fed", lines);
+        Assert.Equal(
+            6 * 6,
+            lines.AsValueEnumerable().Count(static l => l.StartsWith("  tick 1  ", StringComparison.Ordinal))
+        ); // 6 units, 6 states
+    }
+
+    [Fact]
+    public void Without_events_no_change_is_printed()
+    {
+        var (_, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2");
+
+        Assert.DoesNotContain(lines, static l => l.StartsWith("  tick ", StringComparison.Ordinal));
     }
 }

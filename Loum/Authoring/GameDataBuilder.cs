@@ -169,6 +169,57 @@ public sealed class GameDataBuilder
         return new IdMap<T, long>(sorted);
     }
 
+    /// <summary>A stat's path (decision 160), naming one of this builder's keys of a word of stats.</summary>
+    /// <exception cref="ArgumentException">The key isn't this builder's, or its word's keys aren't stats.</exception>
+    public Stat Stat<T>(WordKey<T> key)
+        where T : struct, IWordData<T>
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        Open();
+        Declared<T>();
+        if (!T.Shape.Stats)
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}`'s keys aren't stats: a stat is a key of a word of stats.",
+                nameof(key)
+            );
+        }
+
+        if (
+            !_keys.TryGetValue(typeof(T), out var keys)
+            || key.Index >= keys.Objects.Length
+            || !ReferenceEquals(keys.Objects.GetValue(key.Index), key)
+        )
+        {
+            throw new ArgumentException(
+                $"This key of `{T.Shape.Key}` isn't this builder's: take it from its Keys.",
+                nameof(key)
+            );
+        }
+
+        var stat = new Stat(T.Shape.Key, keys.Names[key.Index]);
+        stat.Resolve(T.Shape, key.Index);
+        return stat;
+    }
+
+    /// <summary>Names with their numbers, in the data's order.</summary>
+    /// <exception cref="ArgumentException">A name isn't snake_case, or is there twice.</exception>
+    public NameMap NameMap((string Name, long Value)[] items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        Open();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, _) in items)
+        {
+            if (!DataKeys.IsSnakeCase(name))
+                throw new ArgumentException(DataKeys.Refusal(name), nameof(items));
+            if (!seen.Add(name))
+                throw new ArgumentException($"`{name}` is there twice: each name once.", nameof(items));
+        }
+
+        return new NameMap([.. items]);
+    }
+
     /// <summary>An entry's words.</summary>
     /// <exception cref="ArgumentException">A word is there twice.</exception>
     public Traits Traits(BakedWord[] words)

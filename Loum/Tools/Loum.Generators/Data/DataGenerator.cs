@@ -77,6 +77,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool Single,
         bool Spawns,
         string? KeyedBy,
+        bool Stats,
         EquatableArray<string> On,
         EquatableArray<string> Fields,
         bool HasCheck,
@@ -128,7 +129,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         var attribute = attributed.Attributes[0];
         var key = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
         bool single = false,
-            spawns = false;
+            spawns = false,
+            stats = false;
         string? keyedBy = null;
         var on = new List<INamedTypeSymbol>();
         foreach (var named in attribute.NamedArguments)
@@ -139,6 +141,8 @@ public sealed class DataGenerator : IIncrementalGenerator
                 spawns = spawning;
             else if (named.Key == "KeyedBy")
                 keyedBy = named.Value.Value as string;
+            else if (named.Key == "Stats" && named.Value.Value is bool stating)
+                stats = stating;
             else if (named.Key == "On" && !named.Value.IsNull)
                 on.AddRange(named.Value.Values.Select(v => v.Value).OfType<INamedTypeSymbol>());
         }
@@ -184,6 +188,8 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         if (isWord && on.Count == 0)
             Report(Diagnostics.NoSections, place, display);
+        if (stats && keyedBy is null)
+            Report(Diagnostics.StatsUnkeyed, place, display);
         foreach (var section in on)
         {
             if (!IsEntrySection(section))
@@ -259,6 +265,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             single,
             spawns,
             keyedBy,
+            stats,
             new EquatableArray<string>([
                 .. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
             ]),
@@ -434,6 +441,29 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         if (IsAuthoring(type, "Traits"))
             return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Traits")}, {Get()})" : null;
+        if (IsAuthoring(type, "Stat")) // decision 160
+        {
+            return unit is null
+                ? $"{Ns}Field.Stat<{owner}>(\"{name}\", \"{member}\", {req}, {Set($"{Ns}Stat")}, {Get()})"
+                : null;
+        }
+        if (IsAuthoring(type, "NameMap"))
+        {
+            if (unit is null)
+            {
+                problem = Diagnostics.NoUnit;
+                return null;
+            }
+            var kind = unit.AttributeClass!.Name switch // !: matched by name above
+            {
+                "CountAttribute" => "Integer",
+                "PercentAttribute" => "Percent",
+                _ => null,
+            };
+            return kind is null
+                ? null
+                : $"{Ns}Field.NameMap<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set($"{Ns}NameMap")}, {Get()})";
+        }
         return null;
     }
 
@@ -551,6 +581,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.BakeSignature,
         Diagnostics.SpawnsByHand,
         Diagnostics.BakedKey,
+        Diagnostics.StatsUnkeyed,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
@@ -640,7 +671,9 @@ public sealed class DataGenerator : IIncrementalGenerator
         code.AppendLine($"{indent}    [");
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
-        code.AppendLine($"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")});");
+        code.AppendLine(
+            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Stats ? ", stats: true" : "")});"
+        );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");
         code.AppendLine($"{indent}}}");

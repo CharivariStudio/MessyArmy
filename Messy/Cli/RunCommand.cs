@@ -12,6 +12,10 @@ namespace Messy.Cli;
 [Read<Bounded>("need")]
 internal readonly partial struct NeedQuery;
 
+// Every unit's level in one state: the state's entity is the fixed target (decision 159).
+[Read<StateLevel>("state")]
+internal readonly partial struct LevelQuery;
+
 // Every unit the sim gave a SimId: each spawned one.
 [Read<SimId>]
 internal readonly partial struct UnitsQuery;
@@ -24,7 +28,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -44,7 +48,10 @@ internal static class RunCommand
 
         using var sim = new Sim(options.Seed, data, MessyStart.Of(data, picks)); // the picks are checked: it doesn't throw
         Census? census = null;
-        sim.Add(setup => census = new Census(setup, Needs(data), options.Every, options.Ticks, output));
+        var units = picks
+            .AsValueEnumerable()
+            .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
+        sim.Add(setup => census = new Census(setup, data, Needs(data), units, options, output));
         // The data's order, the spawn order too, whatever order the command line gave.
         var picked = data.Ids<FactionEntry>()
             .AsValueEnumerable()
@@ -63,16 +70,30 @@ internal static class RunCommand
     }
 
     /// <summary>What the command line asks for.</summary>
-    internal sealed record Options(string Folder, IReadOnlyList<string>? Factions, long Ticks, long Every, ulong Seed)
+    internal sealed record Options(
+        string Folder,
+        IReadOnlyList<string>? Factions,
+        long Ticks,
+        long Every,
+        ulong Seed,
+        bool Events
+    )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
         public static Options? Parse(IReadOnlyList<string> args)
         {
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
-            var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: 1);
+            var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: 1, Events: false);
             for (var i = 1; i < args.Count; i += 2)
             {
+                if (args[i] == "--events")
+                {
+                    options = options with { Events = true };
+                    i--; // a flag: no value follows
+                    continue;
+                }
+
                 if (i + 1 >= args.Count || IsOption(args[i + 1]))
                     return null; // an option without its value
                 var value = args[i + 1];
@@ -170,7 +191,10 @@ internal static class RunCommand
         return [.. needs];
     }
 
-    /// <summary>Writes a row of each need's average, in %, every few ticks and after the last.</summary>
+    /// <summary>
+    /// Writes a row of each need's average, in %, and each state's units per level, every few ticks
+    /// and after the last; with <c>--events</c>, each level change as it's read.
+    /// </summary>
     private sealed class Census : ISystem
     {
         private const int Width = 10;
@@ -179,18 +203,22 @@ internal static class RunCommand
         private const long PerPercent = 100;
 
         private readonly (string Name, NeedQuery Query)[] _needs;
+        private readonly (string Name, string[] Levels, int Width, LevelQuery Query)[] _states;
         private readonly UnitsQuery _units;
+        private readonly EventReader<LevelChanged> _changes;
         private readonly long _every;
         private readonly long _last;
+        private readonly bool _events;
 
         // S1: the command's console, not sim state: the census only reads the sim and writes out.
         private readonly TextWriter _output;
 
         public Census(
             SystemSetup setup,
+            GameData data,
             (string Name, WordKey<NeedData> Key)[] needs,
-            long every,
-            long last,
+            long units,
+            Options options,
             TextWriter output
         )
         {
@@ -198,9 +226,37 @@ internal static class RunCommand
                 .AsValueEnumerable()
                 .Select(need => (need.Name, NeedQuery.Build(setup.World, need: setup.KeyOf(need.Key))))
                 .ToArray();
+            // Each state's column as wide as its widest cell, every level and "none" shown with the
+            // most units, so no cell pushes the columns after it.
+            var digits = units.ToString(CultureInfo.InvariantCulture).Length;
+            _states = data.Ids<StateEntry>()
+                .AsValueEnumerable()
+                .Select(id =>
+                {
+                    var levels = data.Entry(id)
+                        .Levels.Items.ToArray()
+                        .AsValueEnumerable()
+                        .Select(static l => l.Name)
+                        .ToArray();
+                    var widest =
+                        levels.AsValueEnumerable().Sum(static l => l.Length)
+                        + "none".Length
+                        + ((levels.Length + 1) * (digits + 1))
+                        + (levels.Length * " · ".Length);
+                    var name = data.Key(id);
+                    return (
+                        name,
+                        levels,
+                        Math.Max(widest, name.Length),
+                        LevelQuery.Build(setup.World, state: setup.EntityOf(id))
+                    );
+                })
+                .ToArray();
             _units = UnitsQuery.Build(setup.World);
-            _every = every;
-            _last = last;
+            _changes = setup.Events<LevelChanged>();
+            _every = options.Every;
+            _last = options.Ticks;
+            _events = options.Events;
             _output = output;
         }
 
@@ -209,14 +265,33 @@ internal static class RunCommand
                 "tick".PadLeft(Width)
                     + "units".PadLeft(Width)
                     + _needs.AsValueEnumerable().Select(need => need.Name.PadLeft(Width)).JoinToString("")
+                    + _states
+                        .AsValueEnumerable()
+                        .Select(state => "  " + state.Name.PadRight(state.Width))
+                        .JoinToString("")
             );
 
         public void Run(in Tick tick)
         {
             var elapsed = tick.Number - 1; // what the ticks before this one left
+            // X5: a command's report, not a game's tick: it allocates its lines.
+            var changes = _changes.Read(); // the last tick's: read every tick, so none is left for later
+            if (_events)
+            {
+                foreach (var change in changes)
+                {
+                    var (name, levels, _, _) = _states[change.State];
+                    var from = change.From < 0 ? "none" : levels[change.From];
+                    _output.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  tick {elapsed}  unit {change.Unit.Value}  {name}  {from} → {levels[change.To]}"
+                        )
+                    );
+                }
+            }
             if (elapsed % _every != 0 && elapsed != _last)
                 return;
-            // X5: a command's report, every few ticks, not a game's tick: it allocates its line.
             var units = 0;
             foreach (var chunk in _units)
                 units += chunk.Count;
@@ -225,6 +300,8 @@ internal static class RunCommand
                 .Append(units.ToString(CultureInfo.InvariantCulture).PadLeft(Width));
             foreach (var (_, query) in _needs)
                 row.Append(Average(query).PadLeft(Width));
+            foreach (var (_, levels, width, query) in _states)
+                row.Append("  ").Append(Counts(levels, query).PadRight(width));
             _output.WriteLine(row.ToString());
         }
 
@@ -244,6 +321,32 @@ internal static class RunCommand
                 return "-";
             var tenths = sum * 10 / PerPercent / count; // truncated, as the sim's integers are
             return string.Create(CultureInfo.InvariantCulture, $"{tenths / 10}.{tenths % 10} %");
+        }
+
+        // The state's units per level, in the levels' order, the empty ones left out: "fed 3 · hungry 3";
+        // units not placed yet (their first tick to come, decision 161) as "none"; "-" when no unit has its stat.
+        private static string Counts(string[] levels, LevelQuery query)
+        {
+            var counts = new int[levels.Length];
+            var none = 0;
+            foreach (var chunk in query)
+            {
+                foreach (var level in chunk.StateLevel)
+                {
+                    if (level.Index >= 0)
+                        counts[level.Index]++;
+                    else
+                        none++;
+                }
+            }
+            var parts = ValueEnumerable
+                .Range(0, levels.Length)
+                .Where(i => counts[i] > 0)
+                .Select(i => string.Create(CultureInfo.InvariantCulture, $"{levels[i]} {counts[i]}"))
+                .ToList();
+            if (none > 0)
+                parts.Insert(0, string.Create(CultureInfo.InvariantCulture, $"none {none}"));
+            return parts.Count == 0 ? "-" : parts.AsValueEnumerable().JoinToString(" · ");
         }
     }
 }

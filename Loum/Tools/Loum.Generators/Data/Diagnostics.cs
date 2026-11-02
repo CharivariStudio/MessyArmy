@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count] or [Percent], a Rate with [Rate], an Id<…>, an IdMap<…, long> (with [Count] for its bounds), or Traits, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count] or [Percent], a Rate with [Rate], an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat, a NameMap with [Count] or [Percent], or Traits, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -158,6 +158,15 @@ internal static class Diagnostics
         "LOUM1217",
         "A section leaves the bake its class's name",
         "{0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor StatsUnkeyed = new(
+        "LOUM1218",
+        "A word of stats is keyed",
+        "{0} says Stats but holds one value: each stat is a key of its word, named `word.key` (decision 160); give it a KeyedBy",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

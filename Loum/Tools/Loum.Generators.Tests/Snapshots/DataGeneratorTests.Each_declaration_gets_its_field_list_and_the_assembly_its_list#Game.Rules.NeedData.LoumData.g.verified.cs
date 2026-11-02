@@ -11,7 +11,7 @@ namespace Game.Rules
         [
             global::Loum.Authoring.Field.Number<global::Game.Rules.NeedData>("start", "Start", global::Loum.Authoring.UnitKind.Percent, true, 0L, 100L, false, static (ref global::Game.Rules.NeedData d, long v) => d.Start = v, static (in global::Game.Rules.NeedData d) => d.Start),
             global::Loum.Authoring.Field.Rate<global::Game.Rules.NeedData>("decay", "Decay", global::Loum.Authoring.UnitKind.Percent, false, 0L, long.MaxValue, false, static (ref global::Game.Rules.NeedData d, global::Loum.Values.Rate v) => d.Decay = v, static (in global::Game.Rules.NeedData d) => d.Decay),
-        ], bake: Bake);
+        ], bake: Bake, stats: true);
 
         static global::Loum.Authoring.WordShape<global::Game.Rules.NeedData> global::Loum.Authoring.IWordData<global::Game.Rules.NeedData>.Shape => __LoumShape;
     }

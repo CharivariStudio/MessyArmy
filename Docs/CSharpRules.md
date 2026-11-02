@@ -52,7 +52,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 ## S: state and components
 
 - **S1.** All sim state lives in Flecs components: no mutable `static`, no C# `event` or
-  delegate-typed field; a system holds only `readonly` fields of queries and ids.
+  delegate-typed field; a system holds only `readonly` fields of queries, ids and event readers
+  (decision 162: a reader's place is the sim's, saved with it).
   *(analyzer, planned)*
 - **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
   `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), registered by the generator.

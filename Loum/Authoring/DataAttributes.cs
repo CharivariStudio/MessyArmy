@@ -56,6 +56,13 @@ public sealed class WordAttribute(string key) : Attribute
     /// reported as new. At least one.
     /// </summary>
     public Type[] On { get; set; } = [];
+
+    /// <summary>
+    /// True when each key is a stat, a value from 0 to 100 % that a state or a modifier names as
+    /// <c>word.key</c> (decision 160), and that the word's <c>Bake</c> gives with
+    /// <c>WordBake.SetStat</c>. Only on a keyed word (LOUM1218).
+    /// </summary>
+    public bool Stats { get; set; }
 }
 
 /// <summary>A whole number written as is (counts, health, points): <c>x 1</c>.</summary>

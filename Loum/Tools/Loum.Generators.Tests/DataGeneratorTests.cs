@@ -26,6 +26,8 @@ public sealed class DataGeneratorTests
                 [Count(Min = 1)] public IdMap<MapObjectEntry, long>? Drops;
                 [Count(Min = 0, Max = 9, Exclusive = true)] public long Size;
                 [Percent] public long? Chance;
+                public Stat? Mood;
+                [Percent(Min = 0, Max = 100)] public NameMap Levels;
                 public const int NotData = 3;
                 public static long AlsoNotData;
                 private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check) { }
@@ -38,7 +40,7 @@ public sealed class DataGeneratorTests
             using Loum.Authoring;
             using Loum.Values;
             namespace Game.Rules;
-            [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)])]
+            [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)], Stats = true)]
             public partial struct NeedData
             {
                 [Percent(Min = 0, Max = 100)] public long Start;
@@ -121,6 +123,7 @@ public sealed class DataGeneratorTests
                 [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
                 [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
                 [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
+                [Word("pulses", On = [typeof(OrcEntry)], Stats = true)] public partial struct PulseData { }   // stats with no keys
                 """
             )
         );
@@ -144,6 +147,8 @@ public sealed class DataGeneratorTests
                     public string Text;
                     public Id<NotASection> Elsewhere;
                     [Count] public IdMap<UnitEntry, int> NotLong;
+                    [Count] public Stat Measured;
+                    public NameMap Unitless;
                     public Id<UnitEntry> Parent;
                     public Traits Words;
                     public long Is;

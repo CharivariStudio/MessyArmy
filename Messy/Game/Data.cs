@@ -67,7 +67,7 @@ public partial struct UnitEntry
 /// One need (<c>needs: { hunger: {...} }</c>), in %: where it starts on a new unit, and how fast it
 /// goes down. A need a unit doesn't list doesn't exist for it.
 /// </summary>
-[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
+[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)], Stats = true)]
 public partial struct NeedData
 {
     /// <summary>The value a unit starts with, 0 to 100 %.</summary>

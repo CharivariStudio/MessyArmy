@@ -189,6 +189,9 @@ internal sealed partial class ContentCode
     public string Key<T>(WordKey<T> key)
         where T : struct, IWordData<T> => $"{Keys(T.Shape.Key)}[{_data.Own(key)}]";
 
+    /// <summary>A stat's path as the generated code builds it: <c>builder.Stat(keys_needs[3])</c>.</summary>
+    public static string Stat(Stat stat) => $"{Builder}.Stat({Keys(stat.Word)}[{stat.Index}])";
+
     /// <summary>An entry's words: <c>builder.Traits([...])</c>, each word in the order of its key.</summary>
     public string Traits(TraitsData traits)
     {

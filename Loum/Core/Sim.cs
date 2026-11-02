@@ -35,7 +35,8 @@ public sealed class Sim : IDisposable
     private readonly SimContent _content;
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
-    private readonly ISystem[] _after; // Loum's, after the game's (decision 149): the stats, then the decay
+    private readonly ISystem[] _after; // Loum's, after the game's (decision 149): the stats, the decay, the levels
+    private readonly SimEvents _events = new(); // decision 162
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
@@ -70,7 +71,13 @@ public sealed class Sim : IDisposable
             _world.SealComponents();
             _content = SimContent.Build(_world, data);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
-            _after = [new StatsSystem(_world, _content.StatKeys), new DecaySystem(_world, _content.StatKeys)];
+            var levelChanges = _events.Add<LevelChanged>();
+            _after =
+            [
+                new StatsSystem(_world, _content.StatKeys),
+                new DecaySystem(_world, _content.StatKeys),
+                new LevelsSystem(_world, _content.StateInfos, levelChanges),
+            ];
         }
         catch
         {
@@ -130,7 +137,7 @@ public sealed class Sim : IDisposable
             }
 
             var random = new SimRandom(_seed, key);
-            var system = create(new SystemSetup(_world, random, _content));
+            var system = create(new SystemSetup(_world, random, _content, _events));
             if (system is null)
                 throw new InvalidOperationException($"The factory for {type.Name} returned null.");
             if (system.GetType() != type)
@@ -151,9 +158,10 @@ public sealed class Sim : IDisposable
     }
 
     /// <summary>
-    /// One tick: every system's <see cref="ISystem.Run"/>, in the order they were added, then Loum's
-    /// own (decision 149): the stats system, then every stat's decay. A game's systems read the
-    /// stats as the last tick left them.
+    /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
+    /// one's; then every system's <see cref="ISystem.Run"/>, in the order they were added; then Loum's
+    /// own (decisions 149 and 159): the stats system, every stat's decay, every state's levels. A
+    /// game's systems read the stats and levels as the last tick left them.
     /// </summary>
     public void Step()
     {
@@ -161,6 +169,7 @@ public sealed class Sim : IDisposable
         try
         {
             var tick = new Tick(++Tick);
+            _events.NextTick();
             foreach (var system in _systems)
                 system.Run(tick);
             foreach (var system in _after)

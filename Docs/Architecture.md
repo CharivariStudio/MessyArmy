@@ -1050,6 +1050,91 @@ back into C# everywhere.
   arrive with the states slice, whose systems need a composition and loggers. Set aside: n3 as
   planned (a composition of zero systems, its shape guessed) and no n3 (the first sight of the
   sim running a slice later, and a larger states slice).
+- **The states slice goes in four steps, ending with happiness reacting to hunger** (decided
+  2026-11-02, decision 158), each reviewed and committed after a green CI. s1, states and levels:
+  the `states:` section read and checked, each unit's level per state with the margin, computed
+  by a Loum system after the decay, visible in `run` as the units per level; s2, named traits:
+  the `traits:` section, `include`, flattening at bake and each entity's list of its traits and
+  their sources (decision 154); s3, modifiers: the `modifiers` word, the sums, the value as read
+  and the chain walk (decisions 152 and 153); s4, `while` grants: conditions (`level` first),
+  sources and dynamic instances, a grant added on entering a level and removed on leaving it,
+  visible in `run` as starving units' happiness dropping and coming back. Events and effects
+  (`on_enter_starving`, `add:`, `kill:`), faction averages and the other conditions are a later
+  slice. States and traits are machinery, Loum's by decision 148's reasoning, so `Messy.Game`
+  may still have no system after s4: where Pure.DI and ZLogger then arrive is asked at s4. Set
+  aside: the whole states header in one slice (events, an effect runner and faction aggregates,
+  each its own design area, the largest slice yet) and the traits machinery first (nothing
+  visible until its last step, built ahead of its caller, against decision 156).
+- **A unit's level in a state is a column, updated by one Loum pass per state** (decided
+  2026-11-02, decision 159). `(StateLevel, hunger_level)`, a `[State]` holding the level's index,
+  per unit and state; after the decay, a pass per state moves it up while the value reaches the
+  next bound and down while it's below the current bound minus the margin, so a value at a bound
+  can't flicker, and records each unit that changed level this tick. That record is what s4's
+  grants read, and later the `enter_`/`exit_` events, gameplay and presentation alike: a
+  presenter playing an animation when a unit starts starving gets `enter_starving` for its
+  `SimId`, from the record, and shows lasting state (an icon, a bar's colour) from the level the
+  snapshot copies out of the column ("Output: events and the snapshot"), so a missed event still
+  costs only the animation. No table moves; a pass like the decay's, a level and a value per unit.
+  A system needing "every starving unit" scans the column; a tag can be added for one state if
+  that turns out frequent. Set aside: a tag per level (a table move on every change, tables split
+  by level combinations, a million moves in a famine's tick, and "who just started" needing a
+  diff of memberships) and no storage, the level computed on read (the margin needs the previous
+  level: without it a unit at a bound flickers, and an animation would fire every tick).
+  Built in s1 as a scalar pass per state over a fixed-target query (cached, allocation-free):
+  `LevelsBenchmarks`, two states, no change: 2.4 µs at 1k units, 20 µs at 10k, 0.19 ms at 100k,
+  1.9 ms at 1M, about 1 ms a state at 1M, the decay's order; SIMD can come if a profile asks.
+- **A stat is named in the data by a path, a `Stat` resolved at load** (decided 2026-11-02,
+  decision 160). `stat: needs.hunger`, the data's existing form, reads into `Loum.Authoring`'s
+  `Stat` type: `word.key` for a keyed word, `word.field` for a plain field (`destructible.health`,
+  when that word is ported), and for a modifier a last part, `.decay`, `.max` or `.min` (decision
+  152). The reader, which knows every word's keys and fields, resolves it and reports a typo at
+  its line with a suggestion ("`needs.hungr` isn't a need: did you mean `hunger`?"); each place
+  says which kinds it accepts (a state wants a stat with a value, so refuses `needs.hunger.decay`).
+  Words declare which of their keys or fields are stats, so the loader knows what a path may name
+  before any sim exists. At bake a `Stat` becomes the key's entity, the target of the stat's
+  pairs: no string reaches the sim. One type for every stat reference: states now, modifiers in
+  s3, drains and conditions later. Set aside: a field per reference typed to its word (`need:
+  hunger`, against the data's `stat: needs.happiness` and repeated for every word with stats)
+  and a string resolved when the sim is built (a typo found late, without its line, against
+  decision 116).
+- **A unit's first level is entered like any other** (decided 2026-11-02, decision 161). A
+  state's level column starts at -1, no level, on every prefab; the first pass places the unit by
+  its value (no margin from no level) and records the change, none → starving, so any spawner is
+  covered as with the stats' first pass (decision 146). One rule: a unit is always in a level it
+  entered, so s4's grant applies alike to a unit spawned starving and one that became so, and
+  later `enter_starving` fires for a recruit arriving starving (a presenter tells it apart by the
+  spawn event of the same tick; whether some effects skip spawn is the events slice's). Set aside:
+  placing it silently, grants without events (two kinds of change for every reader of the record,
+  a missed case being a grant new units never get) and the level set at bake from the start value
+  (not the value at spawn once modifiers exist, and the grants still to apply per unit).
+- **The sim's events are typed streams: systems publish structs, others read them** (decided
+  2026-11-02, decision 162). The first kind is `LevelChanged(Unit, State, From, To)`, from s1's
+  level pass; deaths, spawns, eating, harvests and requests follow, each an unmanaged struct
+  registered once as components are. A stream keeps two ticks of events and then drops them, so
+  a reader sees each event once whether it runs after the publisher in the same tick or before it
+  in the next: nothing misses an event because of system order. Events keep their publishing
+  order, the systems' order (decision 62), so they're deterministic; a reader whose result depends
+  on order sorts by `SimId` (D5). Buffers are reused: no allocation per tick, a mass event growing
+  them once. The presentation adapter drains the kinds marked for presentation after `Step()`
+  ("Output: events and the snapshot"), so a presenter starting an animation when a unit starts
+  starving is one more reader. Lasting status stays in columns (decision 159); a tag per level
+  can come for one state if a system needs that set often. Written in C#: every publisher and
+  reader is C# today, so native buffers would add a crossing per publish and audited reads for
+  the team to keep, for no gain; the streams are kept movable (unmanaged structs, block reads, no
+  callbacks: rules 2 and 3 of "Moving parts to native") and move when a native system publishes
+  or reads them, the C# version then the oracle. Set aside: events as Flecs entities (an entity
+  created and deleted per event, a million in a famine's tick, and reading a tick's events a
+  query over transient entities), Flecs observers (gameplay run mid-write in an order Flecs
+  picks, the direct calls rule 3 refuses, and not movable to native) and a list only for level
+  changes (each later kind of event its own mechanism).
+- **`run` shows each state's levels, and `--events` the level changes** (decided 2026-11-02,
+  decision 163). Each row gains a column per state counting its units per level (`fed 3 ·
+  hungry 3`); `--events` prints each `LevelChanged` with its tick, unit and levels, the event
+  stream's first reader beside s4's grants, so s1 shows the mechanism end to end on the real
+  data, its exact ticks checkable by tests. Off by default: a thousand units make many lines. A
+  panel of every unit's status needs no tags: the levels are in decision 159's columns, which the
+  snapshot copies out. Set aside: counts only (the event stream unread until s4, nothing in s1
+  showing it) and a table per state (the tick and units repeated, no information the counts lack).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and
@@ -2203,9 +2288,11 @@ runs. Expensive questions (a path preview across the map) go as requests answere
 
 ## Save and load
 
-- A save is taken **between two ticks**, when the state is clean (events drained, `while` grants
-  refreshed). It holds the `GD.yaml` version, the tick, every component's state in `SimId` order,
-  and every `SimRandom` stream. The snapshot is not a save.
+- A save is taken **between two ticks**, when the state is clean (`while` grants refreshed). It
+  holds the `GD.yaml` version, the tick, every component's state in `SimId` order, every
+  `SimRandom` stream, and the sim's events (decision 162): each kind's last tick of events, which
+  readers running before their publisher still have to read, and each reader's place, keyed by
+  its system's type as streams are. The snapshot is not a save.
 - **All sim state is plain data in the Flecs world** (components) or owned by the sim object.
   Never state hidden in a lambda, a closure or a C# `event`. Systems are code, registered again
   at load.
@@ -2739,7 +2826,10 @@ out with `System.Linq` banned (decisions 121, 122, 133 to 135, 137, 138). The ne
 (decision 136): n1, `SimId`, given at spawn in the same native call (decisions 139 and 140); n2,
 stats: `Bounded` over split columns, `WordBake.SetStat`, the stats system and the decay system
 run by the sim after the game's (decisions 142 to 151); n3, `Messy/Cli run`, the start run
-headless with each need's average every few ticks (decision 157). The rest of this file
+headless with each need's average every few ticks (decision 157). The states slice (decision
+158): s1, states and levels: the `states:` section with `Stat` paths and level maps, each unit's
+level kept by Loum's levels pass after the decay, `LevelChanged` events, `run`'s levels and
+`--events` (decisions 159 to 163). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2754,9 +2844,9 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order (decisions 156 and 157): the states slice, bringing traits
-and modifiers (decisions 152 to 154), and Pure.DI and ZLogger with its systems (decisions 64 and
-67); then the language server (decision 81). To decide when
+Next, in order (decisions 156 to 158): the states slice's s2 to s4, bringing traits and modifiers
+(decisions 152 to 154), Pure.DI and ZLogger with Messy's first system (decisions 64 and 67); then
+the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
 hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the

@@ -14,6 +14,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, SectionTable> _tables;
     private readonly Dictionary<Type, Entity[]> _prefabs = [];
     private readonly Dictionary<Type, Entity[]> _keys = [];
+    private StateInfo[]? _states; // null until every state's entity is made: then each prefab baked gets its levels
 
     private SimContent(GameData data)
     {
@@ -45,6 +46,7 @@ internal sealed class SimContent
         }
 
         var bake = new WordBake(world);
+        content._states = content.States(world, bake);
         foreach (var table in data.Tables)
         {
             for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
@@ -52,7 +54,52 @@ internal sealed class SimContent
         }
 
         content.StatKeys = bake.StatKeys;
+        // A state's stat that no Bake gave with SetStat would never have a unit: said now, not as an empty state.
+        for (var i = 0; i < content.StateInfos.Count; i++)
+        {
+            if (!bake.StatKeys.AsValueEnumerable().Contains(content.StateInfos[i].Stat))
+            {
+                var state = data.Entry(data.Ids<StateEntry>()[i]);
+                throw new InvalidOperationException(
+                    $"`{state.Stat}` is a stat, but no Bake gives it with SetStat: the state `{data.Key(data.Ids<StateEntry>()[i])}` would never have a unit."
+                );
+            }
+        }
+
         return content;
+    }
+
+    /// <summary>
+    /// What a state is in the sim (decision 159): its entity, the target of its <see cref="StateLevel"/>
+    /// pairs; its stat's key entity; each level's lower bound and the margin, in sim units.
+    /// </summary>
+    internal sealed record StateInfo(Entity State, Entity Stat, int[] Bounds, int Margin);
+
+    /// <summary>The data's states, in its order: what Loum's levels pass runs (decision 159).</summary>
+    public IReadOnlyList<StateInfo> StateInfos => _states ?? [];
+
+    // Every state's entity first, before any prefab with a stat is baked: a prefab's per-unit
+    // components are fixed once one derives from it (decision 45), so its levels go on as it's baked.
+    private StateInfo[] States(World world, WordBake bake)
+    {
+        var ids = _data.Ids<StateEntry>();
+        var states = new StateInfo[ids.Length];
+        for (var i = 0; i < ids.Length; i++)
+        {
+            ref readonly var entry = ref _data.Entry(ids[i]);
+            var stat = entry.Stat;
+            var bounds = new int[entry.Levels.Count];
+            for (var level = 0; level < bounds.Length; level++)
+                bounds[level] = (int)entry.Levels.Items[level].Value; // a % stat's basis points: within an int
+            states[i] = new StateInfo(
+                Prefab(world, bake, typeof(StateEntry), i),
+                _keys[stat.Shape!.Type][stat.Index], // !: a loaded or built Stat is resolved
+                bounds,
+                (int)(entry.Margin ?? 0)
+            );
+        }
+
+        return states;
     }
 
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
@@ -73,6 +120,12 @@ internal sealed class SimContent
             bake.Target(prefab);
             foreach (var word in _data.Words)
                 word.Bake(traits, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : []);
+        }
+        // Decision 161: a prefab with a state's stat, its own or inherited, starts each unit at no level.
+        foreach (var state in _states ?? [])
+        {
+            if (world.Has<StatValue>(prefab, state.Stat))
+                world.Set(prefab, state.State, StateLevel.None);
         }
         return prefabs[index] = prefab;
     }

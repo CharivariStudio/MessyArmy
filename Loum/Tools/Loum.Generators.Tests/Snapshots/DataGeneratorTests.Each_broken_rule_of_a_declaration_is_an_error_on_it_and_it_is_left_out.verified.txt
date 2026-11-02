@@ -118,6 +118,19 @@
       }
     },
     {
+      Location: File0.cs: (21,78)-(21,87),
+      Message: PulseData says Stats but holds one value: each stat is a key of its word, named `word.key` (decision 160); give it a KeyedBy,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1218,
+        Title: A word of stats is keyed,
+        MessageFormat: {0} says Stats but holds one value: each stat is a key of its word, named `word.key` (decision 160); give it a KeyedBy,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (17,73)-(17,77),
       Message: RockEntry.Bake: a word bakes itself with `static void Bake(in RockEntry data, WordBake bake)` (decision 104); a section has none,
       Severity: Error,

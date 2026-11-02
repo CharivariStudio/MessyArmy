@@ -70,6 +70,7 @@ public abstract class SectionShape
     public string Key { get; }
 
     /// <summary>True for one block across all files, false for entries keyed by id.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The data's word for a one-block section, not the type System.Single.")]
     public bool Single { get; }
 
     /// <summary>The struct its entries are read into.</summary>
@@ -87,6 +88,7 @@ public sealed class SectionShape<T> : SectionShape where T : struct, ISectionDat
 {
     /// <summary>The section <paramref name="key"/>, read into <typeparamref name="T"/> by <paramref name="fields"/>.</summary>
     /// <param name="check">The game's own check of each entry (decision 94), or null.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The data's word for a one-block section, not the type System.Single.")]
     public SectionShape(string key, bool single, IReadOnlyList<FieldShape<T>> fields, EntryCheck<T>? check = null)
         : base(key, single, typeof(T), fields)
     {
@@ -204,8 +206,11 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
         if (KeyedBy is null) return new WordKeys([], Array.Empty<WordKey<T>>());
         var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var traits in all)
+        {
             if (traits.Find<T>() is { } word)
                 foreach (var (key, _) in word.Pending) names.Add(key);
+        }
+
         List<string> ordered = [.. names];
         var objects = new WordKey<T>[ordered.Count];
         var byName = new Dictionary<string, WordKey<T>>(StringComparer.Ordinal);
@@ -300,11 +305,17 @@ public sealed class DataShapes
         sections.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key) is var order and not 0 ? order : string.CompareOrdinal(a.Type.FullName, b.Type.FullName));
         words.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key) is var order and not 0 ? order : string.CompareOrdinal(a.Type.FullName, b.Type.FullName));
         for (var i = 1; i < sections.Count; i++)
+        {
             if (sections[i].Key == sections[i - 1].Key)
                 throw new ArgumentException($"The section `{sections[i].Key}` is declared by both {sections[i - 1].Type} and {sections[i].Type}: declare each key once.", nameof(parts));
+        }
+
         for (var i = 1; i < words.Count; i++)
+        {
             if (words[i].Key == words[i - 1].Key)
                 throw new ArgumentException($"The word `{words[i].Key}` is declared by both {words[i - 1].Type} and {words[i].Type}: declare each key once.", nameof(parts));
+        }
+
         return new DataShapes(sections, words);
     }
 }

@@ -138,7 +138,9 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
                 var assignedMemory = IsAssignedOrDeconstructed(property) && HoldsMemory(property.Type);
                 if (written && !assignedMemory && property.Property.SetMethod is { IsReadOnly: false }
                     && (HoldsMemory(property.Type) || property.Arguments.Any(argument => HoldsMemory(argument.Value.Type))))
+                {
                     return "Calling a mutating setter on";
+                }
             }
             if (used.Parent is IFieldReferenceOperation or IPropertyReferenceOperation
                 && MemberInstance(used.Parent) == used && IsMutableStruct(used.Type))
@@ -153,8 +155,13 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
             }
             else if (used.Parent is IConditionalOperation { IsRef: true } conditional
                      && (conditional.WhenTrue == used || conditional.WhenFalse == used))
+            {
                 used = conditional;
-            else break;
+            }
+            else
+            {
+                break;
+            }
         }
 
         return used.Parent switch

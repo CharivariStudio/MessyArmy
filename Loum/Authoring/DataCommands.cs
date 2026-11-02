@@ -85,8 +85,11 @@ public static class DataCommands
         }
         var load = GameData.LoadFolder(folder, game, assets);
         foreach (var diagnostic in load.Diagnostics)
+        {
             if (diagnostic.Severity != Severity.New)
                 output.WriteLine(BuildLine(folder, diagnostic));
+        }
+
         var news = load.Found.NewBySubject().Count;
         if (news > 0) output.WriteLine($"{news} not implemented yet: `check` lists them.");
         if (load.Data is not { } data)
@@ -132,8 +135,10 @@ public static class DataCommands
     private static void WriteFound(DataLoad load, Func<SourceRange, string> place, TextWriter output)
     {
         foreach (var diagnostic in load.Diagnostics)
+        {
             if (diagnostic.Severity != Severity.New)
                 output.WriteLine($"{place(diagnostic.Range)}: {(diagnostic.Severity == Severity.Error ? "error" : "warning")}: {diagnostic.Message}");
+        }
 
         var news = load.Found.NewBySubject();
         if (news.Count == 0) return;

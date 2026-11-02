@@ -10,6 +10,7 @@ namespace Loum.Authoring;
 public enum UnitKind
 {
     /// <summary>Counts and plain numbers (health, points, modifier percents): x 1.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The designer guide's name for a plain number, not a type.")]
     Integer,
 
     /// <summary>A value in % (0-100), such as a need: basis points, x 100.</summary>
@@ -22,8 +23,10 @@ public enum UnitKind
     TilesPerSecond,
 }
 
+/// <summary>What the data's units mean, in words for messages and the designer guide.</summary>
 public static partial class DesignUnits
 {
+    /// <summary>What a value of <paramref name="kind"/> is written as: "a % with at most two decimals".</summary>
     public static string Describe(UnitKind kind) => kind switch
     {
         UnitKind.Integer => "a whole number",

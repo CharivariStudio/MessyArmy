@@ -41,8 +41,11 @@ internal sealed class SimContent
 
         var bake = new WordBake(world);
         foreach (var table in data.Tables)
+        {
             for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
                 content.Prefab(world, bake, table.Shape.Type, i);
+        }
+
         return content;
     }
 
@@ -69,10 +72,14 @@ internal sealed class SimContent
     public static void Check(GameData data, SimStart start)
     {
         foreach (var spawn in start.Spawns)
+        {
             if (!data.Owns(spawn.Section, spawn.Index, spawn.Id))
+            {
                 throw new ArgumentException(
                     $"The start names a `{spawn.SectionKey}` entry from another load of the data: build the start from the data the sim is made with.",
                     nameof(start));
+            }
+        }
     }
 
     /// <summary>Spawns <paramref name="start"/>'s instances, checked by <see cref="Check"/>, in its order (decision 73).</summary>
@@ -81,8 +88,10 @@ internal sealed class SimContent
         // The new entities aren't kept: one buffer, reused batch after batch, however many units.
         var buffer = new Entity[Math.Min(SpawnBatch, MaxCount(start))];
         foreach (var spawn in start.Spawns)
+        {
             for (var left = spawn.Count; left > 0; left -= SpawnBatch)
                 world.Spawn(_prefabs[spawn.Section][spawn.Index], buffer.AsSpan(0, Math.Min(left, SpawnBatch)));
+        }
     }
 
     private const int SpawnBatch = 4_096;

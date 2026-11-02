@@ -10,7 +10,7 @@ namespace Loum.Interop;
 /// </summary>
 /// <remarks>
 /// Each function checks what it can see (a null address, a negative count); what it can't (that
-/// the address really holds <c>count</c> values of <typeparamref name="T"/>) is the caller's
+/// the address really holds <c>count</c> values of <c>T</c>) is the caller's
 /// check: Query.Chunk compares the term's component and set mask first, and the native side
 /// fills the chunk. The spans live as long as the loop's iteration (LOUM2001).
 /// <para>

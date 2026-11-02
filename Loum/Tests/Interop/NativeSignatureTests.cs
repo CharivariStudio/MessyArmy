@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -86,7 +86,7 @@ public class NativeSignatureTests
     private static Dictionary<string, long> Constants(Type type) =>
         type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             .Where(field => field.IsLiteral && (field.FieldType == typeof(int) || field.FieldType == typeof(long)))
-            .ToDictionary(field => field.Name, field => Convert.ToInt64(field.GetRawConstantValue()));
+            .ToDictionary(field => field.Name, field => Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture));
 
     // The status enum's constants, as clang evaluates them.
     private static Dictionary<string, long> ReadStatuses(List<string> problems)
@@ -108,7 +108,7 @@ public class NativeSignatureTests
                     problems.Add($"status {name} has no written value (CppRules H1)");
                     continue;
                 }
-                values[name] = long.Parse(value.GetString()!, System.Globalization.CultureInfo.InvariantCulture);   // !: clang writes it as text
+                values[name] = long.Parse(value.GetString()!, CultureInfo.InvariantCulture);   // !: clang writes it as text
             }
         }
         Assert.True(values.Count > 0, "clang found no status in the headers");
@@ -136,10 +136,14 @@ public class NativeSignatureTests
             // Decimal only, as the build step reads it: a leading zero would be C's octal.
             var plain = Regex.Match(text, @"^(?:\((-?(?:0|[1-9][0-9]*))\)|(-?(?:0|[1-9][0-9]*)))$");
             if (plain.Success && long.TryParse(plain.Groups[1].Success ? plain.Groups[1].Value : plain.Groups[2].Value,
-                    System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var value))
+                    NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+            {
                 values[parts[1]] = value;
+            }
             else if (text.Length > 0 && parts[1] is not ("LOUM_API" or "LOUM_NODISCARD"))
+            {
                 problems.Add($"#define {parts[1]} {text}: not a plain number, so not generated (CppRules H1)");
+            }
         }
         return values;
     }

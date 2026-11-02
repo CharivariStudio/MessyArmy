@@ -102,7 +102,11 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         {
             var scopeSyntax = scope.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(token) as TypeDeclarationSyntax;
             if (scope.IsGenericType || scope.IsFileLocal || scopeSyntax == null ||
-                !scopeSyntax.Modifiers.Any(SyntaxKind.PartialKeyword)) shapeOk = false;
+                !scopeSyntax.Modifiers.Any(SyntaxKind.PartialKeyword))
+            {
+                shapeOk = false;
+            }
+
             containers.Insert(0, new Container(Keyword(scopeSyntax), scope.Name));
         }
         if (!shapeOk) problems.Add(new Problem(Diagnostics.NotReadonlyPartialStruct.Id, name));
@@ -202,8 +206,11 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     private static string? KindOf(ITypeSymbol component)
     {
         foreach (var attribute in component.GetAttributes())
-        foreach (var mark in Marks)
+        {
+            foreach (var mark in Marks)
             if (attribute.AttributeClass?.ToDisplayString() == mark.Attribute) return mark.Kind;
+        }
+
         return null;
     }
 
@@ -244,8 +251,11 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                      .OrderBy(model => model.FullName, StringComparer.Ordinal))
         {
             foreach (var problem in query.Problems)
+            {
                 output.ReportDiagnostic(Diagnostic.Create(ById[problem.Id], query.Place.ToLocation(), problem.First,
                     problem.Second, problem.Third));
+            }
+
             if (!query.Problems.Items.IsEmpty) continue;
 
             var file = query.FullName.Replace("global::", "").Replace('<', '_').Replace('>', '_') + ".Query.g.cs";

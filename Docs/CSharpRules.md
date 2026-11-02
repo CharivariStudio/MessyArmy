@@ -104,9 +104,14 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 
 ## X: style
 
-- **X1.** Code reads like the code around it: file-scoped namespaces, `_camelCase` private fields,
-  `sealed` classes unless designed for inheritance, expression bodies for one-liners, no `var`
-  where the type isn't obvious from the line. *(review)*
+- **X1.** Code reads like the code around it: file-scoped namespaces, `_camelCase` private
+  fields and PascalCase constants and `static readonly` fields, no unused `using`,
+  `readonly` where a field never changes, internal classes `sealed`, braces around a body that
+  spans lines (decision 134); `var` wherever C# takes it, with a name that says what it holds;
+  `sealed` public classes unless designed for inheritance, expression bodies for one-liners.
+  .NET's recommended analyzers hold too (decision 133), and a string comparison names its
+  `StringComparison` (CA1307). *(compiler: `.editorconfig` and the analyzers, as build errors;
+  review for names, public `sealed` and expression bodies)*
 - **X2.** Nullable is on and warnings are errors: no `!` without a comment saying why it can't be
   null. *(compiler for the unchecked use, CS8629 included; analyzer, planned, for the comment
   beside a `!`, decision 90)*

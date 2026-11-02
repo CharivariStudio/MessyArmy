@@ -75,7 +75,9 @@ decimal? Floor(string name)
     if (at < 0) return null;
     if (at + 1 < args.Length && decimal.TryParse(args[at + 1], NumberStyles.Number, CultureInfo.InvariantCulture, out var floor)
         && floor is >= 0 and <= 100)
+    {
         return floor;
+    }
     Console.Error.WriteLine($"{name} takes a percentage from 0 to 100: `{name} 90`.");
     Environment.Exit(1);
     return null;
@@ -145,7 +147,7 @@ string NativeReport()
 string LlvmBin()
 {
     var cache = File.ReadAllLines(Path.Combine(nativeBuild, "CMakeCache.txt"));
-    return Path.Combine(cache.First(l => l.StartsWith("LOUM_LLVM_DIR:")).Split('=', 2)[1], "bin");
+    return Path.Combine(cache.First(l => l.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal)).Split('=', 2)[1], "bin");
 }
 
 static string FindRoot()

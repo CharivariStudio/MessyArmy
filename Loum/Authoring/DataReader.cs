@@ -169,8 +169,11 @@ internal sealed class DataReader
             _atEntry = outer;
         }
         foreach (var field in fields)
+        {
             if (field.Required && map.Get(field.Name) is null or DataValue { IsNull: true })
                 Diagnostics.Error(key.Range, $"`{shown}` needs `{field.Name}`.");
+        }
+
         return target;
     }
 
@@ -185,8 +188,10 @@ internal sealed class DataReader
     public void ReportUnknown(DataMap map, IReadOnlyList<string> known, string subject)
     {
         foreach (var (name, _) in map.Pairs)
+        {
             if (!known.Contains(name.Text))
                 Diagnostics.NotImplemented(name.Range, $"{subject}.{name.Text}", name.Text, known);
+        }
     }
 
     /// <summary>Reads the words under an entry's <c>traits:</c> (decision 95: each only in its sections).</summary>
@@ -216,8 +221,11 @@ internal sealed class DataReader
             }
             word.Read(pair, traits, this);
             if (!word.Bakes)   // decision 108: read and checked, and the developer's to-do until it bakes
+            {
                 Diagnostics.NotImplemented(pair.Key.Range, $"{word.Key} (no Bake: read and checked, not in the sim)",
                     $"`{word.Key}` has no Bake yet: it's read and checked, and not in the sim");
+            }
+
             if (!_traits.TryGetValue(word, out var all)) _traits.Add(word, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits)) all.Add(traits);
         }
@@ -267,7 +275,10 @@ internal sealed class DataReader
     {
         if (node is DataValue { IsNull: false, Quoted: false } value &&
             decimal.TryParse(value.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number))
+        {
             return number;
+        }
+
         Diagnostics.Error(node.Range, node is DataValue { Quoted: true } ? $"`{name}` is a number, not text: remove the quotes." : $"`{name}` is a number.");
         return null;
     }

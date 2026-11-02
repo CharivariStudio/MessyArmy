@@ -12,6 +12,19 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- C# style by tools (decisions 121, 133 and 134): .NET's recommended analyzers and the
+       .editorconfig's style rules on every build, as errors. Doc comments are read everywhere (the
+       unused-using rule needs them) and required on the public API of Loum and Messy.Game only;
+       a parameter left undocumented beside documented ones (CS1573) is fine: a name that says
+       enough needs no line. -->
+  <PropertyGroup>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+    <NoWarn Condition="'$(MSBuildProjectName)' != 'Loum' and '$(MSBuildProjectName)' != 'Messy.Game'">$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
   <!-- Flecs names for components, prefabs and data keys, in dev builds only (see "Names exist in
        dev builds only" in Docs/Architecture.md). Nothing may depend on them. -->
   <PropertyGroup Condition="'$(Configuration)' != 'Release' and '$(Configuration)' != 'ExportRelease'">

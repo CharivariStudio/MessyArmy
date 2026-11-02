@@ -105,7 +105,9 @@ public sealed class DataGenerator : IIncrementalGenerator
         if (!partial) Report(Diagnostics.NotPartial, place, display);
         if (type.ContainingType != null || type.IsGenericType || type.IsFileLocal ||
             type.DeclaredAccessibility != Accessibility.Public)
+        {
             Report(Diagnostics.Placement, place, display);
+        }
 
         if (!KeyPattern.IsMatch(key)) Report(Diagnostics.BadKey, place, key);
         else if (ExpectedName(key, isWord, single) is var expected && type.Name != expected)
@@ -324,10 +326,16 @@ public sealed class DataGenerator : IIncrementalGenerator
     {
         var parts = key.Split('_');
         var last = parts[parts.Length - 1];
-        if (last.EndsWith("ies", StringComparison.Ordinal) && last.Length > 3) last = last.Substring(0, last.Length - 3) + "y";
+        if (last.EndsWith("ies", StringComparison.Ordinal) && last.Length > 3)
+        {
+            last = last.Substring(0, last.Length - 3) + "y";
+        }
         else if (last.EndsWith("s", StringComparison.Ordinal) && last.Length > 1 &&
                  !(last.EndsWith("ss", StringComparison.Ordinal) || last.EndsWith("us", StringComparison.Ordinal) || last.EndsWith("is", StringComparison.Ordinal)))
+        {
             last = last.Substring(0, last.Length - 1);
+        }
+
         parts[parts.Length - 1] = last;
         var name = string.Concat(parts.Select(part => char.ToUpperInvariant(part[0]) + part.Substring(1)));
         return name + (isWord ? "Data" : single ? "Settings" : "Entry");
@@ -347,7 +355,10 @@ public sealed class DataGenerator : IIncrementalGenerator
                 if (afterLower || endsAcronym) text.Append('_');
                 text.Append(char.ToLowerInvariant(c));
             }
-            else text.Append(c);
+            else
+            {
+                text.Append(c);
+            }
         }
         return text.ToString();
     }

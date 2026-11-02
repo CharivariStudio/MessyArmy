@@ -1,3 +1,4 @@
+using System.Globalization;
 using Loum.Analyzers;
 using Loum.Ecs;
 using Loum.Tests.Ecs;
@@ -492,7 +493,7 @@ public class ChunkEscapeTests
         var all = compilation.WithAnalyzers([new ChunkEscapeAnalyzer()]).GetAnalyzerDiagnosticsAsync().Result;
         Assert.DoesNotContain(all, d => d.Id == "AD0001");
         return all.Where(d => d.Id is "LOUM2001" or "LOUM2002")
-            .Select(d => $"{d.Id} {d.Location.GetLineSpan().StartLinePosition.Line}: {d.GetMessage()}")
+            .Select(d => $"{d.Id} {d.Location.GetLineSpan().StartLinePosition.Line}: {d.GetMessage(CultureInfo.InvariantCulture)}")
             .ToArray();
     }
 

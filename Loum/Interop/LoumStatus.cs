@@ -30,10 +30,12 @@ internal static class Status
     private static void Throw(LoumStatus status, string verb, Type component) =>
         Throw(status, $"{verb} {component.Name}");
 
+    // Native memory running out: an OutOfMemoryException (InsufficientMemoryException derives from
+    // it), so a catch of the runtime's own catches it too.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Throw(LoumStatus status, string what)
     {
-        if (status == LoumStatus.OutOfMemory) throw new OutOfMemoryException($"{what}: out of native memory.");
+        if (status == LoumStatus.OutOfMemory) throw new InsufficientMemoryException($"{what}: out of native memory.");
         throw new LoumNativeException($"{what}: {Describe(status)}");
     }
 

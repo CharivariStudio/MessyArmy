@@ -32,8 +32,10 @@ public class SimTests
         public void Run(in Tick tick)
         {
             foreach (var chunk in _needs)
-            foreach (ref var hunger in chunk.Hunger)
+            {
+                foreach (ref var hunger in chunk.Hunger)
                 hunger.Value += _random.Next(10);
+            }
         }
     }
 
@@ -93,8 +95,11 @@ public class SimTests
         using var query = builder.With<Hunger>(builder.Var(), Access.Read).Build();
         var sum = 0L;
         foreach (var chunk in query)
-        foreach (var hunger in chunk.Field<Hunger>(0))
+        {
+            foreach (var hunger in chunk.Field<Hunger>(0))
             sum = (sum * 31) + hunger.Value;
+        }
+
         return sum;
     }
 

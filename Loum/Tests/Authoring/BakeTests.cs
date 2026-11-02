@@ -193,6 +193,7 @@ public sealed class BakeTests
         using var sim = new Sim(1, data, start);
         var found = new List<string>();
         foreach (var unit in data.Entries<UnitEntry>())
+        {
             foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
             {
                 var builder = sim.World.Query();
@@ -200,6 +201,8 @@ public sealed class BakeTests
                 foreach (var chunk in query)
                     foreach (var value in chunk.Field<Hunger>(0)) found.Add($"{data.Key(need)}={value.Value}");
             }
+        }
+
         found.Sort(StringComparer.Ordinal);
         return string.Join(", ", found);
     }

@@ -66,8 +66,10 @@ public class AllocationTests
         public void Run(in Loum.Core.Tick tick)
         {
             foreach (var chunk in _needs)
-            foreach (ref var hunger in chunk.Hunger)
+            {
+                foreach (ref var hunger in chunk.Hunger)
                 hunger.Value += setup.Random.Next(3);
+            }
         }
     }
 
@@ -95,8 +97,10 @@ public class AllocationTests
         AllocationGuard.AssertNone(() =>
         {
             foreach (var chunk in needs)
-            foreach (ref var value in chunk.Hunger)
+            {
+                foreach (ref var value in chunk.Hunger)
                 value.Value = Math.Min(value.Value + 1, chunk.HungerLimits.Max);
+            }
         });
     }
 
@@ -123,8 +127,10 @@ public class AllocationTests
         AllocationGuard.AssertNone(() =>
         {
             foreach (var outer in moving)
-            foreach (var inner in needs)
+            {
+                foreach (var inner in needs)
                 _ = outer.Count + inner.Count;
+            }
         }, times: 100);
     }
 }

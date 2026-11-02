@@ -47,9 +47,12 @@ public static class LoumNative
         if (_checked) return;
         var version = Native.loum_abi_version();
         if (version != AbiVersion)
+        {
             throw new InvalidOperationException(
                 $"{FileName} has ABI version {version}, but Loum expects {AbiVersion}: the library is " +
                 "stale or newer than this code. Rebuild with `dotnet build`.");
+        }
+
         _checked = true;
     }
 

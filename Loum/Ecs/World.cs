@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Loum.Interop;
 
 namespace Loum.Ecs;
@@ -47,6 +46,7 @@ public sealed class World : IDisposable
         }
     }
 
+    /// <summary>True once the world is freed.</summary>
     public bool IsDisposed => _handle == 0;
 
     /// <summary>
@@ -102,7 +102,7 @@ public sealed class World : IDisposable
     }
 
     /// <summary>
-    /// A prefab: a template that queries skip and <see cref="Spawn"/> copies. <paramref name="base"/>
+    /// A prefab: a template that queries skip and <see cref="Spawn(Entity)"/> copies. <paramref name="base"/>
     /// is the prefab it inherits from (its <c>is</c>), or <see cref="Entity.None"/>. The name is a
     /// "::" path, kept in dev builds only.
     /// </summary>
@@ -171,8 +171,11 @@ public sealed class World : IDisposable
     internal void SetShared<T>(Entity prefab, in T value) where T : unmanaged
     {
         if (KindOf<T>() != ComponentKind.SharedState)
+        {
             throw new InvalidOperationException(
                 $"{typeof(T).Name} isn't [SharedState]: only a shared state changes during play (decision 42).");
+        }
+
         SetId(prefab, Id<T>(), value);
     }
 
@@ -207,11 +210,13 @@ public sealed class World : IDisposable
     private void RemoveId<T>(Entity entity, ulong id) where T : unmanaged =>
         Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing", typeof(T));
 
+    /// <summary>Frees the world and everything in it. Refused for a Sim's world, and during one of its loops (decision 55).</summary>
     public void Dispose()
     {
         if (_ownedBySim)
             throw new InvalidOperationException("This world belongs to a Sim: dispose the Sim, which frees its world after its last tick.");
-        Release();
+        FreeAfterLoops();
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Marks the world as a Sim's: its own Dispose is refused, the Sim calls <see cref="Release"/>.</summary>
@@ -221,19 +226,31 @@ public sealed class World : IDisposable
     internal void SealComponents() => _componentsSealed = true;
 
     /// <summary>Frees the world (World.Dispose's work, without the Sim check): for the Sim.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816", Justification = "Dispose's work, for the Sim, which calls it in place of Dispose.")]
     internal void Release()
     {
+        FreeAfterLoops();
+        GC.SuppressFinalize(this);
+    }
+
+    // Refused while a loop runs, so nothing is freed under a chunk (decision 55).
+    private void FreeAfterLoops()
+    {
         if (_runningLoops > 0)
+        {
             throw new InvalidOperationException(
                 "A World can't be disposed while one of its query loops runs: the loop's chunks point into the " +
                 "world's memory. Dispose it after the loop, and end a loop written by hand with its enumerator's " +
                 "Dispose, in a finally (decision 55).");
+        }
+
         Free();
-        GC.SuppressFinalize(this);
     }
 
-    // A world nobody disposed is still freed, but in debug builds it's reported: every world has
-    // an owner that should have disposed it.
+    /// <summary>
+    /// A world nobody disposed is still freed, but in debug builds it's reported: every world has
+    /// an owner that should have disposed it.
+    /// </summary>
     ~World()
     {
 #if DEBUG
@@ -255,13 +272,13 @@ public sealed class World : IDisposable
         _handle = 0;
     }
 
-    private static string PathOf(Type type) => type.FullName!.Replace(".", "::").Replace("+", "::");
+    private static string PathOf(Type type) => type.FullName!.Replace(".", "::", StringComparison.Ordinal).Replace("+", "::", StringComparison.Ordinal);
 
     // Flecs names exist in dev builds only (Messy::Game::NeedValue); release entities are anonymous.
     private static byte[] NameBytes(string name)
     {
 #if LOUM_NAMES
-        return Encoding.UTF8.GetBytes(name);
+        return System.Text.Encoding.UTF8.GetBytes(name);   // named in full: a using would be unused in release
 #else
         return [];
 #endif
@@ -272,8 +289,8 @@ public sealed class World : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct AlignmentProbe<T> where T : unmanaged
     {
-        private byte _first;
-        private T _value;
+        private readonly byte _first;
+        private readonly T _value;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

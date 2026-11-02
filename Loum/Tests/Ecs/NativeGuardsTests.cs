@@ -491,8 +491,10 @@ public unsafe class NativeGuardsTests
         var bytes = Encoding.UTF8.GetBytes(name);
         fixed (byte* text = bytes)
         fixed (ulong* result = &component)
+        {
             return RawNative.loum_ecs_component_new(world.Handle, bytes.Length == 0 ? null : text, bytes.Length, size,
                 alignment, Native.InstantiateOverride, result);
+        }
     }
 }
 

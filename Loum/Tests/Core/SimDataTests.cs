@@ -35,8 +35,11 @@ public sealed class SimDataTests
     private WordKey<NeedData> Need(string key)
     {
         foreach (var unit in _data.Entries<UnitEntry>())
+        {
             foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
                 if (_data.Key(need) == key) return need;
+        }
+
         throw new InvalidOperationException($"No unit has the need {key}.");
     }
 
@@ -306,18 +309,27 @@ public sealed class SimDataTests
     {
         var start = SimStart.Empty;
         foreach (var faction in data.Ids<FactionEntry>())
+        {
             foreach (var (unit, count) in data.Entry(faction).Recruits!)   // !: every faction here recruits
                 start = start.Spawn(unit, count);
+        }
+
         using var sim = new Sim(1, data, start);
         var needs = new SortedDictionary<string, Entity>(StringComparer.Ordinal);
         foreach (var unit in data.Entries<UnitEntry>())
+        {
             foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
                 needs[data.Key(need)] = sim.Content.KeyOf(need);
+        }
+
         var units = Instances(sim);
         var values = new List<string>();
         foreach (var unit in units)
+        {
             values.Add(string.Join(", ", needs.Select(need =>
                 $"{need.Key}={(sim.World.Has<Hunger>(unit, need.Value) ? sim.World.Get<Hunger>(unit, need.Value).Value : "-")}")));
+        }
+
         return (units, values);
     }
 

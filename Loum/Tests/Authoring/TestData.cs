@@ -24,8 +24,10 @@ public partial struct FactionEntry
     {
         if (faction.Recruits is null) return;
         foreach (var (unit, _) in faction.Recruits)
+        {
             if (!check.Data.Chain(unit).Contains(self))
                 check.Error(nameof(Recruits), unit, $"`{check.Data.Key(unit)}` isn't a `{check.Data.Key(self)}`.");
+        }
     }
 }
 

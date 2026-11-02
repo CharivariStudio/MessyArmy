@@ -100,7 +100,10 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         {
             if (scope.IsFileLocal) return false;
             if (scope.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal
-                or Accessibility.ProtectedOrInternal)) return false;
+                or Accessibility.ProtectedOrInternal))
+            {
+                return false;
+            }
         }
         return true;
     }

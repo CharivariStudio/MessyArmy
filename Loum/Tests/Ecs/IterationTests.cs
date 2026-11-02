@@ -78,8 +78,10 @@ public class IterationTests
         using var query = world.Query().With<NeedValue>(hunger, Access.Write).Build();
 
         foreach (var chunk in query)
+        {
             foreach (ref var value in chunk.Field<NeedValue>(0))
                 value.Value -= 1;
+        }
 
         Assert.All(goblins, goblin => Assert.Equal(99, world.Get<NeedValue>(goblin, hunger).Value));
         Assert.Equal(200, world.Get<NeedValue>(goblins[0], thirst).Value);   // the other need untouched
@@ -158,7 +160,10 @@ public class IterationTests
         var awake = 0;
         foreach (var chunk in query)
         {
-            if (chunk.IsSet(1)) asleep.AddRange(chunk.Field<Asleep>(1).ToArray().Select(a => a.Since));
+            if (chunk.IsSet(1))
+            {
+                asleep.AddRange(chunk.Field<Asleep>(1).ToArray().Select(a => a.Since));
+            }
             else
             {
                 Assert.True(chunk.Field<Asleep>(1).IsEmpty);
@@ -209,12 +214,14 @@ public class IterationTests
 
         var reached = 0;
         foreach (var _ in first)
+        {
             foreach (var __ in second)
             {
                 var error = Assert.Throws<LoumNativeException>(() => Loop(third));
                 Assert.Contains("too many query loops", error.Message);
                 reached++;
             }
+        }
 
         Assert.Equal(1, reached);
         foreach (var _ in first)
@@ -471,7 +478,9 @@ public class IterationTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_begin(handle, other.Id));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
         Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_iter_end(handle, other.Id));
+#pragma warning disable CA1816   // another object's finalizer, on purpose: the test freed its world natively
         GC.SuppressFinalize(world);   // its handle is already freed
+#pragma warning restore CA1816
     }
 
     [Fact]

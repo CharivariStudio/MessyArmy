@@ -39,9 +39,13 @@ public sealed partial class GameDataFileTests
         foreach (var line in lines)
         {
             if (line.Length > 0 && line[0] is not (' ' or '#'))
+            {
                 sections.Add((line, []));
+            }
             else if (sections.Count == 0)
+            {
                 continue;   // the header's comments
+            }
             else if (line.StartsWith("  ", StringComparison.Ordinal) && line.Length > 2 && line[2] is not (' ' or '#'))
             {
                 if (!EntryKey().IsMatch(line))
@@ -49,7 +53,9 @@ public sealed partial class GameDataFileTests
                 sections[^1].Entries.Add([line]);
             }
             else if (sections[^1].Entries.Count > 0)
+            {
                 sections[^1].Entries[^1].Add(line);
+            }
         }
         return [.. sections.Select(section => string.Join("\n",
             [section.Head, .. (backwards ? Enumerable.Reverse(section.Entries) : section.Entries).SelectMany(static entry => entry)]) + "\n")];

@@ -120,16 +120,27 @@ public sealed class GameData
         data.ReportCycles(diagnostics);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
+        {
             if (!table.Shape.Single)
+            {
                 for (var i = 0; i < table.Keys.Count; i++)
+                {
                     if (DataKeys.IsSnakeCase(table.Keys[i]) && DataKeys.HandleRefusal(table.Shape.Key, table.Keys[i]) is { } refusal)
                         diagnostics.Error(set.Entries(table.Shape.Key)[i].Key.Range, refusal);
+                }
+            }
+        }
         // Decision 94: a game's checks see data whose every field and id was read; on data with
         // errors a required field may be missing, and a check would only add noise.
         if (!diagnostics.HasErrors)
+        {
             foreach (var table in tables)
+            {
                 for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
                     table.RunCheck(i, new DataCheck(data, reader.Ranges, table, i, set.Entries(table.Shape.Key)[i].Key.Range, diagnostics));
+            }
+        }
+
         return new DataLoad(diagnostics.HasErrors ? null : data, diagnostics);
     }
 
@@ -143,14 +154,17 @@ public sealed class GameData
         }
         var required = table.Shape.Fields.Where(static field => field.Required).Select(static field => $"`{field.Name}`").ToList();
         if (required.Count > 0)
+        {
             reader.Diagnostics.Error(new SourceRange(set.FirstFile, 1, 1, 1, 1),
                 $"No file writes `{table.Shape.Key}:`, which needs {string.Join(", ", required)}.");
+        }
     }
 
     // An `is` chain that comes back to an entry would never end: each entry on it is an error.
     private void ReportCycles(Diagnostics diagnostics)
     {
         foreach (var table in _ordered)
+        {
             for (var i = 0; i < table.Keys.Count; i++)
             {
                 var path = new List<string> { table.Keys[i] };
@@ -164,6 +178,7 @@ public sealed class GameData
                     break;
                 }
             }
+        }
     }
 
     /// <summary>The entries of <typeparamref name="T"/>'s section, in the order of their ids.</summary>
@@ -226,6 +241,7 @@ public sealed class GameData
         foreach (var word in Words)
             if (word.KeyedBy is not null) dump.Line($"keys.{word.Key}", string.Join(", ", KeyNames(word).Select(DataDump.Key)));
         foreach (var table in _ordered)
+        {
             for (var i = 0; i < table.Keys.Count; i++)
             {
                 var path = table.Shape.Single ? table.Shape.Key : $"{table.Shape.Key}.{DataDump.Key(table.Keys[i])}";
@@ -235,6 +251,8 @@ public sealed class GameData
                 foreach (var look in Looks.Of(table.Shape.Key, i).OrderBy(static look => look.Field, StringComparer.Ordinal))
                     dump.Line($"{path}.look.{DataDump.Key(look.Field)}", $"{Looks.Name(look.Type)} {ContentCode.Text(look.Value)}");
             }
+        }
+
         return dump.ToString();
     }
 

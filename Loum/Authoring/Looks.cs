@@ -99,8 +99,11 @@ internal sealed partial class Looks
             if (Value(field, value) is { } text) values.Add(new LookValue(field.Name, field.Type, text, value.Range));
         }
         foreach (var field in fields)
+        {
             if (field.Type is LookType.Text or LookType.Color or LookType.Number && map.Get(field.Name) is null)
                 _diagnostics.Error(id.Range, $"`{section}.{id.Text}` needs `{field.Name}` in its `look`.");   // decision 101
+        }
+
         _values[(section, index)] = values;
     }
 
@@ -168,14 +171,14 @@ internal sealed partial class Looks
     {
         var path = value.Text;
         // A drive (`C:`) is an absolute path on every OS, refused below; any longer prefix names another content.
-        var colon = path.IndexOf(':');
-        if (colon > 1 && path.IndexOf('/') is var slash && (slash < 0 || colon < slash))
+        var colon = path.IndexOf(':', StringComparison.Ordinal);
+        if (colon > 1 && path.IndexOf('/', StringComparison.Ordinal) is var slash && (slash < 0 || colon < slash))
         {
             _diagnostics.NotImplemented(value.Range, "asset paths of another content",
                 $"`{path[..(colon + 1)]}` paths (another content's assets) aren't implemented yet: they come with mods");
             return null;
         }
-        if (path.Length == 0 || colon == 1 || Path.IsPathRooted(path) || path.Contains('\\') || path.Split('/').Any(static part => part is "" or "." or ".."))
+        if (path.Length == 0 || colon == 1 || Path.IsPathRooted(path) || path.Contains('\\', StringComparison.Ordinal) || path.Split('/').Any(static part => part is "" or "." or ".."))
         {
             _diagnostics.Error(value.Range, $"`{field.Name}` is `{path}`: write a path under the assets root, with `/` between names, no `.` or `..`.");
             return null;

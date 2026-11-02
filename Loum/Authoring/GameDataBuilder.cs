@@ -81,7 +81,9 @@ public sealed class GameDataBuilder
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
         if (T.Shape.TypedFields.Select(field => field.TraitsOf(in entry)).FirstOrDefault(static t => t is not null) is { } words &&
             !ReferenceEquals(words.Owner, this))
+        {
             throw new ArgumentException($"`{T.Shape.Key}.{table.Keys[id.Index]}`'s words aren't this builder's: make them with its Traits.", nameof(entry));
+        }
         // Recorded only once every check passed: a refused entry is still not given.
         if (!_given.Add((typeof(T), id.Index))) throw new ArgumentException($"The `{T.Shape.Key}` entry {table.Keys[id.Index]} is given twice.", nameof(id));
         var (link, traits) = table.Set(id.Index, in entry);
@@ -123,8 +125,11 @@ public sealed class GameDataBuilder
         (Id<T> Id, long Value)[] sorted = [.. items];
         Array.Sort(sorted, static (a, b) => a.Id.Index.CompareTo(b.Id.Index));
         for (var i = 1; i < sorted.Length; i++)
+        {
             if (sorted[i].Id == sorted[i - 1].Id)
                 throw new ArgumentException($"An id map of `{T.Shape.Key}` names an entry twice.", nameof(items));
+        }
+
         return new IdMap<T, long>(sorted);
     }
 
@@ -200,8 +205,11 @@ public sealed class GameDataBuilder
                 throw new InvalidOperationException($"`{shape.Key}` isn't given: give it with Settings.");
             var table = _tables.TryGetValue(shape.Type, out var given) ? given : shape.CreateTable(shape.Single ? [shape.Key] : []);
             for (var i = 0; i < table.Keys.Count && !shape.Single; i++)
+            {
                 if (!_given.Contains((shape.Type, i)))
                     throw new InvalidOperationException($"`{shape.Key}` entry {table.Keys[i]} isn't given.");
+            }
+
             tables.Add(table);
         }
         var keys = new Dictionary<Type, WordKeys>();
@@ -224,8 +232,10 @@ public sealed class GameDataBuilder
     private void OwnsIds<T>(in T value, IReadOnlyList<FieldShape<T>> fields, string what) where T : struct
     {
         foreach (var field in fields)
+        {
             if (!field.IdsOwned(in value, (section, index, id) => _tables.TryGetValue(section, out var table) && table.Owns(index, id)))
                 throw new ArgumentException($"`{what}.{field.Name}` names an id that isn't this builder's.", nameof(value));
+        }
     }
 
     private SectionTable Table<T>(string[] keys) where T : struct, ISectionData<T>
@@ -248,11 +258,16 @@ public sealed class GameDataBuilder
     private static void Ordered(string[] keys, string of, string parameter)
     {
         foreach (var key in keys)
+        {
             if (key is null || !DataKeys.IsSnakeCase(key))
                 throw new ArgumentException(key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}", parameter);
+        }
+
         for (var i = 1; i < keys.Length; i++)
+        {
             if (string.CompareOrdinal(keys[i - 1], keys[i]) >= 0)
                 throw new ArgumentException($"The keys of `{of}` are given once each, in ordinal order: {keys[i - 1]} then {keys[i]}.", parameter);
+        }
     }
 }
 

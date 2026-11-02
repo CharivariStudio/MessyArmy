@@ -210,8 +210,10 @@ public sealed class Sim : IDisposable
         var current = Environment.CurrentManagedThreadId;
         var owner = Volatile.Read(ref _thread);
         if (current != owner)
+        {
             throw new InvalidOperationException(
                 $"The sim is used from thread {current} but belongs to thread {owner}: one thread at a time (decision 59). " +
                 "The runner hands it over with MoveToCurrentThread, between ticks.");
+        }
     }
 }

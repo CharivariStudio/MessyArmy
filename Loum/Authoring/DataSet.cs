@@ -65,8 +65,11 @@ internal sealed class DataSet
     {
         var shapes = new Dictionary<string, SectionLayout>(StringComparer.Ordinal);
         foreach (var shape in sections)
+        {
             if (!shapes.TryAdd(shape.Name, shape))
                 throw new ArgumentException($"The section `{shape.Name}` is declared twice: declare each section once.", nameof(sections));
+        }
+
         List<string> names = [.. sections.Select(shape => shape.Name)];
 
         var entries = new Dictionary<string, List<DataEntry>>(StringComparer.Ordinal);
@@ -78,8 +81,11 @@ internal sealed class DataSet
         List<(string File, string Text)> ordered = [.. files];
         ordered.Sort(static (a, b) => string.CompareOrdinal(a.File, b.File));
         for (var i = 1; i < ordered.Count; i++)
+        {
             if (ordered[i].File == ordered[i - 1].File)
                 throw new ArgumentException($"The file `{ordered[i].File}` is given twice: give each file once.", nameof(files));
+        }
+
         var firstAt = new Dictionary<(string Section, string Id), DataValue>();
         var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
 

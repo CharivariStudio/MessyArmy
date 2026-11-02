@@ -140,7 +140,7 @@ internal struct LoumChunk
     public int Count;
     public uint SetMask;      // bit i: term i matched
     public uint SelfMask;     // bit i: term i is one value per row; else one shared value
-    private int _reserved;
+    private readonly int _reserved;
     public nint Entities;     // `Count` entity ids
     public ChunkFields Fields;
     public ChunkVars Vars;

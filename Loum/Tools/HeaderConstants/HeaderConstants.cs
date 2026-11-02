@@ -98,8 +98,10 @@ internal static class HeaderConstantsReader
         // its own line, and its constants stay out of C#.
         var statusEnum = constants.FirstOrDefault(constant => constant.Name == "LOUM_OK")?.Enum ?? enums.FirstOrDefault();
         foreach (var other in enums.Where(place => place != statusEnum))
+        {
             problems.Add(new HeaderProblem("LOUM1203", other.File, other.Line,
                 $"an enum besides the statuses' (at {statusEnum}): the only enum is loum_status's values, other constants are #defines; this one's values aren't generated {Rule}"));
+        }
 
         // Two constants that would get one C# name (LOUM_MAX_TERMS twice, or LOUM_MAX__TERMS): the first wins.
         var kept = new List<Constant>();
@@ -109,15 +111,21 @@ internal static class HeaderConstantsReader
             var first = group.First();
             kept.Add(first);
             foreach (var other in group.Skip(1))
+            {
                 problems.Add(new HeaderProblem("LOUM1202", other.Place.File, other.Place.Line,
                     $"{other.Name} becomes C# {group.Key.Member}, already made from {first.Name} at {first.Place}: give each constant one name (decision 58)"));
+            }
         }
 
         // Two statuses with one value would make one an alias of the other in C#: each has its own.
         foreach (var group in kept.Where(constant => constant.Enum is not null).GroupBy(constant => constant.Value))
+        {
             foreach (var other in group.Skip(1))
+            {
                 problems.Add(new HeaderProblem("LOUM1204", other.Place.File, other.Place.Line,
                     $"{other.Name} has the value {other.Value}, already {group.First().Name}'s at {group.First().Place}: each status has its own value (decision 58)"));
+            }
+        }
 
         return (Emit(sorted.Select(header => Path.GetFileName(header.Path)), kept),
             problems.OrderBy(problem => problem.File, StringComparer.Ordinal).ThenBy(problem => problem.Line).ToList());
@@ -146,11 +154,17 @@ internal static class HeaderConstantsReader
                 enums.Add(place);
             }
             else if (AnyEnum.IsMatch(line))
+            {
                 NotPlain("the status enum opens with `enum {` alone on its line, and closes with `};`");
+            }
             else if (Define.Match(line) is { Success: true } define)
+            {
                 Add(define, null, place, constants, NotPlain);
+            }
             else if (AnyDefine.Match(line) is { Success: true } other && !NotConstants.Contains(other.Groups["name"].Value))
+            {
                 NotPlain("a constant is `#define LOUM_NAME <integer>` or `(-<integer>)` in decimal, with an optional /* comment */ and no computation");
+            }
         }
         if (inEnum is not null) problems.Add(new HeaderProblem("LOUM1201", path, inEnum.Line, $"the enum never closes with `}};` {Rule}"));
     }
@@ -159,9 +173,13 @@ internal static class HeaderConstantsReader
     private static void Add(Match match, Place? inEnum, Place place, List<Constant> constants, Action<string> notPlain)
     {
         if (!long.TryParse(match.Groups["value"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+        {
             notPlain("its value doesn't fit a 64-bit integer");
+        }
         else if (inEnum is not null && value is < int.MinValue or > int.MaxValue)
+        {
             notPlain("a status is a 32-bit loum_status");
+        }
         else
         {
             var comment = match.Groups["comment"].Value.Trim();

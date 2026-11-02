@@ -104,7 +104,10 @@ public class GeneratedQueryTests
         var without = 0;
         foreach (var chunk in query)
         {
-            if (chunk.HasFacing) withFacing += chunk.Facing.Length;
+            if (chunk.HasFacing)
+            {
+                withFacing += chunk.Facing.Length;
+            }
             else
             {
                 Assert.True(chunk.Facing.IsEmpty);

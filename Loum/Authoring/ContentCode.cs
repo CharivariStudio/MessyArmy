@@ -42,8 +42,11 @@ internal sealed partial class ContentCode
         {
             if (table.Shape.Single) continue;
             if (DataKeys.Pascal(table.Shape.Key) == Baked)
+            {
                 throw new InvalidOperationException(
                     $"The section `{table.Shape.Key}` can't have handles: they would be a class {Baked}, the bake's own (decision 129). Rename it in its [Section].");
+            }
+
             foreach (var key in table.Keys)
                 if (DataKeys.HandleRefusal(table.Shape.Key, key) is { } refusal) throw new InvalidOperationException(refusal);
         }
@@ -62,16 +65,29 @@ internal sealed partial class ContentCode
         text.Append(CultureInfo.InvariantCulture, $"            var {Builder} = new global::Loum.Authoring.GameDataBuilder({TypeName(game)}.Definition);\n");
         // Every id and key first: a one-block section's fields may name them too.
         foreach (var table in data.Tables)
+        {
             if (!table.Shape.Single)
+            {
                 text.Append(CultureInfo.InvariantCulture,
                     $"            var {Ids(table.Shape.Key)} = {Builder}.Section<{TypeName(table.Shape.Type)}>([{string.Join(", ", table.Keys.Select(Text))}]);\n");
+            }
+        }
+
         foreach (var word in data.Words)
+        {
             if (word.KeyedBy is not null)
+            {
                 text.Append(CultureInfo.InvariantCulture,
                     $"            var {Keys(word.Key)} = {Builder}.Keys<{TypeName(word.Type)}>([{string.Join(", ", data.KeyNames(word).Select(Text))}]);\n");
+            }
+        }
+
         foreach (var table in data.Tables)
+        {
             if (table.Shape.Single)
                 text.Append(CultureInfo.InvariantCulture, $"            {Builder}.Settings({table.Code(0, code)});\n");
+        }
+
         foreach (var table in data.Tables)
         {
             if (table.Shape.Single) continue;
@@ -80,8 +96,10 @@ internal sealed partial class ContentCode
                 text.Append(CultureInfo.InvariantCulture, $"            {Builder}.Entry({Ids(table.Shape.Key)}[{i}], {table.Code(i, code)});\n");
                 var looks = data.Looks.Of(table.Shape.Key, i);
                 if (looks.Count > 0)
+                {
                     text.Append(CultureInfo.InvariantCulture,
                         $"            {Builder}.Look({Ids(table.Shape.Key)}[{i}], [{string.Join(", ", looks.Select(v => $"({Text(v.Field)}, {Text(Looks.Name(v.Type))}, {Text(v.Value)})"))}]);\n");
+                }
             }
         }
         text.Append(CultureInfo.InvariantCulture, $"            return {Builder}.Build();\n");
@@ -146,6 +164,7 @@ internal sealed partial class ContentCode
     {
         var text = new StringBuilder("\"");
         foreach (var c in value)
+        {
             text.Append(c switch
             {
                 '"' => "\\\"",
@@ -156,6 +175,8 @@ internal sealed partial class ContentCode
                 _ when char.IsControl(c) || char.IsSurrogate(c) || c > '~' => $"\\u{(int)c:x4}",
                 _ => c.ToString(),
             });
+        }
+
         return text.Append('"').ToString();
     }
 

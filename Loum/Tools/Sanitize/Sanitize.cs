@@ -27,7 +27,7 @@ Run("dotnet", $"msbuild \"{Path.Combine(root, "Loum", "Loum.csproj")}\" -t:LoumB
 // The runtime of the toolchain that built the library, as its clang's linker picks it for this
 // machine: another clang's wouldn't match the library.
 var llvm = File.ReadAllLines(Path.Combine(nativeBuild, "CMakeCache.txt"))
-    .First(l => l.StartsWith("LOUM_LLVM_DIR:")).Split('=', 2)[1];
+    .First(l => l.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal)).Split('=', 2)[1];
 var runtime = Capture(Path.Combine(llvm, "bin", "clang"), "-print-file-name=libclang_rt.asan.so").Trim();
 if (!File.Exists(runtime))
 {

@@ -44,14 +44,21 @@ public static class MessyStart
         }
         var expected = data.Settings<StartSettings>().Factions;
         if (count != expected)
+        {
             throw new ArgumentException(
                 $"Pick {expected} faction{(expected == 1 ? "" : "s")} (`start.factions`): {count} {(count == 1 ? "is" : "are")} picked.", nameof(factions));
+        }
         // The data's order: the spawn order is the units' order in the world.
         var start = SimStart.Empty;
         for (var i = 0; i < ids.Length; i++)
+        {
             if (picked[i])
+            {
                 foreach (var (unit, recruits) in data.Entry(ids[i]).Recruits)
                     start = start.Spawn(unit, recruits);
+            }
+        }
+
         return start;
     }
 }

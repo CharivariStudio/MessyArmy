@@ -24,9 +24,10 @@ if (!File.Exists(exe))
     return 1;
 }
 
-var files = new[] { "src", "tests" }   // our sources and the native tests (decision 128)
+string[] folders = ["src", "tests"];   // our sources and the native tests (decision 128)
+var files = folders
     .SelectMany(folder => Directory.GetFiles(Path.Combine(native, folder), "*.*", SearchOption.AllDirectories))
-    .Where(f => f.EndsWith(".cpp") || f.EndsWith(".hpp"))
+    .Where(f => f.EndsWith(".cpp", StringComparison.Ordinal) || f.EndsWith(".hpp", StringComparison.Ordinal))
     .Order(StringComparer.Ordinal)
     .ToArray();
 var list = string.Join(" ", files.Select(f => $"\"{f}\""));

@@ -10,6 +10,7 @@ namespace Loum.Benchmarks;
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Monitoring, iterationCount: 10)]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "BenchmarkDotNet disposes it in the cleanup it calls.")]
 public class SpawnBenchmarks
 {
     private Units _units = null!;   // set by [IterationSetup] before each run

@@ -2018,6 +2018,43 @@ Three levels, from the most reliable to the least:
   `.git-blame-ignore-revs` so `git blame` skips it. `dotnet format`'s whitespace rules only
   (layout left to each writer: two shapes of the same call both pass) and Rider's formatter in CI
   through `jb cleanupcode` (heavy, slow, tied to JetBrains' tools) were set aside.
+- **`latest-recommended` as errors, the few rules that help added, those our conventions contradict
+  off by path** (decided 2026-11-02, decision 133). Measured on the code of b3:
+  `latest-recommended` finds some 240 items, nearly all from two rules our own conventions
+  contradict, and `latest-all` some 730, its extra rules design advice (override `Equals` on every
+  struct, nest no type, make types internal) whose bug-hunting ones (CA2213, CA1065, CA2000,
+  CA1062) found nothing real: a world freed through `Release`, `Dispose` refusing during a loop on
+  purpose (decision 55). So `.editorconfig` raises CA1307 (a string comparison names its
+  `StringComparison`: the culture-sensitive default is a determinism hole, D7) and turns off CA1051
+  (data and components are public fields by design, decisions 42 and 88, LOUM1212) and, in the
+  test projects, CA1707 (test names are sentences), CA1307 (an assertion's text never ships) and
+  CA1711 (xUnit's collection definitions end in `Collection`), each with its reason beside it. The
+  other findings are fixed in this step: culture named in formatting, `World.Dispose` suppressing
+  its own finalization, `InsufficientMemoryException` for native memory running out (an
+  `OutOfMemoryException`, which the runtime reserves). What stays is suppressed at its line with
+  why: `Single` and `Integer` keep their names, the data's words; `World.Release`, the Sim's
+  `Dispose`, suppresses finalization too. Doc comments are required on the public API of `Loum` and `Messy.Game` only. A bug rule of
+  `latest-all` is added one line at a time once it would catch something. `latest-all` with its
+  noise turned off (a long list, and a new SDK's rules breaking the build) and warnings with errors
+  from CI only (local and CI builds disagreeing, unlike every other check) were set aside.
+- **`var` everywhere, braces around a statement that spans lines** (decided 2026-11-02, decision
+  134). The `.editorconfig` enforces what the code already does (file-scoped namespaces,
+  `_camelCase` instance fields, PascalCase `const` and `static readonly`, no unused `using`,
+  `readonly` where a field never changes, access modifiers written, internal classes sealed,
+  CA1852) and one rule more: a body on more than one line has braces
+  (`csharp_prefer_braces = when_multiline`), so a line added under an unbraced `if` can't seem
+  inside it:
+  ```csharp
+  if (key is null) return;                     // one line: no braces
+  if (DataKeys.Pascal(section) == Baked)
+  {
+      throw new InvalidOperationException(...);   // spans lines: braces
+  }
+  ```
+  `var` is allowed wherever C# takes it; a name says what it holds, which review checks (X1).
+  Measured on the code of b3: 89 bodies get braces, nothing else moves. Explicit types where the
+  analyzer can't see the type (1,281 rewrites, generic types spelled out) and `var` with no rule on
+  braces were set aside.
 
 - **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
   `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95`: coverlet's C# and the

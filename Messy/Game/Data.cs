@@ -28,9 +28,13 @@ public partial struct FactionEntry
     private static void Check(in FactionEntry faction, Id<FactionEntry> self, DataCheck check)
     {
         foreach (var (unit, _) in faction.Recruits)
+        {
             if (!check.Data.Chain(unit).Contains(self))
+            {
                 check.Error(nameof(Recruits), unit,
                     $"`{check.Data.Key(unit)}` isn't a `{check.Data.Key(self)}`: its `is` chain doesn't reach this faction.");
+            }
+        }
     }
 }
 

@@ -174,9 +174,12 @@ public sealed class Query : IDisposable
     public void Dispose()
     {
         if (_looping)
+        {
             throw new InvalidOperationException(
                 "A Query can't be disposed during its own loop: the current chunk points into it. " +
                 "Dispose it after the loop (decision 55).");
+        }
+
         if (Id == 0) return;
         if (!_world.IsDisposed) Status.Check(Native.loum_ecs_query_free(_world.Handle, Id), "Freeing a query");   // ends its loop
         Id = 0;
@@ -197,9 +200,12 @@ public sealed class Query : IDisposable
     private bool Next(int loop)
     {
         if (!_looping || loop != _loop)
+        {
             throw new InvalidOperationException(
                 "This enumerator's loop has ended (a copy of an enumerator, used after its loop): iterate the query with " +
                 "foreach, and don't keep or copy its enumerator (decision 57).");
+        }
+
         Status.Check(Native.loum_ecs_iter_next(_world.Handle, Id, ref _chunk, out var more), "Iterating a query");
         return more;
     }

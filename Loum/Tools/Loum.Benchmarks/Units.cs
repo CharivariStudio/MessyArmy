@@ -14,8 +14,8 @@ public struct Speed
 [State]
 public struct Position
 {
-    public long X,
-        Y;
+    public long X;
+    public long Y;
 }
 
 [State]
@@ -27,8 +27,8 @@ public struct NeedValue
 [SharedTrait]
 public struct NeedLimits
 {
-    public long Max,
-        PerTick;
+    public long Max;
+    public long PerTick;
 }
 
 [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]

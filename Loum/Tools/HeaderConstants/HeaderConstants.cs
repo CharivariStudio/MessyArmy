@@ -115,11 +115,10 @@ internal static class HeaderConstantsReader
 
         // Two constants that would get one C# name (LOUM_MAX_TERMS twice, or LOUM_MAX__TERMS): the first wins.
         var kept = new List<Constant>();
-        foreach (
-            var group in constants
-                .Where(constant => constant.Enum is null || constant.Enum == statusEnum)
-                .GroupBy(constant => (IsStatus: constant.Enum is not null, Member: Pascal(constant.Name)))
-        )
+        var byName = constants
+            .Where(constant => constant.Enum is null || constant.Enum == statusEnum)
+            .GroupBy(constant => (IsStatus: constant.Enum is not null, Member: Pascal(constant.Name)));
+        foreach (var group in byName)
         {
             var first = group.First();
             kept.Add(first);

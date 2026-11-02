@@ -10,16 +10,18 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public class PairTests
 {
+    // per entity: copied at spawn
     private struct NeedValue
     {
         public long Value;
-    } // per entity: copied at spawn
+    }
 
+    // shared: stays on the prefab
     private struct NeedLimits
     {
-        public long Min,
-            Max;
-    } // shared: stays on the prefab
+        public long Min;
+        public long Max;
+    }
 
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {

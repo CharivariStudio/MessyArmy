@@ -246,7 +246,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             else if (target is not null)
                 Report(problem!, at, $"{display}.{field.Name}", target); // !: set whenever there's no code
             else
-                Report(problem!, at, display, field.Name);
+                Report(problem!, at, display, field.Name); // !: set whenever there's no code
         }
 
         return new Declaration(
@@ -367,12 +367,12 @@ public sealed class DataGenerator : IIncrementalGenerator
                 problem = Diagnostics.NoUnit;
                 return null;
             }
-            var kind = unit.AttributeClass!.Name switch
+            var kind = unit.AttributeClass!.Name switch // !: matched by name above
             {
                 "CountAttribute" => "Integer",
                 "PercentAttribute" => "Percent",
                 _ => null,
-            }; // !: matched by name above
+            };
             if (kind is null)
                 return null;
             return $"{Ns}Field.Number<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("long")}, {Get()})";
@@ -388,11 +388,11 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             }
             if (
-                unit.AttributeClass!.Name != "RateAttribute"
+                unit.AttributeClass!.Name != "RateAttribute" // !: matched by name above
                 || EnumMember(unit.ConstructorArguments.FirstOrDefault()) is not { } kind
             )
             {
-                return null; // !: matched by name above
+                return null;
             }
 
             return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Rate")}, {Get()})";
@@ -417,10 +417,10 @@ public sealed class DataGenerator : IIncrementalGenerator
         {
             if (
                 map.TypeArguments[1].SpecialType != SpecialType.System_Int64
-                || unit is not null && unit.AttributeClass!.Name != "CountAttribute"
+                || unit is not null && unit.AttributeClass!.Name != "CountAttribute" // !: matched by name above
             )
             {
-                return null; // !: matched by name above
+                return null;
             }
 
             if (map.TypeArguments[0] is not INamedTypeSymbol section || !IsEntrySection(section))
@@ -559,12 +559,11 @@ public sealed class DataGenerator : IIncrementalGenerator
         var ordered = found.OrderBy(d => d.FullName, StringComparer.Ordinal).ToList();
         var shared = new HashSet<Declaration>();
         // A key is declared once among sections, and once among words.
-        foreach (
-            var same in ordered
-                .Where(d => d.Problems.Items.IsEmpty)
-                .GroupBy(d => (d.IsWord, d.Key))
-                .Where(g => g.Count() > 1)
-        )
+        var sameKeys = ordered
+            .Where(d => d.Problems.Items.IsEmpty)
+            .GroupBy(d => (d.IsWord, d.Key))
+            .Where(g => g.Count() > 1);
+        foreach (var same in sameKeys)
         {
             var both = same.ToList();
             foreach (var declaration in both)

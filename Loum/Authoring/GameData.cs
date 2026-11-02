@@ -208,10 +208,8 @@ public sealed class GameData
             table.Read(0, new DataValue(block.Range, table.Shape.Key, quoted: false), block, reader);
             return;
         }
-        var required = table
-            .Shape.Fields.Where(static field => field.Required)
-            .Select(static field => $"`{field.Name}`")
-            .ToList();
+        var fields = table.Shape.Fields;
+        var required = fields.Where(static field => field.Required).Select(static field => $"`{field.Name}`").ToList();
         if (required.Count > 0)
         {
             reader.Diagnostics.Error(
@@ -329,9 +327,8 @@ public sealed class GameData
                 dump.Entry(path);
                 table.Dump(i, path, dump);
                 // By field, not as written: reordering a `look:` map changes nothing.
-                foreach (
-                    var look in Looks.Of(table.Shape.Key, i).OrderBy(static look => look.Field, StringComparer.Ordinal)
-                )
+                var looks = Looks.Of(table.Shape.Key, i).OrderBy(static look => look.Field, StringComparer.Ordinal);
+                foreach (var look in looks)
                 {
                     dump.Line(
                         $"{path}.look.{DataDump.Key(look.Field)}",

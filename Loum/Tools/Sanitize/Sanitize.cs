@@ -64,8 +64,11 @@ return 0;
 static string FindRoot()
 {
     for (var dir = new DirectoryInfo(Environment.CurrentDirectory); dir != null; dir = dir.Parent)
+    {
         if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx")))
             return dir.FullName;
+    }
+
     throw new InvalidOperationException("Run from inside the Messy repo (no Messy.slnx found above).");
 }
 

@@ -40,8 +40,8 @@ public sealed class BakeTests
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
     private static readonly MetadataReference[] References =
     [
-        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator) // !: set by every .NET host
+        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!) // !: set by every .NET host
+            .Split(Path.PathSeparator)
             .Select(static path => MetadataReference.CreateFromFile(path)),
         MetadataReference.CreateFromFile(typeof(GameData).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(BakeTests).Assembly.Location),

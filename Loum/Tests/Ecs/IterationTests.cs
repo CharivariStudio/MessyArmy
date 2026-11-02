@@ -18,8 +18,8 @@ public class IterationTests
 
     private struct NeedLimits
     {
-        public long Min,
-            Max;
+        public long Min;
+        public long Max;
     }
 
     private struct Asleep

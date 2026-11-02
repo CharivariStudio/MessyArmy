@@ -40,7 +40,7 @@ var list = string.Join(" ", files.Select(f => $"\"{f}\""));
 
 using var process = Process.Start(
     new ProcessStartInfo(exe, (check ? "--dry-run --Werror " : "-i ") + list) { WorkingDirectory = native }
-)!;
+)!; // !: null only when an existing process is reused, never for a new file
 process.WaitForExit();
 if (process.ExitCode != 0)
 {
@@ -57,14 +57,17 @@ return 0;
 static string FindRoot()
 {
     for (var dir = new DirectoryInfo(Environment.CurrentDirectory); dir != null; dir = dir.Parent)
+    {
         if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx")))
             return dir.FullName;
+    }
+
     throw new InvalidOperationException("Run from inside the Messy repo (no Messy.slnx found above).");
 }
 
 static string Capture(string file, string arguments)
 {
-    using var process = Process.Start(new ProcessStartInfo(file, arguments) { RedirectStandardOutput = true })!;
+    using var process = Process.Start(new ProcessStartInfo(file, arguments) { RedirectStandardOutput = true })!; // !: as above
     var text = process.StandardOutput.ReadToEnd();
     process.WaitForExit();
     if (process.ExitCode != 0)

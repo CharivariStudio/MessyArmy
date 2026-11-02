@@ -63,8 +63,9 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(start =>
         {
             // Loum's own: another assembly declaring the same name doesn't turn the rules off.
-            var loopScoped = start
-                .Compilation.GetTypesByMetadataName(LoopScoped)
+            var compilation = start.Compilation;
+            var loopScoped = compilation
+                .GetTypesByMetadataName(LoopScoped)
                 .FirstOrDefault(type => type.ContainingAssembly.Name == "Loum");
             if (loopScoped is null)
                 return; // Loum isn't referenced: no chunk to check

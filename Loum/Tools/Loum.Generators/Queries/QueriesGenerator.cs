@@ -358,12 +358,11 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     private static void Emit(SourceProductionContext output, ImmutableArray<QueryModel> found)
     {
         // Once per declaration, in a stable order (G2).
-        foreach (
-            var query in found
-                .GroupBy(model => model.FullName)
-                .Select(group => group.First())
-                .OrderBy(model => model.FullName, StringComparer.Ordinal)
-        )
+        var queries = found
+            .GroupBy(model => model.FullName)
+            .Select(group => group.First())
+            .OrderBy(model => model.FullName, StringComparer.Ordinal);
+        foreach (var query in queries)
         {
             foreach (var problem in query.Problems)
             {

@@ -184,7 +184,7 @@ public sealed class DataGeneratorTests
                 namespace Loum.Authoring.Probe;
                 [Section("probes")] public partial struct ProbeEntry { }
                 """,
-                "namespace Loum.Ecs; public sealed class World { }"
+                "namespace Loum.Ecs; public sealed class World { }" // what makes an assembly the engine
             )
-        ); // what makes an assembly the engine
+        );
 }

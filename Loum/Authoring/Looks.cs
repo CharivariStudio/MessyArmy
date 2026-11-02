@@ -91,9 +91,9 @@ internal sealed partial class Looks
         if (map is null)
         {
             _diagnostics.Error(
-                look!.Range,
+                look!.Range, // !: not null, the switch's arms
                 "`look` is a map of the values its schema asks for: `look: { name: Goblin }`."
-            ); // !: not null, the switch's arms
+            );
             return;
         }
         foreach (var (name, value) in map.Pairs)

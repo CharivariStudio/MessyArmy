@@ -136,11 +136,10 @@ public class NativeSignatureTests
                 continue;
             }
 
-            foreach (
-                var constant in constants
-                    .EnumerateArray()
-                    .Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl")
-            )
+            var enumConstants = constants
+                .EnumerateArray()
+                .Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl");
+            foreach (var constant in enumConstants)
             {
                 var name = constant.GetProperty("name").GetString()!; // !: every constant has a name
                 if (!name.StartsWith("LOUM_", StringComparison.Ordinal))

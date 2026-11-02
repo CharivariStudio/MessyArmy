@@ -29,8 +29,8 @@ public class AllocationTests
     public void The_guard_sees_a_managed_allocation()
     {
         var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
-            AllocationGuard.AssertNone(() => GC.KeepAlive(new int[4]), times: 10)
-        ); // escapes: never on the stack
+            AllocationGuard.AssertNone(() => GC.KeepAlive(new int[4]), times: 10) // escapes: never on the stack
+        );
         Assert.Contains("managed bytes", error.Message);
         Assert.DoesNotContain(" 0 managed bytes", error.Message);
     }

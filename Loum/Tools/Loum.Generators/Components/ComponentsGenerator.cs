@@ -153,11 +153,8 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     {
         var registered = new List<Component>();
         // Ordinal order of the full name: stable whatever the files' order, so ids are too.
-        foreach (
-            var same in found
-                .GroupBy(component => component.FullName)
-                .OrderBy(group => group.Key, StringComparer.Ordinal)
-        )
+        var byName = found.GroupBy(component => component.FullName).OrderBy(group => group.Key, StringComparer.Ordinal);
+        foreach (var same in byName)
         {
             var marks = same.ToList();
             var kinds = marks.Select(component => component.Kind).Distinct().ToList();

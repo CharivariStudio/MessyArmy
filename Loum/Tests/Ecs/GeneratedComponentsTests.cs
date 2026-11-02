@@ -5,11 +5,11 @@ namespace Loum.Tests.Ecs;
 
 // Marked components of the test assembly, one of each kind plus a record struct and a nested one:
 // Loum.Generators registers them in Loum.Tests.LoumComponents.Register (decisions 42 and 43).
-[Loum.Ecs.Trait]
+[Loum.Ecs.Trait] // spelled out: xunit has a [Trait] too
 public struct Speed
 {
     public long MilliTilesPerTick;
-} // spelled out: xunit has a [Trait] too
+}
 
 [State]
 public struct Hunger
@@ -23,8 +23,8 @@ public struct Hunger
 [SharedTrait]
 public struct HungerLimits
 {
-    public long Min,
-        Max;
+    public long Min;
+    public long Max;
 }
 
 [SharedState]
@@ -43,12 +43,12 @@ public readonly record struct Facing(long X, long Y);
 public static class Wrapper
 {
     [State]
-    internal struct NestedTimer
+    internal struct NestedTimer // nested, internal: reachable
     {
         public int Ticks = 0;
 
         public NestedTimer() { }
-    } // nested, internal: reachable
+    }
 }
 
 /// <summary>

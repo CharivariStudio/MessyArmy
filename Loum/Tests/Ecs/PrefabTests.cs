@@ -12,16 +12,18 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public class PrefabTests
 {
+    // per entity: copied at spawn
     private struct Hunger
     {
         public long Value;
-    } // per entity: copied at spawn
+    }
 
+    // shared: stays on the prefab
     private struct HungerLimits
     {
-        public long Min,
-            Max;
-    } // shared: stays on the prefab
+        public long Min;
+        public long Max;
+    }
 
     private struct Speed
     {

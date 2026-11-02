@@ -330,7 +330,9 @@ public sealed class World : IDisposable
     }
 
     private static string PathOf(Type type) =>
-        type.FullName!.Replace(".", "::", StringComparison.Ordinal).Replace("+", "::", StringComparison.Ordinal);
+        type.FullName! // !: a registered component is a declared type, which has one
+            .Replace(".", "::", StringComparison.Ordinal)
+            .Replace("+", "::", StringComparison.Ordinal);
 
     // Flecs names exist in dev builds only (Messy::Game::NeedValue); release entities are anonymous.
     private static byte[] NameBytes(string name)

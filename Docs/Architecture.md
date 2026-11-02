@@ -1135,6 +1135,22 @@ back into C# everywhere.
   panel of every unit's status needs no tags: the levels are in decision 159's columns, which the
   snapshot copies out. Set aside: counts only (the event stream unread until s4, nothing in s1
   showing it) and a table per state (the tick and units repeated, no information the counts lack).
+- **A new unit's first level comes from its starting value, before its first decay** (decided
+  2026-11-02, decision 164). Placed after tick 1's decay, identical units starting at a bound
+  split by phase: heat starts at 50 %, warm's bound, so the goblin whose phase loses a point on
+  tick 1 started cold and the others warm, for the 40 seconds the margin then kept them apart, a
+  difference no designer wrote and that s4's grants would turn into a penalty for one recruit.
+  A placing instance of the levels pass now runs after the stats system and before the decay,
+  only on ticks something spawned (`World.Spawned`, as the stats system), placing units with no
+  level yet: their first level is the one their value, modifiers included once s3 adds them,
+  starts in. Decision 161 otherwise stands: the level is entered from none, with its event. The
+  phase itself stays (decisions 143 and 145): identical units lose their points spread over the
+  period, so they don't all cross a threshold on the same tick. Set aside: keeping the placement
+  after the decay (identical units in different states, and a hidden rule never to start a stat
+  at a bound, which `GD.yaml` already breaks) and removing the phase, every remainder starting at
+  0 (simpler, but identical units crossing thresholds together, variety then to come from the
+  data or randomness at spawn, as RimWorld randomizes starting needs; and a stat starting at a
+  bound would still be placed below it after the first decay).
 - **Promotion rules.** A word starts in `Messy.Game` and moves to `Loum.Core` only once a
   second game (the RTS) needs it; `storage`, `carrier`, harvesting, construction and `producer`
   are the likely candidates. A loop or algorithm that turns out hot moves into a C++ kernel, and

@@ -7,14 +7,29 @@ namespace Loum.Core;
 /// moves a unit up while its stat reaches the next level's bound and down while it's below its
 /// level's bound minus the margin, so a value at a bound doesn't flicker; a unit with no level yet
 /// enters the one its value is in. Each change is a <see cref="LevelChanged"/> event (decision 162).
+/// A placing instance, run before the decay (decision 164), only places new units, on the ticks
+/// something spawned, so a unit's first level comes from its starting value.
 /// </summary>
 internal sealed class LevelsSystem : ISystem
 {
+    private readonly World _world;
     private readonly (SimContent.StateInfo Info, Query Query)[] _states; // one query each: fixed targets keep it cached
     private readonly Events<LevelChanged> _changes;
+    private readonly bool _placing;
 
-    public LevelsSystem(World world, IReadOnlyList<SimContent.StateInfo> states, Events<LevelChanged> changes)
+    // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped, so losing
+    // it (a load) costs one redundant pass, never a missed or repeated event.
+    private long _seen; // World.Spawned at the last placing pass
+
+    public LevelsSystem(
+        World world,
+        IReadOnlyList<SimContent.StateInfo> states,
+        Events<LevelChanged> changes,
+        bool placing = false
+    )
     {
+        _world = world;
+        _placing = placing;
         _states = new (SimContent.StateInfo, Query)[states.Count];
         for (var i = 0; i < states.Count; i++)
         {
@@ -33,6 +48,13 @@ internal sealed class LevelsSystem : ISystem
 
     public void Run(in Tick tick)
     {
+        if (_placing)
+        {
+            if (_world.Spawned == _seen)
+                return; // nothing new to place: most ticks
+            _seen = _world.Spawned;
+        }
+
         for (var state = 0; state < _states.Length; state++)
         {
             var (info, query) = _states[state];
@@ -44,6 +66,8 @@ internal sealed class LevelsSystem : ISystem
                 for (var i = 0; i < levels.Length; i++)
                 {
                     var from = levels[i].Index;
+                    if (_placing && from >= 0)
+                        continue; // placed already: the pass after the decay moves it
                     var to = Level(info.Bounds, info.Margin, from, values[i]);
                     if (to == from)
                         continue;

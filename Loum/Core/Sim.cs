@@ -35,7 +35,7 @@ public sealed class Sim : IDisposable
     private readonly SimContent _content;
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
-    private readonly ISystem[] _after; // Loum's, after the game's (decision 149): the stats, the decay, the levels
+    private readonly ISystem[] _after; // Loum's, after the game's (decisions 149 and 164): the stats, the new units' first levels, the decay, the levels
     private readonly SimEvents _events = new(); // decision 162
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
@@ -75,6 +75,7 @@ public sealed class Sim : IDisposable
             _after =
             [
                 new StatsSystem(_world, _content.StatKeys),
+                new LevelsSystem(_world, _content.StateInfos, levelChanges, placing: true), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys),
                 new LevelsSystem(_world, _content.StateInfos, levelChanges),
             ];
@@ -160,7 +161,8 @@ public sealed class Sim : IDisposable
     /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
     /// one's; then every system's <see cref="ISystem.Run"/>, in the order they were added; then Loum's
-    /// own (decisions 149 and 159): the stats system, every stat's decay, every state's levels. A
+    /// own (decisions 149, 159 and 164): the stats system, the new units' first levels, every stat's
+    /// decay, every state's levels. A
     /// game's systems read the stats and levels as the last tick left them.
     /// </summary>
     public void Step()

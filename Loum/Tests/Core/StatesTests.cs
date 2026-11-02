@@ -181,6 +181,62 @@ public sealed class StatesTests
     }
 
     [Fact]
+    public void Identical_units_starting_at_a_bound_start_in_the_same_level()
+    {
+        // calm at 60 %, serene's bound, losing half a sim unit a tick: by phase, half the units lose
+        // their first point on tick 1. Placed before the decay (decision 164), all start serene.
+        var data = TestSims.Load(
+            Units.Replace(
+                "calm: { start: 70, decay: { amount: 1, every: 1s } }",
+                "calm: { start: 60, decay: { amount: 1, every: 10s } }",
+                StringComparison.Ordinal
+            ) + States
+        );
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 4));
+        Watcher? watcher = null;
+        sim.Add(setup => watcher = new Watcher(setup));
+
+        sim.Step();
+        sim.Step();
+
+        Assert.Equal(4, watcher!.Seen.Count); // !: Add ran the factory
+        Assert.All(watcher.Seen, s => Assert.Equal((2L, -1, 2), (s.Tick, s.Change.From, s.Change.To))); // serene, from none
+    }
+
+    [Fact]
+    public void A_unit_spawned_later_is_placed_from_its_starting_value_on_its_tick()
+    {
+        var data = TestSims.Load(
+            Units.Replace(
+                "calm: { start: 70, decay: { amount: 1, every: 1s } }",
+                "calm: { start: 60, decay: { amount: 1, every: 10s } }",
+                StringComparison.Ordinal
+            ) + States
+        );
+        using var sim = new Sim(1, data, SimStart.Empty);
+        var sage = sim.Content.PrefabOf(data.Find<UnitEntry>("sage"));
+        Watcher? watcher = null;
+        sim.Add(setup => new Spawner(setup.World, sage, onTick: 5, count: 4));
+        sim.Add(setup => watcher = new Watcher(setup));
+
+        for (var tick = 0; tick < 6; tick++)
+            sim.Step();
+
+        Assert.Equal(4, watcher!.Seen.Count); // !: Add ran the factory
+        Assert.All(watcher.Seen, s => Assert.Equal((6L, -1, 2), (s.Tick, s.Change.From, s.Change.To))); // placed on tick 5, read on 6
+    }
+
+    // Spawns units in the middle of a tick, as a game's recruitment would.
+    private sealed class Spawner(World world, Entity prefab, long onTick, int count) : ISystem
+    {
+        public void Run(in Tick tick)
+        {
+            if (tick.Number == onTick)
+                world.Spawn(prefab, new Entity[count]);
+        }
+    }
+
+    [Fact]
     public void A_change_comes_on_the_tick_the_value_passes_the_margin()
     {
         // calm loses exactly 5 a tick (100 every 20, reduced): 7_000 - 5t, below serene's 6_000

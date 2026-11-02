@@ -71,9 +71,9 @@ public static class DataCommands
 
     /// <summary>
     /// Bakes our content into C# (decisions 82 and 114): loads <paramref name="folder"/> as
-    /// <c>check</c> does and, if it has no error, writes <c>{ns}.BakedContent</c> to
+    /// <c>check</c> does and, if it has no error, writes <c>{ns}.BakedContent</c> and the handles to
     /// <paramref name="file"/>, rewriting it only when the code changed, so a build that bakes
-    /// recompiles only when the content did. Its reader is MSBuild (decision 125): every error and
+    /// recompiles only when the content, or an entry's line in the YAML (its handle's summary), did. Its reader is MSBuild (decision 125): every error and
     /// warning in MSBuild's format, then only the count of what has no code yet.
     /// </summary>
     private static int Bake(string folder, string file, string ns, GameDefinition game, string assets, TextWriter output)

@@ -55,8 +55,11 @@ public delegate void WordBaker<T>(in T data, WordBake bake) where T : struct, IW
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class SectionShape
 {
+    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204).</exception>
     private protected SectionShape(string key, bool single, Type type, IReadOnlyList<FieldShape> fields)
     {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
         Single = single;
         Type = type;
@@ -102,8 +105,11 @@ public sealed class SectionShape<T> : SectionShape where T : struct, ISectionDat
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class WordShape
 {
+    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204).</exception>
     private protected WordShape(string key, string? keyedBy, IReadOnlyList<Type> on, Type type, IReadOnlyList<FieldShape> fields)
     {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
         KeyedBy = keyedBy;
         On = on;
@@ -181,7 +187,10 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
         else if (word.Value is DataMap keys)
         {
             foreach (var (key, fields) in keys.Pairs)
+            {
+                DataKeys.Check(key, reader.Diagnostics);   // decision 131
                 values.AddPending(key.Text, reader.ReadFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}"));
+            }
         }
         else if (word.Value is not DataValue { IsNull: true })
         {

@@ -345,7 +345,9 @@ both until it retires. It differs in a few ways:
   (`recruits: { orc: 3 }`); a list when order matters or an item can repeat (effects,
   modifiers); `[a, b]` for a set of ids (`gathers: [tree, stump]`).
 - **One line when it fits**: `{ amount: 1, every: 10s }`.
-- **Ids are `snake_case`**: `goblin_shaman`, `berry_bush`.
+- **Ids are `snake_case`**: `goblin_shaman`, `berry_bush`: lowercase letters, digits and single
+  `_`, starting with a letter. Any other key is an error, with the one to write instead: the
+  developers name entries by these keys in code (`Units.GoblinShaman`).
 - **Quote colors**: `"#A05A3C"`.
 - **Durations land on whole ticks**: at 20 ticks per second, steps of `0.05s`.
 - **A need missing from a unit doesn't exist for it**: skeletons have no `hunger`, so they never

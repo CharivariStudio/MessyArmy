@@ -22,6 +22,34 @@ public sealed class Id<T> where T : struct, ISectionData<T>
 }
 
 /// <summary>
+/// An entry named in code by its key (decision 117): a generated handle, <c>Factions.Goblin</c>,
+/// resolved against the data in use by <see cref="GameData.Id{T}(EntryKey{T})"/>, the baked content
+/// or a YAML load alike, hot reload included. A class (decision 132): no zeroed handle with no key.
+/// It holds nothing of a load, so every sim and thread can share it.
+/// </summary>
+/// <typeparam name="T">The section's entry type, <c>FactionEntry</c>.</typeparam>
+public sealed class EntryKey<T> where T : struct, ISectionData<T>
+{
+    /// <summary>The handle of the entry keyed <paramref name="key"/>; the bake writes one per entry (decisions 129 and 130).</summary>
+    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case, so no data could have it (decision 131).</exception>
+    public EntryKey(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        Key = key;
+    }
+
+    /// <summary>The entry's key, as the data writes it: <c>goblin</c>.</summary>
+    public string Key { get; }
+
+    /// <summary>The handle as code names it: <c>Factions.Goblin</c>.</summary>
+    internal string Handle => $"{DataKeys.Pascal(T.Shape.Key)}.{DataKeys.Pascal(Key)}";
+
+    /// <summary>The entry as the data names it: <c>factions.goblin</c>.</summary>
+    public override string ToString() => $"{T.Shape.Key}.{Key}";
+}
+
+/// <summary>
 /// A map from entries of a section to a whole number, <c>recruits: { goblin: 3 }</c>, in the order
 /// of the entries' ids, so its order never depends on how the data writes it. A class, as
 /// <see cref="Id{T}"/> is (decision 103).

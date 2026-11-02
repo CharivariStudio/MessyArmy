@@ -139,6 +139,23 @@ public sealed class DataCommandsTests : IDisposable
     }
 
     [Fact]
+    public void Bake_refuses_an_entry_whose_handle_cant_be_named_at_its_key_and_writes_nothing()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n  factions: { is: brute, traits: {} }\n");
+        var file = Path.Combine(_folder.FullName, "Content.g.cs");
+
+        var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
+
+        Assert.Equal(1, code);
+        Assert.Equal($"""
+            {Path.Combine(_folder.FullName, "data.yaml")}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
+            Not baked: the data has 1 error(s).
+
+            """.Replace("\r\n", "\n"), output);
+        Assert.False(File.Exists(file));
+    }
+
+    [Fact]
     public void Bake_keeps_each_message_on_one_line()
     {
         Write("sim: { ticks_per_second: 20 }\nfactions:\n  orc: { is: \"no\\nwarning: here\", traits: {} }\n");

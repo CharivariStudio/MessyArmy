@@ -35,3 +35,4 @@ LOUM1213 | Loum.Data | Error | A data field has a key of its own
 LOUM1214 | Loum.Data | Error | Only a section of entries spawns
 LOUM1215 | Loum.Data | Error | A word's Bake has the generator's signature
 LOUM1216 | Loum.Data | Error | A section spawns through its attribute
+LOUM1217 | Loum.Data | Error | A section leaves the bake its class's name

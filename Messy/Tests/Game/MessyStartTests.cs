@@ -1,6 +1,7 @@
 using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
+using Messy.Content;
 using Messy.Game;
 using Messy.Tests.Data;
 
@@ -34,7 +35,7 @@ public sealed class MessyStartTests
 
     private static GameData Data => GameDataFileTests.Data;
 
-    private static Id<FactionEntry> Faction(string key) => Data.Find<FactionEntry>(key);
+    private static Id<FactionEntry> Faction(EntryKey<FactionEntry> key) => Data.Id(key);
 
     // The units and their need values, in the world's order, after one tick.
     private static Census Run(IReadOnlySet<Id<FactionEntry>> factions) => Run(Data, factions);
@@ -52,10 +53,10 @@ public sealed class MessyStartTests
     [Fact]
     public void The_picked_factions_start_with_their_recruits_and_each_unit_with_its_needs()
     {
-        var recruits = Data.Entry(Faction("goblin")).Recruits.Items.ToArray().Sum(r => r.Value) +
-                       Data.Entry(Faction("orc")).Recruits.Items.ToArray().Sum(r => r.Value);
+        var recruits = Data.Entry(Faction(Factions.Goblin)).Recruits.Items.ToArray().Sum(r => r.Value) +
+                       Data.Entry(Faction(Factions.Orc)).Recruits.Items.ToArray().Sum(r => r.Value);
 
-        var census = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("orc") });
+        var census = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Orc) });
 
         Assert.Equal(recruits, census.Units.Distinct().Count());
         Assert.Contains(10_000L, census.Values);   // hunger starts at 100 %
@@ -66,8 +67,8 @@ public sealed class MessyStartTests
     public void The_order_the_factions_are_picked_in_changes_nothing()
     {
         // Goblins and skeletons start with different needs, so the world's order of values tells them apart.
-        var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
-        var other = Run(new HashSet<Id<FactionEntry>> { Faction("skeleton"), Faction("goblin") });
+        var one = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Skeleton) });
+        var other = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Skeleton), Faction(Factions.Goblin) });
 
         Assert.Equal(one.Values, other.Values);
         Assert.Equal(one.Units, other.Units);
@@ -76,7 +77,7 @@ public sealed class MessyStartTests
     [Fact]
     public void Too_few_factions_are_refused()
     {
-        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin") }));
+        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin) }));
 
         Assert.StartsWith("Pick 2 factions (`start.factions`): 1 is picked.", error.Message);
     }
@@ -85,7 +86,7 @@ public sealed class MessyStartTests
     public void Too_many_factions_are_refused()
     {
         var error = Assert.Throws<ArgumentException>(() =>
-            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("orc"), Faction("troll") }));
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Orc), Faction(Factions.Troll) }));
 
         Assert.StartsWith("Pick 2 factions (`start.factions`): 3 are picked.", error.Message);
     }
@@ -98,7 +99,7 @@ public sealed class MessyStartTests
         Assert.NotNull(other);
 
         var error = Assert.Throws<ArgumentException>(() =>
-            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), other.Find<FactionEntry>("orc") }));
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), other.Id(Factions.Orc) }));
 
         Assert.StartsWith("A picked faction isn't one of this data's", error.Message);
     }
@@ -118,13 +119,13 @@ public sealed class MessyStartTests
         Assert.NotNull(other);
 
         Assert.Throws<ArgumentException>(() =>
-            MessyStart.Of(Data, new HashSet<Id<FactionEntry>>(new ByPlace()) { Faction("goblin"), other.Find<FactionEntry>("orc") }));
+            MessyStart.Of(Data, new HashSet<Id<FactionEntry>>(new ByPlace()) { Faction(Factions.Goblin), other.Id(Factions.Orc) }));
     }
 
     [Fact]
     public void A_null_pick_is_refused()
     {
-        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction("goblin"), null! }));
+        var error = Assert.Throws<ArgumentException>(() => MessyStart.Of(Data, new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), null! }));
 
         Assert.StartsWith("A picked faction isn't one of this data's", error.Message);
     }
@@ -152,8 +153,8 @@ public sealed class MessyStartTests
                 "The data written backwards has errors: " + string.Join("\n", load.Diagnostics.Where(d => d.Severity == Severity.Error)));
 
             Assert.Equal(Data.Dump(), backwards.Dump());
-            var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
-            var other = Run(backwards, new HashSet<Id<FactionEntry>> { backwards.Find<FactionEntry>("goblin"), backwards.Find<FactionEntry>("skeleton") });
+            var one = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Skeleton) });
+            var other = Run(backwards, new HashSet<Id<FactionEntry>> { backwards.Id(Factions.Goblin), backwards.Id(Factions.Skeleton) });
             Assert.Equal(one.Values, other.Values);
             Assert.Equal(one.Units, other.Units);
         }
@@ -168,8 +169,8 @@ public sealed class MessyStartTests
     {
         var baked = Messy.Content.BakedContent.Data;
 
-        var one = Run(new HashSet<Id<FactionEntry>> { Faction("goblin"), Faction("skeleton") });
-        var other = Run(baked, new HashSet<Id<FactionEntry>> { baked.Find<FactionEntry>("goblin"), baked.Find<FactionEntry>("skeleton") });
+        var one = Run(new HashSet<Id<FactionEntry>> { Faction(Factions.Goblin), Faction(Factions.Skeleton) });
+        var other = Run(baked, new HashSet<Id<FactionEntry>> { baked.Id(Factions.Goblin), baked.Id(Factions.Skeleton) });
 
         Assert.Equal(one.Values, other.Values);
         Assert.Equal(one.Units, other.Units);

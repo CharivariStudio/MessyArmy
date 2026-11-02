@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Loum.Authoring;
 using Loum.Values;
+using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Tests.Data;
@@ -70,9 +71,7 @@ public sealed partial class GameDataFileTests
     [Fact]
     public void A_goblins_hunger_is_read_in_sim_units()
     {
-        Assert.True(Data.TryFind<UnitEntry>("goblin", out var goblin));
-
-        var needs = Data.Entry(goblin).Traits.Keyed<NeedData>();
+        var needs = Data.Entry(Data.Id(Units.Goblin)).Traits.Keyed<NeedData>();
         var hunger = Assert.Single(needs.ToArray(), need => Data.Key(need.Key) == "hunger").Data;
         Assert.Equal(10_000, hunger.Start);                       // 100 %
         Assert.Equal(new Rate(50, 5 * Data.TicksPerSecond), hunger.Decay);   // 0.5 % every 5s

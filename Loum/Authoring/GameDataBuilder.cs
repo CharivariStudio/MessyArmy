@@ -44,7 +44,7 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A section's ids, in ordinal order as the loader numbers them: one id object per entry.</summary>
-    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice.</exception>
+    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
     public Id<T>[] Section<T>(string[] keys) where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(keys);
@@ -56,7 +56,7 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A keyed word's keys, in ordinal order: one key object each (decision 106).</summary>
-    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice.</exception>
+    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
     public WordKey<T>[] Keys<T>(string[] names) where T : struct, IWordData<T>
     {
         ArgumentNullException.ThrowIfNull(names);
@@ -244,8 +244,12 @@ public sealed class GameDataBuilder
             : throw new ArgumentException($"This id of `{T.Shape.Key}` isn't this builder's.", nameof(id));
     }
 
+    // In the loader's order and form (decisions 70 and 131): data built from literals has the keys a load would.
     private static void Ordered(string[] keys, string of, string parameter)
     {
+        foreach (var key in keys)
+            if (key is null || !DataKeys.IsSnakeCase(key))
+                throw new ArgumentException(key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}", parameter);
         for (var i = 1; i < keys.Length; i++)
             if (string.CompareOrdinal(keys[i - 1], keys[i]) >= 0)
                 throw new ArgumentException($"The keys of `{of}` are given once each, in ordinal order: {keys[i - 1]} then {keys[i]}.", parameter);

@@ -31,7 +31,7 @@ public sealed class DataGenerator : IIncrementalGenerator
     private const string SectionAttribute = "Loum.Authoring.SectionAttribute";
     private const string WordAttribute = "Loum.Authoring.WordAttribute";
 
-    private static readonly Regex KeyPattern = new("^[a-z][a-z0-9]*(_[a-z0-9]+)*$");
+    private static readonly Regex KeyPattern = new(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z");   // \z: `$` lets a final line break through
 
     /// <summary>Sets up the pipeline: the marked structs, then their files and the assembly's list.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -111,6 +111,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         else if (ExpectedName(key, isWord, single) is var expected && type.Name != expected)
             Report(Diagnostics.Name, place, display, key, expected);
 
+        // Decision 129: the handles of a section of entries are a class beside BakedContent.
+        if (!isWord && !single && key == "baked_content") Report(Diagnostics.BakedKey, place, display);
         if (spawns && single) Report(Diagnostics.SingleSpawns, place, display);
         // Spawning is the attribute's to say (decision 109): ISpawnData written by hand would let a
         // template be spawned with no Spawns anywhere.
@@ -355,7 +357,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.NotPartial, Diagnostics.Placement, Diagnostics.Name, Diagnostics.BadKey, Diagnostics.FieldType,
         Diagnostics.NoUnit, Diagnostics.NotASection, Diagnostics.ChainOrTraits, Diagnostics.NoSections,
         Diagnostics.CheckSignature, Diagnostics.NotAField, Diagnostics.KeyTaken, Diagnostics.SingleSpawns,
-        Diagnostics.BakeSignature, Diagnostics.SpawnsByHand,
+        Diagnostics.BakeSignature, Diagnostics.SpawnsByHand, Diagnostics.BakedKey,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)

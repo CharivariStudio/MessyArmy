@@ -89,4 +89,9 @@ internal static class Diagnostics
         "LOUM1216", "A section spawns through its attribute",
         "{0} implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109)",
         Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor BakedKey = new(
+        "LOUM1217", "A section leaves the bake its class's name",
+        "{0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key",
+        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 }

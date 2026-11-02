@@ -14,6 +14,19 @@
       }
     },
     {
+      Location: File0.cs: (20,49)-(20,66),
+      Message: BakedContentEntry declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1217,
+        Title: A section leaves the bake its class's name,
+        MessageFormat: {0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (13,44)-(13,56),
       Message: GenericEntry<T> is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,

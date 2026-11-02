@@ -61,7 +61,10 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   `GD.yaml` edit. `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error or warning fails the build at its
   YAML line (decisions 116 and 124); `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs>
-  <namespace>` does the same by hand, printing for MSBuild (decision 125). Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  <namespace>` does the same by hand, printing for MSBuild (decision 125). The bake also writes a handle per
+  entry beside `BakedContent` (`Messy.Content.Factions.Goblin`, an `EntryKey`); code names an entry
+  by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132). Every key in
+  the data is snake_case (decision 131). Messy's declarations of the data (`[Section]`, `[Word]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the

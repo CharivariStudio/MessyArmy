@@ -113,6 +113,7 @@ public sealed class DataGeneratorTests
             [Section("rocks")] public partial struct RockEntry { private static void Bake(in RockEntry r, WordBake bake) { } }   // a section has no Bake
             [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
             [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
+            [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
             """));
 
     [Fact]

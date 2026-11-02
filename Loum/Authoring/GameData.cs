@@ -42,6 +42,9 @@ public sealed class GameData
 
     internal Looks Looks { get; }
 
+    /// <summary>Where each entry's key is written, by section, in the order of the ids: for the handles' summaries (decision 129). Empty for baked data.</summary>
+    internal IReadOnlyDictionary<Type, SourceRange[]> Places { get; private init; } = new Dictionary<Type, SourceRange[]>();
+
     /// <summary>
     /// Reads every <c>*.yaml</c> under <paramref name="folder"/> (decision 70) with the game's
     /// declarations, checks it, and returns the data, or null with the errors.
@@ -109,8 +112,18 @@ public sealed class GameData
         var wordKeys = new Dictionary<Type, WordKeys>();
         foreach (var word in shapes.Words) wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
 
-        var data = new GameData(game, shapes, tables, wordKeys, reader.Links, reader.EntryTraits, looks, reader.TicksPerSecond ?? 0);
+        var data = new GameData(game, shapes, tables, wordKeys, reader.Links, reader.EntryTraits, looks, reader.TicksPerSecond ?? 0)
+        {
+            Places = tables.Where(static table => !table.Shape.Single)
+                .ToDictionary(static table => table.Shape.Type, table => set.Entries(table.Shape.Key).Select(static entry => entry.Key.Range).ToArray()),
+        };
         data.ReportCycles(diagnostics);
+        // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
+        foreach (var table in tables)
+            if (!table.Shape.Single)
+                for (var i = 0; i < table.Keys.Count; i++)
+                    if (DataKeys.IsSnakeCase(table.Keys[i]) && DataKeys.HandleRefusal(table.Shape.Key, table.Keys[i]) is { } refusal)
+                        diagnostics.Error(set.Entries(table.Shape.Key)[i].Key.Range, refusal);
         // Decision 94: a game's checks see data whose every field and id was read; on data with
         // errors a required field may be missing, and a check would only add noise.
         if (!diagnostics.HasErrors)
@@ -162,6 +175,15 @@ public sealed class GameData
     /// <summary>An entry, by its id.</summary>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
     public ref readonly T Entry<T>(Id<T> id) where T : struct, ISectionData<T> => ref Table<T>().Entries[Own(id)];
+
+    /// <summary>The id of a handle's entry (decision 117): <c>data.Id(Factions.Goblin)</c>, in the baked content or a YAML load alike.</summary>
+    /// <exception cref="InvalidOperationException">The data has no such entry: a hot reload removed it.</exception>
+    public Id<T> Id<T>(EntryKey<T> key) where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return TryFind<T>(key.Key, out var id) ? id
+            : throw new InvalidOperationException($"`{key.Handle}` expects `{key}`, which the data no longer has.");
+    }
 
     /// <summary>The id of the entry keyed <paramref name="key"/>, where a person typed the key: a test, a benchmark (decision 105).</summary>
     /// <exception cref="InvalidOperationException">No entry of the section is keyed <paramref name="key"/>.</exception>

@@ -88,6 +88,7 @@ internal sealed class DataSet
             if (DataParser.Parse(file, text, diagnostics) is not { } root) continue;
             foreach (var (key, value) in root.Pairs)
             {
+                DataKeys.Check(key, diagnostics);   // decision 131
                 if (!shapes.TryGetValue(key.Text, out var shape))
                 {
                     diagnostics.NotImplemented(key.Range, key.Text, key.Text, names);
@@ -164,6 +165,7 @@ internal sealed class DataSet
                 else lookSchemas.Add(section.Text, (id, fields));
                 continue;
             }
+            DataKeys.Check(id, diagnostics);   // decision 131: still read, so what names it isn't also an error
             if (firstAt.TryGetValue((section.Text, id.Text), out var earlier))
             {
                 diagnostics.Error(id.Range, $"`{id.Text}` is already in `{section.Text}` at {earlier.Range.Place}: an id is unique in its section across all files.");

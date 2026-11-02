@@ -73,7 +73,7 @@ Messy.Content         generated from GD.yaml at build time       C#, generated
 | `Loum` | C#, `net10` | one assembly, four namespaces: `Loum.Core` (the generic sim engine), `Loum.Authoring` (loads and checks `GD.yaml`, with YamlDotNet), `Loum.Ecs` (our Flecs binding), `Loum.Presentation` (what any presenter uses: presenter units, snapshot and events, the generic command envelope) |
 | `Messy.Game` | C# | Messy's own rules |
 | `Loum.Generators` | C# (Roslyn, `netstandard2.0`) | the generators: a game's constants from its data, queries, component registration |
-| `Messy.Content` | C# (generated) | our content, baked from `Messy/Data` by the build (`BakedContent.Data`, decisions 115 and 123); then the handles (decision 117), typed commands and command/event kinds |
+| `Messy.Content` | C# (generated) | our content, baked from `Messy/Data` by the build (`BakedContent.Data`, decisions 115 and 123) and its handles (`Factions.Goblin`, decisions 117 and 129 to 132); then typed commands and command/event kinds |
 | `loum_godot` | C# (Godot addon) | the Godot kit |
 | `loum` (CLI), `Tests` | C# | headless runs, checks, xUnit |
 
@@ -1055,7 +1055,7 @@ back into C# everywhere.
   decision 120 and adds each faction's `recruits`. `new Sim` refuses an id from another load
   (as `GameData.Own` does). A save writes each spawn as text (`units.goblin × 5`) and reads it
   back through the data: the text lives in the file, never in code, and its form is settled
-  with save and load. After the bake, the generated handles (`Content.Factions.Goblin`) replace
+  with save and load. After the bake, the generated handles (`Factions.Goblin`) replace
   even a test's `Find` (as typed keys: decision 117). Decision 77's strings (a typo found only at start, strings in code) and
   a second public type for the save's text form now (`SimStartRecord`, before save and load
   exist) were set aside.
@@ -1386,6 +1386,75 @@ back into C# everywhere.
   `factions.goblin`, which the data no longer has". The baked `Id` as the handle (only the baked
   data accepts it: no hot reload for code that uses handles, the "another load" error in every dev
   session) and no handles (decision 105's promise dropped, strings back in code) were set aside.
+- **A section's handles are a static class named after its key** (decided 2026-11-02, decision
+  129). The bake writes, beside `BakedContent` in its namespace, one static class per keyed
+  section, its name the section's key in PascalCase, each entry a property of the same form:
+  ```csharp
+  namespace Messy.Content;
+  public static class Factions
+  {
+      /// <summary><c>factions.goblin</c>, written at Messy/Data/GD.yaml:386.</summary>
+      public static EntryKey<FactionEntry> Goblin { get; } = new("goblin");
+  }
+
+  var goblin = data.Id(Factions.Goblin);   // `units.goblin` is `Units.Goblin`: one class per section
+  ```
+  It reads as the data does (`factions.goblin`, `Factions.Goblin`), one `using` reaches them all,
+  and `Data.cs` names nothing more. Each handle's summary is its place in the YAML, so hovering it
+  in Rider shows where the entry is written. A single section (`start`, `sim`) has no keys and
+  no class. A section keyed `baked_content` would take the bake's own class name: the generator
+  refuses it (LOUM1217). One `Keys` class holding them (`Keys.Factions.Goblin`: longer, for a clash the bake
+  can report) and classes named after the entry type (`FactionKeys`: no longer the data's name)
+  were set aside.
+- **Every entry of every keyed section gets a handle; word keys wait** (decided 2026-11-02,
+  decision 130). The bake writes a handle for each entry of each keyed section the loader reads
+  (`Factions.Goblin`, `Units.Troll`), and a section ported later gets its class with no step of
+  its own. A keyed word's keys (`needs: { hunger: ... }`, `WordKey<NeedData>`) get none yet:
+  nothing in code names one, and the system that first does (the needs system naming `sleep`)
+  settles their form, a word not being one section's (a `Needs` class could meet a section of the
+  same name). Loum's own tests keep `Find`, on data sets of their own. Word keys now too (a second
+  handle type and naming rule with no user) and handles only for sections that ask for them
+  (`Handles = true`: a section left out brings strings back) were set aside.
+- **Every key is snake_case, and the loader refuses a handle that can't be named** (decided
+  2026-11-02, decision 131). The loader refuses a section, entry or word key that isn't
+  snake_case (lowercase letters, digits and single `_`, starting with a letter), an error at its
+  line with the fix: "`Berry-Bush` isn't snake_case: write `berry_bush` ...". `check`, the build
+  and the language server say it alike, and the guide's "Ids are `snake_case`" becomes a rule.
+  snake_case maps one to one onto PascalCase, so no two keys of a section make the same handle:
+  each part capitalized, and a part starting with a digit keeps its `_` (`wave_2` → `Wave_2`), so
+  `a_2b` and `a2b` stay apart. `GameDataBuilder` refuses such a key too, and `EntryKey`'s
+  constructor.
+  What's left is a short fixed list the loader refuses at the entry's key, so `check` says it
+  too: a handle named as its own class (`units.units`, CS0542) or as a member every class has and
+  a static one would hide (`Equals`, `GetHashCode`, `GetType`, `MemberwiseClone`,
+  `ReferenceEquals`, `ToString`). A section or word declared with another key is refused by the
+  generator (LOUM1204) and by `SectionShape`'s and `WordShape`'s constructors. A handle's summary
+  holds its entry's line, so an edit that only moves entries (a comment added above) rebakes and
+  recompiles `Messy.Content` too: small, and only what references it. Mangled names (`_2ndWave`, `WheatSeed2`: renamed
+  without the designer knowing, and by sort order, so a new entry can rename another's handle)
+  and a skipped key with a warning (decision 124 fails the build on it anyway, with a vaguer
+  message and no rule `check` holds) were set aside.
+- **`EntryKey<T>` is a sealed class holding the key, looked up on each `data.Id`** (decided
+  2026-11-02, decision 132). In `Loum.Authoring`, with a public constructor (the handles are
+  generated in another assembly) that refuses a key the loader would (decision 131):
+  ```csharp
+  public sealed class EntryKey<T> where T : struct, ISectionData<T>
+  {
+      public EntryKey(string key) { ... }   // throws on a key that isn't snake_case
+      public string Key { get; }
+      public override string ToString() => $"{T.Shape.Key}.{Key}";   // factions.goblin
+  }
+  public Id<T> Id<T>(EntryKey<T> key) ...   // GameData: one dictionary read, or the decision 117 error
+  ```
+  A class, as `Id` and `WordKey` are (decisions 103 and 106): a struct always has a zeroed value
+  its constructor never checked (`default`, an array's slots, an unset field), with a null key
+  nullable analysis doesn't see and a message that can't name its handle. The key is a string,
+  on the heap either way: the class adds one small object per handle, made with its section's
+  others when the class is first touched. It holds nothing of a load, so a hot reload or a second
+  sim shares it safely, and nothing hot reads it: a handle becomes an `Id` once, at a start, a
+  system's setup or a test. A `readonly record struct` (the zeroed value), a cache of the last
+  data's `Id` in the handle (shared mutable state, an old load kept alive, for lookups nothing
+  repeats) and an enum per section (its `default` is entry 0, a real faction) were set aside.
 - **The start's picks are a set, as many as the data says** (decided 2026-11-01, decision 120).
   `MessyStart.Of(data, IReadOnlySet<Id<FactionEntry>> picks)`: a set, so no faction is picked
   twice by construction, and the count is the designer's, Messy's one-block section
@@ -2288,7 +2357,9 @@ building one prefab per entry with each word's `Bake`, an entity per need, `Loum
 bake (decision 118): b1, the `GameDataBuilder`, `Messy/Cli bake` and the canonical dump, the
 start's picks as a set (decisions 114, 119 and 120); b2, the build step: `Messy.Content` bakes
 `Messy/Data` before compilation through `Loum/Tools/Bake/Bake.targets`, each data error and
-warning failing the build at its line (decisions 115, 116 and 123 to 125). The rest of this file
+warning failing the build at its line (decisions 115, 116 and 123 to 125); b3, the handles: every
+key in snake_case, and a static class of `EntryKey`s per keyed section beside `BakedContent`,
+resolved by `data.Id(Factions.Goblin)` (decisions 117 and 129 to 132). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 
@@ -2303,7 +2374,7 @@ well-bounded native library. Evidence, all with checksum `FE177CCBAF40B02D` afte
 - `Samples/BindingTrial`: our own binding, a C++ kernel, MSVC/Clang/GCC native builds, Godot, and
   the performance measurements.
 
-Next, in order: b3, the handles (decision 117), then C# style by tools (decisions 121 and 122), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
+Next, in order: C# style by tools (decisions 121 and 122), then the needs system with Pure.DI and ZLogger (decisions 66 and 67), then the language
 server (decision 81). To decide when the code needs it: how condition and effect trees are
 stored; with the needs system, whether every write to a stat with limits goes through one
 clamping function (as SoftwareBrewer's `MinMaxProp` clamps on every set), so an effect between

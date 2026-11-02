@@ -184,15 +184,13 @@ public sealed class SimDataTests
         Assert.Equal(3, sim.World.Get<Speed>(sim.Content.PrefabOf(data.Find<TemplateEntry>("a"))).MilliTilesPerTick);
     }
 
-    [Theory]
-    [InlineData("this")]
-    [InlineData("_")]
-    [InlineData("goblin.shaman")]
-    public void An_entry_whose_key_is_no_plain_Flecs_name_still_builds(string key)
+    [Fact]
+    public void An_entry_keyed_as_Flecs_this_still_builds()
     {
-        var data = TestSims.Load(Units + $"\n  \"{key}\": {{ is: orc, traits: {{}} }}\n");
+        // snake_case (decision 131), and still no plain Flecs name: `this` is Flecs' own.
+        var data = TestSims.Load(Units + "\n  this: { is: orc, traits: {} }\n");
 
-        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>(key), 1));
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("this"), 1));
 
         Assert.Single(Instances(sim));
     }

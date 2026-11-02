@@ -5,21 +5,50 @@ namespace Loum.Tests.Ecs;
 
 // Marked components of the test assembly, one of each kind plus a record struct and a nested one:
 // Loum.Generators registers them in Loum.Tests.LoumComponents.Register (decisions 42 and 43).
-[Loum.Ecs.Trait] public struct Speed { public long MilliTilesPerTick; }   // spelled out: xunit has a [Trait] too
-[State] public struct Hunger
+[Loum.Ecs.Trait]
+public struct Speed
+{
+    public long MilliTilesPerTick;
+} // spelled out: xunit has a [Trait] too
+
+[State]
+public struct Hunger
 {
     public long Value;
-    [Tag] public struct Starving;   // nested in a component: named Hunger::Starving, a flat name (decision 44)
+
+    [Tag]
+    public struct Starving; // nested in a component: named Hunger::Starving, a flat name (decision 44)
 }
-[SharedTrait] public struct HungerLimits { public long Min, Max; }
-[SharedState] public struct FactionMorale { public long Bonus; }
-[Tag] public struct Asleep;
-[State] public readonly record struct Facing(long X, long Y);
+
+[SharedTrait]
+public struct HungerLimits
+{
+    public long Min,
+        Max;
+}
+
+[SharedState]
+public struct FactionMorale
+{
+    public long Bonus;
+}
+
+[Tag]
+public struct Asleep;
+
+[State]
+public readonly record struct Facing(long X, long Y);
 
 /// <summary>Holds a component, to test a nested one.</summary>
 public static class Wrapper
 {
-    [State] internal struct NestedTimer { public int Ticks = 0; public NestedTimer() { } }   // nested, internal: reachable
+    [State]
+    internal struct NestedTimer
+    {
+        public int Ticks = 0;
+
+        public NestedTimer() { }
+    } // nested, internal: reachable
 }
 
 /// <summary>
@@ -47,7 +76,7 @@ public class GeneratedComponentsTests
         Assert.Equal(ComponentKind.Tag, world.KindOf<Asleep>());
         Assert.Equal(ComponentKind.State, world.KindOf<Wrapper.NestedTimer>());
         Assert.Equal(ComponentKind.State, world.KindOf<Facing>());
-        Assert.Equal(ComponentKind.Tag, world.KindOf<Hunger.Starving>());   // in dev builds too: no scope
+        Assert.Equal(ComponentKind.Tag, world.KindOf<Hunger.Starving>()); // in dev builds too: no scope
     }
 
     [Fact]
@@ -87,8 +116,8 @@ public class GeneratedComponentsTests
         world.Set(goblin, new Hunger { Value = 5 });
         var second = world.Spawn(goblin);
 
-        Assert.Equal(100, world.Get<Hunger>(first).Value);    // its own copy
-        Assert.Equal(5, world.Get<Hunger>(second).Value);     // the prefab's value at its spawn
+        Assert.Equal(100, world.Get<Hunger>(first).Value); // its own copy
+        Assert.Equal(5, world.Get<Hunger>(second).Value); // the prefab's value at its spawn
     }
 
     [Fact]
@@ -100,7 +129,7 @@ public class GeneratedComponentsTests
         var unit = world.Spawn(goblin);
 
         world.SetShared(goblin, new FactionMorale { Bonus = 2 });
-        world.Set(goblin, new HungerLimits { Max = 9 });   // a new shared one: read through the prefab
+        world.Set(goblin, new HungerLimits { Max = 9 }); // a new shared one: read through the prefab
 
         Assert.Equal(2, world.Get<FactionMorale>(unit).Bonus);
         Assert.Equal(9, world.Get<HungerLimits>(unit).Max);
@@ -115,8 +144,8 @@ public class GeneratedComponentsTests
         world.Set(goblin, hunger, new Hunger { Value = 1 });
         world.Spawn(goblin);
 
-        world.Set(goblin, hunger, new Hunger { Value = 2 });                         // its value: fine
-        AssertSpawned(() => world.Set(goblin, world.CreateEntity(), new Hunger()));   // a new pair: refused
+        world.Set(goblin, hunger, new Hunger { Value = 2 }); // its value: fine
+        AssertSpawned(() => world.Set(goblin, world.CreateEntity(), new Hunger())); // a new pair: refused
     }
 
     [Fact]
@@ -128,7 +157,7 @@ public class GeneratedComponentsTests
         world.Spawn(goblin);
 
         AssertSpawned(() => world.Set(creature, new Speed { MilliTilesPerTick = 1 }));
-        world.Set(world.CreatePrefab("units::orc", creature), new Speed { MilliTilesPerTick = 2 });   // a new prefab is open
+        world.Set(world.CreatePrefab("units::orc", creature), new Speed { MilliTilesPerTick = 2 }); // a new prefab is open
     }
 
     [Fact]
@@ -151,8 +180,8 @@ public class GeneratedComponentsTests
         world.Add<Asleep>(goblin);
         world.Spawn(goblin);
 
-        world.Add<Asleep>(goblin);      // already there
-        world.Remove<Speed>(goblin);    // never there
+        world.Add<Asleep>(goblin); // already there
+        world.Remove<Speed>(goblin); // never there
 
         Assert.True(world.Has<Asleep>(goblin));
     }
@@ -189,9 +218,9 @@ public class GeneratedComponentsTests
         world.Set(goblin, new HungerLimits { Max = 1_000 });
         var unit = world.Spawn(goblin);
 
-        world.Set(unit, new Hunger { Value = 7 });             // the unit's own copy
+        world.Set(unit, new Hunger { Value = 7 }); // the unit's own copy
         Assert.Equal(100, world.Get<Hunger>(goblin).Value);
-        Assert.Equal(1_000, world.Get<HungerLimits>(unit).Max);   // read from the prefab
+        Assert.Equal(1_000, world.Get<HungerLimits>(unit).Max); // read from the prefab
     }
 
     [Fact]
@@ -205,7 +234,8 @@ public class GeneratedComponentsTests
 
         world.SetShared(goblin, new FactionMorale { Bonus = 5 });
 
-        foreach (var unit in units) Assert.Equal(5, world.Get<FactionMorale>(unit).Bonus);
+        foreach (var unit in units)
+            Assert.Equal(5, world.Get<FactionMorale>(unit).Bonus);
     }
 
     [Fact]
@@ -214,7 +244,9 @@ public class GeneratedComponentsTests
         using var world = NewWorld();
         var goblin = world.CreatePrefab("units::goblin");
 
-        var error = Assert.Throws<InvalidOperationException>(() => world.SetShared(goblin, new HungerLimits { Max = 1 }));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            world.SetShared(goblin, new HungerLimits { Max = 1 })
+        );
         Assert.Contains("isn't [SharedState]", error.Message);
         Assert.Throws<InvalidOperationException>(() => world.SetShared(goblin, new Hunger()));
     }
@@ -278,7 +310,7 @@ public class GeneratedComponentsTests
 
         Assert.Equal(1, sleepers.Count());
         Assert.Equal(1, awakeOnes.Count());
-        foreach (var chunk in sleepers) Assert.True(chunk.IsSet(1));   // a tag term is set, with no field
+        foreach (var chunk in sleepers)
+            Assert.True(chunk.IsSet(1)); // a tag term is set, with no field
     }
-
 }

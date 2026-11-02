@@ -23,8 +23,10 @@ public class SimRandomTests
     {
         var random = new SimRandom(42, Stream);
 
-        Assert.Equal([836425229u, 1229767254u, 3904681649u, 4235934667u, 2937311369u],
-            Enumerable.Range(0, 5).Select(_ => random.NextUInt()));
+        Assert.Equal(
+            [836425229u, 1229767254u, 3904681649u, 4235934667u, 2937311369u],
+            Enumerable.Range(0, 5).Select(_ => random.NextUInt())
+        );
     }
 
     [Fact]
@@ -40,8 +42,10 @@ public class SimRandomTests
     {
         var random = new SimRandom(42, Stream);
 
-        Assert.Equal([-861544490492L, -133346764519L, -617329899230L, 58077751861L],
-            Enumerable.Range(0, 4).Select(_ => random.Range(-1_000_000_000_000L, 1_000_000_000_000L)));
+        Assert.Equal(
+            [-861544490492L, -133346764519L, -617329899230L, 58077751861L],
+            Enumerable.Range(0, 4).Select(_ => random.Range(-1_000_000_000_000L, 1_000_000_000_000L))
+        );
     }
 
     [Fact]
@@ -51,7 +55,8 @@ public class SimRandomTests
         // bound would show at large bounds; at 7 it's a check that no value is favoured.
         var random = new SimRandom(1, 2);
         var counts = new int[7];
-        for (var i = 0; i < 70_000; i++) counts[random.Next(7)]++;
+        for (var i = 0; i < 70_000; i++)
+            counts[random.Next(7)]++;
 
         Assert.All(counts, count => Assert.InRange(count, 9_600, 10_400));
     }
@@ -70,7 +75,10 @@ public class SimRandomTests
     {
         var random = new SimRandom(3, 4);
 
-        Assert.Equal([-2L, -1L, 0L, 1L, 2L], Enumerable.Range(0, 1_000).Select(_ => random.Range(-2, 2)).Distinct().Order());
+        Assert.Equal(
+            [-2L, -1L, 0L, 1L, 2L],
+            Enumerable.Range(0, 1_000).Select(_ => random.Range(-2, 2)).Distinct().Order()
+        );
         Assert.Equal(5L, random.Range(5, 5));
         Assert.Throws<ArgumentOutOfRangeException>(() => random.Range(2, 1));
     }
@@ -99,7 +107,8 @@ public class SimRandomTests
     {
         // What a save does: keep the position, restore it into a stream of the same seed.
         var played = new SimRandom(42, Stream);
-        for (var i = 0; i < 37; i++) played.NextUInt();
+        for (var i = 0; i < 37; i++)
+            played.NextUInt();
         var saved = played.Position;
         var expected = Enumerable.Range(0, 10).Select(_ => played.Next(1_000)).ToList();
 

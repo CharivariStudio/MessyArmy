@@ -20,9 +20,14 @@ public sealed class LooksTests : IDisposable
     public void Dispose() => _assets.Delete(recursive: true);
 
     private DataLoad Load(params string[] texts) =>
-        GameData.Load([("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))], LoumGame.Definition, _assets.FullName);
+        GameData.Load(
+            [("base.yaml", Base), .. texts.Select((text, i) => ($"f{i}.yaml", text))],
+            LoumGame.Definition,
+            _assets.FullName
+        );
 
-    private static IReadOnlyList<Diagnostic> Errors(DataLoad load) => [.. load.Diagnostics.Where(d => d.Severity == Severity.Error)];
+    private static IReadOnlyList<Diagnostic> Errors(DataLoad load) =>
+        [.. load.Diagnostics.Where(d => d.Severity == Severity.Error)];
 
     private static IReadOnlyList<LookValue> Look(DataLoad load, string unit)
     {
@@ -34,7 +39,9 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void An_entrys_look_is_checked_against_its_sections_schema_and_kept()
     {
-        var load = Load(Schema + "  grunt:\n    look: { name: Grunt, color: \"#A05A3C\" }\n    is: orc\n    traits: {}\n");
+        var load = Load(
+            Schema + "  grunt:\n    look: { name: Grunt, color: \"#A05A3C\" }\n    is: orc\n    traits: {}\n"
+        );
 
         Assert.Empty(load.Diagnostics);
         Assert.Equal([("name", "Grunt"), ("color", "#A05A3C")], Look(load, "grunt").Select(v => (v.Field, v.Value)));
@@ -52,7 +59,9 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void A_text_value_the_schema_asks_for_is_required()
     {
-        var error = Assert.Single(Errors(Load(Schema + "  grunt: { look: { color: \"#000000\" }, is: orc, traits: {} }\n")));
+        var error = Assert.Single(
+            Errors(Load(Schema + "  grunt: { look: { color: \"#000000\" }, is: orc, traits: {} }\n"))
+        );
 
         Assert.Equal("`units.grunt` needs `name` in its `look`.", error.Message);
     }
@@ -60,13 +69,19 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void An_asset_not_written_is_the_artists_and_no_error()
     {
-        Assert.Empty(Load(Schema + "  grunt: { look: { name: G, color: \"#000000\" }, is: orc, traits: {} }\n").Diagnostics);
+        Assert.Empty(
+            Load(Schema + "  grunt: { look: { name: G, color: \"#000000\" }, is: orc, traits: {} }\n").Diagnostics
+        );
     }
 
     [Fact]
     public void A_value_not_in_the_schema_is_new_with_a_hint()
     {
-        var item = Assert.Single(Load(Schema + "  grunt: { look: { name: G, color: \"#000000\", icn: x.png }, is: orc, traits: {} }\n").Diagnostics);
+        var item = Assert.Single(
+            Load(
+                Schema + "  grunt: { look: { name: G, color: \"#000000\", icn: x.png }, is: orc, traits: {} }\n"
+            ).Diagnostics
+        );
 
         Assert.Equal(Severity.New, item.Severity);
         Assert.Equal("`units.grunt.look.icn` isn't implemented yet: did you mean `icon`?", item.Message);
@@ -75,7 +90,9 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void A_color_is_written_as_hex()
     {
-        var error = Assert.Single(Errors(Load(Schema + "  grunt: { look: { name: G, color: red }, is: orc, traits: {} }\n")));
+        var error = Assert.Single(
+            Errors(Load(Schema + "  grunt: { look: { name: G, color: red }, is: orc, traits: {} }\n"))
+        );
 
         Assert.Contains("`color` is red", error.Message);
     }
@@ -83,7 +100,10 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void An_entry_adds_look_fields_of_its_own()
     {
-        var load = Load(Schema + "  grunt:\n    look_schema: { title: text }\n    look: { name: G, color: \"#000000\", title: Elder }\n    is: orc\n    traits: {}\n");
+        var load = Load(
+            Schema
+                + "  grunt:\n    look_schema: { title: text }\n    look: { name: G, color: \"#000000\", title: Elder }\n    is: orc\n    traits: {}\n"
+        );
 
         Assert.Empty(load.Diagnostics);
         Assert.Contains(("title", "Elder"), Look(load, "grunt").Select(v => (v.Field, v.Value)));
@@ -92,9 +112,19 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void An_entry_never_changes_a_field_of_its_sections_schema()
     {
-        var error = Assert.Single(Errors(Load(Schema + "  grunt:\n    look_schema: { icon: sound }\n    look: { name: G, color: \"#000000\" }\n    is: orc\n    traits: {}\n")));
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Schema
+                        + "  grunt:\n    look_schema: { icon: sound }\n    look: { name: G, color: \"#000000\" }\n    is: orc\n    traits: {}\n"
+                )
+            )
+        );
 
-        Assert.Equal("`icon` is already in the section's `look_schema` at f0.yaml:2: an entry adds look fields, never changes one.", error.Message);
+        Assert.Equal(
+            "`icon` is already in the section's `look_schema` at f0.yaml:2: an entry adds look fields, never changes one.",
+            error.Message
+        );
     }
 
     [Fact]
@@ -127,7 +157,9 @@ public sealed class LooksTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_assets.FullName, "unit"));
         File.WriteAllText(Path.Combine(_assets.FullName, "unit", "grunt.png"), "");
 
-        var load = Load(Schema + "  grunt: { look: { name: G, color: \"#000000\", icon: unit/grunt.png }, is: orc, traits: {} }\n");
+        var load = Load(
+            Schema + "  grunt: { look: { name: G, color: \"#000000\", icon: unit/grunt.png }, is: orc, traits: {} }\n"
+        );
 
         Assert.Empty(load.Diagnostics);
         Assert.Contains(("icon", "unit/grunt.png"), Look(load, "grunt").Select(v => (v.Field, v.Value)));
@@ -136,7 +168,14 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void An_asset_path_to_no_file_is_an_error()
     {
-        var error = Assert.Single(Errors(Load(Schema + "  grunt: { look: { name: G, color: \"#000000\", icon: unit/none.png }, is: orc, traits: {} }\n")));
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Schema
+                        + "  grunt: { look: { name: G, color: \"#000000\", icon: unit/none.png }, is: orc, traits: {} }\n"
+                )
+            )
+        );
 
         Assert.StartsWith("`unit/none.png` isn't a file under the assets root", error.Message);
     }
@@ -149,7 +188,14 @@ public sealed class LooksTests : IDisposable
     [InlineData("unit//grunt.png")]
     public void An_asset_path_stays_under_the_root(string path)
     {
-        var error = Assert.Single(Errors(Load(Schema + $"  grunt: {{ look: {{ name: G, color: \"#000000\", icon: \"{path}\" }}, is: orc, traits: {{}} }}\n")));
+        var error = Assert.Single(
+            Errors(
+                Load(
+                    Schema
+                        + $"  grunt: {{ look: {{ name: G, color: \"#000000\", icon: \"{path}\" }}, is: orc, traits: {{}} }}\n"
+                )
+            )
+        );
 
         Assert.Contains("write a path under the assets root", error.Message);
     }
@@ -157,7 +203,12 @@ public sealed class LooksTests : IDisposable
     [Fact]
     public void Another_contents_assets_are_new_until_mods_come()
     {
-        var item = Assert.Single(Load(Schema + "  grunt: { look: { name: G, color: \"#000000\", icon: \"messy:unit/g.png\" }, is: orc, traits: {} }\n").Diagnostics);
+        var item = Assert.Single(
+            Load(
+                Schema
+                    + "  grunt: { look: { name: G, color: \"#000000\", icon: \"messy:unit/g.png\" }, is: orc, traits: {} }\n"
+            ).Diagnostics
+        );
 
         Assert.Equal(Severity.New, item.Severity);
         Assert.StartsWith("`messy:` paths", item.Message);

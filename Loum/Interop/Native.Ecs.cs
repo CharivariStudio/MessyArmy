@@ -24,13 +24,25 @@ internal static partial class Native
     internal static partial LoumStatus loum_ecs_allocations(out long count);
 
     /// <summary>A component named <paramref name="name"/> (UTF-8, empty for none).</summary>
-    internal static LoumStatus ComponentNew(ulong world, ReadOnlySpan<byte> name, int size, int alignment,
-                                            int onInstantiate, out ulong component) =>
-        loum_ecs_component_new(world, name, name.Length, size, alignment, onInstantiate, out component);
+    internal static LoumStatus ComponentNew(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int size,
+        int alignment,
+        int onInstantiate,
+        out ulong component
+    ) => loum_ecs_component_new(world, name, name.Length, size, alignment, onInstantiate, out component);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_component_new(ulong world, ReadOnlySpan<byte> name, int nameLength, int size,
-                                                             int alignment, int onInstantiate, out ulong component);
+    private static partial LoumStatus loum_ecs_component_new(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        int size,
+        int alignment,
+        int onInstantiate,
+        out ulong component
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_new(ulong world, out ulong entity);
@@ -39,23 +51,37 @@ internal static partial class Native
     internal static partial LoumStatus loum_ecs_entity_delete(ulong world, ulong entity);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_is_alive(ulong world, ulong entity, [MarshalAs(UnmanagedType.U1)] out bool alive);
+    internal static partial LoumStatus loum_ecs_is_alive(
+        ulong world,
+        ulong entity,
+        [MarshalAs(UnmanagedType.U1)] out bool alive
+    );
 
     /// <summary>A prefab named <paramref name="name"/> (UTF-8, empty for none).</summary>
     internal static LoumStatus PrefabNew(ulong world, ReadOnlySpan<byte> name, ulong @base, out ulong prefab) =>
         loum_ecs_prefab_new(world, name, name.Length, @base, out prefab);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_prefab_new(ulong world, ReadOnlySpan<byte> name, int nameLength, ulong @base,
-                                                          out ulong prefab);
+    private static partial LoumStatus loum_ecs_prefab_new(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        ulong @base,
+        out ulong prefab
+    );
 
     /// <summary>As many instances of <paramref name="prefab"/> as <paramref name="into"/> holds.</summary>
     internal static LoumStatus Spawn(ulong world, ulong prefab, Span<Entity> into) =>
         loum_ecs_spawn(world, prefab, into.Length, into, into.Length);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_spawn(ulong world, ulong prefab, int count, Span<Entity> entities,
-                                                     int outLength);
+    private static partial LoumStatus loum_ecs_spawn(
+        ulong world,
+        ulong prefab,
+        int count,
+        Span<Entity> entities,
+        int outLength
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_pair(ulong world, ulong first, ulong second, out ulong pair);
@@ -65,7 +91,13 @@ internal static partial class Native
         loum_ecs_set(world, entity, id, value.Length, value);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_set(ulong world, ulong entity, ulong id, int size, ReadOnlySpan<byte> value);
+    private static partial LoumStatus loum_ecs_set(
+        ulong world,
+        ulong entity,
+        ulong id,
+        int size,
+        ReadOnlySpan<byte> value
+    );
 
     /// <summary>Copies <paramref name="id"/>'s value into <paramref name="value"/>, its bytes (the native side checks the size).</summary>
     internal static LoumStatus Get(ulong world, ulong entity, ulong id, Span<byte> value) =>
@@ -75,7 +107,12 @@ internal static partial class Native
     private static partial LoumStatus loum_ecs_get(ulong world, ulong entity, ulong id, int size, Span<byte> value);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_has(ulong world, ulong entity, ulong id, [MarshalAs(UnmanagedType.U1)] out bool has);
+    internal static partial LoumStatus loum_ecs_has(
+        ulong world,
+        ulong entity,
+        ulong id,
+        [MarshalAs(UnmanagedType.U1)] out bool has
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_remove(ulong world, ulong entity, ulong id);
@@ -88,7 +125,12 @@ internal static partial class Native
         loum_ecs_query_new(world, terms, terms.Length, out query);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_query_new(ulong world, ReadOnlySpan<LoumTerm> terms, int count, out ulong query);
+    private static partial LoumStatus loum_ecs_query_new(
+        ulong world,
+        ReadOnlySpan<LoumTerm> terms,
+        int count,
+        out ulong query
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_query_free(ulong world, ulong query);
@@ -104,15 +146,24 @@ internal static partial class Native
         loum_ecs_query_str(world, query, text, text.Length, out length);
 
     [LibraryImport(LoumNative.Library)]
-    private static partial LoumStatus loum_ecs_query_str(ulong world, ulong query, Span<byte> text, int capacity,
-                                                         out int length);
+    private static partial LoumStatus loum_ecs_query_str(
+        ulong world,
+        ulong query,
+        Span<byte> text,
+        int capacity,
+        out int length
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_begin(ulong world, ulong query);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_iter_next(ulong world, ulong query, ref LoumChunk chunk,
-                                                          [MarshalAs(UnmanagedType.U1)] out bool more);
+    internal static partial LoumStatus loum_ecs_iter_next(
+        ulong world,
+        ulong query,
+        ref LoumChunk chunk,
+        [MarshalAs(UnmanagedType.U1)] out bool more
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
@@ -124,10 +175,10 @@ internal struct LoumTerm
 {
     public ulong First;
     public ulong Second;
-    public int SecondVar;   // Native.NoVar, or the variable's index
-    public int InOut;       // LOUM_INOUT_*: Access's values
-    public int Oper;        // LOUM_OPER_*
-    public int Source;      // LOUM_SOURCE_*
+    public int SecondVar; // Native.NoVar, or the variable's index
+    public int InOut; // LOUM_INOUT_*: Access's values
+    public int Oper; // LOUM_OPER_*
+    public int Source; // LOUM_SOURCE_*
 }
 
 /// <summary>
@@ -138,10 +189,10 @@ internal struct LoumTerm
 internal struct LoumChunk
 {
     public int Count;
-    public uint SetMask;      // bit i: term i matched
-    public uint SelfMask;     // bit i: term i is one value per row; else one shared value
+    public uint SetMask; // bit i: term i matched
+    public uint SelfMask; // bit i: term i is one value per row; else one shared value
     private readonly int _reserved;
-    public nint Entities;     // `Count` entity ids
+    public nint Entities; // `Count` entity ids
     public ChunkFields Fields;
     public ChunkVars Vars;
 }

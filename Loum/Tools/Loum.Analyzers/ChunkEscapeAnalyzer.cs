@@ -36,39 +36,56 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
 
     /// <summary>LOUM2001: memory stored outside a chunk's loop, or returned from it.</summary>
     public static readonly DiagnosticDescriptor Escapes = new(
-        "LOUM2001", "Nothing that points into memory leaves a chunk's loop",
+        "LOUM2001",
+        "Nothing that points into memory leaves a chunk's loop",
         "{0} inside the loop over '{1}': a span, ref or pointer can't be stored outside a chunk's loop nor returned from it, since a chunk points into Flecs' memory, valid until the loop moves on (decisions 54 and 57). Keep it in a local of the loop, or copy the values out (ToArray, CopyTo).",
-        "Loum.Binding", DiagnosticSeverity.Error, isEnabledByDefault: true);
+        "Loum.Binding",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     /// <summary>LOUM2002: a query's loop written by hand.</summary>
     public static readonly DiagnosticDescriptor ByHand = new(
-        "LOUM2002", "A query is iterated with foreach",
+        "LOUM2002",
+        "A query is iterated with foreach",
         "'{0}' iterates a query by hand: use foreach, which scopes each chunk to its body and always ends the loop (decision 57)",
-        "Loum.Binding", DiagnosticSeverity.Error, isEnabledByDefault: true);
+        "Loum.Binding",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Escapes, ByHand);
 
     public override void Initialize(AnalysisContext context)
     {
-        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);   // generated enumerators wrap Loum's by hand
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None); // generated enumerators wrap Loum's by hand
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
             // Loum's own: another assembly declaring the same name doesn't turn the rules off.
-            var loopScoped = start.Compilation.GetTypesByMetadataName(LoopScoped)
+            var loopScoped = start
+                .Compilation.GetTypesByMetadataName(LoopScoped)
                 .FirstOrDefault(type => type.ContainingAssembly.Name == "Loum");
-            if (loopScoped is null) return;   // Loum isn't referenced: no chunk to check
+            if (loopScoped is null)
+                return; // Loum isn't referenced: no chunk to check
             start.RegisterOperationAction(loop => CheckLoop(loop, loopScoped), OperationKind.Loop);
-            start.RegisterOperationAction(use => CheckByHand(use, loopScoped),
-                OperationKind.PropertyReference, OperationKind.Invocation);
+            start.RegisterOperationAction(
+                use => CheckByHand(use, loopScoped),
+                OperationKind.PropertyReference,
+                OperationKind.Invocation
+            );
         });
     }
 
     private static void CheckLoop(OperationAnalysisContext context, INamedTypeSymbol loopScoped)
     {
-        if (context.Operation is not IForEachLoopOperation loop) return;
-        var element = loop.SemanticModel?.GetForEachStatementInfo((CommonForEachStatementSyntax)loop.Syntax).ElementType;
-        if (!IsLoopScoped(element, loopScoped)) return;
+        if (context.Operation is not IForEachLoopOperation loop)
+            return;
+        var element = loop
+            .SemanticModel?.GetForEachStatementInfo((CommonForEachStatementSyntax)loop.Syntax)
+            .ElementType;
+        if (!IsLoopScoped(element, loopScoped))
+            return;
 
         var name = loop.Locals.FirstOrDefault()?.Name ?? "the chunk";
         var scope = loop.Body.Syntax.Span;
@@ -77,22 +94,33 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
             switch (operation)
             {
                 case ISimpleAssignmentOperation assignment
-                    when (assignment.IsRef || HoldsMemory(assignment.Target.Type)) && Outside(assignment.Target, scope) is { } target:
+                    when (assignment.IsRef || HoldsMemory(assignment.Target.Type))
+                        && Outside(assignment.Target, scope) is { } target:
                     Report(context, assignment, $"Storing into '{target}'", name);
                     break;
                 case IDeconstructionAssignmentOperation deconstruction:
                     foreach (var leaf in Leaves(deconstruction.Target).Where(leaf => HoldsMemory(leaf.Type)))
-                        if (Outside(leaf, scope) is { } target) Report(context, deconstruction, $"Deconstructing into '{target}'", name);
+                    {
+                        if (Outside(leaf, scope) is { } target)
+                            Report(context, deconstruction, $"Deconstructing into '{target}'", name);
+                    }
+
                     break;
                 case IArgumentOperation { Parameter: { RefKind: RefKind.Out or RefKind.Ref } parameter } argument
                     when HoldsMemory(parameter.Type) && Outside(argument.Value, scope) is { } target:
-                    Report(context, argument, $"Passing '{target}' as {(parameter.RefKind == RefKind.Out ? "out" : "ref")}", name);
+                    Report(
+                        context,
+                        argument,
+                        $"Passing '{target}' as {(parameter.RefKind == RefKind.Out ? "out" : "ref")}",
+                        name
+                    );
                     break;
                 case IReturnOperation { ReturnedValue: { } value } returned
                     when HoldsMemory(value.Type) || ReturnsByRef(returned):
                     Report(context, returned, "Returning a span, ref or pointer", name);
                     break;
-                case var reference when OutsideVariable(reference, scope) is { } variable && Mutates(reference) is { } how:
+                case var reference
+                    when OutsideVariable(reference, scope) is { } variable && Mutates(reference) is { } how:
                     Report(context, reference, $"{how} '{variable}', declared outside the loop,", name);
                     break;
             }
@@ -101,16 +129,20 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
 
     // A memory-holding variable from outside the loop (a local declared before it, a parameter,
     // `this` of a ref struct, a static field), referenced here; null for anything else.
-    private static string? OutsideVariable(IOperation operation, TextSpan scope) => operation switch
-    {
-        ILocalReferenceOperation local when HoldsMemory(local.Type)
-            && !local.Local.DeclaringSyntaxReferences.Any(reference => scope.Contains(reference.Span)) => local.Local.Name,
-        IParameterReferenceOperation parameter when HoldsMemory(parameter.Type) => parameter.Parameter.Name,
-        IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } self
-            when HoldsMemory(self.Type) => "this",
-        IFieldReferenceOperation { Instance: null } field when HoldsMemory(field.Type) => field.Field.Name,
-        _ => null,
-    };
+    private static string? OutsideVariable(IOperation operation, TextSpan scope) =>
+        operation switch
+        {
+            ILocalReferenceOperation local
+                when HoldsMemory(local.Type)
+                    && !local.Local.DeclaringSyntaxReferences.Any(reference => scope.Contains(reference.Span)) => local
+                .Local
+                .Name,
+            IParameterReferenceOperation parameter when HoldsMemory(parameter.Type) => parameter.Parameter.Name,
+            IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } self
+                when HoldsMemory(self.Type) => "this",
+            IFieldReferenceOperation { Instance: null } field when HoldsMemory(field.Type) => field.Field.Name,
+            _ => null,
+        };
 
     // How a use changes an outside variable, or null when it only reads it. Assignments and
     // out/ref arguments are checked above, with what they store; everything else that can change
@@ -125,7 +157,11 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
         var used = reference;
         while (true)
         {
-            if (used.Parent is IPropertyReferenceOperation property && property.Instance == used && IsMutableStruct(used.Type))
+            if (
+                used.Parent is IPropertyReferenceOperation property
+                && property.Instance == used
+                && IsMutableStruct(used.Type)
+            )
             {
                 // The accessor that runs is a method on the variable: refused when it can change it.
                 // Only a plain assignment or a deconstruction runs the setter alone: a compound, ??= or
@@ -136,25 +172,39 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
                     return "Calling a mutating getter on";
                 // Memory assigned or deconstructed into the property is reported above, with what's stored.
                 var assignedMemory = IsAssignedOrDeconstructed(property) && HoldsMemory(property.Type);
-                if (written && !assignedMemory && property.Property.SetMethod is { IsReadOnly: false }
-                    && (HoldsMemory(property.Type) || property.Arguments.Any(argument => HoldsMemory(argument.Value.Type))))
+                if (
+                    written
+                    && !assignedMemory
+                    && property.Property.SetMethod is { IsReadOnly: false }
+                    && (
+                        HoldsMemory(property.Type)
+                        || property.Arguments.Any(argument => HoldsMemory(argument.Value.Type))
+                    )
+                )
                 {
                     return "Calling a mutating setter on";
                 }
             }
-            if (used.Parent is IFieldReferenceOperation or IPropertyReferenceOperation
-                && MemberInstance(used.Parent) == used && IsMutableStruct(used.Type))
+            if (
+                used.Parent is IFieldReferenceOperation or IPropertyReferenceOperation
+                && MemberInstance(used.Parent) == used
+                && IsMutableStruct(used.Type)
+            )
             {
                 // A member that can't hold memory (a number, a plain struct) carries none, whatever
                 // is done with it; one that can is the variable still.
-                if (!HoldsMemory(used.Parent.Type)) return null;
+                if (!HoldsMemory(used.Parent.Type))
+                    return null;
                 // A property returned by value is a copy, a temporary of the loop: changing it changes
                 // nothing outside. Fields and ref properties are the variable still.
-                if (used.Parent is IPropertyReferenceOperation { Property.RefKind: RefKind.None }) return null;
+                if (used.Parent is IPropertyReferenceOperation { Property.RefKind: RefKind.None })
+                    return null;
                 used = used.Parent;
             }
-            else if (used.Parent is IConditionalOperation { IsRef: true } conditional
-                     && (conditional.WhenTrue == used || conditional.WhenFalse == used))
+            else if (
+                used.Parent is IConditionalOperation { IsRef: true } conditional
+                && (conditional.WhenTrue == used || conditional.WhenFalse == used)
+            )
             {
                 used = conditional;
             }
@@ -167,18 +217,22 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
         return used.Parent switch
         {
             null => null,
-            ISimpleAssignmentOperation assignment when assignment.Target == used => null,                   // checked above
+            ISimpleAssignmentOperation assignment when assignment.Target == used => null, // checked above
             ISimpleAssignmentOperation { IsRef: true } assignment when assignment.Value == used => "Taking a ref to",
-            IDeconstructionAssignmentOperation or ITupleOperation or IDeclarationExpressionOperation => null,   // checked above
-            IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } => null,                    // checked above
+            IDeconstructionAssignmentOperation or ITupleOperation or IDeclarationExpressionOperation => null, // checked above
+            IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } => null, // checked above
             // Built-in arithmetic on a number carries no memory: only a user-defined operator, or a
             // target that holds memory, can store some.
-            ICompoundAssignmentOperation compound when compound.OperatorMethod is not null || HoldsMemory(compound.Target.Type) => "Changing",
-            IIncrementOrDecrementOperation step when step.OperatorMethod is not null || HoldsMemory(step.Target.Type) => "Changing",
+            ICompoundAssignmentOperation compound
+                when compound.OperatorMethod is not null || HoldsMemory(compound.Target.Type) => "Changing",
+            IIncrementOrDecrementOperation step when step.OperatorMethod is not null || HoldsMemory(step.Target.Type) =>
+                "Changing",
             ICoalesceAssignmentOperation coalesce when HoldsMemory(coalesce.Target.Type) => "Changing",
-            IInvocationOperation call when call.Instance == used && !call.TargetMethod.IsReadOnly && IsMutableStruct(used.Type)
-                => "Calling a mutating method on",
-            IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref } } => "Taking a ref to",
+            IInvocationOperation call
+                when call.Instance == used && !call.TargetMethod.IsReadOnly && IsMutableStruct(used.Type) =>
+                "Calling a mutating method on",
+            IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref } } =>
+                "Taking a ref to",
             IReturnOperation returned when ReturnsByRef(returned) => "Returning a ref to",
             IAddressOfOperation => "Taking the address of",
             { Kind: OperationKind.None or OperationKind.Invalid } => "Using, in a way this analyzer can't check,",
@@ -188,46 +242,55 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
 
     // Whether a property is written where it stands: its setter runs, or its ref getter's result
     // is written through.
-    private static bool IsWritten(IPropertyReferenceOperation property) => property.Parent switch
-    {
-        ISimpleAssignmentOperation assignment => assignment.Target == property,
-        ICompoundAssignmentOperation compound => compound.Target == property,
-        ICoalesceAssignmentOperation coalesce => coalesce.Target == property,
-        IIncrementOrDecrementOperation => true,
-        ITupleOperation => IsDeconstructionTarget(property),   // a tuple literal only reads
-        IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
-        _ => false,
-    };
+    private static bool IsWritten(IPropertyReferenceOperation property) =>
+        property.Parent switch
+        {
+            ISimpleAssignmentOperation assignment => assignment.Target == property,
+            ICompoundAssignmentOperation compound => compound.Target == property,
+            ICoalesceAssignmentOperation coalesce => coalesce.Target == property,
+            IIncrementOrDecrementOperation => true,
+            ITupleOperation => IsDeconstructionTarget(property), // a tuple literal only reads
+            IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
+            _ => false,
+        };
 
     private static bool IsAssignedOrDeconstructed(IOperation target) =>
-        (target.Parent is ISimpleAssignmentOperation assignment && assignment.Target == target) || IsDeconstructionTarget(target);
+        (target.Parent is ISimpleAssignmentOperation assignment && assignment.Target == target)
+        || IsDeconstructionTarget(target);
 
     // Whether the operation is an element (at any depth) of a deconstruction's target tuple.
     private static bool IsDeconstructionTarget(IOperation operation)
     {
-        while (operation.Parent is ITupleOperation tuple) operation = tuple;
-        return operation.Parent is IDeconstructionAssignmentOperation deconstruction && deconstruction.Target == operation;
+        while (operation.Parent is ITupleOperation tuple)
+            operation = tuple;
+        return operation.Parent is IDeconstructionAssignmentOperation deconstruction
+            && deconstruction.Target == operation;
     }
 
     // A struct whose members can change it: its methods and getters run on the variable itself.
     private static bool IsMutableStruct(ITypeSymbol? type) => type is { IsValueType: true, IsReadOnly: false };
 
-    private static IOperation? MemberInstance(IOperation member) => member switch
-    {
-        IFieldReferenceOperation field => field.Instance,
-        IPropertyReferenceOperation property => property.Instance,
-        _ => null,
-    };
+    private static IOperation? MemberInstance(IOperation member) =>
+        member switch
+        {
+            IFieldReferenceOperation field => field.Instance,
+            IPropertyReferenceOperation property => property.Instance,
+            _ => null,
+        };
 
     private static void CheckByHand(OperationAnalysisContext context, INamedTypeSymbol loopScoped)
     {
         switch (context.Operation)
         {
-            case IPropertyReferenceOperation { Property.Name: "Current" } current when IsLoopScoped(current.Type, loopScoped):
+            case IPropertyReferenceOperation { Property.Name: "Current" } current
+                when IsLoopScoped(current.Type, loopScoped):
                 context.ReportDiagnostic(Diagnostic.Create(ByHand, current.Syntax.GetLocation(), "Current"));
                 break;
             case IInvocationOperation { TargetMethod.Name: "GetEnumerator" } call
-                when call.TargetMethod.ReturnType.GetMembers("Current").OfType<IPropertySymbol>().Any(p => IsLoopScoped(p.Type, loopScoped)):
+                when call
+                    .TargetMethod.ReturnType.GetMembers("Current")
+                    .OfType<IPropertySymbol>()
+                    .Any(p => IsLoopScoped(p.Type, loopScoped)):
                 context.ReportDiagnostic(Diagnostic.Create(ByHand, call.Syntax.GetLocation(), "GetEnumerator"));
                 break;
         }
@@ -246,7 +309,10 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
             var operation = pending.Pop();
             yield return operation;
             foreach (var child in operation.ChildOperations)
-                if (child is not (ILocalFunctionOperation or IAnonymousFunctionOperation)) pending.Push(child);
+            {
+                if (child is not (ILocalFunctionOperation or IAnonymousFunctionOperation))
+                    pending.Push(child);
+            }
         }
     }
 
@@ -263,7 +329,8 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
                 case IFieldReferenceOperation { Instance: null } field:
                     return field.Field.Name;
                 case IFieldReferenceOperation { Instance: { } instance } field:
-                    if (instance.Type is { IsReferenceType: true }) return field.Field.Name;
+                    if (instance.Type is { IsReferenceType: true })
+                        return field.Field.Name;
                     target = instance;
                     continue;
                 case IPropertyReferenceOperation { Instance: null } property:
@@ -279,11 +346,13 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
                 case ILocalReferenceOperation local:
                     // A ref local of the loop can only refer inside it: taking a ref to an outside
                     // variable is refused where it's taken.
-                    return local.Local.DeclaringSyntaxReferences.Any(reference => scope.Contains(reference.Span)) ? null : local.Local.Name;
+                    return local.Local.DeclaringSyntaxReferences.Any(reference => scope.Contains(reference.Span))
+                        ? null
+                        : local.Local.Name;
                 case IDiscardOperation:
                     return null;
                 case IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ImplicitReceiver } created:
-                    return created.Type is { IsReferenceType: true } ? "a new object" : null;   // a struct's: its own destination is checked
+                    return created.Type is { IsReferenceType: true } ? "a new object" : null; // a struct's: its own destination is checked
                 case IInstanceReferenceOperation:
                     return "this";
                 case IParameterReferenceOperation parameter:
@@ -291,25 +360,30 @@ public sealed class ChunkEscapeAnalyzer : DiagnosticAnalyzer
                 case IArrayElementReferenceOperation:
                     return "an array element";
                 default:
-                    return "a place outside the loop";   // a pointer's target (*p), or anything not shown to be a loop local
+                    return "a place outside the loop"; // a pointer's target (*p), or anything not shown to be a loop local
             }
         }
     }
 
-    private static IEnumerable<IOperation> Leaves(IOperation target) => target switch
-    {
-        ITupleOperation tuple => tuple.Elements.SelectMany(Leaves),
-        IDeclarationExpressionOperation declaration => Leaves(declaration.Expression),
-        IDiscardOperation => [],
-        _ => [target],
-    };
+    private static IEnumerable<IOperation> Leaves(IOperation target) =>
+        target switch
+        {
+            ITupleOperation tuple => tuple.Elements.SelectMany(Leaves),
+            IDeclarationExpressionOperation declaration => Leaves(declaration.Expression),
+            IDiscardOperation => [],
+            _ => [target],
+        };
 
     private static bool IsLoopScoped(ITypeSymbol? type, INamedTypeSymbol loopScoped) =>
-        type is not null && type.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, loopScoped));
+        type is not null
+        && type.GetAttributes()
+            .Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, loopScoped));
 
     // What can point into a chunk's memory: spans and other ref structs, and pointers.
-    private static bool HoldsMemory(ITypeSymbol? type) => type is { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol;
+    private static bool HoldsMemory(ITypeSymbol? type) =>
+        type is { IsRefLikeType: true } or IPointerTypeSymbol or IFunctionPointerTypeSymbol;
 
     private static bool ReturnsByRef(IReturnOperation returned) =>
-        returned.SemanticModel?.GetEnclosingSymbol(returned.Syntax.SpanStart) is IMethodSymbol { RefKind: not RefKind.None };
+        returned.SemanticModel?.GetEnclosingSymbol(returned.Syntax.SpanStart)
+            is IMethodSymbol { RefKind: not RefKind.None };
 }

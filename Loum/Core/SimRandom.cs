@@ -13,7 +13,7 @@ namespace Loum.Core;
 /// </summary>
 public sealed class SimRandom
 {
-    private const uint ChaCha8 = 4;   // double rounds: ChaCha8, fast and far beyond what a game needs
+    private const uint ChaCha8 = 4; // double rounds: ChaCha8, fast and far beyond what a game needs
 
     private readonly ChaCha _rng;
 
@@ -38,14 +38,16 @@ public sealed class SimRandom
     /// <summary>A value in [0, <paramref name="maxExclusive"/>), every value equally likely.</summary>
     public int Next(int maxExclusive)
     {
-        if (maxExclusive <= 0) throw new ArgumentOutOfRangeException(nameof(maxExclusive), "The bound is at least 1.");
+        if (maxExclusive <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxExclusive), "The bound is at least 1.");
         return Uniform.Int32.Create(0, maxExclusive).Sample(_rng);
     }
 
     /// <summary>A value in [<paramref name="min"/>, <paramref name="max"/>], both inclusive, every value equally likely.</summary>
     public long Range(long min, long max)
     {
-        if (max < min) throw new ArgumentOutOfRangeException(nameof(max), "max is below min.");
+        if (max < min)
+            throw new ArgumentOutOfRangeException(nameof(max), "max is below min.");
         return Uniform.Int64.CreateInclusive(min, max).Sample(_rng);
     }
 

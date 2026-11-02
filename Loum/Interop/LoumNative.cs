@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-[assembly: DisableRuntimeMarshalling]   // every native call passes blittable types only
+[assembly: DisableRuntimeMarshalling] // every native call passes blittable types only
 
 namespace Loum.Interop;
 
@@ -44,13 +44,15 @@ public static class LoumNative
     /// </summary>
     internal static void EnsureCompatible()
     {
-        if (_checked) return;
+        if (_checked)
+            return;
         var version = Native.loum_abi_version();
         if (version != AbiVersion)
         {
             throw new InvalidOperationException(
-                $"{FileName} has ABI version {version}, but Loum expects {AbiVersion}: the library is " +
-                "stale or newer than this code. Rebuild with `dotnet build`.");
+                $"{FileName} has ABI version {version}, but Loum expects {AbiVersion}: the library is "
+                    + "stale or newer than this code. Rebuild with `dotnet build`."
+            );
         }
 
         _checked = true;
@@ -59,22 +61,26 @@ public static class LoumNative
     /// <summary>The folders tried in order before .NET's default probing.</summary>
     internal static IEnumerable<string> Candidates(string? variable, string? hostDirectory)
     {
-        if (!string.IsNullOrEmpty(variable)) yield return variable;
-        if (!string.IsNullOrEmpty(hostDirectory)) yield return hostDirectory;
+        if (!string.IsNullOrEmpty(variable))
+            yield return variable;
+        if (!string.IsNullOrEmpty(hostDirectory))
+            yield return hostDirectory;
     }
 
     private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
     {
-        if (name != Library) return IntPtr.Zero;
+        if (name != Library)
+            return IntPtr.Zero;
 
         var variable = Environment.GetEnvironmentVariable(DirectoryVariable);
         foreach (var directory in Candidates(variable, _directory))
         {
             var path = Path.Combine(directory, FileName);
-            if (NativeLibrary.TryLoad(path, out var handle)) return handle;
+            if (NativeLibrary.TryLoad(path, out var handle))
+                return handle;
             if (directory == variable)
                 throw new DllNotFoundException($"{DirectoryVariable} is set but {path} can't be loaded.");
         }
-        return IntPtr.Zero;   // .NET's default probing: next to the assembly (tests, the CLI)
+        return IntPtr.Zero; // .NET's default probing: next to the assembly (tests, the CLI)
     }
 }

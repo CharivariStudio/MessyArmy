@@ -10,7 +10,11 @@ namespace Loum.Authoring;
 public enum UnitKind
 {
     /// <summary>Counts and plain numbers (health, points, modifier percents): x 1.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The designer guide's name for a plain number, not a type.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1720",
+        Justification = "The designer guide's name for a plain number, not a type."
+    )]
     Integer,
 
     /// <summary>A value in % (0-100), such as a need: basis points, x 100.</summary>
@@ -27,14 +31,15 @@ public enum UnitKind
 public static partial class DesignUnits
 {
     /// <summary>What a value of <paramref name="kind"/> is written as: "a % with at most two decimals".</summary>
-    public static string Describe(UnitKind kind) => kind switch
-    {
-        UnitKind.Integer => "a whole number",
-        UnitKind.Percent => "a % with at most two decimals",
-        UnitKind.Tiles => "tiles with at most three decimals",
-        UnitKind.TilesPerSecond => "tiles per second that converts to whole milli-tiles per tick",
-        _ => kind.ToString(),
-    };
+    public static string Describe(UnitKind kind) =>
+        kind switch
+        {
+            UnitKind.Integer => "a whole number",
+            UnitKind.Percent => "a % with at most two decimals",
+            UnitKind.Tiles => "tiles with at most three decimals",
+            UnitKind.TilesPerSecond => "tiles per second that converts to whole milli-tiles per tick",
+            _ => kind.ToString(),
+        };
 
     /// <summary>Converts a design value to sim units; false if it isn't a whole number of them.</summary>
     public static bool TryConvert(decimal value, UnitKind kind, int ticksPerSecond, out long simValue)
@@ -48,7 +53,8 @@ public static partial class DesignUnits
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         simValue = 0;
-        if (scaled != decimal.Truncate(scaled)) return false;
+        if (scaled != decimal.Truncate(scaled))
+            return false;
         simValue = (long)scaled;
         return true;
     }
@@ -57,9 +63,11 @@ public static partial class DesignUnits
     public static bool TryParseDuration(string? text, out decimal seconds)
     {
         seconds = 0;
-        if (text is null) return false;
+        if (text is null)
+            return false;
         var match = DurationPattern().Match(text);
-        if (!match.Success) return false;
+        if (!match.Success)
+            return false;
         var number = decimal.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
         seconds = match.Groups[2].Value switch
         {
@@ -76,7 +84,8 @@ public static partial class DesignUnits
     {
         var scaled = seconds * ticksPerSecond;
         ticks = 0;
-        if (scaled != decimal.Truncate(scaled)) return false;
+        if (scaled != decimal.Truncate(scaled))
+            return false;
         ticks = (long)scaled;
         return true;
     }

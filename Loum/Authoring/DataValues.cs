@@ -7,7 +7,8 @@ namespace Loum.Authoring;
 /// 103): the loaded data makes one per entry, so the same entry is always the same object.
 /// </summary>
 /// <typeparam name="T">The section's entry type, <c>UnitEntry</c>.</typeparam>
-public sealed class Id<T> where T : struct, ISectionData<T>
+public sealed class Id<T>
+    where T : struct, ISectionData<T>
 {
     internal Id(int index) => Index = index;
 
@@ -28,14 +29,16 @@ public sealed class Id<T> where T : struct, ISectionData<T>
 /// It holds nothing of a load, so every sim and thread can share it.
 /// </summary>
 /// <typeparam name="T">The section's entry type, <c>FactionEntry</c>.</typeparam>
-public sealed class EntryKey<T> where T : struct, ISectionData<T>
+public sealed class EntryKey<T>
+    where T : struct, ISectionData<T>
 {
     /// <summary>The handle of the entry keyed <paramref name="key"/>; the bake writes one per entry (decisions 129 and 130).</summary>
     /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case, so no data could have it (decision 131).</exception>
     public EntryKey(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (!DataKeys.IsSnakeCase(key))
+            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
     }
 
@@ -54,7 +57,9 @@ public sealed class EntryKey<T> where T : struct, ISectionData<T>
 /// of the entries' ids, so its order never depends on how the data writes it. A class, as
 /// <see cref="Id{T}"/> is (decision 103).
 /// </summary>
-public sealed class IdMap<TKey, TValue> where TKey : struct, ISectionData<TKey> where TValue : struct
+public sealed class IdMap<TKey, TValue>
+    where TKey : struct, ISectionData<TKey>
+    where TValue : struct
 {
     private readonly (Id<TKey> Id, TValue Value)[] _items;
 
@@ -77,7 +82,8 @@ public sealed class IdMap<TKey, TValue> where TKey : struct, ISectionData<TKey> 
 /// load is refused rather than read as another key.
 /// </summary>
 /// <typeparam name="T">The word's data type, <c>NeedData</c>.</typeparam>
-public sealed class WordKey<T> where T : struct, IWordData<T>
+public sealed class WordKey<T>
+    where T : struct, IWordData<T>
 {
     internal WordKey(int index) => Index = index;
 
@@ -102,24 +108,40 @@ public readonly struct Traits
     internal TraitsData? Data => _data;
 
     /// <summary>True when the entry writes the word.</summary>
-    public bool Has<T>() where T : struct, IWordData<T> => _data?.Find<T>() is not null;
+    public bool Has<T>()
+        where T : struct, IWordData<T> => _data?.Find<T>() is not null;
 
     /// <summary>The value of a word holding one value; false when the entry doesn't write it.</summary>
     /// <exception cref="InvalidOperationException">The word is keyed: read it with <see cref="Keyed{T}"/>.</exception>
-    public bool TryGet<T>(out T value) where T : struct, IWordData<T>
+    public bool TryGet<T>(out T value)
+        where T : struct, IWordData<T>
     {
         value = default;
-        if (_data?.Find<T>() is not { } word) return false;
-        if (word.Keyed) throw new InvalidOperationException($"`{T.Shape.Key}` is keyed by {T.Shape.KeyedBy}: read it with Keyed<{typeof(T).Name}>().");
+        if (_data?.Find<T>() is not { } word)
+            return false;
+        if (word.Keyed)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` is keyed by {T.Shape.KeyedBy}: read it with Keyed<{typeof(T).Name}>()."
+            );
+        }
+
         value = word.Value;
         return true;
     }
 
     /// <summary>The values of a keyed word, in the order of its keys; empty when the entry doesn't write it.</summary>
     /// <exception cref="InvalidOperationException">The word holds one value: read it with <see cref="TryGet{T}"/>.</exception>
-    public ReadOnlySpan<(WordKey<T> Key, T Data)> Keyed<T>() where T : struct, IWordData<T>
+    public ReadOnlySpan<(WordKey<T> Key, T Data)> Keyed<T>()
+        where T : struct, IWordData<T>
     {
-        if (T.Shape.KeyedBy is null) throw new InvalidOperationException($"`{T.Shape.Key}` holds one value: read it with TryGet<{typeof(T).Name}>().");
+        if (T.Shape.KeyedBy is null)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` holds one value: read it with TryGet<{typeof(T).Name}>()."
+            );
+        }
+
         return _data?.Find<T>() is { } word ? word.Items : default;
     }
 }
@@ -133,15 +155,17 @@ internal sealed class TraitsData
     private readonly Dictionary<Type, object> _words = [];
 
     /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
-    public WordValues<T>? Find<T>() where T : struct, IWordData<T> =>
-        _words.TryGetValue(typeof(T), out var word) ? (WordValues<T>)word : null;
+    public WordValues<T>? Find<T>()
+        where T : struct, IWordData<T> => _words.TryGetValue(typeof(T), out var word) ? (WordValues<T>)word : null;
 
     /// <summary>Adds a word read on this entry; a map's keys being unique, at most once.</summary>
-    public void Add<T>(WordValues<T> word) where T : struct, IWordData<T> => _words.Add(typeof(T), word);
+    public void Add<T>(WordValues<T> word)
+        where T : struct, IWordData<T> => _words.Add(typeof(T), word);
 }
 
 /// <summary>A word's value on one entry: one value, or one per key once the keys are numbered.</summary>
-internal sealed class WordValues<T> where T : struct, IWordData<T>
+internal sealed class WordValues<T>
+    where T : struct, IWordData<T>
 {
     private readonly List<(string Key, T Data)> _pending = [];
     private (WordKey<T> Key, T Data)[] _items = [];

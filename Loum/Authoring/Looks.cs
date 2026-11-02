@@ -51,13 +51,16 @@ internal sealed partial class Looks
     /// <summary>The look type a name in the data stands for.</summary>
     /// <exception cref="ArgumentException">No look type has that name.</exception>
     public static LookType TypeOf(string name) =>
-        Array.IndexOf(TypeNames, name) is var at and >= 0 ? (LookType)at : throw new ArgumentException($"`{name}` isn't a look type.", nameof(name));
+        Array.IndexOf(TypeNames, name) is var at and >= 0
+            ? (LookType)at
+            : throw new ArgumentException($"`{name}` isn't a look type.", nameof(name));
 
     /// <summary>An entry's values, given whole by the bake.</summary>
     public void Set(string section, int index, IReadOnlyList<LookValue> values) => _values[(section, index)] = values;
 
     /// <summary>An entry's values, or none.</summary>
-    public IReadOnlyList<LookValue> Of(string section, int index) => _values.TryGetValue((section, index), out var values) ? values : [];
+    public IReadOnlyList<LookValue> Of(string section, int index) =>
+        _values.TryGetValue((section, index), out var values) ? values : [];
 
     /// <summary>Reads a section's <c>look_schema</c>.</summary>
     public void ReadSchema(string section, DataNode schema) => _schemas[section] = Fields(schema, []);
@@ -67,14 +70,16 @@ internal sealed partial class Looks
     {
         var sectionFields = _schemas.TryGetValue(section, out var declared) ? declared : [];
         List<LookField> fields = [.. sectionFields];
-        if (entry.Get(DataReader.LookSchema) is { } added) fields.AddRange(Fields(added, sectionFields));
+        if (entry.Get(DataReader.LookSchema) is { } added)
+            fields.AddRange(Fields(added, sectionFields));
         var look = entry.Get(DataReader.Look);
         if (look is not null && fields.Count == 0)
         {
             _diagnostics.Error(look.Range, $"`{section}` has no `look_schema`: declare there what its entries show.");
             return;
         }
-        if (fields.Count == 0) return;
+        if (fields.Count == 0)
+            return;
 
         var values = new List<LookValue>();
         var map = look switch
@@ -85,23 +90,32 @@ internal sealed partial class Looks
         };
         if (map is null)
         {
-            _diagnostics.Error(look!.Range, "`look` is a map of the values its schema asks for: `look: { name: Goblin }`.");   // !: not null, the switch's arms
+            _diagnostics.Error(
+                look!.Range,
+                "`look` is a map of the values its schema asks for: `look: { name: Goblin }`."
+            ); // !: not null, the switch's arms
             return;
         }
         foreach (var (name, value) in map.Pairs)
         {
             if (fields.Find(field => field.Name == name.Text) is not { } field)
             {
-                _diagnostics.NotImplemented(name.Range, $"{section}.look.{name.Text}", name.Text, fields.Select(f => f.Name),
-                    $"{section}.{id.Text}.look.{name.Text}");
+                _diagnostics.NotImplemented(
+                    name.Range,
+                    $"{section}.look.{name.Text}",
+                    name.Text,
+                    fields.Select(f => f.Name),
+                    $"{section}.{id.Text}.look.{name.Text}"
+                );
                 continue;
             }
-            if (Value(field, value) is { } text) values.Add(new LookValue(field.Name, field.Type, text, value.Range));
+            if (Value(field, value) is { } text)
+                values.Add(new LookValue(field.Name, field.Type, text, value.Range));
         }
         foreach (var field in fields)
         {
             if (field.Type is LookType.Text or LookType.Color or LookType.Number && map.Get(field.Name) is null)
-                _diagnostics.Error(id.Range, $"`{section}.{id.Text}` needs `{field.Name}` in its `look`.");   // decision 101
+                _diagnostics.Error(id.Range, $"`{section}.{id.Text}` needs `{field.Name}` in its `look`."); // decision 101
         }
 
         _values[(section, index)] = values;
@@ -110,10 +124,14 @@ internal sealed partial class Looks
     private List<LookField> Fields(DataNode schema, IReadOnlyList<LookField> section)
     {
         var fields = new List<LookField>();
-        if (schema is DataValue { IsNull: true }) return fields;
+        if (schema is DataValue { IsNull: true })
+            return fields;
         if (schema is not DataMap map)
         {
-            _diagnostics.Error(schema.Range, "`look_schema` is a map of fields and their types: `look_schema: { name: text, icon: texture }`.");
+            _diagnostics.Error(
+                schema.Range,
+                "`look_schema` is a map of fields and their types: `look_schema: { name: text, icon: texture }`."
+            );
             return fields;
         }
         foreach (var (name, type) in map.Pairs)
@@ -127,13 +145,17 @@ internal sealed partial class Looks
             if (at < 0)
             {
                 var message = $"`{word.Text}` isn't implemented yet as a look type";
-                if (Suggestions.Closest(word.Text, TypeNames) is { } closest) message += $": did you mean `{closest}`?";
+                if (Suggestions.Closest(word.Text, TypeNames) is { } closest)
+                    message += $": did you mean `{closest}`?";
                 _diagnostics.NotImplemented(word.Range, $"look type {word.Text}", message);
                 continue;
             }
             if (section.FirstOrDefault(field => field.Name == name.Text) is { } existing)
             {
-                _diagnostics.Error(name.Range, $"`{name.Text}` is already in the section's `look_schema` at {existing.At.Place}: an entry adds look fields, never changes one.");
+                _diagnostics.Error(
+                    name.Range,
+                    $"`{name.Text}` is already in the section's `look_schema` at {existing.At.Place}: an entry adds look fields, never changes one."
+                );
                 continue;
             }
             fields.Add(new LookField(name.Text, (LookType)at, name.Range));
@@ -154,8 +176,14 @@ internal sealed partial class Looks
                 return value.Text;
             case LookType.Color when ColorPattern().IsMatch(value.Text):
                 return value.Text;
-            case LookType.Number when !value.Quoted &&
-                decimal.TryParse(value.Text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _):
+            case LookType.Number
+                when !value.Quoted
+                    && decimal.TryParse(
+                        value.Text,
+                        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture,
+                        out _
+                    ):
                 return value.Text;
             case LookType.Color or LookType.Number:
                 _diagnostics.Error(value.Range, $"`{field.Name}` is {value.Text}: write {Describe(field.Type)}.");
@@ -174,18 +202,33 @@ internal sealed partial class Looks
         var colon = path.IndexOf(':', StringComparison.Ordinal);
         if (colon > 1 && path.IndexOf('/', StringComparison.Ordinal) is var slash && (slash < 0 || colon < slash))
         {
-            _diagnostics.NotImplemented(value.Range, "asset paths of another content",
-                $"`{path[..(colon + 1)]}` paths (another content's assets) aren't implemented yet: they come with mods");
+            _diagnostics.NotImplemented(
+                value.Range,
+                "asset paths of another content",
+                $"`{path[..(colon + 1)]}` paths (another content's assets) aren't implemented yet: they come with mods"
+            );
             return null;
         }
-        if (path.Length == 0 || colon == 1 || Path.IsPathRooted(path) || path.Contains('\\', StringComparison.Ordinal) || path.Split('/').Any(static part => part is "" or "." or ".."))
+        if (
+            path.Length == 0
+            || colon == 1
+            || Path.IsPathRooted(path)
+            || path.Contains('\\', StringComparison.Ordinal)
+            || path.Split('/').Any(static part => part is "" or "." or "..")
+        )
         {
-            _diagnostics.Error(value.Range, $"`{field.Name}` is `{path}`: write a path under the assets root, with `/` between names, no `.` or `..`.");
+            _diagnostics.Error(
+                value.Range,
+                $"`{field.Name}` is `{path}`: write a path under the assets root, with `/` between names, no `.` or `..`."
+            );
             return null;
         }
         if (!ExistsAsWritten(path))
         {
-            _diagnostics.Error(value.Range, $"`{path}` isn't a file under the assets root `{_assets}` (letter case counts).");
+            _diagnostics.Error(
+                value.Range,
+                $"`{path}` isn't a file under the assets root `{_assets}` (letter case counts)."
+            );
             return null;
         }
         return path;
@@ -199,22 +242,25 @@ internal sealed partial class Looks
         var parts = path.Split('/');
         for (var i = 0; i < parts.Length; i++)
         {
-            if (!Directory.Exists(at)) return false;
+            if (!Directory.Exists(at))
+                return false;
             var last = i == parts.Length - 1;
             var names = last ? Directory.EnumerateFiles(at) : Directory.EnumerateDirectories(at);
-            if (!names.Any(name => string.Equals(Path.GetFileName(name), parts[i], StringComparison.Ordinal))) return false;
+            if (!names.Any(name => string.Equals(Path.GetFileName(name), parts[i], StringComparison.Ordinal)))
+                return false;
             at = Path.Combine(at, parts[i]);
         }
         return true;
     }
 
-    private static string Describe(LookType type) => type switch
-    {
-        LookType.Text => "text",
-        LookType.Color => "a color, `\"#5A8C3C\"`",
-        LookType.Number => "a number",
-        _ => $"a path to a {TypeNames[(int)type]} under the assets root",
-    };
+    private static string Describe(LookType type) =>
+        type switch
+        {
+            LookType.Text => "text",
+            LookType.Color => "a color, `\"#5A8C3C\"`",
+            LookType.Number => "a number",
+            _ => $"a path to a {TypeNames[(int)type]} under the assets root",
+        };
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex ColorPattern();

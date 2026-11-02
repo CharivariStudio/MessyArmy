@@ -15,7 +15,8 @@ namespace Loum.Ecs;
 /// <c>ref readonly</c> value of a shared kind. Never a [Tag] (use <see cref="WithAttribute{T}"/>).
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
-public sealed class ReadAttribute<T> : Attribute where T : unmanaged
+public sealed class ReadAttribute<T> : Attribute
+    where T : unmanaged
 {
     /// <summary>The component alone.</summary>
     public ReadAttribute() { }
@@ -35,7 +36,8 @@ public sealed class ReadAttribute<T> : Attribute where T : unmanaged
 
 /// <summary>A term whose component the system writes: a <c>Span</c> of a [State] only (decision 42).</summary>
 [AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
-public sealed class WriteAttribute<T> : Attribute where T : unmanaged
+public sealed class WriteAttribute<T> : Attribute
+    where T : unmanaged
 {
     /// <summary>The component alone.</summary>
     public WriteAttribute() { }
@@ -55,7 +57,8 @@ public sealed class WriteAttribute<T> : Attribute where T : unmanaged
 
 /// <summary>A term that must match, with no data read: a tag, or any component.</summary>
 [AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
-public sealed class WithAttribute<T> : Attribute where T : unmanaged
+public sealed class WithAttribute<T> : Attribute
+    where T : unmanaged
 {
     /// <summary>The component alone.</summary>
     public WithAttribute() { }
@@ -69,7 +72,8 @@ public sealed class WithAttribute<T> : Attribute where T : unmanaged
 
 /// <summary>A term that must not match.</summary>
 [AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
-public sealed class WithoutAttribute<T> : Attribute where T : unmanaged
+public sealed class WithoutAttribute<T> : Attribute
+    where T : unmanaged
 {
     /// <summary>The component alone.</summary>
     public WithoutAttribute() { }

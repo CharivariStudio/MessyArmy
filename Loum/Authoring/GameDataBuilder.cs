@@ -33,10 +33,12 @@ public sealed class GameDataBuilder
 
     /// <summary>A one-block section's value (<c>sim:</c>).</summary>
     /// <exception cref="ArgumentException">A field names an id that isn't this builder's.</exception>
-    public void Settings<T>(T value) where T : struct, ISectionData<T>
+    public void Settings<T>(T value)
+        where T : struct, ISectionData<T>
     {
         Open();
-        if (!T.Shape.Single) throw new InvalidOperationException($"`{T.Shape.Key}` has entries: give them with Section and Entry.");
+        if (!T.Shape.Single)
+            throw new InvalidOperationException($"`{T.Shape.Key}` has entries: give them with Section and Entry.");
         OwnsIds(in value, T.Shape.TypedFields, T.Shape.Key);
         var table = (SectionTable<T>)Table<T>([T.Shape.Key]);
         table.Set(0, in value);
@@ -45,55 +47,78 @@ public sealed class GameDataBuilder
 
     /// <summary>A section's ids, in ordinal order as the loader numbers them: one id object per entry.</summary>
     /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
-    public Id<T>[] Section<T>(string[] keys) where T : struct, ISectionData<T>
+    public Id<T>[] Section<T>(string[] keys)
+        where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(keys);
         Open();
-        if (T.Shape.Single) throw new InvalidOperationException($"`{T.Shape.Key}` is one block: give it with Settings.");
+        if (T.Shape.Single)
+            throw new InvalidOperationException($"`{T.Shape.Key}` is one block: give it with Settings.");
         string[] copy = [.. keys];
         Ordered(copy, T.Shape.Key, nameof(keys));
-        return [.. ((SectionTable<T>)Table<T>(copy)).Ids];   // a copy: the table's own stays as built
+        return [.. ((SectionTable<T>)Table<T>(copy)).Ids]; // a copy: the table's own stays as built
     }
 
     /// <summary>A keyed word's keys, in ordinal order: one key object each (decision 106).</summary>
     /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
-    public WordKey<T>[] Keys<T>(string[] names) where T : struct, IWordData<T>
+    public WordKey<T>[] Keys<T>(string[] names)
+        where T : struct, IWordData<T>
     {
         ArgumentNullException.ThrowIfNull(names);
         Open();
         Declared<T>();
-        if (T.Shape.KeyedBy is null) throw new InvalidOperationException($"`{T.Shape.Key}` holds one value: it has no keys.");
-        if (_keys.ContainsKey(typeof(T))) throw new InvalidOperationException($"The keys of `{T.Shape.Key}` are given once.");
+        if (T.Shape.KeyedBy is null)
+            throw new InvalidOperationException($"`{T.Shape.Key}` holds one value: it has no keys.");
+        if (_keys.ContainsKey(typeof(T)))
+            throw new InvalidOperationException($"The keys of `{T.Shape.Key}` are given once.");
         string[] copy = [.. names];
         Ordered(copy, T.Shape.Key, nameof(names));
         var objects = new WordKey<T>[copy.Length];
-        for (var i = 0; i < objects.Length; i++) objects[i] = new WordKey<T>(i);
+        for (var i = 0; i < objects.Length; i++)
+            objects[i] = new WordKey<T>(i);
         _keys.Add(typeof(T), new WordKeys(copy, objects));
-        return [.. objects];   // a copy: the data's own stays as built
+        return [.. objects]; // a copy: the data's own stays as built
     }
 
     /// <summary>One entry, whole: its fields, its <c>is</c> and its words, as the reader would have read them.</summary>
     /// <exception cref="ArgumentException">The id, or one the entry names, isn't this builder's; or the entry is given twice.</exception>
-    public void Entry<T>(Id<T> id, T entry) where T : struct, ISectionData<T>
+    public void Entry<T>(Id<T> id, T entry)
+        where T : struct, ISectionData<T>
     {
         Open();
         var table = Own(id);
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
-        if (T.Shape.TypedFields.Select(field => field.TraitsOf(in entry)).FirstOrDefault(static t => t is not null) is { } words &&
-            !ReferenceEquals(words.Owner, this))
+        if (
+            T.Shape.TypedFields.Select(field => field.TraitsOf(in entry)).FirstOrDefault(static t => t is not null)
+                is { } words
+            && !ReferenceEquals(words.Owner, this)
+        )
         {
-            throw new ArgumentException($"`{T.Shape.Key}.{table.Keys[id.Index]}`'s words aren't this builder's: make them with its Traits.", nameof(entry));
+            throw new ArgumentException(
+                $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s words aren't this builder's: make them with its Traits.",
+                nameof(entry)
+            );
         }
         // Recorded only once every check passed: a refused entry is still not given.
-        if (!_given.Add((typeof(T), id.Index))) throw new ArgumentException($"The `{T.Shape.Key}` entry {table.Keys[id.Index]} is given twice.", nameof(id));
+        if (!_given.Add((typeof(T), id.Index)))
+        {
+            throw new ArgumentException(
+                $"The `{T.Shape.Key}` entry {table.Keys[id.Index]} is given twice.",
+                nameof(id)
+            );
+        }
+
         var (link, traits) = table.Set(id.Index, in entry);
-        if (link is { } at) _links[(typeof(T), id.Index)] = (at.Section, at.Index, default);
-        if (traits is not null) _traits[(typeof(T), id.Index)] = traits;
+        if (link is { } at)
+            _links[(typeof(T), id.Index)] = (at.Section, at.Index, default);
+        if (traits is not null)
+            _traits[(typeof(T), id.Index)] = traits;
     }
 
     /// <summary>An entry's look values (decision 100): each field, its type's name (<c>text</c>), its value.</summary>
     /// <exception cref="ArgumentException">The id isn't this builder's, or the entry's look is given twice.</exception>
-    public void Look<T>(Id<T> id, (string Field, string Type, string Value)[] values) where T : struct, ISectionData<T>
+    public void Look<T>(Id<T> id, (string Field, string Type, string Value)[] values)
+        where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(values);
         Open();
@@ -111,17 +136,25 @@ public sealed class GameDataBuilder
             }
         }
         if (!_looked.Add((typeof(T), id.Index)))
-            throw new ArgumentException($"The look of `{T.Shape.Key}` entry {table.Keys[id.Index]} is given twice.", nameof(id));
+        {
+            throw new ArgumentException(
+                $"The look of `{T.Shape.Key}` entry {table.Keys[id.Index]} is given twice.",
+                nameof(id)
+            );
+        }
+
         _looks.Set(T.Shape.Key, id.Index, looks);
     }
 
     /// <summary>An id map's value, in the order of the ids.</summary>
     /// <exception cref="ArgumentException">An id isn't this builder's, or is there twice.</exception>
-    public IdMap<T, long> IdMap<T>((Id<T> Id, long Value)[] items) where T : struct, ISectionData<T>
+    public IdMap<T, long> IdMap<T>((Id<T> Id, long Value)[] items)
+        where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(items);
         Open();
-        foreach (var (id, _) in items) Own(id);
+        foreach (var (id, _) in items)
+            Own(id);
         (Id<T> Id, long Value)[] sorted = [.. items];
         Array.Sort(sorted, static (a, b) => a.Id.Index.CompareTo(b.Id.Index));
         for (var i = 1; i < sorted.Length; i++)
@@ -144,8 +177,16 @@ public sealed class GameDataBuilder
         foreach (var word in words)
         {
             ArgumentNullException.ThrowIfNull(word, nameof(words));
-            if (!ReferenceEquals(word.Owner, this)) throw new ArgumentException($"{word.Type.Name} isn't this builder's: make it with its Word or Keyed.", nameof(words));
-            if (!seen.Add(word.Type)) throw new ArgumentException($"An entry's words name {word.Type.Name} twice.", nameof(words));
+            if (!ReferenceEquals(word.Owner, this))
+            {
+                throw new ArgumentException(
+                    $"{word.Type.Name} isn't this builder's: make it with its Word or Keyed.",
+                    nameof(words)
+                );
+            }
+
+            if (!seen.Add(word.Type))
+                throw new ArgumentException($"An entry's words name {word.Type.Name} twice.", nameof(words));
             word.AddTo(traits);
         }
         return new Traits(traits);
@@ -153,23 +194,27 @@ public sealed class GameDataBuilder
 
     /// <summary>A word holding one value.</summary>
     /// <exception cref="ArgumentException">A field names an id that isn't this builder's.</exception>
-    public BakedWord Word<T>(T value) where T : struct, IWordData<T>
+    public BakedWord Word<T>(T value)
+        where T : struct, IWordData<T>
     {
         Open();
         Declared<T>();
-        if (T.Shape.KeyedBy is not null) throw new InvalidOperationException($"`{T.Shape.Key}` is keyed: give it with Keyed.");
+        if (T.Shape.KeyedBy is not null)
+            throw new InvalidOperationException($"`{T.Shape.Key}` is keyed: give it with Keyed.");
         OwnsIds(in value, T.Shape.TypedFields, T.Shape.Key);
         return new BakedWord(this, typeof(T), traits => traits.Add(new WordValues<T>(keyed: false) { Value = value }));
     }
 
     /// <summary>A keyed word's values, one per key of this builder.</summary>
     /// <exception cref="ArgumentException">A key isn't this builder's or is there twice, or a field names an id that isn't this builder's.</exception>
-    public BakedWord Keyed<T>((WordKey<T> Key, T Data)[] values) where T : struct, IWordData<T>
+    public BakedWord Keyed<T>((WordKey<T> Key, T Data)[] values)
+        where T : struct, IWordData<T>
     {
         ArgumentNullException.ThrowIfNull(values);
         Open();
         Declared<T>();
-        var keys = _keys.TryGetValue(typeof(T), out var given) ? (WordKey<T>[])given.Objects
+        var keys = _keys.TryGetValue(typeof(T), out var given)
+            ? (WordKey<T>[])given.Objects
             : throw new InvalidOperationException($"Give the keys of `{T.Shape.Key}` with Keys first.");
         var seen = new HashSet<int>();
         foreach (var (key, data) in values)
@@ -178,23 +223,34 @@ public sealed class GameDataBuilder
             if (key.Index >= keys.Length || !ReferenceEquals(keys[key.Index], key))
                 throw new ArgumentException($"A key of `{T.Shape.Key}` isn't this builder's.", nameof(values));
             if (!seen.Add(key.Index))
-                throw new ArgumentException($"`{T.Shape.Key}` names the key {given.Names[key.Index]} twice.", nameof(values));
+            {
+                throw new ArgumentException(
+                    $"`{T.Shape.Key}` names the key {given.Names[key.Index]} twice.",
+                    nameof(values)
+                );
+            }
+
             OwnsIds(in data, T.Shape.TypedFields, $"{T.Shape.Key}.{given.Names[key.Index]}");
         }
         (WordKey<T> Key, T Data)[] items = [.. values];
-        return new BakedWord(this, typeof(T), traits =>
-        {
-            var word = new WordValues<T>(keyed: true);
-            word.SetItems(items);
-            traits.Add(word);
-        });
+        return new BakedWord(
+            this,
+            typeof(T),
+            traits =>
+            {
+                var word = new WordValues<T>(keyed: true);
+                word.SetItems(items);
+                traits.Add(word);
+            }
+        );
     }
 
     /// <summary>The data, once: every section the game declares, those given no entries empty.</summary>
     /// <exception cref="InvalidOperationException">Built twice, or an entry not given.</exception>
     public GameData Build()
     {
-        if (_built) throw new InvalidOperationException("A GameDataBuilder builds once.");
+        if (_built)
+            throw new InvalidOperationException("A GameDataBuilder builds once.");
         _built = true;
         var tables = new List<SectionTable>();
         foreach (var shape in _shapes.Sections)
@@ -203,7 +259,9 @@ public sealed class GameDataBuilder
             // it; unless it has a required field, which the loader would have reported missing.
             if (shape.Single && !_tables.ContainsKey(shape.Type) && shape.Fields.Any(static field => field.Required))
                 throw new InvalidOperationException($"`{shape.Key}` isn't given: give it with Settings.");
-            var table = _tables.TryGetValue(shape.Type, out var given) ? given : shape.CreateTable(shape.Single ? [shape.Key] : []);
+            var table = _tables.TryGetValue(shape.Type, out var given)
+                ? given
+                : shape.CreateTable(shape.Single ? [shape.Key] : []);
             for (var i = 0; i < table.Keys.Count && !shape.Single; i++)
             {
                 if (!_given.Contains((shape.Type, i)))
@@ -213,44 +271,68 @@ public sealed class GameDataBuilder
             tables.Add(table);
         }
         var keys = new Dictionary<Type, WordKeys>();
-        foreach (var word in _shapes.Words) keys.Add(word.Type, _keys.GetValueOrDefault(word.Type) ?? word.NumberKeys([]));
+        foreach (var word in _shapes.Words)
+            keys.Add(word.Type, _keys.GetValueOrDefault(word.Type) ?? word.NumberKeys([]));
         var sim = ((SectionTable<SimSettings>)tables.First(static t => t.Shape.Type == typeof(SimSettings))).Entries[0];
         return new GameData(_game, _shapes, tables, keys, _links, _traits, _looks, (int)sim.TicksPerSecond);
     }
 
-    private void Declared<T>() where T : struct, IWordData<T>
+    private void Declared<T>()
+        where T : struct, IWordData<T>
     {
-        if (!_shapes.Words.Contains(T.Shape)) throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's words.");
+        if (!_shapes.Words.Contains(T.Shape))
+            throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's words.");
     }
 
     private void Open()
     {
-        if (_built) throw new InvalidOperationException("This GameDataBuilder has built its data: nothing is given after Build.");
-    }
-
-    // Every id a value's fields hold is this builder's: data built from literals never names another load.
-    private void OwnsIds<T>(in T value, IReadOnlyList<FieldShape<T>> fields, string what) where T : struct
-    {
-        foreach (var field in fields)
+        if (_built)
         {
-            if (!field.IdsOwned(in value, (section, index, id) => _tables.TryGetValue(section, out var table) && table.Owns(index, id)))
-                throw new ArgumentException($"`{what}.{field.Name}` names an id that isn't this builder's.", nameof(value));
+            throw new InvalidOperationException(
+                "This GameDataBuilder has built its data: nothing is given after Build."
+            );
         }
     }
 
-    private SectionTable Table<T>(string[] keys) where T : struct, ISectionData<T>
+    // Every id a value's fields hold is this builder's: data built from literals never names another load.
+    private void OwnsIds<T>(in T value, IReadOnlyList<FieldShape<T>> fields, string what)
+        where T : struct
     {
-        if (_tables.ContainsKey(typeof(T))) throw new InvalidOperationException($"`{T.Shape.Key}` is given once.");
-        if (!_shapes.Sections.Contains(T.Shape)) throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's sections.");
+        foreach (var field in fields)
+        {
+            if (
+                !field.IdsOwned(
+                    in value,
+                    (section, index, id) => _tables.TryGetValue(section, out var table) && table.Owns(index, id)
+                )
+            )
+            {
+                throw new ArgumentException(
+                    $"`{what}.{field.Name}` names an id that isn't this builder's.",
+                    nameof(value)
+                );
+            }
+        }
+    }
+
+    private SectionTable Table<T>(string[] keys)
+        where T : struct, ISectionData<T>
+    {
+        if (_tables.ContainsKey(typeof(T)))
+            throw new InvalidOperationException($"`{T.Shape.Key}` is given once.");
+        if (!_shapes.Sections.Contains(T.Shape))
+            throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's sections.");
         var table = T.Shape.CreateTable(keys);
         _tables.Add(typeof(T), table);
         return table;
     }
 
-    private SectionTable<T> Own<T>(Id<T> id) where T : struct, ISectionData<T>
+    private SectionTable<T> Own<T>(Id<T> id)
+        where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(id);
-        return _tables.TryGetValue(typeof(T), out var table) && table.Owns(id.Index, id) ? (SectionTable<T>)table
+        return _tables.TryGetValue(typeof(T), out var table) && table.Owns(id.Index, id)
+            ? (SectionTable<T>)table
             : throw new ArgumentException($"This id of `{T.Shape.Key}` isn't this builder's.", nameof(id));
     }
 
@@ -260,13 +342,23 @@ public sealed class GameDataBuilder
         foreach (var key in keys)
         {
             if (key is null || !DataKeys.IsSnakeCase(key))
-                throw new ArgumentException(key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}", parameter);
+            {
+                throw new ArgumentException(
+                    key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}",
+                    parameter
+                );
+            }
         }
 
         for (var i = 1; i < keys.Length; i++)
         {
             if (string.CompareOrdinal(keys[i - 1], keys[i]) >= 0)
-                throw new ArgumentException($"The keys of `{of}` are given once each, in ordinal order: {keys[i - 1]} then {keys[i]}.", parameter);
+            {
+                throw new ArgumentException(
+                    $"The keys of `{of}` are given once each, in ordinal order: {keys[i - 1]} then {keys[i]}.",
+                    parameter
+                );
+            }
         }
     }
 }

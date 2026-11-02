@@ -10,8 +10,16 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public class PairTests
 {
-    private struct NeedValue { public long Value; }              // per entity: copied at spawn
-    private struct NeedLimits { public long Min, Max; }          // shared: stays on the prefab
+    private struct NeedValue
+    {
+        public long Value;
+    } // per entity: copied at spawn
+
+    private struct NeedLimits
+    {
+        public long Min,
+            Max;
+    } // shared: stays on the prefab
 
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {
@@ -34,7 +42,7 @@ public class PairTests
 
         Assert.Equal(7_000, world.Get<NeedValue>(unit, hunger).Value);
         Assert.Equal(2_000, world.Get<NeedValue>(unit, thirst).Value);
-        Assert.False(world.Has<NeedValue>(unit));                 // a pair isn't the plain component
+        Assert.False(world.Has<NeedValue>(unit)); // a pair isn't the plain component
     }
 
     [Fact]
@@ -75,9 +83,9 @@ public class PairTests
         world.Set(a, hunger, new NeedValue { Value = 4_000 });
         world.Set(goblin, hunger, new NeedLimits { Min = 0, Max = 8_000 });
 
-        Assert.Equal(4_000, world.Get<NeedValue>(a, hunger).Value);       // each instance owns its value
+        Assert.Equal(4_000, world.Get<NeedValue>(a, hunger).Value); // each instance owns its value
         Assert.Equal(10_000, world.Get<NeedValue>(b, hunger).Value);
-        Assert.Equal(8_000, world.Get<NeedLimits>(a, hunger).Max);        // limits are read from the prefab
+        Assert.Equal(8_000, world.Get<NeedLimits>(a, hunger).Max); // limits are read from the prefab
         Assert.Equal(8_000, world.Get<NeedLimits>(b, hunger).Max);
     }
 
@@ -101,7 +109,10 @@ public class PairTests
         ulong nested;
 
         Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_pair(world.Handle, pair, thirst.Id, &nested));
-        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), pair, &nested));
+        Assert.Equal(
+            LoumStatus.DeadEntity,
+            RawNative.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), pair, &nested)
+        );
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_pair(world.Handle, hunger.Id, thirst.Id, null));
     }
 }

@@ -33,9 +33,19 @@ public static class MessyStart
         {
             var at = -1;
             for (var i = 0; i < ids.Length && at < 0; i++)
-                if (ReferenceEquals(ids[i], pick)) at = i;
+            {
+                if (ReferenceEquals(ids[i], pick))
+                    at = i;
+            }
+
             if (at < 0)
-                throw new ArgumentException("A picked faction isn't one of this data's: take the picks from the data the sim is made with.", nameof(factions));
+            {
+                throw new ArgumentException(
+                    "A picked faction isn't one of this data's: take the picks from the data the sim is made with.",
+                    nameof(factions)
+                );
+            }
+
             if (!picked[at])
             {
                 picked[at] = true;
@@ -46,7 +56,9 @@ public static class MessyStart
         if (count != expected)
         {
             throw new ArgumentException(
-                $"Pick {expected} faction{(expected == 1 ? "" : "s")} (`start.factions`): {count} {(count == 1 ? "is" : "are")} picked.", nameof(factions));
+                $"Pick {expected} faction{(expected == 1 ? "" : "s")} (`start.factions`): {count} {(count == 1 ? "is" : "are")} picked.",
+                nameof(factions)
+            );
         }
         // The data's order: the spawn order is the units' order in the world.
         var start = SimStart.Empty;

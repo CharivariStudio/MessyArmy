@@ -37,7 +37,10 @@ public sealed class SimDataTests
         foreach (var unit in _data.Entries<UnitEntry>())
         {
             foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
-                if (_data.Key(need) == key) return need;
+            {
+                if (_data.Key(need) == key)
+                    return need;
+            }
         }
 
         throw new InvalidOperationException($"No unit has the need {key}.");
@@ -49,7 +52,8 @@ public sealed class SimDataTests
         var builder = sim.World.Query();
         using var query = builder.With<Speed>(Access.Read).Build();
         var found = new List<Entity>();
-        foreach (var chunk in query) found.AddRange(chunk.Entities);
+        foreach (var chunk in query)
+            found.AddRange(chunk.Entities);
         return found;
     }
 
@@ -74,7 +78,7 @@ public sealed class SimDataTests
 
         sim.World.Set(units[0], hunger, new Hunger { Value = 1 });
 
-        Assert.Equal(8_000, sim.World.Get<Hunger>(units[1], hunger).Value);   // 80 %, in basis points
+        Assert.Equal(8_000, sim.World.Get<Hunger>(units[1], hunger).Value); // 80 %, in basis points
         Assert.Equal(10_000, sim.World.Get<HungerLimits>(units[1], hunger).Max);
     }
 
@@ -85,7 +89,7 @@ public sealed class SimDataTests
 
         var shaman = Assert.Single(Instances(sim));
 
-        Assert.Equal(2, sim.World.Get<Speed>(shaman).MilliTilesPerTick);   // brute → orc → shaman → the unit
+        Assert.Equal(2, sim.World.Get<Speed>(shaman).MilliTilesPerTick); // brute → orc → shaman → the unit
         Assert.True(sim.World.Has<Speed>(sim.Content.PrefabOf(_data.Find<FactionEntry>("orc"))));
     }
 
@@ -134,7 +138,11 @@ public sealed class SimDataTests
         var other = TestSims.Load(Units);
         WordKey<NeedData>? hunger = null;
         foreach (var (need, _) in other.Entry(other.Find<UnitEntry>("grunt")).Traits.Keyed<NeedData>())
-            if (other.Key(need) == "hunger") hunger = need;
+        {
+            if (other.Key(need) == "hunger")
+                hunger = need;
+        }
+
         Assert.NotNull(hunger);
         using var sim = new Sim(1, _data, SimStart.Empty);
 
@@ -172,7 +180,10 @@ public sealed class SimDataTests
     {
         var load = LoadWith("  drafter: { is: orc, traits: { drafts: { lines: -1 } } }\n");
 
-        Assert.Contains(load.Diagnostics, d => d.Severity == Severity.Error && d.Message.StartsWith("`lines` is -1", StringComparison.Ordinal));
+        Assert.Contains(
+            load.Diagnostics,
+            d => d.Severity == Severity.Error && d.Message.StartsWith("`lines` is -1", StringComparison.Ordinal)
+        );
         Assert.Null(load.Data);
     }
 
@@ -181,7 +192,9 @@ public sealed class SimDataTests
     {
         // `a` comes first but derives from `b`: building in plain order would derive from a prefab
         // not yet made, and baking `b` after `a` derived would be refused (decision 45).
-        var data = TestSims.Load("sim: { ticks_per_second: 20 }\ntemplates:\n  a: { is: b }\n  b: { traits: { mobile: { speed: 3 } } }\n");
+        var data = TestSims.Load(
+            "sim: { ticks_per_second: 20 }\ntemplates:\n  a: { is: b }\n  b: { traits: { mobile: { speed: 3 } } }\n"
+        );
         using var sim = new Sim(1, data, SimStart.Empty);
 
         Assert.Equal(3, sim.World.Get<Speed>(sim.Content.PrefabOf(data.Find<TemplateEntry>("a"))).MilliTilesPerTick);
@@ -203,7 +216,9 @@ public sealed class SimDataTests
     {
         using var sim = new Sim(1, _data, SimStart.Empty);
 
-        var error = Assert.Throws<InvalidOperationException>(() => sim.Content.PrefabOf(_data.Find<SimSettings>("sim")));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            sim.Content.PrefabOf(_data.Find<SimSettings>("sim"))
+        );
 
         Assert.Equal("`sim` is a one-block section: it has no prefab.", error.Message);
     }
@@ -230,7 +245,7 @@ public sealed class SimDataTests
         {
             for (var i = 0; i < 1_100; i++)
                 Assert.Throws<TimeoutException>(() => new Sim(1, data, SimStart.Empty));
-            using var sim = TestSims.New();   // a slot is still free
+            using var sim = TestSims.New(); // a slot is still free
         }
         finally
         {
@@ -249,14 +264,14 @@ public sealed class SimDataTests
     [Fact]
     public void Ids_and_keys_hash_to_their_place()
     {
-        Assert.Equal(Unit("grunt").Index, Unit("grunt").GetHashCode());   // no runtime hash in it: the same on every run
+        Assert.Equal(Unit("grunt").Index, Unit("grunt").GetHashCode()); // no runtime hash in it: the same on every run
         Assert.Equal(Need("thirst").Index, Need("thirst").GetHashCode());
     }
 
     [Fact]
     public void An_id_equals_only_itself()
     {
-        var again = TestSims.Load(Units).Find<UnitEntry>("grunt");   // the same key, another load
+        var again = TestSims.Load(Units).Find<UnitEntry>("grunt"); // the same key, another load
 
         Assert.False(Unit("grunt").Equals(again));
         Assert.Contains(Unit("grunt"), new HashSet<Id<UnitEntry>> { Unit("grunt") });
@@ -281,26 +296,35 @@ public sealed class SimDataTests
 
     private static readonly (string File, string Text)[] Backwards =
     [
-        ("b.yaml", """
+        (
+            "b.yaml",
+            """
             units:
               shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
               grunt: { is: orc, traits: { needs: { thirst: { start: 100 }, hunger: { start: 80 } } } }
             factions:
               goblin: { is: worker, traits: {}, recruits: { scout: 2, picker: 1 } }
-            """),
-        ("a.yaml", """
+            """
+        ),
+        (
+            "a.yaml",
+            """
             units:
               scout: { traits: { needs: { thirst: { start: 40 } } }, is: goblin }
               picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
             factions:
               orc: { recruits: { shaman: 1, grunt: 2 }, traits: {}, is: brute }
-            """),
-        ("z/c.yaml", """
+            """
+        ),
+        (
+            "z/c.yaml",
+            """
             families:
               worker: { traits: { mobile: { speed: 1 } } }
               brute: { traits: { mobile: { speed: 2 } } }
             sim: { ticks_per_second: 20 }
-            """),
+            """
+        ),
     ];
 
     // The units in the world's order, and each one's need values: a start spawns each recruit of
@@ -310,7 +334,7 @@ public sealed class SimDataTests
         var start = SimStart.Empty;
         foreach (var faction in data.Ids<FactionEntry>())
         {
-            foreach (var (unit, count) in data.Entry(faction).Recruits!)   // !: every faction here recruits
+            foreach (var (unit, count) in data.Entry(faction).Recruits!) // !: every faction here recruits
                 start = start.Spawn(unit, count);
         }
 
@@ -326,8 +350,14 @@ public sealed class SimDataTests
         var values = new List<string>();
         foreach (var unit in units)
         {
-            values.Add(string.Join(", ", needs.Select(need =>
-                $"{need.Key}={(sim.World.Has<Hunger>(unit, need.Value) ? sim.World.Get<Hunger>(unit, need.Value).Value : "-")}")));
+            values.Add(
+                string.Join(
+                    ", ",
+                    needs.Select(need =>
+                        $"{need.Key}={(sim.World.Has<Hunger>(unit, need.Value) ? sim.World.Get<Hunger>(unit, need.Value).Value : "-")}"
+                    )
+                )
+            );
         }
 
         return (units, values);

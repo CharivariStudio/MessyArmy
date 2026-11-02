@@ -26,11 +26,19 @@ public sealed class SimStart
     /// <param name="count">At least 1, at most <see cref="int.MaxValue"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1 or above <see cref="int.MaxValue"/>.</exception>
-    public SimStart Spawn<T>(Id<T> entry, long count) where T : struct, ISpawnData<T>
+    public SimStart Spawn<T>(Id<T> entry, long count)
+        where T : struct, ISpawnData<T>
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (count is < 1 or > int.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(count), count, $"A start spawns 1 to {int.MaxValue} of a `{T.Shape.Key}` entry.");
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(count),
+                count,
+                $"A start spawns 1 to {int.MaxValue} of a `{T.Shape.Key}` entry."
+            );
+        }
+
         return new SimStart([.. _spawns, new StartSpawn(typeof(T), T.Shape.Key, entry.Index, entry, (int)count)]);
     }
 }

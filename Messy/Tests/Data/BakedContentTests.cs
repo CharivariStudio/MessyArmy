@@ -20,21 +20,33 @@ public sealed class BakedContentTests
     [Fact]
     public void Every_handle_names_an_entry_of_the_YAML_load_and_of_the_baked_content()
     {
-        var handles = typeof(BakedContent).Assembly.GetTypes()
+        var handles = typeof(BakedContent)
+            .Assembly.GetTypes()
             .SelectMany(static type => type.GetProperties(BindingFlags.Public | BindingFlags.Static))
-            .Where(static property => property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(EntryKey<>))
+            .Where(static property =>
+                property.PropertyType.IsGenericType
+                && property.PropertyType.GetGenericTypeDefinition() == typeof(EntryKey<>)
+            )
             .ToList();
-        var id = typeof(GameData).GetMethod(nameof(GameData.Id))!;   // !: GameData has it
-        var find = typeof(GameData).GetMethod(nameof(GameData.Find))!;   // !: GameData has it
+        var id = typeof(GameData).GetMethod(nameof(GameData.Id))!; // !: GameData has it
+        var find = typeof(GameData).GetMethod(nameof(GameData.Find))!; // !: GameData has it
 
-        Assert.Contains(handles, static property => property.DeclaringType == typeof(Factions) && property.Name == nameof(Factions.Goblin));
+        Assert.Contains(
+            handles,
+            static property => property.DeclaringType == typeof(Factions) && property.Name == nameof(Factions.Goblin)
+        );
         foreach (var handle in handles)
         {
             var section = handle.PropertyType.GetGenericArguments();
             var key = handle.GetValue(null);
-            var name = (string)handle.PropertyType.GetProperty("Key")!.GetValue(key)!;   // !: EntryKey's own
+            var name = (string)handle.PropertyType.GetProperty("Key")!.GetValue(key)!; // !: EntryKey's own
             foreach (var data in (GameData[])[GameDataFileTests.Data, BakedContent.Data])
-                Assert.Same(find.MakeGenericMethod(section).Invoke(data, [name]), id.MakeGenericMethod(section).Invoke(data, [key]));
+            {
+                Assert.Same(
+                    find.MakeGenericMethod(section).Invoke(data, [name]),
+                    id.MakeGenericMethod(section).Invoke(data, [key])
+                );
+            }
         }
     }
 }

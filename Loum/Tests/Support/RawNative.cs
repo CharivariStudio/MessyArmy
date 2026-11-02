@@ -31,8 +31,15 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_allocations(long* count);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_component_new(ulong world, byte* name, int nameLength, int size,
-                                                              int alignment, int onInstantiate, ulong* component);
+    internal static partial LoumStatus loum_ecs_component_new(
+        ulong world,
+        byte* name,
+        int nameLength,
+        int size,
+        int alignment,
+        int onInstantiate,
+        ulong* component
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_new(ulong world, ulong* entity);
@@ -44,12 +51,22 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_is_alive(ulong world, ulong entity, byte* alive);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_prefab_new(ulong world, byte* name, int nameLength, ulong @base,
-                                                           ulong* prefab);
+    internal static partial LoumStatus loum_ecs_prefab_new(
+        ulong world,
+        byte* name,
+        int nameLength,
+        ulong @base,
+        ulong* prefab
+    );
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_spawn(ulong world, ulong prefab, int count, ulong* entities,
-                                                      int outLength);
+    internal static partial LoumStatus loum_ecs_spawn(
+        ulong world,
+        ulong prefab,
+        int count,
+        ulong* entities,
+        int outLength
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_pair(ulong world, ulong first, ulong second, ulong* pair);
@@ -79,8 +96,13 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_query_count(ulong world, ulong query, int* count);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_query_str(ulong world, ulong query, byte* text, int capacity,
-                                                          int* length);
+    internal static partial LoumStatus loum_ecs_query_str(
+        ulong world,
+        ulong query,
+        byte* text,
+        int capacity,
+        int* length
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_begin(ulong world, ulong query);

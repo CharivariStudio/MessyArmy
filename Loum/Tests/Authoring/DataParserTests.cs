@@ -19,12 +19,15 @@ public class DataParserTests
         return root;
     }
 
-    private static SourceRange At(int line, int column, int endLine, int endColumn) => new("units.yaml", line, column, endLine, endColumn);
+    private static SourceRange At(int line, int column, int endLine, int endColumn) =>
+        new("units.yaml", line, column, endLine, endColumn);
 
     [Fact]
     public void A_value_keeps_its_file_and_range()
     {
-        var goblin = Assert.IsType<DataMap>(Assert.IsType<DataMap>(Root("units:\n  goblin: { name: Goblin }\n").Get("units")).Get("goblin"));
+        var goblin = Assert.IsType<DataMap>(
+            Assert.IsType<DataMap>(Root("units:\n  goblin: { name: Goblin }\n").Get("units")).Get("goblin")
+        );
 
         Assert.Equal(At(2, 19, 2, 25), Assert.IsType<DataValue>(goblin.Get("name")).Range);
     }
@@ -35,14 +38,14 @@ public class DataParserTests
         var root = Root("units:\n  orc: {}\n  goblin: { name: Goblin }\n");
         var units = Assert.IsType<DataMap>(root.Get("units"));
 
-        Assert.Equal(At(2, 8, 2, 10), units.Get("orc")!.Range);         // !: the line above has it
+        Assert.Equal(At(2, 8, 2, 10), units.Get("orc")!.Range); // !: the line above has it
         Assert.Equal(At(3, 11, 3, 27), units.Get("goblin")!.Range);
     }
 
     [Fact]
     public void A_flow_list_ends_after_its_closing_bracket()
     {
-        Assert.Equal(At(1, 4, 1, 15), Root("a: [1, {b: 2}]\n").Get("a")!.Range);   // !: the root has `a`
+        Assert.Equal(At(1, 4, 1, 15), Root("a: [1, {b: 2}]\n").Get("a")!.Range); // !: the root has `a`
     }
 
     [Fact]
@@ -50,7 +53,7 @@ public class DataParserTests
     {
         var root = Root("sim:\n  ticks_per_second: 20\n\n# comment\n\nunits:\n  - goblin\n  - orc\n\n# end\n");
 
-        Assert.Equal(At(2, 3, 2, 23), root.Get("sim")!.Range);       // !: the root has both
+        Assert.Equal(At(2, 3, 2, 23), root.Get("sim")!.Range); // !: the root has both
         Assert.Equal(At(7, 3, 8, 8), root.Get("units")!.Range);
     }
 
@@ -140,7 +143,7 @@ public class DataParserTests
     [Fact]
     public void Nesting_up_to_the_limit_is_read()
     {
-        var depth = DataParser.MaxDepth - 1;   // the root map is the first level
+        var depth = DataParser.MaxDepth - 1; // the root map is the first level
         Root("a: " + new string('[', depth) + new string(']', depth) + "\n");
     }
 

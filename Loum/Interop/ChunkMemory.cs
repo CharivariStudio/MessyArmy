@@ -23,18 +23,23 @@ internal static unsafe class ChunkMemory
 {
     /// <summary><paramref name="count"/> values of <typeparamref name="T"/> at <paramref name="address"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static Span<T> Column<T>(nint address, int count) where T : unmanaged
+    internal static Span<T> Column<T>(nint address, int count)
+        where T : unmanaged
     {
-        if (count < 0) throw new InvalidOperationException($"A chunk column can't have {count} rows.");
-        if (count > 0 && address == 0) throw new InvalidOperationException("A chunk column with rows has no address.");
+        if (count < 0)
+            throw new InvalidOperationException($"A chunk column can't have {count} rows.");
+        if (count > 0 && address == 0)
+            throw new InvalidOperationException("A chunk column with rows has no address.");
         return new Span<T>((void*)address, count);
     }
 
     /// <summary>The one value of <typeparamref name="T"/> at <paramref name="address"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static ref T Value<T>(nint address) where T : unmanaged
+    internal static ref T Value<T>(nint address)
+        where T : unmanaged
     {
-        if (address == 0) throw new InvalidOperationException("A chunk's shared value has no address.");
+        if (address == 0)
+            throw new InvalidOperationException("A chunk's shared value has no address.");
         return ref *(T*)address;
     }
 }

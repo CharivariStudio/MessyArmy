@@ -11,7 +11,15 @@ namespace Loum.Authoring;
 internal static partial class DataKeys
 {
     // What every class has from `object` and a static member would hide (CS0108): no handle takes these names.
-    private static readonly string[] ObjectMembers = ["Equals", "GetHashCode", "GetType", "MemberwiseClone", "ReferenceEquals", "ToString"];
+    private static readonly string[] ObjectMembers =
+    [
+        "Equals",
+        "GetHashCode",
+        "GetType",
+        "MemberwiseClone",
+        "ReferenceEquals",
+        "ToString",
+    ];
 
     /// <summary>True for lowercase letters, digits and single <c>_</c>, starting with a letter: <c>wheat_seed</c>, <c>wave_2</c>.</summary>
     public static bool IsSnakeCase(string key) => SnakeCase().IsMatch(key);
@@ -19,7 +27,8 @@ internal static partial class DataKeys
     /// <summary>Reports <paramref name="key"/> unless it's snake_case.</summary>
     public static void Check(DataValue key, Diagnostics diagnostics)
     {
-        if (!IsSnakeCase(key.Text)) diagnostics.Error(key.Range, Refusal(key.Text));
+        if (!IsSnakeCase(key.Text))
+            diagnostics.Error(key.Range, Refusal(key.Text));
     }
 
     /// <summary>Why <paramref name="key"/> is refused, with the key to write instead when there's an obvious one.</summary>
@@ -34,12 +43,15 @@ internal static partial class DataKeys
     /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case.</exception>
     public static string Pascal(string key)
     {
-        if (!IsSnakeCase(key)) throw new ArgumentException(Refusal(key), nameof(key));
+        if (!IsSnakeCase(key))
+            throw new ArgumentException(Refusal(key), nameof(key));
         var name = new StringBuilder(key.Length);
         foreach (var part in key.Split('_'))
         {
-            if (char.IsAsciiDigit(part[0])) name.Append('_').Append(part);
-            else name.Append(char.ToUpperInvariant(part[0])).Append(part, 1, part.Length - 1);
+            if (char.IsAsciiDigit(part[0]))
+                name.Append('_').Append(part);
+            else
+                name.Append(char.ToUpperInvariant(part[0])).Append(part, 1, part.Length - 1);
         }
         return name.ToString();
     }
@@ -53,10 +65,13 @@ internal static partial class DataKeys
     {
         var type = Pascal(section);
         var name = Pascal(key);
-        var why = name == type ? "its own class's name"
+        var why =
+            name == type ? "its own class's name"
             : ObjectMembers.Contains(name) ? $"the name of `object.{name}`, which every class has"
             : null;
-        return why is null ? null : $"`{section}.{key}` can't have a handle: it would be named `{type}.{name}`, {why}. Rename the entry.";
+        return why is null
+            ? null
+            : $"`{section}.{key}` can't have a handle: it would be named `{type}.{name}`, {why}. Rename the entry.";
     }
 
     // `Berry-Bush` → `berry_bush`, `BerryBush` → `berry_bush`; null when no plain fix makes it snake_case (`2nd`, `épée`).
@@ -66,7 +81,8 @@ internal static partial class DataKeys
         for (var i = 0; i < key.Length; i++)
         {
             var c = key[i];
-            if (char.IsAsciiLetterUpper(c) && i > 0 && char.IsAsciiLetterLower(key[i - 1])) text.Append('_');
+            if (char.IsAsciiLetterUpper(c) && i > 0 && char.IsAsciiLetterLower(key[i - 1]))
+                text.Append('_');
             text.Append(char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : '_');
         }
         var suggested = string.Join('_', text.ToString().Split('_', StringSplitOptions.RemoveEmptyEntries));

@@ -86,34 +86,53 @@ internal static class HeaderConstantsReader
     /// The C# source for <paramref name="headers"/> (path and text), and the lines it couldn't
     /// read. Sorted by path, so neither depends on the order the files come in.
     /// </summary>
-    internal static (string Source, IReadOnlyList<HeaderProblem> Problems) Generate(IEnumerable<(string Path, string Text)> headers)
+    internal static (string Source, IReadOnlyList<HeaderProblem> Problems) Generate(
+        IEnumerable<(string Path, string Text)> headers
+    )
     {
         var sorted = headers.OrderBy(header => header.Path, StringComparer.Ordinal).ToList();
         var problems = new List<HeaderProblem>();
         var constants = new List<Constant>();
         var enums = new List<Place>();
-        foreach (var (path, text) in sorted) Read(path, text, constants, enums, problems);
+        foreach (var (path, text) in sorted)
+            Read(path, text, constants, enums, problems);
 
         // The status enum is the one holding LOUM_OK (else the first): any other is an error at
         // its own line, and its constants stay out of C#.
-        var statusEnum = constants.FirstOrDefault(constant => constant.Name == "LOUM_OK")?.Enum ?? enums.FirstOrDefault();
+        var statusEnum =
+            constants.FirstOrDefault(constant => constant.Name == "LOUM_OK")?.Enum ?? enums.FirstOrDefault();
         foreach (var other in enums.Where(place => place != statusEnum))
         {
-            problems.Add(new HeaderProblem("LOUM1203", other.File, other.Line,
-                $"an enum besides the statuses' (at {statusEnum}): the only enum is loum_status's values, other constants are #defines; this one's values aren't generated {Rule}"));
+            problems.Add(
+                new HeaderProblem(
+                    "LOUM1203",
+                    other.File,
+                    other.Line,
+                    $"an enum besides the statuses' (at {statusEnum}): the only enum is loum_status's values, other constants are #defines; this one's values aren't generated {Rule}"
+                )
+            );
         }
 
         // Two constants that would get one C# name (LOUM_MAX_TERMS twice, or LOUM_MAX__TERMS): the first wins.
         var kept = new List<Constant>();
-        foreach (var group in constants.Where(constant => constant.Enum is null || constant.Enum == statusEnum)
-                     .GroupBy(constant => (IsStatus: constant.Enum is not null, Member: Pascal(constant.Name))))
+        foreach (
+            var group in constants
+                .Where(constant => constant.Enum is null || constant.Enum == statusEnum)
+                .GroupBy(constant => (IsStatus: constant.Enum is not null, Member: Pascal(constant.Name)))
+        )
         {
             var first = group.First();
             kept.Add(first);
             foreach (var other in group.Skip(1))
             {
-                problems.Add(new HeaderProblem("LOUM1202", other.Place.File, other.Place.Line,
-                    $"{other.Name} becomes C# {group.Key.Member}, already made from {first.Name} at {first.Place}: give each constant one name (decision 58)"));
+                problems.Add(
+                    new HeaderProblem(
+                        "LOUM1202",
+                        other.Place.File,
+                        other.Place.Line,
+                        $"{other.Name} becomes C# {group.Key.Member}, already made from {first.Name} at {first.Place}: give each constant one name (decision 58)"
+                    )
+                );
             }
         }
 
@@ -122,16 +141,30 @@ internal static class HeaderConstantsReader
         {
             foreach (var other in group.Skip(1))
             {
-                problems.Add(new HeaderProblem("LOUM1204", other.Place.File, other.Place.Line,
-                    $"{other.Name} has the value {other.Value}, already {group.First().Name}'s at {group.First().Place}: each status has its own value (decision 58)"));
+                problems.Add(
+                    new HeaderProblem(
+                        "LOUM1204",
+                        other.Place.File,
+                        other.Place.Line,
+                        $"{other.Name} has the value {other.Value}, already {group.First().Name}'s at {group.First().Place}: each status has its own value (decision 58)"
+                    )
+                );
             }
         }
 
-        return (Emit(sorted.Select(header => Path.GetFileName(header.Path)), kept),
-            problems.OrderBy(problem => problem.File, StringComparer.Ordinal).ThenBy(problem => problem.Line).ToList());
+        return (
+            Emit(sorted.Select(header => Path.GetFileName(header.Path)), kept),
+            problems.OrderBy(problem => problem.File, StringComparer.Ordinal).ThenBy(problem => problem.Line).ToList()
+        );
     }
 
-    private static void Read(string path, string text, List<Constant> constants, List<Place> enums, List<HeaderProblem> problems)
+    private static void Read(
+        string path,
+        string text,
+        List<Constant> constants,
+        List<Place> enums,
+        List<HeaderProblem> problems
+    )
     {
         Place? inEnum = null;
         var lines = text.Split('\n');
@@ -140,13 +173,23 @@ internal static class HeaderConstantsReader
             var line = lines[i].TrimEnd('\r');
             var place = new Place(path, i + 1);
             void NotPlain(string reason) =>
-                problems.Add(new HeaderProblem("LOUM1201", path, i + 1, $"\"{line.Trim()}\" isn't in the form the C# constants are read from: {reason} {Rule}"));
+                problems.Add(
+                    new HeaderProblem(
+                        "LOUM1201",
+                        path,
+                        i + 1,
+                        $"\"{line.Trim()}\" isn't in the form the C# constants are read from: {reason} {Rule}"
+                    )
+                );
 
             if (inEnum is not null)
             {
-                if (EnumEnd.IsMatch(line)) inEnum = null;
-                else if (Status.Match(line) is { Success: true } status) Add(status, inEnum, place, constants, NotPlain);
-                else if (!Blank.IsMatch(line)) NotPlain("a status is `LOUM_NAME = <integer>,` on its own line, with an optional /* comment */");
+                if (EnumEnd.IsMatch(line))
+                    inEnum = null;
+                else if (Status.Match(line) is { Success: true } status)
+                    Add(status, inEnum, place, constants, NotPlain);
+                else if (!Blank.IsMatch(line))
+                    NotPlain("a status is `LOUM_NAME = <integer>,` on its own line, with an optional /* comment */");
             }
             else if (EnumStart.IsMatch(line))
             {
@@ -161,18 +204,31 @@ internal static class HeaderConstantsReader
             {
                 Add(define, null, place, constants, NotPlain);
             }
-            else if (AnyDefine.Match(line) is { Success: true } other && !NotConstants.Contains(other.Groups["name"].Value))
+            else if (
+                AnyDefine.Match(line) is { Success: true } other
+                && !NotConstants.Contains(other.Groups["name"].Value)
+            )
             {
-                NotPlain("a constant is `#define LOUM_NAME <integer>` or `(-<integer>)` in decimal, with an optional /* comment */ and no computation");
+                NotPlain(
+                    "a constant is `#define LOUM_NAME <integer>` or `(-<integer>)` in decimal, with an optional /* comment */ and no computation"
+                );
             }
         }
-        if (inEnum is not null) problems.Add(new HeaderProblem("LOUM1201", path, inEnum.Line, $"the enum never closes with `}};` {Rule}"));
+        if (inEnum is not null)
+            problems.Add(new HeaderProblem("LOUM1201", path, inEnum.Line, $"the enum never closes with `}};` {Rule}"));
     }
 
     // One matched constant, its value checked to fit what C# declares for it.
     private static void Add(Match match, Place? inEnum, Place place, List<Constant> constants, Action<string> notPlain)
     {
-        if (!long.TryParse(match.Groups["value"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+        if (
+            !long.TryParse(
+                match.Groups["value"].Value,
+                NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture,
+                out var value
+            )
+        )
         {
             notPlain("its value doesn't fit a 64-bit integer");
         }
@@ -183,7 +239,9 @@ internal static class HeaderConstantsReader
         else
         {
             var comment = match.Groups["comment"].Value.Trim();
-            constants.Add(new Constant(match.Groups["name"].Value, value, comment.Length > 0 ? comment : null, place, inEnum));
+            constants.Add(
+                new Constant(match.Groups["name"].Value, value, comment.Length > 0 ? comment : null, place, inEnum)
+            );
         }
     }
 
@@ -192,12 +250,16 @@ internal static class HeaderConstantsReader
         var text = new StringBuilder();
         text.AppendLine("// <auto-generated/>");
         text.AppendLine("// loum_native's constants, written from its C headers before compilation (decisions 58 and");
-        text.AppendLine("// 60, Loum/Tools/HeaderConstants). Change the headers, never this file: " + string.Join(", ", files) + ".");
+        text.AppendLine(
+            "// 60, Loum/Tools/HeaderConstants). Change the headers, never this file: " + string.Join(", ", files) + "."
+        );
         text.AppendLine("#nullable enable");
         text.AppendLine();
         text.AppendLine("namespace Loum.Interop;");
         text.AppendLine();
-        text.AppendLine("/// <summary>What every native function returns (<c>loum_status</c>); Status.Describe says each in words.</summary>");
+        text.AppendLine(
+            "/// <summary>What every native function returns (<c>loum_status</c>); Status.Describe says each in words.</summary>"
+        );
         text.AppendLine("internal enum LoumStatus");
         text.AppendLine("{");
         foreach (var status in constants.Where(constant => constant.Enum is not null))
@@ -213,7 +275,9 @@ internal static class HeaderConstantsReader
         {
             text.AppendLine($"    /// <summary>{Doc(define)}</summary>");
             var type = define.Value is >= int.MinValue and <= int.MaxValue ? "int" : "long";
-            text.AppendLine($"    internal const {type} {Pascal(define.Name)} = {define.Value.ToString(CultureInfo.InvariantCulture)};");
+            text.AppendLine(
+                $"    internal const {type} {Pascal(define.Name)} = {define.Value.ToString(CultureInfo.InvariantCulture)};"
+            );
         }
         text.AppendLine("}");
         return text.ToString();
@@ -230,8 +294,12 @@ internal static class HeaderConstantsReader
 
     /// <summary>LOUM_NOT_A_PREFAB: NotAPrefab. Names are LOUM_[A-Z][A-Z0-9_]*, so the result is an identifier.</summary>
     internal static string Pascal(string name) =>
-        string.Concat(name.Substring("LOUM_".Length).Split('_').Where(part => part.Length > 0)
-            .Select(part => char.ToUpperInvariant(part[0]) + part.Substring(1).ToLowerInvariant()));
+        string.Concat(
+            name.Substring("LOUM_".Length)
+                .Split('_')
+                .Where(part => part.Length > 0)
+                .Select(part => char.ToUpperInvariant(part[0]) + part.Substring(1).ToLowerInvariant())
+        );
 }
 
 #if !LOUM_HEADER_TESTS
@@ -250,20 +318,25 @@ public sealed class LoumHeaderConstants : Microsoft.Build.Utilities.Task
     public override bool Execute()
     {
         var (source, problems) = HeaderConstantsReader.Generate(
-            Headers.Select(header => (header.GetMetadata("FullPath"), File.ReadAllText(header.GetMetadata("FullPath")))));
+            Headers.Select(header => (header.GetMetadata("FullPath"), File.ReadAllText(header.GetMetadata("FullPath"))))
+        );
         foreach (var problem in problems)
             Log.LogError(null, problem.Code, null, problem.File, problem.Line, 0, 0, 0, problem.Message);
-        if (Log.HasLoggedErrors) return false;
-        if (File.Exists(Output) && File.ReadAllText(Output) == source) return true;   // unchanged: the compiler needn't rerun
+        if (Log.HasLoggedErrors)
+            return false;
+        if (File.Exists(Output) && File.ReadAllText(Output) == source)
+            return true; // unchanged: the compiler needn't rerun
 
         // Written aside, then swapped in: another build (Rider's design-time one) never reads it half-written.
-        Directory.CreateDirectory(Path.GetDirectoryName(Output)!);   // !: Output is a file path, so it has a folder
+        Directory.CreateDirectory(Path.GetDirectoryName(Output)!); // !: Output is a file path, so it has a folder
         var aside = $"{Output}.{Guid.NewGuid():N}.tmp";
         try
         {
             File.WriteAllText(aside, source);
-            if (File.Exists(Output)) File.Replace(aside, Output, null);
-            else File.Move(aside, Output);
+            if (File.Exists(Output))
+                File.Replace(aside, Output, null);
+            else
+                File.Move(aside, Output);
         }
         catch (IOException e)
         {
@@ -273,7 +346,8 @@ public sealed class LoumHeaderConstants : Microsoft.Build.Utilities.Task
         }
         finally
         {
-            if (File.Exists(aside)) File.Delete(aside);
+            if (File.Exists(aside))
+                File.Delete(aside);
         }
         return true;
     }

@@ -31,7 +31,9 @@ internal sealed class DataDump(GameData data)
     /// <c>.</c>, <c>: </c>, <c>, </c> or line breaks.
     /// </summary>
     public static string Key(string key) =>
-        key.Length > 0 && key.All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') ? key : ContentCode.Text(key);
+        key.Length > 0 && key.All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')
+            ? key
+            : ContentCode.Text(key);
 
     /// <summary>A whole number as the dump writes it: plain, in sim units.</summary>
     public static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
@@ -45,7 +47,8 @@ internal sealed class DataDump(GameData data)
     /// <summary>The words of one entry, in the order of their keys.</summary>
     public void Traits(TraitsData traits, string path)
     {
-        foreach (var word in Data.Words) word.Dump(traits, $"{path}.{word.Key}", this);
+        foreach (var word in Data.Words)
+            word.Dump(traits, $"{path}.{word.Key}", this);
     }
 
     public override string ToString() => _text.ToString();

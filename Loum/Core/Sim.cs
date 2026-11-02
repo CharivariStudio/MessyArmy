@@ -25,13 +25,16 @@ namespace Loum.Core;
 /// </remarks>
 public sealed class Sim : IDisposable
 {
-    private const int Idle = 0, Busy = 1, Faulted = 2, Disposed = 3;
+    private const int Idle = 0,
+        Busy = 1,
+        Faulted = 2,
+        Disposed = 3;
 
     private readonly World _world;
     private readonly ulong _seed;
     private readonly SimContent _content;
     private ISystem[] _systems = [];
-    private readonly List<SimRandom> _streams = [];      // in Add order, for the save (Save and load)
+    private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
     private int _state = Idle;
@@ -60,7 +63,7 @@ public sealed class Sim : IDisposable
         _world = new World();
         try
         {
-            LoumComponents.Register(_world);   // Loum's own, then the game's
+            LoumComponents.Register(_world); // Loum's own, then the game's
             data.Game.RegisterComponents(_world);
             _world.SealComponents();
             _content = SimContent.Build(_world, data);
@@ -92,23 +95,48 @@ public sealed class Sim : IDisposable
     /// type is added once, and named as itself (not an interface, a base type or a generic type):
     /// its random stream comes from its type's name.
     /// </summary>
-    public void Add<T>(Func<SystemSetup, T> create) where T : class, ISystem
+    public void Add<T>(Func<SystemSetup, T> create)
+        where T : class, ISystem
     {
         ArgumentNullException.ThrowIfNull(create);
         var type = typeof(T);
         if (type.IsInterface || type.IsAbstract || type.IsGenericType)
-            throw new ArgumentException($"Add the system as its own concrete, non-generic type, not {type.Name}: its random stream comes from that type's name.", nameof(create));
+        {
+            throw new ArgumentException(
+                $"Add the system as its own concrete, non-generic type, not {type.Name}: its random stream comes from that type's name.",
+                nameof(create)
+            );
+        }
+
         Claim();
         try
         {
-            if (Tick > 0) throw new InvalidOperationException("Systems are added before the first Step: every tick runs the same ones, in the same order.");
+            if (Tick > 0)
+            {
+                throw new InvalidOperationException(
+                    "Systems are added before the first Step: every tick runs the same ones, in the same order."
+                );
+            }
             // The stream comes from the system's type: adding another system never shifts this one's rolls.
-            var key = SimRandom.StreamOf(type.FullName!);   // !: a concrete non-generic type has one
-            if (_streamKeys.Contains(key)) throw new InvalidOperationException($"{type.Name} is already added: each system type runs once, with its own stream.");
+            var key = SimRandom.StreamOf(type.FullName!); // !: a concrete non-generic type has one
+            if (_streamKeys.Contains(key))
+            {
+                throw new InvalidOperationException(
+                    $"{type.Name} is already added: each system type runs once, with its own stream."
+                );
+            }
+
             var random = new SimRandom(_seed, key);
             var system = create(new SystemSetup(_world, random));
-            if (system is null) throw new InvalidOperationException($"The factory for {type.Name} returned null.");
-            if (system.GetType() != type) throw new InvalidOperationException($"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type.");
+            if (system is null)
+                throw new InvalidOperationException($"The factory for {type.Name} returned null.");
+            if (system.GetType() != type)
+            {
+                throw new InvalidOperationException(
+                    $"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type."
+                );
+            }
+
             _streamKeys.Add(key);
             _streams.Add(random);
             _systems = [.. _systems, system];
@@ -126,7 +154,8 @@ public sealed class Sim : IDisposable
         try
         {
             var tick = new Tick(++Tick);
-            foreach (var system in _systems) system.Run(tick);
+            foreach (var system in _systems)
+                system.Run(tick);
         }
         catch
         {
@@ -153,12 +182,13 @@ public sealed class Sim : IDisposable
     /// <summary>Frees the world and everything in it, the systems' queries included. Allowed when faulted; a second call does nothing.</summary>
     public void Dispose()
     {
-        if (Volatile.Read(ref _state) == Disposed) return;
+        if (Volatile.Read(ref _state) == Disposed)
+            return;
         var from = ClaimFrom(Idle, Faulted);
         try
         {
             CheckThread();
-            _world.Release();   // may refuse (a loop left running): the sim stays as it was
+            _world.Release(); // may refuse (a loop left running): the sim stays as it was
         }
         catch
         {
@@ -172,7 +202,8 @@ public sealed class Sim : IDisposable
     // between the check and the claim.
     private void Claim()
     {
-        if (Interlocked.CompareExchange(ref _state, Busy, Idle) != Idle) ThrowNotIdle();
+        if (Interlocked.CompareExchange(ref _state, Busy, Idle) != Idle)
+            ThrowNotIdle();
         if (Volatile.Read(ref _thread) != Environment.CurrentManagedThreadId)
         {
             Release();
@@ -183,10 +214,12 @@ public sealed class Sim : IDisposable
     // Takes the sim from one of two states, returning which.
     private int ClaimFrom(int first, int second)
     {
-        if (Interlocked.CompareExchange(ref _state, Busy, first) == first) return first;
-        if (Interlocked.CompareExchange(ref _state, Busy, second) == second) return second;
+        if (Interlocked.CompareExchange(ref _state, Busy, first) == first)
+            return first;
+        if (Interlocked.CompareExchange(ref _state, Busy, second) == second)
+            return second;
         ThrowNotIdle();
-        return Busy;   // not reached
+        return Busy; // not reached
     }
 
     private void Release() => Volatile.Write(ref _state, Idle);
@@ -195,13 +228,16 @@ public sealed class Sim : IDisposable
     {
         switch (Volatile.Read(ref _state))
         {
-            case Disposed: throw new ObjectDisposedException(nameof(Sim));
+            case Disposed:
+                throw new ObjectDisposedException(nameof(Sim));
             case Faulted:
                 throw new InvalidOperationException(
-                    $"A system threw during tick {_faultedTick}: the sim's state is half a tick, and matches no replay. Dispose it and load a save.");
+                    $"A system threw during tick {_faultedTick}: the sim's state is half a tick, and matches no replay. Dispose it and load a save."
+                );
             default:
                 throw new InvalidOperationException(
-                    "The sim is busy (Step, Add or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in.");
+                    "The sim is busy (Step, Add or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
+                );
         }
     }
 
@@ -212,8 +248,9 @@ public sealed class Sim : IDisposable
         if (current != owner)
         {
             throw new InvalidOperationException(
-                $"The sim is used from thread {current} but belongs to thread {owner}: one thread at a time (decision 59). " +
-                "The runner hands it over with MoveToCurrentThread, between ticks.");
+                $"The sim is used from thread {current} but belongs to thread {owner}: one thread at a time (decision 59). "
+                    + "The runner hands it over with MoveToCurrentThread, between ticks."
+            );
         }
     }
 }

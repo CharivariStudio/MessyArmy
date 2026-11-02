@@ -6,7 +6,8 @@ namespace Loum.Authoring;
 /// A struct declared with <see cref="SectionAttribute"/>: the generator implements it with the
 /// struct's field list (decision 88).
 /// </summary>
-public interface ISectionData<T> where T : struct, ISectionData<T>
+public interface ISectionData<T>
+    where T : struct, ISectionData<T>
 {
     /// <summary>The section's key and fields, written by the generator.</summary>
     static abstract SectionShape<T> Shape { get; }
@@ -16,10 +17,12 @@ public interface ISectionData<T> where T : struct, ISectionData<T>
 /// A section whose entries are things in the world, <c>[Section("units", Spawns = true)]</c>: the
 /// generator adds it, and only its ids can be spawned (decision 109).
 /// </summary>
-public interface ISpawnData<T> : ISectionData<T> where T : struct, ISpawnData<T>;
+public interface ISpawnData<T> : ISectionData<T>
+    where T : struct, ISpawnData<T>;
 
 /// <summary>A struct declared with <see cref="WordAttribute"/>: the generator implements it with its field list.</summary>
-public interface IWordData<T> where T : struct, IWordData<T>
+public interface IWordData<T>
+    where T : struct, IWordData<T>
 {
     /// <summary>The word's key, sections and fields, written by the generator.</summary>
     static abstract WordShape<T> Shape { get; }
@@ -40,7 +43,8 @@ public delegate TValue Getter<T, out TValue>(in T source);
 /// <param name="self">Its id, to compare with what it points to.</param>
 /// <param name="check">Reports errors at the place of a field or of an id in it.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check) where T : struct, ISectionData<T>;
+public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check)
+    where T : struct, ISectionData<T>;
 
 /// <summary>
 /// A word's own <c>Bake</c> (decision 104): writes one value of the word onto the prefab of the
@@ -49,7 +53,8 @@ public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check) wher
 /// <param name="data">The word's value, as read: one per key for a keyed word.</param>
 /// <param name="bake">Writes to the prefab being baked, and only during the call.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public delegate void WordBaker<T>(in T data, WordBake bake) where T : struct, IWordData<T>;
+public delegate void WordBaker<T>(in T data, WordBake bake)
+    where T : struct, IWordData<T>;
 
 /// <summary>A section's key, kind and fields, for the reader, <c>check</c> and the language server.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -59,7 +64,8 @@ public abstract class SectionShape
     private protected SectionShape(string key, bool single, Type type, IReadOnlyList<FieldShape> fields)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (!DataKeys.IsSnakeCase(key))
+            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
         Single = single;
         Type = type;
@@ -70,7 +76,11 @@ public abstract class SectionShape
     public string Key { get; }
 
     /// <summary>True for one block across all files, false for entries keyed by id.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The data's word for a one-block section, not the type System.Single.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1720",
+        Justification = "The data's word for a one-block section, not the type System.Single."
+    )]
     public bool Single { get; }
 
     /// <summary>The struct its entries are read into.</summary>
@@ -84,11 +94,16 @@ public abstract class SectionShape
 
 /// <summary>The shape of one section's struct; built by generated code only.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class SectionShape<T> : SectionShape where T : struct, ISectionData<T>
+public sealed class SectionShape<T> : SectionShape
+    where T : struct, ISectionData<T>
 {
     /// <summary>The section <paramref name="key"/>, read into <typeparamref name="T"/> by <paramref name="fields"/>.</summary>
     /// <param name="check">The game's own check of each entry (decision 94), or null.</param>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The data's word for a one-block section, not the type System.Single.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1720",
+        Justification = "The data's word for a one-block section, not the type System.Single."
+    )]
     public SectionShape(string key, bool single, IReadOnlyList<FieldShape<T>> fields, EntryCheck<T>? check = null)
         : base(key, single, typeof(T), fields)
     {
@@ -108,10 +123,17 @@ public sealed class SectionShape<T> : SectionShape where T : struct, ISectionDat
 public abstract class WordShape
 {
     /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204).</exception>
-    private protected WordShape(string key, string? keyedBy, IReadOnlyList<Type> on, Type type, IReadOnlyList<FieldShape> fields)
+    private protected WordShape(
+        string key,
+        string? keyedBy,
+        IReadOnlyList<Type> on,
+        Type type,
+        IReadOnlyList<FieldShape> fields
+    )
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!DataKeys.IsSnakeCase(key)) throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (!DataKeys.IsSnakeCase(key))
+            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
         KeyedBy = keyedBy;
         On = on;
@@ -161,11 +183,18 @@ internal sealed record WordKeys(IReadOnlyList<string> Names, Array Objects);
 
 /// <summary>The shape of one word's struct; built by generated code only.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
+public sealed class WordShape<T> : WordShape
+    where T : struct, IWordData<T>
 {
     /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
     /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
-    public WordShape(string key, string? keyedBy, IReadOnlyList<Type> on, IReadOnlyList<FieldShape<T>> fields, WordBaker<T>? bake = null)
+    public WordShape(
+        string key,
+        string? keyedBy,
+        IReadOnlyList<Type> on,
+        IReadOnlyList<FieldShape<T>> fields,
+        WordBaker<T>? bake = null
+    )
         : base(key, keyedBy, on, typeof(T), fields)
     {
         TypedFields = fields;
@@ -190,38 +219,48 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
         {
             foreach (var (key, fields) in keys.Pairs)
             {
-                DataKeys.Check(key, reader.Diagnostics);   // decision 131
+                DataKeys.Check(key, reader.Diagnostics); // decision 131
                 values.AddPending(key.Text, reader.ReadFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}"));
             }
         }
         else if (word.Value is not DataValue { IsNull: true })
         {
-            reader.Diagnostics.Error(word.Value.Range, $"`{Key}` is a map with one entry per {KeyedBy}: `{Key}: {{ <{KeyedBy}>: {{ ... }} }}`.");
+            reader.Diagnostics.Error(
+                word.Value.Range,
+                $"`{Key}` is a map with one entry per {KeyedBy}: `{Key}: {{ <{KeyedBy}>: {{ ... }} }}`."
+            );
         }
         traits.Add(values);
     }
 
     internal override WordKeys NumberKeys(IReadOnlyList<TraitsData> all)
     {
-        if (KeyedBy is null) return new WordKeys([], Array.Empty<WordKey<T>>());
+        if (KeyedBy is null)
+            return new WordKeys([], Array.Empty<WordKey<T>>());
         var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var traits in all)
         {
             if (traits.Find<T>() is { } word)
-                foreach (var (key, _) in word.Pending) names.Add(key);
+            {
+                foreach (var (key, _) in word.Pending)
+                    names.Add(key);
+            }
         }
 
         List<string> ordered = [.. names];
         var objects = new WordKey<T>[ordered.Count];
         var byName = new Dictionary<string, WordKey<T>>(StringComparer.Ordinal);
-        for (var i = 0; i < ordered.Count; i++) byName.Add(ordered[i], objects[i] = new WordKey<T>(i));
-        foreach (var traits in all) traits.Find<T>()?.Number(byName);
+        for (var i = 0; i < ordered.Count; i++)
+            byName.Add(ordered[i], objects[i] = new WordKey<T>(i));
+        foreach (var traits in all)
+            traits.Find<T>()?.Number(byName);
         return new WordKeys(ordered, objects);
     }
 
     internal override void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities)
     {
-        if (Baker is null || traits.Find<T>() is not { } word) return;
+        if (Baker is null || traits.Find<T>() is not { } word)
+            return;
         if (!word.Keyed)
         {
             var value = word.Value;
@@ -234,33 +273,38 @@ public sealed class WordShape<T> : WordShape where T : struct, IWordData<T>
 
     internal override void Dump(TraitsData traits, string path, DataDump dump)
     {
-        if (traits.Find<T>() is not { } word) return;
+        if (traits.Find<T>() is not { } word)
+            return;
         if (!word.Keyed)
         {
             dump.Entry(path);
             var value = word.Value;
-            foreach (var field in TypedFields) field.Dump(in value, path, dump);
+            foreach (var field in TypedFields)
+                field.Dump(in value, path, dump);
             return;
         }
-        dump.Entry(path);   // written with no key at all is still written
+        dump.Entry(path); // written with no key at all is still written
         foreach (ref readonly var item in word.Items.AsSpan())
         {
             var at = $"{path}.{DataDump.Key(dump.Data.Key(item.Key))}";
             dump.Entry(at);
-            foreach (var field in TypedFields) field.Dump(in item.Data, at, dump);
+            foreach (var field in TypedFields)
+                field.Dump(in item.Data, at, dump);
         }
     }
 
     internal override string? Code(TraitsData traits, ContentCode code)
     {
-        if (traits.Find<T>() is not { } word) return null;
+        if (traits.Find<T>() is not { } word)
+            return null;
         if (!word.Keyed)
         {
             var value = word.Value;
             return $"{ContentCode.Builder}.Word({code.Struct(in value, TypedFields)})";
         }
         var items = new List<string>();
-        foreach (ref readonly var item in word.Items.AsSpan()) items.Add($"({code.Key(item.Key)}, {code.Struct(in item.Data, TypedFields)})");
+        foreach (ref readonly var item in word.Items.AsSpan())
+            items.Add($"({code.Key(item.Key)}, {code.Struct(in item.Data, TypedFields)})");
         return $"{ContentCode.Builder}.Keyed<{ContentCode.TypeName(typeof(T))}>([{string.Join(", ", items)}])";
     }
 }
@@ -287,11 +331,13 @@ public sealed class DataShapes
 
     /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static SectionShape Section<T>() where T : struct, ISectionData<T> => T.Shape;
+    public static SectionShape Section<T>()
+        where T : struct, ISectionData<T> => T.Shape;
 
     /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static WordShape Word<T>() where T : struct, IWordData<T> => T.Shape;
+    public static WordShape Word<T>()
+        where T : struct, IWordData<T> => T.Shape;
 
     /// <summary>
     /// The declarations of several assemblies together, in order of their keys.
@@ -302,18 +348,38 @@ public sealed class DataShapes
         List<SectionShape> sections = [.. parts.SelectMany(part => part.Sections)];
         List<WordShape> words = [.. parts.SelectMany(part => part.Words)];
         // By key, then type: two declarations of one key are named in the same order every time (D5).
-        sections.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key) is var order and not 0 ? order : string.CompareOrdinal(a.Type.FullName, b.Type.FullName));
-        words.Sort(static (a, b) => string.CompareOrdinal(a.Key, b.Key) is var order and not 0 ? order : string.CompareOrdinal(a.Type.FullName, b.Type.FullName));
+        sections.Sort(
+            static (a, b) =>
+                string.CompareOrdinal(a.Key, b.Key) is var order and not 0
+                    ? order
+                    : string.CompareOrdinal(a.Type.FullName, b.Type.FullName)
+        );
+        words.Sort(
+            static (a, b) =>
+                string.CompareOrdinal(a.Key, b.Key) is var order and not 0
+                    ? order
+                    : string.CompareOrdinal(a.Type.FullName, b.Type.FullName)
+        );
         for (var i = 1; i < sections.Count; i++)
         {
             if (sections[i].Key == sections[i - 1].Key)
-                throw new ArgumentException($"The section `{sections[i].Key}` is declared by both {sections[i - 1].Type} and {sections[i].Type}: declare each key once.", nameof(parts));
+            {
+                throw new ArgumentException(
+                    $"The section `{sections[i].Key}` is declared by both {sections[i - 1].Type} and {sections[i].Type}: declare each key once.",
+                    nameof(parts)
+                );
+            }
         }
 
         for (var i = 1; i < words.Count; i++)
         {
             if (words[i].Key == words[i - 1].Key)
-                throw new ArgumentException($"The word `{words[i].Key}` is declared by both {words[i - 1].Type} and {words[i].Type}: declare each key once.", nameof(parts));
+            {
+                throw new ArgumentException(
+                    $"The word `{words[i].Key}` is declared by both {words[i - 1].Type} and {words[i].Type}: declare each key once.",
+                    nameof(parts)
+                );
+            }
         }
 
         return new DataShapes(sections, words);

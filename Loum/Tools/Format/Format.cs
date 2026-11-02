@@ -15,16 +15,22 @@ var root = FindRoot();
 var check = args.Contains("--check");
 var native = Path.Combine(root, "Loum", "Native");
 
-var llvm = Capture("dotnet", $"msbuild \"{Path.Combine(root, "Loum", "Loum.csproj")}\" -getProperty:LoumLlvmDir -nologo").Trim();
+var llvm = Capture(
+        "dotnet",
+        $"msbuild \"{Path.Combine(root, "Loum", "Loum.csproj")}\" -getProperty:LoumLlvmDir -nologo"
+    )
+    .Trim();
 var exe = Path.Combine(llvm, "bin", OperatingSystem.IsWindows() ? "clang-format.exe" : "clang-format");
 if (!File.Exists(exe))
 {
-    Console.Error.WriteLine($"No pinned clang-format at {exe}: run `dotnet build` first. (On Windows, llvm-mingw may " +
-                            "not ship one: CLion's built-in formatter reads the same .clang-format, and CI checks on Linux.)");
+    Console.Error.WriteLine(
+        $"No pinned clang-format at {exe}: run `dotnet build` first. (On Windows, llvm-mingw may "
+            + "not ship one: CLion's built-in formatter reads the same .clang-format, and CI checks on Linux.)"
+    );
     return 1;
 }
 
-string[] folders = ["src", "tests"];   // our sources and the native tests (decision 128)
+string[] folders = ["src", "tests"]; // our sources and the native tests (decision 128)
 var files = folders
     .SelectMany(folder => Directory.GetFiles(Path.Combine(native, folder), "*.*", SearchOption.AllDirectories))
     .Where(f => f.EndsWith(".cpp", StringComparison.Ordinal) || f.EndsWith(".hpp", StringComparison.Ordinal))
@@ -32,16 +38,17 @@ var files = folders
     .ToArray();
 var list = string.Join(" ", files.Select(f => $"\"{f}\""));
 
-using var process = Process.Start(new ProcessStartInfo(exe, (check ? "--dry-run --Werror " : "-i ") + list)
-{
-    WorkingDirectory = native,
-})!;
+using var process = Process.Start(
+    new ProcessStartInfo(exe, (check ? "--dry-run --Werror " : "-i ") + list) { WorkingDirectory = native }
+)!;
 process.WaitForExit();
 if (process.ExitCode != 0)
 {
-    Console.Error.WriteLine(check
-        ? "Some files aren't formatted (see above): run `dotnet run --file Loum/Tools/Format/Format.cs`."
-        : $"clang-format failed with exit code {process.ExitCode}.");
+    Console.Error.WriteLine(
+        check
+            ? "Some files aren't formatted (see above): run `dotnet run --file Loum/Tools/Format/Format.cs`."
+            : $"clang-format failed with exit code {process.ExitCode}."
+    );
     return 1;
 }
 Console.WriteLine(check ? $"{files.Length} files are formatted." : $"Formatted {files.Length} files.");
@@ -50,7 +57,8 @@ return 0;
 static string FindRoot()
 {
     for (var dir = new DirectoryInfo(Environment.CurrentDirectory); dir != null; dir = dir.Parent)
-        if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx"))) return dir.FullName;
+        if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx")))
+            return dir.FullName;
     throw new InvalidOperationException("Run from inside the Messy repo (no Messy.slnx found above).");
 }
 
@@ -59,6 +67,7 @@ static string Capture(string file, string arguments)
     using var process = Process.Start(new ProcessStartInfo(file, arguments) { RedirectStandardOutput = true })!;
     var text = process.StandardOutput.ReadToEnd();
     process.WaitForExit();
-    if (process.ExitCode != 0) throw new InvalidOperationException($"{file} {arguments} failed.");
+    if (process.ExitCode != 0)
+        throw new InvalidOperationException($"{file} {arguments} failed.");
     return text;
 }

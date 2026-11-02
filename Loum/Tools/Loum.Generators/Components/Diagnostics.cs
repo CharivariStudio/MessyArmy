@@ -11,27 +11,47 @@ internal static class Diagnostics
     private const string Category = "Loum.Components";
 
     public static readonly DiagnosticDescriptor TwoMarks = new(
-        "LOUM1001", "A component has one mark",
+        "LOUM1001",
+        "A component has one mark",
         "{0} has several marks, {1}: a component is exactly one of [Trait], [State], [SharedTrait], [SharedState] or [Tag] (decision 42)",
-        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     public static readonly DiagnosticDescriptor NotUnmanaged = new(
-        "LOUM1002", "A component holds plain data only",
+        "LOUM1002",
+        "A component holds plain data only",
         "{0} holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes",
-        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     public static readonly DiagnosticDescriptor TagWithFields = new(
-        "LOUM1003", "A tag has no fields",
+        "LOUM1003",
+        "A tag has no fields",
         "{0} is a [Tag], so it has no data, but it declares fields: remove them, or mark it [State] or [Trait]",
-        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     public static readonly DiagnosticDescriptor Generic = new(
-        "LOUM1004", "A component is not generic",
+        "LOUM1004",
+        "A component is not generic",
         "{0} is generic, or nested in a generic type: a component is one concrete struct, registered once",
-        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 
     public static readonly DiagnosticDescriptor NotAccessible = new(
-        "LOUM1005", "A component is visible to its assembly",
+        "LOUM1005",
+        "A component is visible to its assembly",
         "{0} is private, protected or file-local: the generated registration can't name it; make it internal or public",
-        Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

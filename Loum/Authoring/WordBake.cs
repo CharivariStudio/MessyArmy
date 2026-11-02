@@ -34,18 +34,32 @@ public sealed class WordBake
     /// <exception cref="InvalidOperationException">
     /// Used outside its <c>Bake</c> call, or <typeparamref name="T"/> is a tag, or isn't registered.
     /// </exception>
-    public void Set<T>(in T value) where T : unmanaged
+    public void Set<T>(in T value)
+        where T : unmanaged
     {
         if (!_open)
-            throw new InvalidOperationException("A WordBake writes only during the Bake call it's handed to: keep no reference to it.");
+        {
+            throw new InvalidOperationException(
+                "A WordBake writes only during the Bake call it's handed to: keep no reference to it."
+            );
+        }
+
         if (_world.KindOf<T>() == ComponentKind.Tag)
-            throw new InvalidOperationException($"{typeof(T).Name} is a [Tag], with no value: a Bake sets components holding data.");
-        if (_key.IsNone) _world.Set(_prefab, value);
-        else _world.Set(_prefab, _key, value);
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is a [Tag], with no value: a Bake sets components holding data."
+            );
+        }
+
+        if (_key.IsNone)
+            _world.Set(_prefab, value);
+        else
+            _world.Set(_prefab, _key, value);
     }
 
     /// <summary>Runs one <c>Bake</c> on the prefab given to <see cref="Target"/>, with <paramref name="key"/>'s entity for a keyed word.</summary>
-    internal void Run<T>(WordBaker<T> baker, in T data, Entity key) where T : struct, IWordData<T>
+    internal void Run<T>(WordBaker<T> baker, in T data, Entity key)
+        where T : struct, IWordData<T>
     {
         _key = key;
         _open = true;

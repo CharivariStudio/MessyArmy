@@ -34,7 +34,7 @@ public class SimTests
             foreach (var chunk in _needs)
             {
                 foreach (ref var hunger in chunk.Hunger)
-                hunger.Value += _random.Next(10);
+                    hunger.Value += _random.Next(10);
             }
         }
     }
@@ -97,7 +97,7 @@ public class SimTests
         foreach (var chunk in query)
         {
             foreach (var hunger in chunk.Field<Hunger>(0))
-            sum = (sum * 31) + hunger.Value;
+                sum = (sum * 31) + hunger.Value;
         }
 
         return sum;
@@ -152,8 +152,14 @@ public class SimTests
     {
         using var sim = NewSim();
 
-        Assert.Contains("returned null", Assert.Throws<InvalidOperationException>(() => sim.Add<First>(_ => null!)).Message);
-        Assert.Contains("made a SecondProxy", Assert.Throws<InvalidOperationException>(() => sim.Add<BaseSystem>(_ => new SecondProxy())).Message);
+        Assert.Contains(
+            "returned null",
+            Assert.Throws<InvalidOperationException>(() => sim.Add<First>(_ => null!)).Message
+        );
+        Assert.Contains(
+            "made a SecondProxy",
+            Assert.Throws<InvalidOperationException>(() => sim.Add<BaseSystem>(_ => new SecondProxy())).Message
+        );
     }
 
     [Fact]
@@ -163,7 +169,7 @@ public class SimTests
         var log = new List<string>();
 
         Assert.Throws<TimeoutException>(() => sim.Add<First>(_ => throw new TimeoutException()));
-        sim.Add(_ => new First(log));                     // the same type: its key wasn't kept
+        sim.Add(_ => new First(log)); // the same type: its key wasn't kept
         sim.Step();
 
         Assert.Equal(["1:first"], log);
@@ -189,7 +195,7 @@ public class SimTests
         other.Join();
 
         Assert.Null(failed);
-        sim.Dispose();                                    // disposed already: nothing, from any thread
+        sim.Dispose(); // disposed already: nothing, from any thread
     }
 
     [Fact]
@@ -200,7 +206,8 @@ public class SimTests
             using var sim = NewSim(seed);
             Goblins(sim, 500);
             sim.Add(setup => new RollingHunger(setup));
-            for (var i = 0; i < 20; i++) sim.Step();
+            for (var i = 0; i < 20; i++)
+                sim.Step();
             return Checksum(sim);
         }
 
@@ -214,11 +221,13 @@ public class SimTests
         List<int> RollsOf(bool withAnother)
         {
             using var sim = NewSim();
-            Goblins(sim, 10);                                                    // so RollingHunger draws
+            Goblins(sim, 10); // so RollingHunger draws
             var rolls = new List<int>();
-            if (withAnother) sim.Add(setup => new RollingHunger(setup));
+            if (withAnother)
+                sim.Add(setup => new RollingHunger(setup));
             sim.Add(setup => new Roller(setup, rolls));
-            for (var i = 0; i < 5; i++) sim.Step();
+            for (var i = 0; i < 5; i++)
+                sim.Step();
             return rolls;
         }
 
@@ -229,11 +238,13 @@ public class SimTests
     public void Two_systems_draw_different_numbers()
     {
         using var sim = NewSim();
-        List<int> one = [], two = [];
+        List<int> one = [],
+            two = [];
         sim.Add(setup => new Roller(setup, one));
         sim.Add(setup => new OtherRoller(setup, two));
 
-        for (var i = 0; i < 5; i++) sim.Step();
+        for (var i = 0; i < 5; i++)
+            sim.Step();
 
         Assert.NotEqual(one, two);
     }
@@ -248,7 +259,7 @@ public class SimTests
         var error = Assert.Throws<InvalidOperationException>(sim.Step);
         Assert.Contains("during tick 1", error.Message);
         Assert.Contains("load a save", error.Message);
-    }   // Dispose is still allowed
+    } // Dispose is still allowed
 
     [Fact]
     public void A_system_cant_step_its_own_sim()
@@ -265,11 +276,13 @@ public class SimTests
     {
         using var sim = NewSim();
 
-        var error = Assert.Throws<InvalidOperationException>(() => sim.Add(_ =>
-        {
-            sim.Step();
-            return new First([]);
-        }));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            sim.Add(_ =>
+            {
+                sim.Step();
+                return new First([]);
+            })
+        );
         Assert.Contains("busy", error.Message);
         Assert.Equal(0, sim.Tick);
     }
@@ -282,7 +295,7 @@ public class SimTests
 
         Assert.Throws<ObjectDisposedException>(sim.Step);
         Assert.Throws<ObjectDisposedException>(() => sim.Add(_ => new First([])));
-        sim.Dispose();   // twice: fine
+        sim.Dispose(); // twice: fine
     }
 
     [Fact]
@@ -298,25 +311,28 @@ public class SimTests
 
         var error = Assert.Throws<InvalidOperationException>(kept!.Dispose);
         Assert.Contains("belongs to a Sim", error.Message);
-        Assert.Throws<InvalidOperationException>(() => ComponentRegistration.Register<Speed>(kept, ComponentKind.Trait));
+        Assert.Throws<InvalidOperationException>(() =>
+            ComponentRegistration.Register<Speed>(kept, ComponentKind.Trait)
+        );
     }
 
     [Fact]
     public void Another_thread_is_refused_until_the_sim_is_handed_over()
     {
         var sim = NewSim();
-        Exception? refused = null, failed = null;
+        Exception? refused = null,
+            failed = null;
         var other = new Thread(() =>
         {
             try
             {
                 refused = Record.Exception(sim.Step);
                 sim.MoveToCurrentThread();
-                sim.Step();                                       // now the sim's thread
+                sim.Step(); // now the sim's thread
             }
             catch (Exception error)
             {
-                failed = error;                                   // reported below, never killing the test host
+                failed = error; // reported below, never killing the test host
             }
         });
         other.Start();
@@ -328,11 +344,11 @@ public class SimTests
             Assert.IsType<InvalidOperationException>(refused);
             Assert.Contains("one thread at a time", refused!.Message);
             Assert.Equal(1, sim.Tick);
-            Assert.Throws<InvalidOperationException>(sim.Step);   // this thread gave it away
+            Assert.Throws<InvalidOperationException>(sim.Step); // this thread gave it away
         }
         finally
         {
-            sim.MoveToCurrentThread();                            // back, to dispose it here
+            sim.MoveToCurrentThread(); // back, to dispose it here
             sim.Dispose();
         }
     }

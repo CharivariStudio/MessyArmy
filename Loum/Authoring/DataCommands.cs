@@ -20,7 +20,8 @@ public static class DataCommands
     public static int Run(string[] args, GameDefinition game, string assets)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (args is not ["bake", ..]) return Run(args, game, assets, Console.Out);
+        if (args is not ["bake", ..])
+            return Run(args, game, assets, Console.Out);
         // The bake's reader is MSBuild, which reads it as UTF-8 (decision 125): a message may hold
         // `→` or a key's own letters, which Windows' code page would turn into `?`. Written so
         // without touching the console's own encoding, which a person's terminal keeps.
@@ -76,7 +77,14 @@ public static class DataCommands
     /// recompiles only when the content, or an entry's line in the YAML (its handle's summary), did. Its reader is MSBuild (decision 125): every error and
     /// warning in MSBuild's format, then only the count of what has no code yet.
     /// </summary>
-    private static int Bake(string folder, string file, string ns, GameDefinition game, string assets, TextWriter output)
+    private static int Bake(
+        string folder,
+        string file,
+        string ns,
+        GameDefinition game,
+        string assets,
+        TextWriter output
+    )
     {
         if (!Directory.Exists(folder))
         {
@@ -91,10 +99,13 @@ public static class DataCommands
         }
 
         var news = load.Found.NewBySubject().Count;
-        if (news > 0) output.WriteLine($"{news} not implemented yet: `check` lists them.");
+        if (news > 0)
+            output.WriteLine($"{news} not implemented yet: `check` lists them.");
         if (load.Data is not { } data)
         {
-            output.WriteLine($"Not baked: the data has {load.Diagnostics.Count(d => d.Severity == Severity.Error)} error(s).");
+            output.WriteLine(
+                $"Not baked: the data has {load.Diagnostics.Count(d => d.Severity == Severity.Error)} error(s)."
+            );
             return 1;
         }
         try
@@ -102,11 +113,13 @@ public static class DataCommands
             var code = ContentCode.Write(data, ns, folder.Replace('\\', '/'));
             if (!File.Exists(file) || File.ReadAllText(file) != code)
             {
-                if (Path.GetDirectoryName(Path.GetFullPath(file)) is { } directory) Directory.CreateDirectory(directory);
+                if (Path.GetDirectoryName(Path.GetFullPath(file)) is { } directory)
+                    Directory.CreateDirectory(directory);
                 File.WriteAllText(file, code);
             }
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        catch (Exception e)
+            when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             output.WriteLine($"bake: error {BuildCode}: Not baked: {OneLine(e.Message)}");
             return 1;
@@ -129,7 +142,8 @@ public static class DataCommands
 
     // A message on one line: MSBuild reads each line on its own, so a key holding a line break
     // (a quoted YAML key) could start a line it reads as another error.
-    private static string OneLine(string message) => message.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
+    private static string OneLine(string message) =>
+        message.Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal);
 
     // Every error and warning with its place, then what has no code yet, grouped (decision 76).
     private static void WriteFound(DataLoad load, Func<SourceRange, string> place, TextWriter output)
@@ -137,11 +151,16 @@ public static class DataCommands
         foreach (var diagnostic in load.Diagnostics)
         {
             if (diagnostic.Severity != Severity.New)
-                output.WriteLine($"{place(diagnostic.Range)}: {(diagnostic.Severity == Severity.Error ? "error" : "warning")}: {diagnostic.Message}");
+            {
+                output.WriteLine(
+                    $"{place(diagnostic.Range)}: {(diagnostic.Severity == Severity.Error ? "error" : "warning")}: {diagnostic.Message}"
+                );
+            }
         }
 
         var news = load.Found.NewBySubject();
-        if (news.Count == 0) return;
+        if (news.Count == 0)
+            return;
         output.WriteLine();
         output.WriteLine($"Not implemented yet ({news.Count}), the developer's to-do:");
         foreach (var (subject, places) in news)

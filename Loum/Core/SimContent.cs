@@ -31,13 +31,18 @@ internal sealed class SimContent
         var content = new SimContent(data);
         foreach (var word in data.Words)
         {
-            if (word.KeyedBy is null) continue;
+            if (word.KeyedBy is null)
+                continue;
             var keys = new Entity[data.KeyCount(word)];
-            for (var i = 0; i < keys.Length; i++) keys[i] = world.CreateEntity();
+            for (var i = 0; i < keys.Length; i++)
+                keys[i] = world.CreateEntity();
             content._keys.Add(word.Type, keys);
         }
         foreach (var table in data.Tables)
-            if (!table.Shape.Single) content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
+        {
+            if (!table.Shape.Single)
+                content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
+        }
 
         var bake = new WordBake(world);
         foreach (var table in data.Tables)
@@ -53,7 +58,8 @@ internal sealed class SimContent
     private Entity Prefab(World world, WordBake bake, Type section, int index)
     {
         var prefabs = _prefabs[section];
-        if (!prefabs[index].IsNone) return prefabs[index];
+        if (!prefabs[index].IsNone)
+            return prefabs[index];
         // The data has no `is` cycle (reported as an error at load), so this ends.
         var @base = _data.TryBase(section, index, out var at) ? Prefab(world, bake, at.Section, at.Index) : Entity.None;
         var table = _tables[section];
@@ -77,7 +83,8 @@ internal sealed class SimContent
             {
                 throw new ArgumentException(
                     $"The start names a `{spawn.SectionKey}` entry from another load of the data: build the start from the data the sim is made with.",
-                    nameof(start));
+                    nameof(start)
+                );
             }
         }
     }
@@ -99,18 +106,26 @@ internal sealed class SimContent
     private static int MaxCount(SimStart start)
     {
         var max = 0;
-        foreach (var spawn in start.Spawns) max = Math.Max(max, spawn.Count);
+        foreach (var spawn in start.Spawns)
+            max = Math.Max(max, spawn.Count);
         return max;
     }
 
     /// <summary>The prefab an entry was built into.</summary>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
-    public Entity PrefabOf<T>(Id<T> id) where T : struct, ISectionData<T>
+    public Entity PrefabOf<T>(Id<T> id)
+        where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(id);
         if (!_data.Owns(typeof(T), id.Index, id))
-            throw new InvalidOperationException($"This id of `{T.Shape.Key}` comes from another load of the data: take ids from the data the sim is made with.");
-        return _prefabs.TryGetValue(typeof(T), out var prefabs) ? prefabs[id.Index]
+        {
+            throw new InvalidOperationException(
+                $"This id of `{T.Shape.Key}` comes from another load of the data: take ids from the data the sim is made with."
+            );
+        }
+
+        return _prefabs.TryGetValue(typeof(T), out var prefabs)
+            ? prefabs[id.Index]
             : throw new InvalidOperationException($"`{T.Shape.Key}` is a one-block section: it has no prefab.");
     }
 
@@ -118,14 +133,18 @@ internal sealed class SimContent
     /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
     // A key exists only for a keyed word the data was loaded with (Own refuses the rest), and every
     // such word has its entities: the lookup can't miss.
-    public Entity KeyOf<T>(WordKey<T> key) where T : struct, IWordData<T> => _keys[typeof(T)][_data.Own(key)];
+    public Entity KeyOf<T>(WordKey<T> key)
+        where T : struct, IWordData<T> => _keys[typeof(T)][_data.Own(key)];
 
     // Flecs names are a debugging aid (dev builds only): `units::goblin` when the id is a plain
     // Flecs segment (name characters only, and not `_` or `this`, Flecs' "any" and "this"),
     // anonymous otherwise, so an unusual id never fails a build, in any configuration.
-    private static string Name(string section, string key) => IsPlainSegment(section) && IsPlainSegment(key) ? $"{section}::{key}" : "";
+    private static string Name(string section, string key) =>
+        IsPlainSegment(section) && IsPlainSegment(key) ? $"{section}::{key}" : "";
 
     // The native side's rule for one segment of a path (is_plain_segment in loum_ecs.cpp).
     private static bool IsPlainSegment(string segment) =>
-        segment.Length > 0 && segment is not ("_" or "this") && segment.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+        segment.Length > 0
+        && segment is not ("_" or "this")
+        && segment.All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 }

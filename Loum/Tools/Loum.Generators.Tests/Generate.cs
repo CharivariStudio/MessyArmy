@@ -7,13 +7,13 @@ namespace Loum.Generators.Tests;
 /// <summary>Runs a generator on sources, compiled against Loum and the runtime, as a test assembly.</summary>
 internal static class Generate
 {
-    private static readonly MetadataReference[] References =
-        AppDomain.CurrentDomain.GetAssemblies()
-            .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
-            .Append(typeof(World).Assembly)
-            .Distinct()
-            .Select(assembly => (MetadataReference)MetadataReference.CreateFromFile(assembly.Location))
-            .ToArray();
+    private static readonly MetadataReference[] References = AppDomain
+        .CurrentDomain.GetAssemblies()
+        .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+        .Append(typeof(World).Assembly)
+        .Distinct()
+        .Select(assembly => (MetadataReference)MetadataReference.CreateFromFile(assembly.Location))
+        .ToArray();
 
     /// <summary>Runs <paramref name="generator"/> on <paramref name="sources"/>, as assembly Game.Rules.</summary>
     internal static GeneratorDriver Run(IIncrementalGenerator generator, params string[] sources) =>
@@ -28,28 +28,39 @@ internal static class Generate
     /// errors of the sources compiled with its output: a generator that throws is only a warning
     /// (CS8785) with no file.
     /// </summary>
-    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(IIncrementalGenerator generator,
-        params string[] sources) => CompileWithOutput([generator], sources);
+    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(
+        IIncrementalGenerator generator,
+        params string[] sources
+    ) => CompileWithOutput([generator], sources);
 
     /// <summary>
     /// As <see cref="CompileWithOutput(IIncrementalGenerator, string[])"/>, with several generators
     /// run together, as a build runs them: what one writes may use what another writes.
     /// </summary>
-    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(IIncrementalGenerator[] generators,
-        params string[] sources)
+    internal static (int Files, IEnumerable<Diagnostic> Problems) CompileWithOutput(
+        IIncrementalGenerator[] generators,
+        params string[] sources
+    )
     {
-        var driver = CSharpGeneratorDriver.Create(generators)
+        var driver = CSharpGeneratorDriver
+            .Create(generators)
             .RunGeneratorsAndUpdateCompilation(Compile("Game.Rules", sources), out var output, out var run);
         var files = driver.GetRunResult().GeneratedTrees.Length;
         // The run's warnings too (CS8785: the generator threw); the sources' own warnings (a field
         // never assigned in a sample) don't count, only errors.
-        return (files, run.Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
-            .Concat(output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).ToList());
+        return (
+            files,
+            run.Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+                .Concat(output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+                .ToList()
+        );
     }
 
     private static CSharpCompilation Compile(string assembly, string[] sources) =>
-        CSharpCompilation.Create(assembly,
+        CSharpCompilation.Create(
+            assembly,
             sources.Select((source, i) => CSharpSyntaxTree.ParseText(source, path: $"File{i}.cs")),
             References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)
+        );
 }

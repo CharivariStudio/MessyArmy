@@ -14,7 +14,8 @@ internal static class ComponentIndex
     internal static int Next() => Interlocked.Increment(ref _next);
 }
 
-internal static class ComponentIndex<T> where T : unmanaged
+internal static class ComponentIndex<T>
+    where T : unmanaged
 {
     internal static readonly int Value = ComponentIndex.Next();
 }

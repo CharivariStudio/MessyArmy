@@ -22,14 +22,27 @@ public class UnsafeSurfaceTests
     // trials, and Loum's own tools, tests and native sources (their raw mirror of the ABI included).
     private static readonly string[] Skipped =
     [
-        "Legacy", "Samples", "artifacts", ".dotnet", ".git",
-        Path.Combine("Loum", "Tools"), Path.Combine("Loum", "Tests"), Path.Combine("Loum", "Native"),
+        "Legacy",
+        "Samples",
+        "artifacts",
+        ".dotnet",
+        ".git",
+        Path.Combine("Loum", "Tools"),
+        Path.Combine("Loum", "Tests"),
+        Path.Combine("Loum", "Native"),
         Path.Combine("Messy", "Tests"),
     ];
 
     private static readonly string[] AllowedCalls = ["Unsafe.SizeOf", "MemoryMarshal.AsBytes"];
     private static readonly string[] ReinterpretingTypes =
-        ["Unsafe", "MemoryMarshal", "Marshal", "NativeMemory", "CollectionsMarshal", "GCHandle"];
+    [
+        "Unsafe",
+        "MemoryMarshal",
+        "Marshal",
+        "NativeMemory",
+        "CollectionsMarshal",
+        "GCHandle",
+    ];
     private static readonly string[] UncheckedMembers = ["LoadUnsafe", "StoreUnsafe", "AllocateUninitializedArray"];
 
     [Fact]
@@ -38,44 +51,62 @@ public class UnsafeSurfaceTests
         var sources = Sources().ToList();
         var findings = sources.SelectMany(Findings).Distinct().ToList();
 
-        Assert.Contains(sources, source => source.Path.StartsWith("Loum", StringComparison.Ordinal));   // the scan saw the engine
-        Assert.True(findings.Count == 0, "Unchecked memory access outside ChunkMemory.cs (decision 56):\n" + string.Join("\n", findings));
+        Assert.Contains(sources, source => source.Path.StartsWith("Loum", StringComparison.Ordinal)); // the scan saw the engine
+        Assert.True(
+            findings.Count == 0,
+            "Unchecked memory access outside ChunkMemory.cs (decision 56):\n" + string.Join("\n", findings)
+        );
     }
 
     [Fact]
     public void The_scan_sees_what_it_looks_for()
     {
-        var findings = Findings(("Probe.cs", """
-            using U = System.Runtime.CompilerServices.Unsafe;
-            using static System.Runtime.InteropServices.MemoryMarshal;
-            using System.Runtime.CompilerServices;
+        var findings = Findings(
+                (
+                    "Probe.cs",
+                    """
+                    using U = System.Runtime.CompilerServices.Unsafe;
+                    using static System.Runtime.InteropServices.MemoryMarshal;
+                    using System.Runtime.CompilerServices;
 
-            [SkipLocalsInit]
-            unsafe class C
-            {
-                int* _p;
-                void M(int x)
-                {
-                    fixed (int* q = new int[1]) { }
-                    var a = &x;
-                    System.Runtime.CompilerServices.Unsafe.As<int, long>(ref x);
-                    _ = System.Runtime.CompilerServices.Unsafe.SizeOf<int>();
-                    _ = System.Runtime.Intrinsics.Vector128.LoadUnsafe(ref x);
-            #if DEBUG
-            #elif !TRACE
-                    _ = GC.AllocateUninitializedArray<int>(4);
-            #endif
-                }
-            }
-            """)).Distinct().ToList();
+                    [SkipLocalsInit]
+                    unsafe class C
+                    {
+                        int* _p;
+                        void M(int x)
+                        {
+                            fixed (int* q = new int[1]) { }
+                            var a = &x;
+                            System.Runtime.CompilerServices.Unsafe.As<int, long>(ref x);
+                            _ = System.Runtime.CompilerServices.Unsafe.SizeOf<int>();
+                            _ = System.Runtime.Intrinsics.Vector128.LoadUnsafe(ref x);
+                    #if DEBUG
+                    #elif !TRACE
+                            _ = GC.AllocateUninitializedArray<int>(4);
+                    #endif
+                        }
+                    }
+                    """
+                )
+            )
+            .Distinct()
+            .ToList();
 
         string[] expected =
         [
-            ": using U = System.Runtime.CompilerServices.Unsafe", ": using static System.Runtime.InteropServices.MemoryMarshal",
-            ": [SkipLocalsInit]", ": unsafe", ": pointer type int*", ": fixed", ": &x", ": Unsafe.As", ": LoadUnsafe",
+            ": using U = System.Runtime.CompilerServices.Unsafe",
+            ": using static System.Runtime.InteropServices.MemoryMarshal",
+            ": [SkipLocalsInit]",
+            ": unsafe",
+            ": pointer type int*",
+            ": fixed",
+            ": &x",
+            ": Unsafe.As",
+            ": LoadUnsafe",
             ": AllocateUninitializedArray",
         ];
-        foreach (var finding in expected) Assert.Contains(findings, found => found.EndsWith(finding, StringComparison.Ordinal));
+        foreach (var finding in expected)
+            Assert.Contains(findings, found => found.EndsWith(finding, StringComparison.Ordinal));
         Assert.DoesNotContain(findings, found => found.Contains("SizeOf", StringComparison.Ordinal));
     }
 
@@ -85,9 +116,19 @@ public class UnsafeSurfaceTests
         {
             var relative = Path.GetRelativePath(Repository.Root, file);
             var parts = relative.Split(Path.DirectorySeparatorChar);
-            if (parts.Contains("bin") || parts.Contains("obj")) continue;   // build outputs in any project
-            if (Skipped.Any(skipped => relative.StartsWith(skipped + Path.DirectorySeparatorChar, StringComparison.Ordinal))) continue;
-            if (relative == Allowed) continue;
+            if (parts.Contains("bin") || parts.Contains("obj"))
+                continue; // build outputs in any project
+            if (
+                Skipped.Any(skipped =>
+                    relative.StartsWith(skipped + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                )
+            )
+            {
+                continue;
+            }
+
+            if (relative == Allowed)
+                continue;
             yield return (relative, File.ReadAllText(file));
         }
     }
@@ -96,20 +137,36 @@ public class UnsafeSurfaceTests
     // directives name, so every branch of conditional code is scanned (#elif, !A, A && !B too).
     private static IEnumerable<string> Findings((string Path, string Text) source)
     {
-        const int MostSymbols = 6;   // 64 parses; more would say the file's conditions need simplifying
-        var symbols = Regex.Matches(source.Text, @"^\s*#\s*(?:el)?if\b(.*)$", RegexOptions.Multiline)
+        const int MostSymbols = 6; // 64 parses; more would say the file's conditions need simplifying
+        var symbols = Regex
+            .Matches(source.Text, @"^\s*#\s*(?:el)?if\b(.*)$", RegexOptions.Multiline)
             .SelectMany(match => Regex.Matches(match.Groups[1].Value, @"[A-Za-z_]\w*").Select(name => name.Value))
-            .Where(name => name is not ("true" or "false")).Distinct().ToArray();
-        Assert.True(symbols.Length <= MostSymbols, $"{source.Path}: its #if directives name {symbols.Length} symbols; the scan covers {MostSymbols}.");
-        return Enumerable.Range(0, 1 << symbols.Length)
+            .Where(name => name is not ("true" or "false"))
+            .Distinct()
+            .ToArray();
+        Assert.True(
+            symbols.Length <= MostSymbols,
+            $"{source.Path}: its #if directives name {symbols.Length} symbols; the scan covers {MostSymbols}."
+        );
+        return Enumerable
+            .Range(0, 1 << symbols.Length)
             .Select(mask => symbols.Where((_, bit) => (mask & (1 << bit)) != 0).ToArray())
-            .SelectMany(defined => Scan(source.Path,
-                CSharpSyntaxTree.ParseText(source.Text, new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: defined)).GetRoot()));
+            .SelectMany(defined =>
+                Scan(
+                    source.Path,
+                    CSharpSyntaxTree
+                        .ParseText(
+                            source.Text,
+                            new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: defined)
+                        )
+                        .GetRoot()
+                )
+            );
     }
 
     private static IEnumerable<string> Scan(string path, SyntaxNode root)
     {
-        string At(SyntaxNodeOrToken node) => $"{path}:{node.GetLocation()!.GetLineSpan().StartLinePosition.Line + 1}";   // !: parsed nodes have one
+        string At(SyntaxNodeOrToken node) => $"{path}:{node.GetLocation()!.GetLineSpan().StartLinePosition.Line + 1}"; // !: parsed nodes have one
 
         foreach (var token in root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.UnsafeKeyword)))
             yield return $"{At(token)}: unsafe";
@@ -117,11 +174,13 @@ public class UnsafeSurfaceTests
         {
             switch (node)
             {
-                case UsingDirectiveSyntax @using when (@using.Alias is not null || !@using.StaticKeyword.IsKind(SyntaxKind.None))
-                                                      && ReinterpretingTypes.Contains(@using.NamespaceOrType.ToString().Split('.').Last()):
+                case UsingDirectiveSyntax @using
+                    when (@using.Alias is not null || !@using.StaticKeyword.IsKind(SyntaxKind.None))
+                        && ReinterpretingTypes.Contains(@using.NamespaceOrType.ToString().Split('.').Last()):
                     yield return $"{At(node)}: {@using.ToString().TrimEnd(';')}";
                     break;
-                case AttributeSyntax attribute when attribute.Name.ToString().Split('.').Last() is "SkipLocalsInit" or "SkipLocalsInitAttribute":
+                case AttributeSyntax attribute
+                    when attribute.Name.ToString().Split('.').Last() is "SkipLocalsInit" or "SkipLocalsInitAttribute":
                     yield return $"{At(node)}: [SkipLocalsInit]";
                     break;
                 case PointerTypeSyntax or FunctionPointerTypeSyntax:
@@ -137,8 +196,9 @@ public class UnsafeSurfaceTests
                     yield return $"{At(node)}: {access.Name.Identifier.Text}";
                     break;
                 case MemberAccessExpressionSyntax access
-                    when access.Expression.ToString().Split('.').Last() is var type && ReinterpretingTypes.Contains(type)
-                         && !AllowedCalls.Contains($"{type}.{access.Name.Identifier.Text}"):
+                    when access.Expression.ToString().Split('.').Last() is var type
+                        && ReinterpretingTypes.Contains(type)
+                        && !AllowedCalls.Contains($"{type}.{access.Name.Identifier.Text}"):
                     yield return $"{At(node)}: {type}.{access.Name.Identifier.Text}";
                     break;
             }

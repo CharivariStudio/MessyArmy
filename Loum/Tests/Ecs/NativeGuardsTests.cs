@@ -19,9 +19,12 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public unsafe class NativeGuardsTests
 {
-    private struct NeedValue { public long Value; }
+    private struct NeedValue
+    {
+        public long Value;
+    }
 
-    private const ulong Pair = 1UL << 63;          // Flecs' id flags, high bits of an id
+    private const ulong Pair = 1UL << 63; // Flecs' id flags, high bits of an id
     private const ulong AutoOverride = 1UL << 62;
     private const ulong Toggle = 1UL << 61;
 
@@ -39,13 +42,22 @@ public unsafe class NativeGuardsTests
         ulong[] ids = [Toggle | 999_999, AutoOverride | 999_999, Toggle | value, Pair | (999_999UL << 32) | 999_998, 0];
         foreach (var id in ids)
         {
-            Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, id, sizeof(NeedValue), &data));
-            Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_get(world.Handle, unit.Id, id, sizeof(NeedValue), &data));
+            Assert.Equal(
+                LoumStatus.UnknownComponent,
+                RawNative.loum_ecs_set(world.Handle, unit.Id, id, sizeof(NeedValue), &data)
+            );
+            Assert.Equal(
+                LoumStatus.UnknownComponent,
+                RawNative.loum_ecs_get(world.Handle, unit.Id, id, sizeof(NeedValue), &data)
+            );
             Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_has(world.Handle, unit.Id, id, &has));
             Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_remove(world.Handle, unit.Id, id));
             Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_add(world.Handle, unit.Id, id));
         }
-        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_set(world.Handle, Toggle | unit.Id, value, sizeof(NeedValue), &data));
+        Assert.Equal(
+            LoumStatus.DeadEntity,
+            RawNative.loum_ecs_set(world.Handle, Toggle | unit.Id, value, sizeof(NeedValue), &data)
+        );
     }
 
     [Fact]
@@ -63,13 +75,14 @@ public unsafe class NativeGuardsTests
             Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_entity_delete(world.Handle, id));
         }
 
-        world.Register<NeedValue>(ComponentKind.State);   // and the world still works
+        world.Register<NeedValue>(ComponentKind.State); // and the world still works
         var unit = world.CreateEntity();
         for (ulong id = 1; id < Builtins; id++)
         {
             // Ours (the component and the unit) may get low ids too; everything else is Flecs'.
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_is_alive(world.Handle, id, &alive));
-            if (alive != 0) continue;
+            if (alive != 0)
+                continue;
             Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_remove(world.Handle, unit.Id, id));
         }
         world.Set(unit, new NeedValue { Value = 3 });
@@ -109,11 +122,11 @@ public unsafe class NativeGuardsTests
         using var world = new World();
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin", 0, out var goblin));
 
-        Assert.Equal(LoumStatus.AlreadyExists, NewPrefab(world, "units::goblin", goblin, out _));   // no IsA cycle
-        Assert.Equal(LoumStatus.AlreadyExists, NewComponent(world, "units::goblin", out _));       // not made a component
-        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units", 0, out _));                          // no scope was made (decision 44)
+        Assert.Equal(LoumStatus.AlreadyExists, NewPrefab(world, "units::goblin", goblin, out _)); // no IsA cycle
+        Assert.Equal(LoumStatus.AlreadyExists, NewComponent(world, "units::goblin", out _)); // not made a component
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units", 0, out _)); // no scope was made (decision 44)
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::orc", goblin, out _));
-        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _));                                // no name: always new
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _)); // no name: always new
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _));
     }
 
@@ -125,7 +138,7 @@ public unsafe class NativeGuardsTests
         using var world = new World();
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin", 0, out var goblin));
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::units::Hp", out var hp));
-        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin::sword", 0, out var sword));   // just another name
+        Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::goblin::sword", 0, out var sword)); // just another name
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "game::units::Hp::max", out var max));
 
         Assert.Equal([goblin, hp, sword, max], OurEntities(world).Order().ToArray());
@@ -139,10 +152,10 @@ public unsafe class NativeGuardsTests
         var unit = world.CreateEntity();
         ulong tag;
 
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &tag));   // size 0, alignment 8
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &tag)); // size 0, alignment 8
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 0, 0, &tag));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, unit.Id, tag));
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_add(world.Handle, unit.Id, world.Id<NeedValue>()));   // holds data
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_add(world.Handle, unit.Id, world.Id<NeedValue>())); // holds data
         Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_add(world.Handle, unit.Id, 1UL << 61 | 999));
         Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_add(world.Handle, 999_999, tag));
         // Only a tag, or a pair whose first is one: not any entity that holds no data.
@@ -154,7 +167,10 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, unit.Id, tagOnPrefab));
         // An inherited tag (a shared presence) goes on prefabs only, like shared data.
         ulong inherited;
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 0, Native.InstantiateInherit, &inherited));
+        Assert.Equal(
+            LoumStatus.Ok,
+            RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 0, Native.InstantiateInherit, &inherited)
+        );
         Assert.Equal(LoumStatus.NotAPrefab, RawNative.loum_ecs_add(world.Handle, unit.Id, inherited));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, prefab.Id, inherited));
     }
@@ -170,7 +186,7 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, unit.Id, tag));
 
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "Marked::Data", 8, 8, out _));
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, world.CreateEntity().Id, tag));   // still a tag
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_add(world.Handle, world.CreateEntity().Id, tag)); // still a tag
     }
 
     [Fact]
@@ -178,8 +194,18 @@ public unsafe class NativeGuardsTests
     {
         using var world = new World();
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "Hp", out var hp));
-        var without = new LoumTerm { First = hp, SecondVar = Native.NoVar, Oper = 2 };
-        var optional = new LoumTerm { First = hp, SecondVar = Native.NoVar, Oper = 1 };
+        var without = new LoumTerm
+        {
+            First = hp,
+            SecondVar = Native.NoVar,
+            Oper = 2,
+        };
+        var optional = new LoumTerm
+        {
+            First = hp,
+            SecondVar = Native.NoVar,
+            Oper = 1,
+        };
         var both = stackalloc LoumTerm[] { without, optional };
         ulong query;
 
@@ -218,7 +244,10 @@ public unsafe class NativeGuardsTests
         var data = new NeedValue();
 
         // Data or a tag on it would make the query a row of other queries.
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_set(world.Handle, query.Id, world.Id<NeedValue>(), sizeof(NeedValue), &data));
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_set(world.Handle, query.Id, world.Id<NeedValue>(), sizeof(NeedValue), &data)
+        );
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_add(world.Handle, query.Id, tag));
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_remove(world.Handle, query.Id, tag));
         Assert.Equal(0, query.Count());
@@ -231,7 +260,12 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.Ok, NewComponent(world, "Hp", out var hp));
         var first = NewQuery(world, hp);
         var term = new LoumTerm { First = first, SecondVar = Native.NoVar };
-        var paired = new LoumTerm { First = hp, Second = first, SecondVar = Native.NoVar };
+        var paired = new LoumTerm
+        {
+            First = hp,
+            Second = first,
+            SecondVar = Native.NoVar,
+        };
         ulong query;
 
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &term, 1, &query));
@@ -247,7 +281,8 @@ public unsafe class NativeGuardsTests
         {
             byte alive;
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_is_alive(world.Handle, id, &alive));
-            if (alive != 0) ours.Add(id);
+            if (alive != 0)
+                ours.Add(id);
         }
         return ours;
     }
@@ -265,8 +300,8 @@ public unsafe class NativeGuardsTests
         AssertInUse(() => world.Delete(hunger));
         AssertInUse(() => world.Delete(component));
         first.Dispose();
-        AssertInUse(() => world.Delete(hunger));      // the second still uses it
-        world.Delete(new Entity(second.Id));          // deleting a query's entity frees the query
+        AssertInUse(() => world.Delete(hunger)); // the second still uses it
+        world.Delete(new Entity(second.Id)); // deleting a query's entity frees the query
         world.Delete(hunger);
         world.Delete(component);
 
@@ -286,11 +321,11 @@ public unsafe class NativeGuardsTests
 
         foreach (var _ in other)
         {
-            query.Dispose();                                                            // its delete is deferred
-            Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_query_free(world.Handle, id));   // freed, if not yet deleted
+            query.Dispose(); // its delete is deferred
+            Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_query_free(world.Handle, id)); // freed, if not yet deleted
         }
 
-        AssertInUse(() => world.Delete(hunger));   // `other` still counts: the double free didn't uncount it
+        AssertInUse(() => world.Delete(hunger)); // `other` still counts: the double free didn't uncount it
     }
 
     private static ulong NewQuery(World world, ulong component)
@@ -317,8 +352,8 @@ public unsafe class NativeGuardsTests
     public void What_a_loop_deleted_is_no_component_or_target_until_the_loop_ends()
     {
         using var world = new World();
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "units::Hp", out var hp));   // not used by any query
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "", 0, 0, out var tag));       // a tag, deleted in the loop too
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "units::Hp", out var hp)); // not used by any query
+        Assert.Equal(LoumStatus.Ok, NewComponent(world, "", 0, 0, out var tag)); // a tag, deleted in the loop too
         world.Register<NeedValue>(ComponentKind.State);
         var hunger = world.CreateEntity();
         var unit = world.CreateEntity();
@@ -331,20 +366,29 @@ public unsafe class NativeGuardsTests
             world.Delete(hunger);
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_delete(world.Handle, hp));
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_delete(world.Handle, tag));
-            Assert.True(world.IsAlive(hunger));                                                 // decision 29: until the loop ends
+            Assert.True(world.IsAlive(hunger)); // decision 29: until the loop ends
 
             // Flecs would queue these adds after the deletes, and crash applying them.
             ulong pair;
-            Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), hunger.Id, &pair));
-            Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_set(world.Handle, unit.Id, hp, sizeof(long), &value));
+            Assert.Equal(
+                LoumStatus.DeadEntity,
+                RawNative.loum_ecs_pair(world.Handle, world.Id<NeedValue>(), hunger.Id, &pair)
+            );
+            Assert.Equal(
+                LoumStatus.DeadEntity,
+                RawNative.loum_ecs_set(world.Handle, unit.Id, hp, sizeof(long), &value)
+            );
             Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_remove(world.Handle, unit.Id, hp));
             Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_add(world.Handle, unit.Id, tag));
         }
 
         Assert.False(world.IsAlive(hunger));
-        Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, hp, sizeof(long), &value));
+        Assert.Equal(
+            LoumStatus.UnknownComponent,
+            RawNative.loum_ecs_set(world.Handle, unit.Id, hp, sizeof(long), &value)
+        );
         var thirst = world.CreateEntity();
-        world.Set(unit, thirst, new NeedValue { Value = 2 });   // the list was emptied with the loop
+        world.Set(unit, thirst, new NeedValue { Value = 2 }); // the list was emptied with the loop
         Assert.Equal(2, world.Get<NeedValue>(unit, thirst).Value);
     }
 
@@ -365,16 +409,22 @@ public unsafe class NativeGuardsTests
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_pair(world.Handle, value, id, &pair));
         foreach (var _ in running)
         {
-            freed.Dispose();   // its entity lingers until the loop ends
+            freed.Dispose(); // its entity lingers until the loop ends
             Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_pair(world.Handle, value, id, &pair));
-            var forged = (1UL << 63) | ((value & 0xFFFF_FFFF) << 32) | (id & 0xFFFF_FFFF);   // Flecs' pair layout
-            Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, forged, sizeof(long), &data));
-            Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_set(world.Handle, unit.Id, id, sizeof(long), &data));
+            var forged = (1UL << 63) | ((value & 0xFFFF_FFFF) << 32) | (id & 0xFFFF_FFFF); // Flecs' pair layout
+            Assert.Equal(
+                LoumStatus.UnknownComponent,
+                RawNative.loum_ecs_set(world.Handle, unit.Id, forged, sizeof(long), &data)
+            );
+            Assert.Equal(
+                LoumStatus.UnknownComponent,
+                RawNative.loum_ecs_set(world.Handle, unit.Id, id, sizeof(long), &data)
+            );
         }
 
         byte alive;
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_is_alive(world.Handle, id, &alive));
-        Assert.Equal(0, alive);   // deleted for good, not brought back
+        Assert.Equal(0, alive); // deleted for good, not brought back
     }
 
     [Theory]
@@ -391,7 +441,8 @@ public unsafe class NativeGuardsTests
         {
             ulong entity;
             Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_new(world.Handle, &entity));
-            fixed (byte* data = value) Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_set(world.Handle, entity, component, size, data));
+            fixed (byte* data = value)
+                Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_set(world.Handle, entity, component, size, data));
         }
         var query = NewQuery(world, component);
 
@@ -422,9 +473,12 @@ public unsafe class NativeGuardsTests
         foreach (var _ in query)
         {
             // Descending, then the odd ones again: each insert lands before the ones already kept.
-            foreach (var target in targets.Reverse()) world.Delete(target);
-            foreach (var target in targets.Where((_, i) => i % 2 == 1)) world.Delete(target);
-            foreach (var target in targets) Assert.Equal(LoumStatus.DeadEntity, PairOf(world, value, target.Id));
+            foreach (var target in targets.Reverse())
+                world.Delete(target);
+            foreach (var target in targets.Where((_, i) => i % 2 == 1))
+                world.Delete(target);
+            foreach (var target in targets)
+                Assert.Equal(LoumStatus.DeadEntity, PairOf(world, value, target.Id));
         }
 
         Assert.All(targets, target => Assert.False(world.IsAlive(target)));
@@ -436,19 +490,20 @@ public unsafe class NativeGuardsTests
         using var world = new World(maxPendingDeletes: 2);
         world.Register<NeedValue>(ComponentKind.State);
         var units = new[] { world.CreateEntity(), world.CreateEntity(), world.CreateEntity() };
-        foreach (var unit in units) world.Set(unit, new NeedValue());
+        foreach (var unit in units)
+            world.Set(unit, new NeedValue());
         using var query = world.Query().With<NeedValue>().Build();
 
         foreach (var _ in query)
         {
             world.Delete(units[0]);
-            world.Delete(units[0]);   // the same one again doesn't take a second place
+            world.Delete(units[0]); // the same one again doesn't take a second place
             world.Delete(units[1]);
             var error = Assert.Throws<LoumNativeException>(() => world.Delete(units[2]));
             Assert.Contains("after the loop", error.Message);
         }
 
-        world.Delete(units[2]);   // fine once the loop ended
+        world.Delete(units[2]); // fine once the loop ended
         Assert.All(units, unit => Assert.False(world.IsAlive(unit)));
     }
 
@@ -462,9 +517,15 @@ public unsafe class NativeGuardsTests
         using var world = new World();
         ulong component;
         Assert.Equal(LoumStatus.BadArgument, NewComponent(world, "", Native.MaxComponentSize + 64, 64, out component));
-        Assert.Equal(LoumStatus.BadArgument, NewComponent(world, "", 256, Native.MaxComponentAlignment * 2, out component));
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            NewComponent(world, "", 256, Native.MaxComponentAlignment * 2, out component)
+        );
         Assert.Equal(LoumStatus.BadArgument, NewComponent(world, "", 256, 0, out component));
-        Assert.Equal(LoumStatus.Ok, NewComponent(world, "", Native.MaxComponentSize, Native.MaxComponentAlignment, out component));
+        Assert.Equal(
+            LoumStatus.Ok,
+            NewComponent(world, "", Native.MaxComponentSize, Native.MaxComponentAlignment, out component)
+        );
     }
 
     [Fact]
@@ -480,7 +541,15 @@ public unsafe class NativeGuardsTests
         var bytes = Encoding.UTF8.GetBytes(name);
         fixed (byte* text = bytes)
         fixed (ulong* result = &prefab)
-            return RawNative.loum_ecs_prefab_new(world.Handle, bytes.Length == 0 ? null : text, bytes.Length, @base, result);
+        {
+            return RawNative.loum_ecs_prefab_new(
+                world.Handle,
+                bytes.Length == 0 ? null : text,
+                bytes.Length,
+                @base,
+                result
+            );
+        }
     }
 
     private static LoumStatus NewComponent(World world, string name, out ulong component) =>
@@ -492,8 +561,15 @@ public unsafe class NativeGuardsTests
         fixed (byte* text = bytes)
         fixed (ulong* result = &component)
         {
-            return RawNative.loum_ecs_component_new(world.Handle, bytes.Length == 0 ? null : text, bytes.Length, size,
-                alignment, Native.InstantiateOverride, result);
+            return RawNative.loum_ecs_component_new(
+                world.Handle,
+                bytes.Length == 0 ? null : text,
+                bytes.Length,
+                size,
+                alignment,
+                Native.InstantiateOverride,
+                result
+            );
         }
     }
 }
@@ -513,14 +589,16 @@ public unsafe class AllWorldSlots
         {
             ulong handle;
             LoumStatus status;
-            while ((status = RawNative.loum_ecs_world_new(1, 0, &handle)) == LoumStatus.Ok) handles.Add(handle);
+            while ((status = RawNative.loum_ecs_world_new(1, 0, &handle)) == LoumStatus.Ok)
+                handles.Add(handle);
 
             Assert.Equal(LoumStatus.TooManyWorlds, status);
-            Assert.InRange(handles.Count, 1, 1024);   // fewer if a world another test leaked is still alive
+            Assert.InRange(handles.Count, 1, 1024); // fewer if a world another test leaked is still alive
         }
         finally
         {
-            foreach (var handle in handles) Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
+            foreach (var handle in handles)
+                Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
         }
     }
 }

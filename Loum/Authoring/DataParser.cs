@@ -39,28 +39,35 @@ internal static class DataParser
 
     private sealed class Reader(string file, IParser parser, Diagnostics diagnostics)
     {
-        private bool _refused;   // an anchor, alias, merge key or tag was reported: the file isn't used
+        private bool _refused; // an anchor, alias, merge key or tag was reported: the file isn't used
         private int _depth;
 
         public DataMap? File()
         {
             Expect<StreamStart>();
-            if (parser.TryConsume<StreamEnd>(out var empty)) return new DataMap(RangeOf(empty.Start, empty.Start), []);
+            if (parser.TryConsume<StreamEnd>(out var empty))
+                return new DataMap(RangeOf(empty.Start, empty.Start), []);
 
-            ParsingEvent first = parser.Current!;   // !: the stream had more than its end, so an event is current
+            ParsingEvent first = parser.Current!; // !: the stream had more than its end, so an event is current
             Expect<DocumentStart>();
             var root = Node();
             Expect<DocumentEnd>();
             if (parser.TryConsume<DocumentStart>(out var second))
             {
-                diagnostics.Error(RangeOf(second.Start, second.End), "A data file holds one document: remove this `---` and what follows, or move it to another file.");
+                diagnostics.Error(
+                    RangeOf(second.Start, second.End),
+                    "A data file holds one document: remove this `---` and what follows, or move it to another file."
+                );
                 return null;
             }
             Expect<StreamEnd>();
 
-            if (_refused) return null;
-            if (root is DataMap map) return map;
-            if (root is DataValue { IsNull: true }) return new DataMap(RangeOf(first.Start, first.Start), []);
+            if (_refused)
+                return null;
+            if (root is DataMap map)
+                return map;
+            if (root is DataValue { IsNull: true })
+                return new DataMap(RangeOf(first.Start, first.Start), []);
             diagnostics.Error(root.Range, "A data file is a map of sections (`units:`, `buildings:`...).");
             return null;
         }
@@ -70,7 +77,7 @@ internal static class DataParser
 
         private DataNode Node()
         {
-            ParsingEvent current = parser.Current!;   // !: YamlDotNet throws on a truncated stream before this
+            ParsingEvent current = parser.Current!; // !: YamlDotNet throws on a truncated stream before this
             if (current is AnchorAlias alias)
             {
                 parser.MoveNext();
@@ -84,29 +91,48 @@ internal static class DataParser
             {
                 case Scalar scalar:
                     parser.MoveNext();
-                    return new DataValue(RangeOf(scalar.Start, scalar.End), scalar.Value, scalar.Style != ScalarStyle.Plain);
+                    return new DataValue(
+                        RangeOf(scalar.Start, scalar.End),
+                        scalar.Value,
+                        scalar.Style != ScalarStyle.Plain
+                    );
                 case SequenceStart sequence:
                     Enter(sequence);
                     var items = new List<DataNode>();
-                    while (parser.Current is not SequenceEnd) items.Add(Node());
+                    while (parser.Current is not SequenceEnd)
+                        items.Add(Node());
                     var closeList = parser.Current;
                     parser.MoveNext();
                     _depth--;
-                    return new DataList(Span(sequence.Start, sequence.Style == SequenceStyle.Flow, closeList, items.LastOrDefault()), items);
+                    return new DataList(
+                        Span(sequence.Start, sequence.Style == SequenceStyle.Flow, closeList, items.LastOrDefault()),
+                        items
+                    );
                 case MappingStart mapping:
                     Enter(mapping);
                     var map = Map(mapping);
                     _depth--;
                     return map;
                 default:
-                    throw new YamlException(current.Start, current.End, $"Unexpected {current.GetType().Name} in a data file.");
+                    throw new YamlException(
+                        current.Start,
+                        current.End,
+                        $"Unexpected {current.GetType().Name} in a data file."
+                    );
             }
         }
 
         private void Enter(ParsingEvent collection)
         {
             if (++_depth > MaxDepth)
-                throw new YamlException(collection.Start, collection.End, $"Data nests deeper than {MaxDepth} levels: flatten it, or share it with `is:`.");
+            {
+                throw new YamlException(
+                    collection.Start,
+                    collection.End,
+                    $"Data nests deeper than {MaxDepth} levels: flatten it, or share it with `is:`."
+                );
+            }
+
             parser.MoveNext();
         }
 
@@ -132,7 +158,10 @@ internal static class DataParser
                 }
                 if (seen.TryGetValue(key.Text, out var first))
                 {
-                    diagnostics.Error(key.Range, $"`{key.Text}` is already in this map at {first.Range.Place}: a key appears once.");
+                    diagnostics.Error(
+                        key.Range,
+                        $"`{key.Text}` is already in this map at {first.Range.Place}: a key appears once."
+                    );
                     continue;
                 }
                 seen.Add(key.Text, key);
@@ -149,23 +178,48 @@ internal static class DataParser
         // closing bracket's start, a block one where its last child ends.
         private SourceRange Span(Mark start, bool flow, ParsingEvent close, DataNode? lastChild)
         {
-            if (flow) return new SourceRange(file, (int)start.Line, (int)start.Column, (int)close.Start.Line, (int)close.Start.Column + 1);
-            if (lastChild is null) return RangeOf(start, start);
-            return new SourceRange(file, (int)start.Line, (int)start.Column, lastChild.Range.EndLine, lastChild.Range.EndColumn);
+            if (flow)
+            {
+                return new SourceRange(
+                    file,
+                    (int)start.Line,
+                    (int)start.Column,
+                    (int)close.Start.Line,
+                    (int)close.Start.Column + 1
+                );
+            }
+
+            if (lastChild is null)
+                return RangeOf(start, start);
+            return new SourceRange(
+                file,
+                (int)start.Line,
+                (int)start.Column,
+                lastChild.Range.EndLine,
+                lastChild.Range.EndColumn
+            );
         }
 
         private void Refuse(SourceRange at)
         {
-            diagnostics.Error(at, "Anchors (`&`), aliases (`*`), merge keys (`<<:`) and tags (`!`) aren't supported: share data with `is:`.");
+            diagnostics.Error(
+                at,
+                "Anchors (`&`), aliases (`*`), merge keys (`<<:`) and tags (`!`) aren't supported: share data with `is:`."
+            );
             _refused = true;
         }
 
-        private void Expect<T>() where T : ParsingEvent
+        private void Expect<T>()
+            where T : ParsingEvent
         {
             if (!parser.TryConsume<T>(out _))
             {
                 var current = parser.Current;
-                throw new YamlException(current?.Start ?? Mark.Empty, current?.End ?? Mark.Empty, $"Expected {typeof(T).Name} in a data file.");
+                throw new YamlException(
+                    current?.Start ?? Mark.Empty,
+                    current?.End ?? Mark.Empty,
+                    $"Expected {typeof(T).Name} in a data file."
+                );
             }
         }
     }

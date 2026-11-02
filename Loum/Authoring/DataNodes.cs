@@ -21,11 +21,13 @@ internal sealed class DataMap : DataNode
 {
     private readonly Dictionary<string, DataPair> _byKey;
 
-    internal DataMap(SourceRange range, IReadOnlyList<DataPair> pairs) : base(range)
+    internal DataMap(SourceRange range, IReadOnlyList<DataPair> pairs)
+        : base(range)
     {
         Pairs = pairs;
         _byKey = new Dictionary<string, DataPair>(pairs.Count, StringComparer.Ordinal);
-        foreach (var pair in pairs) _byKey.Add(pair.Key.Text, pair);
+        foreach (var pair in pairs)
+            _byKey.Add(pair.Key.Text, pair);
     }
 
     /// <summary>The pairs, in the order the file writes them.</summary>
@@ -38,7 +40,8 @@ internal sealed class DataMap : DataNode
 /// <summary>A list, in the file's order.</summary>
 internal sealed class DataList : DataNode
 {
-    internal DataList(SourceRange range, IReadOnlyList<DataNode> items) : base(range) => Items = items;
+    internal DataList(SourceRange range, IReadOnlyList<DataNode> items)
+        : base(range) => Items = items;
 
     /// <summary>The items, in the order the file writes them.</summary>
     public IReadOnlyList<DataNode> Items { get; }
@@ -47,7 +50,8 @@ internal sealed class DataList : DataNode
 /// <summary>A single value: a number, a word, a quoted string, or nothing.</summary>
 internal sealed class DataValue : DataNode
 {
-    internal DataValue(SourceRange range, string text, bool quoted) : base(range)
+    internal DataValue(SourceRange range, string text, bool quoted)
+        : base(range)
     {
         Text = text;
         Quoted = quoted;

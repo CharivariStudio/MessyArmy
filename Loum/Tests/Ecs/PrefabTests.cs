@@ -12,9 +12,21 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public class PrefabTests
 {
-    private struct Hunger { public long Value; }                 // per entity: copied at spawn
-    private struct HungerLimits { public long Min, Max; }        // shared: stays on the prefab
-    private struct Speed { public int Value; }
+    private struct Hunger
+    {
+        public long Value;
+    } // per entity: copied at spawn
+
+    private struct HungerLimits
+    {
+        public long Min,
+            Max;
+    } // shared: stays on the prefab
+
+    private struct Speed
+    {
+        public int Value;
+    }
 
     private static World NewWorld()
     {
@@ -28,7 +40,7 @@ public class PrefabTests
     [Fact]
     public void An_entity_is_its_id_and_nothing_more()
     {
-        Assert.Equal(sizeof(ulong), Unsafe.SizeOf<Entity>());   // Spawn writes ids straight into a Span<Entity>
+        Assert.Equal(sizeof(ulong), Unsafe.SizeOf<Entity>()); // Spawn writes ids straight into a Span<Entity>
     }
 
     [Fact]
@@ -70,11 +82,11 @@ public class PrefabTests
         world.Set(goblin, new HungerLimits { Min = 0, Max = 10_000 });
         var unit = world.Spawn(goblin);
 
-        world.Set(goblin, new HungerLimits { Min = 0, Max = 8_000 });   // a later change to the prefab...
+        world.Set(goblin, new HungerLimits { Min = 0, Max = 8_000 }); // a later change to the prefab...
         world.Set(goblin, new Hunger { Value = 1 });
 
-        Assert.Equal(8_000, world.Get<HungerLimits>(unit).Max);        // ...reaches shared data
-        Assert.Equal(10_000, world.Get<Hunger>(unit).Value);            // ...but not copied state
+        Assert.Equal(8_000, world.Get<HungerLimits>(unit).Max); // ...reaches shared data
+        Assert.Equal(10_000, world.Get<Hunger>(unit).Value); // ...but not copied state
     }
 
     [Fact]
@@ -82,10 +94,10 @@ public class PrefabTests
     {
         using var world = NewWorld();
         var goblins = world.CreatePrefab("factions::goblins");
-        world.Set(goblins, new HungerLimits { Min = 0, Max = 10_000 });   // on the faction
+        world.Set(goblins, new HungerLimits { Min = 0, Max = 10_000 }); // on the faction
         world.Set(goblins, new Speed { Value = 3 });
         var goblin = world.CreatePrefab("units::goblin", goblins);
-        world.Set(goblin, new Hunger { Value = 9_000 });                  // on the unit
+        world.Set(goblin, new Hunger { Value = 9_000 }); // on the unit
 
         var unit = world.Spawn(goblin);
 
@@ -93,7 +105,7 @@ public class PrefabTests
         Assert.Equal(3, world.Get<Speed>(unit).Value);
         Assert.Equal(9_000, world.Get<Hunger>(unit).Value);
 
-        world.Set(unit, new Speed { Value = 5 });                         // copied from the faction too
+        world.Set(unit, new Speed { Value = 5 }); // copied from the faction too
         Assert.Equal(3, world.Get<Speed>(goblins).Value);
     }
 

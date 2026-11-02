@@ -11,9 +11,9 @@ namespace Loum.Ecs;
 /// </summary>
 public sealed class World : IDisposable
 {
-    private ulong _handle;   // a checked handle; 0 once disposed
-    private int _runningLoops;   // query loops started and not yet ended: Dispose waits for them
-    private bool _ownedBySim;    // a Sim's world: only the Sim frees it, and its components are fixed once its systems exist
+    private ulong _handle; // a checked handle; 0 once disposed
+    private int _runningLoops; // query loops started and not yet ended: Dispose waits for them
+    private bool _ownedBySim; // a Sim's world: only the Sim frees it, and its components are fixed once its systems exist
     private bool _componentsSealed;
 
     // This world's Flecs id and kind for each component, indexed by ComponentIndex<T>.Value; id 0 =
@@ -55,10 +55,16 @@ public sealed class World : IDisposable
     /// instance at spawn, and a tag has no data. Games register through their generated
     /// <c>LoumComponents.Register</c>, which calls <see cref="ComponentRegistration"/>.
     /// </summary>
-    internal void Register<T>(ComponentKind kind) where T : unmanaged
+    internal void Register<T>(ComponentKind kind)
+        where T : unmanaged
     {
         if (_componentsSealed)
-            throw new InvalidOperationException($"{typeof(T).Name}: a sim's components are registered once, before its systems are made.");
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name}: a sim's components are registered once, before its systems are made."
+            );
+        }
+
         var index = ComponentIndex<T>.Value;
         if (index >= _ids.Length)
         {
@@ -66,32 +72,44 @@ public sealed class World : IDisposable
             Array.Resize(ref _ids, length);
             Array.Resize(ref _kinds, length);
         }
-        if (_ids[index] != 0) throw new InvalidOperationException($"{typeof(T).Name} is already registered in this world.");
+        if (_ids[index] != 0)
+            throw new InvalidOperationException($"{typeof(T).Name} is already registered in this world.");
 
         var tag = kind == ComponentKind.Tag;
         var shared = kind is ComponentKind.SharedTrait or ComponentKind.SharedState;
-        Status.Check(Native.ComponentNew(Handle, NameBytes(PathOf(typeof(T))),
-                tag ? 0 : Unsafe.SizeOf<T>(), tag ? 0 : AlignmentOf<T>(),
-                shared ? Native.InstantiateInherit : Native.InstantiateOverride, out var id),
-            "Registering", typeof(T));
+        Status.Check(
+            Native.ComponentNew(
+                Handle,
+                NameBytes(PathOf(typeof(T))),
+                tag ? 0 : Unsafe.SizeOf<T>(),
+                tag ? 0 : AlignmentOf<T>(),
+                shared ? Native.InstantiateInherit : Native.InstantiateOverride,
+                out var id
+            ),
+            "Registering",
+            typeof(T)
+        );
         _ids[index] = id;
         _kinds[index] = kind;
     }
 
     /// <summary>The kind <typeparamref name="T"/> was registered as; throws if it never was.</summary>
-    internal ComponentKind KindOf<T>() where T : unmanaged
+    internal ComponentKind KindOf<T>()
+        where T : unmanaged
     {
-        Id<T>();   // throws for an unregistered type
+        Id<T>(); // throws for an unregistered type
         return _kinds[ComponentIndex<T>.Value];
     }
 
     /// <summary>This world's id for <typeparamref name="T"/>; throws if it was never registered.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal ulong Id<T>() where T : unmanaged
+    internal ulong Id<T>()
+        where T : unmanaged
     {
         var index = ComponentIndex<T>.Value;
         var id = index < _ids.Length ? _ids[index] : 0;
-        if (id == 0) NotRegistered<T>();
+        if (id == 0)
+            NotRegistered<T>();
         return id;
     }
 
@@ -119,8 +137,9 @@ public sealed class World : IDisposable
     /// </summary>
     internal void Spawn(Entity prefab, Span<Entity> into)
     {
-        if (into.IsEmpty) return;
-        Status.Check(Native.Spawn(Handle, prefab.Id, into), "Spawning");   // an Entity is exactly its ulong id
+        if (into.IsEmpty)
+            return;
+        Status.Check(Native.Spawn(Handle, prefab.Id, into), "Spawning"); // an Entity is exactly its ulong id
     }
 
     internal Entity Spawn(Entity prefab)
@@ -133,7 +152,8 @@ public sealed class World : IDisposable
     /// <summary>Starts a query of this world; see <see cref="QueryBuilder"/>.</summary>
     internal QueryBuilder Query() => new(this);
 
-    internal void Delete(Entity entity) => Status.Check(Native.loum_ecs_entity_delete(Handle, entity.Id), "Deleting an entity");
+    internal void Delete(Entity entity) =>
+        Status.Check(Native.loum_ecs_entity_delete(Handle, entity.Id), "Deleting an entity");
 
     internal bool IsAlive(Entity entity)
     {
@@ -145,18 +165,22 @@ public sealed class World : IDisposable
     /// The id of the pair (<typeparamref name="T"/>, <paramref name="target"/>), such as
     /// (NeedValue, hunger). Built natively and checked; systems build theirs once and keep them.
     /// </summary>
-    internal ulong Pair<T>(Entity target) where T : unmanaged
+    internal ulong Pair<T>(Entity target)
+        where T : unmanaged
     {
         Status.Check(Native.loum_ecs_pair(Handle, Id<T>(), target.Id, out var pair), "Pairing", typeof(T));
         return pair;
     }
 
-    internal void Set<T>(Entity entity, in T value) where T : unmanaged => SetId(entity, Id<T>(), value);
+    internal void Set<T>(Entity entity, in T value)
+        where T : unmanaged => SetId(entity, Id<T>(), value);
 
-    internal void Set<T>(Entity entity, Entity target, in T value) where T : unmanaged => SetId(entity, Pair<T>(target), value);
+    internal void Set<T>(Entity entity, Entity target, in T value)
+        where T : unmanaged => SetId(entity, Pair<T>(target), value);
 
     /// <summary>Adds the tag <typeparamref name="T"/> (a <see cref="TagAttribute"/> struct: no data).</summary>
-    internal void Add<T>(Entity entity) where T : unmanaged
+    internal void Add<T>(Entity entity)
+        where T : unmanaged
     {
         if (KindOf<T>() != ComponentKind.Tag)
             throw new InvalidOperationException($"{typeof(T).Name} holds data: set it with its value.");
@@ -168,53 +192,80 @@ public sealed class World : IDisposable
     /// the prefab, and of the prefabs below it, sees it at once. The only way to write a shared
     /// value: never from a query, where one prefab value would be rewritten per unit.
     /// </summary>
-    internal void SetShared<T>(Entity prefab, in T value) where T : unmanaged
+    internal void SetShared<T>(Entity prefab, in T value)
+        where T : unmanaged
     {
         if (KindOf<T>() != ComponentKind.SharedState)
         {
             throw new InvalidOperationException(
-                $"{typeof(T).Name} isn't [SharedState]: only a shared state changes during play (decision 42).");
+                $"{typeof(T).Name} isn't [SharedState]: only a shared state changes during play (decision 42)."
+            );
         }
 
         SetId(prefab, Id<T>(), value);
     }
 
     /// <summary>The value on the entity, owned or inherited from its prefab; throws if it has none.</summary>
-    internal T Get<T>(Entity entity) where T : unmanaged => GetId<T>(entity, Id<T>());
-    internal T Get<T>(Entity entity, Entity target) where T : unmanaged => GetId<T>(entity, Pair<T>(target));
+    internal T Get<T>(Entity entity)
+        where T : unmanaged => GetId<T>(entity, Id<T>());
 
-    internal bool Has<T>(Entity entity) where T : unmanaged => HasId<T>(entity, Id<T>());
-    internal bool Has<T>(Entity entity, Entity target) where T : unmanaged => HasId<T>(entity, Pair<T>(target));
+    internal T Get<T>(Entity entity, Entity target)
+        where T : unmanaged => GetId<T>(entity, Pair<T>(target));
 
-    internal void Remove<T>(Entity entity) where T : unmanaged => RemoveId<T>(entity, Id<T>());
-    internal void Remove<T>(Entity entity, Entity target) where T : unmanaged => RemoveId<T>(entity, Pair<T>(target));
+    internal bool Has<T>(Entity entity)
+        where T : unmanaged => HasId<T>(entity, Id<T>());
+
+    internal bool Has<T>(Entity entity, Entity target)
+        where T : unmanaged => HasId<T>(entity, Pair<T>(target));
+
+    internal void Remove<T>(Entity entity)
+        where T : unmanaged => RemoveId<T>(entity, Id<T>());
+
+    internal void Remove<T>(Entity entity, Entity target)
+        where T : unmanaged => RemoveId<T>(entity, Pair<T>(target));
 
     // `id` is T's component or a pair whose first is T; the native side checks the size against
     // it. A value crosses as its bytes, the span's length being T's size.
-    private void SetId<T>(Entity entity, ulong id, in T value) where T : unmanaged =>
-        Status.Check(Native.Set(Handle, entity.Id, id, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value))), "Setting", typeof(T));
+    private void SetId<T>(Entity entity, ulong id, in T value)
+        where T : unmanaged =>
+        Status.Check(
+            Native.Set(Handle, entity.Id, id, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value))),
+            "Setting",
+            typeof(T)
+        );
 
-    private T GetId<T>(Entity entity, ulong id) where T : unmanaged
+    private T GetId<T>(Entity entity, ulong id)
+        where T : unmanaged
     {
         T value = default;
-        Status.Check(Native.Get(Handle, entity.Id, id, MemoryMarshal.AsBytes(new Span<T>(ref value))), "Getting", typeof(T));
+        Status.Check(
+            Native.Get(Handle, entity.Id, id, MemoryMarshal.AsBytes(new Span<T>(ref value))),
+            "Getting",
+            typeof(T)
+        );
         return value;
     }
 
-    private bool HasId<T>(Entity entity, ulong id) where T : unmanaged
+    private bool HasId<T>(Entity entity, ulong id)
+        where T : unmanaged
     {
         Status.Check(Native.loum_ecs_has(Handle, entity.Id, id, out var has), "Checking", typeof(T));
         return has;
     }
 
-    private void RemoveId<T>(Entity entity, ulong id) where T : unmanaged =>
-        Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing", typeof(T));
+    private void RemoveId<T>(Entity entity, ulong id)
+        where T : unmanaged => Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing", typeof(T));
 
     /// <summary>Frees the world and everything in it. Refused for a Sim's world, and during one of its loops (decision 55).</summary>
     public void Dispose()
     {
         if (_ownedBySim)
-            throw new InvalidOperationException("This world belongs to a Sim: dispose the Sim, which frees its world after its last tick.");
+        {
+            throw new InvalidOperationException(
+                "This world belongs to a Sim: dispose the Sim, which frees its world after its last tick."
+            );
+        }
+
         FreeAfterLoops();
         GC.SuppressFinalize(this);
     }
@@ -226,7 +277,11 @@ public sealed class World : IDisposable
     internal void SealComponents() => _componentsSealed = true;
 
     /// <summary>Frees the world (World.Dispose's work, without the Sim check): for the Sim.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816", Justification = "Dispose's work, for the Sim, which calls it in place of Dispose.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Usage",
+        "CA1816",
+        Justification = "Dispose's work, for the Sim, which calls it in place of Dispose."
+    )]
     internal void Release()
     {
         FreeAfterLoops();
@@ -239,9 +294,10 @@ public sealed class World : IDisposable
         if (_runningLoops > 0)
         {
             throw new InvalidOperationException(
-                "A World can't be disposed while one of its query loops runs: the loop's chunks point into the " +
-                "world's memory. Dispose it after the loop, and end a loop written by hand with its enumerator's " +
-                "Dispose, in a finally (decision 55).");
+                "A World can't be disposed while one of its query loops runs: the loop's chunks point into the "
+                    + "world's memory. Dispose it after the loop, and end a loop written by hand with its enumerator's "
+                    + "Dispose, in a finally (decision 55)."
+            );
         }
 
         Free();
@@ -267,27 +323,31 @@ public sealed class World : IDisposable
 
     private void Free()
     {
-        if (_handle == 0) return;
-        _ = Native.loum_ecs_world_free(_handle);   // can only fail on a handle that's already gone
+        if (_handle == 0)
+            return;
+        _ = Native.loum_ecs_world_free(_handle); // can only fail on a handle that's already gone
         _handle = 0;
     }
 
-    private static string PathOf(Type type) => type.FullName!.Replace(".", "::", StringComparison.Ordinal).Replace("+", "::", StringComparison.Ordinal);
+    private static string PathOf(Type type) =>
+        type.FullName!.Replace(".", "::", StringComparison.Ordinal).Replace("+", "::", StringComparison.Ordinal);
 
     // Flecs names exist in dev builds only (Messy::Game::NeedValue); release entities are anonymous.
     private static byte[] NameBytes(string name)
     {
 #if LOUM_NAMES
-        return System.Text.Encoding.UTF8.GetBytes(name);   // named in full: a using would be unused in release
+        return System.Text.Encoding.UTF8.GetBytes(name); // named in full: a using would be unused in release
 #else
         return [];
 #endif
     }
 
-    private static int AlignmentOf<T>() where T : unmanaged => Unsafe.SizeOf<AlignmentProbe<T>>() - Unsafe.SizeOf<T>();
+    private static int AlignmentOf<T>()
+        where T : unmanaged => Unsafe.SizeOf<AlignmentProbe<T>>() - Unsafe.SizeOf<T>();
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct AlignmentProbe<T> where T : unmanaged
+    private struct AlignmentProbe<T>
+        where T : unmanaged
     {
         private readonly byte _first;
         private readonly T _value;

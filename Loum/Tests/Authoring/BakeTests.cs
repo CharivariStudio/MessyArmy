@@ -19,23 +19,29 @@ public sealed class BakeTests
     // no key, the smallest number, a one-block section naming entries, and `probes`, a section with
     // no entry. Keys are snake_case (decision 131), `finalize` among them (no member a handle would
     // hide); a look field's name may be anything.
-    private static readonly string Content = SimDataTests.Units.Replace(
-        "orc: { is: brute, traits: {} }", "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }", StringComparison.Ordinal) + """
+    private static readonly string Content =
+        SimDataTests.Units.Replace(
+            "orc: { is: brute, traits: {} }",
+            "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
+            StringComparison.Ordinal
+        )
+        + """
 
-          drafter: { is: orc, traits: { needs: { hunger: { start: 10, decay: { amount: 1, every: 2s } } } } }
-          unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
-          emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
-          finalize: { is: orc, traits: {} }
-        templates:
-          a: { is: b }
-          b: { traits: { mobile: { speed: 3 } } }
-        rules: { leader: grunt, garrison: {} }
-        """;
+              drafter: { is: orc, traits: { needs: { hunger: { start: 10, decay: { amount: 1, every: 2s } } } } }
+              unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
+              emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
+              finalize: { is: orc, traits: {} }
+            templates:
+              a: { is: b }
+              b: { traits: { mobile: { speed: 3 } } }
+            rules: { leader: grunt, garrison: {} }
+            """;
 
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
     private static readonly MetadataReference[] References =
     [
-        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)   // !: set by every .NET host
+        .. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator) // !: set by every .NET host
             .Select(static path => MetadataReference.CreateFromFile(path)),
         MetadataReference.CreateFromFile(typeof(GameData).Assembly.Location),
         MetadataReference.CreateFromFile(typeof(BakeTests).Assembly.Location),
@@ -45,12 +51,19 @@ public sealed class BakeTests
     private static Assembly Compiled(GameData loaded)
     {
         var code = ContentCode.Write(loaded, "Game.Baked", "test");
-        var compilation = CSharpCompilation.Create($"Baked{Guid.NewGuid():N}", [CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose))],
-            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            $"Baked{Guid.NewGuid():N}",
+            [CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose))],
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
         using var image = new MemoryStream();
         var emitted = compilation.Emit(image);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error)));
-        Assert.Empty(emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Warning));   // the doc comments are well formed, no handle hides a member
+        Assert.True(
+            emitted.Success,
+            string.Join("\n", emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error))
+        );
+        Assert.Empty(emitted.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Warning)); // the doc comments are well formed, no handle hides a member
         return Assembly.Load(image.ToArray());
     }
 
@@ -58,7 +71,7 @@ public sealed class BakeTests
     private static GameData Baked(GameData loaded) => Data(Compiled(loaded));
 
     private static GameData Data(Assembly baked) =>
-        (GameData)baked.GetType("Game.Baked.BakedContent", throwOnError: true)!.GetProperty("Data")!.GetValue(null)!;   // !: throwOnError; the generated class has it, built
+        (GameData)baked.GetType("Game.Baked.BakedContent", throwOnError: true)!.GetProperty("Data")!.GetValue(null)!; // !: throwOnError; the generated class has it, built
 
     private static GameDataBuilder Started()
     {
@@ -82,10 +95,10 @@ public sealed class BakeTests
         Assert.Contains("sim.ticks_per_second: 20\n", dump);
         Assert.Contains("units.grunt.is: factions.orc\n", dump);
         Assert.Contains("units.grunt.traits.needs.hunger.start: 8000\n", dump);
-        Assert.Contains("units.drafter.traits.needs.hunger.decay: 100 every 40\n", dump);   // 1 % every 2s at 20 ticks a second
+        Assert.Contains("units.drafter.traits.needs.hunger.decay: 100 every 40\n", dump); // 1 % every 2s at 20 ticks a second
         Assert.Contains("families.brute.traits.mobile.speed: 2\n", dump);
         Assert.Contains("templates.a:\ntemplates.a.is: templates.b\n", dump);
-        Assert.Contains("factions.orc.recruits.grunt: 1\nfactions.orc.recruits.shaman: 2\n", dump);   // in the order of the ids
+        Assert.Contains("factions.orc.recruits.grunt: 1\nfactions.orc.recruits.shaman: 2\n", dump); // in the order of the ids
         Assert.Contains("rules.garrison: {}\n", dump);
         Assert.Contains("rules.leader: units.grunt\n", dump);
     }
@@ -116,11 +129,16 @@ public sealed class BakeTests
         var baked = Data(compiled);
 
         // One class per section of entries, that of `probes` empty; none for a one-block section.
-        Assert.Equal(["BakedContent", "Factions", "Families", "Probes", "Templates", "Units"],
-            compiled.GetTypes().Select(static t => t.Name).Order(StringComparer.Ordinal));
-        var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!;   // !: throwOnError
-        Assert.Equal(["Drafter", "Emile", "Finalize", "Grunt", "Shaman", "Unnamed"], units.GetProperties().Select(static p => p.Name).Order(StringComparer.Ordinal));
-        var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!;   // !: listed just above
+        Assert.Equal(
+            ["BakedContent", "Factions", "Families", "Probes", "Templates", "Units"],
+            compiled.GetTypes().Select(static t => t.Name).Order(StringComparer.Ordinal)
+        );
+        var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
+        Assert.Equal(
+            ["Drafter", "Emile", "Finalize", "Grunt", "Shaman", "Unnamed"],
+            units.GetProperties().Select(static p => p.Name).Order(StringComparer.Ordinal)
+        );
+        var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
         Assert.Same(loaded.Find<UnitEntry>("drafter"), loaded.Id(drafter));
         Assert.Same(baked.Find<UnitEntry>("drafter"), baked.Id(drafter));
     }
@@ -128,11 +146,15 @@ public sealed class BakeTests
     [Fact]
     public void A_handles_summary_is_where_its_entry_is_written()
     {
-        var line = Array.FindIndex(Content.Split('\n'), static l => l.StartsWith("  drafter:", StringComparison.Ordinal)) + 1;
+        var line =
+            Array.FindIndex(Content.Split('\n'), static l => l.StartsWith("  drafter:", StringComparison.Ordinal)) + 1;
 
         var code = ContentCode.Write(TestSims.Load(Content), "Game.Baked", "Our <Data>");
 
-        Assert.Contains($"/// <summary><c>units.drafter</c>, written at Our &lt;Data&gt;/data.yaml:{line}.</summary>\n", code);
+        Assert.Contains(
+            $"/// <summary><c>units.drafter</c>, written at Our &lt;Data&gt;/data.yaml:{line}.</summary>\n",
+            code
+        );
     }
 
     // A section declared by hand, past the generator's LOUM1217.
@@ -144,19 +166,28 @@ public sealed class BakeTests
     [Fact]
     public void A_section_whose_handles_would_be_the_bakes_own_class_isnt_baked()
     {
-        var game = new GameDefinition(DataShapes.Combine(LoumGame.Definition.Shapes, new DataShapes([BakedContentEntry.Shape], [])), static _ => { }, typeof(LoumGame));
+        var game = new GameDefinition(
+            DataShapes.Combine(LoumGame.Definition.Shapes, new DataShapes([BakedContentEntry.Shape], [])),
+            static _ => { },
+            typeof(LoumGame)
+        );
         var load = GameData.Load([("data.yaml", "sim: { ticks_per_second: 20 }\n")], game, "");
         Assert.NotNull(load.Data);
 
         var error = Assert.Throws<InvalidOperationException>(() => ContentCode.Write(load.Data, "Game.Baked", "test"));
 
-        Assert.StartsWith("The section `baked_content` can't have handles: they would be a class BakedContent", error.Message);
+        Assert.StartsWith(
+            "The section `baked_content` can't have handles: they would be a class BakedContent",
+            error.Message
+        );
     }
 
     [Fact]
     public void A_section_or_word_declared_with_a_key_that_isnt_snake_case_is_refused()
     {
-        var section = Assert.Throws<ArgumentException>(static () => new SectionShape<UnitEntry>("Hand-Built", single: false, []));
+        var section = Assert.Throws<ArgumentException>(static () =>
+            new SectionShape<UnitEntry>("Hand-Built", single: false, [])
+        );
         var word = Assert.Throws<ArgumentException>(static () => new WordShape<NeedData>("Hand-Built", null, [], []));
 
         Assert.StartsWith("`Hand-Built` isn't snake_case", section.Message);
@@ -166,10 +197,24 @@ public sealed class BakeTests
     [Fact]
     public void Looks_are_baked_too_with_any_text()
     {
-        var withLooks = TestSims.Load(SimDataTests.Units
-            .Replace("units:\n", "units:\n  look_schema: { name: text, color: color }\n", StringComparison.Ordinal)
-            .Replace("  grunt:\n", "  grunt:\n    look: { name: \"Grunt \\\"the\\\" \u00e9lan\", color: \"#A05A3C\" }\n", StringComparison.Ordinal)
-            .Replace("  shaman: { is: orc,", "  shaman: { look: { name: Shaman, color: \"#000000\" }, is: orc,", StringComparison.Ordinal));
+        var withLooks = TestSims.Load(
+            SimDataTests
+                .Units.Replace(
+                    "units:\n",
+                    "units:\n  look_schema: { name: text, color: color }\n",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "  grunt:\n",
+                    "  grunt:\n    look: { name: \"Grunt \\\"the\\\" \u00e9lan\", color: \"#A05A3C\" }\n",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "  shaman: { is: orc,",
+                    "  shaman: { look: { name: Shaman, color: \"#000000\" }, is: orc,",
+                    StringComparison.Ordinal
+                )
+        );
 
         var baked = Baked(withLooks);
 
@@ -199,7 +244,10 @@ public sealed class BakeTests
                 var builder = sim.World.Query();
                 using var query = builder.With<Hunger>(sim.Content.KeyOf(need), Access.Read).Build();
                 foreach (var chunk in query)
-                    foreach (var value in chunk.Field<Hunger>(0)) found.Add($"{data.Key(need)}={value.Value}");
+                {
+                    foreach (var value in chunk.Field<Hunger>(0))
+                        found.Add($"{data.Key(need)}={value.Value}");
+                }
             }
         }
 
@@ -230,7 +278,10 @@ public sealed class BakeTests
     public void A_builder_takes_each_key_once()
     {
         Assert.Throws<ArgumentException>(() => Started().Section<UnitEntry>(["orc", "orc"]));
-        Assert.Equal("names", Assert.Throws<ArgumentException>(() => Started().Keys<NeedData>(["hunger", "hunger"])).ParamName);
+        Assert.Equal(
+            "names",
+            Assert.Throws<ArgumentException>(() => Started().Keys<NeedData>(["hunger", "hunger"])).ParamName
+        );
     }
 
     [Fact]
@@ -261,7 +312,9 @@ public sealed class BakeTests
         var foreign = Started().Section<FamilyEntry>(["brute"]);
         builder.Section<FamilyEntry>(["brute"]);
 
-        var error = Assert.Throws<ArgumentException>(() => builder.Entry(factions[0], new FactionEntry { Is = foreign[0] }));
+        var error = Assert.Throws<ArgumentException>(() =>
+            builder.Entry(factions[0], new FactionEntry { Is = foreign[0] })
+        );
 
         Assert.Equal("`factions.orc.is` names an id that isn't this builder's. (Parameter 'value')", error.Message);
     }
@@ -273,7 +326,9 @@ public sealed class BakeTests
         var families = builder.Section<FamilyEntry>(["brute"]);
         var other = Started();
 
-        Assert.Throws<ArgumentException>(() => builder.Entry(families[0], new FamilyEntry { Traits = other.Traits([]) }));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Entry(families[0], new FamilyEntry { Traits = other.Traits([]) })
+        );
         Assert.Throws<ArgumentException>(() => builder.Traits([other.Word(new MobileData { Speed = 1 })]));
     }
 
@@ -283,9 +338,14 @@ public sealed class BakeTests
         var builder = Started();
         var families = builder.Section<FamilyEntry>(["brute"]);
 
-        Assert.Throws<ArgumentException>(() => builder.Entry(families[0], new FamilyEntry { Traits = Started().Traits([]) }));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Entry(families[0], new FamilyEntry { Traits = Started().Traits([]) })
+        );
 
-        Assert.Equal("`families` entry brute isn't given.", Assert.Throws<InvalidOperationException>(builder.Build).Message);
+        Assert.Equal(
+            "`families` entry brute isn't given.",
+            Assert.Throws<InvalidOperationException>(builder.Build).Message
+        );
     }
 
     [Fact]
@@ -326,7 +386,9 @@ public sealed class BakeTests
         var units = builder.Section<UnitEntry>(["grunt"]);
 
         Assert.Throws<ArgumentException>(() => builder.IdMap<UnitEntry>([(units[0], 1), (units[0], 2)]));
-        Assert.Throws<ArgumentException>(() => builder.Traits([builder.Word(new MobileData { Speed = 1 }), builder.Word(new MobileData { Speed = 2 })]));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Traits([builder.Word(new MobileData { Speed = 1 }), builder.Word(new MobileData { Speed = 2 })])
+        );
     }
 
     [Fact]
@@ -335,7 +397,10 @@ public sealed class BakeTests
         var builder = Started();
         builder.Section<UnitEntry>(["grunt"]);
 
-        Assert.Equal("`units` entry grunt isn't given.", Assert.Throws<InvalidOperationException>(builder.Build).Message);
+        Assert.Equal(
+            "`units` entry grunt isn't given.",
+            Assert.Throws<InvalidOperationException>(builder.Build).Message
+        );
     }
 
     [Fact]
@@ -343,7 +408,10 @@ public sealed class BakeTests
     {
         var builder = new GameDataBuilder(LoumGame.Definition);
 
-        Assert.Equal("`sim` isn't given: give it with Settings.", Assert.Throws<InvalidOperationException>(builder.Build).Message);
+        Assert.Equal(
+            "`sim` isn't given: give it with Settings.",
+            Assert.Throws<InvalidOperationException>(builder.Build).Message
+        );
     }
 
     [Fact]
@@ -381,7 +449,9 @@ public sealed class BakeTests
         var builder = Started();
         var keys = builder.Keys<NeedData>(["hunger"]);
 
-        Assert.Throws<ArgumentException>(() => builder.Keyed<NeedData>([(keys[0], new NeedData()), (keys[0], new NeedData())]));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Keyed<NeedData>([(keys[0], new NeedData()), (keys[0], new NeedData())])
+        );
     }
 
     [Fact]
@@ -390,7 +460,9 @@ public sealed class BakeTests
         var builder = Started();
         builder.Keys<NeedData>(["hunger"]);
 
-        Assert.Throws<ArgumentException>(() => builder.Keyed<NeedData>([(Started().Keys<NeedData>(["hunger"])[0], new NeedData())]));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Keyed<NeedData>([(Started().Keys<NeedData>(["hunger"])[0], new NeedData())])
+        );
     }
 
     [Fact]
@@ -425,8 +497,12 @@ public sealed class BakeTests
     public void A_namespace_with_a_keyword_still_compiles()
     {
         var code = ContentCode.Write(TestSims.Minimal, "Game.event", "test");
-        var compilation = CSharpCompilation.Create("Keyword", [CSharpSyntaxTree.ParseText(code)], References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create(
+            "Keyword",
+            [CSharpSyntaxTree.ParseText(code)],
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
 
         Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
     }
@@ -442,10 +518,23 @@ public sealed class BakeTests
     [Fact]
     public void Reordering_a_look_changes_nothing_in_the_dump()
     {
-        string Dump(string look) => TestSims.Load(SimDataTests.Units
-            .Replace("units:\n", "units:\n  look_schema: { name: text, color: color }\n", StringComparison.Ordinal)
-            .Replace("  grunt:\n", $"  grunt:\n    look: {look}\n", StringComparison.Ordinal)
-            .Replace("  shaman: { is: orc,", "  shaman: { look: { name: S, color: \"#000000\" }, is: orc,", StringComparison.Ordinal)).Dump();
+        string Dump(string look) =>
+            TestSims
+                .Load(
+                    SimDataTests
+                        .Units.Replace(
+                            "units:\n",
+                            "units:\n  look_schema: { name: text, color: color }\n",
+                            StringComparison.Ordinal
+                        )
+                        .Replace("  grunt:\n", $"  grunt:\n    look: {look}\n", StringComparison.Ordinal)
+                        .Replace(
+                            "  shaman: { is: orc,",
+                            "  shaman: { look: { name: S, color: \"#000000\" }, is: orc,",
+                            StringComparison.Ordinal
+                        )
+                )
+                .Dump();
 
         Assert.Equal(Dump("{ name: G, color: \"#000000\" }"), Dump("{ color: \"#000000\", name: G }"));
     }

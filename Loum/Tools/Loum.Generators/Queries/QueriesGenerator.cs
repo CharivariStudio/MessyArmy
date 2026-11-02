@@ -38,8 +38,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         ("Loum.Ecs.TagAttribute", "Tag"),
     ];
 
-    private const int MaxTerms = 16;   // LOUM_MAX_TERMS
-    private const int MaxVars = 8;     // LOUM_MAX_VARS
+    private const int MaxTerms = 16; // LOUM_MAX_TERMS
+    private const int MaxVars = 8; // LOUM_MAX_VARS
 
     /// <summary>Sets up the pipeline: each declaration with a term attribute, then its source.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -47,23 +47,46 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         // Each attribute finds the declarations carrying it; a declaration with several kinds of
         // terms is found several times, and kept once (by full name) in the output step.
         var found = Terms
-            .Select(term => context.SyntaxProvider
-                .ForAttributeWithMetadataName(term.Attribute,
-                    static (node, _) => node is TypeDeclarationSyntax,
-                    static (attributed, token) => Describe(attributed, token))
-                .Collect())
+            .Select(term =>
+                context
+                    .SyntaxProvider.ForAttributeWithMetadataName(
+                        term.Attribute,
+                        static (node, _) => node is TypeDeclarationSyntax,
+                        static (attributed, token) => Describe(attributed, token)
+                    )
+                    .Collect()
+            )
             .Aggregate((all, next) => all.Combine(next).Select(static (pair, _) => pair.Left.AddRange(pair.Right)));
 
         context.RegisterSourceOutput(found, static (output, queries) => Emit(output, queries));
     }
 
-    private enum Op { Read, Write, With, Without }
+    private enum Op
+    {
+        Read,
+        Write,
+        With,
+        Without,
+    }
 
-    private enum TargetKind { None, Variable, Fixed }
+    private enum TargetKind
+    {
+        None,
+        Variable,
+        Fixed,
+    }
 
     // Plain values only, so the pipeline's cache compares them (decision 41's G1).
-    private sealed record Term(Op Op, string Component, string ComponentName, string Kind, TargetKind Target,
-        string TargetName, bool Optional, string Property);
+    private sealed record Term(
+        Op Op,
+        string Component,
+        string ComponentName,
+        string Kind,
+        TargetKind Target,
+        string TargetName,
+        bool Optional,
+        string Property
+    );
 
     private sealed record Container(string Keyword, string Name);
 
@@ -74,8 +97,15 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         public Location ToLocation() => Location.Create(Path, Span, Lines);
     }
 
-    private sealed record QueryModel(string FullName, string Name, string Namespace, EquatableArray<Container> Containers,
-        EquatableArray<Term> Terms, Place Place, EquatableArray<Problem> Problems);
+    private sealed record QueryModel(
+        string FullName,
+        string Name,
+        string Namespace,
+        EquatableArray<Container> Containers,
+        EquatableArray<Term> Terms,
+        Place Place,
+        EquatableArray<Problem> Problems
+    );
 
     private static QueryModel Describe(GeneratorAttributeSyntaxContext attributed, CancellationToken token)
     {
@@ -85,48 +115,77 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         var problems = ImmutableArray.CreateBuilder<Problem>();
         var declaration = (TypeDeclarationSyntax)attributed.TargetNode;
         var tree = declaration.SyntaxTree;
-        var place = new Place(tree.FilePath, declaration.Identifier.Span, tree.GetLineSpan(declaration.Identifier.Span, token).Span);
+        var place = new Place(
+            tree.FilePath,
+            declaration.Identifier.Span,
+            tree.GetLineSpan(declaration.Identifier.Span, token).Span
+        );
 
         // Shape: a readonly partial struct, not generic, its terms on one part, in partial
         // non-generic containers.
         var termAttributes = type.GetAttributes().Where(attribute => OpOf(attribute) != null).ToList();
-        var partsWithTerms = termAttributes.Select(attribute => attribute.ApplicationSyntaxReference?.SyntaxTree.FilePath + "|" +
-            attribute.ApplicationSyntaxReference?.GetSyntax(token).Parent?.Parent?.SpanStart).Distinct().Count();
+        var partsWithTerms = termAttributes
+            .Select(attribute =>
+                attribute.ApplicationSyntaxReference?.SyntaxTree.FilePath
+                + "|"
+                + attribute.ApplicationSyntaxReference?.GetSyntax(token).Parent?.Parent?.SpanStart
+            )
+            .Distinct()
+            .Count();
         // Not file-local (the generated part would be another type), not a record struct (its parts
         // must all be records) and not a ref struct (a system couldn't keep it in a field).
-        var shapeOk = type.TypeKind == TypeKind.Struct && type.IsReadOnly && !type.IsGenericType && !type.IsFileLocal &&
-            !type.IsRecord && !type.IsRefLikeType &&
-            declaration.Modifiers.Any(SyntaxKind.PartialKeyword) && partsWithTerms <= 1;
+        var shapeOk =
+            type.TypeKind == TypeKind.Struct
+            && type.IsReadOnly
+            && !type.IsGenericType
+            && !type.IsFileLocal
+            && !type.IsRecord
+            && !type.IsRefLikeType
+            && declaration.Modifiers.Any(SyntaxKind.PartialKeyword)
+            && partsWithTerms <= 1;
         var containers = new List<Container>();
         for (var scope = type.ContainingType; scope != null; scope = scope.ContainingType)
         {
-            var scopeSyntax = scope.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(token) as TypeDeclarationSyntax;
-            if (scope.IsGenericType || scope.IsFileLocal || scopeSyntax == null ||
-                !scopeSyntax.Modifiers.Any(SyntaxKind.PartialKeyword))
+            var scopeSyntax =
+                scope.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(token) as TypeDeclarationSyntax;
+            if (
+                scope.IsGenericType
+                || scope.IsFileLocal
+                || scopeSyntax == null
+                || !scopeSyntax.Modifiers.Any(SyntaxKind.PartialKeyword)
+            )
             {
                 shapeOk = false;
             }
 
             containers.Insert(0, new Container(Keyword(scopeSyntax), scope.Name));
         }
-        if (!shapeOk) problems.Add(new Problem(Diagnostics.NotReadonlyPartialStruct.Id, name));
+        if (!shapeOk)
+            problems.Add(new Problem(Diagnostics.NotReadonlyPartialStruct.Id, name));
 
         // Terms, in declaration order.
         var terms = new List<Term>();
         foreach (var attribute in termAttributes)
         {
-            var op = OpOf(attribute).GetValueOrDefault();   // termAttributes holds only those OpOf matched
-            if (attribute.AttributeClass is not { TypeArguments.Length: 1 } attributeClass) continue;
+            var op = OpOf(attribute).GetValueOrDefault(); // termAttributes holds only those OpOf matched
+            if (attribute.AttributeClass is not { TypeArguments.Length: 1 } attributeClass)
+                continue;
             var component = attributeClass.TypeArguments[0];
             var componentName = component.Name;
             var kind = KindOf(component);
-            var target = attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
-            var optional = attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Optional").Value.Value is true;
-            var customName = attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Name").Value.Value as string;
+            var target =
+                attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
+            var optional =
+                attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Optional").Value.Value is true;
+            var customName =
+                attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "Name").Value.Value as string;
 
-            if (kind == null) problems.Add(new Problem(Diagnostics.Unmarked.Id, name, componentName));
-            if (op == Op.Write && kind != null && kind != "State") problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
-            if (op is Op.Read or Op.Write && kind == "Tag") problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));
+            if (kind == null)
+                problems.Add(new Problem(Diagnostics.Unmarked.Id, name, componentName));
+            if (op == Op.Write && kind != null && kind != "State")
+                problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
+            if (op is Op.Read or Op.Write && kind == "Tag")
+                problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));
 
             var targetKind = TargetKind.None;
             var targetName = "";
@@ -149,21 +208,39 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             }
 
             var property = op is Op.Read or Op.Write ? customName ?? componentName : "";
-            terms.Add(new Term(op, component.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), componentName,
-                kind ?? "", targetKind, targetName, optional && op is Op.Read or Op.Write, property));
+            terms.Add(
+                new Term(
+                    op,
+                    component.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+                    componentName,
+                    kind ?? "",
+                    targetKind,
+                    targetName,
+                    optional && op is Op.Read or Op.Write,
+                    property
+                )
+            );
         }
 
         // Limits, variables, names, and a term that must match.
-        var variables = terms.Where(term => term.Target == TargetKind.Variable).Select(term => term.TargetName).Distinct().ToList();
-        if (terms.Count > MaxTerms) problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{terms.Count} terms"));
-        if (variables.Count > MaxVars) problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{variables.Count} variables"));
+        var variables = terms
+            .Where(term => term.Target == TargetKind.Variable)
+            .Select(term => term.TargetName)
+            .Distinct()
+            .ToList();
+        if (terms.Count > MaxTerms)
+            problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{terms.Count} terms"));
+        if (variables.Count > MaxVars)
+            problems.Add(new Problem(Diagnostics.TooMany.Id, name, $"{variables.Count} variables"));
         foreach (var variable in variables)
         {
             var uses = terms.Where(term => term.Target == TargetKind.Variable && term.TargetName == variable).ToList();
-            if (uses.Count < 2) problems.Add(new Problem(Diagnostics.LoneVariable.Id, name, variable));
+            if (uses.Count < 2)
+                problems.Add(new Problem(Diagnostics.LoneVariable.Id, name, variable));
             // Flecs binds a variable only through a term that must match: in optional or Without
             // terms alone, chunk.<Var> would read an unbound value.
-            else if (!uses.Any(MustMatch)) problems.Add(new Problem(Diagnostics.UnboundVariable.Id, name, variable));
+            else if (!uses.Any(MustMatch))
+                problems.Add(new Problem(Diagnostics.UnboundVariable.Id, name, variable));
         }
 
         // The chunk's members (object's own and the nested type's name included), then Build's
@@ -177,8 +254,13 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         var parameters = new List<string> { "world" };
         // One parameter per distinct target as written: "Food" and "food" are two targets that would
         // both become the parameter food.
-        parameters.AddRange(terms.Where(term => term.Target == TargetKind.Fixed).Select(term => term.TargetName).Distinct()
-            .Select(target => Camel(target).TrimStart('@')));
+        parameters.AddRange(
+            terms
+                .Where(term => term.Target == TargetKind.Fixed)
+                .Select(term => term.TargetName)
+                .Distinct()
+                .Select(target => Camel(target).TrimStart('@'))
+        );
         foreach (var clash in parameters.GroupBy(parameter => parameter).Where(group => group.Count() > 1))
             problems.Add(new Problem(Diagnostics.SameName.Id, name, clash.Key));
 
@@ -186,20 +268,32 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             problems.Add(new Problem(Diagnostics.NothingMustMatch.Id, name));
 
         var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString();
-        return new QueryModel(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), name, ns,
-            new EquatableArray<Container>(containers.ToImmutableArray()), new EquatableArray<Term>(terms.ToImmutableArray()),
-            place, new EquatableArray<Problem>(problems.ToImmutable()));
+        return new QueryModel(
+            type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            name,
+            ns,
+            new EquatableArray<Container>(containers.ToImmutableArray()),
+            new EquatableArray<Term>(terms.ToImmutableArray()),
+            place,
+            new EquatableArray<Problem>(problems.ToImmutable())
+        );
     }
 
-    private static bool MustMatch(Term term) => term.Op is Op.With || (term.Op is Op.Read or Op.Write && !term.Optional);
+    private static bool MustMatch(Term term) =>
+        term.Op is Op.With || (term.Op is Op.Read or Op.Write && !term.Optional);
 
     private static Op? OpOf(AttributeData attribute)
     {
         var definition = attribute.AttributeClass?.ConstructedFrom;
-        if (definition == null) return null;
+        if (definition == null)
+            return null;
         var metadataName = definition.ContainingNamespace.ToDisplayString() + "." + definition.MetadataName;
         foreach (var term in Terms)
-            if (term.Attribute == metadataName) return term.Op;
+        {
+            if (term.Attribute == metadataName)
+                return term.Op;
+        }
+
         return null;
     }
 
@@ -208,26 +302,36 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         foreach (var attribute in component.GetAttributes())
         {
             foreach (var mark in Marks)
-            if (attribute.AttributeClass?.ToDisplayString() == mark.Attribute) return mark.Kind;
+            {
+                if (attribute.AttributeClass?.ToDisplayString() == mark.Attribute)
+                    return mark.Kind;
+            }
         }
 
         return null;
     }
 
-    private static string Keyword(TypeDeclarationSyntax? syntax) => syntax switch
-    {
-        RecordDeclarationSyntax record => record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) ? "record struct" : "record",
-        StructDeclarationSyntax => "struct",
-        InterfaceDeclarationSyntax => "interface",
-        _ => "class",
-    };
+    private static string Keyword(TypeDeclarationSyntax? syntax) =>
+        syntax switch
+        {
+            RecordDeclarationSyntax record => record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)
+                ? "record struct"
+                : "record",
+            StructDeclarationSyntax => "struct",
+            InterfaceDeclarationSyntax => "interface",
+            _ => "class",
+        };
 
     // Letters, digits and _, ASCII, not starting with __ (the generated code's own names).
     private static bool IsIdentifier(string text) =>
-        text.Length > 0 && (char.IsLetter(text[0]) || text[0] == '_') && text.All(c => char.IsLetterOrDigit(c) || c == '_') &&
-        text.All(c => c < 128) && !text.StartsWith("__", StringComparison.Ordinal);
+        text.Length > 0
+        && (char.IsLetter(text[0]) || text[0] == '_')
+        && text.All(c => char.IsLetterOrDigit(c) || c == '_')
+        && text.All(c => c < 128)
+        && !text.StartsWith("__", StringComparison.Ordinal);
 
-    private static string Escape(string name) => SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(name)) ? "@" + name : name;
+    private static string Escape(string name) =>
+        SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(name)) ? "@" + name : name;
 
     private static string Pascal(string name) => char.ToUpperInvariant(name[0]) + name.Substring(1);
 
@@ -239,24 +343,43 @@ public sealed class QueriesGenerator : IIncrementalGenerator
 
     private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
     {
-        Diagnostics.NotReadonlyPartialStruct, Diagnostics.Unmarked, Diagnostics.WriteNotState, Diagnostics.ReadsTag,
-        Diagnostics.BadName, Diagnostics.LoneVariable, Diagnostics.TooMany, Diagnostics.SameName, Diagnostics.NothingMustMatch,
+        Diagnostics.NotReadonlyPartialStruct,
+        Diagnostics.Unmarked,
+        Diagnostics.WriteNotState,
+        Diagnostics.ReadsTag,
+        Diagnostics.BadName,
+        Diagnostics.LoneVariable,
+        Diagnostics.TooMany,
+        Diagnostics.SameName,
+        Diagnostics.NothingMustMatch,
         Diagnostics.UnboundVariable,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<QueryModel> found)
     {
         // Once per declaration, in a stable order (G2).
-        foreach (var query in found.GroupBy(model => model.FullName).Select(group => group.First())
-                     .OrderBy(model => model.FullName, StringComparer.Ordinal))
+        foreach (
+            var query in found
+                .GroupBy(model => model.FullName)
+                .Select(group => group.First())
+                .OrderBy(model => model.FullName, StringComparer.Ordinal)
+        )
         {
             foreach (var problem in query.Problems)
             {
-                output.ReportDiagnostic(Diagnostic.Create(ById[problem.Id], query.Place.ToLocation(), problem.First,
-                    problem.Second, problem.Third));
+                output.ReportDiagnostic(
+                    Diagnostic.Create(
+                        ById[problem.Id],
+                        query.Place.ToLocation(),
+                        problem.First,
+                        problem.Second,
+                        problem.Third
+                    )
+                );
             }
 
-            if (!query.Problems.Items.IsEmpty) continue;
+            if (!query.Problems.Items.IsEmpty)
+                continue;
 
             var file = query.FullName.Replace("global::", "").Replace('<', '_').Replace('>', '_') + ".Query.g.cs";
             output.AddSource(file, SourceText.From(Write(query), Encoding.UTF8));
@@ -266,8 +389,16 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     private static string Write(QueryModel query)
     {
         var terms = query.Terms.Items;
-        var variables = terms.Where(term => term.Target == TargetKind.Variable).Select(term => term.TargetName).Distinct().ToList();
-        var fixedTargets = terms.Where(term => term.Target == TargetKind.Fixed).Select(term => term.TargetName).Distinct().ToList();
+        var variables = terms
+            .Where(term => term.Target == TargetKind.Variable)
+            .Select(term => term.TargetName)
+            .Distinct()
+            .ToList();
+        var fixedTargets = terms
+            .Where(term => term.Target == TargetKind.Fixed)
+            .Select(term => term.TargetName)
+            .Distinct()
+            .ToList();
         const string Ecs = "global::Loum.Ecs.";
 
         // The generated code's own names start with __loum, which no declared name can (IsIdentifier):
@@ -281,7 +412,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         code.AppendLine("// Loum.Generators: the query declared by its term attributes (decisions 46 to 48).");
         code.AppendLine("#nullable enable");
         code.AppendLine();
-        if (query.Namespace != "") code.AppendLine($"namespace {query.Namespace};").AppendLine();
+        if (query.Namespace != "")
+            code.AppendLine($"namespace {query.Namespace};").AppendLine();
 
         var indent = "";
         foreach (var container in query.Containers)
@@ -293,11 +425,13 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         void Add(string text) => code.AppendLine(text.Length == 0 ? "" : indent + text);
         void Fields(string prefix)
         {
-            foreach (var variable in variables) Add($"{prefix}private readonly {Ecs}QueryVar {Var(variable)};");
+            foreach (var variable in variables)
+                Add($"{prefix}private readonly {Ecs}QueryVar {Var(variable)};");
         }
         void Assign(string prefix)
         {
-            foreach (var variable in variables) Add($"{prefix}this.{Var(variable)} = {Var(variable)};");
+            foreach (var variable in variables)
+                Add($"{prefix}this.{Var(variable)} = {Var(variable)};");
         }
 
         Add($"readonly partial struct {query.Name} : global::System.IDisposable");
@@ -313,12 +447,18 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add("");
 
         // Build: its parameters are the public names, world and the fixed targets.
-        Add("    /// <summary>Builds this query in <paramref name=\"world\"/>, once, when its system is made.</summary>");
-        var parameters = string.Join(", ", new[] { $"{Ecs}World world" }.Concat(fixedTargets.Select(t => $"{Ecs}Entity {Camel(t)}")));
+        Add(
+            "    /// <summary>Builds this query in <paramref name=\"world\"/>, once, when its system is made.</summary>"
+        );
+        var parameters = string.Join(
+            ", ",
+            new[] { $"{Ecs}World world" }.Concat(fixedTargets.Select(t => $"{Ecs}Entity {Camel(t)}"))
+        );
         Add($"    public static {query.Name} Build({parameters})");
         Add("    {");
         Add($"        var __loumBuilder = {Ecs}QueryRegistration.Start(world);");
-        foreach (var variable in variables) Add($"        var {Var(variable)} = __loumBuilder.Var();");
+        foreach (var variable in variables)
+            Add($"        var {Var(variable)} = __loumBuilder.Var();");
         foreach (var term in terms)
         {
             var method = term.Op switch
@@ -328,19 +468,27 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 _ => "With",
             };
             var arguments = new List<string>();
-            if (term.Target == TargetKind.Variable) arguments.Add(Var(term.TargetName));
-            if (term.Target == TargetKind.Fixed) arguments.Add(Camel(term.TargetName));
-            if (term.Op is Op.Read) arguments.Add($"{Ecs}Access.Read");
-            if (term.Op is Op.Write) arguments.Add($"{Ecs}Access.ReadWrite");   // a Span is read and written
+            if (term.Target == TargetKind.Variable)
+                arguments.Add(Var(term.TargetName));
+            if (term.Target == TargetKind.Fixed)
+                arguments.Add(Camel(term.TargetName));
+            if (term.Op is Op.Read)
+                arguments.Add($"{Ecs}Access.Read");
+            if (term.Op is Op.Write)
+                arguments.Add($"{Ecs}Access.ReadWrite"); // a Span is read and written
             Add($"        __loumBuilder.{method}<{term.Component}>({string.Join(", ", arguments)});");
         }
         Add($"        return new {query.Name}(__loumBuilder.Build(){varFields});");
         Add("    }");
         Add("");
-        Add($"    private {Ecs}Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(");
+        Add(
+            $"    private {Ecs}Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException("
+        );
         Add($"        \"This {query.Name} wasn't made by {query.Name}.Build (a default value holds no query).\");");
         Add("");
-        Add("    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>");
+        Add(
+            "    /// <summary>How many entities match now; an entity counts once per value of the variables.</summary>"
+        );
         Add("    public int Count() => __loumBuilt.Count();");
         Add("");
         Add("    /// <summary>Frees the query now; its world frees it anyway.</summary>");
@@ -350,7 +498,9 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add($"    public Enumerator GetEnumerator() => new(__loumBuilt.GetEnumerator(){varFields});");
         Add("");
 
-        Add("    /// <summary>The native loop underneath: it ends in Dispose, which foreach calls even on break.</summary>");
+        Add(
+            "    /// <summary>The native loop underneath: it ends in Dispose, which foreach calls even on break.</summary>"
+        );
         Add("    public ref struct Enumerator");
         Add("    {");
         Add($"        private {Ecs}Query.Enumerator __loumInner;");
@@ -394,7 +544,8 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         for (var i = 0; i < terms.Length; i++)
         {
             var term = terms[i];
-            if (term.Property == "") continue;
+            if (term.Property == "")
+                continue;
             var property = Escape(term.Property);
             Add("");
             if (term.Optional)
@@ -405,19 +556,27 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             }
             if (term.Kind is "SharedTrait" or "SharedState")
             {
-                Add($"        /// <summary>{term.ComponentName}: one value for every row, read from their prefab.</summary>");
+                Add(
+                    $"        /// <summary>{term.ComponentName}: one value for every row, read from their prefab.</summary>"
+                );
                 Add("        [global::System.Diagnostics.CodeAnalysis.UnscopedRef]");
-                Add($"        public ref readonly {term.Component} {property} => ref __loumChunk.Shared<{term.Component}>({i});");
+                Add(
+                    $"        public ref readonly {term.Component} {property} => ref __loumChunk.Shared<{term.Component}>({i});"
+                );
             }
             else if (term.Op == Op.Write)
             {
                 Add($"        /// <summary>{term.ComponentName}: one per row, written in place.</summary>");
-                Add($"        public global::System.Span<{term.Component}> {property} => __loumChunk.Field<{term.Component}>({i});");
+                Add(
+                    $"        public global::System.Span<{term.Component}> {property} => __loumChunk.Field<{term.Component}>({i});"
+                );
             }
             else
             {
                 Add($"        /// <summary>{term.ComponentName}: one per row, read only.</summary>");
-                Add($"        public global::System.ReadOnlySpan<{term.Component}> {property} => __loumChunk.Field<{term.Component}>({i});");
+                Add(
+                    $"        public global::System.ReadOnlySpan<{term.Component}> {property} => __loumChunk.Field<{term.Component}>({i});"
+                );
             }
         }
         foreach (var variable in variables)

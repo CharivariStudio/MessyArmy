@@ -9,7 +9,11 @@ internal static class Repository
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx"))) return dir.FullName;
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Messy.slnx")))
+                return dir.FullName;
+        }
+
         throw new InvalidOperationException("No Messy.slnx above the test's folder.");
     }
 }

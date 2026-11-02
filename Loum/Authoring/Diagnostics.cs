@@ -37,12 +37,13 @@ public sealed record Diagnostic(Severity Severity, string Message, SourceRange R
     /// <inheritdoc/>
     public override string ToString() => $"{Range}: {Name(Severity)}: {Message}";
 
-    private static string Name(Severity severity) => severity switch
-    {
-        Severity.Error => "error",
-        Severity.Warning => "warning",
-        _ => "new",
-    };
+    private static string Name(Severity severity) =>
+        severity switch
+        {
+            Severity.Error => "error",
+            Severity.Warning => "warning",
+            _ => "new",
+        };
 }
 
 /// <summary>Collects the diagnostics of a load: every one is reported, never only the first.</summary>
@@ -55,14 +56,20 @@ internal sealed class Diagnostics
     {
         get
         {
-            List<(Diagnostic Item, int Index)> sorted = _items.Select((item, index) => (Item: item, Index: index)).ToList();
-            sorted.Sort(static (a, b) =>
-            {
-                var order = string.CompareOrdinal(a.Item.Range.File, b.Item.Range.File);
-                if (order == 0) order = a.Item.Range.Line.CompareTo(b.Item.Range.Line);
-                if (order == 0) order = a.Item.Range.Column.CompareTo(b.Item.Range.Column);
-                return order != 0 ? order : a.Index.CompareTo(b.Index);   // every tie broken (D5)
-            });
+            List<(Diagnostic Item, int Index)> sorted = _items
+                .Select((item, index) => (Item: item, Index: index))
+                .ToList();
+            sorted.Sort(
+                static (a, b) =>
+                {
+                    var order = string.CompareOrdinal(a.Item.Range.File, b.Item.Range.File);
+                    if (order == 0)
+                        order = a.Item.Range.Line.CompareTo(b.Item.Range.Line);
+                    if (order == 0)
+                        order = a.Item.Range.Column.CompareTo(b.Item.Range.Column);
+                    return order != 0 ? order : a.Index.CompareTo(b.Index); // every tie broken (D5)
+                }
+            );
             return [.. sorted.Select(pair => pair.Item)];
         }
     }
@@ -87,17 +94,20 @@ internal sealed class Diagnostics
     {
         // Sorted by subject, ties kept in Items order (a stable sort over a list already in it).
         List<(Diagnostic Item, int Index)> news = New.Select((item, index) => (Item: item, Index: index)).ToList();
-        news.Sort(static (a, b) =>
-        {
-            var order = string.CompareOrdinal(a.Item.Subject, b.Item.Subject);
-            return order != 0 ? order : a.Index.CompareTo(b.Index);
-        });
+        news.Sort(
+            static (a, b) =>
+            {
+                var order = string.CompareOrdinal(a.Item.Subject, b.Item.Subject);
+                return order != 0 ? order : a.Index.CompareTo(b.Index);
+            }
+        );
         var groups = new List<(string Subject, IReadOnlyList<SourceRange> Places)>();
         var places = new List<SourceRange>();
         for (var i = 0; i < news.Count; i++)
         {
             places.Add(news[i].Item.Range);
-            if (i + 1 < news.Count && news[i + 1].Item.Subject == news[i].Item.Subject) continue;
+            if (i + 1 < news.Count && news[i + 1].Item.Subject == news[i].Item.Subject)
+                continue;
             groups.Add((news[i].Item.Subject, places));
             places = [];
         }
@@ -117,10 +127,17 @@ internal sealed class Diagnostics
     /// <param name="subject">The dotted path of what has no code, as <c>check</c> groups it.</param>
     /// <param name="known">The names that are implemented at this place, for the hint.</param>
     /// <param name="shown">The path the message shows, when it says more than the subject (<c>needs.hunger.decy</c>).</param>
-    public void NotImplemented(SourceRange at, string subject, string name, IEnumerable<string> known, string? shown = null)
+    public void NotImplemented(
+        SourceRange at,
+        string subject,
+        string name,
+        IEnumerable<string> known,
+        string? shown = null
+    )
     {
         var message = $"`{shown ?? subject}` isn't implemented yet";
-        if (Suggestions.Closest(name, known) is { } closest) message += $": did you mean `{closest}`?";
+        if (Suggestions.Closest(name, known) is { } closest)
+            message += $": did you mean `{closest}`?";
         _items.Add(new Diagnostic(Severity.New, message, at, subject));
     }
 

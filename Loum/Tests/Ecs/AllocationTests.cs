@@ -28,8 +28,9 @@ public class AllocationTests
     [Fact]
     public void The_guard_sees_a_managed_allocation()
     {
-        var error = Assert.Throws<Xunit.Sdk.TrueException>(
-            () => AllocationGuard.AssertNone(() => GC.KeepAlive(new int[4]), times: 10));   // escapes: never on the stack
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
+            AllocationGuard.AssertNone(() => GC.KeepAlive(new int[4]), times: 10)
+        ); // escapes: never on the stack
         Assert.Contains("managed bytes", error.Message);
         Assert.DoesNotContain(" 0 managed bytes", error.Message);
     }
@@ -40,8 +41,9 @@ public class AllocationTests
         using var world = new World();
         Loum.Tests.LoumComponents.Register(world);
 
-        var error = Assert.Throws<Xunit.Sdk.TrueException>(
-            () => AllocationGuard.AssertNone(() => world.CreateEntity(), times: 10_000));
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
+            AllocationGuard.AssertNone(() => world.CreateEntity(), times: 10_000)
+        );
         Assert.Contains("Flecs allocations", error.Message);
         Assert.DoesNotContain(" 0 Flecs allocations", error.Message);
     }
@@ -52,8 +54,9 @@ public class AllocationTests
         using var world = NewWorld(out var hunger, out _);
 
         // A query records what it uses in a std::map (QueryUses): an allocation of ours, not Flecs'.
-        var error = Assert.Throws<Xunit.Sdk.TrueException>(
-            () => AllocationGuard.AssertNone(() => FoodQuery.Build(world, hunger).Dispose(), times: 10));
+        var error = Assert.Throws<Xunit.Sdk.TrueException>(() =>
+            AllocationGuard.AssertNone(() => FoodQuery.Build(world, hunger).Dispose(), times: 10)
+        );
         Assert.Contains("loum_native allocations", error.Message);
         Assert.DoesNotContain(" 0 loum_native allocations", error.Message);
     }
@@ -68,7 +71,7 @@ public class AllocationTests
             foreach (var chunk in _needs)
             {
                 foreach (ref var hunger in chunk.Hunger)
-                hunger.Value += setup.Random.Next(3);
+                    hunger.Value += setup.Random.Next(3);
             }
         }
     }
@@ -99,7 +102,7 @@ public class AllocationTests
             foreach (var chunk in needs)
             {
                 foreach (ref var value in chunk.Hunger)
-                value.Value = Math.Min(value.Value + 1, chunk.HungerLimits.Max);
+                    value.Value = Math.Min(value.Value + 1, chunk.HungerLimits.Max);
             }
         });
     }
@@ -124,13 +127,16 @@ public class AllocationTests
         var needs = NeedsQuery.Build(world);
         var moving = MovingQuery.Build(world);
 
-        AllocationGuard.AssertNone(() =>
-        {
-            foreach (var outer in moving)
+        AllocationGuard.AssertNone(
+            () =>
             {
-                foreach (var inner in needs)
-                _ = outer.Count + inner.Count;
-            }
-        }, times: 100);
+                foreach (var outer in moving)
+                {
+                    foreach (var inner in needs)
+                        _ = outer.Count + inner.Count;
+                }
+            },
+            times: 100
+        );
     }
 }

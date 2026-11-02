@@ -9,10 +9,13 @@ public enum Access
 {
     /// <summary>Written when owned, read when shared (Flecs' default).</summary>
     Default = Native.InoutDefault,
+
     /// <summary>Read only.</summary>
     Read = Native.InoutIn,
+
     /// <summary>Written only, never read.</summary>
     Write = Native.InoutOut,
+
     /// <summary>Read and written, as a span is.</summary>
     ReadWrite = Native.InoutInout,
 }
@@ -22,6 +25,7 @@ public enum Source
 {
     /// <summary>The entity, or up its <c>is</c> chain for shared components.</summary>
     Default = Native.SourceDefault,
+
     /// <summary>The entity itself only.</summary>
     Self = Native.SourceSelf,
 }
@@ -33,6 +37,7 @@ public enum Source
 public readonly struct QueryVar
 {
     internal readonly int Index;
+
     internal QueryVar(int index) => Index = index;
 }
 
@@ -57,13 +62,14 @@ public sealed class QueryBuilder
     /// <summary>A new variable for this query.</summary>
     public QueryVar Var()
     {
-        if (_vars == Native.MaxVars) throw new InvalidOperationException($"A query has at most {Native.MaxVars} variables.");
+        if (_vars == Native.MaxVars)
+            throw new InvalidOperationException($"A query has at most {Native.MaxVars} variables.");
         return new QueryVar(_vars++);
     }
 
     /// <summary>The component <typeparamref name="T"/>.</summary>
-    public QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
-        Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, source);
+    public QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
@@ -74,8 +80,8 @@ public sealed class QueryBuilder
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.And, source);
 
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
-    public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default) where T : unmanaged =>
-        Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, source);
+    public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Optional<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
@@ -86,16 +92,16 @@ public sealed class QueryBuilder
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, source);
 
     /// <summary>Matches only entities without <typeparamref name="T"/>.</summary>
-    public QueryBuilder Without<T>(Source source = Source.Default) where T : unmanaged =>
-        Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, source);
+    public QueryBuilder Without<T>(Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
-    public QueryBuilder Without<T>(Entity target, Source source = Source.Default) where T : unmanaged =>
-        Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, source);
+    public QueryBuilder Without<T>(Entity target, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
-    public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default) where T : unmanaged =>
-        Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
+    public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default)
+        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
 
     /// <summary>Creates the query in the world.</summary>
     public Query Build()
@@ -107,12 +113,28 @@ public sealed class QueryBuilder
 
     private QueryBuilder Add(ulong first, ulong second, int var, Access access, Oper oper, Source source)
     {
-        if (_terms.Count == Native.MaxTerms) throw new InvalidOperationException($"A query has at most {Native.MaxTerms} terms.");
-        _terms.Add(new LoumTerm { First = first, Second = second, SecondVar = var, InOut = (int)access, Oper = (int)oper, Source = (int)source });
+        if (_terms.Count == Native.MaxTerms)
+            throw new InvalidOperationException($"A query has at most {Native.MaxTerms} terms.");
+        _terms.Add(
+            new LoumTerm
+            {
+                First = first,
+                Second = second,
+                SecondVar = var,
+                InOut = (int)access,
+                Oper = (int)oper,
+                Source = (int)source,
+            }
+        );
         return this;
     }
 
-    private enum Oper { And = Native.OperAnd, Optional = Native.OperOptional, Not = Native.OperNot }
+    private enum Oper
+    {
+        And = Native.OperAnd,
+        Optional = Native.OperOptional,
+        Not = Native.OperNot,
+    }
 }
 
 /// <summary>
@@ -133,10 +155,10 @@ public sealed class QueryBuilder
 public sealed class Query : IDisposable
 {
     private readonly World _world;
-    private readonly ulong[] _components;   // each term's component (a pair's first)
-    private LoumChunk _chunk;               // the running loop's current chunk, filled by the native side
-    private bool _looping;                  // its loop started and hasn't ended: Dispose waits for it
-    private int _loop;                      // the running (or last) loop's number: only its enumerator acts on it
+    private readonly ulong[] _components; // each term's component (a pair's first)
+    private LoumChunk _chunk; // the running loop's current chunk, filled by the native side
+    private bool _looping; // its loop started and hasn't ended: Dispose waits for it
+    private int _loop; // the running (or last) loop's number: only its enumerator acts on it
 
     internal ulong Id { get; private set; }
 
@@ -163,7 +185,8 @@ public sealed class Query : IDisposable
     /// <summary>The query in Flecs' query language, for debugging.</summary>
     public override string ToString()
     {
-        if (_world.IsDisposed || Id == 0) return "(freed query)";
+        if (_world.IsDisposed || Id == 0)
+            return "(freed query)";
         Status.Check(Native.QueryStr(_world.Handle, Id, [], out var length), "Printing a query");
         var text = new byte[length];
         Status.Check(Native.QueryStr(_world.Handle, Id, text, out _), "Printing a query");
@@ -176,12 +199,15 @@ public sealed class Query : IDisposable
         if (_looping)
         {
             throw new InvalidOperationException(
-                "A Query can't be disposed during its own loop: the current chunk points into it. " +
-                "Dispose it after the loop (decision 55).");
+                "A Query can't be disposed during its own loop: the current chunk points into it. "
+                    + "Dispose it after the loop (decision 55)."
+            );
         }
 
-        if (Id == 0) return;
-        if (!_world.IsDisposed) Status.Check(Native.loum_ecs_query_free(_world.Handle, Id), "Freeing a query");   // ends its loop
+        if (Id == 0)
+            return;
+        if (!_world.IsDisposed)
+            Status.Check(Native.loum_ecs_query_free(_world.Handle, Id), "Freeing a query"); // ends its loop
         Id = 0;
     }
 
@@ -193,7 +219,7 @@ public sealed class Query : IDisposable
         Status.Check(Native.loum_ecs_iter_begin(_world.Handle, Id), "Iterating a query");
         _looping = true;
         _world.LoopStarted();
-        _loop = _loop == int.MaxValue ? 1 : _loop + 1;   // never 0, which means "not started"
+        _loop = _loop == int.MaxValue ? 1 : _loop + 1; // never 0, which means "not started"
         return _loop;
     }
 
@@ -202,8 +228,9 @@ public sealed class Query : IDisposable
         if (!_looping || loop != _loop)
         {
             throw new InvalidOperationException(
-                "This enumerator's loop has ended (a copy of an enumerator, used after its loop): iterate the query with " +
-                "foreach, and don't keep or copy its enumerator (decision 57).");
+                "This enumerator's loop has ended (a copy of an enumerator, used after its loop): iterate the query with "
+                    + "foreach, and don't keep or copy its enumerator (decision 57)."
+            );
         }
 
         Status.Check(Native.loum_ecs_iter_next(_world.Handle, Id, ref _chunk, out var more), "Iterating a query");
@@ -214,7 +241,8 @@ public sealed class Query : IDisposable
     // alive here.
     private void End(int loop)
     {
-        if (!_looping || loop != _loop) return;   // ended already, by this enumerator or a copy of it
+        if (!_looping || loop != _loop)
+            return; // ended already, by this enumerator or a copy of it
         _looping = false;
         _world.LoopEnded();
         Status.Check(Native.loum_ecs_iter_end(_world.Handle, Id), "Ending a query's loop");
@@ -226,23 +254,26 @@ public sealed class Query : IDisposable
     /// </summary>
     public ref struct Enumerator
     {
-        private readonly Query? _query;   // null only in a default value, never from GetEnumerator
-        private int _loop;                // the loop it runs, once started; 0 before
+        private readonly Query? _query; // null only in a default value, never from GetEnumerator
+        private int _loop; // the loop it runs, once started; 0 before
 
         internal Enumerator(Query query) => _query = query;
 
         private readonly Query Owner =>
-            _query ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
+            _query
+            ?? throw new InvalidOperationException("A query's enumerator comes from its foreach, never from default.");
 
         /// <summary>The current chunk: only after <see cref="MoveNext"/>, until the loop moves on.</summary>
-        public readonly Chunk Current => _loop != 0
-            ? new(Owner, _loop)
-            : throw new InvalidOperationException("A query's Current exists only after MoveNext, inside its loop.");
+        public readonly Chunk Current =>
+            _loop != 0
+                ? new(Owner, _loop)
+                : throw new InvalidOperationException("A query's Current exists only after MoveNext, inside its loop.");
 
         /// <summary>Moves to the next chunk, starting the native loop on the first call.</summary>
         public bool MoveNext()
         {
-            if (_loop == 0) _loop = Owner.Begin();
+            if (_loop == 0)
+                _loop = Owner.Begin();
             return Owner.Next(_loop);
         }
 
@@ -252,7 +283,8 @@ public sealed class Query : IDisposable
         /// </summary>
         public void Dispose()
         {
-            if (_loop == 0) return;
+            if (_loop == 0)
+                return;
             var loop = _loop;
             _loop = 0;
             Owner.End(loop);
@@ -266,8 +298,8 @@ public sealed class Query : IDisposable
     [LoopScoped]
     public readonly ref struct Chunk
     {
-        private readonly Query? _query;   // null only in a default value, never from a loop
-        private readonly int _loop;       // the loop it belongs to: its data is only read while that loop runs
+        private readonly Query? _query; // null only in a default value, never from a loop
+        private readonly int _loop; // the loop it belongs to: its data is only read while that loop runs
 
         internal Chunk(Query query, int loop)
         {
@@ -275,7 +307,8 @@ public sealed class Query : IDisposable
             _loop = loop;
         }
 
-        private Query Owner => _query ?? throw new InvalidOperationException("A chunk comes from a query's loop, never from default.");
+        private Query Owner =>
+            _query ?? throw new InvalidOperationException("A chunk comes from a query's loop, never from default.");
 
         // The native chunk, while this chunk's loop runs: after it, the addresses point into memory
         // Flecs may have reused (decision 55).
@@ -285,7 +318,12 @@ public sealed class Query : IDisposable
             {
                 var owner = Owner;
                 if (!owner._looping || owner._loop != _loop)
-                    throw new InvalidOperationException("A chunk is only read inside its loop: this one's loop has ended.");
+                {
+                    throw new InvalidOperationException(
+                        "A chunk is only read inside its loop: this one's loop has ended."
+                    );
+                }
+
                 return ref owner._chunk;
             }
         }
@@ -294,7 +332,7 @@ public sealed class Query : IDisposable
         public int Count => Data.Count;
 
         /// <summary>Each row's entity.</summary>
-        public ReadOnlySpan<Entity> Entities => ChunkMemory.Column<Entity>(Data.Entities, Data.Count);   // an Entity is exactly its id
+        public ReadOnlySpan<Entity> Entities => ChunkMemory.Column<Entity>(Data.Entities, Data.Count); // an Entity is exactly its id
 
         /// <summary>Whether term <paramref name="term"/> matched (an optional term may not).</summary>
         public bool IsSet(int term)
@@ -307,12 +345,19 @@ public sealed class Query : IDisposable
         /// Term <paramref name="term"/>'s values, one per row; empty when an optional term didn't
         /// match. Throws for a shared term (read it with <see cref="Shared{T}"/>).
         /// </summary>
-        public Span<T> Field<T>(int term) where T : unmanaged
+        public Span<T> Field<T>(int term)
+            where T : unmanaged
         {
             Check<T>(term);
-            if (!IsSet(term)) return default;
+            if (!IsSet(term))
+                return default;
             if ((Data.SelfMask & Bit(term)) == 0)
-                throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) is shared in this chunk: read it with Shared.");
+            {
+                throw new InvalidOperationException(
+                    $"Term {term} ({typeof(T).Name}) is shared in this chunk: read it with Shared."
+                );
+            }
+
             return ChunkMemory.Column<T>(Data.Fields[term], Data.Count);
         }
 
@@ -320,23 +365,32 @@ public sealed class Query : IDisposable
         /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when
         /// the term is per-unit in this chunk (read it with Field) or didn't match.
         /// </summary>
-        public ref readonly T Shared<T>(int term) where T : unmanaged
+        public ref readonly T Shared<T>(int term)
+            where T : unmanaged
         {
             Check<T>(term);
-            if (!IsSet(term)) throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) didn't match this chunk.");
+            if (!IsSet(term))
+                throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) didn't match this chunk.");
             if ((Data.SelfMask & Bit(term)) != 0)
-                throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) is owned by these rows, not shared: read it with Field.");
+            {
+                throw new InvalidOperationException(
+                    $"Term {term} ({typeof(T).Name}) is owned by these rows, not shared: read it with Field."
+                );
+            }
+
             return ref ChunkMemory.Value<T>(Data.Fields[term]);
         }
 
         /// <summary>The value of <paramref name="var"/> in this chunk, such as the need it's about.</summary>
         public Entity Var(QueryVar var)
         {
-            if ((uint)var.Index >= Native.MaxVars) throw new ArgumentOutOfRangeException(nameof(var));
+            if ((uint)var.Index >= Native.MaxVars)
+                throw new ArgumentOutOfRangeException(nameof(var));
             return new Entity(Data.Vars[var.Index]);
         }
 
-        private void Check<T>(int term) where T : unmanaged
+        private void Check<T>(int term)
+            where T : unmanaged
         {
             CheckTerm(term);
             if (Owner._components[term] != Owner._world.Id<T>())

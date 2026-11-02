@@ -1,5 +1,5 @@
-using Loum.Values;
 using Loum.Ecs;
+using Loum.Values;
 
 namespace Messy.Game;
 
@@ -16,7 +16,8 @@ public struct NeedValue
 public struct NeedLimits
 {
     /// <summary>The lowest and highest value, in basis points.</summary>
-    public long Min, Max;
+    public long Min,
+        Max;
 
     /// <summary>How fast the value goes down; <see cref="Rate.Never"/> for a need that doesn't.</summary>
     public Rate Decay;

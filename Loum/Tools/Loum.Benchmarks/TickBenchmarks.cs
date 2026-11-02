@@ -8,10 +8,14 @@ namespace Loum.Benchmarks;
 /// 0 bytes allocated.
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "BenchmarkDotNet disposes it in the cleanup it calls.")]
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001",
+    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
+)]
 public class TickBenchmarks
 {
-    private Units _units = null!;   // set by [GlobalSetup] before any benchmark runs
+    private Units _units = null!; // set by [GlobalSetup] before any benchmark runs
     private NeedsQuery _needs;
     private MoveQuery _move;
 
@@ -41,7 +45,8 @@ public class TickBenchmarks
         foreach (var chunk in _needs)
         {
             ref readonly var limits = ref chunk.NeedLimits;
-            foreach (ref var need in chunk.NeedValue) need.Value = Math.Min(need.Value + limits.PerTick, limits.Max);
+            foreach (ref var need in chunk.NeedValue)
+                need.Value = Math.Min(need.Value + limits.PerTick, limits.Max);
         }
     }
 
@@ -53,7 +58,8 @@ public class TickBenchmarks
         {
             var speeds = chunk.Speed;
             var positions = chunk.Position;
-            for (var i = 0; i < positions.Length; i++) positions[i].X += speeds[i].MilliTilesPerTick;
+            for (var i = 0; i < positions.Length; i++)
+                positions[i].X += speeds[i].MilliTilesPerTick;
         }
     }
 

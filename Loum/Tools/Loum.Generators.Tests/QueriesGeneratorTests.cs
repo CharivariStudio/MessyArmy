@@ -8,8 +8,7 @@ namespace Loum.Generators.Tests;
 /// </summary>
 public class QueriesGeneratorTests
 {
-    private const string Components =
-        """
+    private const string Components = """
         using Loum.Ecs;
         namespace Game.Rules;
         [State] public struct NeedValue { public long Value; }
@@ -26,24 +25,24 @@ public class QueriesGeneratorTests
     [
         Components,
         """
-        using Loum.Ecs;
-        namespace Game.Rules;
-        [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
-        public readonly partial struct NeedsQuery;
+            using Loum.Ecs;
+            namespace Game.Rules;
+            [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
+            public readonly partial struct NeedsQuery;
 
-        [Read<Speed>, Read<Morale>(Optional = true), Read<NeedValue>("food", Name = "Food", Optional = true),
-         With<Asleep>, Without<NeedValue>("thirst")]
-        public readonly partial struct EverythingQuery;
+            [Read<Speed>, Read<Morale>(Optional = true), Read<NeedValue>("food", Name = "Food", Optional = true),
+             With<Asleep>, Without<NeedValue>("thirst")]
+            public readonly partial struct EverythingQuery;
 
-        public static partial class Systems
-        {
-            [Read<Speed>] internal readonly partial struct NestedQuery;
-        }
+            public static partial class Systems
+            {
+                [Read<Speed>] internal readonly partial struct NestedQuery;
+            }
 
-        // Names that would clash with the generated code's own: theirs are __loum..., so these work.
-        [Read<NeedValue>("$query", Name = "class"), Read<NeedLimits>("$query"), Read<Speed>("builder")]
-        public readonly partial struct OddNamesQuery;
-        """,
+            // Names that would clash with the generated code's own: theirs are __loum..., so these work.
+            [Read<NeedValue>("$query", Name = "class"), Read<NeedLimits>("$query"), Read<Speed>("builder")]
+            public readonly partial struct OddNamesQuery;
+            """,
     ];
 
     [Fact]
@@ -60,41 +59,46 @@ public class QueriesGeneratorTests
 
     [Fact]
     public Task Each_broken_rule_is_an_error_on_its_query() =>
-        Verify(Generate.Run(new QueriesGenerator(), Components,
-            """
-            using Loum.Ecs;
-            namespace Game.Rules;
-            [Read<Speed>] public partial struct NotReadonly;
-            [Read<Speed>] public readonly struct NotPartial;
-            [Read<Unmarked>] public readonly partial struct ReadsUnmarked;
-            [Write<Speed>] public readonly partial struct WritesTrait;
-            [Write<Morale>] public readonly partial struct WritesSharedState;
-            [Read<Asleep>] public readonly partial struct ReadsTag;
-            [Read<NeedValue>("$"), Read<NeedValue>("bad name")] public readonly partial struct BadTargets;
-            [Read<NeedValue>("$nede"), Read<NeedLimits>("$need")] public readonly partial struct LoneVariable;
-            [Read<NeedValue>("a"), Read<NeedValue>("b")] public readonly partial struct SameName;
-            [Read<Speed>(Optional = true), Without<Asleep>] public readonly partial struct NothingMustMatch;
-            public class Plain { [Read<Speed>] public readonly partial struct InNonPartial; }
-            [Read<Speed>] file readonly partial struct FileLocal;
-            [Read<Speed>] public readonly partial record struct RecordQuery;
-            [Read<Speed>] public readonly ref partial struct RefQuery;
-            [Read<Speed>] public readonly partial struct Generic<T>;
-            [Read<Speed>] public readonly partial struct TwoParts;
-            [Read<NeedValue>] public readonly partial struct TwoParts;
-            [Read<Speed>, Read<NeedValue>(Name = "1x")] public readonly partial struct BadName;
-            [Read<Speed>, Read<NeedValue>("$v", Optional = true), Read<NeedLimits>("$v", Optional = true)]
-            public readonly partial struct OptionalOnlyVariable;
-            [Read<Speed>, Without<NeedValue>("$v"), Without<NeedLimits>("$v")] public readonly partial struct WithoutOnlyVariable;
-            [Read<Speed>("world")] public readonly partial struct TargetNamedWorld;
-            [Read<NeedValue>("Food"), Read<NeedLimits>("food")] public readonly partial struct TargetsByCase;
-            [Read<Speed>(Name = "Chunk")] public readonly partial struct NamedChunk;
-            [Read<Speed>(Name = "ToString")] public readonly partial struct NamedToString;
-            [Read<Speed>, Read<NeedValue>("$a"), Read<NeedValue>("$a", Name = "A2"), Read<NeedValue>("$b", Name = "B1"),
-             Read<NeedValue>("$b", Name = "B2"), Read<NeedValue>("$c", Name = "C1"), Read<NeedValue>("$c", Name = "C2"),
-             Read<NeedValue>("$d", Name = "D1"), Read<NeedValue>("$d", Name = "D2"), Read<NeedValue>("$e", Name = "E1"),
-             Read<NeedValue>("$e", Name = "E2"), Read<NeedValue>("$f", Name = "F1"), Read<NeedValue>("$f", Name = "F2"),
-             Read<NeedValue>("$g", Name = "G1"), Read<NeedValue>("$g", Name = "G2"), Read<NeedValue>("$h", Name = "H1"),
-             Read<NeedValue>("$h", Name = "H2"), Read<NeedValue>("$i", Name = "I1"), Read<NeedValue>("$i", Name = "I2")]
-            public readonly partial struct TooMany;
-            """));
+        Verify(
+            Generate.Run(
+                new QueriesGenerator(),
+                Components,
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [Read<Speed>] public partial struct NotReadonly;
+                [Read<Speed>] public readonly struct NotPartial;
+                [Read<Unmarked>] public readonly partial struct ReadsUnmarked;
+                [Write<Speed>] public readonly partial struct WritesTrait;
+                [Write<Morale>] public readonly partial struct WritesSharedState;
+                [Read<Asleep>] public readonly partial struct ReadsTag;
+                [Read<NeedValue>("$"), Read<NeedValue>("bad name")] public readonly partial struct BadTargets;
+                [Read<NeedValue>("$nede"), Read<NeedLimits>("$need")] public readonly partial struct LoneVariable;
+                [Read<NeedValue>("a"), Read<NeedValue>("b")] public readonly partial struct SameName;
+                [Read<Speed>(Optional = true), Without<Asleep>] public readonly partial struct NothingMustMatch;
+                public class Plain { [Read<Speed>] public readonly partial struct InNonPartial; }
+                [Read<Speed>] file readonly partial struct FileLocal;
+                [Read<Speed>] public readonly partial record struct RecordQuery;
+                [Read<Speed>] public readonly ref partial struct RefQuery;
+                [Read<Speed>] public readonly partial struct Generic<T>;
+                [Read<Speed>] public readonly partial struct TwoParts;
+                [Read<NeedValue>] public readonly partial struct TwoParts;
+                [Read<Speed>, Read<NeedValue>(Name = "1x")] public readonly partial struct BadName;
+                [Read<Speed>, Read<NeedValue>("$v", Optional = true), Read<NeedLimits>("$v", Optional = true)]
+                public readonly partial struct OptionalOnlyVariable;
+                [Read<Speed>, Without<NeedValue>("$v"), Without<NeedLimits>("$v")] public readonly partial struct WithoutOnlyVariable;
+                [Read<Speed>("world")] public readonly partial struct TargetNamedWorld;
+                [Read<NeedValue>("Food"), Read<NeedLimits>("food")] public readonly partial struct TargetsByCase;
+                [Read<Speed>(Name = "Chunk")] public readonly partial struct NamedChunk;
+                [Read<Speed>(Name = "ToString")] public readonly partial struct NamedToString;
+                [Read<Speed>, Read<NeedValue>("$a"), Read<NeedValue>("$a", Name = "A2"), Read<NeedValue>("$b", Name = "B1"),
+                 Read<NeedValue>("$b", Name = "B2"), Read<NeedValue>("$c", Name = "C1"), Read<NeedValue>("$c", Name = "C2"),
+                 Read<NeedValue>("$d", Name = "D1"), Read<NeedValue>("$d", Name = "D2"), Read<NeedValue>("$e", Name = "E1"),
+                 Read<NeedValue>("$e", Name = "E2"), Read<NeedValue>("$f", Name = "F1"), Read<NeedValue>("$f", Name = "F2"),
+                 Read<NeedValue>("$g", Name = "G1"), Read<NeedValue>("$g", Name = "G2"), Read<NeedValue>("$h", Name = "H1"),
+                 Read<NeedValue>("$h", Name = "H2"), Read<NeedValue>("$i", Name = "I1"), Read<NeedValue>("$i", Name = "I2")]
+                public readonly partial struct TooMany;
+                """
+            )
+        );
 }

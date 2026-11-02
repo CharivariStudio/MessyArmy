@@ -21,13 +21,16 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Check_prints_errors_with_their_place_then_the_to_dos_by_subject_then_the_counts()
     {
-        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: { fly: {} } }\n");
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: { fly: {} } }\n"
+        );
 
         var (code, output) = Run("check", _folder.FullName);
 
         Assert.Equal(1, code);
         var place = Path.Combine(_folder.FullName, "data.yaml").Replace('\\', '/');
-        Assert.Equal($"""
+        Assert.Equal(
+            $"""
             {place}:5:14: error: `brut` isn't in `families`: did you mean `brute`?
 
             Not implemented yet (1), the developer's to-do:
@@ -35,7 +38,9 @@ public sealed class DataCommandsTests : IDisposable
 
             1 error(s), 0 warning(s), 1 not implemented yet
 
-            """.Replace("\r\n", "\n"), output);
+            """.Replace("\r\n", "\n"),
+            output
+        );
     }
 
     [Fact]
@@ -81,7 +86,7 @@ public sealed class DataCommandsTests : IDisposable
         Assert.Equal(0, code);
         Assert.EndsWith($"Baked {_folder.FullName} into {file}.\n", output);
         Assert.Contains("namespace @Game.@Baked", File.ReadAllText(file));
-        Assert.Equal(written.AddHours(-1), File.GetLastWriteTimeUtc(file));   // the same code: left as it was
+        Assert.Equal(written.AddHours(-1), File.GetLastWriteTimeUtc(file)); // the same code: left as it was
     }
 
     [Fact]
@@ -105,7 +110,10 @@ public sealed class DataCommandsTests : IDisposable
         var (code, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "out.cs"), "Not A Namespace");
 
         Assert.Equal(1, code);
-        Assert.StartsWith("bake: error LOUMDATA: Not baked: `Not A Namespace` isn't a namespace", output.Split('\n')[^2]);
+        Assert.StartsWith(
+            "bake: error LOUMDATA: Not baked: `Not A Namespace` isn't a namespace",
+            output.Split('\n')[^2]
+        );
     }
 
     [Fact]
@@ -124,34 +132,52 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Bake_prints_each_error_for_MSBuild_and_only_counts_the_to_dos()
     {
-        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: {} }\n");
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: {} }\n"
+        );
 
-        var (code, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "Content.g.cs"), "Game.Baked");
+        var (code, output) = Run(
+            "bake",
+            _folder.FullName,
+            Path.Combine(_folder.FullName, "Content.g.cs"),
+            "Game.Baked"
+        );
 
         Assert.Equal(1, code);
         var path = Path.Combine(_folder.FullName, "data.yaml");
-        Assert.Equal($"""
+        Assert.Equal(
+            $"""
             {path}(5,14,5,18): error LOUMDATA: `brut` isn't in `families`: did you mean `brute`?
             1 not implemented yet: `check` lists them.
             Not baked: the data has 1 error(s).
 
-            """.Replace("\r\n", "\n"), output);
+            """.Replace("\r\n", "\n"),
+            output
+        );
     }
 
     [Fact]
     public void Bake_refuses_an_entry_whose_handle_cant_be_named_at_its_key_and_writes_nothing()
     {
-        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n  factions: { is: brute, traits: {} }\n");
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n  factions: { is: brute, traits: {} }\n"
+        );
         var file = Path.Combine(_folder.FullName, "Content.g.cs");
 
         var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
 
         Assert.Equal(1, code);
-        Assert.Equal($"""
-            {Path.Combine(_folder.FullName, "data.yaml")}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
+        Assert.Equal(
+            $"""
+            {Path.Combine(
+                _folder.FullName,
+                "data.yaml"
+            )}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
             Not baked: the data has 1 error(s).
 
-            """.Replace("\r\n", "\n"), output);
+            """.Replace("\r\n", "\n"),
+            output
+        );
         Assert.False(File.Exists(file));
     }
 
@@ -169,7 +195,12 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Bake_of_a_missing_folder_is_an_error_MSBuild_reads()
     {
-        var (code, output) = Run("bake", Path.Combine(_folder.FullName, "none"), Path.Combine(_folder.FullName, "out.cs"), "Game.Baked");
+        var (code, output) = Run(
+            "bake",
+            Path.Combine(_folder.FullName, "none"),
+            Path.Combine(_folder.FullName, "out.cs"),
+            "Game.Baked"
+        );
 
         Assert.Equal(1, code);
         Assert.StartsWith("bake: error LOUMDATA: ", output);
@@ -180,7 +211,9 @@ public sealed class DataCommandsTests : IDisposable
     {
         var warning = new Diagnostic(Severity.Warning, "worth a look", new SourceRange("a.yaml", 2, 3, 2, 5));
 
-        Assert.Equal($"{Path.Combine(_folder.FullName, "a.yaml")}(2,3,2,5): warning LOUMDATA: worth a look",
-            DataCommands.BuildLine(_folder.FullName, warning));
+        Assert.Equal(
+            $"{Path.Combine(_folder.FullName, "a.yaml")}(2,3,2,5): warning LOUMDATA: worth a look",
+            DataCommands.BuildLine(_folder.FullName, warning)
+        );
     }
 }

@@ -27,8 +27,11 @@ public class NativeSignatureTests
         var imports = Imports(typeof(Native));
         var problems = Compare(imports, Safe);
         // A buffer crosses with its length: such an import is private, behind a wrapper passing the span's own.
-        problems.AddRange(imports.Values.Where(import => !import.IsPrivate && import.GetParameters().Any(IsSpan))
-            .Select(import => $"{import.Name}: takes a span but isn't private behind a wrapper"));
+        problems.AddRange(
+            imports
+                .Values.Where(import => !import.IsPrivate && import.GetParameters().Any(IsSpan))
+                .Select(import => $"{import.Name}: takes a span but isn't private behind a wrapper")
+        );
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
@@ -48,8 +51,12 @@ public class NativeSignatureTests
         // (Loum/Tools/HeaderConstants) for the C#.
         var problems = new List<string>();
         // By name: two statuses with one value (refused, LOUM1204) would share ToString().
-        Compare("status", ReadStatuses(problems),
-            Enum.GetNames<LoumStatus>().ToDictionary(name => name, name => (long)Enum.Parse<LoumStatus>(name)), problems);
+        Compare(
+            "status",
+            ReadStatuses(problems),
+            Enum.GetNames<LoumStatus>().ToDictionary(name => name, name => (long)Enum.Parse<LoumStatus>(name)),
+            problems
+        );
         Compare("#define", ReadDefines(problems), Constants(typeof(Native)), problems);
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
@@ -60,55 +67,94 @@ public class NativeSignatureTests
     {
         // CppRules H2: Describe's messages are the one hand-written part, prose for C# users.
         var missing = Enum.GetValues<LoumStatus>()
-            .Where(status => status != LoumStatus.Ok && Status.Describe(status).StartsWith("unknown status", StringComparison.Ordinal))
+            .Where(status =>
+                status != LoumStatus.Ok
+                && Status.Describe(status).StartsWith("unknown status", StringComparison.Ordinal)
+            )
             .ToList();
 
         Assert.True(missing.Count == 0, $"Status.Describe has no message for {string.Join(", ", missing)}");
     }
 
-    private static void Compare(string kind, Dictionary<string, long> c, Dictionary<string, long> csharp, List<string> problems)
+    private static void Compare(
+        string kind,
+        Dictionary<string, long> c,
+        Dictionary<string, long> csharp,
+        List<string> problems
+    )
     {
         foreach (var (name, value) in c)
         {
             var member = Pascal(name);
-            if (!csharp.TryGetValue(member, out var generated)) problems.Add($"{kind} {name} = {value}: not generated ({member})");
-            else if (generated != value) problems.Add($"{kind} {name}: {value} in C, {generated} generated");
+            if (!csharp.TryGetValue(member, out var generated))
+                problems.Add($"{kind} {name} = {value}: not generated ({member})");
+            else if (generated != value)
+                problems.Add($"{kind} {name}: {value} in C, {generated} generated");
         }
         var names = c.Keys.Select(Pascal).ToHashSet();
-        problems.AddRange(csharp.Keys.Where(member => !names.Contains(member)).Select(member => $"{kind} {member}: generated, not in the headers"));
+        problems.AddRange(
+            csharp
+                .Keys.Where(member => !names.Contains(member))
+                .Select(member => $"{kind} {member}: generated, not in the headers")
+        );
     }
 
     // LOUM_NOT_A_PREFAB: NotAPrefab, written apart from the build step's own, on purpose.
     private static string Pascal(string name) =>
-        string.Concat(name["LOUM_".Length..].Split('_').Where(part => part.Length > 0)
-            .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant()));
+        string.Concat(
+            name["LOUM_".Length..]
+                .Split('_')
+                .Where(part => part.Length > 0)
+                .Select(part => char.ToUpperInvariant(part[0]) + part[1..].ToLowerInvariant())
+        );
 
     private static Dictionary<string, long> Constants(Type type) =>
         type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
             .Where(field => field.IsLiteral && (field.FieldType == typeof(int) || field.FieldType == typeof(long)))
-            .ToDictionary(field => field.Name, field => Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture));
+            .ToDictionary(
+                field => field.Name,
+                field => Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture)
+            );
 
     // The status enum's constants, as clang evaluates them.
     private static Dictionary<string, long> ReadStatuses(List<string> problems)
     {
-        var (exit, output) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"], IncludeEveryHeader());
+        var (exit, output) = Clang(
+            ["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"],
+            IncludeEveryHeader()
+        );
         Assert.True(exit == 0, output);
         using var dump = JsonDocument.Parse(output);
         var values = new Dictionary<string, long>();
         foreach (var declaration in dump.RootElement.GetProperty("inner").EnumerateArray())
         {
-            if (declaration.GetProperty("kind").GetString() != "EnumDecl" || !declaration.TryGetProperty("inner", out var constants)) continue;
-            foreach (var constant in constants.EnumerateArray().Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl"))
+            if (
+                declaration.GetProperty("kind").GetString() != "EnumDecl"
+                || !declaration.TryGetProperty("inner", out var constants)
+            )
             {
-                var name = constant.GetProperty("name").GetString()!;   // !: every constant has a name
-                if (!name.StartsWith("LOUM_", StringComparison.Ordinal)) continue;
+                continue;
+            }
+
+            foreach (
+                var constant in constants
+                    .EnumerateArray()
+                    .Where(c => c.GetProperty("kind").GetString() == "EnumConstantDecl")
+            )
+            {
+                var name = constant.GetProperty("name").GetString()!; // !: every constant has a name
+                if (!name.StartsWith("LOUM_", StringComparison.Ordinal))
+                    continue;
                 // A constant written with its value has it, evaluated, in its first child.
-                if (!constant.TryGetProperty("inner", out var evaluated) || !evaluated[0].TryGetProperty("value", out var value))
+                if (
+                    !constant.TryGetProperty("inner", out var evaluated)
+                    || !evaluated[0].TryGetProperty("value", out var value)
+                )
                 {
                     problems.Add($"status {name} has no written value (CppRules H1)");
                     continue;
                 }
-                values[name] = long.Parse(value.GetString()!, CultureInfo.InvariantCulture);   // !: clang writes it as text
+                values[name] = long.Parse(value.GetString()!, CultureInfo.InvariantCulture); // !: clang writes it as text
             }
         }
         Assert.True(values.Count > 0, "clang found no status in the headers");
@@ -126,7 +172,8 @@ public class NativeSignatureTests
         foreach (var line in output.Split('\n'))
         {
             var parts = line.Trim().Split(' ', 3);
-            if (parts.Length < 2 || parts[0] != "#define" || !parts[1].StartsWith("LOUM_", StringComparison.Ordinal)) continue;
+            if (parts.Length < 2 || parts[0] != "#define" || !parts[1].StartsWith("LOUM_", StringComparison.Ordinal))
+                continue;
             if (parts[1].Contains('('))
             {
                 problems.Add($"#define {parts[1]}: a macro with parameters, not a constant (CppRules H1)");
@@ -135,8 +182,15 @@ public class NativeSignatureTests
             var text = parts.Length == 3 ? parts[2].Trim() : "";
             // Decimal only, as the build step reads it: a leading zero would be C's octal.
             var plain = Regex.Match(text, @"^(?:\((-?(?:0|[1-9][0-9]*))\)|(-?(?:0|[1-9][0-9]*)))$");
-            if (plain.Success && long.TryParse(plain.Groups[1].Success ? plain.Groups[1].Value : plain.Groups[2].Value,
-                    NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+            if (
+                plain.Success
+                && long.TryParse(
+                    plain.Groups[1].Success ? plain.Groups[1].Value : plain.Groups[2].Value,
+                    NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture,
+                    out var value
+                )
+            )
             {
                 values[parts[1]] = value;
             }
@@ -153,14 +207,40 @@ public class NativeSignatureTests
     {
         // Each C# offset becomes a C static assert: clang compiles them or names the one that differs.
         string Checks(Type type, string c, (string CSharp, string C)[] fields) =>
-            $"_Static_assert(sizeof({c}) == {Marshal.SizeOf(type)}, \"{c}: size\");\n" + string.Concat(fields.Select(field =>
-                $"_Static_assert(offsetof({c}, {field.C}) == {Marshal.OffsetOf(type, field.CSharp)}, \"{c}.{field.C}\");\n"));
+            $"_Static_assert(sizeof({c}) == {Marshal.SizeOf(type)}, \"{c}: size\");\n"
+            + string.Concat(
+                fields.Select(field =>
+                    $"_Static_assert(offsetof({c}, {field.C}) == {Marshal.OffsetOf(type, field.CSharp)}, \"{c}.{field.C}\");\n"
+                )
+            );
 
-        var source = "#include <stddef.h>\n#include \"loum_ecs.h\"\n"
-            + Checks(typeof(LoumTerm), "loum_term", [("First", "first"), ("Second", "second"), ("SecondVar", "second_var"),
-                ("InOut", "inout"), ("Oper", "oper"), ("Source", "source")])
-            + Checks(typeof(LoumChunk), "loum_chunk", [("Count", "count"), ("SetMask", "set_mask"), ("SelfMask", "self_mask"),
-                ("_reserved", "reserved"), ("Entities", "entities"), ("Fields", "fields"), ("Vars", "vars")]);
+        var source =
+            "#include <stddef.h>\n#include \"loum_ecs.h\"\n"
+            + Checks(
+                typeof(LoumTerm),
+                "loum_term",
+                [
+                    ("First", "first"),
+                    ("Second", "second"),
+                    ("SecondVar", "second_var"),
+                    ("InOut", "inout"),
+                    ("Oper", "oper"),
+                    ("Source", "source"),
+                ]
+            )
+            + Checks(
+                typeof(LoumChunk),
+                "loum_chunk",
+                [
+                    ("Count", "count"),
+                    ("SetMask", "set_mask"),
+                    ("SelfMask", "self_mask"),
+                    ("_reserved", "reserved"),
+                    ("Entities", "entities"),
+                    ("Fields", "fields"),
+                    ("Vars", "vars"),
+                ]
+            );
 
         var (exit, errors) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-"], source);
 
@@ -173,11 +253,13 @@ public class NativeSignatureTests
         ["uint64_t"] = p => p.ParameterType == typeof(ulong),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
-        ["uint64_t *"] = p => IsOut(p, typeof(ulong)) || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn"),
+        ["uint64_t *"] = p =>
+            IsOut(p, typeof(ulong)) || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn"),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
         ["int64_t *"] = p => IsOut(p, typeof(long)),
         ["int32_t *"] = p => IsOut(p, typeof(int)),
-        ["_Bool *"] = p => IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
+        ["_Bool *"] = p =>
+            IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
         ["const char *"] = p => p.ParameterType == typeof(ReadOnlySpan<byte>),
         ["char *"] = p => p.ParameterType == typeof(Span<byte>),
         ["const void *"] = p => p.ParameterType == typeof(ReadOnlySpan<byte>),
@@ -205,9 +287,16 @@ public class NativeSignatureTests
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakePointerType(),
     };
 
-    private static readonly Dictionary<string, Type> Returns = new() { ["loum_status"] = typeof(LoumStatus), ["int32_t"] = typeof(int) };
+    private static readonly Dictionary<string, Type> Returns = new()
+    {
+        ["loum_status"] = typeof(LoumStatus),
+        ["int32_t"] = typeof(int),
+    };
 
-    private static List<string> Compare(Dictionary<string, MethodInfo> imports, Dictionary<string, Func<ParameterInfo, bool>> mapping)
+    private static List<string> Compare(
+        Dictionary<string, MethodInfo> imports,
+        Dictionary<string, Func<ParameterInfo, bool>> mapping
+    )
     {
         var header = Header.Value;
         var problems = new List<string>();
@@ -215,7 +304,8 @@ public class NativeSignatureTests
         problems.AddRange(imports.Keys.Except(header.Keys).Select(name => $"{name}: imported, not in the headers"));
         foreach (var (name, function) in header)
         {
-            if (!imports.TryGetValue(name, out var import)) continue;
+            if (!imports.TryGetValue(name, out var import))
+                continue;
             if (!Returns.TryGetValue(function.Return, out var returns) || import.ReturnType != returns)
                 problems.Add($"{name}: returns {import.ReturnType.Name}, C returns {function.Return}");
             var parameters = import.GetParameters();
@@ -228,9 +318,16 @@ public class NativeSignatureTests
             {
                 var (cName, cType) = function.Parameters[i];
                 if (!mapping.TryGetValue(cType, out var allowed))
+                {
                     problems.Add($"{name}: C parameter {cName} has type {cType}, which has no C# mapping yet");
+                }
                 else if (!allowed(parameters[i]))
-                    problems.Add($"{name}: parameter {i} ({cName}) is {parameters[i].ParameterType} in C#, {cType} in C");
+                {
+                    problems.Add(
+                        $"{name}: parameter {i} ({cName}) is {parameters[i].ParameterType} in C#, {cType} in C"
+                    );
+                }
+
                 if (!SameName(cName, parameters[i].Name))
                     problems.Add($"{name}: parameter {i} is '{parameters[i].Name}' in C#, '{cName}' in C (swapped?)");
             }
@@ -241,11 +338,14 @@ public class NativeSignatureTests
     // C's snake_case against C#'s camelCase, so two parameters of one type can't be swapped
     // unnoticed. C's `out` (C#'s keyword) may have any C# name.
     private static bool SameName(string c, string? csharp) =>
-        c == "out" || string.Concat(c.Split('_').Select((part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..])) == csharp;
+        c == "out"
+        || string.Concat(c.Split('_').Select((part, i) => i == 0 ? part : char.ToUpperInvariant(part[0]) + part[1..]))
+            == csharp;
 
     private static bool IsSpan(ParameterInfo parameter) =>
         parameter.ParameterType.IsGenericType
-        && parameter.ParameterType.GetGenericTypeDefinition() is var generic && (generic == typeof(Span<>) || generic == typeof(ReadOnlySpan<>));
+        && parameter.ParameterType.GetGenericTypeDefinition() is var generic
+        && (generic == typeof(Span<>) || generic == typeof(ReadOnlySpan<>));
 
     private static bool IsOut(ParameterInfo parameter, Type type) =>
         parameter.IsOut && parameter.ParameterType == type.MakeByRefType();
@@ -253,33 +353,48 @@ public class NativeSignatureTests
     private static Dictionary<string, MethodInfo> Imports(Type type) =>
         type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(method => method.GetCustomAttribute<LibraryImportAttribute>() is not null)
-            .ToDictionary(method => method.GetCustomAttribute<LibraryImportAttribute>()!.EntryPoint ?? method.Name);   // !: just filtered
+            .ToDictionary(method => method.GetCustomAttribute<LibraryImportAttribute>()!.EntryPoint ?? method.Name); // !: just filtered
 
     private sealed record CFunction(string Return, (string Name, string Type)[] Parameters);
 
     // Every header the build step reads (loum_*.h), included in order: clang sees all of them, not
     // only what one of them includes.
     private static string IncludeEveryHeader() =>
-        string.Concat(Directory.EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")
-            .Select(Path.GetFileName).Order(StringComparer.Ordinal).Select(name => $"#include \"{name}\"\n"));
+        string.Concat(
+            Directory
+                .EnumerateFiles(Path.Combine(Repository.Root, "Loum", "Native", "include"), "loum_*.h")
+                .Select(Path.GetFileName)
+                .Order(StringComparer.Ordinal)
+                .Select(name => $"#include \"{name}\"\n")
+        );
 
     // Every loum_* function the headers declare, as clang sees it.
     private static Dictionary<string, CFunction> ReadHeaders()
     {
-        var (exit, output) = Clang(["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"], IncludeEveryHeader());
+        var (exit, output) = Clang(
+            ["-x", "c", "-std=c11", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-"],
+            IncludeEveryHeader()
+        );
         Assert.True(exit == 0, output);
         using var dump = JsonDocument.Parse(output);
         var functions = new Dictionary<string, CFunction>();
         foreach (var declaration in dump.RootElement.GetProperty("inner").EnumerateArray())
         {
-            if (declaration.GetProperty("kind").GetString() != "FunctionDecl") continue;
-            var name = declaration.GetProperty("name").GetString()!;   // !: clang names every function
-            if (!name.StartsWith("loum_", StringComparison.Ordinal)) continue;
-            var type = declaration.GetProperty("type").GetProperty("qualType").GetString()!;   // !: and types it
+            if (declaration.GetProperty("kind").GetString() != "FunctionDecl")
+                continue;
+            var name = declaration.GetProperty("name").GetString()!; // !: clang names every function
+            if (!name.StartsWith("loum_", StringComparison.Ordinal))
+                continue;
+            var type = declaration.GetProperty("type").GetProperty("qualType").GetString()!; // !: and types it
             var parameters = declaration.TryGetProperty("inner", out var inner)
-                ? inner.EnumerateArray().Where(p => p.GetProperty("kind").GetString() == "ParmVarDecl")
+                ? inner
+                    .EnumerateArray()
+                    .Where(p => p.GetProperty("kind").GetString() == "ParmVarDecl")
                     // !: the headers name every parameter (B1), and clang types each
-                    .Select(p => (p.GetProperty("name").GetString()!, p.GetProperty("type").GetProperty("qualType").GetString()!)).ToArray()
+                    .Select(p =>
+                        (p.GetProperty("name").GetString()!, p.GetProperty("type").GetProperty("qualType").GetString()!)
+                    )
+                    .ToArray()
                 : [];
             functions[name] = new CFunction(type[..type.IndexOf(" (", StringComparison.Ordinal)], parameters);
         }
@@ -293,12 +408,20 @@ public class NativeSignatureTests
     private static (int Exit, string Output) Clang(string[] arguments, string input)
     {
         var native = Path.Combine(Repository.Root, "artifacts", "native");
-        if (!Directory.Exists(native)) throw new InvalidOperationException($"No native build in {native}: run `dotnet build` first.");
+        if (!Directory.Exists(native))
+            throw new InvalidOperationException($"No native build in {native}: run `dotnet build` first.");
         var caches = new[] { Path.Combine(native, "clang", "CMakeCache.txt") }
-            .Concat(Directory.EnumerateFiles(native, "CMakeCache.txt", SearchOption.AllDirectories)).Where(File.Exists);
-        var llvm = caches.SelectMany(File.ReadLines).Where(line => line.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal))
-            .Select(line => line.Split('=', 2)[1]).FirstOrDefault(Directory.Exists)
-            ?? throw new InvalidOperationException("No native build names an LLVM that exists: run `dotnet build` first.");
+            .Concat(Directory.EnumerateFiles(native, "CMakeCache.txt", SearchOption.AllDirectories))
+            .Where(File.Exists);
+        var llvm =
+            caches
+                .SelectMany(File.ReadLines)
+                .Where(line => line.StartsWith("LOUM_LLVM_DIR:", StringComparison.Ordinal))
+                .Select(line => line.Split('=', 2)[1])
+                .FirstOrDefault(Directory.Exists)
+            ?? throw new InvalidOperationException(
+                "No native build names an LLVM that exists: run `dotnet build` first."
+            );
         var info = new ProcessStartInfo(Path.Combine(llvm, "bin", OperatingSystem.IsWindows() ? "clang.exe" : "clang"))
         {
             RedirectStandardInput = true,
@@ -307,7 +430,7 @@ public class NativeSignatureTests
         };
         foreach (var argument in arguments.Prepend("-I" + Path.Combine(Repository.Root, "Loum", "Native", "include")))
             info.ArgumentList.Add(argument);
-        using var process = Process.Start(info)!;   // !: null only when UseShellExecute reuses a process, which is off here
+        using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, which is off here
         process.StandardInput.Write(input);
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync();

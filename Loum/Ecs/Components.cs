@@ -10,12 +10,16 @@ public enum ComponentKind
 {
     /// <summary>Per unit, from the data, never changes: copied to each instance at spawn.</summary>
     Trait,
+
     /// <summary>Per unit, changes during play: copied to each instance at spawn, saved.</summary>
     State,
+
     /// <summary>One value per prefab, from the data, never changes: inherited by its units.</summary>
     SharedTrait,
+
     /// <summary>One value per prefab, changed during play with SetShared: inherited, saved.</summary>
     SharedState,
+
     /// <summary>No data, only presence.</summary>
     Tag,
 }
@@ -53,7 +57,8 @@ public sealed class TagAttribute : Attribute;
 public static class ComponentRegistration
 {
     /// <summary>Registers <typeparamref name="T"/> in <paramref name="world"/> as <paramref name="kind"/>.</summary>
-    public static void Register<T>(World world, ComponentKind kind) where T : unmanaged
+    public static void Register<T>(World world, ComponentKind kind)
+        where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(world);
         world.Register<T>(kind);

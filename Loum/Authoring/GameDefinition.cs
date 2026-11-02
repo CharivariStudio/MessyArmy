@@ -47,10 +47,15 @@ public sealed class GameDefinition
     {
         ArgumentNullException.ThrowIfNull(parts);
         GameDefinition[] all = [.. parts];
-        foreach (var part in all) ArgumentNullException.ThrowIfNull(part, nameof(parts));
-        return new GameDefinition(DataShapes.Combine([.. all.Select(static part => part.Shapes)]), world =>
-        {
-            foreach (var part in all) part.RegisterComponents(world);
-        });
+        foreach (var part in all)
+            ArgumentNullException.ThrowIfNull(part, nameof(parts));
+        return new GameDefinition(
+            DataShapes.Combine([.. all.Select(static part => part.Shapes)]),
+            world =>
+            {
+                foreach (var part in all)
+                    part.RegisterComponents(world);
+            }
+        );
     }
 }

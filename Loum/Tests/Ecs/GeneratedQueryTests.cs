@@ -63,7 +63,8 @@ public class GeneratedQueryTests
         var seen = new Dictionary<Entity, long>();
         foreach (var chunk in needs)
         {
-            foreach (ref var value in chunk.Hunger) value.Value += chunk.HungerLimits.Max;   // written in place
+            foreach (ref var value in chunk.Hunger)
+                value.Value += chunk.HungerLimits.Max; // written in place
             seen[chunk.Need] = chunk.Count;
         }
 
@@ -84,7 +85,8 @@ public class GeneratedQueryTests
         var query = FoodQuery.Build(world, food: food);
 
         var values = new List<long>();
-        foreach (var chunk in query) values.AddRange(chunk.Hunger.ToArray().Select(h => h.Value));
+        foreach (var chunk in query)
+            values.AddRange(chunk.Hunger.ToArray().Select(h => h.Value));
 
         Assert.Equal([7], values);
     }
@@ -130,7 +132,8 @@ public class GeneratedQueryTests
 
         Assert.Equal(1, SleepersQuery.Build(world).Count());
         Assert.Equal(1, AwakeQuery.Build(world).Count());
-        foreach (var chunk in SleepersQuery.Build(world)) Assert.Equal(asleep, chunk.Entities[0]);
+        foreach (var chunk in SleepersQuery.Build(world))
+            Assert.Equal(asleep, chunk.Entities[0]);
     }
 
     [Fact]
@@ -157,7 +160,7 @@ public class GeneratedQueryTests
     public void An_optional_shared_term_is_one_value_when_its_prefab_has_it()
     {
         using var world = NewWorld();
-        world.Set(world.CreateEntity(), new Speed());                  // no prefab, no morale
+        world.Set(world.CreateEntity(), new Speed()); // no prefab, no morale
         var goblin = world.CreatePrefab("units::goblin");
         world.Set(goblin, new Speed());
         world.Set(goblin, new FactionMorale { Bonus = 5 });
@@ -193,7 +196,8 @@ public class GeneratedQueryTests
         var query = FedNotWateredQuery.Build(world, food, drink);
 
         Assert.Equal(1, query.Count());
-        foreach (var chunk in query) Assert.Equal(fed, chunk.Entities[0]);
+        foreach (var chunk in query)
+            Assert.Equal(fed, chunk.Entities[0]);
     }
 
     [Fact]
@@ -205,14 +209,16 @@ public class GeneratedQueryTests
         world.Set(limited, hunger, new HungerLimits { Max = 9 });
         world.Set(limited, hunger, new Hunger());
         world.Spawn(limited);
-        world.Set(world.CreateEntity(), hunger, new Hunger());          // no limits
+        world.Set(world.CreateEntity(), hunger, new Hunger()); // no limits
 
         var (with, without) = (0, 0);
         foreach (var chunk in MaybeLimitedQuery.Build(world))
         {
             Assert.Equal(hunger, chunk.Need);
-            if (chunk.HasHungerLimits) with += chunk.Count;
-            else without += chunk.Count;
+            if (chunk.HasHungerLimits)
+                with += chunk.Count;
+            else
+                without += chunk.Count;
         }
 
         Assert.Equal((1, 1), (with, without));
@@ -229,7 +235,7 @@ public class GeneratedQueryTests
         world.Spawn(goblin);
 
         var rows = 0;
-        foreach (var chunk in FoodWithLimitsQuery.Build(world, food))   // one parameter for both
+        foreach (var chunk in FoodWithLimitsQuery.Build(world, food)) // one parameter for both
         {
             Assert.Equal((1L, 3L), (chunk.Hunger[0].Value, chunk.HungerLimits.Max));
             rows += chunk.Count;
@@ -258,6 +264,6 @@ public class GeneratedQueryTests
 
         var error = Assert.Throws<InvalidOperationException>(() => query.Count());
         Assert.Contains("wasn't made by NeedsQuery.Build", error.Message);
-        query.Dispose();   // nothing to free: fine
+        query.Dispose(); // nothing to free: fine
     }
 }

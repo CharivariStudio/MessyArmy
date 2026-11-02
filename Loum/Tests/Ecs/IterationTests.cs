@@ -11,9 +11,21 @@ namespace Loum.Tests.Ecs;
 /// </summary>
 public class IterationTests
 {
-    private struct NeedValue { public long Value; }
-    private struct NeedLimits { public long Min, Max; }
-    private struct Asleep { public int Since; }
+    private struct NeedValue
+    {
+        public long Value;
+    }
+
+    private struct NeedLimits
+    {
+        public long Min,
+            Max;
+    }
+
+    private struct Asleep
+    {
+        public int Since;
+    }
 
     private static World NewWorld(out Entity hunger, out Entity thirst)
     {
@@ -62,7 +74,7 @@ public class IterationTests
             seen.Add((chunk.Var(need), values[0].Value, limits.Max, chunk.Entities.ToArray()));
         }
 
-        Assert.Equal(2, seen.Count);   // one table, once per need
+        Assert.Equal(2, seen.Count); // one table, once per need
         var hungry = Assert.Single(seen, s => s.Need == hunger);
         var thirsty = Assert.Single(seen, s => s.Need == thirst);
         Assert.Equal((100L, 1_000L), (hungry.Value, hungry.Max));
@@ -84,7 +96,7 @@ public class IterationTests
         }
 
         Assert.All(goblins, goblin => Assert.Equal(99, world.Get<NeedValue>(goblin, hunger).Value));
-        Assert.Equal(200, world.Get<NeedValue>(goblins[0], thirst).Value);   // the other need untouched
+        Assert.Equal(200, world.Get<NeedValue>(goblins[0], thirst).Value); // the other need untouched
     }
 
     [Fact]
@@ -188,7 +200,8 @@ public class IterationTests
         {
             var error = Assert.Throws<LoumNativeException>(() => Loop(query));
             Assert.Contains("already being iterated", error.Message);
-            foreach (var chunk in other) inner += chunk.Count;
+            foreach (var chunk in other)
+                inner += chunk.Count;
         }
 
         Assert.Equal(2, inner);
@@ -225,7 +238,11 @@ public class IterationTests
 
         Assert.Equal(1, reached);
         foreach (var _ in first)
-            foreach (var __ in third) reached++;   // the slots were freed
+        {
+            foreach (var __ in third)
+                reached++; // the slots were freed
+        }
+
         Assert.Equal(3, reached);
     }
 
@@ -246,18 +263,21 @@ public class IterationTests
         Goblins(world, hunger, thirst, 1);
         using var query = NeedsQuery(world, out _);
 
-        foreach (var _ in query) break;
+        foreach (var _ in query)
+            break;
         Assert.Throws<InvalidCastException>(() => Throwing(query));
 
         var chunks = 0;
-        foreach (var _ in query) chunks++;   // neither left it running
+        foreach (var _ in query)
+            chunks++; // neither left it running
         Assert.Equal(2, chunks);
-        world.CreatePrefab("units::orc");     // nor the world deferred
+        world.CreatePrefab("units::orc"); // nor the world deferred
     }
 
     private static void Throwing(Query query)
     {
-        foreach (var _ in query) throw new InvalidCastException();
+        foreach (var _ in query)
+            throw new InvalidCastException();
     }
 
     [Fact]
@@ -269,10 +289,10 @@ public class IterationTests
 
         foreach (var _ in query)
         {
-            world.Set(goblins[0], hunger, new NeedValue { Value = 42 });   // already there: at once
+            world.Set(goblins[0], hunger, new NeedValue { Value = 42 }); // already there: at once
             Assert.Equal(42, world.Get<NeedValue>(goblins[0], hunger).Value);
 
-            world.Set(goblins[0], new Asleep { Since = 3 });               // a new component: queued
+            world.Set(goblins[0], new Asleep { Since = 3 }); // a new component: queued
             world.Delete(goblins[1]);
             Assert.False(world.Has<Asleep>(goblins[0]));
             Assert.True(world.IsAlive(goblins[1]));
@@ -299,7 +319,7 @@ public class IterationTests
             AssertIterating(() => world.Register<long>(ComponentKind.State));
         }
 
-        world.Spawn(prefab);   // fine after it
+        world.Spawn(prefab); // fine after it
     }
 
     private static void AssertIterating(Action action)
@@ -322,8 +342,8 @@ public class IterationTests
             Assert.Contains("after the loop", error.Message);
         }
 
-        Assert.False(world.IsAlive(goblins[0]));   // the loop ended normally: the queued delete applied
-        query.Dispose();                           // after the loop: fine
+        Assert.False(world.IsAlive(goblins[0])); // the loop ended normally: the queued delete applied
+        query.Dispose(); // after the loop: fine
     }
 
     [Fact]
@@ -341,8 +361,8 @@ public class IterationTests
             chunks++;
         }
 
-        Assert.Equal(1, chunks);   // the refusal was really tried
-        world.Dispose();           // after the loop: fine
+        Assert.Equal(1, chunks); // the refusal was really tried
+        world.Dispose(); // after the loop: fine
         Assert.True(world.IsDisposed);
     }
 
@@ -353,7 +373,8 @@ public class IterationTests
         Goblins(world, hunger, thirst, 2);
         var query = world.Query().With<NeedValue>(hunger).Build();
 
-        foreach (var _ in query) break;
+        foreach (var _ in query)
+            break;
 
         query.Dispose();
         world.Dispose();
@@ -369,7 +390,8 @@ public class IterationTests
 
         Assert.Throws<TimeoutException>(() =>
         {
-            foreach (var _ in query) throw new TimeoutException();
+            foreach (var _ in query)
+                throw new TimeoutException();
         });
 
         query.Dispose();
@@ -385,15 +407,15 @@ public class IterationTests
         var query = world.Query().With<NeedValue>(hunger).Build();
         var first = query.GetEnumerator();
         Assert.True(first.MoveNext());
-        var copy = first;          // a ref struct: copied with its loop number
-        first.Dispose();           // the first loop ends
+        var copy = first; // a ref struct: copied with its loop number
+        first.Dispose(); // the first loop ends
 
         var chunks = 0;
         foreach (var _ in query)
         {
-            Assert.False(TryMoveNext(ref copy));   // a stale copy can't advance this loop
-            copy.Dispose();        // nor end it
-            Assert.Throws<InvalidOperationException>(query.Dispose);   // this loop still holds the query
+            Assert.False(TryMoveNext(ref copy)); // a stale copy can't advance this loop
+            copy.Dispose(); // nor end it
+            Assert.Throws<InvalidOperationException>(query.Dispose); // this loop still holds the query
             chunks++;
         }
 
@@ -423,12 +445,13 @@ public class IterationTests
         using var query = world.Query().With<NeedValue>(hunger).Build();
 
         Query.Chunk kept = default;
-        foreach (var chunk in query) kept = chunk;   // what LOUM2001 refuses in game code
+        foreach (var chunk in query)
+            kept = chunk; // what LOUM2001 refuses in game code
 
         Assert.True(Refuses(kept));
         var later = query.GetEnumerator();
-        Assert.True(later.MoveNext());               // a later loop of the same query
-        Assert.True(Refuses(kept));                  // still not the chunk's loop
+        Assert.True(later.MoveNext()); // a later loop of the same query
+        Assert.True(Refuses(kept)); // still not the chunk's loop
         later.Dispose();
     }
 
@@ -479,7 +502,7 @@ public class IterationTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_world_free(handle));
         Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_iter_end(handle, other.Id));
 #pragma warning disable CA1816   // another object's finalizer, on purpose: the test freed its world natively
-        GC.SuppressFinalize(world);   // its handle is already freed
+        GC.SuppressFinalize(world); // its handle is already freed
 #pragma warning restore CA1816
     }
 
@@ -505,7 +528,7 @@ public class IterationTests
         Assert.Equal((1, 1u, 1u), (chunk.Count, chunk.SetMask, chunk.SelfMask));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
         Assert.Equal(0, more);
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));   // still done
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more)); // still done
         Assert.Equal((0, (byte)0), (chunk.Count, more));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_iter_end(handle, query.Id));
         Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_end(handle, query.Id));
@@ -515,6 +538,7 @@ public class IterationTests
     private sealed class EntityOrder : IComparer<Entity>
     {
         internal static readonly EntityOrder Instance = new();
+
         public int Compare(Entity a, Entity b) => a.Id.CompareTo(b.Id);
     }
 }

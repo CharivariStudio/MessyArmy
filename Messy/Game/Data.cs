@@ -22,7 +22,8 @@ public partial struct FactionEntry
     public Traits Traits;
 
     /// <summary>The units recruiting it brings, each a whole number of at least 1 (decision 74), at most what one spawn holds.</summary>
-    [Count(Min = 1, Max = int.MaxValue)] public IdMap<UnitEntry, long> Recruits;
+    [Count(Min = 1, Max = int.MaxValue)]
+    public IdMap<UnitEntry, long> Recruits;
 
     // Decision 74: a faction brings its own units, so each one's chain reaches it.
     private static void Check(in FactionEntry faction, Id<FactionEntry> self, DataCheck check)
@@ -31,8 +32,11 @@ public partial struct FactionEntry
         {
             if (!check.Data.Chain(unit).Contains(self))
             {
-                check.Error(nameof(Recruits), unit,
-                    $"`{check.Data.Key(unit)}` isn't a `{check.Data.Key(self)}`: its `is` chain doesn't reach this faction.");
+                check.Error(
+                    nameof(Recruits),
+                    unit,
+                    $"`{check.Data.Key(unit)}` isn't a `{check.Data.Key(self)}`: its `is` chain doesn't reach this faction."
+                );
             }
         }
     }
@@ -43,7 +47,8 @@ public partial struct FactionEntry
 public partial struct StartSettings
 {
     /// <summary>How many factions the player picks, at least 1: each brings its recruits.</summary>
-    [Count(Min = 1, Max = int.MaxValue)] public long Factions;
+    [Count(Min = 1, Max = int.MaxValue)]
+    public long Factions;
 }
 
 /// <summary>A unit (<c>units:</c>): what's spawned, one of a faction.</summary>
@@ -65,15 +70,24 @@ public partial struct UnitEntry
 public partial struct NeedData
 {
     /// <summary>The value a unit starts with, 0 to 100 %.</summary>
-    [Percent(Min = 0, Max = 100)] public long Start;
+    [Percent(Min = 0, Max = 100)]
+    public long Start;
 
     /// <summary>How much it goes down, spread evenly; never down without one.</summary>
-    [Rate(UnitKind.Percent, Min = 0, Exclusive = true)] public Rate? Decay;
+    [Rate(UnitKind.Percent, Min = 0, Exclusive = true)]
+    public Rate? Decay;
 
     // Decision 104: each unit its own value, the limits shared on the prefab.
     private static void Bake(in NeedData need, WordBake bake)
     {
         bake.Set(new NeedValue { Value = need.Start });
-        bake.Set(new NeedLimits { Min = 0, Max = 10_000, Decay = need.Decay ?? Rate.Never });
+        bake.Set(
+            new NeedLimits
+            {
+                Min = 0,
+                Max = 10_000,
+                Decay = need.Decay ?? Rate.Never,
+            }
+        );
     }
 }

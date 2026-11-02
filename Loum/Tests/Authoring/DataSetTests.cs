@@ -5,7 +5,12 @@ namespace Loum.Tests.Authoring;
 /// <summary>A folder of data files, merged (decision 70), and what's reported as new (decision 76).</summary>
 public class DataSetTests
 {
-    private static readonly SectionLayout[] Sections = [new("units", Single: false), new("factions", Single: false), new("sim", Single: true)];
+    private static readonly SectionLayout[] Sections =
+    [
+        new("units", Single: false),
+        new("factions", Single: false),
+        new("sim", Single: true),
+    ];
 
     private static (DataSet Data, Diagnostics Diagnostics) Load(params (string File, string Text)[] files)
     {
@@ -20,7 +25,8 @@ public class DataSetTests
     {
         var (data, diagnostics) = Load(
             ("units.yaml", "units:\n  goblin: {}\n"),
-            ("food.yaml", "units:\n  cook: {}\nfactions:\n  orc: {}\n"));
+            ("food.yaml", "units:\n  cook: {}\nfactions:\n  orc: {}\n")
+        );
 
         Assert.Empty(diagnostics.Items);
         Assert.Equal(["cook", "goblin"], Ids(data, "units"));
@@ -59,7 +65,10 @@ public class DataSetTests
     [Fact]
     public void A_single_section_is_one_block_across_all_files()
     {
-        var (data, diagnostics) = Load(("a.yaml", "sim: { ticks_per_second: 20 }\n"), ("b.yaml", "sim: { ticks_per_second: 30 }\n"));
+        var (data, diagnostics) = Load(
+            ("a.yaml", "sim: { ticks_per_second: 20 }\n"),
+            ("b.yaml", "sim: { ticks_per_second: 30 }\n")
+        );
 
         var error = Assert.Single(diagnostics.Errors);
         Assert.Equal("b.yaml", error.Range.File);
@@ -108,13 +117,18 @@ public class DataSetTests
     [Fact]
     public void A_file_given_twice_is_refused()
     {
-        Assert.Contains("given twice", Assert.Throws<ArgumentException>(() => Load(("a.yaml", ""), ("a.yaml", ""))).Message);
+        Assert.Contains(
+            "given twice",
+            Assert.Throws<ArgumentException>(() => Load(("a.yaml", ""), ("a.yaml", ""))).Message
+        );
     }
 
     [Fact]
     public void A_section_declared_twice_is_refused()
     {
-        var error = Assert.Throws<ArgumentException>(() => DataSet.Load([], [new("units", false), new("units", true)], new Diagnostics()));
+        var error = Assert.Throws<ArgumentException>(() =>
+            DataSet.Load([], [new("units", false), new("units", true)], new Diagnostics())
+        );
 
         Assert.Contains("declared twice", error.Message);
     }
@@ -127,7 +141,8 @@ public class DataSetTests
         Assert.Empty(diagnostics.Errors);
         Assert.Equal(
             ["`buildings` isn't implemented yet", "`unts` isn't implemented yet: did you mean `units`?"],
-            diagnostics.New.Select(d => d.Message));
+            diagnostics.New.Select(d => d.Message)
+        );
     }
 
     [Fact]
@@ -169,12 +184,15 @@ public class DataSetTests
             var broken = Path.Combine(folder.FullName, "broken.yaml");
             // Unreadable on each OS: Windows enforces a file held open with no sharing, Linux and
             // macOS don't, but fail on a link to nothing (Windows needs a privilege to make one).
-            using var held = OperatingSystem.IsWindows() ? new FileStream(broken, FileMode.Create, FileAccess.ReadWrite, FileShare.None) : null;
-            if (!OperatingSystem.IsWindows()) File.CreateSymbolicLink(broken, Path.Combine(folder.FullName, "missing.yaml"));
+            using var held = OperatingSystem.IsWindows()
+                ? new FileStream(broken, FileMode.Create, FileAccess.ReadWrite, FileShare.None)
+                : null;
+            if (!OperatingSystem.IsWindows())
+                File.CreateSymbolicLink(broken, Path.Combine(folder.FullName, "missing.yaml"));
             var diagnostics = new Diagnostics();
 
             var data = DataSet.LoadFolder(folder.FullName, Sections, diagnostics);
-            held?.Dispose();                                             // before the folder is deleted
+            held?.Dispose(); // before the folder is deleted
 
             var error = Assert.Single(diagnostics.Errors);
             Assert.Equal("broken.yaml", error.Range.File);
@@ -202,7 +220,7 @@ public class DataSetTests
             DataSet.LoadFolder(folder.FullName, Sections, diagnostics);
 
             var error = Assert.Single(diagnostics.Errors);
-            Assert.Equal("units.yaml", error.Range.File);              // "food/cooks.yaml" sorts first
+            Assert.Equal("units.yaml", error.Range.File); // "food/cooks.yaml" sorts first
             Assert.Contains("at food/cooks.yaml:2", error.Message);
         }
         finally

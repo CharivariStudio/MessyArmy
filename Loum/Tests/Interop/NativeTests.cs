@@ -33,9 +33,9 @@ public sealed class NativeTests
         // which turn leak detection off for the .NET runtime.
         if (Environment.GetEnvironmentVariable(NativeTestsAsanOptions) is { Length: > 0 } options)
             info.Environment["ASAN_OPTIONS"] = options;
-        using var process = Process.Start(info)!;   // !: null only when UseShellExecute reuses a process, which is off here
+        using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, which is off here
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);   // both read at once: a full pipe would block the other
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token); // both read at once: a full pipe would block the other
         var errors = process.StandardError.ReadToEndAsync(timeout.Token);
         try
         {
@@ -49,6 +49,9 @@ public sealed class NativeTests
 
         // 127: the executable couldn't start. The sanitized one needs the ASan runtime, which only
         // Sanitize.cs preloads: run it through that tool, not by hand.
-        Assert.True(process.ExitCode == 0, $"loum_native_tests exited with {process.ExitCode}:\n{await output}{await errors}");
+        Assert.True(
+            process.ExitCode == 0,
+            $"loum_native_tests exited with {process.ExitCode}:\n{await output}{await errors}"
+        );
     }
 }

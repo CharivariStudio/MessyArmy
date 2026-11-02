@@ -18,7 +18,11 @@ public sealed class SectionAttribute(string key) : Attribute
     /// True for a section that is one block across all files (<c>sim:</c>), named
     /// <c>…Settings</c>; false (the default) for entries keyed by id, named <c>…Entry</c>.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1720", Justification = "The data's word for a one-block section, not the type System.Single.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1720",
+        Justification = "The data's word for a one-block section, not the type System.Single."
+    )]
     public bool Single { get; set; }
 
     /// <summary>

@@ -17,10 +17,14 @@ public sealed class EntryKeyTests
           orc: { is: brute, traits: {} }
         """;
 
-    private static readonly string Assets = Path.Combine(Path.GetTempPath(), "loum-no-assets");   // never written: no test here has assets
+    private static readonly string Assets = Path.Combine(Path.GetTempPath(), "loum-no-assets"); // never written: no test here has assets
 
     private static IReadOnlyList<Diagnostic> Errors(string text) =>
-        [.. GameData.Load([("data.yaml", Base + "\n" + text)], LoumGame.Definition, Assets).Diagnostics.Where(static d => d.Severity == Severity.Error)];
+        [
+            .. GameData
+                .Load([("data.yaml", Base + "\n" + text)], LoumGame.Definition, Assets)
+                .Diagnostics.Where(static d => d.Severity == Severity.Error),
+        ];
 
     [Theory]
     [InlineData("goblin")]
@@ -53,7 +57,10 @@ public sealed class EntryKeyTests
     [InlineData("wave_2", "Wave_2")]
     [InlineData("a_2b", "A_2b")]
     [InlineData("a2b", "A2b")]
-    public void A_key_names_its_handle_in_PascalCase_and_a_part_starting_with_a_digit_keeps_its_underscore(string key, string name)
+    public void A_key_names_its_handle_in_PascalCase_and_a_part_starting_with_a_digit_keeps_its_underscore(
+        string key,
+        string name
+    )
     {
         Assert.Equal(name, DataKeys.Pascal(key));
     }
@@ -63,7 +70,10 @@ public sealed class EntryKeyTests
     {
         var error = Assert.Single(Errors("units:\n  Berry-Bush: { is: orc, traits: {} }\n"));
 
-        Assert.Equal("`Berry-Bush` isn't snake_case: write `berry_bush` (lowercase letters, digits and single `_`, starting with a letter).", error.Message);
+        Assert.Equal(
+            "`Berry-Bush` isn't snake_case: write `berry_bush` (lowercase letters, digits and single `_`, starting with a letter).",
+            error.Message
+        );
         Assert.Equal(new SourceRange("data.yaml", 7, 3, 7, 13), error.Range);
     }
 
@@ -78,7 +88,9 @@ public sealed class EntryKeyTests
     [Fact]
     public void A_keyed_words_key_that_isnt_snake_case_is_an_error()
     {
-        var error = Assert.Single(Errors("units:\n  grunt: { is: orc, traits: { needs: { HungerLevel: { start: 10 } } } }\n"));
+        var error = Assert.Single(
+            Errors("units:\n  grunt: { is: orc, traits: { needs: { HungerLevel: { start: 10 } } } }\n")
+        );
 
         Assert.StartsWith("`HungerLevel` isn't snake_case: write `hunger_level` ", error.Message);
     }
@@ -88,14 +100,21 @@ public sealed class EntryKeyTests
     {
         var load = GameData.Load([("data.yaml", Base + "\nUnits:\n  grunt: {}\n")], LoumGame.Definition, Assets);
 
-        Assert.Contains(load.Diagnostics, static d => d is { Severity: Severity.Error, Message: var m } && m.StartsWith("`Units` isn't snake_case: write `units` ", StringComparison.Ordinal));
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d is { Severity: Severity.Error, Message: var m }
+                && m.StartsWith("`Units` isn't snake_case: write `units` ", StringComparison.Ordinal)
+        );
         Assert.Contains(load.Diagnostics, static d => d is { Severity: Severity.New, Subject: "Units" });
     }
 
     [Fact]
     public void An_entry_named_by_a_key_that_isnt_snake_case_isnt_also_an_error()
     {
-        var error = Assert.Single(Errors("units:\n  Berry-Bush: { is: orc, traits: {} }\nrules: { leader: Berry-Bush, garrison: {} }\n"));
+        var error = Assert.Single(
+            Errors("units:\n  Berry-Bush: { is: orc, traits: {} }\nrules: { leader: Berry-Bush, garrison: {} }\n")
+        );
 
         Assert.StartsWith("`Berry-Bush` isn't snake_case", error.Message);
     }
@@ -109,13 +128,18 @@ public sealed class EntryKeyTests
     [Fact]
     public void An_entry_whose_handle_cant_be_named_is_an_error_at_its_key()
     {
-        var errors = Errors("units:\n  units: { is: orc, traits: {} }\n  equals: { is: orc, traits: {} }\n  to_string: { is: orc, traits: {} }\n  finalize: { is: orc, traits: {} }\n");
+        var errors = Errors(
+            "units:\n  units: { is: orc, traits: {} }\n  equals: { is: orc, traits: {} }\n  to_string: { is: orc, traits: {} }\n  finalize: { is: orc, traits: {} }\n"
+        );
 
-        Assert.Equal([
-            "`units.units` can't have a handle: it would be named `Units.Units`, its own class's name. Rename the entry.",
-            "`units.equals` can't have a handle: it would be named `Units.Equals`, the name of `object.Equals`, which every class has. Rename the entry.",
-            "`units.to_string` can't have a handle: it would be named `Units.ToString`, the name of `object.ToString`, which every class has. Rename the entry.",
-        ], errors.Select(static d => d.Message));
+        Assert.Equal(
+            [
+                "`units.units` can't have a handle: it would be named `Units.Units`, its own class's name. Rename the entry.",
+                "`units.equals` can't have a handle: it would be named `Units.Equals`, the name of `object.Equals`, which every class has. Rename the entry.",
+                "`units.to_string` can't have a handle: it would be named `Units.ToString`, the name of `object.ToString`, which every class has. Rename the entry.",
+            ],
+            errors.Select(static d => d.Message)
+        );
         Assert.Equal([7, 8, 9], errors.Select(static d => d.Range.Line));
     }
 
@@ -146,13 +170,15 @@ public sealed class EntryKeyTests
         var grunt = new EntryKey<UnitEntry>("grunt");
 
         Assert.Same(one.Find<UnitEntry>("grunt"), one.Id(grunt));
-        Assert.Same(other.Find<UnitEntry>("grunt"), other.Id(grunt));   // one handle, any data: no id of another load
+        Assert.Same(other.Find<UnitEntry>("grunt"), other.Id(grunt)); // one handle, any data: no id of another load
     }
 
     [Fact]
     public void A_handle_whose_entry_the_data_lacks_says_both_sides()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => TestSims.Load(SimDataTests.Units).Id(new EntryKey<UnitEntry>("wheat_seed")));
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            TestSims.Load(SimDataTests.Units).Id(new EntryKey<UnitEntry>("wheat_seed"))
+        );
 
         Assert.Equal("`Units.WheatSeed` expects `units.wheat_seed`, which the data no longer has.", error.Message);
         Assert.Throws<ArgumentNullException>(() => TestSims.Minimal.Id<UnitEntry>(null!));

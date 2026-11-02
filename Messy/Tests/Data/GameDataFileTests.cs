@@ -15,14 +15,21 @@ public sealed partial class GameDataFileTests
     /// <summary>Messy's content: every <c>*.yaml</c> under it is the data.</summary>
     internal static readonly string Folder = Path.Combine(Root, "Messy", "Data");
 
-    private static readonly DataLoad Load =
-        GameData.LoadFolder(Folder, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
+    private static readonly DataLoad Load = GameData.LoadFolder(
+        Folder,
+        LoumGame.Definition,
+        Path.Combine(Root, "Messy", "Art")
+    );
 
     // The repo root, found from the test's folder upward: the data is read where it's written.
     private static string FindRoot()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "Messy.slnx"))) return folder.FullName;
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "Messy.slnx")))
+                return folder.FullName;
+        }
+
         throw new InvalidOperationException("Messy.slnx isn't above the test's folder: run the tests from the repo.");
     }
 
@@ -44,12 +51,17 @@ public sealed partial class GameDataFileTests
             }
             else if (sections.Count == 0)
             {
-                continue;   // the header's comments
+                continue; // the header's comments
             }
             else if (line.StartsWith("  ", StringComparison.Ordinal) && line.Length > 2 && line[2] is not (' ' or '#'))
             {
                 if (!EntryKey().IsMatch(line))
-                    throw new InvalidOperationException($"`{line.Trim()}` isn't an entry's `key:`: the cut reads block mappings only.");
+                {
+                    throw new InvalidOperationException(
+                        $"`{line.Trim()}` isn't an entry's `key:`: the cut reads block mappings only."
+                    );
+                }
+
                 sections[^1].Entries.Add([line]);
             }
             else if (sections[^1].Entries.Count > 0)
@@ -57,16 +69,31 @@ public sealed partial class GameDataFileTests
                 sections[^1].Entries[^1].Add(line);
             }
         }
-        return [.. sections.Select(section => string.Join("\n",
-            [section.Head, .. (backwards ? Enumerable.Reverse(section.Entries) : section.Entries).SelectMany(static entry => entry)]) + "\n")];
+        return
+        [
+            .. sections.Select(section =>
+                string.Join(
+                    "\n",
+                    [
+                        section.Head,
+                        .. (backwards ? Enumerable.Reverse(section.Entries) : section.Entries).SelectMany(
+                            static entry => entry
+                        ),
+                    ]
+                ) + "\n"
+            ),
+        ];
     }
 
     [GeneratedRegex(@"\A  [a-z0-9_]+:")]
     private static partial Regex EntryKey();
 
     /// <summary>The real data, which must have no error.</summary>
-    internal static GameData Data => Load.Data ?? throw new InvalidOperationException(
-        "The data has errors: " + string.Join("\n", Load.Diagnostics.Where(d => d.Severity == Severity.Error)));
+    internal static GameData Data =>
+        Load.Data
+        ?? throw new InvalidOperationException(
+            "The data has errors: " + string.Join("\n", Load.Diagnostics.Where(d => d.Severity == Severity.Error))
+        );
 
     [Fact]
     public void The_data_has_no_error_or_warning()
@@ -79,8 +106,8 @@ public sealed partial class GameDataFileTests
     {
         var needs = Data.Entry(Data.Id(Units.Goblin)).Traits.Keyed<NeedData>();
         var hunger = Assert.Single(needs.ToArray(), need => Data.Key(need.Key) == "hunger").Data;
-        Assert.Equal(10_000, hunger.Start);                       // 100 %
-        Assert.Equal(new Rate(50, 5 * Data.TicksPerSecond), hunger.Decay);   // 0.5 % every 5s
+        Assert.Equal(10_000, hunger.Start); // 100 %
+        Assert.Equal(new Rate(50, 5 * Data.TicksPerSecond), hunger.Decay); // 0.5 % every 5s
     }
 
     [Fact]

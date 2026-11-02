@@ -5,10 +5,26 @@ namespace Loum.Tests.Ecs;
 
 public class ComponentTests
 {
-    private struct Health { public long Value; }
-    private struct Speed { public int Value; }
-    private struct Unregistered { public long Value; }
-    private struct Wide { public byte Flag; public long Value; }
+    private struct Health
+    {
+        public long Value;
+    }
+
+    private struct Speed
+    {
+        public int Value;
+    }
+
+    private struct Unregistered
+    {
+        public long Value;
+    }
+
+    private struct Wide
+    {
+        public byte Flag;
+        public long Value;
+    }
 
     [Fact]
     public void A_set_value_is_read_back()
@@ -57,7 +73,7 @@ public class ComponentTests
         first.Register<Speed>(ComponentKind.State);
         first.Register<Health>(ComponentKind.State);
         using var second = new World();
-        second.Register<Health>(ComponentKind.State);   // another order, and no Speed
+        second.Register<Health>(ComponentKind.State); // another order, and no Speed
 
         var a = first.CreateEntity();
         first.Set(a, new Health { Value = 1 });

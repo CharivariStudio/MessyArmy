@@ -5,10 +5,31 @@ namespace Loum.Benchmarks;
 // Components and queries shaped like the needs system's: two needs per unit (a pair with each
 // need), their limits shared on the prefab, and a position moved by a speed.
 
-[Trait] public struct Speed { public long MilliTilesPerTick; }
-[State] public struct Position { public long X, Y; }
-[State] public struct NeedValue { public long Value; }
-[SharedTrait] public struct NeedLimits { public long Max, PerTick; }
+[Trait]
+public struct Speed
+{
+    public long MilliTilesPerTick;
+}
+
+[State]
+public struct Position
+{
+    public long X,
+        Y;
+}
+
+[State]
+public struct NeedValue
+{
+    public long Value;
+}
+
+[SharedTrait]
+public struct NeedLimits
+{
+    public long Max,
+        PerTick;
+}
 
 [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
 public readonly partial struct NeedsQuery;

@@ -10,22 +10,26 @@ public class ComponentsGeneratorTests
 {
     [Fact]
     public Task Each_mark_registers_its_kind_in_name_order() =>
-        Verify(Generate.Run(new ComponentsGenerator(),
-            // Two files, out of order: the output is sorted by full name all the same.
-            """
-            using Loum.Ecs;
-            namespace Game.Rules.Needs;
-            [State] public struct NeedValue { public long Value; }
-            [SharedTrait] public struct NeedLimits { public long Min, Max; }
-            [Tag] public struct Starving;
-            """,
-            """
-            using Loum.Ecs;
-            namespace Game.Rules;
-            [Trait] public struct Speed { public long Value; }
-            [SharedState] public struct Morale { public long Bonus; }
-            public static class Holder { [State] internal struct Timer { public int Ticks; } }
-            """));
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                // Two files, out of order: the output is sorted by full name all the same.
+                """
+                using Loum.Ecs;
+                namespace Game.Rules.Needs;
+                [State] public struct NeedValue { public long Value; }
+                [SharedTrait] public struct NeedLimits { public long Min, Max; }
+                [Tag] public struct Starving;
+                """,
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [Trait] public struct Speed { public long Value; }
+                [SharedState] public struct Morale { public long Bonus; }
+                public static class Holder { [State] internal struct Timer { public int Ticks; } }
+                """
+            )
+        );
 
     [Fact]
     public Task An_assembly_without_components_gets_an_empty_registration() =>
@@ -33,39 +37,43 @@ public class ComponentsGeneratorTests
 
     [Fact]
     public Task Each_broken_rule_is_an_error_on_its_struct_and_it_is_left_out() =>
-        Verify(Generate.Run(new ComponentsGenerator(),
-            """
-            using Loum.Ecs;
-            namespace Game.Rules;
-            [State, Trait] public struct TwoMarks { public long Value; }
-            [State] public struct HoldsText { public string Text; }
-            [Tag] public struct TagWithData { public int Value; }
-            [State] public struct Generic<T> where T : unmanaged { public T Value; }
-            public class Outer { [State] private struct Hidden { public int Value; } }
-            [State] public struct Fine { public long Value; }
-            """));
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [State, Trait] public struct TwoMarks { public long Value; }
+                [State] public struct HoldsText { public string Text; }
+                [Tag] public struct TagWithData { public int Value; }
+                [State] public struct Generic<T> where T : unmanaged { public T Value; }
+                public class Outer { [State] private struct Hidden { public int Value; } }
+                [State] public struct Fine { public long Value; }
+                """
+            )
+        );
 
     // Every shape a component may take, in two files: registered, and the output compiles.
     private static readonly string[] AcceptedShapes =
     [
         """
-        using Loum.Ecs;
-        namespace Game.Rules;
-        [State] public record struct Position(long X, long Y);
-        [Trait] public readonly struct Capacity { public readonly int Value; public Capacity(int v) => Value = v; }
-        [Tag] public struct Hungry { public const int Threshold = 3; public static int Seen; }
-        [State] public readonly record struct Facing(long X, long Y);
-        [Tag] public readonly record struct Marked;
-        public record Owner { [State] public struct InRecord { public long Value; } }
-        [State] public struct Hunger { public long Value; [Tag] public struct Starving; }   // flat names: no scope
-        public struct Holder { [State] public struct InStruct { public long Value; } }
-        internal class Rules { [Trait] protected internal struct InClass { public long Value; } }
-        [SharedTrait] public partial struct Split;
-        """,
+            using Loum.Ecs;
+            namespace Game.Rules;
+            [State] public record struct Position(long X, long Y);
+            [Trait] public readonly struct Capacity { public readonly int Value; public Capacity(int v) => Value = v; }
+            [Tag] public struct Hungry { public const int Threshold = 3; public static int Seen; }
+            [State] public readonly record struct Facing(long X, long Y);
+            [Tag] public readonly record struct Marked;
+            public record Owner { [State] public struct InRecord { public long Value; } }
+            [State] public struct Hunger { public long Value; [Tag] public struct Starving; }   // flat names: no scope
+            public struct Holder { [State] public struct InStruct { public long Value; } }
+            internal class Rules { [Trait] protected internal struct InClass { public long Value; } }
+            [SharedTrait] public partial struct Split;
+            """,
         """
-        namespace Game.Rules;
-        public partial struct Split { public long Value; }   // its fields in another file
-        """,
+            namespace Game.Rules;
+            public partial struct Split { public long Value; }   // its fields in another file
+            """,
     ];
 
     [Fact]
@@ -76,33 +84,42 @@ public class ComponentsGeneratorTests
     public void The_generated_registration_compiles()
     {
         var (files, problems) = Generate.CompileWithOutput(new ComponentsGenerator(), AcceptedShapes);
-        Assert.Equal(1, files);   // the generator ran: one that throws writes nothing
+        Assert.Equal(1, files); // the generator ran: one that throws writes nothing
         Assert.Empty(problems);
     }
 
     [Fact]
     public Task More_broken_shapes_are_errors_on_their_struct() =>
-        Verify(Generate.Run(new ComponentsGenerator(),
-            """
-            using Loum.Ecs;
-            namespace Game.Rules;
-            [State] public ref struct OnTheStackOnly { public long Value; }
-            [State] file struct FileLocal { public long Value; }
-            public class Box<T> { [State] public struct InGeneric { public long Value; } }
-            public class Open { private class Closed { [State] public struct InPrivate { public long Value; } } }
-            public class Family { [State] private protected struct PrivateProtected { public long Value; } }
-            [Tag] public struct TagWithProperty { public int Value { get; set; } }
-            [Tag] public record struct PositionalTag(int Value);
-            [Tag] public partial struct SplitTag;
-            [State, Trait, Tag] public partial struct ThreeMarks;
-            """,
-            """
-            namespace Game.Rules;
-            public partial struct SplitTag { public int Value; }   // the tag's field, in another file
-            """));
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [State] public ref struct OnTheStackOnly { public long Value; }
+                [State] file struct FileLocal { public long Value; }
+                public class Box<T> { [State] public struct InGeneric { public long Value; } }
+                public class Open { private class Closed { [State] public struct InPrivate { public long Value; } } }
+                public class Family { [State] private protected struct PrivateProtected { public long Value; } }
+                [Tag] public struct TagWithProperty { public int Value { get; set; } }
+                [Tag] public record struct PositionalTag(int Value);
+                [Tag] public partial struct SplitTag;
+                [State, Trait, Tag] public partial struct ThreeMarks;
+                """,
+                """
+                namespace Game.Rules;
+                public partial struct SplitTag { public int Value; }   // the tag's field, in another file
+                """
+            )
+        );
 
     [Fact]
     public Task An_assembly_named_after_a_keyword_gets_a_valid_namespace() =>
-        Verify(Generate.RunAs("my.class", new ComponentsGenerator(),
-            "using Loum.Ecs; namespace Game; [State] public struct Value { public long X; }"));
+        Verify(
+            Generate.RunAs(
+                "my.class",
+                new ComponentsGenerator(),
+                "using Loum.Ecs; namespace Game; [State] public struct Value { public long X; }"
+            )
+        );
 }

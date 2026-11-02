@@ -24,7 +24,9 @@ public sealed class GameDefinitionTests
     [Fact]
     public void Two_parts_declaring_the_same_key_are_refused()
     {
-        var error = Assert.Throws<ArgumentException>(() => GameDefinition.Combine(LoumGame.Definition, LoumGame.Definition));
+        var error = Assert.Throws<ArgumentException>(() =>
+            GameDefinition.Combine(LoumGame.Definition, LoumGame.Definition)
+        );
 
         Assert.StartsWith("The section `factions` is declared by both", error.Message);
     }

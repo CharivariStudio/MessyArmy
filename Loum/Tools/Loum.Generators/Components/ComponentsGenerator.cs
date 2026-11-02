@@ -36,24 +36,42 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         // One pipeline per mark: Roslyn finds attributed declarations by name without binding the
         // rest of the code, then the five are put together.
         var found = Marks
-            .Select(mark => context.SyntaxProvider
-                .ForAttributeWithMetadataName(mark.Attribute,
-                    // A struct or a record struct: the attributes only allow structs.
-                    static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
-                    (attributed, token) => Describe(attributed, mark.Kind, token))
-                .Collect())
+            .Select(mark =>
+                context
+                    .SyntaxProvider.ForAttributeWithMetadataName(
+                        mark.Attribute,
+                        // A struct or a record struct: the attributes only allow structs.
+                        static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
+                        (attributed, token) => Describe(attributed, mark.Kind, token)
+                    )
+                    .Collect()
+            )
             .Aggregate((all, next) => all.Combine(next).Select(static (pair, _) => pair.Left.AddRange(pair.Right)));
 
         // The engine's own registration is internal: only Loum.Core calls it (decision 43).
-        var assembly = context.CompilationProvider.Select(static (compilation, _) =>
-            new Target(compilation.AssemblyName ?? "", compilation.Assembly.GetTypeByMetadataName("Loum.Ecs.World") != null));
+        var assembly = context.CompilationProvider.Select(
+            static (compilation, _) =>
+                new Target(
+                    compilation.AssemblyName ?? "",
+                    compilation.Assembly.GetTypeByMetadataName("Loum.Ecs.World") != null
+                )
+        );
 
-        context.RegisterSourceOutput(found.Combine(assembly), static (output, input) => Emit(output, input.Left, input.Right));
+        context.RegisterSourceOutput(
+            found.Combine(assembly),
+            static (output, input) => Emit(output, input.Left, input.Right)
+        );
     }
 
     // What the output needs to know about one marked struct: plain values only, so the pipeline's
     // cache compares them (a symbol or a Location would hold the whole compilation).
-    private sealed record Component(string FullName, string Display, string Kind, Place Place, EquatableArray<Problem> Problems);
+    private sealed record Component(
+        string FullName,
+        string Display,
+        string Kind,
+        Place Place,
+        EquatableArray<Problem> Problems
+    );
 
     private sealed record Problem(string Id, string Argument);
 
@@ -71,24 +89,36 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         var display = type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         var problems = ImmutableArray.CreateBuilder<Problem>();
 
-        if (IsGeneric(type)) problems.Add(new Problem(Diagnostics.Generic.Id, display));
-        if (!IsReachable(type)) problems.Add(new Problem(Diagnostics.NotAccessible.Id, display));
+        if (IsGeneric(type))
+            problems.Add(new Problem(Diagnostics.Generic.Id, display));
+        if (!IsReachable(type))
+            problems.Add(new Problem(Diagnostics.NotAccessible.Id, display));
         // A ref struct counts as unmanaged, but can't be a type argument, so it can't be stored.
-        if (!type.IsUnmanagedType || type.IsRefLikeType) problems.Add(new Problem(Diagnostics.NotUnmanaged.Id, display));
+        if (!type.IsUnmanagedType || type.IsRefLikeType)
+            problems.Add(new Problem(Diagnostics.NotUnmanaged.Id, display));
         if (kind == "Tag" && type.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && !field.IsConst))
             problems.Add(new Problem(Diagnostics.TagWithFields.Id, display));
 
         var syntax = attributed.TargetNode is TypeDeclarationSyntax declaration ? declaration.Identifier : default;
         var tree = attributed.TargetNode.SyntaxTree;
         var place = new Place(tree.FilePath, syntax.Span, tree.GetLineSpan(syntax.Span, token).Span);
-        return new Component(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), display, kind, place,
-            new EquatableArray<Problem>(problems.ToImmutable()));
+        return new Component(
+            type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            display,
+            kind,
+            place,
+            new EquatableArray<Problem>(problems.ToImmutable())
+        );
     }
 
     private static bool IsGeneric(INamedTypeSymbol type)
     {
         for (var scope = type; scope != null; scope = scope.ContainingType)
-            if (scope.IsGenericType) return true;
+        {
+            if (scope.IsGenericType)
+                return true;
+        }
+
         return false;
     }
 
@@ -98,9 +128,12 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     {
         for (var scope = type; scope != null; scope = scope.ContainingType)
         {
-            if (scope.IsFileLocal) return false;
-            if (scope.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal
-                or Accessibility.ProtectedOrInternal))
+            if (scope.IsFileLocal)
+                return false;
+            if (
+                scope.DeclaredAccessibility
+                is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal)
+            )
             {
                 return false;
             }
@@ -110,14 +143,21 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
 
     private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
     {
-        Diagnostics.NotUnmanaged, Diagnostics.TagWithFields, Diagnostics.Generic, Diagnostics.NotAccessible,
+        Diagnostics.NotUnmanaged,
+        Diagnostics.TagWithFields,
+        Diagnostics.Generic,
+        Diagnostics.NotAccessible,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
     {
         var registered = new List<Component>();
         // Ordinal order of the full name: stable whatever the files' order, so ids are too.
-        foreach (var same in found.GroupBy(component => component.FullName).OrderBy(group => group.Key, StringComparer.Ordinal))
+        foreach (
+            var same in found
+                .GroupBy(component => component.FullName)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+        )
         {
             var marks = same.ToList();
             var kinds = marks.Select(component => component.Kind).Distinct().ToList();
@@ -126,18 +166,26 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 // Once per struct, though each of its marks found it. The same mark twice (on two
                 // parts of a partial struct) is the compiler's own error, CS0579.
                 var names = string.Join(", ", kinds.Select(kind => $"[{kind}]"));
-                output.ReportDiagnostic(Diagnostic.Create(Diagnostics.TwoMarks, marks[0].Place.ToLocation(), marks[0].Display, names));
+                output.ReportDiagnostic(
+                    Diagnostic.Create(Diagnostics.TwoMarks, marks[0].Place.ToLocation(), marks[0].Display, names)
+                );
                 continue;
             }
 
             var only = marks[0];
             foreach (var problem in only.Problems)
                 output.ReportDiagnostic(Diagnostic.Create(ById[problem.Id], only.Place.ToLocation(), problem.Argument));
-            if (only.Problems.Items.IsEmpty) registered.Add(only);
+            if (only.Problems.Items.IsEmpty)
+                registered.Add(only);
         }
 
-        output.AddSource("LoumComponents.g.cs",
-            SourceText.From(Write(Namespace(target.AssemblyName), target.IsEngine ? "internal" : "public", registered), Encoding.UTF8));
+        output.AddSource(
+            "LoumComponents.g.cs",
+            SourceText.From(
+                Write(Namespace(target.AssemblyName), target.IsEngine ? "internal" : "public", registered),
+                Encoding.UTF8
+            )
+        );
     }
 
     private static string Write(string ns, string access, List<Component> components)
@@ -149,14 +197,23 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         code.AppendLine();
         code.AppendLine($"namespace {ns}");
         code.AppendLine("{");
-        code.AppendLine("    /// <summary>Registers this assembly's components in a world, once per world, at startup.</summary>");
+        code.AppendLine(
+            "    /// <summary>Registers this assembly's components in a world, once per world, at startup.</summary>"
+        );
         code.AppendLine($"    {access} static class LoumComponents");
         code.AppendLine("    {");
-        code.AppendLine("        /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>");
+        code.AppendLine(
+            "        /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>"
+        );
         code.AppendLine("        public static void Register(global::Loum.Ecs.World world)");
         code.AppendLine("        {");
         foreach (var component in components)
-            code.AppendLine($"            global::Loum.Ecs.ComponentRegistration.Register<{component.FullName}>(world, global::Loum.Ecs.ComponentKind.{component.Kind});");
+        {
+            code.AppendLine(
+                $"            global::Loum.Ecs.ComponentRegistration.Register<{component.FullName}>(world, global::Loum.Ecs.ComponentKind.{component.Kind});"
+            );
+        }
+
         code.AppendLine("        }");
         code.AppendLine("    }");
         code.AppendLine("}");
@@ -166,12 +223,14 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     // The assembly's name as a namespace: Messy.Game gives Messy.Game.LoumComponents.
     internal static string Namespace(string assemblyName)
     {
-        var parts = assemblyName.Split(['.'], StringSplitOptions.RemoveEmptyEntries)
+        var parts = assemblyName
+            .Split(['.'], StringSplitOptions.RemoveEmptyEntries)
             .Select(part =>
             {
                 var name = new string(part.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_').ToArray());
-                if (char.IsDigit(name[0])) return "_" + name;
-                return SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(name)) ? "@" + name : name;   // my.class
+                if (char.IsDigit(name[0]))
+                    return "_" + name;
+                return SyntaxFacts.IsReservedKeyword(SyntaxFacts.GetKeywordKind(name)) ? "@" + name : name; // my.class
             })
             .ToArray();
         return parts.Length == 0 ? "Loum.Generated" : string.Join(".", parts);

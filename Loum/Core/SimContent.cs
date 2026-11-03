@@ -17,6 +17,7 @@ internal sealed class SimContent
     private GaugeInfo[]? _gauges; // null until every gauge's entity is made: then each prefab baked gets its zones
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
     private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
+    private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; looked up only
 
     private SimContent(GameData data)
     {
@@ -121,6 +122,38 @@ internal sealed class SimContent
         return gauges;
     }
 
+    /// <summary>
+    /// A unit's traits (decision 178): its entry's tree (decision 166), then the trait of each zone
+    /// it's in (decision 180), in the gauges' order, its source the zone.
+    /// </summary>
+    /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one.</exception>
+    public IReadOnlyList<TraitLine> TraitsOf(World world, Entity entity)
+    {
+        if (
+            !world.IsAlive(entity)
+            || !world.Has<OwnPrefab>(entity)
+            || !_entries.TryGetValue(world.Get<OwnPrefab>(entity).Prefab, out var entry)
+        )
+        {
+            throw new ArgumentException(
+                "The entity is neither an entry's prefab nor spawned from one in this sim: take a unit from a query or an event.",
+                nameof(entity)
+            );
+        }
+        var lines = new List<TraitLine>(_data.TraitTree(entry.Section, entry.Index));
+        var gauges = GaugeInfos;
+        for (var g = 0; g < gauges.Count; g++)
+        {
+            if (gauges[g].Stat.IsNone || !world.Has<GaugeZone>(entity, gauges[g].Gauge))
+                continue;
+            var zone = world.Get<GaugeZone>(entity, gauges[g].Gauge).Index;
+            if (zone >= 0) // none before its first tick (decision 161)
+                lines.Add(_data.ZoneLine(g, zone));
+        }
+
+        return lines;
+    }
+
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
     public IReadOnlyList<Entity> StatKeys { get; private set; } = [];
 
@@ -135,6 +168,7 @@ internal sealed class SimContent
         var table = _tables[section];
         var prefab = world.CreatePrefab(Name(table.Shape.Key, table.Keys[index]), @base);
         _bases[prefab] = @base;
+        _entries[prefab] = (section, index);
         world.Set(prefab, new OwnPrefab(prefab));
         if (_data.TraitsOf(section, index) is { } traits)
         {

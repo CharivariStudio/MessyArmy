@@ -39,10 +39,10 @@ public sealed class BakeTests
             rules: { leader: grunt, garrison: {} }
             gauges:
               moods:
-                calm: { margin: 2, zones: { raging: 0, calm: 40 } }
-                grit: { zones: { blunt: 0 } }
+                calm: { margin: 2, zones: { raging: { from: 0, look: { name: Raging } }, calm: { from: 40, look: { name: Calm } } } }
+                grit: { zones: { blunt: { from: 0, look: { name: Blunt } } } }
               sparks:
-                hot: { zones: { cool: 0, glowing: 50 } }
+                hot: { zones: { cool: { from: 0, look: { name: Cool } }, glowing: { from: 50, look: { name: Glowing } } } }
             traits:
               look_schema: { name: text }
               hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } }, modifiers: [ { stat: moods.grit.max, flat: -5 } ] }
@@ -462,6 +462,34 @@ public sealed class BakeTests
 
         Assert.Equal(
             "`sim` isn't given: give it with Settings.",
+            Assert.Throws<InvalidOperationException>(builder.Build).Message
+        );
+    }
+
+    [Fact]
+    public void A_builders_zone_without_its_trait_is_refused()
+    {
+        var builder = Started();
+        var gauges = builder.Section<GaugeEntry>(["moods.calm"]);
+        builder.Entry(gauges[0], new GaugeEntry { Zones = builder.NameMap([("tense", 0)]) });
+
+        Assert.Equal(
+            "`gauges.moods.calm`'s zone `tense` has no trait: a zone is written with its trait (decision 180).",
+            Assert.Throws<InvalidOperationException>(builder.Build).Message
+        );
+    }
+
+    [Fact]
+    public void A_builders_trait_of_two_zones_is_refused()
+    {
+        var builder = Started();
+        var gauges = builder.Section<GaugeEntry>(["moods.calm", "moods.grit"]);
+        builder.Entry(builder.Section<TraitEntry>(["tense"])[0], new TraitEntry());
+        builder.Entry(gauges[0], new GaugeEntry { Zones = builder.NameMap([("tense", 0)]) });
+        builder.Entry(gauges[1], new GaugeEntry { Zones = builder.NameMap([("tense", 0)]) });
+
+        Assert.Equal(
+            "`tense` is a zone of two gauges: each zone is a trait of its own (decision 180).",
             Assert.Throws<InvalidOperationException>(builder.Build).Message
         );
     }

@@ -215,7 +215,7 @@ public sealed partial class Baker
         {
             switch (key)
             {
-                case "level" or "zone": level = Yaml.Str(value); break;   // `zone`: decision 174
+                case "level" or "zone" or "has": level = Yaml.Str(value); break;   // decisions 174 and 176
                 case "min": min = Yaml.Str(value); break;
                 case "max": max = Yaml.Str(value); break;
                 case "recruited": items.Add(new Recruited(IdList<FactionDef>(value, Schema.Factions))); break;

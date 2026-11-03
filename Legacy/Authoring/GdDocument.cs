@@ -50,6 +50,17 @@ public sealed class GdDocument
     /// added `stat` (key and value) and `levels` key have none, so what's said of them points at 1:1.
     /// A `states:` beside it is refused: the new loader reads only `gauges:`.
     /// </summary>
+    // Decision 180: `zones: { freezing: { from: 0, look: {...}, modifiers: [...] } }`, read here as
+    // `levels: { freezing: 0 }`; a zone's trait is the new loader's to check.
+    private static YamlNode Bounds(YamlNode zones)
+    {
+        if (zones is not YamlMappingNode map) return zones;
+        var levels = new YamlMappingNode();
+        foreach (var (_, keyNode, zone) in Yaml.Pairs(map))
+            levels.Add(keyNode, zone is YamlMappingNode trait && Yaml.Get(trait, "from") is { } from ? from : zone);
+        return levels;
+    }
+
     private static YamlMappingNode WithStates(YamlMappingNode root, Diagnostics diagnostics)
     {
         if (Yaml.Get(root, "gauges") is not YamlMappingNode gauges) return root;
@@ -69,7 +80,7 @@ public sealed class GdDocument
                 foreach (var (field, fieldNode, fieldValue) in Yaml.Pairs(gauge))
                 {
                     if (field == "stat") continue;   // the new loader's error: a gauge's stat is its path
-                    if (field == "zones") state.Add("levels", fieldValue);
+                    if (field == "zones") state.Add("levels", Bounds(fieldValue));
                     else state.Add(fieldNode, fieldValue);
                 }
                 states.Add(keyNode, state);

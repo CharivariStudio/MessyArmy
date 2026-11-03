@@ -159,6 +159,27 @@ public sealed class Sim : IDisposable
     }
 
     /// <summary>
+    /// A unit's traits, as an inspector lists them (decision 178): its entry's own words, its named
+    /// traits as a tree and up its <c>is</c> chain (decision 166), then the trait of each zone it's
+    /// in (decision 180), each line with its source. Built when asked, from what the sim holds.
+    /// </summary>
+    /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one in this sim.</exception>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public IReadOnlyList<TraitLine> TraitsOf(Entity entity)
+    {
+        Claim();
+        try
+        {
+            return _content.TraitsOf(_world, entity);
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
     /// one's; then every system's <see cref="ISystem.Run"/>, in the order they were added; then Loum's
     /// own (decisions 149, 159 and 164): the stats system, the new units' first zones, every stat's

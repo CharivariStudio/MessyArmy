@@ -164,7 +164,7 @@ public sealed class ModifiersTests
     {
         var data = Load(
             sage: "modifiers: [ { stat: moods.calm, flat: 30 } ]",
-            extra: "\ngauges:\n  moods:\n    calm: { zones: { tense: 0, serene: 60 } }\n"
+            extra: "\ngauges:\n  moods:\n    calm: { zones: { tense: { from: 0 }, serene: { from: 60 } } }\n"
         );
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));
         sim.Step();

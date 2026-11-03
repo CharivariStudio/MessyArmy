@@ -1231,6 +1231,98 @@ back into C# everywhere.
   limits. Set aside: the column only on units with own modifiers (a table move on the first grant
   and the last removal, a unit flickering in and out of a level moving each time) and summing a
   unit's instances at recompute (a walk of its children per marked unit, a million in a famine).
+- **A grant takes effect in the tick its zone is entered; a chain advances one step a tick**
+  (decided 2026-11-03, decision 173). Loum's part of a tick becomes: the stats system, the
+  placing zones pass, the decay, the zones pass, then the grants service (reading this tick's
+  `ZoneChanged`, setting the unit's own modifiers, marking it) and the stats system again, which
+  recomputes only the units marked. A goblin entering `starving` on tick N reads its happiness 20
+  lower by the end of tick N, in the snapshot and for every game system on N+1; the happiness
+  zone that -20 leads to is entered on N+1's zones pass, and a grant of that zone shows on N+2.
+  Bounded work a tick, the same order every run, and two gauges feeding each other can't loop
+  within a tick; a zone trails a value a grant moved by one tick, 50 ms at 20 ticks a second.
+  Set aside: settling within the tick, zones and grants repeated until nothing changes (the
+  number of loops unbounded, two grants pushing each other's stat oscillating, needing a cap and
+  a rule at the cap, a tick's cost unpredictable against decision 49) and applying grants at the
+  next tick's stats system (game systems on N+1 and the snapshot of N showing a starving unit
+  without its -20: two ticks of lag on every grant, a presenter showing the two out of step).
+- **A `while` grant is held by the zone it comes from: no instance, the sums recomputed**
+  (decided 2026-11-03, decision 175). A unit's active `while` grants are exactly those of the
+  zones its `GaugeZone` columns say it's in: no child entity, no record of its own. On a zone
+  change the grants service recomputes the unit's `OwnMods` (decision 172) from every zone it's
+  now in, a few modifiers for each of its gauges, rather than adding and subtracting: the sums
+  can't drift, whatever is missed, doubled or loaded. The inspector lists each grant with its
+  zone ("starving (`needs.hunger`): happiness -20") from the same columns. A famine's tick writes
+  columns and creates no entity. Decision 154's instance entity stays for the sources that need
+  one, a permanent effect (`add: { trait: glutton }`) or a gained trait, a later slice; this
+  amends decision 172's "adds or subtracts" for zones. Set aside: an instance entity per grant
+  as decision 154 wrote it (a million entities made in a famine's tick and deleted when fed, the
+  sim's worst spike, for a record repeating `GaugeZone`, the two able to disagree) and adding on
+  entering and subtracting on leaving with no record (one missed exit leaving a modifier forever,
+  silently: decision 154's "sums only").
+- **A zone is a named trait; conditions are `has`, `any`, lists and `not`** (decided 2026-11-03,
+  decision 176). Each zone of a gauge names a named trait that must exist in `traits:`, an error
+  at its line if not: `zones: { freezing: 0, cold: 20, warm: 50 }` with `traits: { freezing: {
+  look: {...}, modifiers: [...], drain: [...] } }`. A unit in the zone has that trait: its words
+  apply (decision 175: the zone column is the record, the sums recomputed on a change), the
+  inspector lists it with its look, and every zone the player sees has a name and an icon. A
+  zone's trait is held only through its zone: including it anywhere else is an error at its line
+  (a unit warm by its heat and freezing by an include would make `has` ambiguous). So a gauge has
+  no `while`, and conditions no `zone:`: a zone is both an ordered part of its gauge, its bound,
+  margin, events (`enter_freezing`) and `min`/`max` (`{ min: hungry }`, the one condition that
+  needs a gauge's order), and a trait, which `has` answers. Trait ids being unique replaces
+  "zone names are unique across gauges". Variation by kind of unit goes in the zone's trait (a
+  `while` with `is: troll` inside it) or in a modifier on the unit. The conditions' form, recorded
+  now and built in the conditions slice: a list is AND, `any: [...]` is OR, `not:` negates, each
+  nestable; `has: glutton` is true when the unit has that trait, from its chain, its includes or
+  a zone; `is:` stays the `is` chain. `has` on a static trait is settled per prefab at bake
+  (decision 166); on a zone, it is the zone check; a condition is evaluated when something it
+  reads changes, never every tick. Amends decision 174 (a gauge's `while`, `zone:` conditions).
+  Set aside: a zone as a trait by name with an optional definition (a typo silently cutting the
+  link, zones shown with no name), keeping `zone:` beside `has:` (two words for one check), and
+  keeping a gauge's `while` with `zone:` conditions (two ways to say what a unit has, zones with
+  no look); for OR, reusing `is:` for traits (what a unit is and what it has mixed).
+- **Pure.DI and ZLogger arrive with `Messy.Game`'s first own system** (decided 2026-11-03,
+  decision 177), as decision 158 left it to s4 to ask. Everything s4 adds is Loum machinery, the
+  grants service and the stats system's second pass, built by `Sim` as the stats, decay and zones
+  systems are (decisions 173, 175 and 176), so `Messy.Game` still has no system after s4. The
+  likely first is eating or `restores`, the first gameplay a need drives: Pure.DI then composes a
+  real system with real dependencies, and ZLogger comes with the first thing worth logging, its
+  zero-allocation check (decision 67) tried on a real call. Set aside: both in s4 with nothing to
+  compose (built ahead of their caller, against decision 156, as decision 157 set aside a
+  composition of zero systems) and ZLogger alone to trace grants (`run --events` already shows
+  every zone change, and Loum would take a logging dependency for a trace).
+- **A live unit's trait list, shown by `run --unit`** (decided 2026-11-03, decision 178).
+  `sim.TraitsOf(entity)` is the unit's entry tree (decision 166) and a line per zone trait it
+  holds, its source the zone (`freezing (zone of needs.heat)`) and its own words below it, as the
+  tree shows a named trait; `run --unit <SimId>` prints it after the last tick. Built on demand,
+  nothing per tick: decision 176's promise, a zone being a trait in the unit's list, seen on the
+  real data before any engine exists. Set aside: the API alone with the command left to the
+  presentation layer (seen only in tests until then) and neither in s4 (176 unchecked end to end
+  until the inspector).
+- **No `Percent` type until a points-based stat arrives** (decided 2026-11-03, decision 179). A
+  %-stat's value stays a bare int in basis points. Every stat is a %-stat today (decision 160),
+  so no code can mix two units yet and a type would guard nothing; when `destructible.health`
+  (points) arrives beside the needs, a unit type is designed with both kinds in view, maybe a
+  `Stat<TUnit>` rather than a `Percent`, named apart from a modifier's proportional `percent:`.
+  It would cost nothing at run time, and save nothing either: the columns stay raw ints for the
+  zones pass's SIMD scan. Set aside: `Percent` now at the API edges (a generator change and every
+  `[Percent]` field touched, against a mistake that can't happen yet, its name picked before the
+  second kind shows what it should be) and everywhere, columns included (the same, plus wrappers
+  through the SIMD code).
+- **A zone's trait is written inline in its zone** (decided 2026-11-03, decision 180; amends
+  decision 176). `zones: { freezing: { from: 0, look: { name: Freezing }, modifiers: [...],
+  drain: [...] }, cold: { from: 20, look: { name: Cold } } }`: each zone a map, its bound `from`
+  beside its trait's words and `look`, flat as a named trait is (decision 167), `include` taking
+  named traits for what zones share. The zone's trait is a trait like any other, in `traits`'
+  ids (a handle `Traits.Freezing`, `has: freezing`, its look by `traits`' `look_schema`), so a
+  zone's name and a named trait's id can't be the same; messages name it where it's written,
+  `gauges.needs.heat.zones.freezing`. Decision 176's name link and its check go: nothing links
+  by name, so no typo cuts it. Including a zone's trait elsewhere stays an error at the include
+  (a unit warm by its heat and freezing by an include). No short form (`cold: 20`): every zone
+  the player sees has at least a name. The rest of 176 stands. Set aside: the zone naming a
+  separate entry in `traits:` (decision 176's form: a name link to check, a rule against using
+  it elsewhere, a gauge's effects written far from its bounds) and a short form for zones
+  without effects (a zone shown with no name).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

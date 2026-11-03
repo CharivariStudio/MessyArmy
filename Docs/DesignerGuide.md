@@ -173,25 +173,42 @@ stat, by a `flat` amount or a `percent`:
 
 A **gauge** splits a stat into named **zones**, so the game knows a unit is starving rather than at
 14 % hunger. It is written in the `gauges:` section under the stat's word and key, so the gauge
-`needs.hunger` is hunger's, and each stat has at most one gauge:
+`needs.hunger` is hunger's, and each stat has at most one gauge. Each zone is a **trait**, written
+in the zone: what the player sees (`look`) and what the zone does (its words), beside where it
+starts (`from`):
 
 ```yaml
 gauges:
   needs:
     hunger:
       margin: 2                    # %: back down only 2 below a zone's bound, so no flicker
-      zones: { starving: 0, hungry: 20, fed: 50 }   # each zone's lower bound, in %
+      zones:
+        starving:
+          from: 0                  # where the zone starts, in %
+          look: { name: Starving, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -20 } ]   # while starving
+        hungry:
+          from: 20
+          look: { name: Hungry, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -5 } ]
+        fed: { from: 50, look: { name: Fed, description: "" } }
 ```
 
-- A unit is always in exactly one zone: each runs from its bound to the next one's. The first
+- A unit is always in exactly one zone: each runs from its `from` to the next one's. The first
   starts at 0, and each starts above the one before.
 - A unit goes up a zone as soon as it reaches the bound, and back down only `margin` below it, so
   a value sitting at a bound doesn't flicker. The margin must be narrower than every zone.
-- Zone names are unique across all gauges: an event (`enter_starving`) or a condition
-  (`{ zone: starving }`) names a zone on its own.
-- Don't write `stat:`: the gauge's place says which stat it is. A gauge on a word with no code yet
-  is listed by `check` as not implemented yet.
-- `dotnet run --project Messy/Cli -- run Messy/Data` shows each gauge's units per zone.
+- A unit in a zone **has its trait**: the trait shows in its list, and its words apply until it
+  leaves the zone (the modifiers take effect with the next step of the sim's work, s4b; until
+  then the trait is listed only). A zone's trait holds `modifiers` for now (and `include` of named traits that
+  do); other words can't come and go in play yet. It follows `traits`' `look_schema`.
+- A zone is a trait like any other, so a condition reads it with `has:` (`{ has: starving }`),
+  and its name can't also be a named trait's. A zone's trait can't be included anywhere else:
+  a unit has it only while in the zone.
+- Don't write `stat:` or `while:` in a gauge: its place says which stat it is, and its zones say
+  what it does.
+- `dotnet run --project Messy/Cli -- run Messy/Data --unit 1` shows unit 1's traits at the end of
+  the run, the zone traits it holds among them.
 
 ### Walkthrough: add a new unit
 
@@ -457,7 +474,8 @@ both until it retires. It differs in a few ways:
   is "new".
 - **Trait**: a word under `traits`, giving an entry behaviour.
 - **Gauge**: a stat split into named zones (`needs.hunger`: starving, hungry, fed).
-- **Zone**: one named range of a gauge; a unit is always in exactly one.
+- **Zone**: one named range of a gauge, and the trait a unit has while in it; a unit is always
+  in exactly one zone of each of its gauges.
 - **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the
   values.
 

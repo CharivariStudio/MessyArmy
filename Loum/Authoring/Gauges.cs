@@ -3,10 +3,11 @@ using System.Globalization;
 namespace Loum.Authoring;
 
 /// <summary>
-/// A gauge (decisions 158 to 161 and 174): a stat split into zones, each from its lower bound to
-/// the next one, so a unit is always in one zone. Loum's own section, written under the stat's
-/// word and keyed by its key, the gauge being its stat's: <c>gauges: { needs: { hunger: { margin: 2,
-/// zones: { starving: 0, hungry: 20, fed: 50 } } } }</c>, read for every host that has the stat.
+/// A gauge (decisions 158 to 161, 174 and 180): a stat split into zones, each from its lower bound
+/// to the next one, so a unit is always in one zone. Loum's own section, written under the stat's
+/// word and keyed by its key, the gauge being its stat's, each zone with its trait: <c>gauges: {
+/// needs: { hunger: { margin: 2, zones: { starving: { from: 0, look: {...}, modifiers: [...] } } } } }</c>,
+/// read for every host that has the stat.
 /// </summary>
 [Section("gauges")]
 public partial struct GaugeEntry
@@ -21,18 +22,28 @@ public partial struct GaugeEntry
     [Percent(Min = 0, Max = 100)]
     public long? Margin;
 
-    /// <summary>Each zone's lower bound, in %: the first at 0, each above the one before.</summary>
+    /// <summary>
+    /// Each zone's lower bound, in %, the first at 0, each above the one before: what the data set
+    /// leaves of <c>zones</c> once each zone's trait is an entry of <c>traits</c> (decision 180).
+    /// </summary>
     [Percent(Min = 0, Max = 100)]
     public NameMap Zones;
 
+    /// <summary>A zone's bound, beside its trait's words (decision 180): <c>freezing: { from: 0, ... }</c>.</summary>
+    internal const string From = "from";
+
     /// <summary>The section's shape, for Loum's own code: its key and the field filled from the path.</summary>
     internal static SectionShape<GaugeEntry> Section => Of<GaugeEntry>();
+
+    /// <summary>A field's key in the data, by its member: <c>FieldName(nameof(Zones))</c> is <c>zones</c>.</summary>
+    internal static string FieldName(string member) =>
+        Section.Fields.AsValueEnumerable().First(field => field.Member == member).Name;
 
     private static SectionShape<T> Of<T>()
         where T : struct, ISectionData<T> => T.Shape;
 
     // The header's rules for gauges: the first zone at the stat's minimum (a stat runs from 0 %),
-    // bounds rising, and zone names unique across every gauge (an event names a zone alone).
+    // and bounds rising. Zone names are unique as trait ids are (decision 180): the data set says so.
     private static void Check(in GaugeEntry gauge, Id<GaugeEntry> self, DataCheck check)
     {
         var zones = gauge.Zones.Items;
@@ -75,25 +86,6 @@ public partial struct GaugeEntry
                         $"A margin of {margin / 100m} % is as wide as `{zones[i - 1].Name}`, {(zones[i].Value - zones[i - 1].Value) / 100m} %: a unit that left it would never come back down; make the margin narrower than every zone."
                     )
                 );
-            }
-        }
-
-        var data = check.Data;
-        var ids = data.Ids<GaugeEntry>();
-        foreach (var (name, _) in zones)
-        {
-            for (var other = 0; other < self.Index; other++)
-            {
-                foreach (var (taken, _) in data.Entry(ids[other]).Zones)
-                {
-                    if (taken == name)
-                    {
-                        check.Error(
-                            nameof(Zones),
-                            $"`{name}` is a zone of `{data.Key(ids[other])}` too: zone names are unique across gauges."
-                        );
-                    }
-                }
             }
         }
     }

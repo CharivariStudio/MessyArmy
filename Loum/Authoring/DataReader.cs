@@ -26,7 +26,8 @@ internal abstract class SectionTable
     public bool TryIndex(string key, out int index) => _index.TryGetValue(key, out index);
 
     /// <summary>Reads one entry's fields into its slot.</summary>
-    public abstract void Read(int index, DataValue key, DataNode fields, DataReader reader);
+    /// <param name="shown">Where the entry is written, as messages name it (<see cref="DataEntry.Shown"/>).</param>
+    public abstract void Read(int index, DataValue key, DataNode fields, string shown, DataReader reader);
 
     /// <summary>Runs the game's <c>Check</c> on one entry, if it declares one (decision 94).</summary>
     public abstract void RunCheck(int index, DataCheck check);
@@ -51,7 +52,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     /// <summary>One id per entry, made once (decision 103).</summary>
     public Id<T>[] Ids { get; } = [.. ValueEnumerable.Range(0, keys.Count).Select(static index => new Id<T>(index))];
 
-    public override void Read(int index, DataValue key, DataNode fields, DataReader reader) =>
+    public override void Read(int index, DataValue key, DataNode fields, string shown, DataReader reader) =>
         Entries[index] = reader.ReadFields(
             key,
                 // A named trait is written flat (decision 167): its words are the entry's own keys, read
@@ -62,7 +63,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
                 : fields,
             shape.TypedFields,
             shape.Key,
-            shape.Single ? shape.Key : $"{shape.Key}.{key.Text}",
+            shown,
             entry: !shape.Single
         );
 
@@ -76,14 +77,17 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         return new DataMap(map.Range, [.. looks, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
     }
 
+    private const string While = "while";
+
     // A gauge is its stat's (decision 174): `needs.hunger`, its key, read as the `stat` its struct
     // declares, at the key's line; a `stat` written in it is refused, not read over the path. A key
     // the data set refused (decision 131) is read as its fix, `moods.Calm` as `moods.calm`, so its
-    // stat isn't a second error. An entry is always a map here: the data set refuses anything else.
+    // stat isn't a second error. A gauge has no `while` (decision 176): a zone's effects are its
+    // trait's words. An entry is always a map here: the data set refuses anything else.
     private static DataMap WithStat(DataValue key, DataNode fields, DataReader reader)
     {
         var map = (DataMap)fields;
-        var name = GaugeEntry.Section.Fields[0].Name; // its first field, `stat`
+        var name = GaugeEntry.FieldName(nameof(GaugeEntry.Stat)); // `stat`
         var path = key
             .Text.Split('.')
             .AsValueEnumerable()
@@ -100,6 +104,14 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
                 reader.Diagnostics.Error(
                     pair.Key.Range,
                     $"A gauge's stat is its path (decision 174): `{key.Text}` already names it; remove `{name}`."
+                );
+                continue;
+            }
+            if (pair.Key.Text == While)
+            {
+                reader.Diagnostics.Error(
+                    pair.Key.Range,
+                    "A gauge has no `while` (decisions 176 and 180): write a zone's effects in the zone, beside its `from`, as a trait's words."
                 );
                 continue;
             }
@@ -153,6 +165,7 @@ internal sealed class DataReader
     private readonly List<string> _wordKeys;
     private readonly Dictionary<WordShape, List<TraitsData>> _traits = [];
     private (Type Section, int Index) _entry = (typeof(void), -1);
+    private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
     private bool _atEntry; // reading an entry's own fields, not a word's or a one-block section's
 
     public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<WordShape> words)
@@ -194,7 +207,12 @@ internal sealed class DataReader
     public IReadOnlyList<TraitsData> TraitsOf(WordShape word) => _traits.TryGetValue(word, out var all) ? all : [];
 
     /// <summary>Starts an entry: links, ranges and words in it are its own.</summary>
-    public void BeginEntry(Type section, int index) => _entry = (section, index);
+    /// <param name="shown">Where the entry is written, as messages name it (<see cref="DataEntry.Shown"/>).</param>
+    public void BeginEntry(Type section, int index, string shown = "")
+    {
+        _entry = (section, index);
+        _shown = shown;
+    }
 
     /// <summary>Fills a <typeparamref name="T"/> from a map of fields, reporting each problem.</summary>
     /// <param name="key">What the map is under, where a missing field is reported.</param>
@@ -304,7 +322,7 @@ internal sealed class DataReader
             {
                 Diagnostics.Error(
                     pair.Key.Range,
-                    $"A named trait is written flat (decision 167): put its words directly under `{section.Key}.{Table(_entry.Section).Keys[_entry.Index]}`, without `{pair.Key.Text}`."
+                    $"A named trait is written flat (decision 167): put its words directly under `{_shown}`, without `{pair.Key.Text}`."
                 );
                 continue;
             }

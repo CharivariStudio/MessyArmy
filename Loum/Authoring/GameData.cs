@@ -12,6 +12,8 @@ public sealed class GameData
     private readonly Dictionary<Type, WordKeys> _wordKeys;
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
+    private int[][] _zoneTraits = []; // each gauge's zones' traits, by index in `traits` (decision 180)
+    private readonly Dictionary<int, (int Gauge, int Zone)> _zoneOf = []; // each zone's trait's zone; looked up only (D2)
 
     /// <summary>Loaded or baked data, whole: for the loader and <see cref="GameDataBuilder"/>.</summary>
     internal GameData(
@@ -129,9 +131,9 @@ public sealed class GameData
             var entries = set.Entries(table.Shape.Key);
             for (var i = 0; i < entries.Count; i++)
             {
-                reader.BeginEntry(table.Shape.Type, i);
-                looks.ReadEntry(table.Shape.Key, i, entries[i].Key, entries[i].Fields);
-                table.Read(i, entries[i].Key, entries[i].Fields, reader);
+                reader.BeginEntry(table.Shape.Type, i, entries[i].Shown);
+                looks.ReadEntry(table.Shape.Key, i, entries[i].Shown, entries[i].Key, entries[i].Fields);
+                table.Read(i, entries[i].Key, entries[i].Fields, entries[i].Shown, reader);
             }
         }
         reader.BeginEntry(typeof(void), -1);
@@ -259,7 +261,7 @@ public sealed class GameData
         reader.BeginEntry(typeof(void), -1); // a one-block section isn't an entry: nothing of it is recorded
         if (set.Single(table.Shape.Key) is { } block)
         {
-            table.Read(0, new DataValue(block.Range, table.Shape.Key, quoted: false), block, reader);
+            table.Read(0, new DataValue(block.Range, table.Shape.Key, quoted: false), block, table.Shape.Key, reader);
             return;
         }
         var fields = table.Shape.Fields;
@@ -491,15 +493,83 @@ public sealed class GameData
     /// <summary>The words an entry writes itself, its includes not expanded: what its trait tree shows (decision 166).</summary>
     internal TraitsData? OwnTraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
 
+    /// <summary>The trait of a gauge's zone (decision 180), the zone by its place among the gauge's zones.</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The gauge has no such zone.</exception>
+    internal Id<TraitEntry> ZoneTrait(Id<GaugeEntry> gauge, int zone)
+    {
+        var traits = _zoneTraits[Own(gauge)];
+        ArgumentOutOfRangeException.ThrowIfNegative(zone);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(zone, traits.Length);
+        return Ids<TraitEntry>()[traits[zone]];
+    }
+
+    /// <summary>The gauge and zone a trait is the trait of (decision 180); false for a named trait.</summary>
+    internal bool ZoneOf(int trait, out (int Gauge, int Zone) zone) => _zoneOf.TryGetValue(trait, out zone);
+
+    // Decision 180: each zone's trait, by its name. The loader writes them together, so only data
+    // built by hand can miss one, or give two zones one.
+    private void LinkZones(Action<SourceRange, string> error)
+    {
+        var traits = _tables[typeof(TraitEntry)];
+        var gauges = Entries<GaugeEntry>();
+        _zoneTraits = new int[gauges.Length][];
+        for (var g = 0; g < gauges.Length; g++)
+        {
+            var zones = gauges[g].Zones is { } map ? map.Items : [];
+            _zoneTraits[g] = new int[zones.Length];
+            for (var z = 0; z < zones.Length; z++)
+            {
+                if (!traits.TryIndex(zones[z].Name, out var trait))
+                {
+                    error(
+                        default,
+                        $"`gauges.{Key(Ids<GaugeEntry>()[g])}`'s zone `{zones[z].Name}` has no trait: a zone is written with its trait (decision 180)."
+                    );
+                    continue;
+                }
+                if (!_zoneOf.TryAdd(trait, (g, z)))
+                {
+                    error(
+                        default,
+                        $"`{zones[z].Name}` is a zone of two gauges: each zone is a trait of its own (decision 180)."
+                    );
+                }
+                _zoneTraits[g][z] = trait;
+            }
+        }
+    }
+
     /// <summary>
-    /// Expands every block of words with the named traits it includes (decision 165): its own words
-    /// win; two included traits writing the same key, an include coming back to its trait, or a
-    /// word an include brings onto a section it isn't on (decision 95) are each an error at the
-    /// include. Once every word's keys are numbered.
+    /// Links each zone to its trait (decision 180), then expands every block of words with the
+    /// named traits it includes (decision 165): its own words win; two included traits writing the
+    /// same key, an include coming back to its trait, a word an include brings onto a section it
+    /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
+    /// include; a zone's trait holding a word a unit can't gain in play (decision 154) is one at
+    /// its zone. Once every word's keys are numbered.
     /// </summary>
     internal void ExpandIncludes(Action<SourceRange, string> error)
     {
+        LinkZones(error);
         var traitTable = _tables[typeof(TraitEntry)];
+        // A zone's trait is held only through its zone: included, a unit would have it in any zone.
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+            {
+                foreach (var (trait, at) in _traits.GetValueOrDefault((table.Shape.Type, i))?.Includes ?? [])
+                {
+                    if (ZoneOf(trait, out var zone))
+                    {
+                        error(
+                            at,
+                            $"`{traitTable.Keys[trait]}` is a zone of `{Key(Ids<GaugeEntry>()[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so it can't be included."
+                        );
+                    }
+                }
+            }
+        }
+
         var done = new (TraitsData Words, Dictionary<(WordShape, int), int> Origins)?[traitTable.Keys.Count];
         var path = new List<int>(); // the traits being expanded, outermost first: a cycle's path
         var reached = new SortedSet<int>?[traitTable.Keys.Count]; // each trait's includes, all the way down
@@ -630,6 +700,25 @@ public sealed class GameData
                 }
             }
         }
+
+        // Decision 154: a zone's trait comes and goes in play, and no word can yet (a stat's columns
+        // appearing is a table move); `modifiers` can. Through its includes too.
+        var places = Places.GetValueOrDefault(typeof(TraitEntry));
+        for (var trait = 0; trait < traitTable.Keys.Count; trait++)
+        {
+            if (!ZoneOf(trait, out _) || TraitsOf(typeof(TraitEntry), trait) is not { } words)
+                continue;
+            foreach (var word in Words)
+            {
+                if (word.Writes(words).AsValueEnumerable().Any())
+                {
+                    error(
+                        places?[trait] ?? default,
+                        $"`{traitTable.Keys[trait]}` holds `{word.Key}`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+                    );
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -639,6 +728,27 @@ public sealed class GameData
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
     public IReadOnlyList<TraitLine> TraitTree<T>(Id<T> id)
         where T : struct, ISectionData<T> => TraitTree(T.Shape.Key, Key(id))!; // !: an id of this data names an entry
+
+    /// <summary>The traits of the entry at <paramref name="index"/> in <paramref name="section"/>; see <see cref="TraitTree(string, string)"/>.</summary>
+    internal IReadOnlyList<TraitLine> TraitTree(Type section, int index)
+    {
+        var table = _tables[section];
+        return TraitTree(table.Shape.Key, table.Keys[index])!; // !: an entry of this data
+    }
+
+    /// <summary>
+    /// The line of a zone's trait in a unit's list (decision 178): its key, its source the zone's
+    /// gauge, its words below it as a named trait's are.
+    /// </summary>
+    internal TraitLine ZoneLine(int gauge, int zone)
+    {
+        var trait = _zoneTraits[gauge][zone];
+        var name = _tables[typeof(TraitEntry)].Keys[trait];
+        var children = OwnTraitsOf(typeof(TraitEntry), trait) is { } words
+            ? Block(words, name, name, [], [], [], repeat: false)
+            : [];
+        return new TraitLine(name, $"zone of {Key(Ids<GaugeEntry>()[gauge])}", children, false);
+    }
 
     /// <summary>
     /// The traits of the entry <paramref name="key"/> of the section <paramref name="section"/>

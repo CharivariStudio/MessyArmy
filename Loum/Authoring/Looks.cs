@@ -66,7 +66,8 @@ internal sealed partial class Looks
     public void ReadSchema(string section, DataNode schema) => _schemas[section] = Fields(schema, []);
 
     /// <summary>Reads an entry's <c>look_schema</c> additions and its <c>look</c> values.</summary>
-    public void ReadEntry(string section, int index, DataValue id, DataMap entry)
+    /// <param name="shown">Where the entry is written, as messages name it (<c>units.grunt</c>).</param>
+    public void ReadEntry(string section, int index, string shown, DataValue id, DataMap entry)
     {
         var sectionFields = _schemas.TryGetValue(section, out var declared) ? declared : [];
         List<LookField> fields = [.. sectionFields];
@@ -105,7 +106,7 @@ internal sealed partial class Looks
                     $"{section}.look.{name.Text}",
                     name.Text,
                     fields.AsValueEnumerable().Select(f => f.Name).ToArray(),
-                    $"{section}.{id.Text}.look.{name.Text}"
+                    $"{shown}.look.{name.Text}"
                 );
                 continue;
             }
@@ -115,7 +116,7 @@ internal sealed partial class Looks
         foreach (var field in fields)
         {
             if (field.Type is LookType.Text or LookType.Color or LookType.Number && map.Get(field.Name) is null)
-                _diagnostics.Error(id.Range, $"`{section}.{id.Text}` needs `{field.Name}` in its `look`."); // decision 101
+                _diagnostics.Error(id.Range, $"`{shown}` needs `{field.Name}` in its `look`."); // decision 101
         }
 
         _values[(section, index)] = values;

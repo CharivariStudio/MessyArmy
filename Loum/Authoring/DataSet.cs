@@ -14,7 +14,14 @@ internal sealed record SectionLayout(string Name, bool Single, bool Grouped = fa
 /// <summary>One entry of a section: a family, a unit, a building...</summary>
 /// <param name="Key">The id as written, for messages pointing at it.</param>
 /// <param name="Fields">The entry's fields; empty for an entry written with nothing under it.</param>
-internal sealed record DataEntry(string Section, string Id, DataValue Key, DataMap Fields);
+internal sealed record DataEntry(string Section, string Id, DataValue Key, DataMap Fields)
+{
+    /// <summary>
+    /// Where the entry is written, as messages name it: <c>units.grunt</c>, or for a zone's trait
+    /// its zone, <c>gauges.needs.heat.zones.freezing</c> (decision 180).
+    /// </summary>
+    public string Shown { get; init; } = $"{Section}.{Id}";
+}
 
 /// <summary>
 /// The game data: every <c>*.yaml</c> of a folder, merged (decision 70). Any file may hold any
@@ -132,6 +139,14 @@ internal sealed class DataSet
                 else
                     AddEntries(key, value, shape.Grouped, entries[shape.Name], firstAt, lookSchemas, diagnostics);
             }
+        }
+
+        if (
+            entries.TryGetValue(GaugeEntry.Section.Key, out var gauges)
+            && entries.TryGetValue(TraitEntry.Section.Key, out var traits)
+        )
+        {
+            ZoneTraits(gauges, traits, firstAt, diagnostics);
         }
 
         foreach (var shape in sections)
@@ -271,6 +286,88 @@ internal sealed class DataSet
             }
         }
     }
+
+    // Decision 180: each zone is written with its trait, `freezing: { from: 0, look: {...},
+    // modifiers: [...] }`. The trait becomes an entry of `traits`, named where it's written; the
+    // gauge keeps the bound, `zones: { freezing: 0 }`, the value node as written.
+    private static void ZoneTraits(
+        List<DataEntry> gauges,
+        List<DataEntry> traits,
+        Dictionary<(string, string), DataValue> firstAt,
+        Diagnostics diagnostics
+    )
+    {
+        var zonesKey = GaugeEntry.FieldName(nameof(GaugeEntry.Zones)); // `zones`
+        for (var g = 0; g < gauges.Count; g++)
+        {
+            var gauge = gauges[g];
+            if (gauge.Fields.Get(zonesKey) is not DataMap zones)
+            {
+                if (gauge.Fields.Get(zonesKey) is { } written and not DataValue { IsNull: true })
+                {
+                    diagnostics.Error(
+                        written.Range,
+                        $"`{zonesKey}` is a map of zones, each with its bound and its trait (decision 180): `{zonesKey}: {{ starving: {{ {GaugeEntry.From}: 0, look: {{ name: Starving }} }} }}`."
+                    );
+                    // Said once: read as no zone, so neither the reader nor a missing `zones` says it again.
+                    gauges[g] = gauge with
+                    {
+                        Fields = Replaced(gauge.Fields, zonesKey, new DataMap(written.Range, [])),
+                    };
+                }
+                continue; // none: the reader says it's missing
+            }
+            var bounds = new List<DataPair>();
+            foreach (var (name, zone) in zones.Pairs)
+            {
+                var shown = $"{gauge.Shown}.{zonesKey}.{name.Text}";
+                if (name.Text == DataReader.LookSchema)
+                {
+                    diagnostics.Error(
+                        name.Range,
+                        $"`{shown}`: a zone is a trait, and `{DataReader.LookSchema}` names what a section's entries show, never a trait (decision 97); name the zone otherwise."
+                    );
+                    continue;
+                }
+                if (zone is not DataMap map)
+                {
+                    diagnostics.Error(
+                        zone.Range,
+                        $"A zone is a map, its bound and its trait (decision 180): `{name.Text}: {{ {GaugeEntry.From}: 20, look: {{ name: ... }} }}`."
+                    );
+                    continue;
+                }
+                if (map.Get(GaugeEntry.From) is not { } from)
+                {
+                    diagnostics.Error(name.Range, $"`{shown}` needs `{GaugeEntry.From}`: where the zone starts, in %.");
+                    continue;
+                }
+                var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != GaugeEntry.From).ToArray();
+                var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, words))
+                {
+                    Shown = shown,
+                };
+                if (firstAt.TryGetValue((trait.Section, trait.Id), out var earlier))
+                {
+                    diagnostics.Error(
+                        name.Range,
+                        $"`{name.Text}` is already in `{trait.Section}` at {earlier.Range.Place}: a zone is a trait (decision 180), so zone names and trait ids are unique together."
+                    );
+                    continue;
+                }
+                traits.Add(trait);
+                firstAt.Add((trait.Section, trait.Id), name);
+                bounds.Add(new DataPair(name, from)); // only a zone with its trait: a refused one is said once
+            }
+            gauges[g] = gauge with { Fields = Replaced(gauge.Fields, zonesKey, new DataMap(zones.Range, bounds)) };
+        }
+    }
+
+    private static DataMap Replaced(DataMap map, string key, DataNode value) =>
+        new(
+            map.Range,
+            [.. map.Pairs.AsValueEnumerable().Select(p => p.Key.Text == key ? new DataPair(p.Key, value) : p)]
+        );
 
     private static void AddEntry(
         DataValue section,

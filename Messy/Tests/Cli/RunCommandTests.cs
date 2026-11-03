@@ -181,6 +181,8 @@ public sealed class RunCommandTests
     [InlineData("folder", "--speed", "2")]
     [InlineData("folder", "--factions", "--ticks", "5")] // an option where a value goes
     [InlineData("folder", "--ticks", "9223372036854775807")] // one step more wouldn't fit
+    [InlineData("folder", "--unit", "0")] // units are numbered from 1
+    [InlineData("folder", "--unit", "x")]
     public void A_command_line_it_cant_read_prints_the_usage(params string[] args)
     {
         var (code, lines) = Run(args);
@@ -254,5 +256,42 @@ public sealed class RunCommandTests
         var (_, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2");
 
         Assert.DoesNotContain(lines, static l => l.StartsWith("  tick ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Unit_prints_that_units_traits_after_the_last_tick_its_zones_among_them()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2", "--unit", "1");
+
+        Assert.Equal(0, code);
+        var at = Array.IndexOf(lines, "unit 1, after tick 2:");
+        Assert.True(at > 0);
+        Assert.Contains(
+            lines[at..],
+            static l =>
+                l.TrimStart().StartsWith("fed ", StringComparison.Ordinal)
+                && l.EndsWith("zone of needs.hunger", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void Unit_lists_the_sim_the_last_row_shows()
+    {
+        // After tick 0 no unit is in a zone yet (decision 161): the row says none, and so does the list.
+        var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "0", "--unit", "1");
+
+        Assert.Equal(0, code);
+        Assert.Equal("none 6", Row(lines, 0)["needs.hunger"]);
+        Assert.Contains("unit 1, after tick 0:", lines);
+        Assert.DoesNotContain(lines, static l => l.EndsWith("zone of needs.hunger", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_unit_the_start_doesnt_spawn_is_refused()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--unit", "7");
+
+        Assert.Equal(1, code);
+        Assert.Contains("There's no unit 7: the start spawns units 1 to 6.", lines);
     }
 }

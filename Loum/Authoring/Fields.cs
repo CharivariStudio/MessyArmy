@@ -312,7 +312,7 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     }
 }
 
-/// <summary>Names the designer picks, each with a whole number: <c>{ starving: 0, hungry: 20 }</c>, in the data's order.</summary>
+/// <summary>Names, each with a whole number, in the data's order: a gauge's zones' bounds, <c>{ starving: 0, hungry: 20 }</c> once read.</summary>
 internal sealed class NameMapField<T>(
     string name,
     string member,

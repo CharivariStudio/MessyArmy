@@ -81,7 +81,7 @@ public sealed partial class Checker
     private void CheckTopLevel()
     {
         foreach (var (key, keyNode, _) in Yaml.Pairs(_doc.Root))
-            if (!Schema.TopLevel.Contains(key))
+            if (!Schema.TopLevel.Contains(key) && key != "traits")   // named traits: the new loader's (decisions 98 and 167)
                 _d.Error(keyNode, $"unknown section `{key}`");
         foreach (var schema in Schema.Definitions)
             if (_doc.Section(schema.Name) is { } section and not YamlMappingNode && !Yaml.IsNull(section))

@@ -28,7 +28,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -52,6 +52,12 @@ internal static class RunCommand
             .AsValueEnumerable()
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
         sim.Add(setup => census = new Census(setup, data, Needs(data), units, options, output));
+        // Refused by what the census looks for, so the two can't disagree.
+        if (options.Unit is { } unit && census!.Unit is null) // !: Add ran the factory
+        {
+            output.WriteLine($"There's no unit {unit}: the start spawns units 1 to {units}.");
+            return 1;
+        }
         // The data's order, the spawn order too, whatever order the command line gave.
         var picked = data.Ids<FactionEntry>()
             .AsValueEnumerable()
@@ -64,8 +70,20 @@ internal static class RunCommand
         census!.WriteHeader(); // !: Add ran the factory
         // The census reads at the start of each tick what the ticks before left: one step more
         // than the ticks asked for, so the last row is after the last of them.
+        IReadOnlyList<TraitLine>? traits = null;
         for (var step = 0L; step <= options.Ticks; step++)
+        {
+            // Decision 178: the unit's traits as the last row shows the sim, after the ticks asked for
+            // and before the step that writes that row; written after it.
+            if (step == options.Ticks && census.Unit is { } entity)
+                traits = sim.TraitsOf(entity);
             sim.Step();
+        }
+        if (traits is not null)
+        {
+            output.WriteLine($"unit {options.Unit}, after tick {options.Ticks}:");
+            DataCommands.WriteTraits(traits, output);
+        }
         return 0;
     }
 
@@ -76,7 +94,8 @@ internal static class RunCommand
         long Ticks,
         long Every,
         ulong Seed,
-        bool Events
+        bool Events,
+        long? Unit = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -115,6 +134,13 @@ internal static class RunCommand
                         {
                             Seed = seed,
                         },
+                    // A SimId: units are numbered from 1 (decision 139).
+                    "--unit"
+                        when long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                            && id > 0 => options with
+                    {
+                        Unit = id,
+                    },
                     _ => null,
                 };
                 if (options is null)
@@ -253,12 +279,25 @@ internal static class RunCommand
                 })
                 .ToArray();
             _units = UnitsQuery.Build(setup.World);
+            // The start's units are spawned before any tick: the one `--unit` names is found now.
+            foreach (var chunk in _units)
+            {
+                var ids = chunk.SimId;
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    if (ids[i].Value == options.Unit)
+                        Unit = chunk.Entities[i];
+                }
+            }
             _changes = setup.Events<ZoneChanged>();
             _every = options.Every;
             _last = options.Ticks;
             _events = options.Events;
             _output = output;
         }
+
+        /// <summary>The unit <c>--unit</c> names, found at setup; null without the option.</summary>
+        public Entity? Unit { get; }
 
         public void WriteHeader() =>
             _output.WriteLine(

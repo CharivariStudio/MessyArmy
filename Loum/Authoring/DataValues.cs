@@ -117,7 +117,7 @@ public sealed class Stat
 
 /// <summary>
 /// Names the designer picks, each with a whole number, in the order the data writes them: a
-/// gauge's <c>zones: { starving: 0, hungry: 20, fed: 50 }</c>. A class, as <see cref="IdMap{TKey, TValue}"/> is.
+/// gauge's zones' bounds, <c>{ starving: 0, hungry: 20, fed: 50 }</c> once read (decision 180). A class, as <see cref="IdMap{TKey, TValue}"/> is.
 /// </summary>
 public sealed class NameMap
 {

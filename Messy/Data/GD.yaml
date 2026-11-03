@@ -122,16 +122,20 @@
 #   Rate        { amount: 1, every: 10s }             `amount` once per `every`
 #   Stat        a path on the host: trait.field (combatant.attack, builder.rate, needs.hunger)
 #   Modifier    { stat, flat } or { stat, percent }   + optional scope
-#   Condition   { zone: happy }                       one zone of a gauge
-#               { min: satisfied, max: happy }        a range of zones; each bound optional
+#   Condition   { has: happy }                        the subject has the trait: from its
+#                                                     chain, an include, or a zone it's in
+#               { min: satisfied, max: happy }        a range of one gauge's zones; each bound
+#                                                     optional
 #               { recruited: orc }                    the faction is in the camp
 #               { is: goblin }                        goblin is in the subject's chain (its
 #                                                     unit type, faction or family)
 #               { held: true }                        the resource is in a slot
 #               { not: Condition }
-#               + optional scope (whose zone is read)
+#               { any: [Condition, ...] }             true if any is
+#               + optional scope (whose traits or zones are read)
 #               An id also takes a list, true if any matches: { is: [troll, orc] }.
-#               A list of Conditions is true if all are: [{ is: brute }, { zone: happy }].
+#               A list of Conditions is true if all are: [{ is: brute }, { has: happy }].
+#               Lists, `any` and `not` nest.
 #   Effect      a one-key map, see Events and effects
 #   scope       self (default), faction, camp, or a faction id (goblin). On a faction or the
 #               camp, a stat change or a modifier applies to each of its units; a zone reads
@@ -158,13 +162,16 @@
 # Gauges
 # - A gauge splits a stat into zones. It is written under the stat's word and key
 #   (`gauges: { needs: { hunger: {...} } }` is needs.hunger's gauge), so no `stat:`, and a stat
-#   has at most one gauge. Each zone gives its lower bound and runs to the next one, so a host is
-#   always in exactly one zone; the first must be the stat's minimum.
+#   has at most one gauge. Each zone gives its lower bound, `from`, and runs to the next one, so a
+#   host is always in exactly one zone; the first must be the stat's minimum.
 # - `margin` stops flickering: up a zone at the bound, back down only `margin` below it.
-# - Zone names are unique across gauges. Faction happiness is not authored: it is the average of
-#   its living units' needs.happiness (modifiers included).
-# - A gauge may have `while:`, read for every host that has its stat: this is how needs move
-#   happiness (a starving unit gets -20 while it starves). Request outcomes add on top.
+# - Each zone is a trait, written in the zone beside its `from`: its `look` (by `traits`'
+#   look_schema) and its words, as a named trait's (`include` too). A host in the zone has the
+#   trait, and loses it on leaving: this is how needs move happiness (a starving unit gets -20
+#   while it starves; TODO s4b: listed now, applied then). Request outcomes add on top. A zone's trait can't be included elsewhere,
+#   and holds only what a host can gain in play (`modifiers` for now).
+# - Zone names and trait ids are unique together. Faction happiness is not authored: it is the
+#   average of its living units' needs.happiness (modifiers included).
 #
 # Events and effects
 # - `on_<event>:` is a list of effects, run once, in order, when the event happens. It sits next
@@ -242,77 +249,91 @@ start:
   resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value
 
 gauges:
+  # Each zone is a trait (decision 180): a unit in it has the trait's words, and its `look` is
+  # what the player sees. TODO: names, descriptions and all values.
   needs:
     happiness:
       margin: 2                   # %; TODO: value
-      zones:                      # lower bound of each zone, in %
-        furious: 0                # 0 to 10
-        dissatisfied: 10          # 10 to 40
-        neutral: 40               # 40 to 60
-        satisfied: 60             # 60 to 90
-        happy: 90                 # 90 to 100
+      zones:                      # `from`: each zone's lower bound, in %
+        furious: { from: 0, look: { name: Furious, description: "" } }             # 0 to 10
+        dissatisfied: { from: 10, look: { name: Dissatisfied, description: "" } }  # 10 to 40
+        neutral: { from: 40, look: { name: Neutral, description: "" } }           # 40 to 60
+        satisfied: { from: 60, look: { name: Satisfied, description: "" } }       # 60 to 90
+        happy: { from: 90, look: { name: Happy, description: "" } }               # 90 to 100
 
     hunger:
       margin: 2                   # %; TODO: value
-      zones:                      # lower bound of each zone, in %; TODO: thresholds
-        starving: 0               # 0 to 20
-        hungry: 20                # 20 to 50
-        fed: 50                   # 50 to 100
-      while:
-        - when: { zone: starving }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -20 } ]
-            drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
-        - when: { zone: hungry }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -5 } ]
+      zones:                      # TODO: thresholds
+        starving:                 # 0 to 20
+          from: 0
+          look: { name: Starving, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -20 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
+        hungry:                   # 20 to 50
+          from: 20
+          look: { name: Hungry, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -5 } ]
+        fed: { from: 50, look: { name: Fed, description: "" } }            # 50 to 100
 
-    # Each zone of a need's gauge below may grant mood: `while` on a gauge applies to every host
-    # that has the stat. TODO: all values.
+    # Each zone of a need's gauge below may grant mood. TODO: all values.
 
     sleep:
       margin: 2
-      zones: { exhausted: 0, tired: 20, rested: 50 }
-      while:
-        - when: { zone: exhausted }
-          grants:
-            modifiers:
-              - { stat: needs.happiness, flat: -10 }
-              - { stat: builder.rate, percent: -50 }      # works at half speed
-        - when: { zone: rested }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: 5 } ]
+      zones:
+        exhausted:
+          from: 0
+          look: { name: Exhausted, description: "" }
+          modifiers:
+            - { stat: needs.happiness, flat: -10 }
+            - { stat: builder.rate, percent: -50 }      # works at half speed
+        tired: { from: 20, look: { name: Tired, description: "" } }
+        rested:
+          from: 50
+          look: { name: Rested, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: 5 } ]
 
     heat:
       margin: 2
-      zones: { freezing: 0, cold: 20, warm: 50 }
-      while:
-        - when: { zone: freezing }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -15 } ]
-            drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
-        - when: { zone: cold }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -5 } ]
+      zones:
+        freezing:
+          from: 0
+          look: { name: Freezing, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -15 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
+        cold:
+          from: 20
+          look: { name: Cold, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -5 } ]
+        warm: { from: 50, look: { name: Warm, description: "" } }
 
     hygiene:
       margin: 2
-      zones: { filthy: 0, dirty: 20, clean: 50 }
-      while:
-        - when: { zone: filthy }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -10 } ]
+      zones:
+        filthy:
+          from: 0
+          look: { name: Filthy, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -10 } ]
+        dirty: { from: 20, look: { name: Dirty, description: "" } }
+        clean: { from: 50, look: { name: Clean, description: "" } }
 
     joy:
       margin: 2
-      zones: { miserable: 0, bored: 20, content: 50 }
-      while:
-        - when: { zone: miserable }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: -10 } ]
-        - when: { zone: content }
-          grants:
-            modifiers: [ { stat: needs.happiness, flat: 5 } ]
+      zones:
+        miserable:
+          from: 0
+          look: { name: Miserable, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: -10 } ]
+        bored: { from: 20, look: { name: Bored, description: "" } }
+        content:
+          from: 50
+          look: { name: Content, description: "" }
+          modifiers: [ { stat: needs.happiness, flat: 5 } ]
+
+traits:                           # named traits (decisions 165 to 167); a zone's trait follows this schema too
+  look_schema:
+    name: text
+    description: text
+    icon: texture
 
 families:                         # keys match Messy.Core.Enums.FamilyType
   look_schema:                    # what each entry shows (decision 97)
@@ -673,12 +694,12 @@ buildings:
     description: "loc:buildings/goblin_market"
     icon: "sprite/buildings/goblin_market.sprite"
     faction: goblin
-    unlock_when: { zone: happy, scope: faction }
+    unlock_when: { has: happy, scope: faction }
     traits:
       constructible: { points: 1000 }                # TODO: value, requires
       destructible: { health: 1000, defense: 50 }  # TODO: values
       while:
-        - when: { zone: happy, scope: faction }  # bonuses only while the faction is happy
+        - when: { has: happy, scope: faction }  # bonuses only while the faction is happy
           scope: faction
           grants:
             modifiers:
@@ -752,15 +773,15 @@ categories:                       # resource categories; a resource `is` one
   consumable: { name: "", description: "", icon: "" }
   equipment: { name: "", description: "", icon: "" }
   relic: { name: "", description: "", icon: "" }
-  
+
 director:
   offer_every: { min: 1m, max: 3m }             # shortened by pressure
   pressure: { base: 100, per_faction: 15 }      # %; 4 factions = 160 % = offers 1.6x as often
   options: { min: 2, max: 3 }
   prefer_competing: 70                          # % chance to offer requests that compete together
-#  forget_after: 2m                              # a proposed request never offered is dropped 
+#  forget_after: 2m                              # a proposed request never offered is dropped
 #  on_ignore:
-#    - add: { stat: needs.happiness, amount: -5, scope: camp }  
+#    - add: { stat: needs.happiness, amount: -5, scope: camp }
 
 resources:
   wood:

@@ -132,7 +132,7 @@ public class AllocationTests
               sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             gauges:
               moods:
-                calm: { margin: 2, zones: { raging: 0, tense: 40, serene: 60 } }
+                calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
             """
         );
         using var sim = new Loum.Core.Sim(
@@ -161,7 +161,7 @@ public class AllocationTests
               sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             gauges:
               moods:
-                calm: { margin: 2, zones: { raging: 0, tense: 40, serene: 60 } }
+                calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
             """
         );
         using var sim = new Loum.Core.Sim(

@@ -100,6 +100,14 @@ public static class DataCommands
 
     private const int TraitColumn = 56;
 
+    /// <summary>Writes a trait list as <c>traits</c> does: one line each, indented by depth, its source in a column.</summary>
+    public static void WriteTraits(IReadOnlyList<TraitLine> lines, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentNullException.ThrowIfNull(output);
+        WriteLines(lines, 1, output);
+    }
+
     private static void WriteLines(IReadOnlyList<TraitLine> lines, int depth, TextWriter output)
     {
         foreach (var line in lines)

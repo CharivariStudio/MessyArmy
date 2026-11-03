@@ -226,8 +226,14 @@ factions:
     traits:
       while:
         - when: { has: furious, scope: faction }   # read on the unit's faction (its average)
-          scope: self                              # who gets the grants: the unit (the default)
-          grants: { include: [fear] }
+          grants: { include: [fear] }              # held by the unit itself (scope: self, the default)
+  goblin_market_like:
+    traits:
+      while:
+        - when: { has: happy, scope: faction }
+          grants:                                  # several blocks, each with its receiver
+            - { scope: faction, modifiers: [ { stat: builder.rate, percent: 10 } ] }
+            - { include: [busy] }
 ```
 
 - **The condition** (`when`) is one of:
@@ -243,11 +249,13 @@ factions:
     Add `margin: 2` so it doesn't flicker: `below 20, margin 2` turns on under 20 and off at 22.
   - `{ not: Condition }`, `{ any: [Condition, ...] }`, and a list `[Condition, ...]`, true when
     all are. They nest.
-- **`scope`** says whose traits a condition reads, and, beside `grants`, who holds them: `self`
-  (the default), `type` (its unit type), `faction`, `family`, or one template named with its
-  section, `factions.goblin`. A scope on a condition reaches every condition inside it; the
+- **`scope`** says whose traits a condition reads, and, in a grants block, who holds that block:
+  `self` (the default), `type` (its unit type), `faction`, `family`, or one template named with
+  its section, `factions.goblin`. A scope on a condition reaches every condition inside it; the
   nearest one wins. On a faction or a family, a zone reads the average of its units.
-- **`grants`** holds what can come and go in play: `modifiers`, and named traits with `include`
+- **`grants`** is one block, or a list of blocks to give several receivers the same condition.
+  A `while` written on a family or a faction is held by each unit below it.
+- **A grants block** holds what can come and go in play: `modifiers`, and named traits with `include`
   (themselves holding only that). Other words, zones' traits and a `while` directly in `grants`
   are refused; put a `while` in a named trait and include that trait.
 - A trait can't grant itself back through `while`s (A grants B, whose `while` grants A): the

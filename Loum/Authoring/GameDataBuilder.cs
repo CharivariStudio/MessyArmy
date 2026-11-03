@@ -21,6 +21,7 @@ public sealed class GameDataBuilder
     private readonly HashSet<ConditionOp> _ops = new(ReferenceEqualityComparer.Instance); // the condition operations made
     private readonly HashSet<WhileScope> _scopes = new(ReferenceEqualityComparer.Instance); // the scopes made, beside Self and Type
     private readonly HashSet<WhileRule> _whiles = new(ReferenceEqualityComparer.Instance); // those While made
+    private readonly HashSet<WhileGrant> _grants = new(ReferenceEqualityComparer.Instance); // the blocks Grant made
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
     private readonly HashSet<(Type Section, int Index)> _given = [];
@@ -323,18 +324,42 @@ public sealed class GameDataBuilder
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1.</exception>
     public ConditionOp Any(int count) => Combine(ConditionCode.Any, count);
 
+    /// <summary>One block of a <c>while</c>'s grants (decision 212): what <paramref name="receiver"/> holds while it's true.</summary>
+    /// <exception cref="ArgumentException">
+    /// The receiver or the grants aren't this builder's, or the grants hold a word or a <c>while</c>
+    /// (decision 154: what can be gained in play is modifiers and named traits).
+    /// </exception>
+    public WhileGrant Grant(WhileScope receiver, Words grants)
+    {
+        Open();
+        if (grants.Data is not { Owner: var owner } data || !ReferenceEquals(owner, this))
+            throw new ArgumentException("The grants aren't this builder's: make them with its Traits.", nameof(grants));
+        if (
+            data.Whiles.Count > 0
+            || _shapes.Words.AsValueEnumerable().Any(w => w.Writes(data).AsValueEnumerable().Any())
+        )
+        {
+            throw new ArgumentException(
+                "A `while` grants modifiers and named traits (decision 154): no word, no `while`.",
+                nameof(grants)
+            );
+        }
+
+        return Made(_grants, new WhileGrant(Scoped(receiver), data));
+    }
+
     /// <summary>
-    /// A <c>while</c> (decision 196): <paramref name="grants"/> held by <paramref name="receiver"/>
-    /// while <paramref name="when"/>, in postfix order (decision 204), is true.
+    /// A <c>while</c> (decision 196): each of <paramref name="grants"/> held by its receiver while
+    /// <paramref name="when"/>, in postfix order (decision 204), is true.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// An operation, the receiver or the grants aren't this builder's; the operations don't leave
-    /// exactly one truth; or the grants hold a word or a <c>while</c> (decision 154: what can be
-    /// gained in play is modifiers and named traits).
+    /// An operation or a block isn't this builder's, there's no block, or the operations don't
+    /// leave exactly one truth.
     /// </exception>
-    public WhileRule While(ConditionOp[] when, WhileScope receiver, Words grants)
+    public WhileRule While(ConditionOp[] when, WhileGrant[] grants)
     {
         ArgumentNullException.ThrowIfNull(when);
+        ArgumentNullException.ThrowIfNull(grants);
         Open();
         var truths = 0;
         foreach (var op in when)
@@ -366,20 +391,15 @@ public sealed class GameDataBuilder
                 nameof(when)
             );
         }
-        if (grants.Data is not { Owner: var owner } data || !ReferenceEquals(owner, this))
-            throw new ArgumentException("The grants aren't this builder's: make them with its Traits.", nameof(grants));
-        if (
-            data.Whiles.Count > 0
-            || _shapes.Words.AsValueEnumerable().Any(w => w.Writes(data).AsValueEnumerable().Any())
-        )
+        if (grants.Length == 0)
+            throw new ArgumentException("A `while` grants at least one block.", nameof(grants));
+        foreach (var grant in grants)
         {
-            throw new ArgumentException(
-                "A `while` grants modifiers and named traits (decision 154): no word, no `while`.",
-                nameof(grants)
-            );
+            if (grant is null || !_grants.Contains(grant))
+                throw new ArgumentException("A block isn't this builder's: make it with its Grant.", nameof(grants));
         }
 
-        return Made(_whiles, new WhileRule([.. when], Scoped(receiver), data, default)); // a copy: the rule stays as checked
+        return Made(_whiles, new WhileRule([.. when], [.. grants], default)); // copies: the rule stays as checked
     }
 
     private ConditionOp Threshold(ConditionCode code, Stat stat, long bound, long margin, WhileScope scope)

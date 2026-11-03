@@ -244,9 +244,10 @@ internal sealed partial class ContentCode
         return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}], [{whiles}])";
     }
 
-    // A `while` (decision 196) as the builder makes it: its operations in postfix order, its receiver, its grants.
+    // A `while` (decision 196) as the builder makes it: its operations in postfix order, then one
+    // Grant per block, its receiver and its traits (decision 212).
     private string While(WhileRule rule) =>
-        $"{Builder}.While([{rule.When.AsValueEnumerable().Select(Op).JoinToString(", ")}], {Scope(rule.Receiver)}, {Traits(rule.Grants)})";
+        $"{Builder}.While([{rule.When.AsValueEnumerable().Select(Op).JoinToString(", ")}], [{rule.Grants.AsValueEnumerable().Select(g => $"{Builder}.Grant({Scope(g.Receiver)}, {Traits(g.Traits)})").JoinToString(", ")}])";
 
     private string Op(ConditionOp op) =>
         op.Code switch

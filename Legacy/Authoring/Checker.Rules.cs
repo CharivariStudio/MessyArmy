@@ -301,12 +301,28 @@ public sealed partial class Checker
         foreach (var item in list.Children)
         {
             if (AsMap(item, what) is not { } entry) continue;
-            Fields(entry, ["when", "scope", "grants"], what);
+            Fields(entry, ["when", "grants"], what);
             if (Yaml.Get(entry, "when") is { } when) Condition(when, $"{what}.when");
             else _d.Error(item, $"{what}: missing `when`");
-            if (Yaml.Get(entry, "scope") is { } scope) Scope(scope, $"{what}.scope");
-            if (Yaml.Get(entry, "grants") is { } grants) Traits(grants, HostLevel.Instance, $"{what}.grants");
-            else _d.Error(item, $"{what}: missing `grants`");
+            if (Yaml.Get(entry, "grants") is not { } grants)
+            {
+                _d.Error(item, $"{what}: missing `grants`");
+                continue;
+            }
+            // Decision 212: a block, or a list of blocks, each with its receiver; decision 211: `stacks`.
+            IEnumerable<YamlNode> blocks = grants is YamlSequenceNode many ? many.Children : [grants];
+            foreach (var block in blocks)
+            {
+                if (AsMap(block, $"{what}.grants") is not { } map) continue;
+                if (Yaml.Get(map, "scope") is { } scope) Scope(scope, $"{what}.grants.scope");
+                if (Yaml.Get(map, "stacks") is { } stacks) Number(stacks, UnitKind.Integer, $"{what}.grants.stacks");
+                var words = new YamlMappingNode();
+                foreach (var (key, keyNode, value) in Yaml.Pairs(map))
+                {
+                    if (key is not ("scope" or "stacks")) words.Add(keyNode, value);
+                }
+                Traits(words, HostLevel.Instance, $"{what}.grants");
+            }
         }
     }
 
@@ -379,6 +395,8 @@ public sealed partial class Checker
         if (condition.Children.Count == 0) _d.Error(node, $"{what}: empty condition");
         foreach (var (key, keyNode, value) in Yaml.Pairs(condition))
         {
+            // A threshold (decisions 202 and 207): the new loader checks its stat, bound and margin.
+            if (key is "stat" or "at_least" or "below" or "margin") continue;
             if (!Vocabulary.Conditions.TryGetValue(key, out var word))
             {
                 _d.Error(keyNode, $"{what}: unknown condition `{key}`");

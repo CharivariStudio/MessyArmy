@@ -371,4 +371,39 @@ public sealed class WorkersTests
 
         Assert.InRange(allocated, 3_000, 3_400); // three workers' arrays, each a little over 1 000 bytes
     }
+
+    // Sleeps on every worker but the caller's, then counts its part: a pass returning early misses some.
+    private sealed class Slow : IPartJob
+    {
+        private int _rows;
+
+        public int Rows => Volatile.Read(ref _rows);
+
+        public void Run(Query.Chunk part, int tag, int worker)
+        {
+            if (worker != 0)
+                Thread.Sleep(2);
+            Interlocked.Add(ref _rows, part.Count);
+        }
+    }
+
+    [Fact]
+    public void Passes_of_changing_widths_each_wait_for_every_worker()
+    {
+        // One pool, passes of 4, 2, 3 and 1 workers in turn: the barrier counts one release a
+        // worker each pass, so a count left over would let a later pass return while a worker
+        // still reads its set.
+        using var workers = new Workers(4, rowsPerWorker: 10);
+        var set = new ChunkSet();
+        foreach (var rows in new[] { 40, 20, 40, 30, 10, 40, 20 })
+        {
+            using var world = NewWorld(rows);
+            using var query = Values(world);
+            var job = new Slow();
+
+            workers.Run(query, 0, set, job);
+
+            Assert.Equal(rows, job.Rows); // every part done before Run returned
+        }
+    }
 }

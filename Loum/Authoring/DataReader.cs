@@ -471,7 +471,7 @@ internal sealed class DataReader
         return (stat, known);
     }
 
-    // `while: [ { when: Condition, scope: faction, grants: { include: [berserk] } } ]` (decision 196).
+    // `while: [ { when: Condition, grants: { scope: faction, include: [berserk] } } ]` (decisions 196 and 212).
     private void ReadWhiles(DataNode node, TraitsData traits)
     {
         if (node is not DataList list)
@@ -486,26 +486,36 @@ internal sealed class DataReader
         {
             if (item is not DataMap map)
             {
-                Diagnostics.Error(item.Range, "A `while` is `{ when, grants }`, with an optional `scope`.");
+                Diagnostics.Error(
+                    item.Range,
+                    "A `while` is `{ when, grants }`, each grants block with an optional `scope`."
+                );
                 continue;
             }
             foreach (var (name, _) in map.Pairs)
             {
-                if (name.Text is not ("when" or "scope" or "grants"))
-                    Diagnostics.Error(name.Range, $"A `while` has `when`, `scope` and `grants`, not `{name.Text}`.");
+                if (name.Text == "scope")
+                {
+                    Diagnostics.Error(
+                        name.Range,
+                        "A receiver is written in its grants (decision 212): `grants: { scope: faction, modifiers: [...] }`."
+                    );
+                }
+                else if (name.Text is not ("when" or "grants"))
+                {
+                    Diagnostics.Error(name.Range, $"A `while` has `when` and `grants`, not `{name.Text}`.");
+                }
             }
             if (map.Get("when") is not { } when || map.Get("grants") is not { } grants)
             {
                 Diagnostics.Error(item.Range, "A `while` needs its `when` and its `grants`.");
                 continue;
             }
-            var receiver = map.Get("scope") is { } scope ? ReadScope(scope) : WhileScope.Self;
             var ops = new List<ConditionOp>();
             var read = ReadCondition(when, WhileScope.Self, ops);
-            var granted = new TraitsData();
-            ReadGrants(grants, granted);
-            if (read && receiver is not null)
-                traits.Whiles.Add(new WhileRule(ops, receiver, granted, item.Range));
+            var blocks = ReadGrants(grants);
+            if (read && blocks is not null)
+                traits.Whiles.Add(new WhileRule(ops, blocks, item.Range));
         }
     }
 
@@ -788,18 +798,58 @@ internal sealed class DataReader
         return null;
     }
 
-    // `grants: { modifiers: [...], include: [berserk] }`: what can be gained in play (decision 154).
-    private void ReadGrants(DataNode node, TraitsData granted)
+    // `grants: { include: [berserk] }`, or a list of such blocks each with its receiver (decision
+    // 212): `[ { scope: faction, modifiers: [...] }, { include: [busy] } ]`. Null when a receiver
+    // was refused (reported): the rule is then left out.
+    private List<WhileGrant>? ReadGrants(DataNode node)
     {
-        if (node is not DataMap map)
+        IReadOnlyList<DataNode> items = node is DataList list ? list.Items : [node];
+        if (items.Count == 0)
         {
-            Diagnostics.Error(node.Range, "`grants` is a map: `grants: { include: [berserk] }`.");
-            return;
+            Diagnostics.Error(node.Range, "An empty list of grants: write at least one block.");
+            return null;
         }
+        var blocks = new List<WhileGrant>();
+        var all = true;
+        foreach (var item in items)
+        {
+            if (item is not DataMap map)
+            {
+                Diagnostics.Error(
+                    item.Range,
+                    "`grants` is a block, `{ include: [berserk] }`, or a list of them, each with an optional `scope`."
+                );
+                all = false;
+                continue;
+            }
+            var receiver = map.Get("scope") is { } scope ? ReadScope(scope) : WhileScope.Self;
+            var granted = new TraitsData();
+            ReadGrantBlock(map, granted);
+            if (receiver is null)
+                all = false;
+            else
+                blocks.Add(new WhileGrant(receiver, granted));
+        }
+        return all ? blocks : null;
+    }
+
+    // One block: what can be gained in play (decision 154), beside its `scope`.
+    private void ReadGrantBlock(DataMap map, TraitsData granted)
+    {
         foreach (var pair in map.Pairs)
         {
             switch (pair.Key.Text)
             {
+                case "scope":
+                    break;
+                case "stacks":
+                    // Decision 211: decided, read with templates in c1d.
+                    Diagnostics.NotImplemented(
+                        pair.Key.Range,
+                        "while.grants.stacks",
+                        "`stacks` is decided (decision 211) and not read yet"
+                    );
+                    break;
                 case Include:
                     ReadIncludes(pair.Value, granted);
                     break;

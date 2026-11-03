@@ -113,17 +113,17 @@ public sealed class WhilesTests
     [InlineData("scope: units.grunt,", "units.grunt")]
     public void A_receiver_is_a_level_of_the_chain_or_a_named_template(string scope, string text)
     {
-        var data = TestSims.Load(Family($"{{ when: {{ has: berserk }}, {scope} grants: {{ include: [berserk] }} }}"));
+        var data = TestSims.Load(Family($"{{ when: {{ has: berserk }}, grants: {{ {scope} include: [berserk] }} }}"));
 
-        Assert.Equal(text, Rule(data).Receiver.Text(data));
+        Assert.Equal(text, Assert.Single(Rule(data).Grants).Receiver.Text(data));
     }
 
     [Theory]
     // The item.
-    [InlineData("[ x ]", "A `while` is `{ when, grants }`, with an optional `scope`.")]
+    [InlineData("[ x ]", "A `while` is `{ when, grants }`, each grants block with an optional `scope`.")]
     [InlineData(
         "[ { when: { has: berserk }, grants: { include: [berserk] }, on: 1 } ]",
-        "A `while` has `when`, `scope` and `grants`, not `on`."
+        "A `while` has `when` and `grants`, not `on`."
     )]
     [InlineData("[ { when: { has: berserk } } ]", "A `while` needs its `when` and its `grants`.")]
     [InlineData("x", "`while` is a list: `while: [ { when: { has: furious }, grants: { include: [berserk] } } ]`.")]
@@ -199,15 +199,18 @@ public sealed class WhilesTests
         "`factoin` isn't a scope: did you mean `faction`?"
     )]
     [InlineData(
-        "[ { when: { has: berserk }, scope: clan, grants: {} } ]",
+        "[ { when: { has: berserk }, grants: { scope: clan } } ]",
         "`clan` isn't a scope: write `self`, `type`, `faction`, `family`, or a template as `factions.goblin` (decision 205)."
     )]
     [InlineData(
-        "[ { when: { has: berserk }, scope: \"self\", grants: {} } ]",
+        "[ { when: { has: berserk }, grants: { scope: \"self\" } } ]",
         "A scope is a word: `self`, `type`, `faction`, or a template as `factions.goblin`."
     )]
     // Grants (decision 154).
-    [InlineData("[ { when: { has: berserk }, grants: x } ]", "`grants` is a map: `grants: { include: [berserk] }`.")]
+    [InlineData(
+        "[ { when: { has: berserk }, grants: x } ]",
+        "`grants` is a block, `{ include: [berserk] }`, or a list of them, each with an optional `scope`."
+    )]
     [InlineData(
         "[ { when: { has: berserk }, grants: { mobile: { speed: 2 } } } ]",
         "`mobile` can't be gained in play yet (decision 154): `grants` holds `modifiers` and named traits (`include`)."
@@ -323,20 +326,25 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(
             Family(
-                "{ when: { has: berserk, scope: faction }, scope: type, grants: { include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] } }"
+                "{ when: { has: berserk, scope: faction }, grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { include: [calm_down] } ] }"
             )
         );
 
         var dump = data.Dump();
-        Assert.Contains("families.brute.traits.while[0]: when { has: berserk, scope: faction }, scope: type\n", dump);
-        Assert.Contains("families.brute.traits.while[0].grants.include: berserk\n", dump);
-        Assert.Contains("families.brute.traits.while[0].grants.modifiers: moods.calm flat 500\n", dump);
+        Assert.Contains("families.brute.traits.while[0]: when { has: berserk, scope: faction }\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[0].scope: type\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[0].include: berserk\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[0].modifiers: moods.calm flat 500\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[1].scope: self\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[1].include: calm_down\n", dump);
 
         var line = Assert.Single(data.TraitTree(data.Find<FamilyEntry>("brute")));
-        Assert.Equal("while: when { has: berserk, scope: faction }, scope: type", line.Text);
+        Assert.Equal("while: when { has: berserk, scope: faction }", line.Text);
+        // The type's block under a line naming it; the unit's own (self) directly below the `while`.
+        Assert.Equal(["to type", "calm_down"], line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray());
         Assert.Equal(
             ["modifier: moods.calm flat 500", "berserk"],
-            line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
+            line.Children[0].Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
         );
     }
 
@@ -345,8 +353,8 @@ public sealed class WhilesTests
     {
         var text = Family(
             """
-            { when: [ { is: units.grunt }, { any: [ { has: berserk, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], scope: type, grants: { include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] } },
-            { when: { max: tense }, scope: family, grants: { include: [calm_down] } }
+            { when: [ { is: units.grunt }, { any: [ { has: berserk, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
+            { when: { max: tense }, grants: { scope: family, include: [calm_down] } }
             """.ReplaceLineEndings(" ")
         );
         var loaded = TestSims.Load(text);
@@ -362,17 +370,17 @@ public sealed class WhilesTests
         var builder = Builder();
         var traits = builder.Section<TraitEntry>(["berserk"]);
         var has = builder.Has(traits[0], WhileScope.Self);
-        var grants = builder.Traits([], [traits[0]]);
+        var grant = builder.Grant(WhileScope.Self, builder.Traits([], [traits[0]]));
 
-        Assert.Throws<ArgumentException>(() => builder.While([has, has], WhileScope.Self, grants)); // two truths
-        Assert.Throws<ArgumentException>(() => builder.While([builder.Not()], WhileScope.Self, grants)); // nothing to negate
-        Assert.Throws<ArgumentException>(() => builder.While([has, builder.All(2)], WhileScope.Self, grants)); // two to combine, one there
+        Assert.Throws<ArgumentException>(() => builder.While([has, has], [grant])); // two truths
+        Assert.Throws<ArgumentException>(() => builder.While([builder.Not()], [grant])); // nothing to negate
+        Assert.Throws<ArgumentException>(() => builder.While([has, builder.All(2)], [grant])); // two to combine, one there
         var other = Builder();
         var theirs = other.Has(other.Section<TraitEntry>(["x"])[0], WhileScope.Self); // valid on its own builder
-        var foreign = Assert.Throws<ArgumentException>(() => builder.While([theirs], WhileScope.Self, grants));
+        var foreign = Assert.Throws<ArgumentException>(() => builder.While([theirs], [grant]));
         Assert.StartsWith("An operation isn't this builder's", foreign.Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.Any(0));
-        Assert.NotNull(builder.While([has, builder.Not()], WhileScope.Self, grants));
+        Assert.NotNull(builder.While([has, builder.Not()], [grant]));
     }
 
     [Fact]
@@ -381,15 +389,20 @@ public sealed class WhilesTests
         var builder = Builder();
         var traits = builder.Section<TraitEntry>(["berserk"]);
         var has = builder.Has(traits[0], WhileScope.Self);
-        var inner = builder.While([has], WhileScope.Self, builder.Traits([], [traits[0]]));
+        var inner = builder.While([has], [builder.Grant(WhileScope.Self, builder.Traits([], [traits[0]]))]);
 
         Assert.Throws<ArgumentException>(() =>
-            builder.While([has], WhileScope.Self, builder.Traits([builder.Word(new MobileData { Speed = 2 })]))
+            builder.Grant(WhileScope.Self, builder.Traits([builder.Word(new MobileData { Speed = 2 })]))
         );
+        Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, builder.Traits([], [], [], [inner])));
+        Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, Builder().Traits([])));
+        Assert.Throws<ArgumentException>(() => builder.While([has], [])); // no block
         Assert.Throws<ArgumentException>(() =>
-            builder.While([has], WhileScope.Self, builder.Traits([], [], [], [inner]))
-        );
-        Assert.Throws<ArgumentException>(() => builder.While([has], WhileScope.Self, Builder().Traits([])));
+            builder.Grant(Builder().Scope("faction"), builder.Traits([], [traits[0]]))
+        ); // another builder's receiver
+        Assert.Throws<ArgumentException>(() =>
+            builder.While([has], [Builder().Grant(WhileScope.Self, Builder().Traits([]))])
+        ); // another builder's
     }
 
     [Fact]
@@ -456,7 +469,7 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(Family("{ when: { has: berserk }, grants: { include: [berserk] } }"));
 
-        var granted = Rule(data).Grants.Baked;
+        var granted = Assert.Single(Rule(data).Grants).Traits.Baked;
         Assert.Equal("moods.grit flat 1000", Assert.Single(granted.Modifiers).ToString());
     }
 
@@ -479,7 +492,16 @@ public sealed class WhilesTests
     }
 
     [Theory]
-    [InlineData("[ { when: { has: berserk }, scope: clan, grants: {} } ]", "`clan` isn't a scope")]
+    [InlineData(
+        "[ { when: { has: berserk }, grants: [ { include: [berserk] }, { scope: clan } ] } ]",
+        "`clan` isn't a scope"
+    )]
+    [InlineData(
+        "[ { when: { has: berserk }, scope: faction, grants: {} } ]",
+        "A receiver is written in its grants (decision 212)"
+    )]
+    [InlineData("[ { when: { has: berserk }, grants: [] } ]", "An empty list of grants")]
+    [InlineData("[ { when: { has: berserk }, grants: [ x ] } ]", "`grants` is a block")]
     [InlineData("[ { when: { scope: faction }, grants: {} } ]", "One condition a map")]
     public void A_receiver_or_a_condition_wrong_on_its_own_is_an_error(string whiles, string error) =>
         Assert.Contains(
@@ -500,5 +522,16 @@ public sealed class WhilesTests
         var builder = Builder();
         var gauges = builder.Section<GaugeEntry>(["moods.calm"]);
         Assert.Throws<ArgumentException>(() => builder.Scope(gauges[0]));
+    }
+
+    [Fact]
+    public void Stacks_is_decided_and_not_read_yet()
+    {
+        var load = Load(Family("{ when: { has: berserk }, grants: { include: [berserk], stacks: 5 } }"));
+
+        Assert.Contains(
+            load.Diagnostics,
+            static d => d.Severity == Severity.New && d.Message == "`stacks` is decided (decision 211) and not read yet"
+        );
     }
 }

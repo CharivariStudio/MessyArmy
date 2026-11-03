@@ -28,7 +28,8 @@ internal interface IPartJob
 /// The one place Loum makes threads (rule D4 keeps them out of every other file of the sim).
 /// Each thread starts the first time a pass needs it, so a sim whose passes never split makes
 /// none; a started thread lives until <see cref="Dispose"/>, which its owner must call. Waiting
-/// allocates nothing: semaphores, which spin a little before they sleep, and a countdown.
+/// allocates nothing: semaphores, which spin a little before they sleep, each made with its lock
+/// (a <c>CountdownEvent</c> made its lock the first time it blocked, inside some later tick).
 /// </remarks>
 internal sealed class Workers : IDisposable
 {
@@ -38,7 +39,7 @@ internal sealed class Workers : IDisposable
     private readonly int _rowsPerWorker;
     private readonly Thread?[] _threads; // workers 1 and on, each made when first needed; the sim's thread is worker 0
     private readonly SemaphoreSlim[] _start; // one per thread: released when it has a range to run
-    private readonly CountdownEvent _done = new(0); // the threads still running their range
+    private readonly SemaphoreSlim _done = new(0); // released once by each worker done with its range
     private readonly Exception?[] _errors; // what each worker threw during the pass
     private readonly long[] _allocated; // what each worker allocated during the pass (decision 188)
 
@@ -141,7 +142,6 @@ internal sealed class Workers : IDisposable
             if (used > 1)
             {
                 SplitPasses++;
-                _done.Reset(used - 1);
                 for (var w = 1; w < used; w++)
                     _start[w - 1].Release();
             }
@@ -157,7 +157,8 @@ internal sealed class Workers : IDisposable
 
             if (used > 1)
             {
-                _done.Wait(); // the others still read the set: never return before them
+                for (var w = 1; w < used; w++)
+                    _done.Wait(); // the others still read the set: never return before them
                 var allocated = 0L;
                 for (var w = 1; w < used; w++)
                     allocated += _allocated[w];
@@ -249,7 +250,7 @@ internal sealed class Workers : IDisposable
             }
 
             _allocated[worker] = GC.GetAllocatedBytesForCurrentThread() - before; // decision 188
-            _done.Signal();
+            _done.Release();
         }
     }
 

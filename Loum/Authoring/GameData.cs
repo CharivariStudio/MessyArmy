@@ -727,8 +727,11 @@ public sealed class GameData
         {
             foreach (var rule in block.Whiles)
             {
-                if (rule.Grants.Includes.Count > 0)
-                    _ = Expand(rule.Grants, -1);
+                foreach (var grant in rule.Grants)
+                {
+                    if (grant.Traits.Includes.Count > 0)
+                        _ = Expand(grant.Traits, -1);
+                }
             }
         }
         CheckWhiles(error);
@@ -823,7 +826,7 @@ public sealed class GameData
                         }
                     }
                 }
-                foreach (var (trait, at) in rule.Grants.Includes)
+                foreach (var (trait, at) in rule.Grants.AsValueEnumerable().SelectMany(static g => g.Traits.Includes))
                 {
                     if (ZoneOf(trait, out var zone))
                     {
@@ -855,7 +858,10 @@ public sealed class GameData
         {
             grants[t] = [];
             foreach (var rule in TraitsOf(typeof(TraitEntry), t)?.Whiles ?? [])
-                grants[t].AddRange(rule.Grants.Includes);
+            {
+                foreach (var grant in rule.Grants)
+                    grants[t].AddRange(grant.Traits.Includes);
+            }
         }
         var state = new int[traitTable.Keys.Count]; // 0: not seen, 1: on the path, 2: done
         var path = new List<int>();
@@ -981,7 +987,16 @@ public sealed class GameData
         // Decision 196: each `while`, its grants below it (they're held only while it's true: never replacing).
         foreach (var rule in traits.Whiles)
         {
-            var granted = Block(rule.Grants, source, "granted", [], [], [], repeat); // its traits granted, not included
+            var granted = new List<TraitLine>();
+            foreach (var grant in rule.Grants)
+            {
+                // Its traits granted, not included; a block for another receiver under a line naming it (decision 212).
+                var block = Block(grant.Traits, source, "granted", [], [], [], repeat);
+                if (grant.Receiver.Kind == WhileScope.ScopeKind.Self)
+                    granted.AddRange(block);
+                else
+                    granted.Add(new TraitLine($"to {grant.Receiver.Text(this)}", source, block, false));
+            }
             lines.Add(new TraitLine($"while: {rule.Text(this)}", source, granted, false));
         }
         var ids = Ids<TraitEntry>().ToArray();

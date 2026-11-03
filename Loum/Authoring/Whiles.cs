@@ -189,15 +189,33 @@ public sealed class ConditionOp
 }
 
 /// <summary>
-/// One <c>while</c> (decision 196): <see cref="Grants"/> held by <see cref="Receiver"/> while
-/// <see cref="When"/> is true. Written in a block of words, an entry's or a named trait's.
+/// One block of a <c>while</c>'s grants (decision 212): what <see cref="Receiver"/> holds while
+/// the condition is true. Made by the loader or a builder's <c>Grant</c>.
+/// </summary>
+public sealed class WhileGrant
+{
+    internal WhileGrant(WhileScope receiver, TraitsData traits)
+    {
+        Receiver = receiver;
+        Traits = traits;
+    }
+
+    /// <summary>Who holds it: the entity itself by default.</summary>
+    internal WhileScope Receiver { get; }
+
+    /// <summary>What it holds: modifiers and named traits (decision 154: what can be gained in play).</summary>
+    internal TraitsData Traits { get; }
+}
+
+/// <summary>
+/// One <c>while</c> (decision 196): each of its <see cref="Grants"/> held by its receiver while
+/// <see cref="When"/> is true (decision 212). Written in a block of words, an entry's or a named trait's.
 /// </summary>
 public sealed class WhileRule
 {
-    internal WhileRule(IReadOnlyList<ConditionOp> when, WhileScope receiver, TraitsData grants, SourceRange at)
+    internal WhileRule(IReadOnlyList<ConditionOp> when, IReadOnlyList<WhileGrant> grants, SourceRange at)
     {
         When = when;
-        Receiver = receiver;
         Grants = grants;
         At = at;
     }
@@ -205,19 +223,12 @@ public sealed class WhileRule
     /// <summary>The condition, in postfix order (decision 204).</summary>
     internal IReadOnlyList<ConditionOp> When { get; }
 
-    /// <summary>Who holds the grants: the entity itself by default.</summary>
-    internal WhileScope Receiver { get; }
-
-    /// <summary>What it grants while true: modifiers and named traits (decision 154: what can be gained in play).</summary>
-    internal TraitsData Grants { get; }
+    /// <summary>What it grants while true, one block a receiver, at least one.</summary>
+    internal IReadOnlyList<WhileGrant> Grants { get; }
 
     /// <summary>Where it's written; nothing for a builder's.</summary>
     internal SourceRange At { get; }
 
-    /// <summary>The rule as the data writes it, in one line: <c>when { has: furious } → self: include berserk</c>.</summary>
-    internal string Text(GameData data)
-    {
-        var when = ConditionOp.Text(When, data) ?? "(broken condition)";
-        return $"when {when}{(Receiver.Kind == WhileScope.ScopeKind.Self ? "" : $", scope: {Receiver.Text(data)}")}";
-    }
+    /// <summary>The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>.</summary>
+    internal string Text(GameData data) => $"when {ConditionOp.Text(When, data) ?? "(broken condition)"}";
 }

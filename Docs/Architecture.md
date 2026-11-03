@@ -1515,18 +1515,19 @@ back into C# everywhere.
   of that mark. Set aside: profiles now (keyed on zones, reworked twice) and profiles never (72
   MB a tick at 1M units, against decision 49's budget at scale).
 - **c1, the first conditional-traits slice: `while` at any level** (decided 2026-11-03, decision
-  196). `while: [{ when: Condition, scope, grants }]` as `GD.yaml` writes it: a condition read on
-  a subject and grants held by a receiver while it's true, either of them at any level of the
-  template chain (the unit itself, its unit type, its faction, its family, the camp, or a named
-  one such as `goblin`). Conditions: `has`, `is`, `min`/`max` over a gauge's zones, `not`, `any`
-  and lists; a template's zone reads the average of its living units' value as read, as the data
-  header says, so `{ has: happy, scope: faction }` is "the faction's average happiness is in
-  happy". Grants: named traits and modifiers; on a template, they reach every unit below it.
-  Evaluated on change, through decision 195's mark, never by polling; grants show in the
-  receiver's trait list with their source (decision 178). Left for later slices: `held` (items
-  in slots), `recruited`, and effects adding traits. Set aside: c1 on a unit about itself only
-  (the goblin market, the example the data already has, waiting for a second slice) and every
-  condition polled each tick (a cost per unit and condition every tick, against decision 195).
+  196; the receiver moved onto each grants block: decision 212). `while: [{ when: Condition, scope,
+  grants }]` as `GD.yaml` writes it: a condition read on a subject and grants held by a receiver
+  while it's true, either of them at any level of the template chain (the unit itself, its unit
+  type, its faction, its family, the camp, or a named one such as `goblin`). Conditions: `has`,
+  `is`, `min`/`max` over a gauge's zones, `not`, `any` and lists; a template's zone reads the
+  average of its living units' value as read, as the data header says, so `{ has: happy, scope:
+  faction }` is "the faction's average happiness is in happy". Grants: named traits and modifiers;
+  on a template, they reach every unit below it. Evaluated on change, through decision 195's mark,
+  never by polling; grants show in the receiver's trait list with their source (decision 178). Left
+  for later slices: `held` (items in slots), `recruited`, and effects adding traits. Set aside: c1
+  on a unit about itself only (the goblin market, the example the data already has, waiting for a
+  second slice) and every condition polled each tick (a cost per unit and condition every tick,
+  against decision 195).
 - **Gauges are lowered by the bake into thresholds and generic `while`s: one mechanism in the
   engine** (decided 2026-11-03, decision 198; built in c1). Designers keep gauges and zones;
   under the hood a gauge is its ordered thresholds, each with the gauge's margin and one bit of
@@ -1698,6 +1699,59 @@ back into C# everywhere.
   sources at every evaluation (no memory, but a cost per source and no change point to listen
   to, against decision 195) and a bitmap for traits changing in play only, the template's read
   from its sources (a few bits saved for two paths to test).
+- **A unit has the traits its templates hold** (decided 2026-11-03, decision 210; built in
+  c1c). `has: rage` on a unit tests its own bit, then its unit type's, its faction's and its
+  family's: four tests at most, a chain being short and fixed. As decision 154 says, a trait on
+  a template is one instance there, whatever the units below: a template gaining or losing one
+  writes no unit's bitmap, and only the `while`s reading it are re-evaluated, through the
+  dependency index (decision 200), split over the workers. The inspector lists it with its
+  source (`rage`, held by `brute (families)`), and its modifiers reach the units as a template's
+  always do (decision 153). Set aside: the template's bits copied into each unit's (one bit
+  test, but a million writes when a family flips, and two places to keep in step) and `has`
+  reading its scope's own bits only (a unit with the modifiers of a trait it doesn't have,
+  against decision 154 and the inspector).
+- **A `while`'s receivers are on its grants: one condition, several receivers** (decided
+  2026-11-03, decision 212; changes decisions 196 and 205's item-level `scope`). `grants` is a
+  block or a list of blocks, each with an optional `scope`, `self` by default: `grants: [ {
+  scope: faction, modifiers: [...] }, { include: [busy_market] } ]`. A single map stays one
+  block for `self`, so `grants: { include: [berserk] }` reads as before; the `scope` beside
+  `when` goes, the receiver written once, next to what it receives. The engine keeps one `while`
+  with its (receiver, grants) pairs, its condition evaluated once for all. Set aside: grants
+  keyed by receiver (`grants: { faction: {...} }`, scope words beside a block's words at one
+  level, ambiguous) and the item-level `scope` kept (the condition repeated, and evaluated
+  again, for each receiver).
+- **Thresholds are evaluated in c1c, with a test user in the data** (decided 2026-11-03,
+  decision 213). c1c lowers each threshold of a `while` into a hidden zone the threshold pass
+  checks every tick (decision 198), with its bit of memory per entity for the margin (decision
+  202), shared by every `while` testing the same one, so conditions are whole from c1c on.
+  `GD.yaml`'s goblin faction gains its first user: `{ stat: needs.joy, at_least: 90, margin: 2
+  }` grants `cheerful` (happiness +5 %, a placeholder). A `while` written on a template is held
+  by each unit below it, its `self` the unit, as the brute's and this one say. Set aside:
+  thresholds when a datum first uses one (the user's choice: conditions whole sooner, a test
+  user written for it) and a step of their own between c1c and c1d.
+- **An entity shows what's active; the data's encyclopedia shows everything** (decided
+  2026-11-03, decision 214). On a unit, a building or anything in play, the inspector lists only
+  the traits it holds now: its template's, its zones', and those of the `while`s that hold, each
+  with its source (`cheerful`, while joy at least 90 %, from `goblin`); a `while` that doesn't
+  hold isn't shown. Everything the game holds, conditions included, is the encyclopedia's: a
+  view of the data per entry, every `while` with its condition and its grants, which is the
+  trait tree (decision 166) the `traits` command already prints. `Sim.TraitsOf` returns the
+  active lines, `GameData.TraitTree` the entry's whole tree. Set aside: a dimmed section of
+  `while`s that don't hold on the entity (what could be, mixed into what is) and every `while`
+  in the entity's list with its state.
+- **A grants block counts its holders, and stacks only when the data says so** (decided
+  2026-11-03, decision 211; built with templates in c1d). Several holders can feed one receiver
+  only through a template (two markets granting to their faction, every unit to its faction) or,
+  later, effects. The receiver keeps a count per (`while`, block): +1 when a holder's `while`
+  starts holding, -1 when it stops. By default the block's grants apply once while the count is
+  above 0 (two markets, +10 %); `stacks: 5` in a block applies them once per holder up to that
+  many (two markets, +20 %), always with a maximum, so a thousand holders can't run a stat
+  away. The trait's bit means "held at least once" either way (decision 209), so `has` and the
+  bitmap don't change; the inspector shows "held through 2 markets", or "×2" for a stacking
+  block. Stacking multiplies the grant in the sums, and a later profile row (decision 190) keys
+  on the count too, fine for templates, a few dozen. Set aside: once only (a design wanting
+  "the more markets, the more bonus" with no way to say it) and stacked always (unbounded by
+  default, dangerous with many holders).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

@@ -210,8 +210,11 @@
 # - Never a bare `on:` key: YAML 1.1 parsers read it as the boolean true.
 #
 # While
-# - `while:` is a list of `{ when: Condition, scope, grants }`. `grants` is a traits map added
-#   when the condition becomes true and removed when it becomes false.
+# - `while:` is a list of `{ when: Condition, grants }`. `grants` is a traits map added when the
+#   condition becomes true and removed when it becomes false, or a list of them; each holds an
+#   optional `scope`, who gets it (self by default; decision 212): `grants: [ { scope: faction,
+#   modifiers: [...] }, { include: [busy] } ]`. A block may say `stacks: 5`: with several holders
+#   feeding one receiver, it applies once per holder up to that many, else once (decision 211).
 # - An item in a slot is `while: [{ when: { held: true }, grants }]`; its subject is the
 #   holder.
 #
@@ -346,6 +349,10 @@ traits:                           # named traits (decisions 165 to 167); a zone'
     look: { name: Berserk, description: "" }
     modifiers: [ { stat: combatant.attack, percent: 20 } ]   # TODO: value
 
+  cheerful:                       # granted to each goblin while its joy is at least 90 % (factions.goblin)
+    look: { name: Cheerful, description: "" }
+    modifiers: [ { stat: needs.happiness, flat: 5 } ]          # TODO: value
+
   fear:                           # granted to skeletons while their faction is furious (factions.skeleton)
     look: { name: Afraid, description: "" }
     modifiers: [ { stat: needs.joy.decay, percent: 50 } ]     # TODO: value; joy drains faster
@@ -435,6 +442,9 @@ factions:
         - add: { stat: needs.happiness, amount: 5 }
       on_faction_enter_furious:    # TODO: which faction does what
         - kill: { building: any, count: 2, scope: camp }   # they break stuff
+      while:
+        - when: { stat: needs.joy, at_least: 90, margin: 2 }   # a threshold (decision 213), each goblin its own
+          grants: { include: [cheerful] }
 
   orc:
     look:
@@ -722,8 +732,8 @@ buildings:
       destructible: { health: 1000, defense: 50 }  # TODO: values
       while:
         - when: { has: happy, scope: faction }  # bonuses only while the faction is happy
-          scope: faction
           grants:
+            scope: faction                      # held by the faction: every goblin builds faster
             modifiers:
               - { stat: builder.rate, percent: 10 }   # TODO: real market bonuses
       slots: { relic: 1 }
@@ -945,8 +955,8 @@ resources:
     traits:
       while:
         - when: { held: true }    # on display in any building's relic slot
-          scope: factions.goblin  # every goblin gets it, whoever owns the building
           grants:
+            scope: factions.goblin  # every goblin gets it, whoever owns the building
             modifiers:
               - { stat: needs.happiness, flat: 10 }
 

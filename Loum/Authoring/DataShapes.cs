@@ -60,17 +60,34 @@ public delegate void WordBaker<T>(in T data, WordBake bake)
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class SectionShape
 {
-    /// <exception cref="ArgumentException"><paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204).</exception>
-    private protected SectionShape(string key, bool single, Type type, IReadOnlyList<FieldShape> fields)
+    /// <exception cref="ArgumentException">
+    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or
+    /// <paramref name="scope"/> isn't a word a scope can be (decision 208; LOUM1220).
+    /// </exception>
+    private protected SectionShape(string key, bool single, Type type, IReadOnlyList<FieldShape> fields, string? scope)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (!DataKeys.IsSnakeCase(key))
             throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (scope is not null && (single || !DataKeys.IsSnakeCase(scope) || IsLoumScope(scope)))
+        {
+            throw new ArgumentException(
+                $"`{scope}` can't name `{key}` in a scope: a snake_case word, not `self`, `type` or `camp`, on a section of entries (decision 208).",
+                nameof(scope)
+            );
+        }
         Key = key;
         Single = single;
         Type = type;
         Fields = fields;
+        Scope = scope;
     }
+
+    /// <summary>The scopes Loum names itself (decision 205): no section takes them.</summary>
+    internal static bool IsLoumScope(string word) => word is "self" or "type" or "camp";
+
+    /// <summary>The word a scope names this section's level of a chain by (decision 208), or null.</summary>
+    public string? Scope { get; }
 
     /// <summary>The section's key in the data.</summary>
     public string Key { get; }
@@ -105,13 +122,20 @@ public sealed class SectionShape<T> : SectionShape
 {
     /// <summary>The section <paramref name="key"/>, read into <typeparamref name="T"/> by <paramref name="fields"/>.</summary>
     /// <param name="check">The game's own check of each entry (decision 94), or null.</param>
+    /// <param name="scope">The word a scope names this section by (decision 208), or null.</param>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Naming",
         "CA1720",
         Justification = "The data's word for a one-block section, not the type System.Single."
     )]
-    public SectionShape(string key, bool single, IReadOnlyList<FieldShape<T>> fields, EntryCheck<T>? check = null)
-        : base(key, single, typeof(T), fields)
+    public SectionShape(
+        string key,
+        bool single,
+        IReadOnlyList<FieldShape<T>> fields,
+        EntryCheck<T>? check = null,
+        string? scope = null
+    )
+        : base(key, single, typeof(T), fields, scope)
     {
         TypedFields = fields;
         Check = check;
@@ -130,7 +154,7 @@ public abstract class WordShape
 {
     /// <exception cref="ArgumentException">
     /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or is
-    /// `include`, `look` or `modifiers` (decisions 152 and 167; LOUM1219).
+    /// `include`, `look`, `modifiers` or `while` (decisions 152, 167 and 196; LOUM1219).
     /// </exception>
     private protected WordShape(
         string key,
@@ -149,10 +173,10 @@ public abstract class WordShape
         On = on;
         Type = type;
         Fields = fields;
-        if (key is DataReader.Include or DataReader.Look or DataReader.Modifiers)
+        if (key is DataReader.Include or DataReader.Look or DataReader.Modifiers or DataReader.While)
         {
             throw new ArgumentException(
-                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167).",
+                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
                 nameof(key)
             );
         }
@@ -440,6 +464,21 @@ public sealed class DataShapes
                     $"The section `{sections[i].Key}` is declared by both {sections[i - 1].Type} and {sections[i].Type}: declare each key once.",
                     nameof(parts)
                 );
+            }
+        }
+
+        // Decision 208: a scope's word names one section.
+        for (var i = 0; i < sections.Count; i++)
+        {
+            for (var j = i + 1; j < sections.Count; j++)
+            {
+                if (sections[i].Scope is { } scope && sections[j].Scope == scope)
+                {
+                    throw new ArgumentException(
+                        $"The scope `{scope}` names both `{sections[i].Key}` and `{sections[j].Key}`: each scope word names one section.",
+                        nameof(parts)
+                    );
+                }
             }
         }
 

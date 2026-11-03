@@ -65,6 +65,13 @@ internal sealed class DataDump(GameData data)
             .JoinToString("; ");
         if (modifiers.Length > 0)
             Line($"{path}.modifiers", modifiers);
+        // Decision 196: each `while` in one line, as the data writes it, then its grants as a block.
+        for (var i = 0; i < traits.Whiles.Count; i++)
+        {
+            var rule = traits.Whiles[i];
+            Line($"{path}.while[{i}]", rule.Text(Data));
+            Traits(rule.Grants, $"{path}.while[{i}].grants");
+        }
         foreach (var word in Data.Words)
             word.Dump(traits, $"{path}.{word.Key}", this);
     }

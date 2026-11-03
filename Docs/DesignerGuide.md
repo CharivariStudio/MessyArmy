@@ -209,6 +209,52 @@ gauges:
 - `dotnet run --project Messy/Cli -- run Messy/Data --unit 1` shows unit 1's traits at the end of
   the run, the zone traits it holds among them.
 
+### `while`: traits held while a condition is true
+
+A `while` gives traits for as long as a condition holds, then takes them back. Write it in an
+entry's `traits` or in a named trait:
+
+```yaml
+families:
+  brute:
+    traits:
+      while:
+        - when: { has: furious }              # the condition
+          grants: { include: [berserk] }      # what's held while it's true
+factions:
+  skeleton:
+    traits:
+      while:
+        - when: { has: furious, scope: faction }   # read on the unit's faction (its average)
+          scope: self                              # who gets the grants: the unit (the default)
+          grants: { include: [fear] }
+```
+
+- **The condition** (`when`) is one of:
+  - `{ has: starving }`: the subject has that trait (a zone, a named trait, a granted one);
+    `{ has: [a, b] }` is true if it has any of them.
+  - `{ is: factions.goblin }`: that entry is in the subject's chain. Always name an entry with
+    its section: `units.troll`, `factions.orc`, `families.brute` (a bare `goblin` could be the
+    faction or the unit).
+  - `{ min: hungry, max: fed }`: the subject is in that range of one gauge's zones (either bound
+    can go).
+  - `{ stat: needs.hunger, below: 20 }` or `{ stat: needs.joy, at_least: 80 }`: the stat's value
+    against a bound, in its unit (% for needs). `below` leaves the bound out, `at_least` keeps it.
+    Add `margin: 2` so it doesn't flicker: `below 20, margin 2` turns on under 20 and off at 22.
+  - `{ not: Condition }`, `{ any: [Condition, ...] }`, and a list `[Condition, ...]`, true when
+    all are. They nest.
+- **`scope`** says whose traits a condition reads, and, beside `grants`, who holds them: `self`
+  (the default), `type` (its unit type), `faction`, `family`, or one template named with its
+  section, `factions.goblin`. A scope on a condition reaches every condition inside it; the
+  nearest one wins. On a faction or a family, a zone reads the average of its units.
+- **`grants`** holds what can come and go in play: `modifiers`, and named traits with `include`
+  (themselves holding only that). Other words, zones' traits and a `while` directly in `grants`
+  are refused; put a `while` in a named trait and include that trait.
+- A trait can't grant itself back through `while`s (A grants B, whose `while` grants A): the
+  check says where.
+- For now a `while` is read and checked, and listed as "not evaluated by the sim yet": the sim
+  runs it in a coming step.
+
 ### Walkthrough: add a new unit
 
 Say you want a goblin shaman, a new kind of goblin.
@@ -475,6 +521,9 @@ both until it retires. It differs in a few ways:
 - **Gauge**: a stat split into named zones (`needs.hunger`: starving, hungry, fed).
 - **Zone**: one named range of a gauge, and the trait a unit has while in it; a unit is always
   in exactly one zone of each of its gauges.
+- **Condition**: a test on a subject's traits or a stat's value (`{ has: starving }`).
+- **`while`**: traits held while a condition is true, given to the subject or another level of
+  its chain (`scope`).
 - **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the
   values.
 

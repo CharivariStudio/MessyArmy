@@ -27,6 +27,32 @@
       }
     },
     {
+      Location: File0.cs: (28,77)-(28,89),
+      Message: CampSettings names its scope `camp_level`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1220,
+        Title: A section's scope word is a snake_case word of its own,
+        MessageFormat: {0} names its scope `{1}`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (27,57)-(27,66),
+      Message: ClanEntry names its scope `Clan`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1220,
+        Title: A section's scope word is a snake_case word of its own,
+        MessageFormat: {0} names its scope `{1}`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (13,44)-(13,56),
       Message: GenericEntry<T> is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
@@ -67,12 +93,12 @@
     },
     {
       Location: File0.cs: (22,65)-(22,76),
-      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look or modifiers,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -93,12 +119,12 @@
     },
     {
       Location: File0.cs: (23,62)-(23,70),
-      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look or modifiers,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -119,12 +145,12 @@
     },
     {
       Location: File0.cs: (24,67)-(24,80),
-      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look or modifiers,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -261,6 +287,19 @@
       }
     },
     {
+      Location: File0.cs: (26,58)-(26,68),
+      Message: TribeEntry names its scope `self`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1220,
+        Title: A section's scope word is a snake_case word of its own,
+        MessageFormat: {0} names its scope `{1}`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (7,42)-(7,53),
       Message: TrollsEntry declares `trolls`: name it TrollEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
       Severity: Error,
@@ -307,6 +346,19 @@
         Id: LOUM1203,
         Title: A data declaration is named after its key,
         MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (25,63)-(25,72),
+      Message: WhileData declares the word `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1219,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

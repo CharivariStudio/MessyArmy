@@ -320,8 +320,26 @@ public sealed partial class Checker
         return trait == "needs" ? UnitKind.NeedPercent : UnitKind.Integer;
     }
 
-    private void Scope(YamlNode node, string what) =>
-        RefAny(node, [Schema.Factions], what, "self", "faction", "camp");
+    // Decisions 205 and 206: an entry named with its section (`factions.goblin`), never ambiguous.
+    private void Qualified(YamlNode node, IReadOnlyList<string> sections, string what)
+    {
+        var text = Yaml.Str(node);
+        var dot = text?.IndexOf('.', StringComparison.Ordinal) ?? -1;
+        if (text is not null && dot > 0 && sections.Contains(text[..dot]) && Has(text[..dot], text[(dot + 1)..])) return;
+        _d.Error(node, $"{what}: `{text}` is not an entry named with its section ({string.Join(", ", sections.Select(s => $"`{s}.id`"))})");
+    }
+
+    // Decision 205: a level of the subject's chain, or a template named with its section.
+    private void Scope(YamlNode node, string what)
+    {
+        string[] levels = ["self", "type", "faction", "family", "camp"];
+        var text = Yaml.Str(node);
+        if (text is not null && levels.Contains(text)) return;
+        var dot = text?.IndexOf('.', StringComparison.Ordinal) ?? -1;
+        if (text is not null && dot > 0 && text[..dot] is Schema.Units or Schema.Factions or Schema.Families
+            && Has(text[..dot], text[(dot + 1)..])) return;
+        _d.Error(node, $"{what}: `{text}` is not {string.Join(", ", levels.Select(l => $"`{l}`"))}, or a template named with its section (`factions.goblin`)");
+    }
 
     // ---------------------------------------------------------------- events, conditions, effects
 
@@ -377,7 +395,7 @@ public sealed partial class Checker
                     foreach (var (_, idNode) in Yaml.IdOrList(value)) Ref(idNode, Schema.Factions, $"{what}.recruited");
                     break;
                 case "is":
-                    foreach (var (_, idNode) in Yaml.IdOrList(value)) RefAny(idNode, Schema.ChainSections, $"{what}.is");
+                    foreach (var (_, idNode) in Yaml.IdOrList(value)) Qualified(idNode, Schema.ChainSections, $"{what}.is");
                     break;
                 case "held":
                     if (!Yaml.TryBool(value, out var held) || !held) _d.Error(value, $"{what}: write `held: true`");
@@ -503,7 +521,7 @@ public sealed partial class Checker
                     Fields(from, ["is"], what);
                     if (Yaml.Get(from, "is") is { } isNode)
                         foreach (var (_, idNode) in Yaml.IdOrList(isNode))
-                            RefAny(idNode, Schema.ChainSections, $"{what}.is");
+                            Qualified(idNode, Schema.ChainSections, $"{what}.is");
                 }
                 break;
             case "tone":

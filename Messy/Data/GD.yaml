@@ -126,20 +126,27 @@
 #                                                     chain, an include, or a zone it's in
 #               { min: satisfied, max: happy }        a range of one gauge's zones; each bound
 #                                                     optional
+#               { stat: needs.hunger, below: 20 }     a stat's value as read against a bound:
+#               { stat: needs.joy, at_least: 80 }     `below` excludes it, `at_least` includes
+#                                                     it; optional `margin` (decisions 202, 207)
 #               { recruited: orc }                    the faction is in the camp
-#               { is: goblin }                        goblin is in the subject's chain (its
+#               { is: factions.goblin }               it is in the subject's chain (its
 #                                                     unit type, faction or family)
 #               { held: true }                        the resource is in a slot
 #               { not: Condition }
 #               { any: [Condition, ...] }             true if any is
 #               + optional scope (whose traits or zones are read)
-#               An id also takes a list, true if any matches: { is: [troll, orc] }.
-#               A list of Conditions is true if all are: [{ is: brute }, { has: happy }].
+#               An id also takes a list, true if any matches: { is: [factions.troll,
+#               factions.orc] }. `is` names an entry with its section (decision 206).
+#               A list of Conditions is true if all are: [{ is: families.brute }, { has: happy }].
 #               Lists, `any` and `not` nest.
 #   Effect      a one-key map, see Events and effects
-#   scope       self (default), faction, camp, or a faction id (goblin). On a faction or the
-#               camp, a stat change or a modifier applies to each of its units; a zone reads
-#               the average of its units. `faction` is the subject's own; an id names one.
+#   scope       self (default), type, faction, family, camp, or a template named with its
+#               section (factions.goblin, families.brute; decision 205). self, type, faction
+#               and family are the levels of the subject's own chain (its unit type, faction,
+#               family); a qualified id names one template. On a template or the camp, a stat
+#               change or a modifier applies to each of its units; a zone reads the average of
+#               its units. camp is reserved until a camp exists.
 #
 # Design units vs sim units
 # - Values are written in design units and converted once, at load time, to integer sim units:
@@ -223,7 +230,7 @@
 #   No `from` and no trigger: only reached through `options` or an `offer` effect.
 # - Fields:
 #     is             a template (see Hosts and traits)
-#     from           camp, world or { is: id or list }
+#     from           camp, world or { is: id or list } (ids with their section: factions.goblin)
 #     tone           bonus or malus. TODO: how the director and the UI use it
 #     trigger        { event: enter_hungry } or { every: 5m, chance: 30 } (chance in %)
 #     only_if        Condition: only offered while true
@@ -758,7 +765,7 @@ map_objects:                      # placed by the level, the map generator or a 
 #      storage: { start: { manure: 1 } }           # gathering it is cleaning it
       aura:
         radius: 2                                 # TODO: value
-        only_if: { not: { is: goblin } }          # goblins don't mind
+        only_if: { not: { is: factions.goblin } } # goblins don't mind
         grants:
           drain: [ { stat: needs.hygiene, amount: 1, every: 5s } ]   # TODO: rate
       on_empty:
@@ -819,7 +826,7 @@ resources:
     traits:
       harvestable:
         points: 40                  # points per unit harvested; TODO: value
-        # only_if: { is: [skeleton, orc] }   # who can harvest it; anyone if absent
+        # only_if: { is: [factions.skeleton, factions.orc] }   # who can harvest it; anyone if absent
 
   plank:
     name: ""
@@ -847,7 +854,7 @@ resources:
     traits:
       harvestable:
         points: 50                # TODO: value
-        only_if: { is: troll } # only_if should work with trait also
+        only_if: { is: factions.troll } # only_if should work with trait also
 
   berry:
     name: ""
@@ -938,7 +945,7 @@ resources:
     traits:
       while:
         - when: { held: true }    # on display in any building's relic slot
-          scope: goblin           # every goblin gets it, whoever owns the building
+          scope: factions.goblin  # every goblin gets it, whoever owns the building
           grants:
             modifiers:
               - { stat: needs.happiness, flat: 10 }
@@ -995,7 +1002,7 @@ requests:
     name: ""
     description: ""
     is: faction_wish
-    from: { is: goblin }
+    from: { is: factions.goblin }
     trigger: { every: 6m, chance: 30 }
     goal: { deliver: { food: 20 } }
     competes_for: [food]
@@ -1004,7 +1011,7 @@ requests:
     name: ""
     description: ""
     is: opportunity
-    from: { is: goblin }
+    from: { is: factions.goblin }
     trigger: { every: 5m, chance: 30 }
     goal: { deliver: { food: 5 } }              # supplies for the trip
     competes_for: [food]
@@ -1060,7 +1067,7 @@ requests:
   fever:                                        # a dilemma
     name: ""
     description: ""
-    from: { is: goblin }
+    from: { is: factions.goblin }
     tone: malus
     trigger: { every: 8m, chance: 20 }
     options: [heal_the_sick, burn_the_huts]

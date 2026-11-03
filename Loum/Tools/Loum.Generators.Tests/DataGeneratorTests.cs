@@ -32,7 +32,7 @@ public sealed class DataGeneratorTests
                 public static long AlsoNotData;
                 private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check) { }
             }
-            [Section("factions")] public partial struct FactionEntry { public Words? Traits; }
+            [Section("factions", Scope = "faction")] public partial struct FactionEntry { public Words? Traits; }
             [Section("sim_rules", Single = true)] public partial struct SimRuleSettings { [Count] public long Speed; }
             [Section("status")] public partial struct StatusEntry { }   // already singular: kept, not StatuEntry
             """,
@@ -127,6 +127,10 @@ public sealed class DataGeneratorTests
                 [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
                 [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
                 [Word("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers
+                [Word("while", On = [typeof(OrcEntry)])] public partial struct WhileData { }   // a block's conditional traits
+                [Section("tribes", Scope = "self")] public partial struct TribeEntry { }   // Loum's own scope word
+                [Section("clans", Scope = "Clan")] public partial struct ClanEntry { }   // not snake_case
+                [Section("camp", Single = true, Scope = "camp_level")] public partial struct CampSettings { }   // one block: not a level of a chain
                 """
             )
         );

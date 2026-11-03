@@ -5,7 +5,7 @@ using Loum.Values;
 namespace Messy.Game;
 
 /// <summary>A family (<c>families:</c>): the root of a faction's chain, shared by everything below it.</summary>
-[Section("families")]
+[Section("families", Scope = "family")]
 public partial struct FamilyEntry
 {
     /// <summary>The words that apply to every faction of the family and their units.</summary>
@@ -13,7 +13,7 @@ public partial struct FamilyEntry
 }
 
 /// <summary>A faction (<c>factions:</c>): a family's member, the player recruits whole factions.</summary>
-[Section("factions")]
+[Section("factions", Scope = "faction")]
 public partial struct FactionEntry
 {
     /// <summary>The family it belongs to.</summary>

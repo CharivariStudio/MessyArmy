@@ -165,8 +165,17 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ReservedWord = new(
         "LOUM1219",
-        "A word isn't named include, look or modifiers",
-        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers and `look` is an entry's (decisions 152 and 167), so no word takes these names",
+        "A word isn't named include, look, modifiers or while",
+        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor BadScope = new(
+        "LOUM1220",
+        "A section's scope word is a snake_case word of its own",
+        "{0} names its scope `{1}`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

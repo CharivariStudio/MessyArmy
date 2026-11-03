@@ -161,6 +161,7 @@ internal sealed class DataReader
         LookSchema = "look_schema";
 
     private readonly Dictionary<Type, SectionTable> _tables;
+    private readonly IReadOnlyList<SectionTable> _ordered; // the tables in the shapes' order: what's walked (D2)
     private readonly Dictionary<string, WordShape> _words;
     private readonly List<string> _wordKeys;
     private readonly Dictionary<WordShape, List<TraitsData>> _traits = [];
@@ -172,6 +173,7 @@ internal sealed class DataReader
     {
         Diagnostics = diagnostics;
         _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
+        _ordered = tables;
         _words = words.AsValueEnumerable().ToDictionary(static word => word.Key, StringComparer.Ordinal);
         _wordKeys = [.. words.AsValueEnumerable().Select(static word => word.Key)];
     }
@@ -318,6 +320,17 @@ internal sealed class DataReader
                 ReadModifiers(pair.Value, traits);
                 continue;
             }
+            if (pair.Key.Text == While)
+            {
+                ReadWhiles(pair.Value, traits);
+                // Decision 108: read and checked, and the developer's to-do until the sim evaluates it (c1c).
+                Diagnostics.NotImplemented(
+                    pair.Key.Range,
+                    "while (no evaluation yet: read and checked, not in the sim)",
+                    "`while` is read and checked, and not evaluated by the sim yet"
+                );
+                continue;
+            }
             if (section.Type == typeof(TraitEntry) && pair.Key.Text is "traits" or "is")
             {
                 Diagnostics.Error(
@@ -364,6 +377,9 @@ internal sealed class DataReader
 
     /// <summary>The key that lists a block of words's modifiers (decision 152): never a word's.</summary>
     public const string Modifiers = "modifiers";
+
+    /// <summary>The key that lists a block of words's conditional traits (decision 196): never a word's.</summary>
+    public const string While = "while";
 
     // `modifiers: [ { stat: needs.happiness, flat: -20 }, { stat: needs.hunger.decay, percent: 50 } ]`.
     private void ReadModifiers(DataNode node, TraitsData traits)
@@ -453,6 +469,357 @@ internal sealed class DataReader
         var stat = new Stat(parts[0], parts[1]);
         Pending(stat, path.Range);
         return (stat, known);
+    }
+
+    // `while: [ { when: Condition, scope: faction, grants: { include: [berserk] } } ]` (decision 196).
+    private void ReadWhiles(DataNode node, TraitsData traits)
+    {
+        if (node is not DataList list)
+        {
+            Diagnostics.Error(
+                node.Range,
+                "`while` is a list: `while: [ { when: { has: furious }, grants: { include: [berserk] } } ]`."
+            );
+            return;
+        }
+        foreach (var item in list.Items)
+        {
+            if (item is not DataMap map)
+            {
+                Diagnostics.Error(item.Range, "A `while` is `{ when, grants }`, with an optional `scope`.");
+                continue;
+            }
+            foreach (var (name, _) in map.Pairs)
+            {
+                if (name.Text is not ("when" or "scope" or "grants"))
+                    Diagnostics.Error(name.Range, $"A `while` has `when`, `scope` and `grants`, not `{name.Text}`.");
+            }
+            if (map.Get("when") is not { } when || map.Get("grants") is not { } grants)
+            {
+                Diagnostics.Error(item.Range, "A `while` needs its `when` and its `grants`.");
+                continue;
+            }
+            var receiver = map.Get("scope") is { } scope ? ReadScope(scope) : WhileScope.Self;
+            var ops = new List<ConditionOp>();
+            var read = ReadCondition(when, WhileScope.Self, ops);
+            var granted = new TraitsData();
+            ReadGrants(grants, granted);
+            if (read && receiver is not null)
+                traits.Whiles.Add(new WhileRule(ops, receiver, granted, item.Range));
+        }
+    }
+
+    // A condition into its operations, in postfix order (decision 204): a map holds one condition
+    // and an optional `scope`, inherited below it; a list holds several, all true. False when
+    // something in it was refused (reported) or isn't implemented yet: the rule is then left out.
+    private bool ReadCondition(DataNode node, WhileScope scope, List<ConditionOp> ops)
+    {
+        if (node is DataList list)
+        {
+            if (list.Items.Count == 0)
+            {
+                Diagnostics.Error(list.Range, "An empty list of conditions: write at least one.");
+                return false;
+            }
+            var all = true;
+            foreach (var item in list.Items)
+                all &= ReadCondition(item, scope, ops);
+            ops.Add(new ConditionOp(ConditionCode.All, null) { Count = list.Items.Count, At = list.Range });
+            return all;
+        }
+        if (node is not DataMap map)
+        {
+            Diagnostics.Error(node.Range, "A condition is a map, `{ has: furious }`, or a list of them, all true.");
+            return false;
+        }
+        if (map.Get("scope") is { } written)
+        {
+            if (ReadScope(written) is not { } read)
+                return false;
+            scope = read;
+        }
+        if (map.Get("stat") is not null)
+            return ReadThreshold(map, scope, ops);
+        if (map.Get("min") is not null || map.Get("max") is not null)
+            return ReadZones(map, scope, ops);
+        var keys = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != "scope").ToArray();
+        if (keys.Length != 1)
+        {
+            Diagnostics.Error(
+                map.Range,
+                "One condition a map, as `{ has: furious }`; several, all true, are a list: `[ { has: a }, { is: units.b } ]`."
+            );
+            return false;
+        }
+        var (key, value) = (keys[0].Key, keys[0].Value);
+        switch (key.Text)
+        {
+            case "has":
+                return Leaves(
+                    value,
+                    ops,
+                    item =>
+                        Resolve<TraitEntry>("has", item) is { } trait
+                            ? new ConditionOp(ConditionCode.Has, scope) { Trait = trait.Index, At = item.Range }
+                            : null
+                );
+            case "is":
+                return Leaves(
+                    value,
+                    ops,
+                    item =>
+                        Qualified("is", item, templates: false) is var (section, index)
+                            ? new ConditionOp(ConditionCode.Is, scope) { Entry = (section, index), At = item.Range }
+                            : null
+                );
+            case "not":
+                if (!ReadCondition(value, scope, ops))
+                    return false;
+                ops.Add(new ConditionOp(ConditionCode.Not, null) { At = key.Range });
+                return true;
+            case "any":
+                if (value is not DataList { Items.Count: > 0 } any)
+                {
+                    Diagnostics.Error(
+                        value.Range,
+                        "`any` is a list of conditions, at least one: `any: [ { has: a }, { has: b } ]`."
+                    );
+                    return false;
+                }
+                var each = true;
+                foreach (var item in any.Items)
+                    each &= ReadCondition(item, scope, ops);
+                ops.Add(new ConditionOp(ConditionCode.Any, null) { Count = any.Items.Count, At = key.Range });
+                return each;
+            case "held" or "recruited":
+                // Planned in the data (items in slots, the camp's factions): the developer's to-do (decision 169).
+                Diagnostics.NotImplemented(key.Range, $"while.when.{key.Text}", key.Text);
+                return false;
+            default:
+                Diagnostics.Error(
+                    key.Range,
+                    $"`{key.Text}` isn't a condition: write `has`, `is`, `min`/`max`, `stat` with `at_least` or `below`, `not` or `any`."
+                );
+                return false;
+        }
+    }
+
+    // An id or a list of ids, each one leaf; a list is true when any of them is.
+    private bool Leaves(DataNode value, List<ConditionOp> ops, Func<DataNode, ConditionOp?> leaf)
+    {
+        IReadOnlyList<DataNode> items = value is DataList list ? list.Items : [value];
+        if (items.Count == 0)
+        {
+            Diagnostics.Error(value.Range, "An empty list of ids: write at least one.");
+            return false;
+        }
+        var all = true;
+        foreach (var item in items)
+        {
+            if (leaf(item) is { } op)
+                ops.Add(op);
+            else
+                all = false;
+        }
+        if (items.Count > 1)
+            ops.Add(new ConditionOp(ConditionCode.Any, null) { Count = items.Count, At = value.Range });
+        return all;
+    }
+
+    // `{ stat: needs.hunger, below: 20, margin: 2 }` (decisions 202 and 207): the value as read, in the stat's unit.
+    private bool ReadThreshold(DataMap map, WhileScope scope, List<ConditionOp> ops)
+    {
+        foreach (var (name, _) in map.Pairs)
+        {
+            if (name.Text is not ("stat" or "at_least" or "below" or "margin" or "scope"))
+            {
+                Diagnostics.Error(
+                    name.Range,
+                    $"A threshold has `stat`, `at_least` or `below`, and `margin`, not `{name.Text}`."
+                );
+                return false;
+            }
+        }
+        var atLeast = map.Get("at_least");
+        var below = map.Get("below");
+        if ((atLeast is null) == (below is null))
+        {
+            Diagnostics.Error(
+                map.Range,
+                "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+            );
+            return false;
+        }
+        if (map.Get("stat") is not DataValue { IsNull: false, Quoted: false } path)
+        {
+            Diagnostics.Error(map.Range, "A threshold names its `stat`: `{ stat: needs.hunger, below: 20 }`.");
+            return false;
+        }
+        if (ModifierStat(path) is not var (stat, part))
+            return false;
+        if (part != StatPart.Value)
+        {
+            Diagnostics.Error(
+                path.Range,
+                "A threshold reads a stat's value: write its path, as `needs.hunger`, with no `.decay`, `.min` or `.max`."
+            );
+            return false;
+        }
+        var bounds = new Bounds(-Ecs.Limits.Bound / 100, Ecs.Limits.Bound / 100, Exclusive: false);
+        var code = atLeast is null ? ConditionCode.Below : ConditionCode.AtLeast;
+        var bound = Number(atLeast is null ? "below" : "at_least", atLeast ?? below!, UnitKind.Percent, bounds); // !: one is set
+        long? margin = map.Get("margin") is { } m
+            ? Number("margin", m, UnitKind.Percent, new Bounds(0, Ecs.Limits.Bound / 100, Exclusive: false))
+            : 0;
+        if (bound is not { } b || margin is not { } g)
+            return false;
+        ops.Add(new ConditionOp(code, scope) { Threshold = (stat, b, g), At = map.Range });
+        return true;
+    }
+
+    // `{ min: satisfied, max: happy }`: a range of one gauge's zones, each bound optional; which
+    // gauge they're of is checked once zones are linked to their gauges.
+    private bool ReadZones(DataMap map, WhileScope scope, List<ConditionOp> ops)
+    {
+        foreach (var (name, _) in map.Pairs)
+        {
+            if (name.Text is not ("min" or "max" or "scope"))
+            {
+                Diagnostics.Error(name.Range, $"A range of zones has `min` and `max`, not `{name.Text}`.");
+                return false;
+            }
+        }
+        var min = map.Get("min") is { } low ? Resolve<TraitEntry>("min", low) : null;
+        var max = map.Get("max") is { } high ? Resolve<TraitEntry>("max", high) : null;
+        if ((map.Get("min") is not null && min is null) || (map.Get("max") is not null && max is null))
+            return false;
+        ops.Add(
+            new ConditionOp(ConditionCode.Zones, scope) { Range = (min?.Index ?? -1, max?.Index ?? -1), At = map.Range }
+        );
+        return true;
+    }
+
+    // `self`, `type`, a section's scope word (`faction`), or a template with its section (`factions.goblin`).
+    private WhileScope? ReadScope(DataNode node)
+    {
+        if (node is not DataValue { IsNull: false, Quoted: false } value)
+        {
+            Diagnostics.Error(
+                node.Range,
+                "A scope is a word: `self`, `type`, `faction`, or a template as `factions.goblin`."
+            );
+            return null;
+        }
+        switch (value.Text)
+        {
+            case "self":
+                return WhileScope.Self;
+            case "type":
+                return WhileScope.Type;
+            case "camp":
+                Diagnostics.Error(value.Range, "There's no camp yet: `scope: camp` comes with it (decision 205).");
+                return null;
+        }
+        foreach (var table in _ordered)
+        {
+            if (table.Shape.Scope == value.Text)
+                return WhileScope.Relative(table.Shape.Type);
+        }
+        if (value.Text.Contains('.', StringComparison.Ordinal))
+        {
+            return Qualified("scope", value, templates: true) is var (section, index)
+                ? WhileScope.Named(section, index)
+                : null;
+        }
+        var words = _ordered
+            .AsValueEnumerable()
+            .Select(static t => t.Shape.Scope)
+            .Where(static w => w is not null)
+            .Select(static w => w!) // !: the nulls are left out above
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        string[] all = ["self", "type", .. words];
+        var message =
+            $"`{value.Text}` isn't a scope: write {string.Join(", ", all.AsValueEnumerable().Select(static w => $"`{w}`").ToArray())}, or a template as `factions.goblin` (decision 205).";
+        if (Suggestions.Closest(value.Text, all) is { } closest)
+            message = $"`{value.Text}` isn't a scope: did you mean `{closest}`?";
+        Diagnostics.Error(value.Range, message);
+        return null;
+    }
+
+    // `factions.goblin`: an entry named with its section (decisions 205 and 206). A template is an
+    // entry of a chain: not a named trait, nor a gauge, nor a one-block section.
+    private (Type Section, int Index)? Qualified(string name, DataNode node, bool templates)
+    {
+        if (
+            node is not DataValue { IsNull: false, Quoted: false } value
+            || value.Text.IndexOf('.', StringComparison.Ordinal) is not (> 0 and var dot)
+        )
+        {
+            Diagnostics.Error(
+                node.Range,
+                $"`{name}` names an entry with its section: `factions.goblin` (decision 206)."
+            );
+            return null;
+        }
+        var (key, id) = (value.Text[..dot], value.Text[(dot + 1)..]);
+        var table = _ordered
+            .AsValueEnumerable()
+            .FirstOrDefault(t =>
+                t.Shape.Key == key
+                && !t.Shape.Single
+                && t.Shape.Type != typeof(TraitEntry)
+                && t.Shape.Type != typeof(GaugeEntry)
+            );
+        if (table is null)
+        {
+            Diagnostics.Error(
+                value.Range,
+                $"`{key}` isn't a section of {(templates ? "templates" : "entries")} a chain holds: write `factions.goblin`, `units.grunt`."
+            );
+            return null;
+        }
+        if (table.TryIndex(id, out var index))
+            return (table.Shape.Type, index);
+        var message = $"`{id}` isn't in `{key}`";
+        if (Suggestions.Closest(id, table.Keys) is { } closest)
+            message += $": did you mean `{key}.{closest}`?";
+        Diagnostics.Error(value.Range, message + (message.EndsWith('?') ? "" : "."));
+        return null;
+    }
+
+    // `grants: { modifiers: [...], include: [berserk] }`: what can be gained in play (decision 154).
+    private void ReadGrants(DataNode node, TraitsData granted)
+    {
+        if (node is not DataMap map)
+        {
+            Diagnostics.Error(node.Range, "`grants` is a map: `grants: { include: [berserk] }`.");
+            return;
+        }
+        foreach (var pair in map.Pairs)
+        {
+            switch (pair.Key.Text)
+            {
+                case Include:
+                    ReadIncludes(pair.Value, granted);
+                    break;
+                case Modifiers:
+                    ReadModifiers(pair.Value, granted);
+                    break;
+                case While:
+                    Diagnostics.Error(
+                        pair.Key.Range,
+                        "A `while` in `grants`: write it in a named trait, and include that trait."
+                    );
+                    break;
+                default:
+                    Diagnostics.Error(
+                        pair.Key.Range,
+                        $"`{pair.Key.Text}` can't be gained in play yet (decision 154): `grants` holds `modifiers` and named traits (`include`)."
+                    );
+                    break;
+            }
+        }
     }
 
     // `include: [glutton, big_appetite]`: each a named trait, resolved now (the traits' keys are known).

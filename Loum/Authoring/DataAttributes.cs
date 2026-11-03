@@ -31,6 +31,14 @@ public sealed class SectionAttribute(string key) : Attribute
     /// templates in a chain: false, the default. Not on a one-block section.
     /// </summary>
     public bool Spawns { get; set; }
+
+    /// <summary>
+    /// The word a <c>scope</c> or a condition's <c>scope</c> names this section's level of a
+    /// subject's chain by (decision 208): <c>faction</c> for <c>factions:</c>, so <c>scope: faction</c>
+    /// is the faction of the subject. Snake_case, one section each, never <c>self</c>, <c>type</c> or
+    /// <c>camp</c> (decision 205); not on a one-block section. Null (the default): no relative word.
+    /// </summary>
+    public string? Scope { get; set; }
 }
 
 /// <summary>

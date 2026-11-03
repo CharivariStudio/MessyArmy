@@ -1,0 +1,504 @@
+using Loum.Authoring;
+using Loum.Tests.Core;
+
+namespace Loum.Tests.Authoring;
+
+/// <summary>
+/// `while` read by the loader (decisions 196 and 201 to 208): each condition into its postfix
+/// operations, printed back as the data writes it; scopes, `is` and thresholds as decided; grants
+/// holding only what can be gained in play; every refusal at its line; and the rules carried
+/// through includes, the dump, the trait tree, the builder and the bake.
+/// </summary>
+public sealed class WhilesTests
+{
+    // Two gauges on two moods; berserk and calm_down are named traits a `while` may grant.
+    private const string Base = """
+        sim: { ticks_per_second: 20 }
+        families:
+          brute: { traits: {} }
+        factions:
+          orc: { is: brute, traits: {} }
+        units:
+          grunt: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+        traits:
+          berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+          calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
+        gauges:
+          moods:
+            calm:
+              zones:
+                raging: { from: 0 }
+                tense: { from: 40 }
+                serene: { from: 60 }
+            grit:
+              zones:
+                weak: { from: 0 }
+                strong: { from: 50 }
+        """;
+
+    private static DataLoad Load(string text) =>
+        GameData.Load([("data.yaml", text)], LoumGame.Definition, Path.Combine(Path.GetTempPath(), "loum-no-assets"));
+
+    private static string[] Errors(string text) =>
+        Load(text)
+            .Diagnostics.AsValueEnumerable()
+            .Where(static d => d.Severity == Severity.Error)
+            .Select(static d => d.Message)
+            .ToArray();
+
+    // The grunt's family written with one `while` item.
+    private static string Family(string item) =>
+        Base.Replace(
+            "brute: { traits: {} }",
+            $"brute: {{ traits: {{ while: [ {item} ] }} }}",
+            StringComparison.Ordinal
+        );
+
+    private static WhileRule Rule(GameData data) =>
+        Assert.Single(data.TraitsOf(typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index)!.Whiles); // !: the family writes `traits`
+
+    private static string When(string condition)
+    {
+        var data = TestSims.Load(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}"));
+        return ConditionOp.Text(Rule(data).When, data)!; // !: a condition read leaves one truth
+    }
+
+    [Theory]
+    [InlineData("{ has: berserk }", "{ has: berserk }")]
+    [InlineData("{ has: [berserk, calm_down] }", "{ any: [{ has: berserk }, { has: calm_down }] }")]
+    [InlineData("{ is: factions.orc }", "{ is: factions.orc }")]
+    [InlineData("{ is: [units.grunt, families.brute] }", "{ any: [{ is: units.grunt }, { is: families.brute }] }")]
+    [InlineData("{ min: tense }", "{ min: tense }")]
+    [InlineData("{ min: tense, max: serene }", "{ min: tense, max: serene }")]
+    [InlineData("{ stat: moods.calm, below: 20 }", "{ stat: moods.calm, below: 2000 }")]
+    [InlineData("{ stat: moods.grit, at_least: 80, margin: 2 }", "{ stat: moods.grit, at_least: 8000, margin: 200 }")]
+    [InlineData("{ not: { has: berserk } }", "{ not: { has: berserk } }")]
+    [InlineData("{ any: [ { has: berserk }, { min: serene } ] }", "{ any: [{ has: berserk }, { min: serene }] }")]
+    [InlineData("[ { is: units.grunt }, { has: berserk } ]", "[{ is: units.grunt }, { has: berserk }]")]
+    [InlineData("{ has: berserk, scope: faction }", "{ has: berserk, scope: faction }")]
+    [InlineData("{ not: { has: berserk }, scope: family }", "{ not: { has: berserk, scope: family } }")] // a scope reaches every leaf below it
+    [InlineData(
+        "{ any: [ { has: berserk, scope: type } ], scope: factions.orc }",
+        "{ any: [{ has: berserk, scope: type }] }"
+    )] // the nearest wins
+    [InlineData("{ has: berserk, scope: self }", "{ has: berserk }")]
+    public void Each_condition_is_read_into_its_operations_and_prints_back(string condition, string printed) =>
+        Assert.Equal(printed, When(condition));
+
+    [Fact]
+    public void A_condition_is_its_operations_in_postfix_order()
+    {
+        var data = TestSims.Load(
+            Family(
+                "{ when: [ { is: units.grunt }, { any: [ { has: berserk }, { stat: moods.calm, below: 20 } ] } ], grants: { include: [berserk] } }"
+            )
+        );
+
+        Assert.Equal(
+            [ConditionCode.Is, ConditionCode.Has, ConditionCode.Below, ConditionCode.Any, ConditionCode.All],
+            Rule(data).When.AsValueEnumerable().Select(static op => op.Code).ToArray()
+        );
+        Assert.Equal(
+            [2, 2],
+            Rule(data).When.AsValueEnumerable().Where(static op => !op.IsLeaf).Select(static op => op.Count).ToArray()
+        );
+    }
+
+    [Theory]
+    [InlineData("", "self")]
+    [InlineData("scope: type,", "type")]
+    [InlineData("scope: faction,", "faction")]
+    [InlineData("scope: family,", "family")]
+    [InlineData("scope: factions.orc,", "factions.orc")]
+    [InlineData("scope: units.grunt,", "units.grunt")]
+    public void A_receiver_is_a_level_of_the_chain_or_a_named_template(string scope, string text)
+    {
+        var data = TestSims.Load(Family($"{{ when: {{ has: berserk }}, {scope} grants: {{ include: [berserk] }} }}"));
+
+        Assert.Equal(text, Rule(data).Receiver.Text(data));
+    }
+
+    [Theory]
+    // The item.
+    [InlineData("[ x ]", "A `while` is `{ when, grants }`, with an optional `scope`.")]
+    [InlineData(
+        "[ { when: { has: berserk }, grants: { include: [berserk] }, on: 1 } ]",
+        "A `while` has `when`, `scope` and `grants`, not `on`."
+    )]
+    [InlineData("[ { when: { has: berserk } } ]", "A `while` needs its `when` and its `grants`.")]
+    [InlineData("x", "`while` is a list: `while: [ { when: { has: furious }, grants: { include: [berserk] } } ]`.")]
+    // Conditions.
+    [InlineData("[ { when: [], grants: {} } ]", "An empty list of conditions: write at least one.")]
+    [InlineData(
+        "[ { when: x, grants: {} } ]",
+        "A condition is a map, `{ has: furious }`, or a list of them, all true."
+    )]
+    [InlineData(
+        "[ { when: { has: berserk, is: units.grunt }, grants: {} } ]",
+        "One condition a map, as `{ has: furious }`; several, all true, are a list: `[ { has: a }, { is: units.b } ]`."
+    )]
+    [InlineData(
+        "[ { when: { wears: berserk }, grants: {} } ]",
+        "`wears` isn't a condition: write `has`, `is`, `min`/`max`, `stat` with `at_least` or `below`, `not` or `any`."
+    )]
+    [InlineData(
+        "[ { when: { any: [] }, grants: {} } ]",
+        "`any` is a list of conditions, at least one: `any: [ { has: a }, { has: b } ]`."
+    )]
+    [InlineData("[ { when: { has: [] }, grants: {} } ]", "An empty list of ids: write at least one.")]
+    [InlineData("[ { when: { has: berzerk }, grants: {} } ]", "`berzerk` isn't in `traits`: did you mean `berserk`?")]
+    [InlineData(
+        "[ { when: { is: grunt }, grants: {} } ]",
+        "`is` names an entry with its section: `factions.goblin` (decision 206)."
+    )]
+    [InlineData(
+        "[ { when: { is: traits.berserk }, grants: {} } ]",
+        "`traits` isn't a section of entries a chain holds: write `factions.goblin`, `units.grunt`."
+    )]
+    [InlineData(
+        "[ { when: { is: units.grumt }, grants: {} } ]",
+        "`grumt` isn't in `units`: did you mean `units.grunt`?"
+    )]
+    // Thresholds (decision 207).
+    [InlineData(
+        "[ { when: { stat: moods.calm }, grants: {} } ]",
+        "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+    )]
+    [InlineData(
+        "[ { when: { stat: moods.calm, at_least: 1, below: 2 }, grants: {} } ]",
+        "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+    )]
+    [InlineData(
+        "[ { when: { stat: moods.calm, above: 2 }, grants: {} } ]",
+        "A threshold has `stat`, `at_least` or `below`, and `margin`, not `above`."
+    )]
+    [InlineData(
+        "[ { when: { stat: moods.calm.decay, below: 2 }, grants: {} } ]",
+        "A threshold reads a stat's value: write its path, as `needs.hunger`, with no `.decay`, `.min` or `.max`."
+    )]
+    [InlineData(
+        "[ { when: { stat: \"moods.calm\", below: 2 }, grants: {} } ]",
+        "A threshold names its `stat`: `{ stat: needs.hunger, below: 20 }`."
+    )]
+    [InlineData(
+        "[ { when: { stat: moods.calm, below: 2, margin: -1 }, grants: {} } ]",
+        "`margin` is -1: it's between 0 and 10737418."
+    )]
+    // Zones.
+    [InlineData(
+        "[ { when: { min: tense, upto: serene }, grants: {} } ]",
+        "A range of zones has `min` and `max`, not `upto`."
+    )]
+    // Scopes (decision 205).
+    [InlineData(
+        "[ { when: { has: berserk, scope: camp }, grants: {} } ]",
+        "There's no camp yet: `scope: camp` comes with it (decision 205)."
+    )]
+    [InlineData(
+        "[ { when: { has: berserk, scope: factoin }, grants: {} } ]",
+        "`factoin` isn't a scope: did you mean `faction`?"
+    )]
+    [InlineData(
+        "[ { when: { has: berserk }, scope: clan, grants: {} } ]",
+        "`clan` isn't a scope: write `self`, `type`, `faction`, `family`, or a template as `factions.goblin` (decision 205)."
+    )]
+    [InlineData(
+        "[ { when: { has: berserk }, scope: \"self\", grants: {} } ]",
+        "A scope is a word: `self`, `type`, `faction`, or a template as `factions.goblin`."
+    )]
+    // Grants (decision 154).
+    [InlineData("[ { when: { has: berserk }, grants: x } ]", "`grants` is a map: `grants: { include: [berserk] }`.")]
+    [InlineData(
+        "[ { when: { has: berserk }, grants: { mobile: { speed: 2 } } } ]",
+        "`mobile` can't be gained in play yet (decision 154): `grants` holds `modifiers` and named traits (`include`)."
+    )]
+    [InlineData(
+        "[ { when: { has: berserk }, grants: { while: [] } } ]",
+        "A `while` in `grants`: write it in a named trait, and include that trait."
+    )]
+    public void Each_wrong_while_is_an_error_at_its_line(string whiles, string error) =>
+        Assert.Contains(
+            error,
+            Errors(
+                Base.Replace(
+                    "brute: { traits: {} }",
+                    $"brute: {{ traits: {{ while: {whiles} }} }}",
+                    StringComparison.Ordinal
+                )
+            )
+        );
+
+    [Theory]
+    [InlineData("{ min: berserk }", "`berserk` isn't a zone: `min` names a zone of a gauge (decision 176).")]
+    [InlineData(
+        "{ min: tense, max: strong }",
+        "`tense` is a zone of `moods.calm` and `strong` of `moods.grit`: a range is of one gauge."
+    )]
+    [InlineData(
+        "{ min: serene, max: tense }",
+        "`serene` comes after `tense` in `moods.calm`: `min` is the lower zone."
+    )]
+    public void A_range_of_zones_is_of_one_gauge_lowest_first(string condition, string error) =>
+        Assert.Contains(error, Errors(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}")));
+
+    [Fact]
+    public void A_while_grants_neither_a_zone_nor_a_trait_holding_a_word()
+    {
+        var text = Family("{ when: { has: berserk }, grants: { include: [serene, strider] } }")
+            .Replace("  calm_down:", "  strider: { mobile: { speed: 9 } }\n  calm_down:", StringComparison.Ordinal);
+
+        var errors = Errors(text);
+
+        Assert.Contains(
+            "`serene` is a zone of `moods.calm`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it.",
+            errors
+        );
+        Assert.Contains(
+            "`strider` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers` for now.",
+            errors
+        );
+    }
+
+    [Fact]
+    public void A_trait_granting_itself_back_through_whiles_is_a_cycle()
+    {
+        var text = Base.Replace(
+            "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
+            "  berserk: { while: [ { when: { has: berserk }, grants: { include: [rage] } } ] }\n  rage: { while: [ { when: { has: rage }, grants: { include: [berserk] } } ] }",
+            StringComparison.Ordinal
+        );
+
+        Assert.Contains("`berserk` grants itself back through `while`s: berserk → rage → berserk.", Errors(text));
+    }
+
+    [Theory]
+    [InlineData("{ held: true }", "held")]
+    [InlineData("{ recruited: orc }", "recruited")]
+    public void A_condition_planned_in_the_data_is_new_and_leaves_its_while_out(string condition, string key)
+    {
+        var load = Load(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}"));
+
+        Assert.NotNull(load.Data);
+        Assert.Contains(
+            load.Diagnostics,
+            d => d.Severity == Severity.New && d.Message.Contains(key, StringComparison.Ordinal)
+        );
+        Assert.Empty(load.Data.TraitsOf(typeof(FamilyEntry), 0)!.Whiles); // !: the family writes `traits`
+    }
+
+    [Fact]
+    public void A_while_is_read_and_checked_and_not_in_the_sim_yet()
+    {
+        var load = Load(Family("{ when: { has: berserk }, grants: { include: [berserk] } }"));
+
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.New
+                && d.Message == "`while` is read and checked, and not evaluated by the sim yet"
+        );
+    }
+
+    [Fact]
+    public void A_named_traits_whiles_come_with_it_through_include()
+    {
+        var text = Base.Replace(
+                "  calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }",
+                StringComparison.Ordinal
+            )
+            .Replace(
+                "grunt: { is: orc, traits: {",
+                "grunt: { is: orc, traits: { include: [calm_down],",
+                StringComparison.Ordinal
+            );
+        var data = TestSims.Load(text);
+
+        var rule = Assert.Single(data.TraitsOf(typeof(UnitEntry), 0)!.Whiles); // !: the grunt writes `traits`
+        Assert.Equal("when { min: serene }", rule.Text(data));
+    }
+
+    [Fact]
+    public void The_dump_and_the_trait_tree_show_each_while_and_its_grants()
+    {
+        var data = TestSims.Load(
+            Family(
+                "{ when: { has: berserk, scope: faction }, scope: type, grants: { include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] } }"
+            )
+        );
+
+        var dump = data.Dump();
+        Assert.Contains("families.brute.traits.while[0]: when { has: berserk, scope: faction }, scope: type\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants.include: berserk\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants.modifiers: moods.calm flat 500\n", dump);
+
+        var line = Assert.Single(data.TraitTree(data.Find<FamilyEntry>("brute")));
+        Assert.Equal("while: when { has: berserk, scope: faction }, scope: type", line.Text);
+        Assert.Equal(
+            ["modifier: moods.calm flat 500", "berserk"],
+            line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
+        );
+    }
+
+    [Fact]
+    public void Baked_content_builds_every_form_of_while_the_YAML_does()
+    {
+        var text = Family(
+            """
+            { when: [ { is: units.grunt }, { any: [ { has: berserk, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], scope: type, grants: { include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] } },
+            { when: { max: tense }, scope: family, grants: { include: [calm_down] } }
+            """.ReplaceLineEndings(" ")
+        );
+        var loaded = TestSims.Load(text);
+
+        Assert.Equal(loaded.Dump(), BakeTests.Baked(loaded).Dump());
+    }
+
+    private static GameDataBuilder Builder() => new(LoumGame.Definition);
+
+    [Fact]
+    public void A_builders_while_leaves_one_truth_from_its_own_operations()
+    {
+        var builder = Builder();
+        var traits = builder.Section<TraitEntry>(["berserk"]);
+        var has = builder.Has(traits[0], WhileScope.Self);
+        var grants = builder.Traits([], [traits[0]]);
+
+        Assert.Throws<ArgumentException>(() => builder.While([has, has], WhileScope.Self, grants)); // two truths
+        Assert.Throws<ArgumentException>(() => builder.While([builder.Not()], WhileScope.Self, grants)); // nothing to negate
+        Assert.Throws<ArgumentException>(() => builder.While([has, builder.All(2)], WhileScope.Self, grants)); // two to combine, one there
+        var other = Builder();
+        var theirs = other.Has(other.Section<TraitEntry>(["x"])[0], WhileScope.Self); // valid on its own builder
+        var foreign = Assert.Throws<ArgumentException>(() => builder.While([theirs], WhileScope.Self, grants));
+        Assert.StartsWith("An operation isn't this builder's", foreign.Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => builder.Any(0));
+        Assert.NotNull(builder.While([has, builder.Not()], WhileScope.Self, grants));
+    }
+
+    [Fact]
+    public void A_builders_while_grants_only_what_can_be_gained_in_play()
+    {
+        var builder = Builder();
+        var traits = builder.Section<TraitEntry>(["berserk"]);
+        var has = builder.Has(traits[0], WhileScope.Self);
+        var inner = builder.While([has], WhileScope.Self, builder.Traits([], [traits[0]]));
+
+        Assert.Throws<ArgumentException>(() =>
+            builder.While([has], WhileScope.Self, builder.Traits([builder.Word(new MobileData { Speed = 2 })]))
+        );
+        Assert.Throws<ArgumentException>(() =>
+            builder.While([has], WhileScope.Self, builder.Traits([], [], [], [inner]))
+        );
+        Assert.Throws<ArgumentException>(() => builder.While([has], WhileScope.Self, Builder().Traits([])));
+    }
+
+    [Fact]
+    public void A_builders_scope_is_a_declared_word_or_a_template_it_owns()
+    {
+        var builder = Builder();
+        var traits = builder.Section<TraitEntry>(["berserk"]);
+        var factions = builder.Section<FactionEntry>(["orc"]);
+
+        Assert.Throws<ArgumentException>(() => builder.Scope("clan"));
+        Assert.Throws<ArgumentException>(() => builder.Scope(traits[0])); // a named trait isn't a template
+        Assert.Throws<ArgumentException>(() => builder.Has(traits[0], Builder().Scope("faction"))); // another builder's
+        Assert.Throws<ArgumentException>(() => builder.Zones(null, null, WhileScope.Self));
+        Assert.NotNull(builder.Is(factions[0], builder.Scope("family")));
+    }
+
+    [Fact]
+    public void A_section_names_a_scope_with_a_word_of_its_own()
+    {
+        Assert.Throws<ArgumentException>(() => new SectionShape<TemplateEntry>("templates", false, [], scope: "self"));
+        Assert.Throws<ArgumentException>(() => new SectionShape<TemplateEntry>("templates", false, [], scope: "Tier"));
+        Assert.Throws<ArgumentException>(() =>
+            DataShapes.Combine(
+                new DataShapes([new SectionShape<TemplateEntry>("templates", false, [], scope: "tier")], []),
+                new DataShapes([new SectionShape<ProbeEntry>("probes", false, [], scope: "tier")], [])
+            )
+        );
+    }
+
+    [Fact]
+    public void A_threshold_on_a_planned_stat_leaves_its_while_out()
+    {
+        // Decision 169: new, not data, as a modifier on such a stat; the bake never names it.
+        var load = Load(Family("{ when: { stat: combatant.attack, at_least: 5 }, grants: { include: [berserk] } }"));
+
+        Assert.NotNull(load.Data);
+        Assert.Contains(
+            load.Diagnostics,
+            static d => d.Severity == Severity.New && d.Message.Contains("combatant", StringComparison.Ordinal)
+        );
+        Assert.Empty(load.Data.TraitsOf(typeof(FamilyEntry), 0)!.Whiles); // !: the family writes `traits`
+        Assert.Equal(load.Data.Dump(), BakeTests.Baked(load.Data).Dump());
+    }
+
+    [Fact]
+    public void A_trait_reached_twice_brings_its_while_once()
+    {
+        var text = Base.Replace(
+                "  calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }\n  left: { include: [calm_down] }\n  right: { include: [calm_down] }",
+                StringComparison.Ordinal
+            )
+            .Replace(
+                "grunt: { is: orc, traits: {",
+                "grunt: { is: orc, traits: { include: [left, right],",
+                StringComparison.Ordinal
+            );
+
+        Assert.Single(TestSims.Load(text).TraitsOf(typeof(UnitEntry), 0)!.Whiles); // !: the grunt writes `traits`
+    }
+
+    [Fact]
+    public void A_grants_includes_are_expanded_with_their_modifiers()
+    {
+        var data = TestSims.Load(Family("{ when: { has: berserk }, grants: { include: [berserk] } }"));
+
+        var granted = Rule(data).Grants.Baked;
+        Assert.Equal("moods.grit flat 1000", Assert.Single(granted.Modifiers).ToString());
+    }
+
+    [Fact]
+    public void A_cycle_through_an_include_is_found_too()
+    {
+        // berserk's `while` grants rage, which includes berserk: berserk comes back through rage.
+        var text = Base.Replace(
+            "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
+            "  berserk: { while: [ { when: { has: rage }, grants: { include: [rage] } } ] }\n  rage: { include: [berserk] }",
+            StringComparison.Ordinal
+        );
+
+        var cycles = Errors(text)
+            .AsValueEnumerable()
+            .Where(static e => e.Contains("grants itself back", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.Single(cycles); // reported once, at the include closing it
+    }
+
+    [Theory]
+    [InlineData("[ { when: { has: berserk }, scope: clan, grants: {} } ]", "`clan` isn't a scope")]
+    [InlineData("[ { when: { scope: faction }, grants: {} } ]", "One condition a map")]
+    public void A_receiver_or_a_condition_wrong_on_its_own_is_an_error(string whiles, string error) =>
+        Assert.Contains(
+            Errors(
+                Base.Replace(
+                    "brute: { traits: {} }",
+                    $"brute: {{ traits: {{ while: {whiles} }} }}",
+                    StringComparison.Ordinal
+                )
+            ),
+            e => e.StartsWith(error, StringComparison.Ordinal)
+        );
+
+    [Fact]
+    public void A_one_block_section_names_no_scope_and_a_builder_scopes_no_gauge()
+    {
+        Assert.Throws<ArgumentException>(() => new SectionShape<RuleSettings>("rules", true, [], scope: "rule"));
+        var builder = Builder();
+        var gauges = builder.Section<GaugeEntry>(["moods.calm"]);
+        Assert.Throws<ArgumentException>(() => builder.Scope(gauges[0]));
+    }
+}

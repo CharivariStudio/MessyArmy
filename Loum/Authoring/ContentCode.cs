@@ -232,14 +232,45 @@ internal sealed partial class ContentCode
                 $"{Builder}.Modifier({Stat(m.Stat)}, global::Loum.Authoring.StatPart.{m.Part}, {Long(m.Flat)}, {Long(m.Percent)})"
             )
             .JoinToString(", ");
-        if (traits.Includes.Count == 0 && modifiers.Length == 0)
+        if (traits.Includes.Count == 0 && modifiers.Length == 0 && traits.Whiles.Count == 0)
             return $"{Builder}.Traits([{string.Join(", ", words)}])";
         var includes = traits
             .Includes.AsValueEnumerable()
             .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
             .JoinToString(", ");
-        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}])";
+        if (traits.Whiles.Count == 0)
+            return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}])";
+        var whiles = traits.Whiles.AsValueEnumerable().Select(While).JoinToString(", ");
+        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}], [{whiles}])";
     }
+
+    // A `while` (decision 196) as the builder makes it: its operations in postfix order, its receiver, its grants.
+    private string While(WhileRule rule) =>
+        $"{Builder}.While([{rule.When.AsValueEnumerable().Select(Op).JoinToString(", ")}], {Scope(rule.Receiver)}, {Traits(rule.Grants)})";
+
+    private string Op(ConditionOp op) =>
+        op.Code switch
+        {
+            ConditionCode.Has => $"{Builder}.Has({Ids(TraitEntry.Section.Key)}[{op.Trait}], {Scope(op.Scope!)})", // !: a leaf has its scope
+            ConditionCode.Is =>
+                $"{Builder}.Is({Ids(_data.Shape(op.Entry.Section!).Key)}[{op.Entry.Index}], {Scope(op.Scope!)})", // !: an Is names an entry
+            ConditionCode.Zones => $"{Builder}.Zones({Zone(op.Range.Min)}, {Zone(op.Range.Max)}, {Scope(op.Scope!)})", // !: a leaf has its scope
+            ConditionCode.AtLeast or ConditionCode.Below =>
+                $"{Builder}.{op.Code}({Stat(op.Threshold.Stat!)}, {Long(op.Threshold.Bound)}, {Long(op.Threshold.Margin)}, {Scope(op.Scope!)})", // !: a threshold has its stat, a leaf its scope
+            ConditionCode.Not => $"{Builder}.Not()",
+            _ => $"{Builder}.{op.Code}({op.Count})",
+        };
+
+    private static string Zone(int trait) => trait < 0 ? "null" : $"{Ids(TraitEntry.Section.Key)}[{trait}]";
+
+    private string Scope(WhileScope scope) =>
+        scope.Kind switch
+        {
+            WhileScope.ScopeKind.Self => "global::Loum.Authoring.WhileScope.Self",
+            WhileScope.ScopeKind.Type => "global::Loum.Authoring.WhileScope.Type",
+            WhileScope.ScopeKind.Relative => $"{Builder}.Scope({Text(_data.Shape(scope.Section!).Scope!)})", // !: a relative scope's section declares its word
+            _ => $"{Builder}.Scope({Ids(_data.Shape(scope.Section!).Key)}[{scope.Index}])", // !: a named scope is of a section
+        };
 
     /// <summary>A struct literal setting every field that has a value.</summary>
     public string Struct<T>(in T value, IReadOnlyList<FieldShape<T>> fields)

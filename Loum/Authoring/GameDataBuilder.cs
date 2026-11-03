@@ -18,6 +18,9 @@ public sealed class GameDataBuilder
     private readonly Dictionary<Type, WordKeys> _keys = [];
     private readonly HashSet<Stat> _stats = new(ReferenceEqualityComparer.Instance); // the stats Stat handed out
     private readonly HashSet<Modifier> _modifiers = new(ReferenceEqualityComparer.Instance); // those Modifier made
+    private readonly HashSet<ConditionOp> _ops = new(ReferenceEqualityComparer.Instance); // the condition operations made
+    private readonly HashSet<WhileScope> _scopes = new(ReferenceEqualityComparer.Instance); // the scopes made, beside Self and Type
+    private readonly HashSet<WhileRule> _whiles = new(ReferenceEqualityComparer.Instance); // those While made
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
     private readonly HashSet<(Type Section, int Index)> _given = [];
@@ -231,6 +234,203 @@ public sealed class GameDataBuilder
     /// <exception cref="ArgumentException">A word is there twice, or a trait isn't this builder's.</exception>
     public Words Traits(BakedWord[] words, Id<TraitEntry>[] include) => Traits(words, include, []);
 
+    /// <summary>The scope a section's word names (decision 208): <c>faction</c>, the faction of the subject's chain.</summary>
+    /// <exception cref="ArgumentException">No section of the game declares <paramref name="word"/>.</exception>
+    public WhileScope Scope(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        Open();
+        var section = _shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Scope == word);
+        if (section is null)
+        {
+            throw new ArgumentException(
+                $"No section declares the scope `{word}`: take `WhileScope.Self`, `WhileScope.Type`, a section's word, or a template.",
+                nameof(word)
+            );
+        }
+
+        return Made(_scopes, WhileScope.Relative(section.Type));
+    }
+
+    /// <summary>One template, named with its section (decision 205): <c>factions.goblin</c>.</summary>
+    /// <exception cref="ArgumentException">The id isn't this builder's, or names a named trait or a gauge.</exception>
+    public WhileScope Scope<T>(Id<T> template)
+        where T : struct, ISectionData<T>
+    {
+        Open();
+        Template(template, nameof(template));
+        return Made(_scopes, WhileScope.Named(typeof(T), template.Index));
+    }
+
+    /// <summary>A condition's leaf (decision 204): true when <paramref name="scope"/> has <paramref name="trait"/>.</summary>
+    /// <exception cref="ArgumentException">The trait or the scope isn't this builder's.</exception>
+    public ConditionOp Has(Id<TraitEntry> trait, WhileScope scope)
+    {
+        Open();
+        Own(trait);
+        return Made(_ops, new ConditionOp(ConditionCode.Has, Scoped(scope)) { Trait = trait.Index });
+    }
+
+    /// <summary>A condition's leaf: true when <paramref name="entry"/> is in <paramref name="scope"/>'s chain (decision 206).</summary>
+    /// <exception cref="ArgumentException">The entry or the scope isn't this builder's, or the entry is a named trait or a gauge.</exception>
+    public ConditionOp Is<T>(Id<T> entry, WhileScope scope)
+        where T : struct, ISectionData<T>
+    {
+        Open();
+        Template(entry, nameof(entry));
+        return Made(_ops, new ConditionOp(ConditionCode.Is, Scoped(scope)) { Entry = (typeof(T), entry.Index) });
+    }
+
+    /// <summary>A condition's leaf: true when <paramref name="scope"/> is in a range of one gauge's zones, each bound optional.</summary>
+    /// <exception cref="ArgumentException">A zone or the scope isn't this builder's, or neither bound is given.</exception>
+    public ConditionOp Zones(Id<TraitEntry>? min, Id<TraitEntry>? max, WhileScope scope)
+    {
+        Open();
+        if (min is null && max is null)
+            throw new ArgumentException("A range of zones has `min`, `max` or both.", nameof(min));
+        if (min is not null)
+            Own(min);
+        if (max is not null)
+            Own(max);
+        return Made(
+            _ops,
+            new ConditionOp(ConditionCode.Zones, Scoped(scope)) { Range = (min?.Index ?? -1, max?.Index ?? -1) }
+        );
+    }
+
+    /// <summary>A condition's leaf (decision 207): true when the stat's value as read is at least <paramref name="bound"/>, in sim units.</summary>
+    /// <exception cref="ArgumentException">The stat or the scope isn't this builder's, or a number is out of range.</exception>
+    public ConditionOp AtLeast(Stat stat, long bound, long margin, WhileScope scope) =>
+        Threshold(ConditionCode.AtLeast, stat, bound, margin, scope);
+
+    /// <summary>A condition's leaf (decision 207): true when the stat's value as read is below <paramref name="bound"/>, in sim units.</summary>
+    /// <exception cref="ArgumentException">The stat or the scope isn't this builder's, or a number is out of range.</exception>
+    public ConditionOp Below(Stat stat, long bound, long margin, WhileScope scope) =>
+        Threshold(ConditionCode.Below, stat, bound, margin, scope);
+
+    /// <summary>The operation before it, negated.</summary>
+    public ConditionOp Not()
+    {
+        Open();
+        return Made(_ops, new ConditionOp(ConditionCode.Not, null));
+    }
+
+    /// <summary>True when every one of the <paramref name="count"/> operations' truths before it is.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1.</exception>
+    public ConditionOp All(int count) => Combine(ConditionCode.All, count);
+
+    /// <summary>True when any of the <paramref name="count"/> operations' truths before it is.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1.</exception>
+    public ConditionOp Any(int count) => Combine(ConditionCode.Any, count);
+
+    /// <summary>
+    /// A <c>while</c> (decision 196): <paramref name="grants"/> held by <paramref name="receiver"/>
+    /// while <paramref name="when"/>, in postfix order (decision 204), is true.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// An operation, the receiver or the grants aren't this builder's; the operations don't leave
+    /// exactly one truth; or the grants hold a word or a <c>while</c> (decision 154: what can be
+    /// gained in play is modifiers and named traits).
+    /// </exception>
+    public WhileRule While(ConditionOp[] when, WhileScope receiver, Words grants)
+    {
+        ArgumentNullException.ThrowIfNull(when);
+        Open();
+        var truths = 0;
+        foreach (var op in when)
+        {
+            if (op is null || !_ops.Contains(op))
+            {
+                throw new ArgumentException(
+                    "An operation isn't this builder's: make it with its Has, Is, Zones…",
+                    nameof(when)
+                );
+            }
+            var popped =
+                op.IsLeaf ? 0
+                : op.Code == ConditionCode.Not ? 1
+                : op.Count;
+            if (truths < popped)
+            {
+                throw new ArgumentException(
+                    $"`{op.Code}` combines {popped} truth(s), and only {truths} come before it.",
+                    nameof(when)
+                );
+            }
+            truths += 1 - popped;
+        }
+        if (truths != 1)
+        {
+            throw new ArgumentException(
+                $"A condition leaves one truth, not {truths}: combine them with All or Any.",
+                nameof(when)
+            );
+        }
+        if (grants.Data is not { Owner: var owner } data || !ReferenceEquals(owner, this))
+            throw new ArgumentException("The grants aren't this builder's: make them with its Traits.", nameof(grants));
+        if (
+            data.Whiles.Count > 0
+            || _shapes.Words.AsValueEnumerable().Any(w => w.Writes(data).AsValueEnumerable().Any())
+        )
+        {
+            throw new ArgumentException(
+                "A `while` grants modifiers and named traits (decision 154): no word, no `while`.",
+                nameof(grants)
+            );
+        }
+
+        return Made(_whiles, new WhileRule([.. when], Scoped(receiver), data, default)); // a copy: the rule stays as checked
+    }
+
+    private ConditionOp Threshold(ConditionCode code, Stat stat, long bound, long margin, WhileScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(stat);
+        Open();
+        if (!_stats.Contains(stat))
+            throw new ArgumentException("The stat isn't this builder's: make it with its Stat.", nameof(stat));
+        if (bound is > Ecs.Limits.Bound or < -Ecs.Limits.Bound || margin is < 0 or > Ecs.Limits.Bound)
+        {
+            throw new ArgumentException(
+                $"A threshold's bound stays within ±{Ecs.Limits.Bound} and its margin within 0 to it (decision 151): {bound}, {margin}.",
+                nameof(bound)
+            );
+        }
+
+        return Made(_ops, new ConditionOp(code, Scoped(scope)) { Threshold = (stat, bound, margin) });
+    }
+
+    private ConditionOp Combine(ConditionCode code, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        Open();
+        return Made(_ops, new ConditionOp(code, null) { Count = count });
+    }
+
+    // Self and Type are everyone's; any other scope is one this builder made.
+    private WhileScope Scoped(WhileScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        if (scope != WhileScope.Self && scope != WhileScope.Type && !_scopes.Contains(scope))
+            throw new ArgumentException("The scope isn't this builder's: make it with its Scope.", nameof(scope));
+        return scope;
+    }
+
+    // An entry of a chain (decisions 205 and 206): this builder's, not a named trait nor a gauge.
+    private void Template<T>(Id<T> id, string parameter)
+        where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(id, parameter);
+        Own(id);
+        if (typeof(T) == typeof(TraitEntry) || typeof(T) == typeof(GaugeEntry))
+            throw new ArgumentException($"`{T.Shape.Key}` isn't a section of templates a chain holds.", parameter);
+    }
+
+    private static TMade Made<TMade>(HashSet<TMade> made, TMade value)
+    {
+        made.Add(value);
+        return value;
+    }
+
     /// <summary>A modifier (decision 152): <paramref name="flat"/> in sim units, or <paramref name="percent"/>, not both.</summary>
     /// <exception cref="ArgumentException">The stat isn't this builder's, both numbers are set, or one is past ±<see cref="Ecs.Limits.Bound"/>.</exception>
     public Modifier Modifier(Stat stat, StatPart part, long flat, long percent)
@@ -259,13 +459,28 @@ public sealed class GameDataBuilder
     /// 152), in the order written.
     /// </summary>
     /// <exception cref="ArgumentException">A word is there twice, or a trait isn't this builder's.</exception>
-    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include, Modifier[] modifiers)
+    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include, Modifier[] modifiers) =>
+        Traits(words, include, modifiers, []);
+
+    /// <summary>
+    /// An entry's words, the named traits it includes (decision 165), its modifiers (decision 152)
+    /// and its conditional traits (decision 196), in the order written.
+    /// </summary>
+    /// <exception cref="ArgumentException">A word is there twice, or a trait, a modifier or a <c>while</c> isn't this builder's.</exception>
+    public Words Traits(BakedWord[] words, Id<TraitEntry>[] include, Modifier[] modifiers, WhileRule[] whiles)
     {
         ArgumentNullException.ThrowIfNull(words);
         ArgumentNullException.ThrowIfNull(include);
         ArgumentNullException.ThrowIfNull(modifiers);
+        ArgumentNullException.ThrowIfNull(whiles);
         Open();
         var traits = new TraitsData { Owner = this };
+        foreach (var rule in whiles)
+        {
+            if (rule is null || !_whiles.Contains(rule))
+                throw new ArgumentException("A `while` isn't this builder's: make it with its While.", nameof(whiles));
+        }
+        traits.Whiles.AddRange(whiles);
         foreach (var modifier in modifiers)
         {
             if (modifier is null || !_modifiers.Contains(modifier))

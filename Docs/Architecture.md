@@ -1648,7 +1648,56 @@ back into C# everywhere.
   of C# objects (pointers chased and virtual calls over a million units), C# generated per
   condition as the only form (no path for conditions made at load or in play), and both paths
   from the start (a generator written before a measurement says it's needed).
+- **A scope is a relative level or a qualified id** (decided 2026-11-03, decision 205). A
+  condition reads its subject and a `while`'s grants go to its receiver, both named by the same
+  words: `self` (the entity), `type` (its unit type, `units.grunt`), `faction` and `family`,
+  always the levels of the entity's own chain, so one `while` serves every faction; or a named
+  template written with its section, `factions.goblin`, `families.brute`, as a gauge is named
+  (`needs.hunger`), checked at load and never ambiguous (`skeleton` is both a faction and a
+  unit). `camp` is reserved and refused until a camp exists. The data header's `goblin` example
+  becomes `factions.goblin`. Set aside: bare ids (ambiguous once two sections share an id, so
+  adding an id elsewhere could break a scope) and qualified ids only (no way to say "this
+  unit's faction" once for every faction).
+- **`is` names an entry with its section** (decided 2026-11-03, decision 206). `{ is:
+  factions.goblin }`, `{ is: [units.troll, factions.orc] }`: one rule with the scopes (decision
+  205), never ambiguous (`goblin`, `skeleton` and `troll` are each both a faction and a unit),
+  checked at load. `GD.yaml`'s bare `is` (in buildings, resources and requests, sections not read
+  yet) are rewritten, and the old checker takes the qualified form. `recruited` keeps a bare
+  faction id: it only ever names a faction. Set aside: bare ids with the ambiguous ones refused
+  (two rules, and an id added in another section breaking an existing `is`) and bare ids with
+  the nearest level winning (an implicit rule: `is: skeleton` silently the unit).
+- **A threshold is written `at_least` or `below`** (decided 2026-11-03, decision 207). `when: {
+  stat: needs.hunger, below: 20, margin: 2 }` is on under 20 % and off again from 22 %; `{ stat:
+  needs.joy, at_least: 80 }` is on from 80 % included. Each word says whether its bound is in:
+  the two sides of a gauge's bound (`from: 20` is on at 20), so a threshold and a zone's boundary
+  are one thing to the engine. The margin always lies outside the condition: `at_least 80,
+  margin 2` turns off below 78. One of the two, never both, in the stat's design unit; a range
+  is a list of two (`[{ ..., at_least: 20 }, { ..., below: 50 }]`). Set aside: `above` and
+  `below` (`above: 20` read as > 20 by some and >= 20 by others) and operators as keys (`"<":
+  20`, quoted symbols a designer reads less easily).
+- **A game names its relative scopes on its sections** (decided 2026-11-03, decision 208).
+  Loum knows `self` (the entity) and `type` (its own entry); every other level of a chain is the
+  game's: `[Section("factions", Scope = "faction")]` makes `faction` mean the entry of that
+  section in the subject's chain. The generator checks the word as the rest of the declaration
+  (snake_case, never `self`, `type` or `camp`, LOUM1220), the game's shapes combined refuse two
+  sections declaring one word (`DataShapes.Combine`), and a game without factions
+  names its own (`tribe`, `clan`) without touching Loum. Set aside: a word derived from the
+  section's key (`families` → `familie`: plurals aren't a rule) and a list in `GameDefinition`
+  (away from the section it describes, checked at run time).
 
+- **An entity's traits are a bitmap: `has` is one bit test** (decided 2026-11-03, decision 209;
+  built in c1c). One bit per named trait of the data, zones' included, in a component the bake
+  sizes as decision 203's; a template (a faction) has its own, read by a condition scoped to it.
+  The bits are set where traits change and nowhere else: from the template at spawn, by the
+  threshold pass when a zone changes, by the `while` service when a grant comes or goes, later
+  by effects. That is the entity's trait set (decision 194) and its one change point (decision
+  195): a flipped bit is what the dependency index (decision 200) and, later, profile rows
+  listen to. A trait generated in play (decision 199) gets the next number on the sim's thread
+  between two passes, and its bit lives in an overflow list on the entities that get it, the
+  data's in the fixed bitmap, as for `while`s. Set aside: `has` computed from each trait's
+  sources at every evaluation (no memory, but a cost per source and no change point to listen
+  to, against decision 195) and a bitmap for traits changing in play only, the template's read
+  from its sources (a few bits saved for two paths to test).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

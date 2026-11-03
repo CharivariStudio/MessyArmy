@@ -8,13 +8,13 @@ namespace Loum.Tests.Authoring;
 // The declarations the loader's and the sim's tests read data with, through this assembly's
 // generated LoumGame.Definition: one of each kind the reader knows.
 
-[Section("families")]
+[Section("families", Scope = "family")]
 public partial struct FamilyEntry
 {
     public Words Traits;
 }
 
-[Section("factions")]
+[Section("factions", Scope = "faction")]
 public partial struct FactionEntry
 {
     public Id<FamilyEntry> Is;

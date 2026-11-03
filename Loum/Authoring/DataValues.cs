@@ -220,6 +220,9 @@ internal sealed class TraitsData
     /// <summary>The modifiers written in it (decision 152), in the order written; once expanded, its includes' too.</summary>
     public List<Modifier> Modifiers { get; } = [];
 
+    /// <summary>Its conditional traits (decision 196), in the order written; once expanded, its includes' too.</summary>
+    public List<WhileRule> Whiles { get; } = [];
+
     /// <summary>The named traits it includes (decision 165), each with where it's named; in the order written.</summary>
     public List<(int Trait, SourceRange At)> Includes { get; } = [];
 

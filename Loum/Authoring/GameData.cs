@@ -487,6 +487,12 @@ public sealed class GameData
         return found;
     }
 
+    /// <summary>The shape of the section read into <paramref name="section"/>.</summary>
+    internal SectionShape Shape(Type section) => _tables[section].Shape;
+
+    /// <summary>The key of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
+    internal string KeyAt(Type section, int index) => _tables[section].Keys[index];
+
     /// <summary>The words an entry writes under <c>traits:</c>, or null when it has none.</summary>
     internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index))?.Baked;
 
@@ -546,11 +552,21 @@ public sealed class GameData
     /// same key, an include coming back to its trait, a word an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
     /// include; a zone's trait holding a word a unit can't gain in play (decision 154) is one at
-    /// its zone. Once every word's keys are numbered.
+    /// its zone. A <c>while</c> on a stat of a word not implemented yet is left out first (decision
+    /// 169: reported new when its stat was resolved); each <c>while</c>'s grants are expanded as a
+    /// block, and <see cref="CheckWhiles"/> checks ranges of zones, grants and cycles through
+    /// <c>while</c>s. Once every word's keys are numbered.
     /// </summary>
     internal void ExpandIncludes(Action<SourceRange, string> error)
     {
         LinkZones(error);
+        // Decision 169: a threshold on a planned stat is new, not data, as a modifier on one is.
+        foreach (var block in OrderedBlocks())
+        {
+            block.Whiles.RemoveAll(static rule =>
+                rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
+            );
+        }
         var traitTable = _tables[typeof(TraitEntry)];
         // A zone's trait is held only through its zone: included, a unit would have it in any zone.
         foreach (var table in _ordered)
@@ -657,10 +673,15 @@ public sealed class GameData
                 foreach (var word in Words)
                     word.Fill(result, part.Expanded.Words);
             }
-            // Modifiers stack (decision 153), each trait's once, however many paths reach it.
+            // Modifiers stack (decision 153), each trait's once, however many paths reach it; so do `while`s.
             result.Modifiers.AddRange(own.Modifiers);
+            result.Whiles.AddRange(own.Whiles);
             foreach (var trait in Reached(own))
-                result.Modifiers.AddRange(_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Modifiers ?? []);
+            {
+                var words = _traits.GetValueOrDefault((typeof(TraitEntry), trait));
+                result.Modifiers.AddRange(words?.Modifiers ?? []);
+                result.Whiles.AddRange(words?.Whiles ?? []);
+            }
             own.Expanded = result;
             return (result, origins);
         }
@@ -701,6 +722,17 @@ public sealed class GameData
             }
         }
 
+        // A `while`'s grants are a block of their own: expanded as one, so its includes' modifiers count.
+        foreach (var block in OrderedBlocks())
+        {
+            foreach (var rule in block.Whiles)
+            {
+                if (rule.Grants.Includes.Count > 0)
+                    _ = Expand(rule.Grants, -1);
+            }
+        }
+        CheckWhiles(error);
+
         // Decision 154: a zone's trait comes and goes in play, and no word can yet (a stat's columns
         // appearing is a table move); `modifiers` can. Through its includes too.
         var places = Places.GetValueOrDefault(typeof(TraitEntry));
@@ -718,6 +750,142 @@ public sealed class GameData
                     );
                 }
             }
+        }
+    }
+
+    // Every entry's own block of words, in the sections' order, then the entries' (D2: never a
+    // dictionary's order, so what's reported comes the same way every time).
+    private List<TraitsData> OrderedBlocks()
+    {
+        var blocks = new List<TraitsData>();
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+            {
+                if (_traits.GetValueOrDefault((table.Shape.Type, i)) is { } own)
+                    blocks.Add(own);
+            }
+        }
+        return blocks;
+    }
+
+    // Decisions 196 and 201: what a `while` needs its data linked for. A range of zones is of one
+    // gauge, lowest first; what it grants can be gained in play (decision 154) and isn't a zone's
+    // trait (held only through its zone, decision 180); and no trait grants itself back through
+    // `while`s (A grants B, whose `while` grants A), reported at the include closing the cycle.
+    private void CheckWhiles(Action<SourceRange, string> error)
+    {
+        var traitTable = _tables[typeof(TraitEntry)];
+        var gauges = Ids<GaugeEntry>();
+        foreach (var block in OrderedBlocks())
+        {
+            foreach (var rule in block.Whiles)
+            {
+                foreach (var op in rule.When)
+                {
+                    if (op.Code != ConditionCode.Zones)
+                        continue;
+                    var (min, max) = op.Range;
+                    (int Gauge, int Zone)? low = null,
+                        high = null;
+                    foreach (var (trait, end) in new[] { (min, "min"), (max, "max") })
+                    {
+                        if (trait < 0)
+                            continue;
+                        if (!ZoneOf(trait, out var zone))
+                        {
+                            error(
+                                op.At,
+                                $"`{traitTable.Keys[trait]}` isn't a zone: `{end}` names a zone of a gauge (decision 176)."
+                            );
+                            continue;
+                        }
+                        if (end == "min")
+                            low = zone;
+                        else
+                            high = zone;
+                    }
+                    if (low is { } l && high is { } h)
+                    {
+                        if (l.Gauge != h.Gauge)
+                        {
+                            error(
+                                op.At,
+                                $"`{traitTable.Keys[min]}` is a zone of `{Key(gauges[l.Gauge])}` and `{traitTable.Keys[max]}` of `{Key(gauges[h.Gauge])}`: a range is of one gauge."
+                            );
+                        }
+                        else if (l.Zone > h.Zone)
+                        {
+                            error(
+                                op.At,
+                                $"`{traitTable.Keys[min]}` comes after `{traitTable.Keys[max]}` in `{Key(gauges[l.Gauge])}`: `min` is the lower zone."
+                            );
+                        }
+                    }
+                }
+                foreach (var (trait, at) in rule.Grants.Includes)
+                {
+                    if (ZoneOf(trait, out var zone))
+                    {
+                        error(
+                            at,
+                            $"`{traitTable.Keys[trait]}` is a zone of `{Key(gauges[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it."
+                        );
+                        continue;
+                    }
+                    if (TraitsOf(typeof(TraitEntry), trait) is not { } words)
+                        continue;
+                    foreach (var word in Words)
+                    {
+                        if (word.Writes(words).AsValueEnumerable().Any())
+                        {
+                            error(
+                                at,
+                                $"`{traitTable.Keys[trait]}` holds `{word.Key}`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers` for now."
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // The traits a trait's `while`s grant, its includes' included (they're its words once expanded).
+        var grants = new List<(int Trait, SourceRange At)>[traitTable.Keys.Count];
+        for (var t = 0; t < grants.Length; t++)
+        {
+            grants[t] = [];
+            foreach (var rule in TraitsOf(typeof(TraitEntry), t)?.Whiles ?? [])
+                grants[t].AddRange(rule.Grants.Includes);
+        }
+        var state = new int[traitTable.Keys.Count]; // 0: not seen, 1: on the path, 2: done
+        var path = new List<int>();
+        void Visit(int trait)
+        {
+            state[trait] = 1;
+            path.Add(trait);
+            foreach (var (next, at) in grants[trait])
+            {
+                if (state[next] == 1)
+                {
+                    var cycle = path[path.IndexOf(next)..].AsValueEnumerable().Select(t => traitTable.Keys[t]).ToList();
+                    cycle.Add(traitTable.Keys[next]);
+                    error(
+                        at,
+                        $"`{traitTable.Keys[next]}` grants itself back through `while`s: {string.Join(" → ", cycle)}."
+                    );
+                }
+                else if (state[next] == 0)
+                {
+                    Visit(next);
+                }
+            }
+            path.RemoveAt(path.Count - 1);
+            state[trait] = 2;
+        }
+        for (var t = 0; t < state.Length; t++)
+        {
+            if (state[t] == 0)
+                Visit(t);
         }
     }
 
@@ -809,6 +977,12 @@ public sealed class GameData
         {
             if (modifier.Stat.Shape is not null)
                 lines.Add(new TraitLine($"modifier: {modifier}", source, [], repeat));
+        }
+        // Decision 196: each `while`, its grants below it (they're held only while it's true: never replacing).
+        foreach (var rule in traits.Whiles)
+        {
+            var granted = Block(rule.Grants, source, "granted", [], [], [], repeat); // its traits granted, not included
+            lines.Add(new TraitLine($"while: {rule.Text(this)}", source, granted, false));
         }
         var ids = Ids<TraitEntry>().ToArray();
         foreach (var (trait, _) in traits.Includes)

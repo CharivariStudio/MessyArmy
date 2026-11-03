@@ -78,6 +78,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool Spawns,
         string? KeyedBy,
         bool Stats,
+        string? Scope,
         EquatableArray<string> On,
         EquatableArray<string> Fields,
         bool HasCheck,
@@ -132,6 +133,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             spawns = false,
             stats = false;
         string? keyedBy = null;
+        string? scope = null;
         var on = new List<INamedTypeSymbol>();
         foreach (var named in attribute.NamedArguments)
         {
@@ -141,6 +143,8 @@ public sealed class DataGenerator : IIncrementalGenerator
                 spawns = spawning;
             else if (named.Key == "KeyedBy")
                 keyedBy = named.Value.Value as string;
+            else if (named.Key == "Scope")
+                scope = named.Value.Value as string;
             else if (named.Key == "Stats" && named.Value.Value is bool stating)
                 stats = stating;
             else if (named.Key == "On" && !named.Value.IsNull)
@@ -173,6 +177,9 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.BakedKey, place, display);
         if (spawns && single)
             Report(Diagnostics.SingleSpawns, place, display);
+        // Decision 208: a scope word names a level of a chain, so a section of entries; Loum's own aren't taken.
+        if (scope is not null && (single || !KeyPattern.IsMatch(scope) || scope is "self" or "type" or "camp"))
+            Report(Diagnostics.BadScope, place, display, scope);
         // Spawning is the attribute's to say (decision 109): ISpawnData written by hand would let a
         // template be spawned with no Spawns anywhere.
         if (
@@ -190,7 +197,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.NoSections, place, display);
         if (stats && keyedBy is null)
             Report(Diagnostics.StatsUnkeyed, place, display);
-        if (isWord && key is "include" or "look" or "modifiers")
+        if (isWord && key is "include" or "look" or "modifiers" or "while")
             Report(Diagnostics.ReservedWord, place, display, key);
         foreach (var section in on)
         {
@@ -268,6 +275,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             spawns,
             keyedBy,
             stats,
+            scope,
             new EquatableArray<string>([
                 .. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
             ]),
@@ -585,6 +593,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.BakedKey,
         Diagnostics.StatsUnkeyed,
         Diagnostics.ReservedWord,
+        Diagnostics.BadScope,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
@@ -675,7 +684,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Stats ? ", stats: true" : "")});"
+            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Stats ? ", stats: true" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

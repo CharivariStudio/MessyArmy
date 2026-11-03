@@ -79,9 +79,16 @@ internal sealed class SimContent
     /// What a gauge is in the sim (decisions 159 and 174): its entity, the target of its
     /// <see cref="GaugeZone"/> pairs; its stat's key entity (None for a stat of a word not
     /// implemented yet: the gauge is left out, decision 169); each zone's lower bound and the
-    /// margin, in sim units.
+    /// margin, in sim units; and each zone's grants (decision 175), its trait's modifiers summed per
+    /// stat, includes expanded, those on a word not implemented yet left out.
     /// </summary>
-    internal sealed record GaugeInfo(Entity Gauge, Entity Stat, int[] Bounds, int Margin);
+    internal sealed record GaugeInfo(
+        Entity Gauge,
+        Entity Stat,
+        int[] Bounds,
+        int Margin,
+        (Entity Stat, StatMods Mods)[][] Grants
+    );
 
     /// <summary>
     /// The modifiers on <paramref name="stat"/> of <paramref name="prefab"/> and every prefab above it,
@@ -111,11 +118,15 @@ internal sealed class SimContent
             var bounds = new int[entry.Zones.Count];
             for (var zone = 0; zone < bounds.Length; zone++)
                 bounds[zone] = (int)entry.Zones.Items[zone].Value; // a % stat's basis points: within an int
+            var grants = new (Entity, StatMods)[bounds.Length][];
+            for (var zone = 0; zone < bounds.Length; zone++)
+                grants[zone] = Grants(_data.ZoneTrait(ids[i], zone));
             gauges[i] = new GaugeInfo(
                 Prefab(world, bake, typeof(GaugeEntry), i),
                 stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
                 bounds,
-                (int)(entry.Margin ?? 0)
+                (int)(entry.Margin ?? 0),
+                grants
             );
         }
 
@@ -152,6 +163,25 @@ internal sealed class SimContent
         }
 
         return lines;
+    }
+
+    // A zone's trait's modifiers, summed per stat in the order each stat first comes (decision 175).
+    private (Entity Stat, StatMods Mods)[] Grants(Id<TraitEntry> trait)
+    {
+        var sums = new List<(Entity Stat, StatMods Mods)>();
+        foreach (var modifier in _data.TraitsOf(typeof(TraitEntry), trait.Index)?.Modifiers ?? [])
+        {
+            if (modifier.Stat.Shape is not { } word)
+                continue; // a word not implemented yet: new, left out (decision 169)
+            var stat = _keys[word.Type][modifier.Stat.Index];
+            var at = sums.FindIndex(s => s.Stat == stat);
+            if (at < 0)
+                sums.Add((stat, default(StatMods).With(modifier)));
+            else
+                sums[at] = (stat, sums[at].Mods.With(modifier));
+        }
+
+        return [.. sums];
     }
 
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>

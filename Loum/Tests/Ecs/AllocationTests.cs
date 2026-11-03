@@ -149,6 +149,40 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_tick_where_every_unit_changes_zone_and_grants_allocates_nothing()
+    {
+        // A famine's tick (decisions 173, 175 and 181): on tick 241 every sage leaves serene, whose
+        // grant goes, for tense's: 1 000 marks, own sums and stats computed again.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { brute: { traits: {} } }
+            factions: { orc: { is: brute, traits: {} } }
+            units:
+              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+            gauges:
+              moods:
+                calm:
+                  margin: 2
+                  zones:
+                    raging: { from: 0 }
+                    tense: { from: 40, modifiers: [ { stat: moods.grit, flat: -5 } ] }
+                    serene: { from: 60, modifiers: [ { stat: moods.grit, flat: 5 } ] }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+        );
+        sim.Add(setup => new ZoneReader(setup));
+        for (var tick = 0; tick < 235; tick++)
+            sim.Step(); // the first tick places every unit, growing the events and buffers once
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+    }
+
+    [Fact]
     public void A_sim_step_reading_values_with_modifiers_allocates_nothing()
     {
         // A value modifier on every sage: the zones pass reads each value as read (decision 152).

@@ -52,10 +52,31 @@ public class ZonesBenchmarks
         _zones = new ZonesSystem(
             _world,
             [
-                new SimContent.GaugeInfo(hungerGauge, hunger, [0, 2_000, 5_000], 200),
-                new SimContent.GaugeInfo(sleepGauge, sleep, [0, 2_000, 5_000], 200),
+                new SimContent.GaugeInfo(
+                    hungerGauge,
+                    hunger,
+                    [0, 2_000, 5_000],
+                    200,
+                    [
+                        [],
+                        [],
+                        [],
+                    ]
+                ),
+                new SimContent.GaugeInfo(
+                    sleepGauge,
+                    sleep,
+                    [0, 2_000, 5_000],
+                    200,
+                    [
+                        [],
+                        [],
+                        [],
+                    ]
+                ),
             ],
-            events.Add<ZoneChanged>()
+            events.Add<ZoneChanged>(),
+            new StatMarks()
         );
         _zones.Run(default); // every unit placed: the ticks measured change nothing
         events.NextTick();

@@ -17,7 +17,7 @@ internal static class StatColumns
     /// <summary>
     /// The pair with <paramref name="key"/>: the base, the value started within its limits, the
     /// effective columns zero until the stats system's first pass (<see cref="StatEvery"/> 0 is
-    /// "not computed yet"), and the prefab marked, so every instance starts marked.
+    /// "not computed yet"), no own modifiers, and the prefab marked, so every instance starts marked.
     /// </summary>
     public static void Set(World world, Entity prefab, Entity key, long start, in Limits limits)
     {
@@ -32,6 +32,7 @@ internal static class StatColumns
         world.Set(prefab, key, new StatMax { Value = (int)limits.Max });
         world.Set(prefab, key, new StatFlat());
         world.Set(prefab, key, new StatPercent());
+        world.Set(prefab, key, new OwnMods());
         world.Set(prefab, new StatsDirty { Value = true });
     }
 
@@ -123,4 +124,22 @@ internal struct StatFlat : IStatColumn
 internal struct StatPercent : IStatColumn
 {
     public int Value;
+}
+
+/// <summary>
+/// A unit's own modifiers on the stat, summed per part (decision 172): the grants of the zones it's
+/// in (decision 175), written by the grants service, added by the stats system to its chain's.
+/// Zeros on every unit with the stat; 32 bytes, not one int, so not an <see cref="IStatColumn"/>.
+/// </summary>
+[State]
+internal struct OwnMods
+{
+    public int ValueFlat;
+    public int ValuePercent;
+    public int DecayFlat;
+    public int DecayPercent;
+    public int MinFlat;
+    public int MinPercent;
+    public int MaxFlat;
+    public int MaxPercent;
 }

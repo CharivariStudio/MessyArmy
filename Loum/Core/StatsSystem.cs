@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Loum.Ecs;
 using Loum.Values;
 
@@ -5,25 +6,43 @@ namespace Loum.Core;
 
 /// <summary>
 /// Computes the marked units' stats (decisions 145 and 146): each stat's effective limits and rate
-/// from its base (<see cref="Limits"/>, on the prefab), then clears the marks. Run by the sim after
-/// the game's systems and before the decay (decision 149). Nothing to do on most ticks: it works
-/// only when a spawn made units since its last pass. Its limits and rate are the base's with the modifiers of its prefab chain (decision 153).
+/// from its base (<see cref="Limits"/>, on the prefab), then clears the marks. Its limits and rate
+/// are the base's with the modifiers of its prefab chain (decision 153) and its own (decision 172),
+/// its zones' grants. Run by the sim after the game's systems and before the decay (decision 149),
+/// and again at the end of the tick, after the grants service (decision 173). Nothing to do on most
+/// ticks: it works only when a spawn made units since its last pass, or units are marked.
 /// </summary>
 internal sealed class StatsSystem : ISystem
 {
     private readonly World _world;
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
-    private readonly Query _marks;
+    private readonly Query _marked;
     private readonly Entity[] _keys;
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
+    private readonly StatMarks _marks;
+    private readonly bool _marksOnly;
 
     // S1: state outside Flecs, on purpose for n2: it only says whether to look, every instance starting
-    // marked anyway, and nothing is saved yet; n2b replaces it with the modifier service's count.
+    // marked anyway, and nothing is saved yet; the marks' count (decision 181) says the rest.
     private long _seen; // World.Spawned at the last pass
 
-    public StatsSystem(World world, IReadOnlyList<Entity> keys, SimContent? content = null)
+    /// <param name="marks">The units marked this tick, counted (decision 181); cleared with the marks.</param>
+    /// <param name="marksOnly">
+    /// True for the second pass, at the end of the tick (decision 173): only the units marked during
+    /// it, not the spawns, which the first pass computed; given only the stats zones grant, which
+    /// are all a zone change can change.
+    /// </param>
+    public StatsSystem(
+        World world,
+        IReadOnlyList<Entity> keys,
+        StatMarks marks,
+        SimContent? content = null,
+        bool marksOnly = false
+    )
     {
         _world = world;
+        _marks = marks;
+        _marksOnly = marksOnly;
         _content = content;
         _keys = [.. keys];
         _stats = new Query[keys.Count];
@@ -45,34 +64,41 @@ internal sealed class StatsSystem : ISystem
                 .With<StatFlat>(stat, Access.Write) // 10
                 .With<StatPercent>(stat, Access.Write) // 11
                 .Optional<OwnPrefab>(Access.Read) // 12: on the prefab; every prefab of the data has it
+                .With<OwnMods>(stat, Access.Read) // 13: its zones' grants (decision 172)
                 .Build();
         }
-        _marks = world.Query().With<StatsDirty>(Access.ReadWrite).Build();
+        _marked = world.Query().With<StatsDirty>(Access.ReadWrite).Build();
     }
 
     public void Run(in Tick tick)
     {
-        if (_world.Spawned == _seen)
+        var spawned = !_marksOnly && _world.Spawned != _seen;
+        if (!spawned && _marks.Count == 0)
             return; // nothing marked: most ticks
-        _seen = _world.Spawned;
+        if (!_marksOnly)
+            _seen = _world.Spawned;
 
         for (var k = 0; k < _stats.Length; k++)
             Recompute(_stats[k], _keys[k]);
-        foreach (var chunk in _marks)
+        foreach (var chunk in _marked)
             chunk.Field<StatsDirty>(0).Clear();
+        _marks.Count = 0;
     }
 
     private void Recompute(Query query, Entity stat)
     {
         foreach (var chunk in query)
         {
+            var marks = chunk.Field<StatsDirty>(9);
+            if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
+                continue; // no unit marked here: one scan, before any chain or computation
             ref readonly var limits = ref chunk.Shared<Limits>(0);
             // Every row of a chunk comes from one prefab: its chain's modifiers once (decision 153).
             var mods =
                 _content is not null && chunk.IsSet(12)
                     ? _content.ChainMods(chunk.Shared<OwnPrefab>(12).Prefab, stat)
                     : default;
-            var (effective, low, high, valueFlat, valuePercent) = Compute(limits, mods);
+            var chain = Compute(limits, mods);
             var flat = chunk.Ints<StatFlat>(10);
             var percent = chunk.Ints<StatPercent>(11);
             var acc = chunk.Ints<StatAcc>(1);
@@ -83,11 +109,21 @@ internal sealed class StatsSystem : ISystem
             var max = chunk.Ints<StatMax>(6);
             var value = chunk.Ints<StatValue>(7);
             var ids = chunk.Field<SimId>(8); // empty without one: phase 0
-            var marks = chunk.Field<StatsDirty>(9);
+            var owns = chunk.Field<OwnMods>(13);
+            // Units with the same own sums (a famine's starving) share one computation: the last one.
+            var lastOwn = default(StatMods);
+            var last = chain;
             for (var i = 0; i < marks.Length; i++)
             {
                 if (!marks[i].Value)
                     continue;
+                var own = StatMods.Of(owns[i]);
+                if (own != lastOwn)
+                {
+                    lastOwn = own;
+                    last = own == default ? chain : Compute(limits, mods + own);
+                }
+                var (effective, low, high, valueFlat, valuePercent) = last;
                 // Every number fits an int: SetStat bounds the base by Limits.Bound (decision 151).
                 acc[i] = (int)(
                     every[i] == 0

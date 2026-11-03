@@ -198,9 +198,8 @@ gauges:
   starts at 0, and each starts above the one before.
 - A unit goes up a zone as soon as it reaches the bound, and back down only `margin` below it, so
   a value sitting at a bound doesn't flicker. The margin must be narrower than every zone.
-- A unit in a zone **has its trait**: the trait shows in its list, and its words apply until it
-  leaves the zone (the modifiers take effect with the next step of the sim's work, s4b; until
-  then the trait is listed only). A zone's trait holds `modifiers` for now (and `include` of named traits that
+- A unit in a zone **has its trait**: the trait shows in its list, and its words apply from the
+  tick it enters the zone until it leaves it. A zone's trait holds `modifiers` for now (and `include` of named traits that
   do); other words can't come and go in play yet. It follows `traits`' `look_schema`.
 - A zone is a trait like any other, so a condition reads it with `has:` (`{ has: starving }`),
   and its name can't also be a named trait's. A zone's trait can't be included anywhere else:

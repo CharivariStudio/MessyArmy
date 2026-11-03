@@ -9,13 +9,15 @@ namespace Loum.Core;
 /// its zone's bound minus the margin, so a value at a bound doesn't flicker; a unit with no zone
 /// yet enters the one its value is in. Each change is a <see cref="ZoneChanged"/> event (decision
 /// 162). A placing instance, run before the decay (decision 164), only places new units, on the
-/// ticks something spawned, so a unit's first zone comes from its starting value.
+/// ticks something spawned, so a unit's first zone comes from its starting value. A unit that
+/// changes zone is marked for the grants service and the stats system, and counted (decision 181).
 /// </summary>
 internal sealed class ZonesSystem : ISystem
 {
     private readonly World _world;
     private readonly (SimContent.GaugeInfo Info, Query? Query)[] _gauges; // one query each: fixed targets keep it cached
     private readonly Events<ZoneChanged> _changes;
+    private readonly StatMarks _marks;
     private readonly bool _placing;
 
     // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped, so losing
@@ -26,10 +28,12 @@ internal sealed class ZonesSystem : ISystem
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
         Events<ZoneChanged> changes,
+        StatMarks marks,
         bool placing = false
     )
     {
         _world = world;
+        _marks = marks;
         _placing = placing;
         _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
@@ -48,6 +52,7 @@ internal sealed class ZonesSystem : ISystem
                         .With<StatMax>(stat, Access.Read) // 4
                         .With<StatFlat>(stat, Access.Read) // 5
                         .With<StatPercent>(stat, Access.Read) // 6
+                        .With<StatsDirty>(Access.ReadWrite) // 7: on every unit with a stat (StatColumns.Set)
                         .Build()
             );
         }
@@ -77,6 +82,8 @@ internal sealed class ZonesSystem : ISystem
                 var max = chunk.Ints<StatMax>(4);
                 var flat = chunk.Ints<StatFlat>(5);
                 var percent = chunk.Ints<StatPercent>(6);
+                var marks = chunk.Field<StatsDirty>(7);
+                var changed = 0; // counted here, added once a chunk: the loop writes nothing outside its spans
                 // Most chunks have no value modifier: one SIMD scan each, then the stored values as they are
                 // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
                 var plain = flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0;
@@ -91,10 +98,13 @@ internal sealed class ZonesSystem : ISystem
                     if (to == from)
                         continue;
                     zones[i] = new GaugeZone(to);
+                    marks[i].Value = true; // its grants change (decision 181)
+                    changed++;
                     _changes.Publish(
                         new ZoneChanged(chunk.Entities[i], ids.IsEmpty ? default : ids[i], gauge, from, to)
                     );
                 }
+                _marks.Count += changed;
             }
         }
     }

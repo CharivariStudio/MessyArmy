@@ -1233,8 +1233,8 @@ back into C# everywhere.
   unit's instances at recompute (a walk of its children per marked unit, a million in a famine).
 - **A grant takes effect in the tick its zone is entered; a chain advances one step a tick**
   (decided 2026-11-03, decision 173). Loum's part of a tick becomes: the stats system, the
-  placing zones pass, the decay, the zones pass, then the grants service (reading this tick's
-  `ZoneChanged`, setting the unit's own modifiers, marking it) and the stats system again, which
+  placing zones pass, the decay, the zones pass, then the grants service (setting the own
+  modifiers of the units the zones passes marked, decision 181) and the stats system again, which
   recomputes only the units marked. A goblin entering `starving` on tick N reads its happiness 20
   lower by the end of tick N, in the snapshot and for every game system on N+1; the happiness
   zone that -20 leads to is entered on N+1's zones pass, and a grant of that zone shows on N+2.
@@ -1323,6 +1323,30 @@ back into C# everywhere.
   separate entry in `traits:` (decision 176's form: a name link to check, a rule against using
   it elsewhere, a gauge's effects written far from its bounds) and a short form for zones
   without effects (a zone shown with no name).
+- **The zones pass marks a unit that changed zone; the grants service walks the marked chunks**
+  (decided 2026-11-03, decision 181). Where the zones pass writes a unit's new zone it also sets
+  its `StatsDirty` byte (decision 146), in the same loop, with no lookup, and counts it. The
+  grants service then passes over the units' chunks, skipping a chunk with no mark by one SIMD
+  scan as the zones pass does, and for each marked unit reads its `GaugeZone` columns side by side
+  and writes its `OwnMods` (decision 175); the stats system's second pass (decision 173)
+  recomputes the same units and clears the marks: one byte, one job, end to end. A famine's tick
+  is one sequential pass and a little work per changed unit, the decay's order at 1M units; a
+  quiet tick, a scan finding nothing. The first stats pass clears every mark it computes, a
+  spawn's too, so the grants service sees only the zones passes' marks: a new unit gets its sums
+  from the placing pass's. The `ZoneChanged`
+  events stay for their other readers. The second pass computes only the stats some zone grants:
+  a zone change changes nothing else, and the units spawned during the tick were computed by the
+  first pass. Built in s4b: `GrantsBenchmarks`, every unit changing zone in one tick, its grants
+  set and its granted stat computed again: 26 µs at 1k units, 0.26 ms at 10k, 2.5 ms at 100k,
+  36 ms at 1M (59 ms when the second pass computed every stat); a quiet tick, about 7 ns. The
+  phase (decision 143) spreads identical units' crossings over ticks, so 1M changes in one tick
+  is the worst case, not a famine's usual one. The mark's write in the zones pass costs about
+  0.5 ms a tick at 1M units with no change (3.3 to 3.8 ms, `ZonesBenchmarks`), the loop holding
+  one more span; splitting the loop to win it back was set aside for now (more code for 1 % of a
+  tick). Set aside: a lookup per event (about eight native calls a
+  changed unit, millions in a famine's tick, the sim's worst spike against decision 49) and a
+  grants mark of its own (another column on every unit, and two marks to keep in step, to skip
+  a harmless recompute).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:
@@ -3047,7 +3071,11 @@ expansion with its checks, `data.TraitTree` and the `traits` command (decisions 
 s3, static modifiers: `modifiers:` in any block of words, each prefab's sums walked up the chain by
 the stats system, the effective decay and limits, and the value as read (decisions 152, 153, 169
 and 170); states renamed gauges and their levels zones, the section keyed by each stat's path
-(decision 174). The rest of this file
+(decision 174); s4a, each zone written with its trait, `has` and `any` in the conditions' form,
+a live unit's trait list and `run --unit` (decisions 176, 178 and 180); s4b, a zone's grants
+taking effect the tick it's entered: each unit's own sums from its zones, set by the grants
+service from the zones passes' marks, and the stats system's second pass (decisions 172, 173,
+175 and 181). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 

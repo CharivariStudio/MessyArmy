@@ -38,7 +38,7 @@ public class StatsBenchmarks
         StatColumns.Set(_world, goblin, hunger, 10_000, new Limits(0, 10_000, new Rate(1, 40)));
         StatColumns.Set(_world, goblin, sleep, 10_000, new Limits(0, 10_000, new Rate(3, 200)));
         _world.Spawn(goblin, new Entity[Count]);
-        _stats = new StatsSystem(_world, [hunger, sleep]);
+        _stats = new StatsSystem(_world, [hunger, sleep], new StatMarks());
         _decay = new DecaySystem(_world, [hunger, sleep]);
         _stats.Run(default); // the spawn's pass: every unit computed once
     }

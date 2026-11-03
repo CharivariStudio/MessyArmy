@@ -189,6 +189,9 @@ public sealed class QueryBuilder
 /// </summary>
 public sealed class Query : IDisposable
 {
+    /// <summary>The most terms a query has (LOUM_MAX_TERMS): what a system reading many columns side by side plans for.</summary>
+    internal const int MaxTerms = Native.MaxTerms;
+
     private readonly World _world;
     private readonly ulong[] _components; // each term's component (a pair's first)
     private LoumChunk _chunk; // the running loop's current chunk, filled by the native side

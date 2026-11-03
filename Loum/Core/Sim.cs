@@ -35,7 +35,7 @@ public sealed class Sim : IDisposable
     private readonly SimContent _content;
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
-    private readonly ISystem[] _after; // Loum's, after the game's (decisions 149 and 164): the stats, the new units' first zones, the decay, the zones
+    private readonly ISystem[] _after; // Loum's, after the game's (decisions 149 and 164): the stats, the new units' first zones, the decay, the zones, their grants, the stats again
     private readonly SimEvents _events = new(); // decision 162
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
@@ -72,12 +72,16 @@ public sealed class Sim : IDisposable
             _content = SimContent.Build(_world, data);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
+            var marks = new StatMarks();
+            var grants = new GrantsSystem(_world, _content.GaugeInfos, marks);
             _after =
             [
-                new StatsSystem(_world, _content.StatKeys, _content),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, placing: true), // decision 164: before the decay
+                new StatsSystem(_world, _content.StatKeys, marks, _content),
+                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, placing: true), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges),
+                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks),
+                grants, // decisions 173 and 175: the zones' grants this tick
+                new StatsSystem(_world, grants.Stats, marks, _content, marksOnly: true), // only what grants change
             ];
         }
         catch
@@ -182,9 +186,9 @@ public sealed class Sim : IDisposable
     /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this
     /// one's; then every system's <see cref="ISystem.Run"/>, in the order they were added; then Loum's
-    /// own (decisions 149, 159 and 164): the stats system, the new units' first zones, every stat's
-    /// decay, every gauge's zones. A
-    /// game's systems read the stats and zones as the last tick left them.
+    /// own (decisions 149, 159, 164 and 173): the stats system, the new units' first zones, every
+    /// stat's decay, every gauge's zones, their grants, and the stats system again for the units
+    /// whose grants changed. A game's systems read the stats and zones as the last tick left them.
     /// </summary>
     public void Step()
     {

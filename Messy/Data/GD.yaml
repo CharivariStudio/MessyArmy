@@ -168,7 +168,7 @@
 # - Each zone is a trait, written in the zone beside its `from`: its `look` (by `traits`'
 #   look_schema) and its words, as a named trait's (`include` too). A host in the zone has the
 #   trait, and loses it on leaving: this is how needs move happiness (a starving unit gets -20
-#   while it starves; TODO s4b: listed now, applied then). Request outcomes add on top. A zone's trait can't be included elsewhere,
+#   while it starves). Request outcomes add on top. A zone's trait can't be included elsewhere,
 #   and holds only what a host can gain in play (`modifiers` for now).
 # - Zone names and trait ids are unique together. Faction happiness is not authored: it is the
 #   average of its living units' needs.happiness (modifiers included).

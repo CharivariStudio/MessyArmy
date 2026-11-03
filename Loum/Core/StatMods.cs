@@ -41,6 +41,19 @@ internal readonly record struct StatMods(
             ),
         };
 
+    /// <summary>A unit's own sums (decision 172), as the chain's are kept.</summary>
+    public static StatMods Of(in OwnMods own) =>
+        new(
+            own.ValueFlat,
+            own.ValuePercent,
+            own.DecayFlat,
+            own.DecayPercent,
+            own.MinFlat,
+            own.MinPercent,
+            own.MaxFlat,
+            own.MaxPercent
+        );
+
     /// <summary>Two prefabs' sums, added: a unit's are its chain's (decision 153).</summary>
     public static StatMods operator +(StatMods a, StatMods b) =>
         new(

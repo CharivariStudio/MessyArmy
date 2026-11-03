@@ -145,7 +145,7 @@ public sealed class EventsTests
         var events = new SimEvents(workers: 2).Add<ZoneChanged>();
 
         var error = Assert.Throws<ArgumentException>(() =>
-            new ZonesSystem(world, [], events, new StatMarks(), workers)
+            new ThresholdsSystem(world, [], events, new StatMarks(), workers)
         );
 
         Assert.StartsWith("The events take 2 worker(s), the pool has 3", error.Message);

@@ -79,16 +79,17 @@ internal sealed class SimContent
     /// What a gauge is in the sim (decisions 159 and 174): its entity, the target of its
     /// <see cref="GaugeZone"/> pairs; its stat's key entity (None for a stat of a word not
     /// implemented yet: the gauge is left out, decision 169); each zone's lower bound and the
-    /// margin, in sim units; and each zone's grants (decision 175), its trait's modifiers summed per
-    /// stat, includes expanded, those on a word not implemented yet left out.
+    /// margin, in sim units: its ordered thresholds (decision 198); and the number in
+    /// <see cref="Whiles"/> of the <c>while</c> each zone is lowered into, which holds its grants.
     /// </summary>
-    internal sealed record GaugeInfo(
-        Entity Gauge,
-        Entity Stat,
-        int[] Bounds,
-        int Margin,
-        (Entity Stat, StatMods Mods)[][] Grants
-    );
+    internal sealed record GaugeInfo(Entity Gauge, Entity Stat, int[] Bounds, int Margin, int[] Whiles);
+
+    /// <summary>
+    /// Every <c>while</c> of the data, numbered (decision 199): each gauge's zones in c1a, their
+    /// grants its trait's modifiers summed per stat, includes expanded, those on a word not
+    /// implemented yet left out (decision 169).
+    /// </summary>
+    public WhileRegistry Whiles { get; } = new();
 
     /// <summary>
     /// The modifiers on <paramref name="stat"/> of <paramref name="prefab"/> and every prefab above it,
@@ -102,7 +103,7 @@ internal sealed class SimContent
         return sum;
     }
 
-    /// <summary>The data's gauges, in its order: what Loum's zones pass runs (decisions 159 and 174).</summary>
+    /// <summary>The data's gauges, in its order: what Loum's threshold pass runs (decisions 159 and 174).</summary>
     public IReadOnlyList<GaugeInfo> GaugeInfos => _gauges ?? [];
 
     // Every gauge's entity first, before any prefab with a stat is baked: a prefab's per-unit
@@ -118,15 +119,16 @@ internal sealed class SimContent
             var bounds = new int[entry.Zones.Count];
             for (var zone = 0; zone < bounds.Length; zone++)
                 bounds[zone] = (int)entry.Zones.Items[zone].Value; // a % stat's basis points: within an int
-            var grants = new (Entity, StatMods)[bounds.Length][];
+            // Each zone lowered into the `while` holding its trait (decision 198).
+            var whiles = new int[bounds.Length];
             for (var zone = 0; zone < bounds.Length; zone++)
-                grants[zone] = Grants(_data.ZoneTrait(ids[i], zone));
+                whiles[zone] = Whiles.AddZone(i, zone, Grants(_data.ZoneTrait(ids[i], zone)));
             gauges[i] = new GaugeInfo(
                 Prefab(world, bake, typeof(GaugeEntry), i),
                 stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
                 bounds,
                 (int)(entry.Margin ?? 0),
-                grants
+                whiles
             );
         }
 
@@ -134,8 +136,9 @@ internal sealed class SimContent
     }
 
     /// <summary>
-    /// A unit's traits (decision 178): its entry's tree (decision 166), then the trait of each zone
-    /// it's in (decision 180), in the gauges' order, its source the zone.
+    /// A unit's traits (decision 178): its entry's tree (decision 166), then the trait of each
+    /// <c>while</c> that holds on it, by number (decision 199): in c1a, each zone it's in (decision
+    /// 180), its source the zone.
     /// </summary>
     /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one.</exception>
     public IReadOnlyList<TraitLine> TraitsOf(World world, Entity entity)
@@ -152,14 +155,18 @@ internal sealed class SimContent
             );
         }
         var lines = new List<TraitLine>(_data.TraitTree(entry.Section, entry.Index));
-        var gauges = GaugeInfos;
-        for (var g = 0; g < gauges.Count; g++)
+        // A zone's `while` holds while the unit is in it: each gauge's zone index says which
+        // (decision 198), read once a gauge.
+        for (var g = 0; g < GaugeInfos.Count; g++)
         {
-            if (gauges[g].Stat.IsNone || !world.Has<GaugeZone>(entity, gauges[g].Gauge))
-                continue;
-            var zone = world.Get<GaugeZone>(entity, gauges[g].Gauge).Index;
-            if (zone >= 0) // none before its first tick (decision 161)
-                lines.Add(_data.ZoneLine(g, zone));
+            var gauge = GaugeInfos[g];
+            if (!world.Has<GaugeZone>(entity, gauge.Gauge))
+                continue; // a gauge on a word not implemented yet included: no unit has its zone (decision 169)
+            var zone = world.Get<GaugeZone>(entity, gauge.Gauge).Index;
+            if (zone < 0)
+                continue; // none before its first tick (decision 161)
+            var held = Whiles.All[gauge.Whiles[zone]];
+            lines.Add(_data.ZoneLine(held.Gauge, held.Zone));
         }
 
         return lines;

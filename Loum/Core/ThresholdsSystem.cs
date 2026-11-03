@@ -4,17 +4,20 @@ using Loum.Values;
 namespace Loum.Core;
 
 /// <summary>
-/// Every unit's zone in every gauge (decisions 159, 161 and 174): after the decay, one pass per
-/// gauge moves a unit up while its stat reaches the next zone's bound and down while it's below
-/// its zone's bound minus the margin, so a value at a bound doesn't flicker; a unit with no zone
-/// yet enters the one its value is in. Each change is a <see cref="ZoneChanged"/> event (decision
+/// The threshold pass (decision 198): every unit's zone in every gauge (decisions 159, 161 and
+/// 174), a gauge being its ordered thresholds, each on at its bound and off below it minus the
+/// margin, kept as one zone index. After the decay, one pass per gauge moves a unit up while its
+/// stat reaches the next zone's bound and down while it's below its zone's bound minus the
+/// margin, so a value at a bound doesn't flicker; a unit with no zone yet enters the one its
+/// value is in. The only per-tick check of the <c>while</c>s: the zone a unit is in says which of
+/// its gauge's <c>while</c>s holds. Each change is a <see cref="ZoneChanged"/> event (decision
 /// 162). A placing instance, run before the decay (decision 164), only places new units, on the
 /// ticks something spawned, so a unit's first zone comes from its starting value. A unit that
-/// changes zone is marked for the grants service and the stats system, and counted (decision 181).
+/// changes zone is marked for the while service and the stats system, and counted (decision 181).
 /// Split over the workers one gauge at a time (decision 186): a unit's one mark is written by one
 /// worker, and the events merged after each gauge come out in the sequential order.
 /// </summary>
-internal sealed class ZonesSystem : ISystem, IPartJob
+internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
     private readonly World _world;
     private readonly (SimContent.GaugeInfo Info, Query? Query)[] _gauges; // one query each: fixed targets keep it cached
@@ -32,7 +35,7 @@ internal sealed class ZonesSystem : ISystem, IPartJob
     // it (a load) costs one redundant pass, never a missed or repeated event.
     private long _seen; // World.Spawned at the last placing pass
 
-    public ZonesSystem(
+    public ThresholdsSystem(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
         Events<ZoneChanged> changes,

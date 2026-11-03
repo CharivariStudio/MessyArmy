@@ -66,6 +66,12 @@ public sealed partial class Checker
                 Effects(value, at);
                 continue;
             }
+            if (key == "include")
+            {
+                // Named traits (decisions 165 to 167): the new loader checks them; here, only the shape.
+                AsSeq(value, at);
+                continue;
+            }
             if (!Vocabulary.Traits.TryGetValue(key, out var word))
             {
                 _d.Error(keyNode, $"{what}: unknown trait `{key}`");

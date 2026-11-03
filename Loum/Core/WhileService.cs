@@ -4,14 +4,17 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// Sets each marked unit's own modifier sums from the zones it's in (decisions 172, 175 and 181):
-/// run after the zones pass, which marks every unit it moves, and before the stats system's second
-/// pass, which computes them (decision 173). A unit's sums on a stat are the grants on that stat of
-/// its zone in every gauge, recomputed whole, so nothing adds up wrong whatever was missed. One pass
-/// over the units' chunks per granted stat, a chunk with no mark skipped by one scan; nothing on a
-/// quiet tick. Split over the workers (decision 182): each granted stat's sums are its own columns.
+/// The <c>while</c> service (decision 198): sets each marked unit's own modifier sums from the
+/// <c>while</c>s that hold on it (decisions 172, 175 and 181). In c1a those are its zones' (a
+/// gauge's zone lowered into a <c>while</c> holding its trait, holding while the unit is in it,
+/// which its zone index says). Run after the threshold pass, which marks every unit it moves, and
+/// before the stats system's second pass, which computes them (decision 173). A unit's sums on a
+/// stat are the grants on that stat of every <c>while</c> holding on it, recomputed whole, so
+/// nothing adds up wrong whatever was missed. One pass over the units' chunks per granted stat, a
+/// chunk with no mark skipped by one scan; nothing on a quiet tick. Split over the workers
+/// (decision 182): each granted stat's sums are its own columns.
 /// </summary>
-internal sealed class GrantsSystem : ISystem, IPartJob
+internal sealed class WhileService : ISystem, IPartJob
 {
     private readonly Query[] _stats; // one per granted stat: its own sums, the mark, each gauge's zone
     private readonly StatMarks _marks;
@@ -23,7 +26,13 @@ internal sealed class GrantsSystem : ISystem, IPartJob
     // S1: a buffer of zones per worker, reused by every pass; no sim state.
     private readonly int[][] _zones;
 
-    public GrantsSystem(World world, IReadOnlyList<SimContent.GaugeInfo> gauges, StatMarks marks, Workers workers)
+    public WhileService(
+        World world,
+        IReadOnlyList<SimContent.GaugeInfo> gauges,
+        WhileRegistry whiles,
+        StatMarks marks,
+        Workers workers
+    )
     {
         _marks = marks;
         _workers = workers;
@@ -35,9 +44,9 @@ internal sealed class GrantsSystem : ISystem, IPartJob
         var stats = new List<Entity>();
         foreach (var gauge in used)
         {
-            foreach (var zone in gauge.Grants)
+            foreach (var number in gauge.Whiles)
             {
-                foreach (var (stat, _) in zone)
+                foreach (var (stat, _) in whiles.All[number].Grants)
                 {
                     if (!stats.Contains(stat))
                         stats.Add(stat);
@@ -57,11 +66,11 @@ internal sealed class GrantsSystem : ISystem, IPartJob
         _grants = new StatMods[used.Length][][];
         for (var g = 0; g < used.Length; g++)
         {
-            _grants[g] = new StatMods[used[g].Grants.Length][];
-            for (var z = 0; z < used[g].Grants.Length; z++)
+            _grants[g] = new StatMods[used[g].Whiles.Length][];
+            for (var z = 0; z < used[g].Whiles.Length; z++)
             {
                 _grants[g][z] = new StatMods[stats.Count];
-                foreach (var (stat, mods) in used[g].Grants[z])
+                foreach (var (stat, mods) in whiles.All[used[g].Whiles[z]].Grants)
                     _grants[g][z][stats.IndexOf(stat)] = mods;
             }
         }

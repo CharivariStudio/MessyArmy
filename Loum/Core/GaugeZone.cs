@@ -4,7 +4,7 @@ namespace Loum.Core;
 
 /// <summary>
 /// A unit's zone in one gauge, <c>(GaugeZone, gauge)</c> (decisions 159 and 174): the index of the
-/// gauge's zone it's in, -1 before its first tick (decision 161). Kept by Loum's zones pass, read
+/// gauge's zone it's in, -1 before its first tick (decision 161). Kept by Loum's threshold pass, read
 /// by systems and by the snapshot; a zone's changes are <see cref="ZoneChanged"/> events.
 /// </summary>
 [State]
@@ -20,8 +20,8 @@ public readonly record struct GaugeZone
 }
 
 /// <summary>
-/// A unit changed zone in a gauge (decisions 159, 161, 162 and 174): published by the zones pass,
-/// read by grants, events and presenters.
+/// A unit changed zone in a gauge (decisions 159, 161, 162 and 174): published by the threshold pass,
+/// read by the while service, events and presenters.
 /// </summary>
 /// <param name="Entity">The unit.</param>
 /// <param name="Unit">Its stable id, for a save or a presenter; <c>default</c> for an entity the sim didn't number.</param>

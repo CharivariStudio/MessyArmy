@@ -1,8 +1,8 @@
 namespace Loum.Core;
 
 /// <summary>
-/// How many units are marked for the stats system (decisions 146 and 181): the zones pass counts
-/// each unit it marks, so the grants service and the stats system's second pass do nothing on a
+/// How many units are marked for the stats system (decisions 146 and 181): the threshold pass counts
+/// each unit it marks, so the while service and the stats system's second pass do nothing on a
 /// quiet tick; the stats system sets it back to 0 as it clears the marks. One per sim, shared by
 /// the systems that mark and those that read the marks.
 /// </summary>

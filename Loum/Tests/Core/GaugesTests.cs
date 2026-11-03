@@ -7,7 +7,7 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// Gauges (decisions 158 to 163 and 174): written under their stat's word and key, read and
-/// checked at load, each unit's zone kept by Loum's zones pass after the decay, with a margin, its
+/// checked at load, each unit's zone kept by Loum's threshold pass after the decay, with a margin, its
 /// first zone entered on its first tick, each change a <see cref="ZoneChanged"/> event.
 /// </summary>
 public sealed class GaugesTests
@@ -414,7 +414,7 @@ public sealed class GaugesTests
     [InlineData(2, 5_800, 2)]
     [InlineData(2, 100, 0)] // down two at once
     public void A_zone_goes_up_at_a_bound_and_down_past_the_margin(int from, int value, int to) =>
-        Assert.Equal(to, ZonesSystem.Zone([0, 4_000, 6_000], 200, from, value));
+        Assert.Equal(to, ThresholdsSystem.Zone([0, 4_000, 6_000], 200, from, value));
 
     [Fact]
     public void Each_unit_enters_its_first_zone_on_its_first_tick()
@@ -422,7 +422,7 @@ public sealed class GaugesTests
         var (sim, watcher) = Watched(3);
         using var _ = sim;
 
-        sim.Step(); // the zones pass places every unit
+        sim.Step(); // the threshold pass places every unit
         sim.Step(); // the watcher reads them
 
         Assert.Equal(3, watcher.Seen.Count);

@@ -335,6 +335,14 @@ traits:                           # named traits (decisions 165 to 167); a zone'
     description: text
     icon: texture
 
+  berserk:                        # granted to brutes while furious (families.brute)
+    look: { name: Berserk, description: "" }
+    modifiers: [ { stat: combatant.attack, percent: 20 } ]   # TODO: value
+
+  fear:                           # granted to skeletons while their faction is furious (factions.skeleton)
+    look: { name: Afraid, description: "" }
+    modifiers: [ { stat: needs.joy.decay, percent: 50 } ]     # TODO: value; joy drains faster
+
 families:                         # keys match Messy.Core.Enums.FamilyType
   look_schema:                    # what each entry shows (decision 97)
     name: text
@@ -350,6 +358,9 @@ families:                         # keys match Messy.Core.Enums.FamilyType
     traits:
       modifiers:
         - { stat: combatant.attack, percent: 10 }          # TODO: value
+      while:
+        - when: { has: furious }        # an existing zone (needs.happiness): brutes rage when furious
+          grants: { include: [berserk] }
 
   worker:
     look:
@@ -400,6 +411,10 @@ factions:
         - drop: { resource: bone, amount: { min: 3, max: 6 } }
       on_faction_enter_furious:    # TODO: which faction does what
         - leave: {}                # the skeletons walk out
+      while:
+        - when: { has: furious, scope: faction }   # the whole faction furious on average
+          grants: { include: [fear] }
+        # TODO (movement, decision 194): { near: dog } once positions and proximity exist
 
   goblin:
     look:

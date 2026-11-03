@@ -91,15 +91,15 @@ public sealed class Sim : IDisposable
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
             var marks = new StatMarks();
-            var grants = new GrantsSystem(_world, _content.GaugeInfos, marks, _workers);
+            var whileService = new WhileService(_world, _content.GaugeInfos, _content.Whiles, marks, _workers);
             _after =
             [
                 new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, placing: true), // decision 164: before the decay
+                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, placing: true), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys, _workers),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers),
-                grants, // decisions 173 and 175: the zones' grants this tick
-                new StatsSystem(_world, grants.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
+                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers),
+                whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
+                new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
             ];
         }
         catch

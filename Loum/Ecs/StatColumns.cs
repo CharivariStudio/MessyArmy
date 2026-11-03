@@ -128,7 +128,7 @@ internal struct StatPercent : IStatColumn
 
 /// <summary>
 /// A unit's own modifiers on the stat, summed per part (decision 172): the grants of the zones it's
-/// in (decision 175), written by the grants service, added by the stats system to its chain's.
+/// in (decision 175), written by the while service, added by the stats system to its chain's.
 /// Zeros on every unit with the stat; 32 bytes, not one int, so not an <see cref="IStatColumn"/>.
 /// </summary>
 [State]

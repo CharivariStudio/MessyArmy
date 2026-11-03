@@ -122,7 +122,7 @@ public class AllocationTests
     [Fact]
     public void A_sim_step_with_gauges_allocates_nothing()
     {
-        // A gauge over a decaying stat, the zones pass on every unit, and a reader of its events.
+        // A gauge over a decaying stat, the threshold pass on every unit, and a reader of its events.
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
@@ -189,7 +189,7 @@ public class AllocationTests
     [Fact]
     public void A_sim_step_reading_values_with_modifiers_allocates_nothing()
     {
-        // A value modifier on every sage: the zones pass reads each value as read (decision 152).
+        // A value modifier on every sage: the threshold pass reads each value as read (decision 152).
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }

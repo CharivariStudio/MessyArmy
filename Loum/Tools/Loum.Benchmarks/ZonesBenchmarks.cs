@@ -6,7 +6,7 @@ using Loum.Values;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// Loum's zones pass on a tick with no change (decisions 159 and 174): every unit's zone in two
+/// Loum's threshold pass on a tick with no change (decisions 159 and 174): every unit's zone in two
 /// gauges, checked against its stat with the margin. Must report 0 bytes allocated. At 1 and 4
 /// threads (decision 182), one gauge at a time (decision 186).
 /// </summary>
@@ -19,7 +19,7 @@ namespace Loum.Benchmarks;
 public class ZonesBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs
-    private ZonesSystem _zones = null!;
+    private ThresholdsSystem _thresholds = null!;
     private Workers _workers = null!;
 
     [Params(1, 4)]
@@ -55,7 +55,7 @@ public class ZonesBenchmarks
         _world.Spawn(goblin, new Entity[Count]);
         _workers = new Workers(Threads);
         var events = new SimEvents(_workers.Count);
-        _zones = new ZonesSystem(
+        _thresholds = new ThresholdsSystem(
             _world,
             [
                 new SimContent.GaugeInfo(
@@ -63,29 +63,15 @@ public class ZonesBenchmarks
                     hunger,
                     [0, 2_000, 5_000],
                     200,
-                    [
-                        [],
-                        [],
-                        [],
-                    ]
+                    [0, 1, 2] // the threshold pass doesn't read the `while`s: their numbers only
                 ),
-                new SimContent.GaugeInfo(
-                    sleepGauge,
-                    sleep,
-                    [0, 2_000, 5_000],
-                    200,
-                    [
-                        [],
-                        [],
-                        [],
-                    ]
-                ),
+                new SimContent.GaugeInfo(sleepGauge, sleep, [0, 2_000, 5_000], 200, [3, 4, 5]),
             ],
             events.Add<ZoneChanged>(),
             new StatMarks(),
             _workers
         );
-        _zones.Run(default); // every unit placed: the ticks measured change nothing
+        _thresholds.Run(default); // every unit placed: the ticks measured change nothing
         events.NextTick();
     }
 
@@ -98,5 +84,5 @@ public class ZonesBenchmarks
 
     /// <summary>Both gauges of every unit checked: no zone changes.</summary>
     [Benchmark]
-    public void Zones() => _zones.Run(default);
+    public void Zones() => _thresholds.Run(default);
 }

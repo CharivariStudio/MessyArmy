@@ -9,7 +9,7 @@ namespace Loum.Core;
 /// from its base (<see cref="Limits"/>, on the prefab), then clears the marks. Its limits and rate
 /// are the base's with the modifiers of its prefab chain (decision 153) and its own (decision 172),
 /// its zones' grants. Run by the sim after the game's systems and before the decay (decision 149),
-/// and again at the end of the tick, after the grants service (decision 173). Nothing to do on most
+/// and again at the end of the tick, after the while service (decision 173). Nothing to do on most
 /// ticks: it works only when a spawn made units since its last pass, or units are marked. Split
 /// over the workers (decision 182): each stat's columns are its own.
 /// </summary>

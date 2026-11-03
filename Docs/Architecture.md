@@ -1597,6 +1597,57 @@ back into C# everywhere.
   Set aside: resolving chains to a fixed point within the tick (a tick's cost set by the longest
   chain, against decision 173) and re-evaluating every `while` of an entity with any flip (a
   faction's flip re-reading every `while` of every unit in it).
+- **c1's steps and first users** (decided 2026-11-03, decision 201). No unit, faction or family used
+  `while` (only buildings and resources, sections not built yet), so `GD.yaml` gains two, with named
+  traits for their grants: `families.brute` holds `berserk` (attack +20 %) while furious, its own
+  zone; `factions.skeleton` holds `fear` (joy decaying 50 % faster) while the skeleton faction is
+  furious on average. Their values are placeholders; a skeleton's fear of dogs waits for positions
+  (a TODO beside it). Steps, each reviewed and committed: c1a, zones lowered (decision 198) with the
+  registry (the holds bits come with the first `while` that isn't a zone's, decision 203), the zones
+  pass made the threshold pass and the grants service the `while` service, every zones and grants
+  test passing unchanged; c1b, `while` read by the loader (conditions, thresholds, scopes, errors at
+  their line, cycles refused); c1c, change-driven evaluation on the unit itself (decision 200) and
+  the trait list showing each `while` with its source; c1d, templates (decisions 196 and 197). Left
+  to their first caller: `while`s generated in play with the overflow list (decision 199), and
+  `scope: camp` (no camp entity yet). The old checker accepts `include` in `grants`, checking its
+  shape only. Set aside: the goblin market first (the buildings section, a larger slice) and test
+  data only (against decision 147, nothing to see in `run`).
+- **A threshold's margin is optional and 0 without one, as a gauge's** (decided 2026-11-03,
+  decision 202). `when: { stat: needs.hunger, below: 20, margin: 2 }`; without `margin`, the
+  threshold flips exactly at its bound, as a gauge without one does (`GaugeEntry.Margin`). One
+  rule for both, nothing implicit; a threshold that flickers shows in `run --events` and the
+  trait list. Set aside: a margin required on every threshold (two rules, and a margin for
+  nothing on a value that only moves one way) and a default derived from the stat (a hidden
+  number the data doesn't show).
+- **An entity's `while` bits are one component sized by the bake** (decided 2026-11-03, decision
+  203). A gauge's zones need no bits (its zone index says which of its `while`s holds, decision
+  198); every other `while` of the data has a `present` and a `holds` bit in one component per
+  world whose size the bake computes, a whole number of 64-bit words (two words for 64
+  `while`s), registered by size at load: `loum_ecs_component_new` already takes a size and an
+  alignment, so nothing native changes. The binding gains, in C#, a component known by its id
+  rather than a C# type (no `ComponentIndex<T>`), a query term on it, and a chunk read as a span
+  of words with the row's stride, kept in `Loum.Ecs` and checked as other terms are. Exactly the
+  data's size, no cap, no blocks; a flip is a bit write in that column, split over the workers.
+  Set aside: 64-`while` blocks as pairs `(WhileBits, block k)` (the stats' pattern and no binding
+  work, but a rounding to 64 and one more term per block) and a fixed C# type with a cap (a
+  limit in the code, and its full size on every entity).
+- **A condition is evaluated as a postfix list of operations** (decided 2026-11-03, decision
+  204). The bake, or a generator in play (decision 199), turns each condition into an array of
+  small structs (a code and an operand) in postfix order: `[{ is: brute }, { any: [{ has:
+  furious }, { stat: needs.hunger, below: 20 }] }]` is `IS brute · HAS furious · THRESHOLD
+  hunger<20 · OR · AND`, read by a small interpreter with a stack of booleans. Nothing allocated,
+  contiguous in memory, the same on every worker; a generated condition is one more array, so
+  the data, mods and generation share one path; and the list prints back as the YAML it came
+  from, for the inspector and the tests. Fast enough since it runs on change only (decision
+  200). A baked fast path may follow: for our own data's conditions only, the bake would emit a
+  C# method each (the JIT turning `has furious` into a bit test), mods and generated conditions
+  staying interpreted, and a test running every data condition through both over many states.
+  c1c builds the interpreter alone with a benchmark of a famine's spike (a million evaluations,
+  about 20 to 40 ns each interpreted against about 5 baked, to measure); the fast path comes
+  right after if that benchmark asks for it, the interpreter then its oracle. Set aside: a tree
+  of C# objects (pointers chased and virtual calls over a million units), C# generated per
+  condition as the only form (no path for conditions made at load or in play), and both paths
+  from the start (a generator written before a measurement says it's needed).
 
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
@@ -3333,7 +3384,10 @@ and 170); states renamed gauges and their levels zones, the section keyed by eac
 a live unit's trait list and `run --unit` (decisions 176, 178 and 180); s4b, a zone's grants
 taking effect the tick it's entered: each unit's own sums from its zones, set by the grants
 service from the zones passes' marks, and the stats system's second pass (decisions 172, 173,
-175 and 181). The rest of this file
+175 and 181); p1, Loum's worker pool splitting the stats, zones, decay and grants passes by rows,
+`run --threads` (decisions 182 to 189); c1a, each zone lowered into a numbered `while` holding its
+trait's grants, the zones pass become the threshold pass and the grants service the `while`
+service (decisions 198, 199 and 201). The rest of this file
 is the plan. The C# `Core/Core/Sim` and
 `Loum.Authoring` are the starting point.
 

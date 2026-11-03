@@ -7,7 +7,7 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// A zone's grants (decisions 172, 173, 175 and 181): a unit in a zone has its trait's modifiers,
-/// summed into its own sums by the grants service the tick it enters, and loses them exactly when
+/// summed into its own sums by the while service the tick it enters, and loses them exactly when
 /// it leaves; a zone a grant leads to follows on the next tick.
 /// </summary>
 public sealed class GrantsTests
@@ -77,6 +77,42 @@ public sealed class GrantsTests
     }
 
     [Fact]
+    public void Each_zone_is_lowered_into_a_numbered_while_holding_its_grants()
+    {
+        // Decision 198: a gauge's zones become the `while`s holding their traits, numbered in the
+        // gauges' order (decision 199), each gauge pointing at its zones' numbers. A gauge on a
+        // word not implemented yet comes first: the working one's numbers and index start past it.
+        var data = TestSims.Load(
+            Units
+                + "\ngauges:\n  mood:\n    calm: { zones: { a: { from: 0 } } }\n"
+                + Gauges.Replace("\ngauges:\n", "", StringComparison.Ordinal)
+        );
+        using var sim = Sages(data, 1);
+        var whiles = sim.Content.Whiles.All;
+        var grit = sim.Content.KeyOf(Mood(data, "grit"));
+
+        Assert.Equal(
+            [(0, 0, 0), (1, 1, 0), (2, 1, 1), (3, 1, 2)],
+            whiles.AsValueEnumerable().Select(static w => (w.Number, w.Gauge, w.Zone)).ToArray()
+        );
+        Assert.True(sim.Content.GaugeInfos[0].Stat.IsNone); // mood.calm: left out (decision 169)
+        Assert.Equal([1, 2, 3], sim.Content.GaugeInfos[1].Whiles);
+        Assert.Empty(whiles[1].Grants); // raging
+        Assert.Empty(whiles[2].Grants); // tense
+        Assert.Equal([(grit, new StatMods(500, 0, 0, 0, 0, 0, 0, 0))], whiles[3].Grants); // serene: grit +5 %
+
+        var sage = First(sim, data);
+        sim.Step(); // placed serene: the working gauge's grant, and its line, through its own numbers
+
+        Assert.Equal(2_500, Read(sim, data, sage, "grit"));
+        var line = Assert.Single(
+            sim.TraitsOf(sage),
+            static l => l.Source.StartsWith("zone of", StringComparison.Ordinal)
+        );
+        Assert.Equal(("serene", "zone of moods.calm"), (line.Text, line.Source));
+    }
+
+    [Fact]
     public void A_zones_grant_shows_by_the_end_of_the_tick_its_zone_is_entered()
     {
         var data = Load();
@@ -113,7 +149,7 @@ public sealed class GrantsTests
 
         sim.Step(); // grit placed at 20 % (soft), then serene's grant: 25 %
         Assert.Equal(0, sim.World.Get<GaugeZone>(sage, grit).Index);
-        sim.Step(); // the zones pass reads 25 %
+        sim.Step(); // the threshold pass reads 25 %
 
         Assert.Equal(1, sim.World.Get<GaugeZone>(sage, grit).Index);
     }

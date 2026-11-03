@@ -183,6 +183,9 @@ public sealed class RunCommandTests
     [InlineData("folder", "--ticks", "9223372036854775807")] // one step more wouldn't fit
     [InlineData("folder", "--unit", "0")] // units are numbered from 1
     [InlineData("folder", "--unit", "x")]
+    [InlineData("folder", "--threads", "0")] // 1 is the fewest: the sim's thread alone
+    [InlineData("folder", "--threads", "65")] // past RunCommand.Options.MaxThreads
+    [InlineData("folder", "--threads", "x")]
     public void A_command_line_it_cant_read_prints_the_usage(params string[] args)
     {
         var (code, lines) = Run(args);
@@ -293,5 +296,23 @@ public sealed class RunCommandTests
 
         Assert.Equal(1, code);
         Assert.Contains("There's no unit 7: the start spawns units 1 to 6.", lines);
+    }
+
+    [Fact]
+    public void Threads_change_no_line_of_a_run()
+    {
+        // Decision 182: a thread count changes how fast a pass runs, never what it computes.
+        var one = Run(GameDataFileTests.Folder, "--ticks", "300", "--every", "50", "--events", "--threads", "1");
+        var four = Run(GameDataFileTests.Folder, "--ticks", "300", "--every", "50", "--events", "--threads", "4");
+
+        Assert.Equal(0, one.Code);
+        Assert.Equal(one.Lines, four.Lines);
+    }
+
+    [Fact]
+    public void Threads_are_read()
+    {
+        Assert.Equal(4, RunCommand.Options.Parse(["folder", "--threads", "4"])!.Threads); // !: a command line it reads
+        Assert.Null(RunCommand.Options.Parse(["folder"])!.Threads);
     }
 }

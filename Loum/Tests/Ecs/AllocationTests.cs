@@ -148,8 +148,10 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step, times: 10);
     }
 
-    [Fact]
-    public void A_tick_where_every_unit_changes_zone_and_grants_allocates_nothing()
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)] // every pass split over 4 threads (decision 182): their allocations counted too (decision 188)
+    public void A_tick_where_every_unit_changes_zone_and_grants_allocates_nothing(int threads, int rowsPerWorker)
     {
         // A famine's tick (decisions 173, 175 and 181): on tick 241 every sage leaves serene, whose
         // grant goes, for tense's: 1 000 marks, own sums and stats computed again.
@@ -173,7 +175,9 @@ public class AllocationTests
         using var sim = new Loum.Core.Sim(
             9,
             data,
-            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
         );
         sim.Add(setup => new ZoneReader(setup));
         for (var tick = 0; tick < 235; tick++)

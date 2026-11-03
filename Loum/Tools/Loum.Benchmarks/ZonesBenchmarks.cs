@@ -7,7 +7,8 @@ namespace Loum.Benchmarks;
 
 /// <summary>
 /// Loum's zones pass on a tick with no change (decisions 159 and 174): every unit's zone in two
-/// gauges, checked against its stat with the margin. Must report 0 bytes allocated.
+/// gauges, checked against its stat with the margin. Must report 0 bytes allocated. At 1 and 4
+/// threads (decision 182), one gauge at a time (decision 186).
 /// </summary>
 [MemoryDiagnoser]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -19,6 +20,10 @@ public class ZonesBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs
     private ZonesSystem _zones = null!;
+    private Workers _workers = null!;
+
+    [Params(1, 4)]
+    public int Threads { get; set; }
 
     [Params(1_000, 10_000, 100_000, 1_000_000)]
     public int Count { get; set; }
@@ -48,7 +53,8 @@ public class ZonesBenchmarks
             _world.Set(goblin, sleep, new StatFlat { Value = 100 });
         }
         _world.Spawn(goblin, new Entity[Count]);
-        var events = new SimEvents();
+        _workers = new Workers(Threads);
+        var events = new SimEvents(_workers.Count);
         _zones = new ZonesSystem(
             _world,
             [
@@ -76,14 +82,19 @@ public class ZonesBenchmarks
                 ),
             ],
             events.Add<ZoneChanged>(),
-            new StatMarks()
+            new StatMarks(),
+            _workers
         );
         _zones.Run(default); // every unit placed: the ticks measured change nothing
         events.NextTick();
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _world.Dispose();
+    public void Cleanup()
+    {
+        _world.Dispose();
+        _workers.Dispose();
+    }
 
     /// <summary>Both gauges of every unit checked: no zone changes.</summary>
     [Benchmark]

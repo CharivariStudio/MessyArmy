@@ -179,7 +179,11 @@ typedef struct loum_chunk {
 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin(loum_world world, uint64_t query);
 /* Fills `out` with the next chunk and sets `more`; `more` false once every chunk was given. The
- * pointers in `out` are valid until the next call for this query. */
+ * pointers in `out` point into the matched tables, which no call moves while any loop of the
+ * world runs: they stay valid until this loop ends (iter_end, or its query or world freed), also
+ * after `more` came back false, so a caller may keep every chunk of the loop (Loum's worker pool
+ * does, decisions 183 and 185). `set` still writes values in place at once, so a reader on
+ * another thread must not overlap any call on this world. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_next(loum_world world, uint64_t query, loum_chunk* out,
                                                        bool* more);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t query);

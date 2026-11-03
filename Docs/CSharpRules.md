@@ -23,7 +23,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   are fine. Iterate in a fixed order. *(analyzer, planned)*
 - **D3.** Randomness only from `SimRandom` named streams. No `System.Random`, `DateTime.Now`,
   `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid`. *(analyzer, planned: BannedApiAnalyzers)*
-- **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. *(analyzer, planned)*
+- **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The one exception is Loum's
+  worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows.
+  *(analyzer, planned)*
 - **D5.** Every sort breaks every tie: `SortBySimId()`, never LINQ `OrderBy` in the sim.
   *(analyzer, planned)*
 - **D6.** Never order, compare or save by a Flecs id: `Entity` isn't comparable, its raw `Id` is
@@ -76,7 +78,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   analyzer LOUM2001: inside a chunk's loop, nothing that points into memory is stored outside it
   or returned, and outside memory-holding variables are read-only; LOUM2002: queries iterated by
   foreach only; runtime: a chunk refuses to be read after its loop; review: a method that keeps a
-  span it was given)*
+  span it was given)* The one exception is `Loum/Ecs/ChunkSet.cs` (decisions 183 and 185): it
+  keeps a pass's native chunks while their loops stay open, so workers read parts of them, and
+  forgets them when it ends the loops.
 - **B3.** Every import and C# twin of a native struct matches its header: NativeSignatureTests
   reads the headers through the pinned clang and checks each function's parameters and each
   struct's offsets. The constants aren't typed in C# at all: the `LoumStatus` enum and every

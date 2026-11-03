@@ -14,6 +14,7 @@ public sealed class World : IDisposable
 {
     private ulong _handle; // a checked handle; 0 once disposed
     private int _runningLoops; // query loops started and not yet ended: Dispose waits for them
+    private readonly int _maxLoops; // how many may run at once
     private bool _ownedBySim; // a Sim's world: only the Sim frees it, and its components are fixed once its systems exist
     private bool _componentsSealed;
 
@@ -35,7 +36,11 @@ public sealed class World : IDisposable
         LoumNative.EnsureCompatible();
         Status.Check(Native.loum_ecs_world_new(maxLoops, maxPendingDeletes, out var handle), "Creating a world");
         _handle = handle;
+        _maxLoops = maxLoops == 0 ? Native.DefaultLoops : maxLoops; // 0 is the native default
     }
+
+    /// <summary>How many more query loops may start now: a pass gathering several queries' chunks groups them by it (decision 189).</summary>
+    internal int FreeLoops => _maxLoops - _runningLoops;
 
     /// <summary>The native world, for the binding's calls. Throws once the world is disposed.</summary>
     internal ulong Handle

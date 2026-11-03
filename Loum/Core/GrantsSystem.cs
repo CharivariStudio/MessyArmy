@@ -9,21 +9,26 @@ namespace Loum.Core;
 /// pass, which computes them (decision 173). A unit's sums on a stat are the grants on that stat of
 /// its zone in every gauge, recomputed whole, so nothing adds up wrong whatever was missed. One pass
 /// over the units' chunks per granted stat, a chunk with no mark skipped by one scan; nothing on a
-/// quiet tick.
+/// quiet tick. Split over the workers (decision 182): each granted stat's sums are its own columns.
 /// </summary>
-internal sealed class GrantsSystem : ISystem
+internal sealed class GrantsSystem : ISystem, IPartJob
 {
     private readonly Query[] _stats; // one per granted stat: its own sums, the mark, each gauge's zone
     private readonly StatMarks _marks;
     private readonly int _gauges; // terms 2 to 1 + _gauges: each gauge's zone, optional
     private readonly StatMods[][][] _grants; // by gauge, zone and granted stat
+    private readonly Workers _workers;
+    private readonly ChunkSet _set = new();
 
-    // S1: a buffer of zones, reused by every pass; no sim state.
-    private int[] _zones = [];
+    // S1: a buffer of zones per worker, reused by every pass; no sim state.
+    private readonly int[][] _zones;
 
-    public GrantsSystem(World world, IReadOnlyList<SimContent.GaugeInfo> gauges, StatMarks marks)
+    public GrantsSystem(World world, IReadOnlyList<SimContent.GaugeInfo> gauges, StatMarks marks, Workers workers)
     {
         _marks = marks;
+        _workers = workers;
+        _zones = new int[workers.Count][];
+        _zones.AsSpan().Fill([]);
         // The gauges a unit can be in (a stat of a word not implemented yet has none, decision 169),
         // and every stat one of their zones grants, in the order they first come.
         var used = gauges.AsValueEnumerable().Where(static g => !g.Stat.IsNone).ToArray();
@@ -83,40 +88,40 @@ internal sealed class GrantsSystem : ISystem
     {
         if (_marks.Count == 0)
             return; // no unit changed zone: most ticks
-        for (var s = 0; s < _stats.Length; s++)
+        _workers.Run(_stats, _set, this); // every granted stat in one dispatch (decision 189)
+    }
+
+    void IPartJob.Run(Query.Chunk part, int tag, int worker)
+    {
+        var marks = part.Field<StatsDirty>(1);
+        if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
+            return; // no unit marked here: most parts, one scan
+        var own = part.Field<OwnMods>(0);
+        var zones = Zones(part, marks.Length, worker);
+        for (var i = 0; i < own.Length; i++)
         {
-            foreach (var chunk in _stats[s])
+            if (!marks[i].Value)
+                continue;
+            var sum = default(StatMods);
+            for (var g = 0; g < _gauges; g++)
             {
-                var marks = chunk.Field<StatsDirty>(1);
-                if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
-                    continue; // no unit marked here: most chunks, one scan
-                var own = chunk.Field<OwnMods>(0);
-                var zones = Zones(chunk, marks.Length);
-                for (var i = 0; i < own.Length; i++)
-                {
-                    if (!marks[i].Value)
-                        continue;
-                    var sum = default(StatMods);
-                    for (var g = 0; g < _gauges; g++)
-                    {
-                        var zone = zones[(g * own.Length) + i];
-                        if (zone >= 0)
-                            sum += _grants[g][zone][s];
-                    }
-                    own[i] = Own(sum);
-                }
+                var zone = zones[(g * own.Length) + i];
+                if (zone >= 0)
+                    sum += _grants[g][zone][tag];
             }
+            own[i] = Own(sum);
         }
     }
 
     // Each gauge's zones side by side, -1 for a unit without that gauge's stat or not placed yet.
-    private ReadOnlySpan<int> Zones(Query.Chunk chunk, int count)
+    private ReadOnlySpan<int> Zones(Query.Chunk chunk, int count, int worker)
     {
-        if (_zones.Length < _gauges * count)
-            _zones = new int[_gauges * count]; // grows once, to the largest chunk
+        ref var buffer = ref _zones[worker];
+        if (buffer.Length < _gauges * count)
+            buffer = new int[_gauges * count]; // grows once, to the largest part
         for (var g = 0; g < _gauges; g++)
         {
-            var zones = _zones.AsSpan(g * count, count);
+            var zones = buffer.AsSpan(g * count, count);
             if (!chunk.IsSet(2 + g))
             {
                 zones.Fill(-1);
@@ -127,7 +132,7 @@ internal sealed class GrantsSystem : ISystem
                 zones[i] = column[i].Index;
         }
 
-        return _zones;
+        return buffer;
     }
 
     // The sums as the column keeps them, each within Limits.Bound (decision 151): a few grants' worth.

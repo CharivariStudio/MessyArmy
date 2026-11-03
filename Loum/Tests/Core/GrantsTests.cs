@@ -302,7 +302,8 @@ public sealed class GrantsTests
         world.Set(units[0], stat, new OwnMods { ValueFlat = 500 });
         world.Set(units[2], stat, new OwnMods { ValueFlat = 500 });
 
-        new StatsSystem(world, [stat], new StatMarks()).Run(default);
+        using var workers = new Workers(1);
+        new StatsSystem(world, [stat], new StatMarks(), workers).Run(default);
 
         Assert.Equal(
             [500, 0, 500, 0], // the second and fourth after a unit with sums: the chain's alone

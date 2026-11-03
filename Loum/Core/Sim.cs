@@ -22,6 +22,10 @@ namespace Loum.Core;
 /// thread. A system that throws mid-step leaves the tick half done: the sim is then faulted, and
 /// refuses everything but Dispose.
 /// </para>
+/// <para>
+/// Dispose it: besides its world, a sim whose passes split holds worker threads (decision 183),
+/// which only Dispose stops.
+/// </para>
 /// </remarks>
 public sealed class Sim : IDisposable
 {
@@ -36,7 +40,8 @@ public sealed class Sim : IDisposable
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149 and 164): the stats, the new units' first zones, the decay, the zones, their grants, the stats again
-    private readonly SimEvents _events = new(); // decision 162
+    private readonly SimEvents _events; // decision 162
+    private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
@@ -52,20 +57,33 @@ public sealed class Sim : IDisposable
     /// <param name="seed">Every random stream comes from it.</param>
     /// <param name="data">The checked data, loaded with the game's <c>LoumGame.Definition</c>: it brings the game's components.</param>
     /// <param name="start">What exists at tick 0; <see cref="SimStart.Empty"/> for nothing.</param>
+    /// <param name="threads">
+    /// Threads Loum's passes split over, this one among them (decisions 182 and 187); 0 for the
+    /// default, half the cores, 2 to 4; 1 runs every pass on this thread. The result is the same
+    /// whatever the number: the runner picks it, a save doesn't keep it.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative.</exception>
     /// <exception cref="ArgumentException">The start names an entry from another load of the data (decision 112): checked before any world exists.</exception>
     /// <exception cref="InvalidOperationException">A word's <c>Bake</c> sets a component the game doesn't register, or a tag.</exception>
     /// <exception cref="Interop.LoumNativeException">The native side refuses a step of the build.</exception>
     /// <remarks>A word's <c>Bake</c> is the game's code: what it throws comes out of here too, the world freed.</remarks>
-    public Sim(ulong seed, GameData data, SimStart start)
+    public Sim(ulong seed, GameData data, SimStart start, int threads = 0)
+        : this(seed, data, start, threads, Workers.DefaultRowsPerWorker) { }
+
+    /// <summary>A sim whose passes split from <paramref name="rowsPerWorker"/> rows a worker: tests split a small world.</summary>
+    internal Sim(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(start);
+        ArgumentOutOfRangeException.ThrowIfNegative(threads);
         SimContent.Check(data, start);
         _seed = seed;
         _world = new World();
         try
         {
+            _workers = new Workers(threads == 0 ? Workers.DefaultThreads : threads, rowsPerWorker);
+            _events = new SimEvents(_workers.Count);
             LoumComponents.Register(_world); // Loum's own, then the game's
             data.Game.RegisterComponents(_world);
             _world.SealComponents();
@@ -73,24 +91,28 @@ public sealed class Sim : IDisposable
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
             var marks = new StatMarks();
-            var grants = new GrantsSystem(_world, _content.GaugeInfos, marks);
+            var grants = new GrantsSystem(_world, _content.GaugeInfos, marks, _workers);
             _after =
             [
-                new StatsSystem(_world, _content.StatKeys, marks, _content),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, placing: true), // decision 164: before the decay
-                new DecaySystem(_world, _content.StatKeys),
-                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks),
+                new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
+                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, placing: true), // decision 164: before the decay
+                new DecaySystem(_world, _content.StatKeys, _workers),
+                new ZonesSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers),
                 grants, // decisions 173 and 175: the zones' grants this tick
-                new StatsSystem(_world, grants.Stats, marks, _content, marksOnly: true), // only what grants change
+                new StatsSystem(_world, grants.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
             ];
         }
         catch
         {
             _world.Release();
+            _workers?.Dispose(); // ?: null when the world was all that was made
             throw;
         }
         _world.OwnBySim();
     }
+
+    /// <summary>The worker pool Loum's passes split over: for tests that check a split happened.</summary>
+    internal Workers Workers => _workers;
 
     /// <summary>The world, for Loum.Core's own services (loading, spawning) and tests.</summary>
     internal World World => _world;
@@ -224,7 +246,7 @@ public sealed class Sim : IDisposable
         Volatile.Write(ref _state, from);
     }
 
-    /// <summary>Frees the world and everything in it, the systems' queries included. Allowed when faulted; a second call does nothing.</summary>
+    /// <summary>Frees the world and everything in it, the systems' queries included, and stops the workers. Allowed when faulted; a second call does nothing.</summary>
     public void Dispose()
     {
         if (Volatile.Read(ref _state) == Disposed)
@@ -240,6 +262,7 @@ public sealed class Sim : IDisposable
             Volatile.Write(ref _state, from);
             throw;
         }
+        _workers.Dispose(); // after the world: no worker reads it between passes, and the barrier ends each pass
         Volatile.Write(ref _state, Disposed);
     }
 

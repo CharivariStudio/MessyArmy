@@ -8,14 +8,17 @@ namespace Loum.Core;
 /// rate's whole points, plus one when its remainder passes the period, and stays within its
 /// effective limits. Run by the sim last (decision 149), after the stats system computed every
 /// unit. One pass over the stats' columns, several units per SIMD instruction where the CPU has
-/// them, with no <c>unsafe</c>.
+/// them, with no <c>unsafe</c>; split over the workers (decision 182), each unit's rows its own.
 /// </summary>
-internal sealed class DecaySystem : ISystem
+internal sealed class DecaySystem : ISystem, IPartJob
 {
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
+    private readonly Workers _workers;
+    private readonly ChunkSet _set = new();
 
-    public DecaySystem(World world, IReadOnlyList<Entity> keys)
+    public DecaySystem(World world, IReadOnlyList<Entity> keys, Workers workers)
     {
+        _workers = workers;
         _stats = new Query[keys.Count];
         for (var k = 0; k < keys.Count; k++)
         {
@@ -33,24 +36,18 @@ internal sealed class DecaySystem : ISystem
         }
     }
 
-    public void Run(in Tick tick)
-    {
-        foreach (var query in _stats)
-        {
-            foreach (var chunk in query)
-            {
-                Decay(
-                    chunk.Ints<StatValue>(0),
-                    chunk.Ints<StatAcc>(1),
-                    chunk.Ints<StatQ>(2),
-                    chunk.Ints<StatR>(3),
-                    chunk.Ints<StatEvery>(4),
-                    chunk.Ints<StatMin>(5),
-                    chunk.Ints<StatMax>(6)
-                );
-            }
-        }
-    }
+    public void Run(in Tick tick) => _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
+
+    void IPartJob.Run(Query.Chunk part, int tag, int worker) =>
+        Decay(
+            part.Ints<StatValue>(0),
+            part.Ints<StatAcc>(1),
+            part.Ints<StatQ>(2),
+            part.Ints<StatR>(3),
+            part.Ints<StatEvery>(4),
+            part.Ints<StatMin>(5),
+            part.Ints<StatMax>(6)
+        );
 
     /// <summary>
     /// One tick of decay on columns of equal length: <c>Acc += R</c>; at <c>Every</c> or past it,

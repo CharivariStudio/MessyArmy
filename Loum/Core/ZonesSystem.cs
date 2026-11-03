@@ -11,14 +11,22 @@ namespace Loum.Core;
 /// 162). A placing instance, run before the decay (decision 164), only places new units, on the
 /// ticks something spawned, so a unit's first zone comes from its starting value. A unit that
 /// changes zone is marked for the grants service and the stats system, and counted (decision 181).
+/// Split over the workers one gauge at a time (decision 186): a unit's one mark is written by one
+/// worker, and the events merged after each gauge come out in the sequential order.
 /// </summary>
-internal sealed class ZonesSystem : ISystem
+internal sealed class ZonesSystem : ISystem, IPartJob
 {
     private readonly World _world;
     private readonly (SimContent.GaugeInfo Info, Query? Query)[] _gauges; // one query each: fixed targets keep it cached
     private readonly Events<ZoneChanged> _changes;
     private readonly StatMarks _marks;
     private readonly bool _placing;
+    private readonly Workers _workers;
+    private readonly ChunkSet _set = new();
+
+    // S1: scratch, no sim state: each worker's count of changes in the gauge running, added to the
+    // marks' count after its barrier and zeroed.
+    private readonly long[] _changed;
 
     // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped, so losing
     // it (a load) costs one redundant pass, never a missed or repeated event.
@@ -29,12 +37,22 @@ internal sealed class ZonesSystem : ISystem
         IReadOnlyList<SimContent.GaugeInfo> gauges,
         Events<ZoneChanged> changes,
         StatMarks marks,
+        Workers workers,
         bool placing = false
     )
     {
         _world = world;
         _marks = marks;
         _placing = placing;
+        _workers = workers;
+        if (changes.Workers < workers.Count)
+        {
+            throw new ArgumentException(
+                $"The events take {changes.Workers} worker(s), the pool has {workers.Count}: make the events with the pool's Count.",
+                nameof(changes)
+            );
+        }
+        _changed = new long[workers.Count];
         _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
         {
@@ -70,43 +88,118 @@ internal sealed class ZonesSystem : ISystem
 
         for (var gauge = 0; gauge < _gauges.Length; gauge++)
         {
-            var (info, query) = _gauges[gauge];
+            var query = _gauges[gauge].Query;
             if (query is null)
                 continue;
-            foreach (var chunk in query)
+            _workers.Run(query, gauge, _set, this);
+            _changes.Merge(); // the other workers' changes after the sim thread's: rows in order
+            foreach (ref var changed in _changed.AsSpan())
             {
-                var values = chunk.Ints<StatValue>(0);
-                var zones = chunk.Field<GaugeZone>(1);
-                var ids = chunk.Field<SimId>(2); // empty without one
-                var min = chunk.Ints<StatMin>(3);
-                var max = chunk.Ints<StatMax>(4);
-                var flat = chunk.Ints<StatFlat>(5);
-                var percent = chunk.Ints<StatPercent>(6);
-                var marks = chunk.Field<StatsDirty>(7);
-                var changed = 0; // counted here, added once a chunk: the loop writes nothing outside its spans
-                // Most chunks have no value modifier: one SIMD scan each, then the stored values as they are
-                // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
-                var plain = flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0;
-                for (var i = 0; i < zones.Length; i++)
-                {
-                    var from = zones[i].Index;
-                    if (_placing && from >= 0)
-                        continue; // placed already: the pass after the decay moves it
-                    // The value as read, its modifiers applied (decision 152): what a gauge splits.
-                    var value = plain ? values[i] : Bounded.Read(values[i], flat[i], percent[i], min[i], max[i]);
-                    var to = Zone(info.Bounds, info.Margin, from, value);
-                    if (to == from)
-                        continue;
-                    zones[i] = new GaugeZone(to);
-                    marks[i].Value = true; // its grants change (decision 181)
-                    changed++;
-                    _changes.Publish(
-                        new ZoneChanged(chunk.Entities[i], ids.IsEmpty ? default : ids[i], gauge, from, to)
-                    );
-                }
                 _marks.Count += changed;
+                changed = 0;
             }
         }
+    }
+
+    void IPartJob.Run(Query.Chunk part, int tag, int worker)
+    {
+        var info = _gauges[tag].Info;
+        var flat = part.Ints<StatFlat>(5);
+        var percent = part.Ints<StatPercent>(6);
+        _changed[worker] += Move(
+            new Rows(
+                part.Ints<StatValue>(0),
+                part.Field<GaugeZone>(1),
+                part.Ints<StatMin>(3),
+                part.Ints<StatMax>(4),
+                flat,
+                percent,
+                part.Field<StatsDirty>(7)
+            ),
+            info.Bounds,
+            info.Margin,
+            _placing,
+            // Most parts have no value modifier: one SIMD scan each, then the stored values as they are
+            // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
+            plain: flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0,
+            new Publisher(_changes, part.Entities, part.Field<SimId>(2), tag, worker)
+        );
+    }
+
+    // A part's columns, as Move reads and writes them.
+    private readonly ref struct Rows(
+        ReadOnlySpan<int> values,
+        Span<GaugeZone> zones,
+        ReadOnlySpan<int> min,
+        ReadOnlySpan<int> max,
+        ReadOnlySpan<int> flat,
+        ReadOnlySpan<int> percent,
+        Span<StatsDirty> marks
+    )
+    {
+        public readonly ReadOnlySpan<int> Values = values;
+        public readonly Span<GaugeZone> Zones = zones;
+        public readonly ReadOnlySpan<int> Min = min;
+        public readonly ReadOnlySpan<int> Max = max;
+        public readonly ReadOnlySpan<int> Flat = flat;
+        public readonly ReadOnlySpan<int> Percent = percent;
+        public readonly Span<StatsDirty> Marks = marks;
+    }
+
+    // What a change publishes: read only when a unit changes zone, so the loop holds none of it in registers.
+    private readonly ref struct Publisher(
+        Events<ZoneChanged> changes,
+        ReadOnlySpan<Entity> entities,
+        ReadOnlySpan<SimId> ids,
+        int gauge,
+        int worker
+    )
+    {
+        private readonly Events<ZoneChanged> _changes = changes;
+        private readonly ReadOnlySpan<Entity> _entities = entities;
+        private readonly ReadOnlySpan<SimId> _ids = ids; // empty without one
+        private readonly int _gauge = gauge;
+        private readonly int _worker = worker;
+
+        public void Publish(int row, int from, int to) =>
+            _changes.Publish(
+                _worker,
+                new ZoneChanged(_entities[row], _ids.IsEmpty ? default : _ids[row], _gauge, from, to)
+            );
+    }
+
+    // Moves each row's zone, marks and publishes each change; returns how many changed. Its own
+    // method, like the decay's: the loop gets the JIT's registers and inlining to itself.
+    private static int Move(
+        scoped Rows rows,
+        int[] bounds,
+        int margin,
+        bool placing,
+        bool plain,
+        scoped Publisher publisher
+    )
+    {
+        var changed = 0; // counted here, added once a part: the loop writes nothing outside its spans
+        var zones = rows.Zones;
+        for (var i = 0; i < zones.Length; i++)
+        {
+            var from = zones[i].Index;
+            if (placing && from >= 0)
+                continue; // placed already: the pass after the decay moves it
+            // The value as read, its modifiers applied (decision 152): what a gauge splits.
+            var value = plain
+                ? rows.Values[i]
+                : Bounded.Read(rows.Values[i], rows.Flat[i], rows.Percent[i], rows.Min[i], rows.Max[i]);
+            var to = Zone(bounds, margin, from, value);
+            if (to == from)
+                continue;
+            zones[i] = new GaugeZone(to);
+            rows.Marks[i].Value = true; // its grants change (decision 181)
+            changed++;
+            publisher.Publish(i, from, to);
+        }
+
+        return changed;
     }
 
     /// <summary>

@@ -8,8 +8,19 @@ namespace Loum.Ecs;
 /// </summary>
 internal static class Allocations
 {
-    /// <summary>Bytes the GC has handed this thread so far.</summary>
-    public static long ManagedBytes => GC.GetAllocatedBytesForCurrentThread();
+    // S1: diagnostics, not sim state: tests and benchmarks compare two readings, the sim never reads it.
+    [ThreadStatic]
+    private static long _workerBytes; // what Loum's workers allocated for this thread's passes (decision 188)
+
+    /// <summary>
+    /// Bytes the GC has handed this thread so far, plus what Loum's workers allocated while running
+    /// the passes this thread split (decision 188): a split pass's allocations are seen whichever
+    /// thread made them, and no other thread's are.
+    /// </summary>
+    public static long ManagedBytes => GC.GetAllocatedBytesForCurrentThread() + _workerBytes;
+
+    /// <summary>The workers' allocations during a pass this thread split, added by the pool after its barrier.</summary>
+    public static void AddWorkerBytes(long bytes) => _workerBytes += bytes;
 
     /// <summary>Allocations Flecs has made in this process so far, every world together.</summary>
     public static long Flecs

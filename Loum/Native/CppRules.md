@@ -20,8 +20,10 @@ would refuse it.
 - **B2.** Every argument is checked, in every build, before anything reaches Flecs: handles, ids,
   null pointers, lengths, flags and ranges. A bad call returns a status; it is never undefined
   behaviour. Flecs' own asserts are compiled out in Release and don't count.
-- **B3.** No pointer into Flecs' or our memory is returned to C#, except a `loum_chunk`'s fields,
-  documented as valid until the next `iter_next`.
+- **B3.** No pointer into Flecs' or our memory is returned to C#, except a `loum_chunk`'s
+  pointers, valid until its loop ends (`iter_end`, or its query or world freed), since the world
+  is deferred while any loop runs (decisions 183 and 185); nothing in a chunk may point into the
+  iterator itself.
 - **B4.** Every `extern "C"` function's body is `return boundary([&]() -> Status { ... });`. No
   exception crosses into C#, and `loum::Status` becomes `loum_status` nowhere else.
 - **B5.** No callback goes from native code into C#.

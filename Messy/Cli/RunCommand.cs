@@ -28,7 +28,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--threads <count>]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -46,7 +46,8 @@ internal static class RunCommand
         if (Picks(data, options.Factions, output) is not { } picks)
             return 1;
 
-        using var sim = new Sim(options.Seed, data, MessyStart.Of(data, picks)); // the picks are checked: it doesn't throw
+        // The picks are checked: it doesn't throw. Threads change the speed, never the result (decision 182).
+        using var sim = new Sim(options.Seed, data, MessyStart.Of(data, picks), options.Threads ?? 0);
         Census? census = null;
         var units = picks
             .AsValueEnumerable()
@@ -95,7 +96,8 @@ internal static class RunCommand
         long Every,
         ulong Seed,
         bool Events,
-        long? Unit = null
+        long? Unit = null,
+        int? Threads = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -141,6 +143,11 @@ internal static class RunCommand
                     {
                         Unit = id,
                     },
+                    // Decision 187: 1 is the sequential run; more than 64 helps no pass.
+                    "--threads" when Count(value, 1) is { } threads and <= MaxThreads => options with
+                    {
+                        Threads = (int)threads,
+                    },
                     _ => null,
                 };
                 if (options is null)
@@ -149,6 +156,9 @@ internal static class RunCommand
 
             return options;
         }
+
+        /// <summary>The most threads <c>--threads</c> takes.</summary>
+        internal const int MaxThreads = 64;
 
         private static bool IsOption(string word) => word.StartsWith("--", StringComparison.Ordinal);
 

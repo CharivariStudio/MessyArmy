@@ -266,10 +266,11 @@ Messy/                             the repo, and the Godot project root (res://)
     single-entity call; queries iterate chunks with no per-entity check.
   - **Worlds are checked handles**, not pointers: a slot and a generation in a registry, so a
     freed, stale or made-up handle is `LOUM_BAD_WORLD` instead of a use after free.
-  - **No pointer into Flecs' memory is returned**, except the chunk fields, which are the point
-    of zero-copy iteration and only live until the next `iter_next` (C#'s `ref struct` chunks
-    enforce it); `get` copies into the caller's buffer. Strings and arrays cross as pointer +
-    length.
+  - **No pointer into Flecs' memory is returned**, except the chunk's pointers, which are the
+    point of zero-copy iteration and live until their loop ends (decisions 183 and 185: the
+    world is deferred meanwhile, and nothing in a chunk points into the iterator; C#'s `ref
+    struct` chunks and `ChunkSet` enforce it); `get` copies into the caller's buffer. Strings
+    and arrays cross as pointer + length.
   - **The compiler holds the line:** our sources build with `-Wall -Wextra -Wpedantic
     -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast -Werror` (`/W4 /WX` on MSVC);
     Flecs gets neither these warnings nor coverage. The C++ runtime is linked statically, so the
@@ -1347,6 +1348,116 @@ back into C# everywhere.
   changed unit, millions in a famine's tick, the sim's worst spike against decision 49) and a
   grants mark of its own (another column on every unit, and two marks to keep in step, to skip
   a harmless recompute).
+- **Loum's per-unit passes run on worker threads by default, above a threshold** (decided
+  2026-11-03, decision 182). An ECS's strength is that columns and declared reads and writes make
+  work easy to spread over cores; Loum takes it by default. Its passes over every unit (the decay,
+  the zones, the grants, the stats) work row by row on separate rows, so they split by chunk without
+  changing a result: the main thread lists the chunks, workers only read and write their spans, and
+  nothing changes the world's structure meanwhile, so Flecs is still used by one thread at a time
+  (decision 59). Events keep their order: each worker publishes into its own buffer, merged in
+  worker order, each worker's rows after the one before (decision 185), so every machine gets the
+  same streams. A pass splits only when it has enough units, at least M rows a worker (decision 187:
+  M is 2,048, so a pass of 4k units stays on one thread and Messy at 10k splits). The runner sizes
+  the pool, 2 or more by default; a test compares 1 and N threads on the same seed. Threads are
+  allowed in Loum's pool only (`Loum/Core/Workers.cs`, rule D4); game code keeps the ban, and gets
+  the same chunk shape when it needs to split. Measured before: memory bandwidth caps the gain
+  (about 1.9 times with 8 threads on the decay, decision 150), so the threshold and the merge matter
+  more than the thread count. Built as its own slice (p1): the scheduler, the chunk shape for the
+  four passes, the event merge, the 1-vs-N test, and benchmarks at 1 and N threads. The sim thread,
+  separate from rendering, is the engine runner's default too. Set aside: designing the chunk shape
+  now but one thread until a profile asks (nothing spread meanwhile) and no threads inside a tick,
+  only the sim thread (every system written meanwhile reshaped later, against what an ECS is for).
+- **The worker pool is Loum's own, in C#; only the sim's thread calls Flecs** (decided 2026-11-03,
+  decision 183). A fixed pool of threads, sized by the runner and made with the sim, each started
+  the first time a pass needs it. For a pass above the threshold, the sim's thread runs the query's
+  loop, keeps every chunk (its pointers valid until the loop ends, structural changes waiting
+  meanwhile), cuts all their rows into one contiguous range per worker, in chunk order and across
+  tables (decision 185), hands the workers their ranges, and waits at a barrier; the workers read
+  and write only their own rows and publish into their own event buffers, then the sim's thread
+  merges the buffers in worker order (worker 0, the sim's thread, publishes directly). A worker
+  never calls Flecs: a call that changes the world's structure (adding, removing, creating,
+  deleting) moves rows, grows columns and updates Flecs' index without locks, so two at once corrupt
+  its memory silently, while writing a value into a row already allocated changes no count, index or
+  address. Such changes go through the event buffers, applied by the sim's thread after the barrier.
+  Decision 59 holds as written. A kernel called by a worker gets that worker's scratch memory and
+  starts no thread of its own. Set aside: Flecs' own worker threads through its pipeline and stages
+  (Flecs would run our systems and decide their order, against decision 59 and our pass order) and a
+  pool in `loum_native` driven from C# (no gain, the workers already run on Flecs' memory, and the
+  scheduling would sit in C++ the team doesn't read). EnTT was weighed too: its registry has the
+  same limit (views iterate in parallel, structural changes don't) and no scheduler, and its
+  compile-time typed components, sparse sets and lack of prefabs and relationships fit a C# binding
+  with runtime components worse than Flecs.
+- **Loum cuts a pass's rows itself, across tables** (decided 2026-11-03, decision 185). The
+  sim's thread collects the chunks with the loop it already runs, then splits their rows into N
+  equal contiguous ranges: the balance is even whatever the tables' sizes, no new Flecs call is
+  needed, and the workers' event buffers, merged in worker order, give exactly the sequential
+  order. Set aside: Flecs' `ecs_worker_iter`, which cuts each table into N pieces (a table of 3
+  units into 8 slivers, so many small tables balance badly), needs a native function of ours
+  run N times by the sim's thread, and orders results by table then worker, which complicates
+  the merge.
+- **The zones pass splits one gauge at a time** (decided 2026-11-03, decision 186). Each gauge's
+  query writes the unit's one `StatsDirty` mark, so two gauges in one dispatch could have two
+  workers write the same unit's mark at once. One dispatch and one barrier per gauge keep each
+  unit with one worker, and the events merged after each barrier come out in the sequential order
+  (gauge, chunk, row) with nothing more. It costs a few microseconds a gauge, and only on ticks
+  above the threshold, where the pass takes milliseconds. The decay, the grants and the stats
+  write each stat's own columns, so their stats may go out together (decision 189). Set aside: every
+  gauge in one dispatch accepting the double write of `true` (correct on every .NET platform, but
+  a data race by the language's rules that no tool can catch in .NET, silent if the write ever
+  stops being the same value, and the events re-sorted by gauge) and the mark deferred to the
+  sim's thread after the barrier (no race and one barrier, but a buffer per worker, more code,
+  and a famine's million marks written again on one thread).
+- **Half the cores, 2 to 4 threads, and a minimum of rows per worker** (decided 2026-11-03, decision
+  187). The pool's default is half the machine's cores, at least 2 and at most 4, the sim's thread
+  among them, working rather than waiting: memory bandwidth caps the gain from 4 threads on
+  (decision 150), and the rest is left to rendering and the system. The runner and `run --threads`
+  change it; 1 is the sequential run the 1-vs-N test compares with. A pass uses `min(threads, rows /
+  M)` workers, M a minimum of rows per worker, so a pass just past the threshold wakes 2 workers and
+  a million rows wake them all. M is 2,048 rows, set by p1's benchmarks (`SplitBenchmarks`, the
+  decay, Loum's cheapest pass a row, on 4 threads of a Ryzen 9 7950X): waking a worker costs about 1
+  µs, so splitting loses a little at 4k rows (2.29 µs against 2.07 with M at 1,024) and pays from 8k
+  (2.50 against 3.60), 16k (3.47 against 7.45) and 64k (9.19 against 31.2). Messy at 10k units
+  splits too. A constant of Loum's; the sim's internal constructor takes another for tests, so the
+  1-vs-N test splits a small world (a thread count changes no result, so it isn't part of
+  `SimStart`, which a save keeps). Set aside: every core but one (more threads with no measured
+  gain, against rendering), a fixed 2 (half the gain on a 4-core machine or more), and one threshold
+  for the whole pass (just past it, every worker woken for little work).
+- **The pool counts its workers' managed allocations** (decided 2026-11-03, decision 188).
+  `Allocations.ManagedBytes` read the current thread's count only, so a worker's allocation would
+  pass `AllocationTests` unseen; the native counts are atomic and process-wide already. Each worker
+  reads its thread's count before and after its share; after the barrier the pool adds the
+  differences to the dispatching thread's own total, and `ManagedBytes` is the current thread's
+  count plus that total. Exact (only the passes this thread split, nothing from other threads of the
+  process), two reads a worker a dispatch, no allocation. Set aside:
+  `GC.GetTotalAllocatedBytes(precise: true)` (it counts xUnit, the JIT and other tests running
+  meanwhile, so a test fails now and then, unless the allocation tests run alone) and allocation
+  tests at 1 thread only (the workers' own code, their buffers, waits and handover, left unchecked).
+- **One dispatch per query or several queries per dispatch: chosen by benchmark** (decided
+  2026-11-03, decision 189). A chunk's pointers hold only while its loop is open, and a world has
+  a fixed number of loop slots (16 by default, 256 at most, set before the data says how many
+  stats there are). One dispatch per query keeps one loop open at a time, with no limit on
+  stats, but pays a barrier per stat (about 30 a tick), its workers spinning a few microseconds
+  between dispatches so the next reaches them at once. Several queries per dispatch keep their
+  loops open together and pay one barrier a pass. p1 builds parts that carry their query, so a
+  dispatch takes one query or several, and measures both on the decay, the grants and the stats
+  at 1 and N threads; the faster wins. If several per dispatch wins, they go in groups that fit
+  the world's free slots, never all at once, so no game hits a limit on its stats (robustness
+  first). Measured in p1 (4 threads): several per dispatch saves about 0.7 µs a barrier avoided
+  (the decay of 2 stats at 10k units, 2.15 µs against 2.83), nothing measurable from 100k units
+  on (14 against 14 µs, 0.71 against 0.71 ms at 1M): 10 to 20 µs a tick for Messy's ten or so
+  stats between 8k and 50k units. Taken anyway, as the faster: the decay, the grants and the
+  stats go in groups of as many queries as `World.FreeLoops` allows, so most passes pay one
+  barrier and a world with few slots still runs every stat. Set aside: all of a pass's queries
+  at once in a world made with 256 slots (a cap near 250 stats).
+- **What p1 measured** (decisions 182 to 189, 4 threads of a Ryzen 9 7950X against 1, M at
+  2,048). The decay of 2 stats: 4.28 to 2.15 µs at 10k units, 48 to 14 µs at 100k (3.4 times,
+  the 7 MB in the L3 cache), 1.13 to 0.71 ms at 1M (1.6 times: its 72 MB a tick come from RAM,
+  whose bandwidth one thread already mostly fills). The zones pass of 2 gauges, whose loop moved
+  into a method of its own over spans: 3.74 ms at 1M units on one thread before p1, 2.32 after,
+  0.59 on 4; with a value modifier on every unit, 5.31, 4.00 and 0.99. A famine's grants and
+  stats: 249 to 82 µs at 10k units, 37.8 to 11.1 ms at 1M. Open after p1: a stat's per-unit
+  columns narrowed (a profile shared by the units of a prefab in the same zones, in place of
+  Q, R, every, min and max; 16-bit columns where a stat's range allows), against decision 151.
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:
@@ -2494,8 +2605,9 @@ runs. Expensive questions (a path preview across the map) go as requests answere
   `alpha = accumulator / tick duration`. Pause and speed (x1, x2, x3) are more or fewer `Step()`
   calls; the sim never knows.
 - **A sim thread is a switch in the runner**, not a redesign: the sim ticks on its own thread and
-  hands over double-buffered snapshots and event lists, and commands come in through a queue. Use
-  it if ticks get heavy or to catch up quickly (lag, rejoining).
+  hands over double-buffered snapshots and event lists, and commands come in through a queue. On
+  by default in the engine runner (decision 182); Loum's passes over many units also split over
+  worker threads within a tick.
 - **The tick budget comes from the frame rate:** a frame that runs a tick pays for it, so a tick
   under ~2 ms keeps the single-threaded runner smooth at 144 fps (a 6.9 ms frame); above that,
   the sim thread. Interpolation keeps motion smooth at any frame rate; what's shown is 0 to 1
@@ -2563,7 +2675,8 @@ of ours, and the C++ kernels).
   random stream's state from the sim and draws with our own generator, the same as `SimRandom`.
 - The checksum tests run on every runtime and native compiler we ship: .NET (CoreCLR in Godot;
   Mono and IL2CPP if Unity), and the native library built with MSVC, Clang and GCC (x64 and ARM).
-- No `DateTime`, no threads inside the sim, no engine queries (walkability, navigation).
+- No `DateTime`, no threads in game code inside the sim (Loum's scheduler splits its passes by
+  chunk, deterministically, decision 182), no engine queries (walkability, navigation).
 
 ## Enforcing the rules
 
@@ -3009,6 +3122,11 @@ and every game's own rules (`Messy.Game` is C# by design).
   - **Ruled out:** learned crowd models (neural inference in floats, too costly and hard to keep
     deterministic for lockstep) and Implicit Crowds (Karamouzas et al. 2017: an iterative float
     solve every tick), despite being more recent.
+  - **Open, for the movement slice: when a path is computed** (2026-11-03). Either inside the
+    tick on Loum's worker pool (decisions 182 and 183), with paths, steering and the spatial
+    index in one stage and avoidance and moving in a second; or on dedicated path workers across
+    ticks, each path delivered exactly k ticks after its request, searched on a copy of the grid,
+    never on Flecs. Either way a kernel starts no thread of its own: the pool calls it per block.
 - **Box2D v3.1 is a candidate for collisions and spatial queries** (radius queries for auras,
   workplaces and "nearest X"; raycasts), inside the native library. It's float-based but claims
   cross-platform determinism. To be decided in the same trial as the avoidance candidates, when

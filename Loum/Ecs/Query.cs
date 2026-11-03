@@ -200,6 +200,9 @@ public sealed class Query : IDisposable
 
     internal ulong Id { get; private set; }
 
+    /// <summary>The world the query is of.</summary>
+    internal World World => _world;
+
     /// <summary>The running loop's number, 0 when none runs: for tests that rebuild its chunk.</summary>
     internal int RunningLoop => _looping ? _loop : 0;
 
@@ -212,6 +215,9 @@ public sealed class Query : IDisposable
 
     /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
     public Enumerator GetEnumerator() => new(this);
+
+    /// <summary>The running loop's current chunk, as the native side filled it: for <see cref="ChunkSet"/> to keep.</summary>
+    internal ref readonly LoumChunk Current => ref _chunk;
 
     /// <summary>How many entities match now; an entity counts once per value of its variables.</summary>
     public int Count()
@@ -252,7 +258,7 @@ public sealed class Query : IDisposable
     // Starts a loop and returns its number. An enumerator is a ref struct and can be copied: the
     // number lets a stale copy's MoveNext or Dispose find that its loop has ended, instead of
     // acting on a later loop of the same query.
-    private int Begin()
+    internal int Begin()
     {
         Status.Check(Native.loum_ecs_iter_begin(_world.Handle, Id), "Iterating a query");
         _looping = true;
@@ -261,7 +267,7 @@ public sealed class Query : IDisposable
         return _loop;
     }
 
-    private bool Next(int loop)
+    internal bool Next(int loop)
     {
         if (!_looping || loop != _loop)
         {
@@ -277,7 +283,7 @@ public sealed class Query : IDisposable
 
     // Neither the query nor its world can be freed while the loop runs (decision 55), so both are
     // alive here.
-    private void End(int loop)
+    internal void End(int loop)
     {
         if (!_looping || loop != _loop)
             return; // ended already, by this enumerator or a copy of it
@@ -333,16 +339,36 @@ public sealed class Query : IDisposable
     /// The current chunk of a query's loop: rows of one table. Its spans point into Flecs' memory
     /// and are valid until the loop moves on, so neither is kept past the iteration (LOUM2001).
     /// </summary>
+    /// <remarks>
+    /// A worker's part of a chunk (decisions 183 and 185) is a chunk too: rows
+    /// <c>start</c> to <c>start + rows</c> of a chunk a <see cref="ChunkSet"/> keeps, every per-row
+    /// span cut to them, its shared values as they are; it's valid until the set's
+    /// <see cref="ChunkSet.Clear"/> ends its loop, which a part checks on every read.
+    /// </remarks>
     [LoopScoped]
     public readonly ref struct Chunk
     {
         private readonly Query? _query; // null only in a default value, never from a loop
         private readonly int _loop; // the loop it belongs to: its data is only read while that loop runs
+        private readonly ChunkSet? _set; // a part's: the chunks it's cut from; null for the loop's own chunk
+        private readonly int _index; // a part's chunk in _set
+        private readonly int _start; // a part's first row
+        private readonly int _rows; // a part's rows
 
         internal Chunk(Query query, int loop)
         {
             _query = query;
             _loop = loop;
+        }
+
+        internal Chunk(Query query, int loop, ChunkSet set, int index, int start, int rows)
+        {
+            _query = query;
+            _loop = loop;
+            _set = set;
+            _index = index;
+            _start = start;
+            _rows = rows;
         }
 
         private Query Owner =>
@@ -362,15 +388,22 @@ public sealed class Query : IDisposable
                     );
                 }
 
-                return ref owner._chunk;
+                return ref _set is null ? ref owner._chunk : ref _set.At(_index);
             }
         }
 
         /// <summary>The rows.</summary>
-        public int Count => Data.Count;
+        public int Count
+        {
+            get
+            {
+                var count = Data.Count; // checks the loop runs, for a part too
+                return _set is null ? count : _rows;
+            }
+        }
 
         /// <summary>Each row's entity.</summary>
-        public ReadOnlySpan<Entity> Entities => ChunkMemory.Column<Entity>(Data.Entities, Data.Count); // an Entity is exactly its id
+        public ReadOnlySpan<Entity> Entities => Rows<Entity>(Data.Entities); // an Entity is exactly its id
 
         /// <summary>Whether term <paramref name="term"/> matched (an optional term may not).</summary>
         public bool IsSet(int term)
@@ -396,7 +429,7 @@ public sealed class Query : IDisposable
                 );
             }
 
-            return ChunkMemory.Column<T>(Data.Fields[term], Data.Count);
+            return Rows<T>(Data.Fields[term]);
         }
 
         /// <summary>
@@ -409,7 +442,15 @@ public sealed class Query : IDisposable
             Check<T>(term);
             if (!IsSet(term) || (Data.SelfMask & Bit(term)) == 0)
                 throw new InvalidOperationException($"Term {term} ({typeof(T).Name}) isn't owned by these rows.");
-            return ChunkMemory.Column<int>(Data.Fields[term], Data.Count); // T is one int (StatsTests.Each_stat_column_is_one_int)
+            return Rows<int>(Data.Fields[term]); // T is one int (StatsTests.Each_stat_column_is_one_int)
+        }
+
+        // A per-row column at `address`: the chunk's every row, or a part's.
+        private Span<T> Rows<T>(nint address)
+            where T : unmanaged
+        {
+            var column = ChunkMemory.Column<T>(address, Data.Count);
+            return _set is null ? column : column.Slice(_start, _rows);
         }
 
         /// <summary>

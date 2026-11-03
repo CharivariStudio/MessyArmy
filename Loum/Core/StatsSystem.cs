@@ -10,9 +10,10 @@ namespace Loum.Core;
 /// are the base's with the modifiers of its prefab chain (decision 153) and its own (decision 172),
 /// its zones' grants. Run by the sim after the game's systems and before the decay (decision 149),
 /// and again at the end of the tick, after the grants service (decision 173). Nothing to do on most
-/// ticks: it works only when a spawn made units since its last pass, or units are marked.
+/// ticks: it works only when a spawn made units since its last pass, or units are marked. Split
+/// over the workers (decision 182): each stat's columns are its own.
 /// </summary>
-internal sealed class StatsSystem : ISystem
+internal sealed class StatsSystem : ISystem, IPartJob
 {
     private readonly World _world;
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
@@ -21,6 +22,8 @@ internal sealed class StatsSystem : ISystem
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
     private readonly StatMarks _marks;
     private readonly bool _marksOnly;
+    private readonly Workers _workers;
+    private readonly ChunkSet _set = new();
 
     // S1: state outside Flecs, on purpose for n2: it only says whether to look, every instance starting
     // marked anyway, and nothing is saved yet; the marks' count (decision 181) says the rest.
@@ -32,15 +35,18 @@ internal sealed class StatsSystem : ISystem
     /// it, not the spawns, which the first pass computed; given only the stats zones grant, which
     /// are all a zone change can change.
     /// </param>
+    /// <param name="workers">The pool the pass splits over.</param>
     public StatsSystem(
         World world,
         IReadOnlyList<Entity> keys,
         StatMarks marks,
+        Workers workers,
         SimContent? content = null,
         bool marksOnly = false
     )
     {
         _world = world;
+        _workers = workers;
         _marks = marks;
         _marksOnly = marksOnly;
         _content = content;
@@ -78,67 +84,65 @@ internal sealed class StatsSystem : ISystem
         if (!_marksOnly)
             _seen = _world.Spawned;
 
-        for (var k = 0; k < _stats.Length; k++)
-            Recompute(_stats[k], _keys[k]);
+        _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
         foreach (var chunk in _marked)
             chunk.Field<StatsDirty>(0).Clear();
         _marks.Count = 0;
     }
 
-    private void Recompute(Query query, Entity stat)
+    void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag]);
+
+    private void Recompute(Query.Chunk chunk, Entity stat)
     {
-        foreach (var chunk in query)
+        var marks = chunk.Field<StatsDirty>(9);
+        if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
+            return; // no unit marked here: one scan, before any chain or computation
+        ref readonly var limits = ref chunk.Shared<Limits>(0);
+        // Every row of a chunk comes from one prefab: its chain's modifiers once a part (decision 153).
+        var mods =
+            _content is not null && chunk.IsSet(12)
+                ? _content.ChainMods(chunk.Shared<OwnPrefab>(12).Prefab, stat)
+                : default;
+        var chain = Compute(limits, mods);
+        var flat = chunk.Ints<StatFlat>(10);
+        var percent = chunk.Ints<StatPercent>(11);
+        var acc = chunk.Ints<StatAcc>(1);
+        var q = chunk.Ints<StatQ>(2);
+        var r = chunk.Ints<StatR>(3);
+        var every = chunk.Ints<StatEvery>(4);
+        var min = chunk.Ints<StatMin>(5);
+        var max = chunk.Ints<StatMax>(6);
+        var value = chunk.Ints<StatValue>(7);
+        var ids = chunk.Field<SimId>(8); // empty without one: phase 0
+        var owns = chunk.Field<OwnMods>(13);
+        // Units with the same own sums (a famine's starving) share one computation: the last one.
+        var lastOwn = default(StatMods);
+        var last = chain;
+        for (var i = 0; i < marks.Length; i++)
         {
-            var marks = chunk.Field<StatsDirty>(9);
-            if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
-                continue; // no unit marked here: one scan, before any chain or computation
-            ref readonly var limits = ref chunk.Shared<Limits>(0);
-            // Every row of a chunk comes from one prefab: its chain's modifiers once (decision 153).
-            var mods =
-                _content is not null && chunk.IsSet(12)
-                    ? _content.ChainMods(chunk.Shared<OwnPrefab>(12).Prefab, stat)
-                    : default;
-            var chain = Compute(limits, mods);
-            var flat = chunk.Ints<StatFlat>(10);
-            var percent = chunk.Ints<StatPercent>(11);
-            var acc = chunk.Ints<StatAcc>(1);
-            var q = chunk.Ints<StatQ>(2);
-            var r = chunk.Ints<StatR>(3);
-            var every = chunk.Ints<StatEvery>(4);
-            var min = chunk.Ints<StatMin>(5);
-            var max = chunk.Ints<StatMax>(6);
-            var value = chunk.Ints<StatValue>(7);
-            var ids = chunk.Field<SimId>(8); // empty without one: phase 0
-            var owns = chunk.Field<OwnMods>(13);
-            // Units with the same own sums (a famine's starving) share one computation: the last one.
-            var lastOwn = default(StatMods);
-            var last = chain;
-            for (var i = 0; i < marks.Length; i++)
+            if (!marks[i].Value)
+                continue;
+            var own = StatMods.Of(owns[i]);
+            if (own != lastOwn)
             {
-                if (!marks[i].Value)
-                    continue;
-                var own = StatMods.Of(owns[i]);
-                if (own != lastOwn)
-                {
-                    lastOwn = own;
-                    last = own == default ? chain : Compute(limits, mods + own);
-                }
-                var (effective, low, high, valueFlat, valuePercent) = last;
-                // Every number fits an int: SetStat bounds the base by Limits.Bound (decision 151).
-                acc[i] = (int)(
-                    every[i] == 0
-                        ? Phase(effective, ids.IsEmpty ? default : ids[i]) // the first time: where in the cycle this unit starts
-                        : Rescaled(acc[i], every[i], effective.Every) // the rate changed: the same place in it
-                );
-                q[i] = (int)effective.Q;
-                r[i] = (int)effective.R;
-                every[i] = (int)effective.Every;
-                min[i] = low;
-                max[i] = high;
-                flat[i] = valueFlat;
-                percent[i] = valuePercent;
-                value[i] = (int)Bounded.Changed(value[i], 0, low, high);
+                lastOwn = own;
+                last = own == default ? chain : Compute(limits, mods + own);
             }
+            var (effective, low, high, valueFlat, valuePercent) = last;
+            // Every number fits an int: SetStat bounds the base by Limits.Bound (decision 151).
+            acc[i] = (int)(
+                every[i] == 0
+                    ? Phase(effective, ids.IsEmpty ? default : ids[i]) // the first time: where in the cycle this unit starts
+                    : Rescaled(acc[i], every[i], effective.Every) // the rate changed: the same place in it
+            );
+            q[i] = (int)effective.Q;
+            r[i] = (int)effective.R;
+            every[i] = (int)effective.Every;
+            min[i] = low;
+            max[i] = high;
+            flat[i] = valueFlat;
+            percent[i] = valuePercent;
+            value[i] = (int)Bounded.Changed(value[i], 0, low, high);
         }
     }
 

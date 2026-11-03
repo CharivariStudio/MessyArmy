@@ -1458,6 +1458,146 @@ back into C# everywhere.
   stats: 249 to 82 µs at 10k units, 37.8 to 11.1 ms at 1M. Open after p1: a stat's per-unit
   columns narrowed (a profile shared by the units of a prefab in the same zones, in place of
   Q, R, every, min and max; 16-bit columns where a stat's range allows), against decision 151.
+- **A stat's per-unit columns are its state and a profile number; 16-bit where the stat fits**
+  (decided 2026-11-03, decision 190; changes decision 151). Per stat, a unit keeps `value`,
+  `acc` and `profile`, a row of a small table per stat holding the stat's effective rules in one
+  situation: Q, R and every (the decay), min and max (the limits), flat and percent (applied when
+  the value is read, decision 152). A row is computed exactly as the stats system computes the
+  columns today: the base of the data, the prefab chain's modifiers (decision 153) and the
+  grants of the zones the unit is in (decision 172), so its key is the prefab and the zone in
+  each gauge that grants this stat, and units with the same key share it. `OwnMods` goes: a
+  unit's own sums only ever came from its zones, which the profile holds. The width is chosen
+  per stat when the data is baked: 16-bit `value` and `acc` when the bake proves the value stays
+  within ±32,767 and every within 65,535 ticks under every grant the stat can get (a need,
+  0 to 10,000), 32-bit otherwise (health, a treasury, an hourly rate), so each kernel has a 16-
+  and a 32-bit version. The decay scans a part's profile column and, when every row shares one
+  profile, broadcasts it for full SIMD, else looks each row up (the table stays in cache); the
+  zones pass and the game's `BoundedSpan` read min, max, flat and percent through the profile,
+  with the same API; a zone change gives the unit its new profile number, and a rate change
+  rescales `acc` as today. A need goes from 68 bytes stored and 36 moved by the decay a tick to
+  6 and 10: at 1M units with two needs, 72 MB moved a tick becomes 20, within the cache. Set
+  aside: the profile alone (36 MB moved at 1M, without the second halving), 16-bit columns
+  alone (every derived column still copied into each unit), and Flecs' shared prefab values
+  overridden per unit when modified (a grant gained or lost moves the unit to another table: a
+  famine's million row moves in one tick, against decision 49). Still to decide: how and where
+  profile rows are made (question 192: the bake or the sim's thread, never a worker) and the
+  bake's 16-bit proof (question 193).
+- **Three concepts: stat, trait, condition; a trait comes from a template, a condition or an
+  effect** (decided 2026-11-03, decision 194; the target of decision 154, said in its terms). A stat
+  is a number an entity holds; a trait is what it has, changing its stats or behaviour; a condition
+  is a test over stats and traits (decision 176's language). An entity has a trait for one of three
+  reasons: its template gives it (the data's `is` chain, baked on prefabs, which are only templates
+  instanced by reference); a condition holds (any trait may be held `while: <condition>`, not only a
+  gauge's zones); or an effect added it (a decree, a doctrine, a request's outcome, an item), on a
+  unit or on a whole template such as a faction, until an effect removes it. A gauge's zones stay as
+  the convenience for ranges of one stat: a family of traits held while the stat is in a range, one
+  at a time, with a margin against flicker. Traits and conditions come from the data or are
+  generated in play (procedural quests, generated rewards, rules the game composes: widened the same
+  day, see decision 199), each with fixed values once made; a value recomputed continuously (an aura
+  by distance) is left for later. So a unit's effective stats are always its stats' bases plus the
+  modifiers of the set of traits it has, and the trait sets in play are open combinations of a list
+  that only grows: profile rows (decision 190) are made when a set first appears, and a trait added
+  to a template rewrites the rows of that template's units, not the units. Built over several
+  slices, each with its questions (conditional traits, effects adding traits, rows in play). Set
+  aside: traits only through gauges (every set known at the bake, but no decree, doctrine or
+  condition beyond a stat's range) and conditional traits without effects.
+- **The three concepts are built before the profiles, through one change point** (decided
+  2026-11-03, decision 195). A profile row's key is a trait set, and two of the three sources of
+  traits (conditions beyond zones, effects) don't exist yet: profiles built now would be keyed
+  on zones and reworked when they come, for a gain that shows from about 100k units, while
+  Messy's 1k to 10k fit the cache and split over the workers already. So decisions 190 and 194
+  are targets; questions 192 and 193 wait for the trait sources; conditional traits, then
+  effects adding and removing traits (on a unit, then on a template), come first, on today's
+  columns. One constraint keeps the switch cheap: every change to an entity's trait set goes
+  through one place that marks "this entity's traits changed" (as `StatsDirty` marks a recompute
+  today), and only the stats system computes a unit's effective numbers, read by the decay, the
+  zones pass, `BoundedSpan` and `World.GetStat` alone; profiles then become one more consequence
+  of that mark. Set aside: profiles now (keyed on zones, reworked twice) and profiles never (72
+  MB a tick at 1M units, against decision 49's budget at scale).
+- **c1, the first conditional-traits slice: `while` at any level** (decided 2026-11-03, decision
+  196). `while: [{ when: Condition, scope, grants }]` as `GD.yaml` writes it: a condition read on
+  a subject and grants held by a receiver while it's true, either of them at any level of the
+  template chain (the unit itself, its unit type, its faction, its family, the camp, or a named
+  one such as `goblin`). Conditions: `has`, `is`, `min`/`max` over a gauge's zones, `not`, `any`
+  and lists; a template's zone reads the average of its living units' value as read, as the data
+  header says, so `{ has: happy, scope: faction }` is "the faction's average happiness is in
+  happy". Grants: named traits and modifiers; on a template, they reach every unit below it.
+  Evaluated on change, through decision 195's mark, never by polling; grants show in the
+  receiver's trait list with their source (decision 178). Left for later slices: `held` (items
+  in slots), `recruited`, and effects adding traits. Set aside: c1 on a unit about itself only
+  (the goblin market, the example the data already has, waiting for a second slice) and every
+  condition polled each tick (a cost per unit and condition every tick, against decision 195).
+- **Gauges are lowered by the bake into thresholds and generic `while`s: one mechanism in the
+  engine** (decided 2026-11-03, decision 198; built in c1). Designers keep gauges and zones;
+  under the hood a gauge is its ordered thresholds, each with the gauge's margin and one bit of
+  memory (on at its bound, off below the bound minus the margin), and one conditional trait per
+  zone (`starving while not T20`, `hungry while T20 and not T50`, `fed while T50`). Ordered
+  thresholds make the zones exclusive, the margin narrower than every zone (decision 174)
+  keeping them ordered, and the bits give today's rule exactly (up at a bound, down below it
+  minus the margin). A threshold is a condition like any other: `when: { stat: needs.hunger,
+  below: 20 }` in a `while` is lowered the same way, with a margin (the gauge's, one written
+  beside it, or a default), and shared with any gauge or `while` testing the same one. The
+  engine has two pieces: the threshold pass (the zones pass made generic), the only per-tick
+  work, since only values change every tick, vectorised and split over the workers, a gauge's
+  thresholds still stored as one zone index; and the `while` service, run on change: a
+  threshold flipping or a trait coming or going re-evaluates the conditions reading it and adds
+  or removes their grants (the grants service made generic). A template's stat (the average of
+  its units, decision 196) has thresholds the same way. Today's zones keep their behaviour and
+  tests. Set aside: `while` built beside today's zones and unified later (two mechanisms
+  meanwhile, then a migration) and zones kept as their own mechanism with `while` reading
+  traits only (no threshold in a condition, against the three concepts).
+- **A template's stat is watched every tick in the threshold pass, only where something reads
+  it** (decided 2026-11-03, decision 197). A condition on a template's average (the goblin
+  market's `{ has: happy, scope: faction }`) must switch the moment the average crosses its
+  threshold, and the average moves every tick with no event saying so: it can only be watched,
+  not read on demand. The threshold pass adds each unit's value as read into a sum per watched
+  (template, stat) and counts the living units; each worker keeps its own sums, added after the
+  barrier (no shared write, the same result everywhere); the sim's thread divides and checks
+  the template's thresholds (a few dozen). Watched means read by a gauge or a condition, which
+  the bake knows: today, faction happiness alone. Any other average is computed on demand when
+  an entity is inspected, for display only. Set aside: every N ticks in a pass of its own (a
+  lagging, stepping average and one more pass over every unit), a running sum updated on each
+  change (as costly, since the decay moves every value every tick, with drift to guard), and
+  every template stat watched (work for averages nothing reads).
+- **An entity holds its `while`s as bits, the data's in a fixed array and generated ones in an
+  overflow list** (decided 2026-11-03, decision 199; widens decision 194 to traits and
+  conditions generated in play, and replaces decision 154's child entity per source for
+  conditional traits). Every `while` is numbered in one registry: the bake numbers the data's,
+  wherever written (a zone, a named trait an effect may add, a building), and a `while`
+  generated in play (a procedural quest, a generated reward, a rule the game composes) gets the
+  next number on the sim's thread between two passes; the registry is saved. Per entity, two
+  bits a `while`: `present` (it has the trait carrying it: from its template, an effect or
+  another `while`'s grant) and `holds` (present and its condition true: its grants apply). The
+  data's `while`s are a fixed bit array on every entity, so a flip is a bit write on any worker
+  and a famine is a million of them, split; an entity given a generated `while` gains an
+  overflow component, a short list of (number, present, holds), the one structural change, on
+  its first generated `while` only. A flip recomputes the entity's sums whole from what holds
+  (decision 175's rule: nothing added or subtracted, nothing drifts), and the inspector's trait
+  list is read from the bits (decision 178): they are the entity's trait set (decision 194),
+  ready for profile rows. Chains (a `while` granting a trait carrying another) flip one bit at a
+  time; the loader refuses cycles at their line, as for `include`. Left to c1's implementation:
+  the overflow list's capacity and what happens past it. Set aside: spare bits on every entity
+  for generated ones (memory on every entity whether anything is generated, and a cap a
+  procedural game reaches), a list per entity for every `while` (the common case slowed: a
+  famine searching each unit's list), and a child entity per grant held (a structural change a
+  flip: two million in a famine's tick, against decision 49).
+- **A flip reaches the `while`s reading it through a dependency index, one step a tick**
+  (decided 2026-11-03, decision 200). For each input of a condition (a threshold, a trait, a
+  template's average), the index lists the `while`s reading it and their scope (the same
+  entity, or every entity below a template). After the threshold pass, the inputs that flipped
+  re-evaluate those `while`s only: a unit's on that unit, a template's on the entities below it,
+  both split over the workers like a pass. An effect adding or removing a trait flips its
+  `while`s' `present` bits the same way, on a unit or a template. A chain (a grant whose trait a
+  `while` reads) advances one step a tick, as decision 173's grants do: the tick's cost stays
+  bounded whatever the data or a generator makes, and the order is the same everywhere; at 20
+  ticks a second a five-step chain takes a quarter of a second. The index grows in play like the
+  registry (decision 199): a generated `while` adds its inputs on the sim's thread between two
+  passes, a generated threshold joins the threshold pass with its bit in a fixed array or an
+  overflow list; the workers only read it. It isn't saved: it's rebuilt from the saved registry.
+  Set aside: resolving chains to a fixed point within the tick (a tick's cost set by the longest
+  chain, against decision 173) and re-evaluating every `while` of an entity with any flip (a
+  faction's flip re-reading every `while` of every unit in it).
+
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

@@ -307,26 +307,6 @@ public sealed class SimDataTests
     }
 
     [Fact]
-    public void A_Bake_that_throws_leaves_no_world_behind()
-    {
-        // More failures than the native side has world slots (1024): a leaked world would run them out.
-        // With no GC meanwhile: a leaked World's finalizer would free its slot and hide the leak, so
-        // a GC during the loop fails the test (EndNoGCRegion throws) rather than passing it.
-        var data = TestSims.Load(Units + "\n  broken: { is: orc, traits: { faults: { code: 1 } } }\n");
-        Assert.True(GC.TryStartNoGCRegion(200_000_000));
-        try
-        {
-            for (var i = 0; i < 1_100; i++)
-                Assert.Throws<TimeoutException>(() => new Sim(1, data, SimStart.Empty));
-            using var sim = TestSims.New(); // a slot is still free
-        }
-        finally
-        {
-            GC.EndNoGCRegion();
-        }
-    }
-
-    [Fact]
     public void A_start_beyond_one_batch_is_spawned_whole()
     {
         using var sim = new Sim(1, _data, SimStart.Empty.Spawn(Unit("grunt"), 10_000).Spawn(Unit("shaman"), 3));
@@ -447,5 +427,34 @@ public sealed class SimDataTests
         var (unitsBackwards, needsBackwards) = UnitsAndNeeds(backwards);
         Assert.Equal(needs, needsBackwards);
         Assert.Equal(units, unitsBackwards);
+    }
+}
+
+/// <summary>
+/// A sim whose build fails frees its world: run alone, since the GC-free region this test
+/// holds counts every thread's allocations, and tests running beside it (a bake compiled with
+/// Roslyn) would end the region and fail it for nothing of its own.
+/// </summary>
+[Collection(Support.AllocationGuardCollection.Name)]
+public sealed class SimCleanupTests
+{
+    [Fact]
+    public void A_Bake_that_throws_leaves_no_world_behind()
+    {
+        // More failures than the native side has world slots (1024): a leaked world would run them out.
+        // With no GC meanwhile: a leaked World's finalizer would free its slot and hide the leak, so
+        // a GC during the loop fails the test (EndNoGCRegion throws) rather than passing it.
+        var data = TestSims.Load(SimDataTests.Units + "\n  broken: { is: orc, traits: { faults: { code: 1 } } }\n");
+        Assert.True(GC.TryStartNoGCRegion(200_000_000));
+        try
+        {
+            for (var i = 0; i < 1_100; i++)
+                Assert.Throws<TimeoutException>(() => new Sim(1, data, SimStart.Empty));
+            using var sim = TestSims.New(); // a slot is still free
+        }
+        finally
+        {
+            GC.EndNoGCRegion();
+        }
     }
 }

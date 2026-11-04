@@ -1835,14 +1835,18 @@ back into C# everywhere.
   false (a typo leaving a dead `while` with no message).
 - **A `while` that would flicker through its own stat is an error, computed exactly** (decided
   2026-11-04, decision 221; built in c1c-3, completes decision 218's loop through values). For a
-  `while` whose condition reads a stat (a threshold, or a zone of its gauge), the value modifiers
-  (flat and percent) its grants put on that stat, its granted traits' included, are computed at
-  the bound: if they push the value as read back out of the condition by more than the margin, it
-  would switch every tick, and that's an error at its line with the numbers (`joy −5 % at 90 %
+  `while` whose condition reads a stat (a threshold, or a zone of its gauge) and depends on it
+  (through `all` and `not`, parity resolved over the whole condition; under an `any`, another item
+  may keep it), the value modifiers (flat and percent) its grants put on that stat, its granted
+  traits' included, are simulated around the bound for each unit type that can hold it, with that
+  type's chain's own value modifiers on the stat (a granted trait the chain has already adds
+  nothing, decision 219): if they push the value as read back out of the condition by more than
+  the margin, it would switch every tick, and that's an error at its line with the numbers (`joy −5 % at 90 %
   pushes it below 88 %: it would switch every tick; widen the margin or change the grant`).
   Modifiers pushing the other way, or by less than the margin, are fine and say nothing; decay
-  modifiers aren't checked (a slow loop, "starving makes hunger fall slower", is a design). A
-  condition generated in play gets the same check when it's added. Set aside: a warning whenever
+  modifiers aren't checked (a slow loop, "starving makes hunger fall slower", is a design). What
+  changes in play (a zone's or another grant's modifiers) and the stat's limits aren't known at
+  load and are left out. A condition generated in play gets the same check when it's added. Set aside: a warning whenever
   a `while`'s grants touch the stat it reads (noisy on legitimate designs, with no way to silence
   one known to be fine) and nothing at load (a flicker found in play, and every unit visited
   every tick).
@@ -1891,6 +1895,22 @@ back into C# everywhere.
   spilling into a world-wide store (no cap, but a second storage path, grants deferred to the
   sim's thread, and a part of the save only procedural play exercises; it can come later behind
   the same component) and a fixed reserve of bits on every entity (decision 199's set-aside).
+- **The trait list and the inspector show design units; the dump keeps sim units** (decided
+  2026-11-04, decision 226; built in c1c-3). Each value is printed in its field's design unit,
+  which its declaration already says (`[Percent]`, `[Rate]`, `[Count]`): a threshold `at_least:
+  90 %, margin: 2 %`, a need `start 50 %, decay 0.5 % every 1 s`, so the trait tree (decision
+  166), the `while` lines (decision 214) and `run --unit` read like the YAML, as decision 204 asks
+  of a condition printed back. The bake's dump stays in exact integers, its job being comparison
+  (decision 116). Set aside: sim units everywhere (`9000` read for 90 %, rates as puzzles in the
+  inspector Godot will show) and both side by side (long lines, a developer's format shown to
+  players).
+- **A rate reads as written, then per second** (decided 2026-11-04, decision 227; built with
+  decision 226). The trait list prints a rate as the data writes it and its per-second figure
+  beside it: `decay 1 % every 2 s (0.5 %/s)`, the ticks turned back into seconds with the sim's
+  tick rate, at most two decimals. The designer finds the line they wrote, and two rates compare
+  at a glance. Set aside: as written alone (`1 % every 2 s` against `3 % every 5 s` not
+  comparable at a glance) and per second alone (not what was written, and a slow rate reading
+  `0.003 %/s`).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

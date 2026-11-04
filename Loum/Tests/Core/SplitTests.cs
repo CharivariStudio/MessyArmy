@@ -26,6 +26,8 @@ public sealed class SplitTests
               while:
                 - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
                 - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
+                - { when: [ { stat: moods.calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
+                - { when: { stat: moods.grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
         traits:
           restless: { modifiers: [ { stat: moods.grit, flat: -4 } ] }
           steady: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
@@ -205,6 +207,6 @@ public sealed class SplitTests
             held.Count > 2,
             $"The `while`s held on {held.Count} different counts of units: the test should see them flip."
         );
-        Assert.True(one.Content.Bits.WhileCount == 2 && one.Content.Bits.Own.Words == 1); // what State folds: every bit
+        Assert.True(one.Content.Bits.WhileCount == 4 && one.Content.Bits.Own.Words == 1); // what State folds: every bit
     }
 }

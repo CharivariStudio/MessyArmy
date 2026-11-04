@@ -104,9 +104,26 @@ public sealed class Sim : IDisposable
             _after =
             [
                 new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
-                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, bits, placing: true), // decision 164: before the decay
+                new ThresholdsSystem(
+                    _world,
+                    _content.GaugeInfos,
+                    zoneChanges,
+                    marks,
+                    _workers,
+                    bits,
+                    placing: true,
+                    _content.Thresholds
+                ), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys, _workers),
-                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, bits),
+                new ThresholdsSystem(
+                    _world,
+                    _content.GaugeInfos,
+                    zoneChanges,
+                    marks,
+                    _workers,
+                    bits,
+                    thresholds: _content.Thresholds
+                ),
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
             ];

@@ -10,8 +10,9 @@ namespace Loum.Core;
 /// <see cref="Seen"/>, those bits with its template's traits as the service last evaluated
 /// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per <c>while</c> of the data that isn't a zone's, set while it
 /// holds. On each prefab, shared by its units: <see cref="Template"/>, the traits its chain's
-/// entries include, then one bit per entry of the chain, which <c>is</c> reads. A trait's bit is
-/// its index among the data's named traits; an entry's is <see cref="TraitCount"/> plus its
+/// entries include, then one bit per entry of the chain, which <c>is</c> reads. A named trait's
+/// bit is its index among the data's named traits; a threshold's hidden trait (decision 217)
+/// follows them, from <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its
 /// number. Made before the world's components are sealed.
 /// </summary>
 internal sealed class TraitBits
@@ -21,11 +22,15 @@ internal sealed class TraitBits
     /// <param name="traits">How many named traits the data has, zones' included.</param>
     /// <param name="entries">How many entries have a prefab.</param>
     /// <param name="whiles">How many <c>while</c>s the data has that aren't a zone's.</param>
-    public TraitBits(World world, int traits, int entries, int whiles)
+    /// <param name="thresholds">How many distinct thresholds the data's <c>while</c>s read: hidden traits after the named ones.</param>
+    public TraitBits(World world, int traits, int entries, int whiles, int thresholds = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
         ArgumentOutOfRangeException.ThrowIfNegative(entries);
         ArgumentOutOfRangeException.ThrowIfNegative(whiles);
+        ArgumentOutOfRangeException.ThrowIfNegative(thresholds);
+        NamedCount = traits;
+        traits += thresholds;
         TraitCount = traits;
         EntryCount = entries;
         WhileCount = whiles;
@@ -35,7 +40,13 @@ internal sealed class TraitBits
         Template = world.RegisterWords("Loum::TemplateTraits", WordsFor(traits + entries), ComponentKind.SharedState);
     }
 
-    /// <summary>How many named traits the data has: the bits of <see cref="Own"/>.</summary>
+    /// <summary>How many named traits the data has: the first bits of <see cref="Own"/>.</summary>
+    public int NamedCount { get; }
+
+    /// <summary>
+    /// The bits of <see cref="Own"/>: the named traits, then each threshold's hidden trait, set by
+    /// the threshold pass (decision 217) and never shown.
+    /// </summary>
     public int TraitCount { get; }
 
     /// <summary>How many entries have a prefab: the bits of <see cref="Template"/> after its traits'.</summary>

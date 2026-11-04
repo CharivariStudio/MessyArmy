@@ -325,15 +325,15 @@ internal sealed class DataReader
                 var read = traits.Whiles.Count;
                 ReadWhiles(pair.Value, traits);
                 // Decision 108: read and checked, and the developer's to-do until the sim evaluates
-                // it: a threshold (c1c-3), another scope or receiver (c1d). The rest runs (c1c).
+                // it: another scope or receiver (c1d). The rest runs (c1c).
                 foreach (var rule in traits.Whiles.AsValueEnumerable().Skip(read))
                 {
                     if (!WhileRule.Evaluated(rule))
                     {
                         Diagnostics.NotImplemented(
                             rule.At,
-                            "while with a threshold or another scope (no evaluation yet: read and checked, not in the sim)",
-                            "This `while` reads a threshold or another scope, or grants to another receiver: read and checked, and not evaluated by the sim yet"
+                            "while on another scope (no evaluation yet: read and checked, not in the sim)",
+                            "This `while` reads another scope, or grants to another receiver: read and checked, and not evaluated by the sim yet"
                         );
                     }
                 }

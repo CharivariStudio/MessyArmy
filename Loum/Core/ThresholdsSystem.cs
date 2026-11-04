@@ -9,15 +9,17 @@ namespace Loum.Core;
 /// margin, kept as one zone index. After the decay, one pass per gauge moves a unit up while its
 /// stat reaches the next zone's bound and down while it's below its zone's bound minus the
 /// margin, so a value at a bound doesn't flicker; a unit with no zone yet enters the one its
-/// value is in. The only per-tick check of the <c>while</c>s: the zone a unit is in says which of
-/// its gauge's <c>while</c>s holds. Each change is a <see cref="ZoneChanged"/> event (decision
-/// 162). A placing instance, run before the decay (decision 164), only places new units, on the
-/// ticks something spawned, so a unit's first zone comes from its starting value. A unit that
-/// changes zone is marked for the while service and the stats system, and counted (decision 181);
-/// its old zone's trait bit cleared and its new one's set (decision 209), what the <c>while</c>
-/// service compares (decision 216).
-/// Split over the workers one gauge at a time (decision 186): a unit's one mark is written by one
-/// worker, and the events merged after each gauge come out in the sequential order.
+/// value is in. The zone a unit is in says which of its gauge's <c>while</c>s holds. Each change
+/// is a <see cref="ZoneChanged"/> event (decision 162). Then each stat's thresholds (decision 217),
+/// one pass a stat for all of them: a threshold's hidden trait's bit turns on at its bound and off
+/// past it by the margin, the bit being its margin's memory, with no event. These are the only
+/// per-tick checks of the <c>while</c>s. A placing instance, run before the decay (decision 164),
+/// only places new units, on the ticks something spawned, so a unit's first zone and thresholds
+/// come from its starting value. A unit that changes zone or flips a threshold is marked for the
+/// while service and the stats system, and counted (decision 181); its trait bits changed
+/// (decision 209) are what the <c>while</c> service compares (decision 216). Split over the
+/// workers one gauge, then one stat, at a time (decision 186): a unit's bits and mark are written
+/// by one worker a pass, and the events merged after each gauge come out in the sequential order.
 /// </summary>
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
@@ -28,14 +30,33 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly bool _placing;
     private readonly Workers _workers;
     private readonly TraitBits? _bits; // null in a bare world: no trait bits to keep
+    private readonly (Query Query, Threshold[] Thresholds)[] _stats; // one per stat with thresholds (decision 217)
     private readonly ChunkSet _set = new();
 
-    // S1: scratch, no sim state: each worker's count of changes in the gauge running, added to the
-    // marks' count after its barrier and zeroed.
+    // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
+    // side, the value it turns on at (its bound) and the one it stays on past (the bound and margin).
+    private readonly record struct Threshold(int Word, ulong Mask, bool AtLeast, int Enter, int Stay)
+    {
+        public static Threshold Of(SimContent.ThresholdInfo info) =>
+            new(
+                info.Bit >> 6,
+                1UL << (info.Bit & 63),
+                info.AtLeast,
+                info.Bound,
+                info.AtLeast ? info.Bound - info.Margin : info.Bound + info.Margin
+            );
+    }
+
+    // S1: each worker's values as read, reused by every part; no sim state.
+    private readonly int[][] _reads;
+
+    // S1: scratch, no sim state: each worker's count of units changed in the gauge or stat running,
+    // added to the marks' count after its barrier and zeroed.
     private readonly long[] _changed;
 
-    // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped, so losing
-    // it (a load) costs one redundant pass, never a missed or repeated event.
+    // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped (a zone
+    // already set, a unit already evaluated by the while service), so losing it (a load) costs one
+    // redundant pass, never a missed or repeated event, nor a threshold checked twice in a tick.
     private long _seen; // World.Spawned at the last placing pass
 
     public ThresholdsSystem(
@@ -45,7 +66,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         StatMarks marks,
         Workers workers,
         TraitBits? bits = null,
-        bool placing = false
+        bool placing = false,
+        IReadOnlyList<SimContent.ThresholdInfo>? thresholds = null
     )
     {
         _world = world;
@@ -61,10 +83,50 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             );
         }
         _changed = new long[workers.Count];
+        _reads = new int[workers.Count][];
+        _reads.AsSpan().Fill([]);
         _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
             _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits));
         _changes = changes;
+        // Each stat's thresholds together, stats in the order first met: one pass a stat (decision 217).
+        if (bits is null && thresholds is { Count: > 0 })
+        {
+            throw new ArgumentException(
+                "Thresholds are hidden trait bits: give the trait bits too.",
+                nameof(thresholds)
+            );
+        }
+        var stats = new List<(Entity Stat, List<Threshold> Thresholds)>();
+        foreach (var info in thresholds ?? [])
+        {
+            var at = stats.FindIndex(s => s.Stat == info.Stat);
+            if (at < 0)
+            {
+                stats.Add((info.Stat, []));
+                at = stats.Count - 1;
+            }
+            stats[at].Thresholds.Add(Threshold.Of(info));
+        }
+        _stats = new (Query, Threshold[])[stats.Count];
+        for (var s = 0; s < stats.Count; s++)
+        {
+            var stat = stats[s].Stat;
+            _stats[s] = (
+                world
+                    .Query()
+                    .With<StatValue>(stat, Access.Read) // 0
+                    .With(bits!.Own, Access.ReadWrite) // 1: !: thresholds come with bits
+                    .With<StatMin>(stat, Access.Read) // 2
+                    .With<StatMax>(stat, Access.Read) // 3
+                    .With<StatFlat>(stat, Access.Read) // 4
+                    .With<StatPercent>(stat, Access.Read) // 5
+                    .With<StatsDirty>(Access.ReadWrite) // 6
+                    .With(bits.Seen, Access.Read) // 7: its evaluated bit says whether it was placed
+                    .Build(),
+                [.. stats[s].Thresholds]
+            );
+        }
     }
 
     // A gauge's query; none for a stat of a word not implemented yet: no unit has it (decision 169).
@@ -104,16 +166,40 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 continue;
             _workers.Run(query, gauge, _set, this);
             _changes.Merge(); // the other workers' changes after the sim thread's: rows in order
-            foreach (ref var changed in _changed.AsSpan())
-            {
-                _marks.Count += changed;
-                changed = 0;
-            }
+            Count();
+        }
+        // Decision 217: each stat's thresholds after the gauges, one stat at a time (a unit's bits
+        // are written by one worker a pass); a threshold placed on a spawn as a zone is.
+        for (var s = 0; s < _stats.Length; s++)
+        {
+            _workers.Run(_stats[s].Query, _gauges.Length + s, _set, this);
+            Count();
+        }
+    }
+
+    // The workers' counts of units changed, added to the marks' and zeroed.
+    private void Count()
+    {
+        foreach (ref var changed in _changed.AsSpan())
+        {
+            _marks.Count += changed;
+            changed = 0;
         }
     }
 
     void IPartJob.Run(Query.Chunk part, int tag, int worker)
     {
+        if (tag >= _gauges.Length)
+        {
+            _changed[worker] += Check(
+                part,
+                _stats[tag - _gauges.Length].Thresholds,
+                _bits!, // !: thresholds come with bits
+                _placing,
+                ref _reads[worker]
+            );
+            return;
+        }
         var info = _gauges[tag].Info;
         var flat = part.Ints<StatFlat>(5);
         var percent = part.Ints<StatPercent>(6);
@@ -233,6 +319,58 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             rows.Marks[i].Value = true; // its grants change (decision 181)
             changed++;
             publisher.Publish(i, from, to);
+        }
+
+        return changed;
+    }
+
+    // Each row's thresholds on one stat against its value as read (decision 152): a bit on turns
+    // off once the value is past its bound by the margin, a bit off turns on at its bound, so the
+    // bit is the condition and the margin's memory at once. A unit with a bit flipped is marked
+    // for the while service and the stats system; returns how many were. Placing, only the units
+    // the while service never evaluated: those spawned since. One tight loop a threshold over the
+    // part's rows, the values as read computed once.
+    private static int Check(Query.Chunk part, Threshold[] thresholds, TraitBits bits, bool placing, ref int[] reads)
+    {
+        var values = part.Ints<StatValue>(0);
+        var flat = part.Ints<StatFlat>(4);
+        var percent = part.Ints<StatPercent>(5);
+        if (flat.IndexOfAnyExcept(0) >= 0 || percent.IndexOfAnyExcept(0) >= 0)
+        {
+            // Most parts have no value modifier: their stored values are read as they are.
+            if (reads.Length < values.Length)
+                reads = new int[values.Length]; // grows once, to the largest part
+            var min = part.Ints<StatMin>(2);
+            var max = part.Ints<StatMax>(3);
+            for (var i = 0; i < values.Length; i++)
+                reads[i] = Bounded.Read(values[i], flat[i], percent[i], min[i], max[i]);
+            values = reads.AsSpan(0, values.Length);
+        }
+        var traits = part.Words(1, bits.Own);
+        var marks = part.Field<StatsDirty>(6);
+        var words = bits.Own.Words;
+        var seen = part.Words(7, bits.Seen);
+        var seenWords = bits.Seen.Words;
+        var evaluated = bits.TraitCount; // Seen's bit saying the while service evaluated the unit
+        var changed = 0;
+        foreach (var threshold in thresholds)
+        {
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (placing && TraitBits.Test(seen.Slice(i * seenWords, seenWords), evaluated))
+                    continue; // placed already: the pass after the decay checks it
+                ref var word = ref traits[(i * words) + threshold.Word];
+                var on = (word & threshold.Mask) != 0;
+                var limit = on ? threshold.Stay : threshold.Enter;
+                var now = threshold.AtLeast ? values[i] >= limit : values[i] < limit;
+                if (now == on)
+                    continue;
+                word ^= threshold.Mask;
+                if (marks[i].Value)
+                    continue;
+                marks[i].Value = true; // its `while`s and grants change (decision 181)
+                changed++;
+            }
         }
 
         return changed;

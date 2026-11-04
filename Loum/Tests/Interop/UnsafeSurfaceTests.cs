@@ -19,7 +19,8 @@ public class UnsafeSurfaceTests
     private static readonly string Allowed = Path.Combine("Loum", "Interop", "ChunkMemory.cs");
 
     // Whole folders that don't ship or aren't held to the rule: build outputs, the old code, the
-    // trials, and Loum's own tools, tests and native sources (their raw mirror of the ABI included).
+    // trials, Claude's worktrees (other checkouts of this same repo), and Loum's own tools, tests
+    // and native sources (their raw mirror of the ABI included).
     private static readonly string[] Skipped =
     [
         "Legacy",
@@ -27,6 +28,7 @@ public class UnsafeSurfaceTests
         "artifacts",
         ".dotnet",
         ".git",
+        ".claude",
         Path.Combine("Loum", "Tools"),
         Path.Combine("Loum", "Tests"),
         Path.Combine("Loum", "Native"),

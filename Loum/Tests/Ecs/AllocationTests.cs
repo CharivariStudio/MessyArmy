@@ -162,7 +162,8 @@ public class AllocationTests
         // A famine's tick (decisions 173, 175 and 181): on tick 241 every sage leaves serene, whose
         // grant goes, for tense's: 1 000 marks, own sums and stats computed again. Its `while` stops
         // holding, its grant's trait goes, and the `while` reading that trait follows in a second
-        // pass of the same tick (decisions 216 and 223): every unit's bits compared and evaluated, twice.
+        // pass of the same tick (decisions 216 and 223): every unit's bits compared and evaluated,
+        // twice. Calm drops below 60 % minus 2 % that tick too: its threshold's bit flips (decision 217).
         var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"  f{i}: {{}}\n").ToArray());
         var data = Loum.Tests.Core.TestSims.Load(
             """
@@ -173,6 +174,7 @@ public class AllocationTests
                   while:
                     - { when: { has: serene }, grants: { include: [proud] } }
                     - { when: [ { has: proud }, { not: { has: raging } } ], grants: { include: [bold] } }
+                    - { when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { include: [bold] } }
             traits:
               proud: { modifiers: [ { stat: moods.grit, flat: 2 } ] }
               bold: { modifiers: [ { stat: moods.grit, flat: 1 } ] }

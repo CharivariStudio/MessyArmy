@@ -268,10 +268,17 @@ factions:
 - **A trait counts once.** Held through its unit type, a zone and two `while`s, `focus` gives its
   bonus once and shows once, with its sources. A grants block's own `modifiers` (with no named
   trait) count once for each `while` that holds.
-- The sim evaluates a `while` reading its unit's own traits, zones and `is`. Thresholds
-  (`stat: ... at_least`) and other scopes are read and checked, and come in the next steps: until
-  then those `while`s never hold. A unit's trait list (`run --unit`) shows each `while` that
-  holds, what it gives and where it's written.
+- **A `while` can't flicker through its own stat.** If its grants push the stat it reads back
+  out of its condition by more than the margin (`{ stat: needs.joy, at_least: 90, margin: 2 }`
+  granting joy −5 %), it would switch every tick: the check refuses it with the numbers. Widen the
+  margin or change the grant. Decay modifiers are fine (a slow loop is a design).
+- **A threshold on a unit without its stat is false** (its `not` true). A family's
+  `{ stat: needs.joy, ... }` covers any unit type below it; but if no unit below has the stat,
+  the sim refuses it when it starts: it could never be true.
+- The sim evaluates a `while` reading its unit's own traits, zones, thresholds and `is`. Other
+  scopes (`scope: faction`) and grants to another receiver are read and checked, and come with
+  templates: until then those `while`s never hold. A unit's trait list (`run --unit`) shows each
+  `while` that holds, what it gives and where it's written.
 
 ### Walkthrough: add a new unit
 

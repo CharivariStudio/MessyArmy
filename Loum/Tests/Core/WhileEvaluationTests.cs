@@ -235,7 +235,9 @@ public sealed class WhileEvaluationTests
     [InlineData("{ max: tense }", false)]
     [InlineData("[ { is: factions.orc }, { any: [ { has: raging }, { min: serene } ] } ]", true)]
     [InlineData("{ has: serene, scope: faction }", false)] // another scope: c1d
-    [InlineData("{ stat: moods.calm, at_least: 10 }", false)] // a threshold: c1c-3
+    [InlineData("{ stat: moods.calm, at_least: 10 }", true)] // a threshold (decision 217)
+    [InlineData("{ stat: moods.calm, below: 60 }", false)]
+    [InlineData("{ not: { stat: moods.calm, at_least: 80 } }", true)]
     public void A_condition_is_evaluated_on_the_first_tick(string when, bool holds)
     {
         var data = Load($"{{ when: {when}, grants: {{ include: [focus] }} }}");
@@ -371,6 +373,164 @@ public sealed class WhileEvaluationTests
         sim.Step(); // serene's include, then its `while`, the same tick
 
         Assert.Equal(8_500, Read(sim, data, sage, "ease"));
+    }
+
+    // ---- thresholds (decisions 207, 217 and 220) ----
+
+    [Fact]
+    public void A_threshold_holds_from_its_bound_and_stops_past_its_margin()
+    {
+        // calm from 70 % down 5 basis points a tick: below 65 % from tick 101, but on until it's
+        // below 65 % minus 1 %: tick 121 (6 395).
+        var data = Load("{ when: { stat: moods.calm, at_least: 65, margin: 1 }, grants: { include: [focus] } }");
+        using var sim = New(data);
+        var sage = First(sim, data);
+
+        sim.Step();
+        Assert.Equal(8_500, Read(sim, data, sage, "ease"));
+        Steps(sim, 119); // tick 120: calm 64 %, within the margin
+        Assert.Equal(8_500, Read(sim, data, sage, "ease"));
+        sim.Step(); // tick 121: below 64 %
+        Assert.Equal(8_000, Read(sim, data, sage, "ease"));
+        Assert.Empty(Granted(sim, sage));
+    }
+
+    [Fact]
+    public void A_threshold_reads_the_value_as_read_its_margin_on_the_other_side_for_below()
+    {
+        // ease 80 %, below 90 %: on. Tense gives ease +12 % as read (92 %: past 90 %, within its
+        // 5 % margin), raging +15 % (95 %: off). A zone's modifier reaches the value as read at its
+        // tick's end (decision 173), so the threshold pass reads it the tick after.
+        var data = TestSims.Load(
+            Build("{ when: { stat: moods.ease, below: 90, margin: 5 }, grants: { include: [berserk] } }")
+                .Replace(
+                    "tense: { from: 40 }",
+                    "tense: { from: 40, modifiers: [ { stat: moods.ease, flat: 12 } ] }",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "raging: { from: 0 }",
+                    "raging: { from: 0, modifiers: [ { stat: moods.ease, flat: 15 } ] }",
+                    StringComparison.Ordinal
+                )
+        );
+        using var sim = New(data);
+        var sage = First(sim, data);
+
+        Steps(sim, 242); // tense since 241: ease 92 %, still on
+        Assert.Equal((9_200, 3_000), (Read(sim, data, sage, "ease"), Read(sim, data, sage, "grit")));
+        Steps(sim, 400); // raging since 641: ease 95 %, off on 642
+        Assert.Equal((9_500, 2_000), (Read(sim, data, sage, "ease"), Read(sim, data, sage, "grit")));
+    }
+
+    [Theory]
+    [InlineData("include")] // the sage includes watchful
+    [InlineData("grant")] // the brutes are granted watchful while serene
+    [InlineData("zone")] // serene's trait carries it
+    public void A_threshold_while_on_a_named_trait_is_held_wherever_the_trait_is(string how)
+    {
+        // Decision 220: whatever brings the trait carrying it, a unit with the stat can hold it.
+        const string watchful =
+            "watchful: { while: [ { when: { stat: moods.ease, at_least: 50 }, grants: { include: [focus] } } ] }";
+        var text = how switch
+        {
+            "include" => Build(
+                "{ when: { has: serene }, grants: { include: [a] } }",
+                include: "include: [watchful],",
+                filler: $"  {watchful}\n"
+            ),
+            "grant" => Build("{ when: { has: serene }, grants: { include: [watchful] } }", filler: $"  {watchful}\n"),
+            _ => Build("{ when: { has: serene }, grants: { include: [a] } }")
+                .Replace(
+                    "serene: { from: 60 }",
+                    "serene: { from: 60, while: [ { when: { stat: moods.ease, at_least: 50 }, grants: { include: [focus] } } ] }",
+                    StringComparison.Ordinal
+                ),
+        };
+        var data = TestSims.Load(text);
+        using var sim = New(data);
+        var sage = First(sim, data);
+
+        sim.Step();
+
+        Assert.Equal(8_500, Read(sim, data, sage, "ease"));
+    }
+
+    [Fact]
+    public void A_self_threshold_beside_a_grant_to_another_receiver_grants_its_own_part()
+    {
+        var data = Load(
+            "{ when: { stat: moods.calm, at_least: 60 }, grants: [ { include: [focus] }, { scope: faction, include: [berserk] } ] }"
+        );
+        using var sim = New(data);
+        var sage = First(sim, data);
+
+        sim.Step();
+
+        Assert.Equal((8_500, 2_000), (Read(sim, data, sage, "ease"), Read(sim, data, sage, "grit")));
+    }
+
+    [Fact]
+    public void Whiles_testing_one_threshold_share_its_hidden_trait()
+    {
+        var data = Load(
+            "{ when: { stat: moods.calm, at_least: 65, margin: 1 }, grants: { include: [focus] } }, { when: [ { stat: moods.calm, at_least: 65, margin: 1 }, { has: serene } ], grants: { include: [berserk] } }, { when: { stat: moods.calm, at_least: 65 }, grants: { include: [a] } }"
+        );
+        using var sim = New(data);
+
+        // Two distinct thresholds (the margin is part of one), after the named traits; never listed.
+        Assert.Equal(sim.Content.Bits.NamedCount + 2, sim.Content.Bits.TraitCount);
+        sim.Step();
+        Assert.Equal(["a", "berserk", "focus"], GrantedNames(sim, First(sim, data)));
+    }
+
+    [Fact]
+    public void A_threshold_is_false_on_a_unit_without_its_stat()
+    {
+        // The rock is a brute with no moods: the family's threshold is false there, its `not` true.
+        var data = TestSims.Load(
+            Build(
+                    "{ when: { stat: moods.ease, at_least: 50 }, grants: { include: [a] } }, { when: { not: { stat: moods.ease, at_least: 50 } }, grants: { include: [b] } }"
+                )
+                .Replace("units:", "units:\n  rock: { is: orc, traits: {} }", StringComparison.Ordinal)
+        );
+        using var sim = new Sim(
+            1,
+            data,
+            SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1).Spawn(data.Find<UnitEntry>("rock"), 1)
+        );
+
+        sim.Step();
+
+        Assert.Equal(["a"], GrantedNames(sim, First(sim, data)));
+        Assert.Equal(["b"], GrantedNames(sim, First(sim, data, "rock")));
+    }
+
+    [Fact]
+    public void A_threshold_whose_stat_no_unit_below_has_is_refused_when_the_sim_is_built()
+    {
+        // Decision 220: the elves' faction reads ease, and its only unit has no moods.
+        var data = TestSims.Load(
+            Build("{ when: { has: serene }, grants: { include: [a] } }")
+                .Replace(
+                    "elf: { is: brute, traits: {} }",
+                    "elf: { is: brute, traits: { while: [ { when: { stat: moods.ease, at_least: 50 }, grants: { include: [b] } } ] } }",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "scout: { is: elf, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 }, ease: { start: 80 } } } }",
+                    "scout: { is: elf, traits: {} }",
+                    StringComparison.Ordinal
+                )
+        );
+
+        var error = Assert.Throws<InvalidOperationException>(() => New(data));
+
+        Assert.EndsWith(
+            ": `when { stat: moods.ease, at_least: 5000 }`: `moods.ease` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
+            error.Message,
+            StringComparison.Ordinal
+        );
     }
 
     // ---- chains, settled within the tick (decision 223) ----

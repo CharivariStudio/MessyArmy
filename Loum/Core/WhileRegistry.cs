@@ -31,7 +31,7 @@ internal sealed class WhileRegistry
         /// <summary>
         /// A written one's condition, compiled (decision 204): first whether the subject has what
         /// carries it, its entry or its named trait. Null for a zone's, and for one reading what
-        /// the sim doesn't evaluate yet (a threshold, another scope): it never holds.
+        /// the sim doesn't evaluate yet (another scope, c1d): it never holds.
         /// </summary>
         public ConditionStep[]? Steps { get; init; }
 

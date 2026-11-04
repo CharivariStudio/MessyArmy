@@ -20,6 +20,7 @@ internal sealed class SimContent
     private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; looked up only
     private readonly Dictionary<Type, int> _firstEntry; // each section's first entry number (decision 216's entry bits)
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
+    private readonly List<(ThresholdKey Key, Stat Path)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
 
     private SimContent(GameData data, TraitBits bits)
     {
@@ -27,7 +28,55 @@ internal sealed class SimContent
         Bits = bits;
         _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _firstEntry = FirstEntries(data);
+        _thresholdKeys = ThresholdKeys(data);
     }
+
+    // A threshold as the data writes it: its stat, by word and key, which side, its bound and margin in sim units.
+    private readonly record struct ThresholdKey(WordShape Word, int Key, bool AtLeast, long Bound, long Margin);
+
+    // Decision 217: every distinct threshold the data's `while`s read on their subject, in the
+    // blocks' order (D2), shared by every `while` testing the same one.
+    private static List<(ThresholdKey Key, Stat Path)> ThresholdKeys(GameData data)
+    {
+        var keys = new List<(ThresholdKey Key, Stat Path)>();
+        foreach (var (_, _, own) in data.WrittenBlocks())
+        {
+            foreach (var rule in own.Whiles)
+            {
+                foreach (var op in rule.When)
+                {
+                    // Its subject's own stat only, as Compile reads it: another scope waits for c1d.
+                    if (op.Scope is { Kind: not WhileScope.ScopeKind.Self })
+                        continue;
+                    if (Key(op) is { } key && keys.FindIndex(k => k.Key == key) < 0)
+                        keys.Add((key, op.Threshold.Stat!)); // !: a key is of a resolved stat
+                }
+            }
+        }
+
+        return keys;
+    }
+
+    // A threshold leaf's key; null for any other operation, or a stat of a word not implemented yet.
+    private static ThresholdKey? Key(ConditionOp op) =>
+        op.Code is ConditionCode.AtLeast or ConditionCode.Below && op.Threshold.Stat?.Shape is { } word
+            ? new ThresholdKey(
+                word,
+                op.Threshold.Stat.Index,
+                op.Code == ConditionCode.AtLeast,
+                op.Threshold.Bound,
+                op.Threshold.Margin
+            )
+            : null;
+
+    /// <summary>
+    /// A threshold the threshold pass checks (decision 217): its stat's key entity, which side,
+    /// its bound and margin in sim units, its hidden trait's bit, and its stat's path for messages.
+    /// </summary>
+    internal sealed record ThresholdInfo(Entity Stat, bool AtLeast, int Bound, int Margin, int Bit, Stat Path);
+
+    /// <summary>Every threshold of the data, by its place: its bit is <see cref="TraitBits.NamedCount"/> plus it.</summary>
+    public IReadOnlyList<ThresholdInfo> Thresholds { get; private set; } = [];
 
     /// <summary>
     /// Registers the components holding the data's traits and <c>while</c>s as bits (decision
@@ -44,7 +93,7 @@ internal sealed class SimContent
         var whiles = 0;
         foreach (var (_, _, own) in data.WrittenBlocks())
             whiles += own.Whiles.Count;
-        return new TraitBits(world, data.Ids<TraitEntry>().Length, entries, whiles);
+        return new TraitBits(world, data.Ids<TraitEntry>().Length, entries, whiles, ThresholdKeys(data).Count);
     }
 
     // A named trait is a bundle of words its includers bake (decision 165), a one-block section a
@@ -94,6 +143,29 @@ internal sealed class SimContent
 
         var bake = new WordBake(world);
         content._gauges = content.Gauges(world, bake);
+        content.Thresholds =
+        [
+            .. content
+                ._thresholdKeys.AsValueEnumerable()
+                .Select(
+                    (k, i) =>
+                        new ThresholdInfo(
+                            content._keys[k.Key.Word.Type][k.Key.Key],
+                            k.Key.AtLeast,
+                            (int)k.Key.Bound, // a % stat's basis points: within an int
+                            (int)k.Key.Margin,
+                            bits.NamedCount + i,
+                            k.Path
+                        )
+                ),
+        ];
+        if (bits.TraitCount != bits.NamedCount + content._thresholdKeys.Count)
+        {
+            throw new ArgumentException(
+                $"The bits hold {bits.TraitCount - bits.NamedCount} threshold(s), the data {content._thresholdKeys.Count}: register them with RegisterBits on this data.",
+                nameof(bits)
+            );
+        }
         content.NumberWhiles();
         content.TraitGrants =
         [
@@ -121,8 +193,68 @@ internal sealed class SimContent
                 );
             }
         }
+        content.CheckThresholdStats(world);
 
         return content;
+    }
+
+    // Decision 220: a threshold is false on a unit without its stat, and an error when no prefab
+    // that can hold its `while` has the stat: those below the entry writing it, or including the
+    // named trait carrying it (every prefab, when a `while` can grant that trait).
+    private void CheckThresholdStats(World world)
+    {
+        // The traits a unit can gain in play, so held on any prefab: grants' and zones', with what they include.
+        var grantable = new ulong[Bits.Own.Words];
+        foreach (var info in Whiles.Written)
+        {
+            for (var w = 0; w < grantable.Length; w++)
+                grantable[w] |= info.Granted[w];
+        }
+        foreach (var gauge in GaugeInfos)
+        {
+            foreach (var mask in gauge.ZoneMasks)
+            {
+                for (var w = 0; w < grantable.Length; w++)
+                    grantable[w] |= mask[w];
+            }
+        }
+        foreach (var info in Whiles.Written)
+        {
+            var (section, index) = info.Writer;
+            var carrier =
+                section == typeof(TraitEntry) ? index
+                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
+                : -1;
+            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
+            foreach (var step in info.Steps ?? [])
+            {
+                if (step.Code != StepCode.Bit || step.Operand < Bits.NamedCount || step.Operand >= Bits.TraitCount)
+                    continue;
+                var threshold = Thresholds[step.Operand - Bits.NamedCount];
+                var held = false;
+                foreach (var table in _data.Tables) // D2: the data's order, never the dictionary's
+                {
+                    if (!HasPrefabs(table))
+                        continue;
+                    foreach (var prefab in _prefabs[table.Shape.Type])
+                    {
+                        held |=
+                            (anywhere || TraitBits.Test(_templates[prefab], carrier))
+                            && world.Has<StatValue>(prefab, threshold.Stat);
+                    }
+                }
+                if (!held)
+                {
+                    var holders =
+                        section == typeof(TraitEntry)
+                            ? $"with `{_data.KeyAt(section, index)}`"
+                            : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
+                    throw new InvalidOperationException(
+                        $"{info.Rule!.At}: `{info.Rule.Text(_data)}`: `{threshold.Path}` is on no unit {holders}: this threshold can never be true (decision 220)."
+                    );
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -353,8 +485,8 @@ internal sealed class SimContent
 
     // A condition as steps (decision 204), behind whether the subject has what carries it: true
     // only while both are. Each `all` and `any` folds its items two at a time (a, b, ALL 2, c, ALL
-    // 2), so a list's width costs no depth: only nesting does, which the parser bounds. Null when
-    // it reads what c1c doesn't evaluate yet: another scope (c1d), a threshold (c1c-3); such a
+    // 2), so a list's width costs no depth: only nesting does, which the parser bounds. A threshold
+    // is its hidden trait's bit (decision 217). Null when it reads another scope (c1d): such a
     // `while` never holds.
     private ConditionStep[]? Compile(WhileRule rule, int carrier)
     {
@@ -399,8 +531,10 @@ internal sealed class SimContent
                         items[i] = parts.Pop();
                     parts.Push(Fold(items, op.Code == ConditionCode.All ? StepCode.All : StepCode.Any));
                     break;
-                default: // AtLeast, Below: thresholds, c1c-3
-                    return null;
+                default: // AtLeast, Below: the threshold's hidden trait (decision 217)
+                    var at = Key(op) is { } key ? _thresholdKeys.FindIndex(k => k.Key == key) : -1;
+                    parts.Push([Leaf(at < 0 ? -1 : Bits.NamedCount + at)]);
+                    break;
             }
         }
         if (parts.Count != 1)

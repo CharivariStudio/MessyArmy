@@ -267,11 +267,11 @@ internal sealed class WhileService : ISystem, IPartJob
     private sealed class Evaluation : IPartJob
     {
         private readonly TraitBits _bits;
-        private readonly ConditionStep[]?[] _steps; // by slot; null: never holds (decision 213's thresholds, c1d's scopes)
+        private readonly ConditionStep[]?[] _steps; // by slot; null: never holds (another scope, c1d)
         private readonly ulong[] _granted; // by slot, Own.Words each: the traits it grants the unit
         private readonly ulong[] _index; // by trait bit, Holds.Words each: the slots reading it (decision 200)
         private readonly ulong[] _every; // every slot: a spawned unit's first evaluation
-        private readonly ulong[] _zones; // every zone's trait: the bits the threshold pass sets
+        private readonly ulong[] _zones; // every zone's and threshold's trait: the bits the threshold pass sets
         private readonly ulong[] _reach; // by trait bit, Own.Words each: a zone's trait and what it includes
         private readonly ulong[] _traits; // every trait's bit: not Seen's last, which says it was evaluated
         private readonly ulong[] _read; // every trait some `while` reads: a flip of one is a chain's next step
@@ -320,6 +320,13 @@ internal sealed class WhileService : ISystem, IPartJob
                 TraitBits.Set(_traits, trait);
                 if (_index.AsSpan(trait * holds, holds).IndexOfAnyExcept(0UL) >= 0)
                     TraitBits.Set(_read, trait);
+            }
+            // A threshold's hidden trait (decision 217) is the threshold pass's as a zone's is: kept
+            // whole, including nothing.
+            for (var trait = bits.NamedCount; trait < bits.TraitCount; trait++)
+            {
+                TraitBits.Set(_zones, trait);
+                TraitBits.Set(_reach.AsSpan(trait * own, own), trait);
             }
             foreach (var gauge in gauges)
             {

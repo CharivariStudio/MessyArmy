@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Loum.Authoring;
 
 /// <summary>
@@ -735,6 +737,7 @@ public sealed class GameData
             }
         }
         CheckWhiles(error);
+        CheckFlicker(error);
 
         // Decision 154: a zone's trait comes and goes in play, and no word can yet (a stat's columns
         // appearing is a table move); `modifiers` can. Through its includes too.
@@ -961,6 +964,307 @@ public sealed class GameData
         var high = range.Max >= 0 && ZoneOf(range.Max, out var max) ? max.Zone : traits.Length - 1;
         return high < low ? [] : traits[low..(high + 1)];
     }
+
+    // Decision 221: a `while` whose own grants push the stat it reads back out of its condition by
+    // more than the margin would switch every tick: an error at its line, with the numbers. Each
+    // threshold, or bound of a range of zones, the condition's truth follows (`not` resolved over
+    // the whole condition; under an `any`, another item may keep it holding) is simulated around
+    // its bound, for each entry that can hold the `while`, with that entry's chain's own value
+    // modifiers on the stat and what the grants add to them (a trait the chain has already adds
+    // nothing, decision 219). What changes in play (zones', other grants') isn't known at load:
+    // left out, as the stat's limits are. Decay modifiers aren't checked (a slow loop is a design).
+    private void CheckFlicker(Action<SourceRange, string> error)
+    {
+        var anywhere = Gainable();
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            foreach (var rule in own.Whiles)
+            {
+                var leaves = Decisive(rule.When);
+                if (leaves.Count == 0)
+                    continue;
+                foreach (var holder in Holders(section, index, anywhere))
+                {
+                    var message = leaves
+                        .AsValueEnumerable()
+                        .Select(leaf => Flicker(rule, leaf.Op, leaf.Negated, holder))
+                        .FirstOrDefault(static m => m is not null);
+                    if (message is not null)
+                    {
+                        error(rule.At, message);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // A condition as a tree, its postfix operations folded.
+    private sealed record ConditionNode(ConditionOp Op, ConditionNode[] Items);
+
+    // The leaves a condition's truth follows, each with whether an odd number of `not`s is above
+    // it: through `not`, and through an `all` (an `any` under an odd number of `not`s); not
+    // through an `any` of several (an `all` under an odd number), whose other items may decide.
+    private static List<(ConditionOp Op, bool Negated)> Decisive(IReadOnlyList<ConditionOp> when)
+    {
+        var parts = new Stack<ConditionNode>();
+        foreach (var op in when)
+        {
+            var count =
+                op.IsLeaf ? 0
+                : op.Code == ConditionCode.Not ? 1
+                : op.Count;
+            if (parts.Count < count)
+                return [];
+            var items = new ConditionNode[count];
+            for (var i = count - 1; i >= 0; i--)
+                items[i] = parts.Pop();
+            parts.Push(new ConditionNode(op, items));
+        }
+        var leaves = new List<(ConditionOp Op, bool Negated)>();
+        void Walk(ConditionNode node, bool negated)
+        {
+            if (node.Op.IsLeaf)
+            {
+                leaves.Add((node.Op, negated));
+                return;
+            }
+            if (node.Op.Code == ConditionCode.Not)
+            {
+                Walk(node.Items[0], !negated);
+                return;
+            }
+            if (node.Items.Length > 1 && (node.Op.Code == ConditionCode.Any) != negated)
+                return; // an `any` in effect: another item may keep the condition true
+            foreach (var item in node.Items)
+                Walk(item, negated);
+        }
+        if (parts.Count == 1)
+            Walk(parts.Pop(), false);
+        return leaves;
+    }
+
+    // The traits a unit can gain in play wherever it is, so any entry may hold what they carry:
+    // grants' and zones', with what they include.
+    private SortedSet<int> Gainable()
+    {
+        var traits = new SortedSet<int>();
+        foreach (var block in OrderedBlocks())
+        {
+            foreach (var rule in block.Whiles)
+            {
+                foreach (var trait in GrantedTraits(rule))
+                    Reach(trait, traits);
+            }
+        }
+        foreach (var zones in _zoneTraits)
+        {
+            foreach (var trait in zones)
+                Reach(trait, traits);
+        }
+        return traits;
+    }
+
+    // A named trait and every trait it includes, through theirs (the load refuses cycles).
+    private void Reach(int trait, SortedSet<int> into)
+    {
+        if (!into.Add(trait))
+            return;
+        foreach (var (included, _) in OwnTraitsOf(typeof(TraitEntry), trait)?.Includes ?? [])
+            Reach(included, into);
+    }
+
+    // True for a section whose entries are things in the world (decision 109): its struct is an ISpawnData.
+    private static bool Spawns(Type section) =>
+        section
+            .GetInterfaces()
+            .AsValueEnumerable()
+            .Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISpawnData<>));
+
+    // An entry that can hold a `while`, with its chain's traits (what a grant of them adds nothing to).
+    private readonly record struct Holder((Type Section, int Index) Entry, SortedSet<int> Traits);
+
+    // The entries that can hold a `while` written in the block of `section`'s `index`, of the
+    // sections whose entries are things in the world (a template is never one): those below that
+    // entry, or whose chain includes that named trait (every one, when a unit can gain it in play).
+    private List<Holder> Holders(Type section, int index, SortedSet<int> anywhere)
+    {
+        var holders = new List<Holder>();
+        foreach (var table in _ordered)
+        {
+            if (!Spawns(table.Shape.Type))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var traits = new SortedSet<int>();
+                var below = false;
+                (Type Section, int Index)? at = (table.Shape.Type, i);
+                while (at is { } level)
+                {
+                    below |= level == (section, index);
+                    foreach (var (trait, _) in OwnTraitsOf(level.Section, level.Index)?.Includes ?? [])
+                        Reach(trait, traits);
+                    at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+                }
+                var holds = section == typeof(TraitEntry) ? traits.Contains(index) || anywhere.Contains(index) : below;
+                if (holds)
+                    holders.Add(new Holder((table.Shape.Type, i), traits));
+            }
+        }
+        return holders;
+    }
+
+    // A switch on one stat: on from `Enter` and staying on while past `Stay`, upward (`at_least`, a
+    // range's lower bound) or downward (`below`, a range's upper bound), in sim units.
+    private readonly record struct Switch(Stat Stat, bool Upward, long Enter, long Stay, long Margin);
+
+    // The switches a leaf reads on its subject's own stats: a threshold's, a range of zones' bounds.
+    private List<Switch> Switches(ConditionOp op)
+    {
+        var switches = new List<Switch>();
+        if (op.Scope is { Kind: not WhileScope.ScopeKind.Self })
+            return switches;
+        if (op.Code is ConditionCode.AtLeast or ConditionCode.Below && op.Threshold.Stat is { } stat)
+        {
+            var (_, bound, margin) = op.Threshold;
+            switches.Add(
+                op.Code == ConditionCode.AtLeast
+                    ? new Switch(stat, true, bound, bound - margin, margin)
+                    : new Switch(stat, false, bound, bound + margin, margin)
+            );
+            return switches;
+        }
+        var range = op.Code switch
+        {
+            ConditionCode.Zones => op.Range,
+            ConditionCode.Has when ZoneOf(op.Trait, out _) => (op.Trait, op.Trait),
+            _ => (-1, -1),
+        };
+        var zones = ZoneRange(range);
+        if (zones.Length == 0 || !ZoneOf(zones[0], out var low) || !ZoneOf(zones[^1], out var high))
+            return switches;
+        ref readonly var gauge = ref Entries<GaugeEntry>()[low.Gauge];
+        var bounds = gauge.Zones.Items;
+        var m = gauge.Margin ?? 0;
+        if (low.Zone > 0)
+            switches.Add(new Switch(gauge.Stat, true, bounds[low.Zone].Value, bounds[low.Zone].Value - m, m));
+        if (high.Zone < bounds.Length - 1)
+        {
+            var next = bounds[high.Zone + 1].Value;
+            switches.Add(new Switch(gauge.Stat, false, next - m, next, m)); // back in below its margin, out from the bound
+        }
+
+        return switches;
+    }
+
+    // A modifier on the value of `stat`, a stat of a word implemented (two planned stats aren't one).
+    private static bool OnValueOf(Modifier modifier, Stat stat) =>
+        modifier.Part == StatPart.Value
+        && modifier.Stat.Shape is { } word
+        && word == stat.Shape
+        && modifier.Stat.Index == stat.Index;
+
+    // The message for a leaf of `rule` that would flicker on `holder`; null when it doesn't.
+    private string? Flicker(WhileRule rule, ConditionOp op, bool negated, Holder holder)
+    {
+        foreach (var sw in Switches(op))
+        {
+            if (sw.Stat.Shape is null)
+                continue; // a stat of a word not implemented yet: new, nothing to read
+            // The holder's chain's own value modifiers on the stat, then what the grants add.
+            long baseFlat = 0,
+                basePercent = 0;
+            (Type Section, int Index)? at = holder.Entry;
+            while (at is { } level)
+            {
+                foreach (var modifier in TraitsOf(level.Section, level.Index)?.Modifiers ?? [])
+                {
+                    if (OnValueOf(modifier, sw.Stat))
+                    {
+                        baseFlat += modifier.Flat;
+                        basePercent += modifier.Percent;
+                    }
+                }
+                at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+            }
+            long flat = 0,
+                percent = 0;
+            var granted = new SortedSet<int>();
+            foreach (var grant in rule.Grants)
+            {
+                if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                    continue;
+                foreach (var modifier in grant.Traits.Modifiers)
+                {
+                    if (OnValueOf(modifier, sw.Stat))
+                    {
+                        flat += modifier.Flat;
+                        percent += modifier.Percent;
+                    }
+                }
+                foreach (var (trait, _) in grant.Traits.Includes)
+                    Reach(trait, granted);
+            }
+            foreach (var trait in granted)
+            {
+                if (holder.Traits.Contains(trait))
+                    continue; // its chain has it already: granting it adds nothing (decision 219)
+                foreach (var modifier in OwnTraitsOf(typeof(TraitEntry), trait)?.Modifiers ?? [])
+                {
+                    if (OnValueOf(modifier, sw.Stat))
+                    {
+                        flat += modifier.Flat;
+                        percent += modifier.Percent;
+                    }
+                }
+            }
+            if (flat == 0 && percent == 0)
+                continue;
+            if (100 + basePercent <= 0)
+                continue; // the value as read is 0 whatever the grant: nothing moves
+            // Decision 152's value as read, the grant in or out.
+            long Read(long raw, bool holding) =>
+                (raw + baseFlat + (holding ? flat : 0))
+                * (100 + Math.Max(-100, basePercent + (holding ? percent : 0)))
+                / 100;
+            bool On(bool on, long value) =>
+                sw.Upward ? value >= (on ? sw.Stay : sw.Enter) : value < (on ? sw.Stay : sw.Enter);
+            var center = (sw.Enter * 100 / (100 + basePercent)) - baseFlat;
+            var reach =
+                (
+                    2
+                    * (
+                        Math.Abs(sw.Enter - sw.Stay)
+                        + Math.Abs(flat)
+                        + Math.Abs(baseFlat)
+                        + (
+                            (Math.Abs(percent) + Math.Abs(basePercent))
+                            * (Math.Abs(sw.Enter) + Math.Abs(flat) + Math.Abs(baseFlat))
+                            / 100
+                        )
+                    )
+                ) + 4;
+            for (var raw = center - reach; raw <= center + reach; raw++)
+            {
+                // From either state, a few ticks at this value: still switching at the end is a flicker.
+                foreach (var start in new[] { false, true })
+                {
+                    var on = start;
+                    for (var tick = 0; tick < 4; tick++)
+                        on = On(on, Read(raw, on ^ negated));
+                    if (On(on, Read(raw, on ^ negated)) == on)
+                        continue;
+                    return $"`{rule.Text(this)}`: its grants move `{sw.Stat}` by {Percent(Read(raw, true) - Read(raw, false))} at {Percent(Read(raw, false))}, past its margin of {Percent(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // A % stat's sim units in its design unit: 9000 is `90 %`.
+    private static string Percent(long simValue) =>
+        string.Create(CultureInfo.InvariantCulture, $"{simValue / 100m:0.##} %");
 
     /// <summary>The most `while` steps a chain may take: all settle within the tick (decision 223).</summary>
     internal const int MaxChain = 8;

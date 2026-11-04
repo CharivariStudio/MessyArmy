@@ -32,7 +32,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--threads <count>]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -72,22 +72,39 @@ internal static class RunCommand
         output.WriteLine(
             $"{data.Ids<FactionEntry>().Length} faction(s) in the data, picked: {picked}; seed {options.Seed}, {data.TicksPerSecond} ticks a second"
         );
+        // Decision 243: the template `--template` names, refused now as the unit is.
+        var template = options.Template?.Split('.', 2);
+        if (template is not null && sim.TemplateTraitsOf(template[0], template[1]) is null)
+        {
+            output.WriteLine(
+                $"`{options.Template}` isn't a unit type, faction or family: write `section.key`, as `factions.skeleton`."
+            );
+            return 1;
+        }
         census!.WriteHeader(); // !: Add ran the factory
         // The census reads at the start of each tick what the ticks before left: one step more
         // than the ticks asked for, so the last row is after the last of them.
-        IReadOnlyList<TraitLine>? traits = null;
+        IReadOnlyList<TraitLine>? traits = null,
+            templateTraits = null;
         for (var step = 0L; step <= options.Ticks; step++)
         {
-            // Decision 178: the unit's traits as the last row shows the sim, after the ticks asked for
-            // and before the step that writes that row; written after it.
+            // Decisions 178 and 243: the unit's and template's traits as the last row shows the sim,
+            // after the ticks asked for and before the step that writes that row; written after it.
             if (step == options.Ticks && census.Unit is { } entity)
                 traits = sim.TraitsOf(entity);
+            if (step == options.Ticks && template is not null)
+                templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
             sim.Step();
         }
         if (traits is not null)
         {
             output.WriteLine($"unit {options.Unit}, after tick {options.Ticks}:");
             DataCommands.WriteTraits(traits, output);
+        }
+        if (templateTraits is not null)
+        {
+            output.WriteLine($"{options.Template}, after tick {options.Ticks}:");
+            DataCommands.WriteTraits(templateTraits, output);
         }
         return 0;
     }
@@ -101,7 +118,8 @@ internal static class RunCommand
         ulong Seed,
         bool Events,
         long? Unit = null,
-        int? Threads = null
+        int? Threads = null,
+        string? Template = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -146,6 +164,11 @@ internal static class RunCommand
                             && id > 0 => options with
                     {
                         Unit = id,
+                    },
+                    // Decision 243: a template's traits at the end, `factions.skeleton`.
+                    "--template" when value.IndexOf('.', StringComparison.Ordinal) > 0 => options with
+                    {
+                        Template = value,
                     },
                     // Decision 187: 1 is the sequential run; more than 64 helps no pass.
                     "--threads" when Count(value, 1) is { } threads and <= MaxThreads => options with

@@ -2043,15 +2043,28 @@ back into C# everywhere.
 - **A scoped read notices a flip through a snapshot per prefab** (decided 2026-11-04, decision
   246; completes decision 224 for scopes, built in c1d-3). A condition scoped to a template
   (`has: furious, scope: faction`) tests that level's bits alone, which are in neither the unit's
-  bits nor `Seen`. The `while` service keeps, per prefab, the companion bits it last evaluated
-  that prefab's units against: one snapshot per prefab, since all its units share the same
-  companions. When a linked companion's bits differ from it, the units of that prefab whose
-  `while`s read a flipped trait at that scope are re-evaluated, through the dependency index
-  keyed by scope and trait, within decision 237's loop; then the snapshot takes the new bits. A
-  few words a prefab, a dozen prefabs. Set aside: each unit's `Seen` widened to every scoped
+  bits nor `Seen`. The `while` service keeps the view of each companion it last evaluated units
+  against: one snapshot per companion, which every prefab linking it shares (as built, the same as
+  one per prefab, since every chunk is looked at in the first pass). When a companion's view
+  differs from it, the units of every prefab whose link reaches that companion at a scope, and
+  whose `while`s read a flipped trait there, are re-evaluated, through the dependency index keyed
+  by scope and trait, within decision 237's loop; then the snapshot takes the new views. A chunk
+  finds its companions in its prefab's link (decision 238), read shared. A few words a companion,
+  a few dozen companions. Set aside: each unit's `Seen` widened to every scoped
   level (four times the bits a million times over, for what a prefab's units all share) and every
   unit below a template re-evaluated on any change of its companion (decision 200's set-aside:
   `while`s that don't read the faction re-evaluated too).
+- **An average's zone is the template's own; it never flows down to its units** (decided
+  2026-11-04, decision 247; amends decision 238 and c1d-2). The zone of a template's watched
+  average lives in its `TemplateAverage` only, not in `Loum::LiveTraits`. A unit's own `has:
+  furious` stays the unit's own zone (the brute rages when it is furious, not when its faction is
+  on average); a read at the template's scope (`has: furious, scope: faction`) sees it: a scoped
+  view is the template's static traits, the live traits up its chain, and its own averages'
+  zones with what they include. `Loum::LiveTraits` keeps what a template gains in play and passes
+  down to its units, as decision 238 means (a decree, a market's grant; empty in c1d). Set aside:
+  everything live flowing down (a unit's `has: furious` meaning its faction's mood too, against
+  the data) and nothing live flowing down (a decree on a faction seen only through a scope in
+  every unit's condition, static and live traits under two rules).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

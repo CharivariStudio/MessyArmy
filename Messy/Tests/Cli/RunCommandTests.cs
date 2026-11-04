@@ -294,6 +294,40 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void Template_lists_a_templates_traits_then_its_averages_zone()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,skeleton",
+            "--ticks",
+            "200",
+            "--template",
+            "factions.skeleton"
+        );
+
+        Assert.Equal(0, code);
+        var at = Array.IndexOf(lines, "factions.skeleton, after tick 200:");
+        Assert.True(at >= 0);
+        Assert.StartsWith("  while: when { has: furious, scope: faction }", lines[at + 1], StringComparison.Ordinal);
+        Assert.Matches(@"^  happy +average of needs\.happiness, 100 % over 3 unit\(s\)$", lines[^1]);
+    }
+
+    [Theory]
+    [InlineData("factions.nope")]
+    [InlineData("gauges.needs")] // an entry with no companion (decision 244)
+    public void Template_naming_no_template_is_refused(string template)
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "1", "--template", template);
+
+        Assert.Equal(1, code);
+        Assert.Contains(
+            $"`{template}` isn't a unit type, faction or family: write `section.key`, as `factions.skeleton`.",
+            lines
+        );
+    }
+
+    [Fact]
     public void Events_prints_each_templates_zone_change()
     {
         var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,skeleton", "--ticks", "2", "--events");

@@ -246,6 +246,43 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step); // then a thousand ticks of averages taken, through tense to raging
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)]
+    public void A_tick_where_a_factions_flip_takes_its_units_grant_allocates_nothing(int threads, int rowsPerWorker)
+    {
+        // Decisions 238 and 246: every sage holds `fear` while orc's average is serene, read at its
+        // scope; on tick 61 the average leaves serene, the views refreshed on the sim's thread, the
+        // chunks linking orc evaluated again, a thousand grants and sums gone in the same tick.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families:
+              brute: { traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [fear] } } ] } }
+            factions: { orc: { is: brute, traits: {} } }
+            units:
+              sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+            traits:
+              fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+            gauges:
+              moods:
+                calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        for (var tick = 0; tick < 55; tick++)
+            sim.Step(); // the first tick evaluates every scoped `while`, growing the buffers once
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        AllocationGuard.AssertNone(sim.Step); // then a thousand ticks of views refreshed, the average moving on to raging
+    }
+
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
         private readonly Loum.Core.EventReader<Loum.Core.AverageZoneChanged> _changes =

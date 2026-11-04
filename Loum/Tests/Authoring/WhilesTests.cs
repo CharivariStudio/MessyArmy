@@ -296,9 +296,10 @@ public sealed class WhilesTests
         "{ when: [ { is: units.grunt }, { min: tense } ], grants: { modifiers: [ { stat: moods.calm, flat: 1 } ] } }",
         false
     )]
-    [InlineData("{ when: { has: fury, scope: faction }, grants: { include: [calm_down] } }", true)] // another scope: c1d
+    [InlineData("{ when: { has: fury, scope: faction }, grants: { include: [calm_down] } }", false)] // a template's scope (c1d)
+    [InlineData("{ when: { stat: moods.calm, below: 20, scope: faction }, grants: { include: [fury] } }", true)] // a threshold there: no user yet (decision 242)
     [InlineData("{ when: { stat: moods.calm, below: 20 }, grants: { include: [fury] } }", false)] // a threshold (decision 217)
-    [InlineData("{ when: { has: serene }, grants: { scope: faction, include: [fury] } }", true)] // another receiver: c1d
+    [InlineData("{ when: { has: serene }, grants: { scope: faction, include: [fury] } }", true)] // another receiver: with buildings (decision 242)
     public void Only_a_while_the_sim_doesnt_evaluate_yet_is_reported_new(string item, bool reported)
     {
         var load = Load(Family(item));

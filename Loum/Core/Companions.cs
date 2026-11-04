@@ -42,7 +42,10 @@ internal sealed class Companions
     /// <summary>The sections declaring a scope word, in the data's order: the link's words after the chain's.</summary>
     public IReadOnlyList<Type> Scopes { get; }
 
-    /// <summary>On a companion: the traits its template holds in play (its averages' zones from c1d-2).</summary>
+    /// <summary>
+    /// On a companion: what its template gains in play and passes down (a decree, a market's
+    /// grant; empty in c1d). An average's zone isn't one: it stays the template's (decision 247).
+    /// </summary>
     public WordsComponent Live { get; }
 
     /// <summary>On a prefab, shared by its units: the companions up its chain, then by scope.</summary>

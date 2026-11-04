@@ -234,7 +234,8 @@ public sealed class WhileEvaluationTests
     [InlineData("{ min: tense }", true)]
     [InlineData("{ max: tense }", false)]
     [InlineData("[ { is: factions.orc }, { any: [ { has: raging }, { min: serene } ] } ]", true)]
-    [InlineData("{ has: serene, scope: faction }", false)] // another scope: c1d
+    [InlineData("{ has: serene, scope: faction }", true)] // orc's average of calm, 70 %: serene (decisions 197 and 238)
+    [InlineData("{ has: raging, scope: faction }", false)]
     [InlineData("{ stat: moods.calm, at_least: 10 }", true)] // a threshold (decision 217)
     [InlineData("{ stat: moods.calm, below: 60 }", false)]
     [InlineData("{ not: { stat: moods.calm, at_least: 80 } }", true)]
@@ -275,7 +276,7 @@ public sealed class WhileEvaluationTests
 
         Assert.Equal([(3, 0), (4, 1)], written.AsValueEnumerable().Select(static w => (w.Number, w.Slot)).ToArray());
         Assert.NotNull(written[0].Steps);
-        Assert.Null(written[1].Steps); // another scope: never holds until c1d
+        Assert.Contains(written[1].Steps!, static s => s.Code == StepCode.ScopeBit); // !: compiled: a template's scope reads its view
         Assert.Equal(2, sim.Content.Bits.WhileCount);
     }
 

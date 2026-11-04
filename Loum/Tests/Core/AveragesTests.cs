@@ -63,12 +63,12 @@ public sealed class AveragesTests
 
     private static TemplateAverage Average(Sim sim) => sim.World.Get<TemplateAverage>(Orc(sim), Gauge(sim));
 
-    // Whether the orc's companion holds the zone's trait.
-    private static bool Holds(Sim sim, int zone)
+    // Decision 247: the average's zone is the template's own, never a trait in its live bits.
+    private static void AssertNoLiveTrait(Sim sim)
     {
         var live = new ulong[sim.Content.Companions.Live.Words];
         sim.World.GetWords(Orc(sim), sim.Content.Companions.Live, live);
-        return TraitBits.Test(live, sim.Content.GaugeInfos[0].ZoneTraits[zone]);
+        Assert.All(live, static word => Assert.Equal(0UL, word));
     }
 
     // Each tick's average changes, read as a system does.
@@ -96,8 +96,7 @@ public sealed class AveragesTests
         sim.Step();
 
         Assert.Equal((Tense, 4_500, 4), (Average(sim).Zone, Average(sim).Value, Average(sim).Count)); // (70 + 70 + 20 + 20) / 4
-        Assert.True(Holds(sim, Tense));
-        Assert.False(Holds(sim, Serene));
+        AssertNoLiveTrait(sim);
     }
 
     [Fact]
@@ -147,12 +146,11 @@ public sealed class AveragesTests
         var rock = sim.World.Spawn(sim.Content.PrefabOf(Loaded.Find<UnitEntry>("rock")));
         sim.Step();
         Assert.Equal(Serene, Average(sim).Zone);
-        Assert.True(Holds(sim, Serene));
+        AssertNoLiveTrait(sim);
 
         sim.World.Delete(rock);
         sim.Step();
         Assert.Equal((-1, 0, 0), (Average(sim).Zone, Average(sim).Value, Average(sim).Count));
-        Assert.False(Holds(sim, Serene));
         sim.Step(); // a system reads a tick's events at the start of the next
         Assert.Equal(
             [new AverageZoneChanged(Orc(sim), 0, -1, Serene), new AverageZoneChanged(Orc(sim), 0, Serene, -1)],

@@ -278,10 +278,18 @@ factions:
 - **A threshold on a unit without its stat is false** (its `not` true). A family's
   `{ stat: needs.joy, ... }` covers any unit type below it; but if no unit below has the stat,
   the sim refuses it when it starts: it could never be true.
-- The sim evaluates a `while` reading its unit's own traits, zones, thresholds and `is`. Other
-  scopes (`scope: faction`) and grants to another receiver are read and checked, and come with
-  templates: until then those `while`s never hold. A unit's trait list (`run --unit`) shows each
-  `while` that holds, what it gives and where it's written.
+- **A scope reads that template, the same tick.** `{ has: furious, scope: faction }` reads the
+  unit's faction: what it has (its traits, its family's) and the zone of its units' average.
+  When the faction's average changes zone, its units' `while`s follow on that tick. A faction's
+  average zone is the faction's own: a unit's `{ has: furious }` is still its own mood.
+- **A scope a unit doesn't have is false** (its `not` true): a family's `while` reading
+  `scope: faction` on a unit type with no faction. If no unit below has that level, the sim
+  refuses it when it starts: it could never be true.
+- Not in the sim yet, read and checked: a threshold at another scope (`{ stat: needs.happiness,
+  below: 20, scope: faction }`) and grants to another receiver (`grants: { scope: faction }`,
+  with buildings): those `while`s never hold. A unit's trait list (`run --unit`) shows each
+  `while` that holds, what it gives and where it's written; `run --template factions.skeleton`
+  shows a faction's, with its averages' zones.
 
 ### Walkthrough: add a new unit
 

@@ -101,7 +101,8 @@ public sealed class Sim : IDisposable
                 _content.TraitGrants,
                 marks,
                 _workers,
-                bits
+                bits,
+                new TemplateViews(_content.Views)
             );
             _after =
             [
@@ -127,7 +128,6 @@ public sealed class Sim : IDisposable
                     thresholds: _content.Thresholds,
                     averages: _content.Averages,
                     feeds: _content.Feeds,
-                    live: companions.Live,
                     averageChanges: averageChanges
                 ), // and the watched averages (decision 197)
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
@@ -230,6 +230,29 @@ public sealed class Sim : IDisposable
         try
         {
             return _content.TraitsOf(_world, entity);
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>
+    /// A template's traits in play (decision 243): its entry's tree, the live traits its companion
+    /// holds and each watched average's zone, each line with its source; null when
+    /// <paramref name="section"/> and <paramref name="key"/> (<c>factions</c>, <c>skeleton</c>)
+    /// name no unit type, faction or family.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public IReadOnlyList<TraitLine>? TemplateTraitsOf(string section, string key)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(key);
+        Claim();
+        try
+        {
+            return _content.TemplateTraitsOf(_world, section, key);
         }
         finally
         {

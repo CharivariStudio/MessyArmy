@@ -66,7 +66,6 @@ public class AverageBenchmarks
             bits,
             averages: averages,
             feeds: new Dictionary<(Entity, int), int[]> { [(goblin, 0)] = [0] },
-            live: companions.Live,
             averageChanges: _events.Add<AverageZoneChanged>()
         );
         _thresholds.Run(default); // every unit placed, the average's zone entered: the ticks measured change nothing

@@ -14,6 +14,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, SectionTable> _tables;
     private readonly Dictionary<Type, Entity[]> _prefabs = [];
     private readonly Dictionary<Type, Entity[]> _companions = []; // each entry's companion, by section (decision 244)
+    private readonly List<(WhileScope.ScopeKind Kind, Type? Section, int Index)> _views = []; // the scopes conditions read (decision 238)
     private readonly Dictionary<Type, Entity[]> _keys = [];
     private GaugeInfo[]? _gauges; // null until every gauge's entity is made: then each prefab baked gets its zones
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
@@ -271,8 +272,123 @@ internal sealed class SimContent
         }
         content.CheckThresholdStats(world);
         content.WatchAverages(world);
+        content.Views = content.BuildViews();
+        content.CheckScopes();
 
         return content;
+    }
+
+    /// <summary>The static part of what conditions read at a template's scope (decision 238).</summary>
+    public TemplateViews.Data Views { get; private set; } = null!; // set by Build, before anything reads it
+
+    // Decision 238: each companion's static view, its chain and averages, and each prefab's
+    // companion per view the data's conditions read.
+    private TemplateViews.Data BuildViews()
+    {
+        var words = Bits.Template.Words;
+        var companions = new List<Entity>();
+        var entries = new List<(Type Section, int Index)>();
+        foreach (var table in _data.Tables) // D2: the data's order
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                companions.Add(_companions[table.Shape.Type][i]);
+                entries.Add((table.Shape.Type, i));
+            }
+        }
+        var statics = new ulong[companions.Count * words];
+        var chains = new int[companions.Count][];
+        var averages = new (Entity, ulong[][])[companions.Count][];
+        for (var c = 0; c < companions.Count; c++)
+        {
+            var (section, index) = entries[c];
+            _templates[_prefabs[section][index]].AsSpan().CopyTo(statics.AsSpan(c * words, words));
+            chains[c] = [.. Chain(_data, section, index).AsValueEnumerable().Select(e => entries.IndexOf(e))];
+            averages[c] =
+            [
+                .. Averages
+                    .AsValueEnumerable()
+                    .Where(a => a.Companion == companions[c])
+                    .Select(a => (GaugeInfos[a.Gauge].Gauge, GaugeInfos[a.Gauge].ZoneMasks)),
+            ];
+        }
+        var reach = new ulong[Bits.NamedCount][];
+        for (var t = 0; t < reach.Length; t++)
+        {
+            reach[t] = new ulong[words];
+            Reach(t, reach[t]);
+        }
+        // Decision 238: a chunk finds its companions in its prefab's link, `type` at its chain's
+        // first word, a relative scope at its section's word; a named scope is one companion for all.
+        var sources = _views
+            .AsValueEnumerable()
+            .Select(view =>
+                view.Kind switch
+                {
+                    WhileScope.ScopeKind.Type => (Word: 0, Named: -1),
+                    WhileScope.ScopeKind.Named => (
+                        Word: -1,
+                        Named: _companions.ContainsKey(view.Section!) // !: a named scope names its section
+                            ? entries.IndexOf((view.Section!, view.Index))
+                            : -1
+                    ),
+                    _ => (Word: Companions.ScopeWord(view.Section!), Named: -1), // !: a relative scope names its section
+                }
+            )
+            .ToArray();
+        var places = new Dictionary<Entity, int>();
+        for (var c = 0; c < companions.Count; c++)
+            places.Add(companions[c], c);
+        return new TemplateViews.Data(
+            _views.Count,
+            words,
+            [.. companions],
+            statics,
+            chains,
+            averages,
+            reach,
+            sources,
+            places,
+            Companions.Links,
+            Companions.Live
+        );
+    }
+
+    // Decision 241: a condition's scope no holder below its `while`'s template can reach is an error
+    // at its line: a typo, or the `while` written where no unit has that level.
+    private void CheckScopes()
+    {
+        var grantable = Grantable();
+        foreach (var info in Whiles.Written)
+        {
+            if (info.Rule is not { } rule || info.Steps is null)
+                continue;
+            var (section, index) = info.Writer;
+            var carrier =
+                section == typeof(TraitEntry) ? index
+                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
+                : -1;
+            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
+            foreach (var op in rule.When)
+            {
+                if (
+                    op.Scope is not { Kind: WhileScope.ScopeKind.Relative } scope
+                    || Reached(scope, carrier, anywhere).Count > 0
+                )
+                {
+                    continue;
+                }
+                var holders =
+                    section == typeof(TraitEntry)
+                        ? $"with `{_data.KeyAt(section, index)}`"
+                        : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
+                throw new InvalidOperationException(
+                    $"{rule.At}: `{rule.Text(_data, design: true)}`: no unit {holders} has a `{scope.Text(_data)}` (decision 241): this condition can never be true."
+                );
+            }
+        }
     }
 
     /// <summary>
@@ -566,6 +682,33 @@ internal sealed class SimContent
     }
 
     /// <summary>
+    /// A template's traits in play (decision 243), as a unit's are listed: its entry's tree
+    /// (decision 166), then each live trait its companion holds, then each watched average's zone
+    /// with the average and its units (decisions 197, 239 and 247), the template's own; null when
+    /// <paramref name="section"/> and <paramref name="key"/> name no entry with a companion.
+    /// </summary>
+    public IReadOnlyList<TraitLine>? TemplateTraitsOf(World world, string section, string key)
+    {
+        var table = _data.Tables.AsValueEnumerable().FirstOrDefault(t => t.Shape.Key == section);
+        if (table is null || !HasCompanions(table) || !table.TryIndex(key, out var index))
+            return null;
+        var lines = new List<TraitLine>(_data.TraitTree(table.Shape.Type, index));
+        var companion = _companions[table.Shape.Type][index];
+        var live = new ulong[Companions.Live.Words];
+        world.GetWords(companion, Companions.Live, live);
+        for (var t = TraitBits.Next(live, 0); t >= 0; t = TraitBits.Next(live, t + 1))
+            lines.Add(_data.GrantedLine(t, ["live"]));
+        foreach (var average in Averages)
+        {
+            if (average.Companion != companion)
+                continue;
+            var at = world.Get<TemplateAverage>(companion, GaugeInfos[average.Gauge].Gauge);
+            lines.Add(_data.AverageLine(average.Gauge, at.Zone, at.Value, at.Count));
+        }
+        return lines;
+    }
+
+    /// <summary>
     /// A unit's traits (decision 178): its entry's tree (decision 166), then what each <c>while</c>
     /// holding on it gives, by number (decision 199): each zone it's in (decision 180), its source
     /// the zone; then each written <c>while</c> holding (decision 214), its grants' traits and
@@ -709,19 +852,22 @@ internal sealed class SimContent
     // A condition as steps (decision 204), behind whether the subject has what carries it: true
     // only while both are. Each `all` and `any` folds its items two at a time (a, b, ALL 2, c, ALL
     // 2), so a list's width costs no depth: only nesting does, which the parser bounds. A threshold
-    // is its hidden trait's bit (decision 217). Null when it reads another scope (c1d): such a
-    // `while` never holds.
+    // is its hidden trait's bit (decision 217). A leaf at a template's scope reads that scope's
+    // view (decisions 238 and 247). Null when it reads a threshold at another scope (no user yet,
+    // decision 242): such a `while` never holds.
     private ConditionStep[]? Compile(WhileRule rule, int carrier)
     {
         var parts = new Stack<List<ConditionStep>>();
         foreach (var op in rule.When)
         {
-            if (op.IsLeaf && op.Scope is { Kind: not WhileScope.ScopeKind.Self })
-                return null;
+            var scoped = op.IsLeaf && op.Scope is { Kind: not WhileScope.ScopeKind.Self };
+            if (scoped && op.Code is ConditionCode.AtLeast or ConditionCode.Below)
+                return null; // no view registered for it: a `while` reading only that never holds
+            var view = scoped ? View(op.Scope!) : -1; // !: scoped
             switch (op.Code)
             {
                 case ConditionCode.Has:
-                    parts.Push([new ConditionStep(StepCode.Bit, op.Trait)]);
+                    parts.Push([Leaf(op.Trait, view)]);
                     break;
                 case ConditionCode.Is:
                     var (section, index) = op.Entry;
@@ -729,7 +875,7 @@ internal sealed class SimContent
                         section is not null && _firstEntry.TryGetValue(section, out var first)
                             ? Bits.EntryBit(first + index)
                             : -1;
-                    parts.Push([Leaf(entry)]);
+                    parts.Push([Leaf(entry, view)]);
                     break;
                 case ConditionCode.Zones:
                     var zones = _data.ZoneRange(op.Range);
@@ -740,7 +886,7 @@ internal sealed class SimContent
                     }
                     var leaves = zones
                         .AsValueEnumerable()
-                        .Select(static trait => new List<ConditionStep> { new(StepCode.Bit, trait) })
+                        .Select(trait => new List<ConditionStep> { Leaf(trait, view) })
                         .ToArray();
                     parts.Push(Fold(leaves, StepCode.Any));
                     break;
@@ -796,8 +942,23 @@ internal sealed class SimContent
         return steps;
     }
 
-    private static ConditionStep Leaf(int bit) =>
-        bit < 0 ? new ConditionStep(StepCode.False, 0) : new ConditionStep(StepCode.Bit, bit);
+    // A bit of the subject's, or of the template it reaches at `view` (none: -1).
+    private static ConditionStep Leaf(int bit, int view = -1) =>
+        bit < 0 ? new ConditionStep(StepCode.False, 0)
+        : view < 0 ? new ConditionStep(StepCode.Bit, bit)
+        : new ConditionStep(StepCode.ScopeBit, bit, view);
+
+    // Decision 238: the scopes the data's conditions read, each a view a chunk reads once; the
+    // first time one is met, its place.
+    private int View(WhileScope scope)
+    {
+        var key = (scope.Kind, scope.Section, scope.Index);
+        var at = _views.IndexOf(key);
+        if (at >= 0)
+            return at;
+        _views.Add(key);
+        return _views.Count - 1;
+    }
 
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
     public IReadOnlyList<Entity> StatKeys { get; private set; } = [];

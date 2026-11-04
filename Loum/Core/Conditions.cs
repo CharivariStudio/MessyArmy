@@ -6,6 +6,13 @@ internal enum StepCode : byte
     /// <summary>Pushes whether the subject has a bit: its own traits' or its template's (decision 210).</summary>
     Bit,
 
+    /// <summary>
+    /// Pushes whether a template the subject reaches at a scope has a bit (decisions 238 and 247):
+    /// in that scope's view, <see cref="ConditionStep.View"/>, its static traits, the live ones up
+    /// its chain and its averages' zones; false where the subject's chain lacks the level (decision 241).
+    /// </summary>
+    ScopeBit,
+
     /// <summary>Pushes false: a leaf no unit can have (an entry no unit is below, a carrier with no prefab, an empty range of zones).</summary>
     False,
 
@@ -21,9 +28,11 @@ internal enum StepCode : byte
 
 /// <summary>
 /// One step of a condition compiled for the sim (decision 204): a code and its operand, a bit for
-/// <see cref="StepCode.Bit"/>, a count for <see cref="StepCode.All"/> and <see cref="StepCode.Any"/>.
+/// <see cref="StepCode.Bit"/> and <see cref="StepCode.ScopeBit"/>, a count for
+/// <see cref="StepCode.All"/> and <see cref="StepCode.Any"/>; and for a <see cref="StepCode.ScopeBit"/>
+/// the view it reads, by its place among the scopes the data's conditions read.
 /// </summary>
-internal readonly record struct ConditionStep(StepCode Code, int Operand);
+internal readonly record struct ConditionStep(StepCode Code, int Operand, int View = 0);
 
 /// <summary>
 /// The interpreter of compiled conditions (decision 204): their steps in postfix order, read with a
@@ -49,6 +58,7 @@ internal static class Conditions
             switch (step.Code)
             {
                 case StepCode.Bit:
+                case StepCode.ScopeBit:
                 case StepCode.False:
                     depth++;
                     break;
@@ -70,12 +80,26 @@ internal static class Conditions
 
     /// <summary>
     /// True when the condition holds on a subject with these <paramref name="own"/> bits and its
-    /// <paramref name="template"/>'s; the steps are ones <see cref="Depth"/> accepts.
+    /// <paramref name="template"/>'s; the steps are ones <see cref="Depth"/> accepts, reading no scope.
     /// </summary>
     public static bool Evaluate(
         ReadOnlySpan<ConditionStep> steps,
         ReadOnlySpan<ulong> own,
         ReadOnlySpan<ulong> template
+    ) => Evaluate(steps, own, template, [], 0);
+
+    /// <summary>
+    /// True when the condition holds on a subject with these <paramref name="own"/> bits, its
+    /// <paramref name="template"/>'s and the <paramref name="views"/> of the templates it reaches at
+    /// each scope, <paramref name="viewWords"/> words each, in the views' order; the steps are ones
+    /// <see cref="Depth"/> accepts.
+    /// </summary>
+    public static bool Evaluate(
+        ReadOnlySpan<ConditionStep> steps,
+        ReadOnlySpan<ulong> own,
+        ReadOnlySpan<ulong> template,
+        ReadOnlySpan<ulong> views,
+        int viewWords
     )
     {
         var stack = 0UL; // the top in bit 0
@@ -86,6 +110,10 @@ internal static class Conditions
                 case StepCode.Bit:
                     var has = TraitBits.Test(template, step.Operand) || TraitBits.Test(own, step.Operand);
                     stack = (stack << 1) | (has ? 1UL : 0);
+                    break;
+                case StepCode.ScopeBit:
+                    var view = views.Slice(step.View * viewWords, viewWords);
+                    stack = (stack << 1) | (TraitBits.Test(view, step.Operand) ? 1UL : 0);
                     break;
                 case StepCode.False:
                     stack <<= 1;

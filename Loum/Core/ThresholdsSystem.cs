@@ -23,8 +23,9 @@ namespace Loum.Core;
 /// The pass after the decay also takes each watched template's average (decisions 197 and 239):
 /// each worker sums the values as read of the units it moves into its own slots, by the averages
 /// their prefab feeds; after the gauge's barrier the sim's thread adds them, and moves each
-/// template's zone on its companion as a unit's, with the gauge's margin, to none when it has no
-/// unit, each change an <see cref="AverageZoneChanged"/> event after the units'.
+/// template's zone in its companion's <see cref="TemplateAverage"/> as a unit's, with the gauge's
+/// margin, to none when it has no unit, each change an <see cref="AverageZoneChanged"/> event after
+/// the units'. The zone stays the template's own: no trait bit flows down to its units (decision 247).
 /// </summary>
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
@@ -40,12 +41,10 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly SimContent.AverageInfo[] _averages; // decision 197: empty in the placing pass and a bare world
     private readonly IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]> _feeds; // looked up only (D2)
     private readonly Events<AverageZoneChanged>? _averageChanges;
-    private readonly WordsComponent? _live; // the companions' trait bits, with averages
 
     // S1: scratch, no sim state: each worker's sum and count per average, (sum, count) pairs,
-    // added after each gauge's barrier and zeroed; and a companion's bits read and written back.
+    // zeroed before each gauge's pass and added after its barrier.
     private readonly long[][] _sums;
-    private readonly ulong[] _liveWords;
 
     // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
     // side, the value it turns on at (its bound) and the one it stays on past (the bound and margin).
@@ -84,7 +83,6 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         IReadOnlyList<SimContent.ThresholdInfo>? thresholds = null,
         IReadOnlyList<SimContent.AverageInfo>? averages = null,
         IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]>? feeds = null,
-        WordsComponent? live = null,
         Events<AverageZoneChanged>? averageChanges = null
     )
     {
@@ -92,19 +90,14 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _bits = bits;
         _averages = averages is null ? [] : [.. averages];
         _feeds = feeds ?? new Dictionary<(Entity, int), int[]>();
-        if (
-            _averages.Length > 0
-            && (bits is null || placing || feeds is null || live is null || averageChanges is null)
-        )
+        if (_averages.Length > 0 && (bits is null || placing || feeds is null || averageChanges is null))
         {
             throw new ArgumentException(
-                "Averages are taken after the decay, by their prefabs' feeds, into the companions' trait bits, each change an event: give the bits, the feeds, the companions' bits and the events, not to the placing pass.",
+                "Averages are taken after the decay, by their prefabs' feeds, each change an event: give the bits, the feeds and the events, not to the placing pass.",
                 nameof(averages)
             );
         }
         _averageChanges = averageChanges;
-        _live = live;
-        _liveWords = _live is { } words ? new ulong[words.Words] : [];
         _sums = new long[workers.Count][];
         for (var w = 0; w < _sums.Length; w++)
             _sums[w] = new long[_averages.Length * 2];
@@ -321,8 +314,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
 
     // Decisions 197 and 239, on the sim's thread after the gauge's barrier: each of its averages'
     // workers' sums added, the average truncated, and the template's zone moved as a unit's, with
-    // the gauge's margin; to none with no unit. Its companion's zone trait follows, and each change
-    // is an event, after the units' of the gauge.
+    // the gauge's margin; to none with no unit. Each change is an event, after the units' of the gauge.
     private void Settle(int gauge)
     {
         var info = _gauges[gauge].Info;
@@ -344,13 +336,6 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             _world.Set(average.Companion, info.Gauge, new TemplateAverage(to, value, (int)count));
             if (to == from)
                 continue;
-            var live = _live!.Value; // !: averages come with the companions
-            _world.GetWords(average.Companion, live, _liveWords);
-            if (from >= 0)
-                TraitBits.Clear(_liveWords, info.ZoneTraits[from]);
-            if (to >= 0)
-                TraitBits.Set(_liveWords, info.ZoneTraits[to]);
-            _world.SetWords(average.Companion, live, _liveWords);
             _averageChanges!.Publish(new AverageZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
         }
     }

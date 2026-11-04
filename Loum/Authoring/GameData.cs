@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Loum.Authoring;
 
 /// <summary>
@@ -1340,6 +1342,24 @@ public sealed class GameData
             ? Block(words, name, name, [], [], [], repeat: false)
             : [];
         return new TraitLine(name, $"zone of {Key(Ids<GaugeEntry>()[gauge])}", children, false);
+    }
+
+    /// <summary>
+    /// A template's watched average in its trait list (decision 243): the zone's line, as a unit's,
+    /// its source the average with its value and units; <c>no units</c> with none (decision 239).
+    /// </summary>
+    internal TraitLine AverageLine(int gauge, int zone, long value, int count)
+    {
+        var key = KeyAt(typeof(GaugeEntry), gauge);
+        return zone < 0
+            ? new TraitLine($"{key}: no units", $"average of {key}", [], false)
+            : ZoneLine(gauge, zone) with
+            {
+                Source = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"average of {key}, {DesignUnits.Percent(value)} over {count} unit(s)"
+                ),
+            };
     }
 
     /// <summary>

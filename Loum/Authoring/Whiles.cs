@@ -233,12 +233,16 @@ public sealed class WhileRule
 
     /// <summary>
     /// True when the sim evaluates it now: its condition reads its subject's own traits, zones,
-    /// thresholds and <c>is</c>, and it grants to its subject only; another scope or receiver
-    /// waits for templates (c1d).
+    /// thresholds and <c>is</c>, or a template's at a scope (c1d, decision 238) but for a threshold
+    /// there (no user yet, decision 242), and it grants to its subject only; a grant to another
+    /// receiver waits for buildings (decision 242).
     /// </summary>
     internal static bool Evaluated(WhileRule rule) =>
-        rule.When.AsValueEnumerable().All(static op => op.Scope is null or { Kind: WhileScope.ScopeKind.Self })
-        && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
+        rule.When.AsValueEnumerable()
+            .All(static op =>
+                op.Scope is null or { Kind: WhileScope.ScopeKind.Self }
+                || op.Code is not (ConditionCode.AtLeast or ConditionCode.Below)
+            ) && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
 
     /// <summary>
     /// The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>; its

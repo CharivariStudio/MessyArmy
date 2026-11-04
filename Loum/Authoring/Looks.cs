@@ -28,6 +28,9 @@ internal sealed record LookValue(string Field, LookType Type, string Value, Sour
 /// </summary>
 internal sealed partial class Looks
 {
+    /// <summary>Each look type's name in a <c>look_schema</c>, by <see cref="LookType"/>: what completion offers there.</summary>
+    internal static IReadOnlyList<string> Types => Array.AsReadOnly(TypeNames);
+
     private static readonly string[] TypeNames = ["text", "color", "number", "texture", "animation", "sound", "scene"];
 
     private readonly Diagnostics _diagnostics;

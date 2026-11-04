@@ -27,6 +27,22 @@ public abstract class FieldShape
 
     /// <summary>The entry type an id or id map field points to; null for other fields.</summary>
     internal virtual Type? Target => null;
+
+    /// <summary>What the field holds, in the designer's words, for the language server's hover (decision 81).</summary>
+    internal abstract string Kind { get; }
+
+    /// <summary>The keys written inside the field's value, for completion: <c>amount</c> and <c>every</c> for a rate; none for other fields.</summary>
+    internal virtual IReadOnlyList<string> SubKeys => [];
+
+    /// <summary>True for a stat's path (<c>needs.hunger</c>), whose values completion offers from the data.</summary>
+    internal virtual bool IsStat => false;
+
+    /// <summary>True for an entry's <c>traits:</c>, a block of words.</summary>
+    internal virtual bool HoldsWords => false;
+
+    /// <summary><paramref name="kind"/>, then its bounds when it has any: "a whole number, at least 1".</summary>
+    private protected static string Bounded(string kind, Bounds bounds) =>
+        bounds.None ? kind : $"{kind}, {bounds.Describe()}";
 }
 
 /// <summary>A field of <typeparamref name="T"/>, with how to read and fill it.</summary>
@@ -165,7 +181,10 @@ internal readonly record struct Bounds(long Min, long Max, bool Exclusive)
             ? (Min == long.MinValue || value > Min) && (Max == long.MaxValue || value < Max)
             : value >= Min && value <= Max;
 
-    /// <summary>"between 0 and 100", "more than 0", "at least 1".</summary>
+    /// <summary>True when neither bound is set: any value holds.</summary>
+    public bool None => Min == long.MinValue && Max == long.MaxValue;
+
+    /// <summary>"between 0 and 100", "more than 0", "at least 1", or nothing when there's no bound.</summary>
     public string Describe()
     {
         bool low = Min != long.MinValue,
@@ -175,6 +194,8 @@ internal readonly record struct Bounds(long Min, long Max, bool Exclusive)
             return Exclusive ? $"strictly between {Of(Min)} and {Of(Max)}" : $"between {Of(Min)} and {Of(Max)}";
         if (low)
             return Exclusive ? $"more than {Of(Min)}" : $"at least {Of(Min)}";
+        if (!high)
+            return "";
         return Exclusive ? $"less than {Of(Max)}" : $"at most {Of(Max)}";
     }
 }
@@ -191,6 +212,8 @@ internal sealed class NumberField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override string Kind => Bounded(DesignUnits.Describe(kind), bounds);
+
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         if (reader.Number(Name, value, kind, bounds) is { } number)
@@ -219,6 +242,11 @@ internal sealed class RateField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override string Kind =>
+        Bounded($"a rate, `{{ amount, every }}`: `amount` {DesignUnits.Describe(kind)}", bounds);
+
+    internal override IReadOnlyList<string> SubKeys => ["amount", "every"];
+
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is { } rate)
@@ -276,6 +304,10 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override string Kind => "a stat's path, `word.key`, as `needs.hunger`";
+
+    internal override bool IsStat => true;
+
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is { } stat)
@@ -324,6 +356,8 @@ internal sealed class NameMapField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override string Kind => Bounded($"names, each with {DesignUnits.Describe(kind)}", bounds);
+
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is not { } map)
@@ -382,6 +416,9 @@ internal sealed class IdField<T, TTarget>(
     where T : struct
     where TTarget : struct, ISectionData<TTarget>
 {
+    internal override string Kind =>
+        chain ? $"the entry it is, in `{TTarget.Shape.Key}`" : $"an id in `{TTarget.Shape.Key}`";
+
     internal override Type Target => typeof(TTarget);
 
     internal override void Dump(in T source, string path, DataDump dump)
@@ -420,6 +457,8 @@ internal sealed class IdMapField<T, TTarget>(
     where T : struct
     where TTarget : struct, ISectionData<TTarget>
 {
+    internal override string Kind => Bounded($"ids in `{TTarget.Shape.Key}`, each with a whole number", bounds);
+
     internal override Type Target => typeof(TTarget);
 
     internal override void Dump(in T source, string path, DataDump dump)
@@ -482,6 +521,10 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter
     : FieldShape<T>("traits", "Traits", required)
     where T : struct
 {
+    internal override string Kind => "the entry's words: `traits: { word: { ... } }`";
+
+    internal override bool HoldsWords => true;
+
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (TraitsOf(in source) is { } traits)

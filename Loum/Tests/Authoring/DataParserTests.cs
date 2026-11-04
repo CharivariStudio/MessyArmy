@@ -115,6 +115,25 @@ public class DataParserTests
     }
 
     [Theory]
+    [InlineData("a: [x,\nb: 1\n", 1, 6)] // a list left open while typing the next key
+    [InlineData("... }\n", 1, 1)] // a document's end marker, then text
+    public void A_YamlDotNet_crash_without_a_place_is_reported_where_the_reading_stopped(
+        string text,
+        int line,
+        int column
+    )
+    {
+        // YamlDotNet throws InvalidOperationException, not YamlException, on these: a crash of
+        // `check` and of the language server until they were caught.
+        var (root, diagnostics) = Parse(text);
+
+        Assert.Null(root);
+        var error = Assert.Single(diagnostics.Errors);
+        Assert.Equal(("units.yaml", line, column), (error.Range.File, error.Range.Line, error.Range.Column));
+        Assert.Contains("can't be read past here", error.Message);
+    }
+
+    [Theory]
     [InlineData("base: &b { a: 1 }\nother: *b\n")]
     [InlineData("base: &b { a: 1 }\nother: { <<: *b }\n")]
     [InlineData("other: { <<: { a: 1 } }\n")]

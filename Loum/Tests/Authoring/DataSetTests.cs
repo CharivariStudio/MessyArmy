@@ -173,6 +173,8 @@ public class DataSetTests
 
         Assert.Single(diagnostics.Errors);
         Assert.Equal(["goblin"], Ids(data, "units"));
+        Assert.True(data.Unreadable);
+        Assert.False(Load(("b.yaml", "units:\n  goblin: {}\n")).Data.Unreadable);
     }
 
     [Fact]
@@ -199,6 +201,7 @@ public class DataSetTests
             Assert.Equal("broken.yaml", error.Range.File);
             Assert.Contains("Couldn't read the file", error.Message);
             Assert.Equal(["goblin"], Ids(data, "units"));
+            Assert.True(data.Unreadable); // what it writes is unknown
         }
         finally
         {

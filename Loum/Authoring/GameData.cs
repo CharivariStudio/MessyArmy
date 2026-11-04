@@ -272,7 +272,7 @@ public sealed class GameData
             .Where(static field => field.Required)
             .Select(static field => $"`{field.Name}`")
             .ToList();
-        if (required.Count > 0)
+        if (required.Count > 0 && !set.Unreadable) // a file that can't be read may write it
         {
             reader.Diagnostics.Error(
                 new SourceRange(set.FirstFile, 1, 1, 1, 1),

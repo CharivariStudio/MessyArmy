@@ -44,6 +44,19 @@ public sealed class DataCommandsTests : IDisposable
     }
 
     [Fact]
+    public void Check_reports_a_list_left_open_instead_of_crashing()
+    {
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: [fur,\n  orc: {}\n");
+
+        var (code, output) = Run("check", _folder.FullName);
+
+        Assert.Equal(1, code);
+        Assert.Contains("data.yaml:3:24: error: This YAML can't be read past here", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("No file writes", output, StringComparison.Ordinal); // `sim:` may be in it
+        Assert.Contains("1 error(s)", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Check_succeeds_on_data_without_errors()
     {
         Write("sim: { ticks_per_second: 20 }\n");

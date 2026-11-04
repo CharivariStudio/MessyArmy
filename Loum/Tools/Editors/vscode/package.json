@@ -1,0 +1,42 @@
+{
+  "name": "loum-data",
+  "displayName": "Loum game data",
+  "description": "Errors, warnings, what has no code yet, completion and hover for the game data YAML, from Loum's language server (decision 81).",
+  "version": "0.0.1",
+  "publisher": "messy",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:yaml"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "loum.restart",
+        "title": "Loum: Restart the game data language server"
+      }
+    ],
+    "configuration": {
+      "title": "Loum game data",
+      "properties": {
+        "loum.dataFolder": {
+          "type": "string",
+          "default": "Messy/Data",
+          "description": "The data folder, relative to the workspace: its *.yaml are loaded together."
+        },
+        "loum.program": {
+          "type": "string",
+          "default": "Messy.Cli",
+          "description": "The game's program (the one-line DataCommands.Run of decision 93), as every build publishes it in artifacts/server/<platform>/ (decision 232)."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  }
+}

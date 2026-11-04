@@ -1,0 +1,706 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Loum.Authoring;
+
+namespace Loum.Tests.Authoring;
+
+/// <summary>The designers' language server (decision 81): its wire, its diagnostics, its completion and hover.</summary>
+public sealed class LanguageServerTests : IDisposable
+{
+    private const string Valid =
+        "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n";
+
+    private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("loum-lsp-");
+    private readonly MemoryStream _output = new();
+    private readonly LanguageServer _server;
+
+    public LanguageServerTests()
+    {
+        File.WriteAllText(Path.Combine(_folder.FullName, "data.yaml"), Valid);
+        _server = new LanguageServer(
+            _folder.FullName,
+            LoumGame.Definition,
+            _folder.FullName,
+            new LspConnection(Stream.Null, _output)
+        );
+        _server.Handle(Request(1, "initialize", new JsonObject()));
+        Sent(); // the capabilities
+    }
+
+    public void Dispose()
+    {
+        _output.Dispose();
+        _folder.Delete(recursive: true);
+    }
+
+    private string Uri => new Uri(Path.Combine(_folder.FullName, "data.yaml")).AbsoluteUri;
+
+    private static JsonObject Request(int id, string method, JsonObject parameters) =>
+        new()
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = id,
+            ["method"] = method,
+            ["params"] = parameters,
+        };
+
+    private static JsonObject Notification(string method, JsonObject parameters) =>
+        new()
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = method,
+            ["params"] = parameters,
+        };
+
+    // Every message the server wrote since the last call, read back through the same framing.
+    private List<JsonObject> Sent()
+    {
+        _output.Position = 0;
+        var reader = new LspConnection(new MemoryStream(_output.ToArray()), Stream.Null);
+        var messages = new List<JsonObject>();
+        while (reader.Read() is { } message)
+            messages.Add(message);
+        _output.SetLength(0);
+        return messages;
+    }
+
+    private void Open(string text) =>
+        _server.Handle(
+            Notification(
+                "textDocument/didOpen",
+                new JsonObject
+                {
+                    ["textDocument"] = new JsonObject
+                    {
+                        ["uri"] = Uri,
+                        ["languageId"] = "yaml",
+                        ["version"] = 1,
+                        ["text"] = text,
+                    },
+                }
+            )
+        );
+
+    private void Change(string text) =>
+        _server.Handle(
+            Notification(
+                "textDocument/didChange",
+                new JsonObject
+                {
+                    ["textDocument"] = new JsonObject { ["uri"] = Uri, ["version"] = 2 },
+                    ["contentChanges"] = new JsonArray(new JsonObject { ["text"] = text }),
+                }
+            )
+        );
+
+    // The diagnostics published for data.yaml by loading now.
+    private JsonArray Published()
+    {
+        _server.Publish();
+        var message = Assert.Single(Sent(), m => (string?)m["method"] == "textDocument/publishDiagnostics");
+        Assert.Equal(Uri, (string?)message["params"]!["uri"]);
+        return message["params"]!["diagnostics"]!.AsArray();
+    }
+
+    // The labels completion offers at the `|` of `text`, which is opened without it.
+    private List<string> Complete(string text)
+    {
+        var lines = text.Split('\n');
+        var line = Array.FindIndex(lines, l => l.Contains('|', StringComparison.Ordinal));
+        var character = lines[line].IndexOf('|', StringComparison.Ordinal);
+        Open(text.Replace("|", "", StringComparison.Ordinal));
+        _server.Handle(Request(7, "textDocument/completion", Position(line, character)));
+        var reply = Assert.Single(Sent());
+        return
+        [
+            .. reply["result"]!["items"]!.AsArray().AsValueEnumerable().Select(static item => (string)item!["label"]!),
+        ];
+    }
+
+    private JsonObject Position(int line, int character) =>
+        new()
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = Uri },
+            ["position"] = new JsonObject { ["line"] = line, ["character"] = character },
+        };
+
+    [Fact]
+    public void A_frame_carries_its_length_in_bytes_and_reads_back_whole()
+    {
+        var stream = new MemoryStream();
+        var connection = new LspConnection(Stream.Null, stream);
+
+        connection.Write(new JsonObject { ["message"] = "déjà → vu" });
+        var first = stream.ToArray();
+        connection.Write(new JsonObject { ["n"] = 2 });
+
+        var header = Encoding.ASCII.GetString(first).Split("\r\n\r\n")[0];
+        var body = first.Length - header.Length - 4;
+        Assert.Equal($"Content-Length: {body.ToString(System.Globalization.CultureInfo.InvariantCulture)}", header);
+        var reader = new LspConnection(new MemoryStream(stream.ToArray()), Stream.Null);
+        Assert.Equal("déjà → vu", (string?)reader.Read()!["message"]);
+        Assert.Equal(2, (int?)reader.Read()!["n"]);
+        Assert.Null(reader.Read());
+    }
+
+    [Fact]
+    public void A_frame_reads_with_other_headers_in_any_case()
+    {
+        var bytes = Encoding.UTF8.GetBytes(
+            "content-length: 8\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n{\"a\":1}\n"
+        );
+
+        var message = new LspConnection(new MemoryStream(bytes), Stream.Null).Read();
+
+        Assert.Equal(1, (int?)message!["a"]);
+    }
+
+    [Fact]
+    public void A_frame_without_its_length_is_refused()
+    {
+        var bytes = Encoding.ASCII.GetBytes("Content-Type: x\r\n\r\n{}");
+
+        Assert.Throws<InvalidDataException>(() => new LspConnection(new MemoryStream(bytes), Stream.Null).Read());
+    }
+
+    [Fact]
+    public void Initialize_announces_full_sync_completion_and_hover()
+    {
+        var server = new LanguageServer(
+            _folder.FullName,
+            LoumGame.Definition,
+            "",
+            new LspConnection(Stream.Null, _output)
+        );
+
+        server.Handle(Request(1, "initialize", new JsonObject()));
+
+        var capabilities = Assert.Single(Sent())["result"]!["capabilities"]!;
+        Assert.Equal(1, (int?)capabilities["textDocumentSync"]!["change"]);
+        Assert.NotNull(capabilities["completionProvider"]);
+        Assert.True((bool?)capabilities["hoverProvider"]);
+    }
+
+    [Fact]
+    public void A_stale_server_says_so_at_the_top_of_each_file()
+    {
+        // Decision 233: a published server built from other sources than the repository's.
+        var server = new LanguageServer(
+            _folder.FullName,
+            LoumGame.Definition,
+            _folder.FullName,
+            new LspConnection(Stream.Null, _output),
+            stale: true
+        );
+        server.Handle(Request(1, "initialize", new JsonObject()));
+        Sent();
+
+        server.Publish();
+
+        var message = Assert.Single(Sent(), m => (string?)m["method"] == "textDocument/publishDiagnostics");
+        var diagnostic = Assert.Single(message["params"]!["diagnostics"]!.AsArray());
+        Assert.Equal(2, (int?)diagnostic!["severity"]);
+        Assert.Equal(0, (int?)diagnostic["range"]!["start"]!["line"]);
+        Assert.StartsWith(
+            "This language server is from an older build",
+            (string?)diagnostic["message"],
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void An_error_is_published_red_at_its_range_in_lsp_positions_with_checks_message()
+    {
+        Open(Valid.Replace("is: brute", "is: brut", StringComparison.Ordinal));
+
+        var diagnostic = Assert.Single(Published());
+
+        // `check` says data.yaml:5:14: LSP counts lines and columns from 0, the end exclusive.
+        Assert.Equal(1, (int?)diagnostic!["severity"]);
+        Assert.Equal("`brut` isn't in `families`: did you mean `brute`?", (string?)diagnostic["message"]);
+        var range = diagnostic["range"]!;
+        Assert.Equal(4, (int?)range["start"]!["line"]);
+        Assert.Equal(13, (int?)range["start"]!["character"]);
+        Assert.Equal(4, (int?)range["end"]!["line"]);
+        Assert.Equal(17, (int?)range["end"]!["character"]);
+    }
+
+    [Fact]
+    public void What_has_no_code_yet_is_published_as_information_with_its_subject()
+    {
+        Open(Valid.Replace("brute: { traits: {} }", "brute: { traits: { fly: {} } }", StringComparison.Ordinal));
+
+        var diagnostic = Assert.Single(Published());
+
+        Assert.Equal(3, (int?)diagnostic!["severity"]); // decision 81's blue
+        Assert.Equal("`fly` isn't implemented yet", (string?)diagnostic["message"]);
+        Assert.Equal("fly", (string?)diagnostic["code"]);
+        Assert.Equal(2, (int?)diagnostic["range"]!["start"]!["line"]);
+        Assert.Equal(21, (int?)diagnostic["range"]!["start"]!["character"]);
+    }
+
+    [Fact]
+    public void A_warning_is_published_yellow()
+    {
+        var warning = new Diagnostic(Severity.Warning, "careful", new SourceRange("data.yaml", 2, 3, 2, 8));
+
+        var item = LanguageServer.ToLsp(warning);
+
+        Assert.Equal(2, (int?)item["severity"]);
+        Assert.Equal(1, (int?)item["range"]!["start"]!["line"]);
+        Assert.Equal(2, (int?)item["range"]!["start"]!["character"]);
+        Assert.Equal(7, (int?)item["range"]!["end"]!["character"]);
+    }
+
+    [Fact]
+    public void An_open_buffer_is_loaded_in_place_of_its_file()
+    {
+        Open(Valid);
+        Assert.Empty(Published()); // an open file always gets its list
+        Change(Valid.Replace("is: brute", "is: brut", StringComparison.Ordinal));
+
+        Assert.Single(Published());
+        Assert.DoesNotContain(
+            "brut,",
+            File.ReadAllText(Path.Combine(_folder.FullName, "data.yaml")),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_file_whose_diagnostics_are_fixed_gets_an_empty_list()
+    {
+        Open(Valid.Replace("is: brute", "is: brut", StringComparison.Ordinal));
+        Assert.Single(Published());
+
+        Change(Valid);
+
+        Assert.Empty(Published());
+    }
+
+    [Fact]
+    public void A_closed_buffer_gives_its_file_back()
+    {
+        Open(Valid.Replace("is: brute", "is: brut", StringComparison.Ordinal));
+        Assert.Single(Published());
+
+        _server.Handle(
+            Notification(
+                "textDocument/didClose",
+                new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = Uri } }
+            )
+        );
+
+        Assert.True(_server.Dirty);
+        Assert.Empty(Published()); // the file on disk is valid
+    }
+
+    [Fact]
+    public void Sections_are_completed_at_the_root()
+    {
+        var labels = Complete("sim: { ticks_per_second: 20 }\nun|\n");
+
+        Assert.Contains("units", labels);
+        Assert.Contains("factions", labels);
+        Assert.Contains("gauges", labels); // Loum's own
+    }
+
+    [Fact]
+    public void An_entrys_fields_are_completed()
+    {
+        var labels = Complete("units:\n  grunt:\n    r|\n");
+
+        Assert.Equal(["look", "is", "traits", "rival", "cost"], labels);
+    }
+
+    [Fact]
+    public void Only_the_words_declared_on_the_section_are_completed_under_traits()
+    {
+        var onUnits = Complete("units:\n  grunt:\n    traits:\n      |\n");
+        var onFactions = Complete("factions:\n  orc:\n    traits: { m| }\n");
+
+        Assert.Contains("needs", onUnits);
+        Assert.Contains("mobile", onUnits);
+        Assert.Contains("include", onUnits);
+        Assert.Contains("moods", onFactions);
+        Assert.DoesNotContain("needs", onFactions); // decision 95: needs is on units only
+        Assert.DoesNotContain("mobile", onFactions);
+    }
+
+    [Fact]
+    public void A_words_fields_and_a_rates_keys_are_completed()
+    {
+        Assert.Equal(
+            ["start", "decay"],
+            Complete("units:\n  grunt:\n    traits:\n      needs:\n        hunger: { | }\n")
+        );
+        Assert.Equal(
+            ["amount", "every"],
+            Complete("units:\n  grunt:\n    traits:\n      needs:\n        hunger: { decay: { a| } }\n")
+        );
+    }
+
+    [Fact]
+    public void A_keyed_words_keys_come_from_the_data()
+    {
+        var labels = Complete(
+            "units:\n  a:\n    traits:\n      needs: { hunger: { start: 1 }, sleep: { start: 1 } }\n  b:\n    traits:\n      needs:\n        |\n"
+        );
+
+        Assert.Equal(["hunger", "sleep"], labels);
+    }
+
+    [Fact]
+    public void An_is_offers_the_ids_of_its_section()
+    {
+        var labels = Complete(Valid + "units:\n  grunt:\n    is: o|\n");
+
+        Assert.Equal(["orc"], labels);
+    }
+
+    [Fact]
+    public void A_condition_offers_traits_zones_and_qualified_ids()
+    {
+        const string Data = """
+            traits:
+              calm: {}
+            gauges:
+              moods:
+                joy:
+                  zones: { sad: { from: 0 }, glad: { from: 50 } }
+            families:
+              brute:
+                traits:
+                  while:
+                    - when: { has: | }
+            """;
+
+        Assert.Equal(["calm", "glad", "sad"], Complete(Data.Replace("\r\n", "\n", StringComparison.Ordinal)));
+        Assert.Contains(
+            "families.brute",
+            Complete(
+                Data.Replace("{ has: | }", "{ is: f| }", StringComparison.Ordinal)
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+            )
+        );
+        Assert.Equal(
+            ["glad", "sad"],
+            Complete(
+                Data.Replace("{ has: | }", "{ min: | }", StringComparison.Ordinal)
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+            )
+        );
+        Assert.Equal(
+            ["moods.joy"],
+            Complete(
+                Data.Replace("{ has: | }", "{ stat: | }", StringComparison.Ordinal)
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+            )
+        );
+    }
+
+    [Fact]
+    public void Include_offers_the_named_traits_in_a_list()
+    {
+        var labels = Complete(
+            "traits:\n  calm: {}\n  brave: {}\nunits:\n  grunt:\n    traits: { include: [calm, b|] }\n"
+        );
+
+        Assert.Equal(["brave", "calm"], labels);
+    }
+
+    [Fact]
+    public void A_completion_replaces_what_was_typed_dots_included()
+    {
+        Open(
+            "families:\n  brute: {}\nfactions:\n  orc:\n    traits:\n      while: [ { when: { is: families.br } } ]\n"
+        );
+
+        _server.Handle(Request(3, "textDocument/completion", Position(5, 40)));
+
+        var item = Assert.Single(
+            Assert.Single(Sent())["result"]!["items"]!.AsArray(),
+            item => (string?)item!["label"] == "families.brute"
+        )!;
+        Assert.Equal("families.brute", (string?)item["textEdit"]!["newText"]);
+        Assert.Equal(29, (int?)item["textEdit"]!["range"]!["start"]!["character"]);
+        Assert.Equal(40, (int?)item["textEdit"]!["range"]!["end"]!["character"]);
+    }
+
+    [Theory]
+    // A one-block section's fields.
+    [InlineData("sim:\n  t|\n", "ticks_per_second")]
+    // Gauges (decision 174): the words of stats, their keys from the data, a gauge's fields
+    // without its stat, then a zone's bound, look and words.
+    [InlineData("gauges:\n  |\n", "moods")]
+    [InlineData("units:\n  a: { traits: { moods: { joy: {} } } }\ngauges:\n  moods:\n    |\n", "joy")]
+    [InlineData("gauges:\n  moods:\n    joy:\n      |\n", "margin,zones")]
+    [InlineData("gauges:\n  moods:\n    joy:\n      zones:\n        sad:\n          |\n", "from,look,include,mobile")]
+    // A named trait: written flat, any word, its look.
+    [InlineData("traits:\n  calm:\n    |\n", "look,include,needs,moods")]
+    // A section's look_schema: its fields' types; an entry's look: the schema's fields.
+    [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
+    [InlineData("units:\n  look_schema: { name: text }\n  grunt:\n    look:\n      |\n", "name")]
+    [InlineData("units:\n  |\n", "look_schema")]
+    // A while's keys, a grant's keys and receivers, a modifier's keys and stats.
+    [InlineData("units:\n  a:\n    traits:\n      while:\n        - |\n", "when,grants")]
+    [InlineData("units:\n  a:\n    traits:\n      while:\n        - grants: { | }\n", "scope,include,modifiers,stacks")]
+    [InlineData(
+        "units:\n  a:\n    traits:\n      while:\n        - grants: { scope: | }\n",
+        "self,type,faction,family"
+    )]
+    [InlineData(
+        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - grants: { include: | }\n",
+        "calm"
+    )]
+    [InlineData(
+        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - grants:\n            include: [|]\n",
+        "calm"
+    )]
+    [InlineData(
+        "units:\n  a: { traits: { moods: { joy: {} } } }\n  b:\n    traits:\n      while:\n        - grants:\n            modifiers: [ { stat: | } ]\n",
+        "moods.joy,moods.joy.decay"
+    )]
+    [InlineData("units:\n  a:\n    traits:\n      modifiers: [ { | } ]\n", "stat,flat,percent")]
+    [InlineData("units:\n  a:\n    traits:\n      include: |\n", "")]
+    [InlineData("traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      include:\n        - |\n", "calm")]
+    // Conditions nested in `not` and `any`, and a block list of ids.
+    [InlineData(
+        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - when: { not: { has: | } }\n",
+        "calm"
+    )]
+    [InlineData(
+        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - when:\n            has:\n              - |\n",
+        "calm"
+    )]
+    [InlineData("units:\n  a:\n    traits:\n      while:\n        - when: { scope: | }\n", "self,faction")]
+    // A field naming an id; a one-block section's ids.
+    [InlineData("factions:\n  orc: {}\nunits:\n  a:\n    rival: |\n", "orc")]
+    [InlineData("units:\n  grunt: {}\nrules:\n  leader: |\n", "grunt")]
+    [InlineData("units:\n  grunt: {}\nrules:\n  garrison: { | }\n", "grunt")]
+    // Nothing known: a section nobody declares, a word that isn't there.
+    [InlineData("buildings:\n  a:\n    |\n", "")]
+    [InlineData("units:\n  a:\n    traits:\n      flying:\n        |\n", "")]
+    public void Completion_follows_the_declarations_and_the_data(string text, string expected)
+    {
+        var labels = Complete(text);
+
+        if (expected.Length == 0)
+            Assert.Empty(labels.AsValueEnumerable().Where(static l => l != "include").ToArray());
+        foreach (var label in expected.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            Assert.Contains(label, labels);
+    }
+
+    [Theory]
+    [InlineData("units:\n  a:\n    traits:\n      needs: {}\n", 3, 7, "**needs**: a word, one entry per need")]
+    [InlineData("units:\n  a:\n    traits:\n      drafts: {}\n", 3, 7, "No `Bake` yet")]
+    [InlineData("units:\n  a:\n    traits:\n      needs: { hunger: { decay: {} } }\n", 3, 27, "**decay**: a rate")]
+    [InlineData("gauges:\n  moods:\n    joy:\n      zones: {}\n", 3, 7, "**zones**: names, each with a %")]
+    [InlineData("templates:\n  a:\n    tiers: {}\n", 2, 5, "(optional)")]
+    public void Hover_shows_a_words_or_a_fields_kind(string text, int line, int character, string expected)
+    {
+        Open(text);
+
+        _server.Handle(Request(4, "textDocument/hover", Position(line, character)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.Contains(expected, contents, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("units:\n  a:\n    is: orc\n", 2, 9)] // a value, not a key
+    [InlineData("units:\n  a:\n    flying: 1\n", 2, 6)] // a key nobody declares
+    [InlineData("units:\n  a:\n\n", 2, 0)] // nothing under the cursor
+    public void Hover_on_anything_else_shows_nothing(string text, int line, int character)
+    {
+        Open(text);
+
+        _server.Handle(Request(4, "textDocument/hover", Position(line, character)));
+
+        Assert.Null(Assert.Single(Sent())["result"]);
+    }
+
+    [Fact]
+    public void A_document_outside_the_folder_gets_nothing()
+    {
+        var outside = new Uri(Path.Combine(Path.GetTempPath(), "elsewhere.yaml")).AbsoluteUri;
+        _server.Handle(
+            Notification(
+                "textDocument/didOpen",
+                new JsonObject
+                {
+                    ["textDocument"] = new JsonObject { ["uri"] = outside, ["text"] = "units: {" },
+                }
+            )
+        );
+        _server.Handle(
+            Request(
+                5,
+                "textDocument/completion",
+                new JsonObject
+                {
+                    ["textDocument"] = new JsonObject { ["uri"] = outside },
+                    ["position"] = new JsonObject { ["line"] = 0, ["character"] = 0 },
+                }
+            )
+        );
+
+        Assert.False(_server.Dirty);
+        Assert.Null(Assert.Single(Sent())["result"]);
+    }
+
+    [Fact]
+    public void A_request_before_initialize_is_refused()
+    {
+        var server = new LanguageServer(
+            _folder.FullName,
+            LoumGame.Definition,
+            "",
+            new LspConnection(Stream.Null, _output)
+        );
+
+        server.Handle(Request(1, "textDocument/hover", new JsonObject()));
+
+        Assert.Equal(-32002, (int?)Assert.Single(Sent())["error"]!["code"]);
+    }
+
+    [Fact]
+    public void A_request_missing_its_fields_gets_an_error_and_the_server_goes_on()
+    {
+        _server.Handle(Request(6, "textDocument/completion", new JsonObject()));
+        _server.Handle(Request(7, "shutdown", new JsonObject()));
+
+        var replies = Sent();
+        Assert.Equal(-32602, (int?)replies[0]["error"]!["code"]);
+        Assert.Equal(7, (int?)replies[1]["id"]);
+        Assert.False(_server.Handle(Notification("exit", new JsonObject())));
+        Assert.Equal(0, _server.ExitCode);
+    }
+
+    [Fact]
+    public void Nothing_is_completed_in_a_comment()
+    {
+        Assert.Empty(Complete("units:\n  grunt: # a |\n"));
+    }
+
+    [Fact]
+    public void Hover_on_a_field_shows_its_kind()
+    {
+        Open("units:\n  grunt:\n    is: orc\n");
+
+        _server.Handle(Request(4, "textDocument/hover", Position(2, 5)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.StartsWith("**is**: the entry it is, in `factions`", contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hover_on_a_section_shows_its_doc_comment()
+    {
+        Open("gauges: {}\n");
+
+        _server.Handle(Request(4, "textDocument/hover", Position(0, 2)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.Contains("A gauge (decisions 158 to 161", contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_request_it_doesnt_serve_gets_an_error_and_a_notification_nothing()
+    {
+        _server.Handle(Notification("$/cancelRequest", new JsonObject()));
+        _server.Handle(Request(9, "textDocument/definition", new JsonObject()));
+
+        var reply = Assert.Single(Sent());
+        Assert.Equal(9, (int?)reply["id"]);
+        Assert.Equal(-32601, (int?)reply["error"]!["code"]);
+    }
+
+    [Fact]
+    public void Serve_answers_until_exit_and_exits_0_after_shutdown()
+    {
+        var input = new MemoryStream();
+        var client = new LspConnection(Stream.Null, input);
+        client.Write(Request(1, "initialize", new JsonObject()));
+        client.Write(Request(2, "shutdown", new JsonObject()));
+        client.Write(Notification("exit", new JsonObject()));
+        input.Position = 0;
+        var output = new MemoryStream();
+
+        var code = LanguageServer.Serve(
+            _folder.FullName,
+            LoumGame.Definition,
+            "",
+            input,
+            output,
+            TextWriter.Null,
+            TimeSpan.Zero
+        );
+
+        Assert.Equal(0, code);
+        var reader = new LspConnection(new MemoryStream(output.ToArray()), Stream.Null);
+        Assert.Equal(1, (int?)reader.Read()!["id"]);
+        Assert.Equal(2, (int?)reader.Read()!["id"]);
+    }
+
+    [Fact]
+    public void A_list_left_open_while_typing_is_an_error_not_a_crash()
+    {
+        Open(Valid + "units:\n  grunt: { is: [orc,\n  goblin: {}\n");
+
+        var error = Assert.Single(Published()); // no "no file writes" beside it: the file can't be read
+
+        Assert.Contains("can't be read past here", (string?)error!["message"]);
+    }
+
+    [Fact]
+    public void A_loader_that_throws_is_said_at_the_top_of_each_open_file_until_a_load_succeeds()
+    {
+        Open(Valid);
+        Sent();
+        // Serve calls Failed when Publish throws; no loader throws on purpose, so the call is made here.
+
+        _server.Failed(new InvalidOperationException("Broken."));
+        var failed = Assert.Single(Sent());
+        var error = Assert.Single(failed["params"]!["diagnostics"]!.AsArray())!;
+
+        Assert.Equal(Uri, (string?)failed["params"]!["uri"]);
+        Assert.Equal(1, (int?)error["severity"]);
+        Assert.Contains("InvalidOperationException: Broken.", (string?)error["message"]);
+        Assert.Empty(Published()); // the next load clears it
+    }
+
+    [Fact]
+    public void A_file_closed_after_the_loader_threw_has_its_error_cleared()
+    {
+        Open(Valid);
+        Sent();
+        _server.Failed(new InvalidOperationException("Broken."));
+        Sent();
+
+        _server.Handle(
+            Notification(
+                "textDocument/didClose",
+                new JsonObject { ["textDocument"] = new JsonObject { ["uri"] = Uri } }
+            )
+        );
+
+        Assert.Empty(Published()); // no longer open, but it had the error: its empty list is sent
+    }
+
+    [Fact]
+    public void Serve_exits_1_when_the_input_ends_without_shutdown()
+    {
+        var code = LanguageServer.Serve(
+            _folder.FullName,
+            LoumGame.Definition,
+            "",
+            new MemoryStream(),
+            new MemoryStream(),
+            TextWriter.Null,
+            TimeSpan.Zero
+        );
+
+        Assert.Equal(1, code);
+    }
+}

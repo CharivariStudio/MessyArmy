@@ -9,7 +9,10 @@ namespace Loum.Authoring;
 public static class DataCommands
 {
     private const string Usage =
-        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> | traits <data folder> <section.key>";
+        "usage: check <data folder> | bake <data folder> <output .cs file> <namespace> | traits <data folder> <section.key> | serve <data folder> | stamp <stamp file> <source folder, !folder left out, or file>...";
+
+    // How long the language server waits for the designer to pause before loading (decision 81).
+    private static readonly TimeSpan ServeDebounce = TimeSpan.FromMilliseconds(150);
 
     // The MSBuild code of every item the bake prints (decision 124): the message says what's wrong.
     private const string BuildCode = "LOUMDATA";
@@ -23,6 +26,30 @@ public static class DataCommands
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(commands);
+        // The language server speaks LSP on stdin and stdout (decision 81): nothing else may write there.
+        if (args is ["serve", var folder])
+        {
+            using var input = Console.OpenStandardInput();
+            using var stdout = Console.OpenStandardOutput();
+            // Decision 233: a published server checks it was built from the sources of the repository it's in.
+            var current = SourceStamp.ServerIsCurrent(AppContext.BaseDirectory);
+            return LanguageServer.Serve(
+                folder,
+                game,
+                assets,
+                input,
+                stdout,
+                Console.Error,
+                ServeDebounce,
+                stale: !current
+            );
+        }
+        // The build hashes the server's sources before publishing it, and stamps it with them (decision 233).
+        if (args is ["stamp", var stamp, .. var sources] && sources.Length > 0)
+        {
+            SourceStamp.Write(stamp, Directory.GetCurrentDirectory(), sources);
+            return 0;
+        }
         if (args is not ["bake", ..])
             return Run(args, game, assets, Console.Out, commands);
         // The bake's reader is MSBuild, which reads it as UTF-8 (decision 125): a message may hold

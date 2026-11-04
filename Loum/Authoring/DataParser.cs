@@ -35,6 +35,16 @@ internal static class DataParser
             diagnostics.Error(reader.RangeOf(e.Start, e.End), e.InnerException?.Message ?? e.Message);
             return null;
         }
+        catch (InvalidOperationException e) when (e.TargetSite?.DeclaringType?.Assembly == typeof(Parser).Assembly)
+        {
+            // YamlDotNet's scanner throws this, with no place, on some broken text a designer types
+            // on the way (`a: [x,` then a key on the next line): said where the reading stopped.
+            diagnostics.Error(
+                reader.LastRead(),
+                "This YAML can't be read past here: check the brackets, quotes and indentation that follow."
+            );
+            return null;
+        }
     }
 
     private sealed class Reader(string file, IParser parser, Diagnostics diagnostics)
@@ -74,6 +84,13 @@ internal static class DataParser
 
         public SourceRange RangeOf(Mark start, Mark end) =>
             new(file, (int)start.Line, (int)start.Column, (int)end.Line, (int)end.Column);
+
+        /// <summary>The end of the last event read, where the reading stopped; the file's start before any.</summary>
+        public SourceRange LastRead()
+        {
+            var end = parser.Current?.End ?? Mark.Empty;
+            return RangeOf(end, end);
+        }
 
         private DataNode Node()
         {

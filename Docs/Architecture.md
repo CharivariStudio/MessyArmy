@@ -1911,6 +1911,90 @@ back into C# everywhere.
   at a glance. Set aside: as written alone (`1 % every 2 s` against `3 % every 5 s` not
   comparable at a glance) and per second alone (not what was written, and a slow rate reading
   `0.003 %/s`).
+- **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
+  built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
+  faction, holding what play changes about it: traits gained (a decree, a market's grant), the
+  zones of its averages (decision 197), its `while`s holding, later its treasury or stance. Its
+  prefab stays the bake's static content and gives the units below it a shared link to the
+  companion, so a chunk finds its template's live bits once, as decision 224 reads the template's
+  bits once a chunk. Template passes are ordinary queries over a few dozen entities; a save keeps
+  companions like units, the prefabs rebuilt from the data. "Prefab = data, entity = play", the
+  line the bake and the save already rely on, and a template something the game acts on like a
+  unit. Set aside: the state on the prefab itself (static content and live state mixed, prefabs
+  skipped by default by queries, a component added in play copied into later spawns, a save
+  having to tell the two apart) and a table on the C# side (against decision 72: all sim state in
+  Flecs, saved alike, reachable by the C++ kernels).
+- **The language server speaks LSP through a small layer of our own** (decided 2026-11-04,
+  decision 229; builds decision 81). JSON-RPC framing and the few messages it uses (open,
+  change, close, completion, hover, diagnostics) are about 100 lines on `System.Text.Json`
+  (`LspConnection`), tested, so Loum takes no new package and the engine assembly stays free of
+  dependencies Godot builds and modders would carry. If the server later needs many LSP features,
+  it moves to its own project (`Loum.LanguageServer`) with a library, without touching the engine.
+  Set aside: OmniSharp's LSP library (typed requests, but its own dependency injection and reactive
+  stacks pulled into Loum) and `StreamJsonRpc` with our own LSP types (a dependency for the part
+  that was already the smallest).
+- **The language server reloads the whole data folder, debounced** (decided 2026-11-04, decision
+  230). On an edit it waits 150 ms without a new message, then loads the whole folder with each
+  open buffer in place of its file on disk (unsaved buffers under the folder included), off the
+  thread reading the editor's messages, and publishes every file's diagnostics: exactly `check`'s
+  result, cross-file ids and checks included, as decision 81 asks. If the data grows enough for a
+  reload to show, an incremental load can come behind the same command, a test checking it
+  against a full one. Set aside: reloading only the edited file (cross-file checks stale until
+  their file is edited, a second loading path `check` doesn't share) and reloading on every
+  keystroke (loads piling up, diagnostics lagging behind the text).
+- **Completion takes the data's names from each file's last successful parse** (decided
+  2026-11-04, decision 231). The server keeps an index of the names each file declared when it
+  last parsed (`DataIndex`); a file broken mid-edit keeps offering its names from before the break,
+  so completion works while the data has errors, when it's most used. The words, fields and keys
+  come from the declarations' shapes, as decision 81 says. A suggestion the loader would refuse
+  (a duplicate id) is flagged by the same diagnostics as everything else. Set aside: the last fully
+  loaded data only (any error anywhere freezing completion on stale names or none) and both,
+  merged (two sources, and suggestions switching while typing).
+- **Editors start the language server as a published executable** (decided 2026-11-04, decision
+  232). A build target publishes the game's program, `Messy/Cli`, as a self-contained executable
+  in `artifacts/server/<platform>/` (`Messy.Cli`, its name kept: renaming the assembly for the
+  publish would touch what references it), and the editors point to it: the VS Code extension (`Loum/Tools/Editors/vscode`) and Rider's
+  LSP4IJ run it with `serve Messy/Data`. It starts at once and needs no .NET SDK, so designers
+  outside the dev team and modders later run it as they are, and a build's output never reaches
+  the protocol's stdout. The risk is a stale executable showing old rules: how it's kept in step
+  with the code is decided with it (decision 233). Set aside: building and then `dotnet run
+  --no-build` from the repo (always today's code, but a wait for a build on every start and the
+  SDK needed by everyone) and a .NET global tool (packaging and versioning a tool for a team on
+  one repo).
+- **Every build publishes the language server, and a stale one says so** (decided 2026-11-04,
+  decision 233). After each build of `Messy/Cli`, the program just built hashes the server's
+  sources (`stamp`: Loum less its tests, tools and native code, but the generators and the native
+  headers; the game's projects; the build's own files; `*.cs`, project, build and header files,
+  by path), writing the hash only when it changed, so a file deleted or renamed counts as an edit
+  does. A hash newer than the published stamp publishes the server, self-contained, in a process of
+  its own, to `artifacts/server/<platform>/`, and the stamp is that hash, copied once the publish
+  succeeded: taken before the publish, a file saved during it shows as stale, the safe side. A
+  publish that fails (a running server locked on Windows) is a warning, the stamp left old: the
+  server says it's stale until a build succeeds. The server finds the repository from its own
+  folder, three up; among sources that hash otherwise it still runs and shows one diagnostic at the
+  top of each data file (this server is from an older build: run `dotnet build`, then restart it);
+  outside any repository (an executable CI attached to a commit) it can't tell and says nothing.
+  Set aside: publishing on demand (stale silently unless someone remembers) and the extension
+  republishing itself (logic in each editor's glue, none possible in Rider's, and the SDK needed
+  again).
+- **The language server's small choices, as built** (decided 2026-11-04, decision 234). Four
+  choices, kept as the server was written:
+  - It reads the cursor's place (`YamlCursor`) from the text as it is: by indentation for block
+    maps and lists, then a scan of the cursor's line for flow maps (`{ has: fur`). A file
+    mid-edit is often unparseable, so a YAML parse would give no place right when completion is
+    wanted. A flow map spanning lines isn't followed, since the data writes them on one line.
+  - Severities map one to one: an error is LSP's Error, a warning is Warning, and what has no
+    code yet is Information (decision 81's blue; Rider shows it as a weak warning).
+  - Hover shows the declarations' doc comments, read from the XML file the build writes beside
+    each assembly (decision 133); the publish keeps them. Without the file, a hover shows only the
+    kind of value. The doc comments stay the one place a word is described.
+  - The server reads the editor's messages on a thread of its own, which only waits on the input,
+    so the loop can tell a pause from a burst of keystrokes (decision 230's debounce). It is the
+    second exception to rule D4: a tool beside the sim, never inside it.
+
+  Set aside: a YAML parse for the cursor (nothing to complete in a broken file), a fixed
+  description table for hover (a second text to keep in step with the code) and an asynchronous
+  reader (`async` through the whole server for one blocking read).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

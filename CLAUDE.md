@@ -78,6 +78,11 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132). Every key in
   the data is snake_case (decision 131). Messy's declarations of the data (`[Section]`, `[Word]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
+- Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over
+  stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every
+  `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
+  its sources changed, stamped with them; a stale one says so in each data file. Editor setup
+  (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it

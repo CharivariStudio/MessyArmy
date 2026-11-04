@@ -23,8 +23,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   are fine. Iterate in a fixed order. *(analyzer, planned)*
 - **D3.** Randomness only from `SimRandom` named streams. No `System.Random`, `DateTime.Now`,
   `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid`. *(analyzer, planned: BannedApiAnalyzers)*
-- **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The one exception is Loum's
-  worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows.
+- **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The exceptions are Loum's
+  worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows,
+  and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
+  tool beside the sim that only waits on the editor's input.
   *(analyzer, planned)*
 - **D5.** Every sort breaks every tie: `SortBySimId()`, never LINQ `OrderBy` in the sim.
   *(analyzer, planned)*

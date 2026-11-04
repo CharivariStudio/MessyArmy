@@ -53,12 +53,19 @@ internal sealed class DataSet
     public string FirstFile { get; private init; } = "";
 
     /// <summary>
+    /// True when a file couldn't be read: what it writes is unknown, so a section no file writes
+    /// may be in it and isn't reported missing.
+    /// </summary>
+    public bool Unreadable { get; private init; }
+
+    /// <summary>
     /// Reads every <c>*.yaml</c> under <paramref name="folder"/>, its subfolders included. A file
     /// that can't be read (a broken link, no permission) is an error, and the others still load.
     /// </summary>
     public static DataSet LoadFolder(string folder, IReadOnlyList<SectionLayout> sections, Diagnostics diagnostics)
     {
         var files = new List<(string File, string Text)>();
+        var unreadable = false;
         foreach (var path in Directory.EnumerateFiles(folder, "*.yaml", SearchOption.AllDirectories))
         {
             if (!path.EndsWith(".yaml", StringComparison.Ordinal))
@@ -71,9 +78,10 @@ internal sealed class DataSet
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 diagnostics.Error(new SourceRange(file, 1, 1, 1, 1), $"Couldn't read the file: {e.Message}");
+                unreadable = true;
             }
         }
-        return Load(files, sections, diagnostics);
+        return Load(files, sections, diagnostics, unreadable);
     }
 
     /// <summary>Merges files given as text: <c>File</c> is the path messages show, each one given once.</summary>
@@ -81,6 +89,14 @@ internal sealed class DataSet
         IReadOnlyList<(string File, string Text)> files,
         IReadOnlyList<SectionLayout> sections,
         Diagnostics diagnostics
+    ) => Load(files, sections, diagnostics, unreadable: false);
+
+    // unreadable: a file of the folder couldn't be read from disk, already reported.
+    private static DataSet Load(
+        IReadOnlyList<(string File, string Text)> files,
+        IReadOnlyList<SectionLayout> sections,
+        Diagnostics diagnostics,
+        bool unreadable
     )
     {
         var shapes = new Dictionary<string, SectionLayout>(StringComparer.Ordinal);
@@ -125,7 +141,10 @@ internal sealed class DataSet
         foreach (var (file, text) in ordered)
         {
             if (DataParser.Parse(file, text, diagnostics) is not { } root)
+            {
+                unreadable = true;
                 continue;
+            }
             foreach (var (key, value) in root.Pairs)
             {
                 DataKeys.Check(key, diagnostics); // decision 131
@@ -158,6 +177,7 @@ internal sealed class DataSet
         return new DataSet(entries, singles, lookSchemas, shapes)
         {
             FirstFile = ordered.Count > 0 ? ordered[0].File : "",
+            Unreadable = unreadable,
         };
     }
 

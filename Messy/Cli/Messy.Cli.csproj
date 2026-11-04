@@ -10,8 +10,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../Loum/Loum.csproj" />
-    <ProjectReference Include="../Game/Messy.Game.csproj" />
+    <!-- PublishDir off them: the server's publish builds them as the normal build does, not again. -->
+    <ProjectReference Include="../../Loum/Loum.csproj" GlobalPropertiesToRemove="PublishDir" />
+    <ProjectReference Include="../Game/Messy.Game.csproj" GlobalPropertiesToRemove="PublishDir" />
     <!-- Loum.Generators: run's census queries. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
@@ -20,5 +21,59 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Messy.Tests" />
   </ItemGroup>
+
+  <!-- The language server, published when its sources changed (decisions 232 and 233): a
+       self-contained folder for this machine's platform, artifacts/server/<platform>/, where the
+       editors start it. The program just built hashes the sources first, writing the hash only
+       when it changed (a file deleted or renamed included, which file times miss); a hash newer
+       than the published stamp publishes, and the stamp is the hash, copied once the publish
+       succeeded. Started among sources that hash otherwise, the server says it's stale. A publish
+       that fails (a running server locked on Windows) warns and leaves the stamp old: the next
+       build tries again, and the server says it's stale meanwhile. The publish is a build of its
+       own, with a RuntimeIdentifier, which publishes nothing again. -->
+  <PropertyGroup>
+    <LoumRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../'))</LoumRepoRoot>
+    <!-- The server's sources: an engine folder less what isn't in the program (its tests, tools and
+         native code, but the generators and the headers its constants come from), the game's, and
+         the build's own files. -->
+    <LoumServerSources>Loum;!Loum/Tests;!Loum/Tools;!Loum/Native;Loum/Tools/Loum.Generators;Loum/Native/include;Messy/Game;Messy/Cli;Directory.Build.props;Directory.Packages.props;global.json</LoumServerSources>
+    <LoumServerPlatform>$(NETCoreSdkPortableRuntimeIdentifier)</LoumServerPlatform>
+    <LoumServerDirectory>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform)/</LoumServerDirectory>
+    <LoumServerHash>$(LoumRepoRoot)artifacts/server/$(LoumServerPlatform).sources</LoumServerHash>
+    <!-- Every restore includes this machine's platform, so the publish needs none of its own. -->
+    <RuntimeIdentifiers>$(LoumServerPlatform)</RuntimeIdentifiers>
+    <_LoumServerBuild Condition="'$(RuntimeIdentifier)' == '' and '$(DesignTimeBuild)' != 'true'">true</_LoumServerBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_LoumServerEntry Include="$(LoumServerSources)" />
+  </ItemGroup>
+
+  <Target Name="LoumServerHash" AfterTargets="Build" Condition="'$(_LoumServerBuild)' == 'true'">
+    <PropertyGroup>
+      <!-- The dotnet running this build, else the SDK's own, as the bake's (Bake.targets). -->
+      <_LoumServerDotnet>$(DOTNET_HOST_PATH)</_LoumServerDotnet>
+      <_LoumServerDotnet Condition="'$(_LoumServerDotnet)' == '' and '$(OS)' == 'Windows_NT'">$(NetCoreRoot)dotnet.exe</_LoumServerDotnet>
+      <_LoumServerDotnet Condition="'$(_LoumServerDotnet)' == ''">$(NetCoreRoot)dotnet</_LoumServerDotnet>
+    </PropertyGroup>
+    <MakeDir Directories="$(LoumRepoRoot)artifacts/server" />
+    <Exec Command="&quot;$(_LoumServerDotnet)&quot; &quot;$(TargetPath)&quot; stamp &quot;$(LoumServerHash)&quot; @(_LoumServerEntry->'&quot;%(Identity)&quot;', ' ')"
+          WorkingDirectory="$(LoumRepoRoot)" />
+  </Target>
+
+  <Target Name="LoumPublishServer" AfterTargets="LoumServerHash" Condition="'$(_LoumServerBuild)' == 'true'"
+          Inputs="$(LoumServerHash)" Outputs="$(LoumServerDirectory)server.stamp">
+    <!-- A process of its own: its errors (a running server locked on Windows) are its output, read
+         here as a warning, never this build's errors. -->
+    <Exec Command="&quot;$(_LoumServerDotnet)&quot; publish &quot;$(MSBuildProjectFullPath)&quot; -c $(Configuration) -r $(LoumServerPlatform) --self-contained -o &quot;$(LoumServerDirectory.TrimEnd('/'))&quot; --nologo -v q"
+          WorkingDirectory="$(LoumRepoRoot)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_LoumServerPublished" />
+    </Exec>
+    <Warning Condition="'$(_LoumServerPublished)' != '0'"
+             Text="The language server wasn't republished (is it running? close the editor's server and build again): until then it says it's stale (decision 233)." />
+    <Copy SourceFiles="$(LoumServerHash)" DestinationFiles="$(LoumServerDirectory)server.stamp"
+          Condition="'$(_LoumServerPublished)' == '0'" />
+  </Target>
 
 </Project>

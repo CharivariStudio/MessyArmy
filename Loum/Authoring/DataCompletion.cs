@@ -1,0 +1,505 @@
+namespace Loum.Authoring;
+
+/// <summary>What a completion item names, which an editor shows as its icon.</summary>
+internal enum CompletionKind
+{
+    /// <summary>A section at the root: <c>units</c>.</summary>
+    Section,
+
+    /// <summary>A word under <c>traits:</c>: <c>needs</c>.</summary>
+    Word,
+
+    /// <summary>A field of a section's entry or of a word: <c>is</c>, <c>start</c>.</summary>
+    Field,
+
+    /// <summary>One of the reader's own keys: <c>include</c>, <c>while</c>, <c>has</c>.</summary>
+    Keyword,
+
+    /// <summary>A name from the data: an entry's id, a keyed word's key, a zone, a stat's path.</summary>
+    Name,
+}
+
+/// <summary>One completion: what's inserted, its kind, a line saying what it is and its doc comment.</summary>
+internal sealed record CompletionItem(string Label, CompletionKind Kind, string Detail, string Documentation);
+
+/// <summary>
+/// The language server's completion and hover (decision 81): what may be written at a place of a
+/// data file, from the <c>[Section]</c> and <c>[Word]</c> declarations (sections, fields, words
+/// only on their sections, decision 95) and from the data (ids, keys of keyed words, zones,
+/// stats), never from a list of its own; the reader's own keys (<c>include</c>, <c>while</c>,
+/// conditions) are the reader's grammar.
+/// </summary>
+internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComments docs)
+{
+    private const string LookField = "a field of the section's `look_schema`";
+
+    // The reader's grammar beyond the declarations (DataReader): a block's keys, a `while`, a
+    // grant, a modifier, a condition, and a scope's own words (decision 205).
+    private static readonly string[] BlockKeys = [DataReader.Include, DataReader.Modifiers, DataReader.While];
+    private static readonly string[] WhileKeys = ["when", "grants"];
+    private static readonly string[] GrantKeys = ["scope", DataReader.Include, DataReader.Modifiers, "stacks"];
+    private static readonly string[] ModifierKeys = ["stat", "flat", "percent"];
+    private static readonly string[] ConditionKeys =
+    [
+        "has",
+        "is",
+        "min",
+        "max",
+        "stat",
+        "at_least",
+        "below",
+        "margin",
+        "not",
+        "any",
+        "scope",
+    ];
+    private static readonly string[] StatParts = ["decay", "min", "max"];
+
+    /// <summary>What may be written at the cursor; empty in a comment, a string, or where nothing is known.</summary>
+    public IReadOnlyList<CompletionItem> Complete(CursorPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        var items = new List<CompletionItem>();
+        var keys = place.Keys;
+        Items(keys, place.ValueOf, items);
+        // `- ber` under `include:`: a list item of its own line is a value of the list's key.
+        if (place.InItem && keys.Count > 0)
+            Items([.. keys.AsValueEnumerable().Take(keys.Count - 1)], keys[^1], items);
+        return Distinct(items);
+    }
+
+    /// <summary>
+    /// The hover of the key <paramref name="key"/> at <paramref name="place"/> (a section, a word, a
+    /// field): its kind and its declaration's doc comment, as Markdown; null when it isn't declared.
+    /// </summary>
+    public string? Hover(CursorPlace place, string key)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        var items = new List<CompletionItem>();
+        Items(place.Keys, null, items);
+        var item = items.AsValueEnumerable().FirstOrDefault(i => i.Label == key && i.Kind != CompletionKind.Name);
+        if (item is null)
+            return null;
+        var text = $"**{item.Label}**: {item.Detail}";
+        return item.Documentation.Length == 0 ? text : $"{text}\n\n{item.Documentation}";
+    }
+
+    private static List<CompletionItem> Distinct(List<CompletionItem> items)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only
+        return [.. items.AsValueEnumerable().Where(item => seen.Add(item.Label))];
+    }
+
+    private SectionShape? Section(string key) => shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Key == key);
+
+    private WordShape? Word(string key) => shapes.Words.AsValueEnumerable().FirstOrDefault(w => w.Key == key);
+
+    // What the map at `path` takes: its keys when `valueOf` is null, else the values of that key.
+    private void Items(IReadOnlyList<string> path, string? valueOf, List<CompletionItem> items)
+    {
+        if (path.Count == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var section in shapes.Sections)
+                    items.Add(SectionItem(section));
+            }
+            return;
+        }
+        if (Section(path[0]) is not { } shape)
+            return;
+        var rest = path.AsValueEnumerable().Skip(1).ToArray();
+        if (shape.Single)
+        {
+            Fields(shape.Type, shape.Fields, rest, valueOf, items);
+            return;
+        }
+        if (shape.Grouped)
+        {
+            Gauge(rest, valueOf, items);
+            return;
+        }
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+                items.Add(Keyword(DataIndex.LookSchema, "the fields each entry's `look` has (decision 97)"));
+            return;
+        }
+        if (rest[0] == DataIndex.LookSchema)
+        {
+            if (rest.Length == 1 && valueOf is not null)
+                items.AddRange(Looks.Types.AsValueEnumerable().Select(t => Name(t, "a look field's type")).ToArray());
+            return;
+        }
+        if (shape.Type == typeof(TraitEntry))
+        {
+            // A named trait is written flat (decision 167): its words beside its `look`, any word.
+            Block(rest[1..], valueOf, null, [DataReader.Look], items);
+            return;
+        }
+        Entry(shape, rest[1..], valueOf, items);
+    }
+
+    // The fields of a section's entry, its `look` and its `traits:`.
+    private void Entry(SectionShape shape, string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        if (rest.Length == 0 && valueOf is null)
+            items.Add(Keyword(DataReader.Look, "what the entry shows, by its section's `look_schema` (decision 97)"));
+        if (rest.Length > 0 && rest[0] == DataReader.Look)
+        {
+            if (rest.Length == 1 && valueOf is null)
+            {
+                foreach (var field in index.LookFields(shape.Key))
+                    items.Add(new CompletionItem(field, CompletionKind.Field, LookField, ""));
+            }
+            return;
+        }
+        if (rest.Length > 0 && shape.Fields.AsValueEnumerable().Any(f => f.Name == rest[0] && f.HoldsWords))
+        {
+            Block(rest[1..], valueOf, shape.Type, [], items);
+            return;
+        }
+        Fields(shape.Type, shape.Fields, rest, valueOf, items);
+    }
+
+    // A struct's fields at `rest` below it: their names, a field's value, a rate's own keys.
+    private void Fields(
+        Type owner,
+        IReadOnlyList<FieldShape> fields,
+        string[] rest,
+        string? valueOf,
+        List<CompletionItem> items
+    )
+    {
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var field in fields)
+                    items.Add(FieldItem(owner, field));
+            }
+            else if (fields.AsValueEnumerable().FirstOrDefault(f => f.Name == valueOf) is { } field)
+            {
+                Value(field, items);
+            }
+            return;
+        }
+        if (rest.Length != 1 || valueOf is not null)
+            return;
+        if (fields.AsValueEnumerable().FirstOrDefault(f => f.Name == rest[0]) is not { } inside)
+            return;
+        // `recruits: { gob` is a map keyed by ids; `decay: { am` a rate's own keys.
+        if (inside.Target is { } target)
+            items.AddRange(Ids(target));
+        foreach (var key in inside.SubKeys)
+            items.Add(Keyword(key, $"part of `{inside.Name}`: {inside.Kind}"));
+    }
+
+    private void Value(FieldShape field, List<CompletionItem> items)
+    {
+        if (field.Target is { } target)
+            items.AddRange(Ids(target));
+        else if (field.IsStat)
+            items.AddRange(Stats(parts: false));
+    }
+
+    // `gauges: { needs: { hunger: { margin, zones: { starving: { from, look, ... } } } } }` (decision 174).
+    private void Gauge(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        var gauge = GaugeEntry.Section;
+        var zones = GaugeEntry.FieldName(nameof(GaugeEntry.Zones));
+        switch (rest.Length)
+        {
+            case 0 when valueOf is null:
+                foreach (var word in shapes.Words)
+                {
+                    if (word.Stats)
+                        items.Add(WordItem(word));
+                }
+                break;
+            case 1 when valueOf is null:
+                items.AddRange(Keys(rest[0]));
+                break;
+            case 2 when valueOf is null:
+                // The stat is the gauge's path, never written (decision 174).
+                foreach (var field in gauge.Fields)
+                {
+                    if (!field.IsStat)
+                        items.Add(FieldItem(gauge.Type, field));
+                }
+                break;
+            case > 3 when rest[2] == zones:
+                // A zone is a trait (decision 180): its bound beside its look and its words.
+                Block(rest[4..], valueOf, null, [GaugeEntry.From, DataReader.Look], items);
+                break;
+        }
+    }
+
+    // A block of words: an entry's `traits:`, a named trait, a zone. `on` is the section the words
+    // must be declared on (decision 95); null where any word goes (a named trait, a zone).
+    private void Block(string[] rest, string? valueOf, Type? on, string[] extras, List<CompletionItem> items)
+    {
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var word in shapes.Words)
+                {
+                    if (on is null || word.On.AsValueEnumerable().Contains(on))
+                        items.Add(WordItem(word));
+                }
+                foreach (var key in BlockKeys)
+                    items.Add(Keyword(key, BlockKeyDetail(key)));
+                foreach (var key in extras)
+                    items.Add(Keyword(key, key == GaugeEntry.From ? "the zone's lower bound, in %" : "what it shows"));
+            }
+            else if (valueOf == DataReader.Include)
+            {
+                items.AddRange(Traits(zones: false));
+            }
+            return;
+        }
+        switch (rest[0])
+        {
+            case DataReader.Include:
+                items.AddRange(Traits(zones: false));
+                return;
+            case DataReader.Modifiers:
+                Modifier(rest[1..], valueOf, items);
+                return;
+            case DataReader.While:
+                While(rest[1..], valueOf, items);
+                return;
+        }
+        if (Word(rest[0]) is not { } shape)
+            return;
+        var fields = rest[1..];
+        if (shape.KeyedBy is not null)
+        {
+            if (fields.Length == 0)
+            {
+                if (valueOf is null)
+                    items.AddRange(Keys(shape.Key));
+                return;
+            }
+            fields = fields[1..];
+        }
+        Fields(shape.Type, shape.Fields, fields, valueOf, items);
+    }
+
+    private void Modifier(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        if (rest.Length != 0)
+            return;
+        if (valueOf is null)
+        {
+            foreach (var key in ModifierKeys)
+                items.Add(Keyword(key, key == "stat" ? "the stat it changes" : $"a {key} change"));
+        }
+        else if (valueOf == "stat")
+        {
+            items.AddRange(Stats(parts: true));
+        }
+    }
+
+    private void While(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var key in WhileKeys)
+                    items.Add(Keyword(key, key == "when" ? "the condition" : "what's granted while it holds"));
+            }
+            return;
+        }
+        if (rest[0] == "when")
+        {
+            Condition(rest[1..], valueOf, items);
+            return;
+        }
+        if (rest[0] != "grants")
+            return;
+        if (rest.Length == 1)
+        {
+            if (valueOf is null)
+            {
+                foreach (var key in GrantKeys)
+                    items.Add(Keyword(key, key == "scope" ? "who gets it (decision 212)" : BlockKeyDetail(key)));
+            }
+            else if (valueOf == "scope")
+            {
+                items.AddRange(Scopes());
+            }
+            else if (valueOf == DataReader.Include)
+            {
+                items.AddRange(Traits(zones: false));
+            }
+            return;
+        }
+        if (rest[1] == DataReader.Include)
+            items.AddRange(Traits(zones: false));
+        else if (rest[1] == DataReader.Modifiers)
+            Modifier(rest[2..], valueOf, items);
+    }
+
+    // `{ has: furious }`, `{ min: satisfied, max: happy }`, `{ is: factions.goblin }`, nested in `not` and `any`.
+    private void Condition(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        var inner = rest.AsValueEnumerable().SkipWhile(static key => key is "not" or "any").ToArray();
+        if (inner.Length == 1 && valueOf is null)
+            valueOf = inner[0]; // `has:` with its ids as a block list below it
+        else if (inner.Length > 0)
+            return;
+        switch (valueOf)
+        {
+            case null:
+                foreach (var key in ConditionKeys)
+                    items.Add(Keyword(key, "a condition"));
+                break;
+            case "has":
+                items.AddRange(Traits(zones: true));
+                break;
+            case "min" or "max":
+                items.AddRange(index.Zones.AsValueEnumerable().Select(z => Name(z, "a zone")).ToArray());
+                break;
+            case "is":
+                items.AddRange(Qualified());
+                break;
+            case "stat":
+                items.AddRange(Stats(parts: false));
+                break;
+            case "scope":
+                items.AddRange(Scopes());
+                break;
+        }
+    }
+
+    private CompletionItem[] Ids(Type section)
+    {
+        var shape = shapes.Sections.AsValueEnumerable().First(s => s.Type == section);
+        return [.. index.Entries(shape.Key).AsValueEnumerable().Select(id => Name(id, $"in `{shape.Key}`"))];
+    }
+
+    private CompletionItem[] Keys(string word) =>
+        [
+            .. index
+                .WordKeys(word)
+                .AsValueEnumerable()
+                .Select(key => Name(key, $"a key of `{word}`{(Word(word)?.KeyedBy is { } by ? $", a {by}" : "")}")),
+        ];
+
+    private List<CompletionItem> Traits(bool zones)
+    {
+        var section = TraitEntry.Section.Key;
+        List<CompletionItem> items =
+        [
+            .. index.Entries(section).AsValueEnumerable().Select(t => Name(t, "a named trait")),
+        ];
+        if (zones)
+            items.AddRange(index.Zones.AsValueEnumerable().Select(z => Name(z, "a zone's trait")).ToArray());
+        return items;
+    }
+
+    // `needs.hunger`: a key of a word of stats (decision 160); with its parts for a modifier.
+    private List<CompletionItem> Stats(bool parts)
+    {
+        var items = new List<CompletionItem>();
+        foreach (var word in shapes.Words)
+        {
+            if (!word.Stats)
+                continue;
+            foreach (var key in index.WordKeys(word.Key))
+            {
+                items.Add(Name($"{word.Key}.{key}", "a stat"));
+                if (!parts)
+                    continue;
+                foreach (var part in StatParts)
+                    items.Add(Name($"{word.Key}.{key}.{part}", $"the stat's {part}"));
+            }
+        }
+        return items;
+    }
+
+    // `factions.goblin`: an entry of a chain named with its section (decision 206).
+    private List<CompletionItem> Qualified()
+    {
+        var items = new List<CompletionItem>();
+        foreach (var section in shapes.Sections)
+        {
+            if (section.Single || section.Grouped || section.Type == typeof(TraitEntry))
+                continue;
+            items.AddRange(
+                index
+                    .Entries(section.Key)
+                    .AsValueEnumerable()
+                    .Select(id => Name($"{section.Key}.{id}", $"an entry of `{section.Key}`"))
+                    .ToArray()
+            );
+        }
+        return items;
+    }
+
+    // `self`, `type`, each section's scope word, then templates with their section (decision 205).
+    private List<CompletionItem> Scopes()
+    {
+        List<CompletionItem> items =
+        [
+            Keyword("self", "the subject itself (the default)"),
+            Keyword("type", "the subject's own type"),
+        ];
+        foreach (var section in shapes.Sections)
+        {
+            if (section.Scope is { } scope)
+                items.Add(Keyword(scope, $"the subject's level of `{section.Key}`"));
+        }
+        items.AddRange(Qualified());
+        return items;
+    }
+
+    private static string BlockKeyDetail(string key) =>
+        key switch
+        {
+            DataReader.Include => "named traits it includes (decision 165)",
+            DataReader.Modifiers => "modifiers of stats (decision 152)",
+            _ => "conditional traits (decision 196)",
+        };
+
+    private static CompletionItem Keyword(string key, string detail) => new(key, CompletionKind.Keyword, detail, "");
+
+    private static CompletionItem Name(string name, string detail) => new(name, CompletionKind.Name, detail, "");
+
+    private CompletionItem SectionItem(SectionShape section) =>
+        new(
+            section.Key,
+            CompletionKind.Section,
+            section.Single ? "a section, one block" : "a section of entries keyed by id",
+            docs.Of(section.Type)
+        );
+
+    private CompletionItem WordItem(WordShape word)
+    {
+        var on = word
+            .On.AsValueEnumerable()
+            .Select(type => Section(type)?.Key ?? type.Name)
+            .Select(static key => $"`{key}`")
+            .JoinToString(", ");
+        var detail = word.KeyedBy is { } by ? $"a word, one entry per {by}" : "a word";
+        var notes = new List<string> { $"On {on}." };
+        if (!word.Bakes)
+            notes.Add("No `Bake` yet: read and checked, not in the sim (decision 108).");
+        if (docs.Of(word.Type) is { Length: > 0 } doc)
+            notes.Insert(0, doc);
+        return new CompletionItem(word.Key, CompletionKind.Word, detail, string.Join("\n\n", notes));
+    }
+
+    private SectionShape? Section(Type type) => shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Type == type);
+
+    private CompletionItem FieldItem(Type owner, FieldShape field) =>
+        new(
+            field.Name,
+            CompletionKind.Field,
+            field.Required ? field.Kind : $"{field.Kind} (optional)",
+            docs.Of(owner, field.Member)
+        );
+}

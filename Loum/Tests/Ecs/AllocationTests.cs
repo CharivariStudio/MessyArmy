@@ -206,6 +206,63 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step, times: 10);
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)] // the averages' sums taken over 4 workers and added (decision 197)
+    public void A_tick_where_a_templates_average_changes_zone_allocates_nothing(int threads, int rowsPerWorker)
+    {
+        // orc's average of calm is watched: every tick its units' values are summed, added on the
+        // sim's thread and written to its companion; on tick 61 it leaves serene, its trait and
+        // event with it, read by a system.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { brute: { traits: {} } }
+            factions:
+              orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
+            units:
+              sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+            traits:
+              focus: {}
+            gauges:
+              moods:
+                calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        var reader = default(AverageReader);
+        sim.Add(setup => reader = new AverageReader(setup));
+        for (var tick = 0; tick < 55; tick++)
+            sim.Step(); // the first tick places every unit, growing the events and buffers once
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        Assert.Equal(1, reader!.Seen); // !: Add ran the factory; the change left serene, read (none to serene before)
+        AllocationGuard.AssertNone(sim.Step); // then a thousand ticks of averages taken, through tense to raging
+    }
+
+    private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
+    {
+        private readonly Loum.Core.EventReader<Loum.Core.AverageZoneChanged> _changes =
+            setup.Events<Loum.Core.AverageZoneChanged>();
+
+        private int _ticks;
+
+        public int Seen { get; private set; }
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            var read = _changes.Read().Length;
+            if (++_ticks > 56)
+                Seen += read; // only those during the guarded steps
+        }
+    }
+
     [Fact]
     public void A_sim_step_reading_values_with_modifiers_allocates_nothing()
     {

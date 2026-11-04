@@ -16,6 +16,10 @@ internal readonly partial struct NeedQuery;
 [Read<GaugeZone>("gauge")]
 internal readonly partial struct ZoneQuery;
 
+// Every template's watched average in one gauge, on its companion (decisions 197 and 243).
+[Read<TemplateAverage>("gauge")]
+internal readonly partial struct AverageQuery;
+
 // Every unit the sim gave a SimId: each spawned one.
 [Read<SimId>]
 internal readonly partial struct UnitsQuery;
@@ -228,10 +232,11 @@ internal static class RunCommand
     }
 
     /// <summary>
-    /// Writes a row of each need's average, in %, and each gauge's units per zone, every few ticks
-    /// and after the last; with <c>--events</c>, each zone change as it's read.
+    /// Writes a row of each need's average, in %, each gauge's units per zone, and each watched
+    /// template's average with its zone (decision 243), every few ticks and after the last; with
+    /// <c>--events</c>, each zone change as it's read, units' and templates'.
     /// </summary>
-    private sealed class Census : ISystem
+    internal sealed class Census : ISystem
     {
         private const int Width = 10;
 
@@ -240,8 +245,11 @@ internal static class RunCommand
 
         private readonly (string Name, NeedQuery Query)[] _needs;
         private readonly (string Name, string[] Zones, int Width, ZoneQuery Query)[] _gauges;
+        private readonly (string Name, string Gauge, string[] Zones, Entity Template, AverageQuery Query)[] _averages;
+        private readonly Dictionary<Entity, string> _templates; // each companion's entry, `factions.skeleton`; looked up only
         private readonly UnitsQuery _units;
         private readonly EventReader<ZoneChanged> _changes;
+        private readonly EventReader<AverageZoneChanged> _averageChanges;
         private readonly long _every;
         private readonly long _last;
         private readonly bool _events;
@@ -288,6 +296,36 @@ internal static class RunCommand
                     );
                 })
                 .ToArray();
+            // Decision 243: a column per watched average, those the sim keeps on a companion, by name.
+            _templates = [];
+            var averages = new List<(string Entry, string Path, string[] Zones, Entity Template, AverageQuery Query)>();
+            foreach (var id in data.Ids<GaugeEntry>())
+            {
+                var query = AverageQuery.Build(setup.World, gauge: setup.EntityOf(id));
+                var path = data.Key(id); // `needs.happiness`
+                var zones = data.Entry(id)
+                    .Zones.Items.ToArray()
+                    .AsValueEnumerable()
+                    .Select(static z => z.Name)
+                    .ToArray();
+                foreach (var chunk in query)
+                {
+                    foreach (var template in chunk.Entities)
+                    {
+                        var entry = setup.CompanionName(template)!; // !: a TemplateAverage is only on a companion
+                        _templates[template] = entry;
+                        averages.Add((entry, path, zones, template, query));
+                    }
+                }
+            }
+            var names = ColumnNames([.. averages.AsValueEnumerable().Select(static a => (a.Entry, a.Path))]);
+            _averages =
+            [
+                .. averages
+                    .AsValueEnumerable()
+                    .Select((a, i) => (names[i], a.Path, a.Zones, a.Template, a.Query))
+                    .OrderBy(static a => a.Item1, StringComparer.Ordinal),
+            ];
             _units = UnitsQuery.Build(setup.World);
             // The start's units are spawned before any tick: the one `--unit` names is found now.
             foreach (var chunk in _units)
@@ -300,10 +338,33 @@ internal static class RunCommand
                 }
             }
             _changes = setup.Events<ZoneChanged>();
+            _averageChanges = setup.Events<AverageZoneChanged>();
             _every = options.Every;
             _last = options.Ticks;
             _events = options.Events;
             _output = output;
+        }
+
+        /// <summary>
+        /// Each watched average's column name (decision 243), by place: the entry's key and the
+        /// stat's last part, <c>skeleton happiness</c>; with the entry's section,
+        /// <c>factions.skeleton happiness</c>, when two would read the same.
+        /// </summary>
+        internal static string[] ColumnNames(IReadOnlyList<(string Entry, string Path)> averages)
+        {
+            static string Stat(string path) => path[(path.LastIndexOf('.') + 1)..];
+            static string Short(string entry, string path) =>
+                $"{entry[(entry.IndexOf('.', StringComparison.Ordinal) + 1)..]} {Stat(path)}";
+            return
+            [
+                .. averages
+                    .AsValueEnumerable()
+                    .Select(a =>
+                        averages.AsValueEnumerable().Count(b => Short(b.Entry, b.Path) == Short(a.Entry, a.Path)) > 1
+                            ? $"{a.Entry} {Stat(a.Path)}"
+                            : Short(a.Entry, a.Path)
+                    ),
+            ];
         }
 
         /// <summary>The unit <c>--unit</c> names, found at setup; null without the option.</summary>
@@ -318,6 +379,20 @@ internal static class RunCommand
                         .AsValueEnumerable()
                         .Select(gauge => "  " + gauge.Name.PadRight(gauge.Width))
                         .JoinToString("")
+                    + _averages
+                        .AsValueEnumerable()
+                        .Select(static a => "  " + a.Name.PadRight(AverageWidth(a)))
+                        .JoinToString("")
+            );
+
+        // An average's column: as wide as its name, or its value with its longest zone.
+        private static int AverageWidth(
+            (string Name, string Gauge, string[] Zones, Entity Template, AverageQuery Query) average
+        ) =>
+            Math.Max(
+                average.Name.Length,
+                "100.0 % ".Length
+                    + Math.Max("no units".Length, average.Zones.AsValueEnumerable().Max(static z => z.Length))
             );
 
         public void Run(in Tick tick)
@@ -339,6 +414,22 @@ internal static class RunCommand
                     );
                 }
             }
+            var averageChanges = _averageChanges.Read(); // read every tick, as the units'
+            if (_events)
+            {
+                foreach (var change in averageChanges)
+                {
+                    var (name, zones, _, _) = _gauges[change.Gauge];
+                    var from = change.From < 0 ? "none" : zones[change.From];
+                    var to = change.To < 0 ? "no units" : zones[change.To]; // decision 239
+                    _output.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  tick {elapsed}  {_templates[change.Template]}  {name}  {from} → {to}"
+                        )
+                    );
+                }
+            }
             if (elapsed % _every != 0 && elapsed != _last)
                 return;
             var units = 0;
@@ -351,7 +442,35 @@ internal static class RunCommand
                 row.Append(Average(query).PadLeft(Width));
             foreach (var (_, zones, width, query) in _gauges)
                 row.Append("  ").Append(Counts(zones, query).PadRight(width));
+            foreach (var average in _averages)
+            {
+                var cell = Cell(average.Zones, average.Template, average.Query);
+                row.Append("  ").Append(cell.PadRight(AverageWidth(average)));
+            }
             _output.WriteLine(row.ToString());
+        }
+
+        // A template's average in % with one decimal and its zone, `8.5 % furious`; `no units` with none (decision 239).
+        private static string Cell(string[] zones, Entity template, AverageQuery query)
+        {
+            foreach (var chunk in query)
+            {
+                var entities = chunk.Entities;
+                for (var i = 0; i < entities.Length; i++)
+                {
+                    if (entities[i] != template)
+                        continue;
+                    var average = chunk.TemplateAverage[i];
+                    if (average.Zone < 0)
+                        return "no units";
+                    var tenths = average.Value * 10L / PerPercent;
+                    return string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{tenths / 10}.{tenths % 10} % {zones[average.Zone]}"
+                    );
+                }
+            }
+            return "-";
         }
 
         // The need's average over the units that have it, in % with one decimal, in integers; "-"

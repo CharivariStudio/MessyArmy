@@ -29,3 +29,45 @@ public readonly record struct GaugeZone
 /// <param name="From">The zone it left, -1 for none (its first, decision 161).</param>
 /// <param name="To">The zone it entered.</param>
 public readonly record struct ZoneChanged(Entity Entity, SimId Unit, int Gauge, int From, int To);
+
+/// <summary>
+/// A template's watched average in one gauge, <c>(TemplateAverage, gauge)</c> on its companion
+/// (decisions 197, 228 and 239): the zone the average is in, -1 with no living unit below it; and
+/// the average and the count of units it was taken over, as of the last threshold pass. Kept by
+/// Loum's threshold pass, saved with the companion: the zone is the margin's memory, the value
+/// and count are taken again every tick. Its own component, not <see cref="GaugeZone"/>, so no
+/// query of units' zones ever counts a companion.
+/// </summary>
+[State]
+public readonly record struct TemplateAverage
+{
+    internal TemplateAverage(int zone, int value, int count)
+    {
+        Zone = zone;
+        Value = value;
+        Count = count;
+    }
+
+    /// <summary>The zone the average is in, from 0 (the gauge's first) up; -1 with no unit below the template.</summary>
+    public int Zone { get; }
+
+    /// <summary>The average of its units' values as read, in the stat's sim units, truncated; 0 with no unit.</summary>
+    public int Value { get; }
+
+    /// <summary>How many units it was taken over: those below the template with the gauge's stat.</summary>
+    public int Count { get; }
+
+    /// <summary>Before its first pass, and with no unit: no zone (decision 239).</summary>
+    internal static TemplateAverage Empty => new(-1, 0, 0);
+}
+
+/// <summary>
+/// A template's watched average changed zone in a gauge (decisions 197 and 239): published by the
+/// threshold pass after that gauge's units' <see cref="ZoneChanged"/> events, its own type so a
+/// reader of units' changes never meets a companion.
+/// </summary>
+/// <param name="Template">The template's companion (decision 228).</param>
+/// <param name="Gauge">The gauge's place among the data's gauges.</param>
+/// <param name="From">The zone it left, -1 for none (its first, or back from no unit).</param>
+/// <param name="To">The zone it entered, -1 when the template lost its last unit (decision 239).</param>
+public readonly record struct AverageZoneChanged(Entity Template, int Gauge, int From, int To);

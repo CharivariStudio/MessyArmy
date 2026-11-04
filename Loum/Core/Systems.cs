@@ -74,6 +74,22 @@ public sealed class SystemSetup
     }
 
     /// <summary>
+    /// The companion of an entry units spawn from or inherit (decisions 228 and 244): the entity
+    /// holding the template's state in play, its <see cref="TemplateAverage"/>s among them.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data, or its entry has no companion.</exception>
+    public Entity CompanionOf<T>(Id<T> id)
+        where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        return _content.CompanionOf(id);
+    }
+
+    /// <summary>The entry a companion is of, as the data names it, <c>factions.skeleton</c>; null for another entity.</summary>
+    public string? CompanionName(Entity companion) => _content.CompanionName(companion);
+
+    /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
     /// <see cref="ZoneChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
     /// now on, each event once.

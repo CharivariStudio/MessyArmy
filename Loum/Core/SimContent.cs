@@ -270,16 +270,31 @@ internal sealed class SimContent
             }
         }
         content.CheckThresholdStats(world);
+        content.WatchAverages(world);
 
         return content;
     }
 
-    // Decision 220: a threshold is false on a unit without its stat, and an error when no prefab
-    // that can hold its `while` has the stat: those below the entry writing it, or including the
-    // named trait carrying it (every prefab, when a `while` can grant that trait).
-    private void CheckThresholdStats(World world)
+    /// <summary>
+    /// A template's average watched in a gauge (decision 197): the companion holding it, the
+    /// gauge's place among <see cref="GaugeInfos"/>, and the entry it's of.
+    /// </summary>
+    internal sealed record AverageInfo(Entity Companion, int Gauge, Type Section, int Index);
+
+    /// <summary>Every watched average, in the order the data's <c>while</c>s first read them.</summary>
+    public IReadOnlyList<AverageInfo> Averages { get; private set; } = [];
+
+    /// <summary>
+    /// The averages a prefab's units feed in a gauge, by their place in <see cref="Averages"/>:
+    /// those of the entries up its chain, when it has the gauge's stat. A prefab feeding none isn't
+    /// in it. Built with the sim, no state: the threshold pass looks a chunk's prefab up.
+    /// </summary>
+    public IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]> Feeds { get; private set; } =
+        new Dictionary<(Entity, int), int[]>();
+
+    // The traits a unit can gain in play, so held on any prefab: grants' and zones', with what they include.
+    private ulong[] Grantable()
     {
-        // The traits a unit can gain in play, so held on any prefab: grants' and zones', with what they include.
         var grantable = new ulong[Bits.Own.Words];
         foreach (var info in Whiles.Written)
         {
@@ -294,6 +309,138 @@ internal sealed class SimContent
                     grantable[w] |= mask[w];
             }
         }
+        return grantable;
+    }
+
+    // Decision 197: an average is watched when a `while` reads its zones at a template's scope, a
+    // zone's trait (`has: furious, scope: faction`) or a range of them (`min: tense, scope:
+    // faction`): on each template the `while`'s holders reach there, or the one a named scope
+    // names. Each starts with no zone on its companion (decision 239).
+    private void WatchAverages(World world)
+    {
+        var averages = new List<AverageInfo>();
+        var grantable = Grantable();
+        foreach (var info in Whiles.Written)
+        {
+            if (info.Rule is not { } rule)
+                continue;
+            var (section, index) = info.Writer;
+            var carrier =
+                section == typeof(TraitEntry) ? index
+                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
+                : -1;
+            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
+            foreach (var op in rule.When)
+            {
+                // A threshold at a template's scope (`stat: ..., below: 20, scope: faction`) has no user
+                // in the data yet (decision 242's c1d): the loader reports it as not in the sim, unwatched.
+                var trait = op.Code switch
+                {
+                    ConditionCode.Has => op.Trait,
+                    ConditionCode.Zones => Math.Max(op.Range.Min, op.Range.Max), // either bound's zone: one gauge
+                    _ => -1,
+                };
+                if (op.Scope is not { } scope || ZoneOf(trait) is not { } gauge)
+                    continue;
+                foreach (var entry in Reached(scope, carrier, anywhere))
+                {
+                    var average = new AverageInfo(
+                        Companion(entry.Section, entry.Index),
+                        gauge,
+                        entry.Section,
+                        entry.Index
+                    );
+                    if (!averages.Contains(average))
+                        averages.Add(average);
+                }
+            }
+        }
+        var feeds = new Dictionary<(Entity, int), int[]>();
+        foreach (var table in _data.Tables) // D2: the data's order
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var prefab = _prefabs[table.Shape.Type][i];
+                var chain = Chain(_data, table.Shape.Type, i);
+                for (var g = 0; g < GaugeInfos.Count; g++)
+                {
+                    if (GaugeInfos[g].Stat.IsNone || !world.Has<StatValue>(prefab, GaugeInfos[g].Stat))
+                        continue;
+                    var fed = ValueEnumerable
+                        .Range(0, averages.Count)
+                        .Where(a => averages[a].Gauge == g && chain.Contains((averages[a].Section, averages[a].Index)))
+                        .ToArray();
+                    if (fed.Length > 0)
+                        feeds.Add((prefab, g), fed);
+                }
+            }
+        }
+        foreach (var average in averages)
+            world.Set(average.Companion, GaugeInfos[average.Gauge].Gauge, TemplateAverage.Empty);
+        Averages = averages;
+        Feeds = feeds;
+    }
+
+    // The gauge one of whose zones holds this trait, its own or one it includes (a unit in serene
+    // holds `calmness` when serene includes it), or null for a trait no zone holds.
+    private int? ZoneOf(int trait)
+    {
+        if (trait < 0)
+            return null;
+        for (var g = 0; g < GaugeInfos.Count; g++)
+        {
+            if (GaugeInfos[g].ZoneTraits.AsSpan().Contains(trait))
+                return g;
+            foreach (var mask in GaugeInfos[g].ZoneMasks)
+            {
+                if (TraitBits.Test(mask, trait))
+                    return g;
+            }
+        }
+        return null;
+    }
+
+    // The entries a scope reaches from the holders of a `while` carried by `carrier` (decision
+    // 220's holders: prefabs below the entry writing it, or including the trait carrying it, every
+    // prefab when that trait can be granted in play), in the data's order; a named scope, its
+    // entry alone. A holder whose chain lacks the scope's section reaches none (decision 241).
+    private List<(Type Section, int Index)> Reached(WhileScope scope, int carrier, bool anywhere)
+    {
+        var reached = new List<(Type Section, int Index)>();
+        if (scope.Kind == WhileScope.ScopeKind.Named)
+        {
+            if (_companions.ContainsKey(scope.Section!)) // !: a named scope names its section
+                reached.Add((scope.Section!, scope.Index));
+            return reached;
+        }
+        if (scope.Kind is not (WhileScope.ScopeKind.Relative or WhileScope.ScopeKind.Type))
+            return reached;
+        foreach (var table in _data.Tables)
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var prefab = _prefabs[table.Shape.Type][i];
+                if (!anywhere && (carrier < 0 || !TraitBits.Test(_templates[prefab], carrier)))
+                    continue;
+                var chain = Chain(_data, table.Shape.Type, i);
+                var at = scope.Kind == WhileScope.ScopeKind.Type ? 0 : chain.FindIndex(e => e.Section == scope.Section);
+                if (at >= 0 && !reached.Contains(chain[at]))
+                    reached.Add(chain[at]);
+            }
+        }
+        return reached;
+    }
+
+    // Decision 220: a threshold is false on a unit without its stat, and an error when no prefab
+    // that can hold its `while` has the stat: those below the entry writing it, or including the
+    // named trait carrying it (every prefab, when a `while` can grant that trait).
+    private void CheckThresholdStats(World world)
+    {
+        var grantable = Grantable();
         foreach (var info in Whiles.Written)
         {
             var (section, index) = info.Writer;
@@ -709,6 +856,18 @@ internal sealed class SimContent
                 links[Companions.ScopeWord(scope)] = links[nearest];
         }
         world.SetWords(prefab, Companions.Links, links);
+    }
+
+    /// <summary>The entry a companion is of, as the data names it: <c>factions.skeleton</c>; null for another entity.</summary>
+    public string? CompanionName(Entity entity)
+    {
+        foreach (var (section, companions) in _companions)
+        {
+            var index = Array.IndexOf(companions, entity);
+            if (index >= 0)
+                return $"{_tables[section].Shape.Key}.{_tables[section].Keys[index]}";
+        }
+        return null;
     }
 
     /// <summary>The companion of an entry with one (decision 244).</summary>

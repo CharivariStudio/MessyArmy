@@ -16,20 +16,32 @@ public sealed class RunCommandTests
     }
 
     // A row of the table, its cells by the header's names: fixed widths, as the command writes them
-    // (10 for the tick, the units and each need, right-aligned; 2 + 24 for each gauge, left-aligned).
+    // (10 for the tick, the units and each need, right-aligned; then each gauge's and each watched
+    // average's, left-aligned, 2 spaces before each, a name holding one space at most: `skeleton happiness`).
     private static Dictionary<string, string> Row(string[] lines, long tick)
     {
         var header = lines
             .AsValueEnumerable()
             .First(static l => l.TrimStart().StartsWith("tick", StringComparison.Ordinal));
-        // As many gauge columns as the data has gauges; the rest, 10 wide.
-        var gauges = GameDataFileTests.Data.Ids<Loum.Authoring.GaugeEntry>().Length;
-        var narrow = header.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length - gauges;
+        // The narrow columns, 10 wide each, end where the first gauge's name starts.
+        var wide = header.IndexOf("  needs.", StringComparison.Ordinal);
+        if (wide < 0)
+        {
+            throw new InvalidOperationException(
+                "The header has no gauge column: the parser looks for the first `needs.` one."
+            );
+        }
+        var narrow = wide / 10;
         var columns = new List<(string Name, int Start, int Width)>();
         for (var i = 0; i < narrow; i++)
             columns.Add((Cell(header, i * 10, 10), i * 10, 10));
-        // Each gauge's column starts 2 after the one before ends, at its name: as wide as the next start allows.
-        var names = header.Split(' ', StringSplitOptions.RemoveEmptyEntries)[narrow..];
+        // Each wide column starts 2 after the one before ends, at its name: as wide as the next start allows.
+        var names = header[(narrow * 10)..]
+            .Split("  ", StringSplitOptions.RemoveEmptyEntries)
+            .AsValueEnumerable()
+            .Select(static n => n.Trim())
+            .Where(static n => n.Length > 0)
+            .ToArray();
         var starts = new int[names.Length + 1];
         var from = narrow * 10;
         for (var i = 0; i < names.Length; i++)
@@ -238,6 +250,56 @@ public sealed class RunCommandTests
         Assert.Equal(0, code);
         Assert.Equal("none 6", Row(lines, 0)["needs.hunger"]); // no unit placed yet (decision 161)
         Assert.Equal("fed 6", Row(lines, 200)["needs.hunger"]); // every hunger still above 50 %
+    }
+
+    [Fact]
+    public void A_watched_average_shows_its_value_and_zone_or_no_units()
+    {
+        // factions.skeleton's `while` reads `furious` at its faction: its happiness is watched (decision 243).
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,skeleton",
+            "--ticks",
+            "200",
+            "--every",
+            "200"
+        );
+        var (_, unpicked) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,orc",
+            "--ticks",
+            "200",
+            "--every",
+            "200"
+        );
+
+        Assert.Equal(0, code);
+        Assert.Equal("no units", Row(lines, 0)["skeleton happiness"]); // before its first tick
+        Assert.Equal("100.0% happy", Row(lines, 200)["skeleton happiness"]);
+        Assert.Equal("no units", Row(unpicked, 200)["skeleton happiness"]); // decision 239: no skeleton spawned
+    }
+
+    [Fact]
+    public void An_averages_column_keeps_its_section_only_when_two_would_read_the_same()
+    {
+        var names = RunCommand.Census.ColumnNames([
+            ("factions.skeleton", "needs.happiness"),
+            ("units.skeleton", "needs.happiness"), // `scope: type` beside `scope: faction`
+            ("factions.goblin", "needs.happiness"),
+        ]);
+
+        Assert.Equal(["factions.skeleton happiness", "units.skeleton happiness", "goblin happiness"], names);
+    }
+
+    [Fact]
+    public void Events_prints_each_templates_zone_change()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  factions.skeleton  needs.happiness  none → happy", lines);
     }
 
     [Fact]

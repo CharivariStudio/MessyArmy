@@ -92,6 +92,7 @@ public sealed class Sim : IDisposable
             _content = SimContent.Build(_world, data, bits, companions);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
+            var averageChanges = _events.Add<AverageZoneChanged>();
             var marks = new StatMarks();
             var whileService = new WhileService(
                 _world,
@@ -123,8 +124,12 @@ public sealed class Sim : IDisposable
                     marks,
                     _workers,
                     bits,
-                    thresholds: _content.Thresholds
-                ),
+                    thresholds: _content.Thresholds,
+                    averages: _content.Averages,
+                    feeds: _content.Feeds,
+                    live: companions.Live,
+                    averageChanges: averageChanges
+                ), // and the watched averages (decision 197)
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
             ];

@@ -20,6 +20,11 @@ namespace Loum.Core;
 /// (decision 209) are what the <c>while</c> service compares (decision 216). Split over the
 /// workers one gauge, then one stat, at a time (decision 186): a unit's bits and mark are written
 /// by one worker a pass, and the events merged after each gauge come out in the sequential order.
+/// The pass after the decay also takes each watched template's average (decisions 197 and 239):
+/// each worker sums the values as read of the units it moves into its own slots, by the averages
+/// their prefab feeds; after the gauge's barrier the sim's thread adds them, and moves each
+/// template's zone on its companion as a unit's, with the gauge's margin, to none when it has no
+/// unit, each change an <see cref="AverageZoneChanged"/> event after the units'.
 /// </summary>
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
@@ -32,6 +37,15 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly TraitBits? _bits; // null in a bare world: no trait bits to keep
     private readonly (Query Query, Threshold[] Thresholds)[] _stats; // one per stat with thresholds (decision 217)
     private readonly ChunkSet _set = new();
+    private readonly SimContent.AverageInfo[] _averages; // decision 197: empty in the placing pass and a bare world
+    private readonly IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]> _feeds; // looked up only (D2)
+    private readonly Events<AverageZoneChanged>? _averageChanges;
+    private readonly WordsComponent? _live; // the companions' trait bits, with averages
+
+    // S1: scratch, no sim state: each worker's sum and count per average, (sum, count) pairs,
+    // added after each gauge's barrier and zeroed; and a companion's bits read and written back.
+    private readonly long[][] _sums;
+    private readonly ulong[] _liveWords;
 
     // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
     // side, the value it turns on at (its bound) and the one it stays on past (the bound and margin).
@@ -67,11 +81,33 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         Workers workers,
         TraitBits? bits = null,
         bool placing = false,
-        IReadOnlyList<SimContent.ThresholdInfo>? thresholds = null
+        IReadOnlyList<SimContent.ThresholdInfo>? thresholds = null,
+        IReadOnlyList<SimContent.AverageInfo>? averages = null,
+        IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]>? feeds = null,
+        WordsComponent? live = null,
+        Events<AverageZoneChanged>? averageChanges = null
     )
     {
         _world = world;
         _bits = bits;
+        _averages = averages is null ? [] : [.. averages];
+        _feeds = feeds ?? new Dictionary<(Entity, int), int[]>();
+        if (
+            _averages.Length > 0
+            && (bits is null || placing || feeds is null || live is null || averageChanges is null)
+        )
+        {
+            throw new ArgumentException(
+                "Averages are taken after the decay, by their prefabs' feeds, into the companions' trait bits, each change an event: give the bits, the feeds, the companions' bits and the events, not to the placing pass.",
+                nameof(averages)
+            );
+        }
+        _averageChanges = averageChanges;
+        _live = live;
+        _liveWords = _live is { } words ? new ulong[words.Words] : [];
+        _sums = new long[workers.Count][];
+        for (var w = 0; w < _sums.Length; w++)
+            _sums[w] = new long[_averages.Length * 2];
         _marks = marks;
         _placing = placing;
         _workers = workers;
@@ -87,7 +123,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _reads.AsSpan().Fill([]);
         _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
-            _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits));
+            _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits, _averages.Length > 0));
         _changes = changes;
         // Each stat's thresholds together, stats in the order first met: one pass a stat (decision 217).
         if (bits is null && thresholds is { Count: > 0 })
@@ -130,7 +166,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     }
 
     // A gauge's query; none for a stat of a word not implemented yet: no unit has it (decision 169).
-    private static Query? Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits)
+    private static Query? Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits, bool averages)
     {
         var stat = gauge.Stat;
         if (stat.IsNone)
@@ -147,6 +183,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             .With<StatsDirty>(Access.ReadWrite); // 7: on every unit with a stat (StatColumns.Set)
         if (bits is not null)
             builder.Optional(bits.Own, Access.ReadWrite); // 8: on every unit of the data
+        if (averages)
+            builder.Optional<OwnPrefab>(Access.Read); // 9: shared, which averages a chunk feeds
         return builder.Build();
     }
 
@@ -164,9 +202,12 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             var query = _gauges[gauge].Query;
             if (query is null)
                 continue;
+            ClearSums(gauge); // what a pass that threw left can't count twice
             _workers.Run(query, gauge, _set, this);
             _changes.Merge(); // the other workers' changes after the sim thread's: rows in order
             Count();
+            if (_averages.Length > 0)
+                Settle(gauge);
         }
         // Decision 217: each stat's thresholds after the gauges, one stat at a time (a unit's bits
         // are written by one worker a pass); a threshold placed on a spawn as a zone is.
@@ -203,6 +244,23 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         var info = _gauges[tag].Info;
         var flat = part.Ints<StatFlat>(5);
         var percent = part.Ints<StatPercent>(6);
+        // Most parts have no value modifier: one SIMD scan each, then the stored values as they are
+        // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
+        var plain = flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0;
+        if (
+            _averages.Length > 0
+            && part.IsSet(9)
+            && _feeds.TryGetValue((part.Shared<OwnPrefab>(9).Prefab, tag), out var fed)
+        )
+        {
+            var sum = Sum(part.Ints<StatValue>(0), flat, percent, part.Ints<StatMin>(3), part.Ints<StatMax>(4), plain);
+            var sums = _sums[worker];
+            foreach (var average in fed)
+            {
+                sums[average * 2] += sum;
+                sums[(average * 2) + 1] += part.Count;
+            }
+        }
         _changed[worker] += Move(
             new Rows(
                 part.Ints<StatValue>(0),
@@ -216,9 +274,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             info.Bounds,
             info.Margin,
             _placing,
-            // Most parts have no value modifier: one SIMD scan each, then the stored values as they are
-            // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
-            plain: flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0,
+            plain,
             new Publisher(
                 _changes,
                 part.Entities,
@@ -230,6 +286,73 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 info.ZoneTraits
             )
         );
+    }
+
+    // The part's values as read (decision 152), added up: what its units give the averages they feed.
+    private static long Sum(
+        ReadOnlySpan<int> values,
+        ReadOnlySpan<int> flat,
+        ReadOnlySpan<int> percent,
+        ReadOnlySpan<int> min,
+        ReadOnlySpan<int> max,
+        bool plain
+    )
+    {
+        long sum = 0;
+        for (var i = 0; i < values.Length; i++)
+            sum += plain ? values[i] : Bounded.Read(values[i], flat[i], percent[i], min[i], max[i]);
+        return sum;
+    }
+
+    // The workers' slots of a gauge's averages, zeroed.
+    private void ClearSums(int gauge)
+    {
+        for (var a = 0; a < _averages.Length; a++)
+        {
+            if (_averages[a].Gauge != gauge)
+                continue;
+            foreach (var sums in _sums)
+            {
+                sums[a * 2] = 0;
+                sums[(a * 2) + 1] = 0;
+            }
+        }
+    }
+
+    // Decisions 197 and 239, on the sim's thread after the gauge's barrier: each of its averages'
+    // workers' sums added, the average truncated, and the template's zone moved as a unit's, with
+    // the gauge's margin; to none with no unit. Its companion's zone trait follows, and each change
+    // is an event, after the units' of the gauge.
+    private void Settle(int gauge)
+    {
+        var info = _gauges[gauge].Info;
+        for (var a = 0; a < _averages.Length; a++)
+        {
+            var average = _averages[a];
+            if (average.Gauge != gauge)
+                continue;
+            long sum = 0,
+                count = 0;
+            foreach (var sums in _sums)
+            {
+                sum += sums[a * 2];
+                count += sums[(a * 2) + 1];
+            }
+            var from = _world.Get<TemplateAverage>(average.Companion, info.Gauge).Zone;
+            var value = count == 0 ? 0 : (int)(sum / count); // within the stat's limits: an int
+            var to = count == 0 ? -1 : Zone(info.Bounds, info.Margin, from, value);
+            _world.Set(average.Companion, info.Gauge, new TemplateAverage(to, value, (int)count));
+            if (to == from)
+                continue;
+            var live = _live!.Value; // !: averages come with the companions
+            _world.GetWords(average.Companion, live, _liveWords);
+            if (from >= 0)
+                TraitBits.Clear(_liveWords, info.ZoneTraits[from]);
+            if (to >= 0)
+                TraitBits.Set(_liveWords, info.ZoneTraits[to]);
+            _world.SetWords(average.Companion, live, _liveWords);
+            _averageChanges!.Publish(new AverageZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
+        }
     }
 
     // A part's columns, as Move reads and writes them.

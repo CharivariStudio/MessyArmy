@@ -13,6 +13,7 @@ internal sealed class SimContent
     private readonly GameData _data;
     private readonly Dictionary<Type, SectionTable> _tables;
     private readonly Dictionary<Type, Entity[]> _prefabs = [];
+    private readonly Dictionary<Type, Entity[]> _companions = []; // each entry's companion, by section (decision 244)
     private readonly Dictionary<Type, Entity[]> _keys = [];
     private GaugeInfo[]? _gauges; // null until every gauge's entity is made: then each prefab baked gets its zones
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
@@ -22,10 +23,11 @@ internal sealed class SimContent
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
     private readonly List<(ThresholdKey Key, Stat Path)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
 
-    private SimContent(GameData data, TraitBits bits)
+    private SimContent(GameData data, TraitBits bits, Companions companions)
     {
         _data = data;
         Bits = bits;
+        Companions = companions;
         _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _firstEntry = FirstEntries(data);
         _thresholdKeys = ThresholdKeys(data);
@@ -100,6 +102,54 @@ internal sealed class SimContent
     // block of settings: neither has prefabs.
     private static bool HasPrefabs(SectionTable table) => !table.Shape.Single && table.Shape.Type != typeof(TraitEntry);
 
+    // Decision 244: every entry a unit can spawn from or inherit has a companion; a gauge's prefab
+    // holds its zones for units, no template's state.
+    private static bool HasCompanions(SectionTable table) =>
+        HasPrefabs(table) && table.Shape.Type != typeof(GaugeEntry);
+
+    /// <summary>
+    /// Registers the templates' companions and their link (decisions 228, 238 and 244), sized by
+    /// the data's longest <c>is</c> chain and its scope words, into <paramref name="world"/>
+    /// before its components are sealed.
+    /// </summary>
+    public static Companions RegisterCompanions(World world, GameData data, TraitBits bits)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(bits);
+        var (depth, scopes) = CompanionShape(data);
+        return new Companions(world, bits.TraitCount, depth, scopes);
+    }
+
+    // The link's size from the data: the longest `is` chain of an entry with a companion, and the
+    // sections declaring a scope word, in the data's order.
+    private static (int Depth, List<Type> Scopes) CompanionShape(GameData data)
+    {
+        var depth = 0;
+        var scopes = new List<Type>();
+        foreach (var table in data.Tables)
+        {
+            if (!HasCompanions(table))
+                continue;
+            if (table.Shape.Scope is not null)
+                scopes.Add(table.Shape.Type);
+            for (var i = 0; i < table.Keys.Count; i++)
+                depth = Math.Max(depth, Chain(data, table.Shape.Type, i).Count);
+        }
+        return (depth, scopes);
+    }
+
+    // An entry and the entries up its `is` chain, its own first; the data has no `is` cycle (an error at load).
+    private static List<(Type Section, int Index)> Chain(GameData data, Type section, int index)
+    {
+        var chain = new List<(Type, int)> { (section, index) };
+        while (data.TryBase(section, index, out var at))
+        {
+            chain.Add(at);
+            (section, index) = at;
+        }
+        return chain;
+    }
+
     // Each entry with a prefab numbered, sections in the data's order then entries (D2).
     private static Dictionary<Type, int> FirstEntries(GameData data)
     {
@@ -118,14 +168,25 @@ internal sealed class SimContent
     /// <summary>The components holding the traits and <c>while</c>s as bits (decision 216).</summary>
     public TraitBits Bits { get; }
 
+    /// <summary>The templates' companions and the prefabs' link to them (decisions 228 and 238).</summary>
+    public Companions Companions { get; }
+
     /// <summary>
     /// Builds the prefabs and the keys' entities into <paramref name="world"/>, whose components are
     /// registered, <paramref name="bits"/> among them. A prefab is baked before any prefab derives
     /// from it: a prefab's list of per-unit components is fixed once one derives from it (decision 45).
     /// </summary>
-    public static SimContent Build(World world, GameData data, TraitBits bits)
+    public static SimContent Build(World world, GameData data, TraitBits bits, Companions companions)
     {
-        var content = new SimContent(data, bits);
+        var (depth, scopes) = CompanionShape(data);
+        if (companions.Depth != depth || !companions.Scopes.AsValueEnumerable().SequenceEqual(scopes))
+        {
+            throw new ArgumentException(
+                "These companions were registered for other data: register them with RegisterCompanions on this data.",
+                nameof(companions)
+            );
+        }
+        var content = new SimContent(data, bits, companions);
         foreach (var word in data.Words)
         {
             if (word.KeyedBy is null)
@@ -139,6 +200,21 @@ internal sealed class SimContent
         {
             if (HasPrefabs(table))
                 content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
+        }
+        // Decision 244: the companions before any prefab, so each prefab links to them when it's
+        // made; in the data's order, so the same data gives the same entities on every run.
+        var live = new ulong[companions.Live.Words];
+        foreach (var table in data.Tables)
+        {
+            if (!HasCompanions(table))
+                continue;
+            var made = new Entity[table.Keys.Count];
+            for (var i = 0; i < made.Length; i++)
+            {
+                made[i] = world.CreateEntity();
+                world.SetWords(made[i], companions.Live, live);
+            }
+            content._companions.Add(table.Shape.Type, made);
         }
 
         var bake = new WordBake(world);
@@ -613,8 +689,36 @@ internal sealed class SimContent
                 world.Set(prefab, gauge.Gauge, GaugeZone.None);
         }
         SetBits(world, prefab, @base, section, index);
+        if (_companions.ContainsKey(section))
+            SetLinks(world, prefab, section, index);
         return prefabs[index] = prefab;
     }
+
+    // Decision 238: the prefab's link, shared by its units: the companions up its chain, then the
+    // nearest of each scope's section, none where the chain has none (decision 241).
+    private void SetLinks(World world, Entity prefab, Type section, int index)
+    {
+        var links = new ulong[Companions.Links.Words];
+        var chain = Chain(_data, section, index);
+        for (var level = 0; level < chain.Count; level++)
+            links[level] = Companion(chain[level].Section, chain[level].Index).Id;
+        foreach (var scope in Companions.Scopes)
+        {
+            var nearest = chain.FindIndex(at => at.Section == scope);
+            if (nearest >= 0)
+                links[Companions.ScopeWord(scope)] = links[nearest];
+        }
+        world.SetWords(prefab, Companions.Links, links);
+    }
+
+    /// <summary>The companion of an entry with one (decision 244).</summary>
+    /// <exception cref="InvalidOperationException">The entry's section has no companions: an <c>is</c> into a gauge.</exception>
+    internal Entity Companion(Type section, int index) =>
+        _companions.TryGetValue(section, out var companions)
+            ? companions[index]
+            : throw new InvalidOperationException(
+                $"`{_tables[section].Shape.Key}` has no companions (decision 244): an entry units inherit can't be `is` one of them."
+            );
 
     // Decisions 209, 210 and 216: the prefab's template bits, its base's with the traits its own
     // block includes and its own entry's bit, shared by its units; each unit's own bits copied
@@ -686,9 +790,20 @@ internal sealed class SimContent
         return max;
     }
 
-    /// <summary>The prefab an entry was built into.</summary>
-    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
-    public Entity PrefabOf<T>(Id<T> id)
+    /// <summary>The companion holding an entry's state in play (decisions 228 and 244).</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data, or its entry has no companion.</exception>
+    public Entity CompanionOf<T>(Id<T> id)
+        where T : struct, ISectionData<T>
+    {
+        CheckOwned(id);
+        return _companions.TryGetValue(typeof(T), out var companions)
+            ? companions[id.Index]
+            : throw new InvalidOperationException(
+                $"`{T.Shape.Key}` has no companions: only an entry units spawn from or inherit has one (decision 244)."
+            );
+    }
+
+    private void CheckOwned<T>(Id<T> id)
         where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -698,6 +813,14 @@ internal sealed class SimContent
                 $"This id of `{T.Shape.Key}` comes from another load of the data: take ids from the data the sim is made with."
             );
         }
+    }
+
+    /// <summary>The prefab an entry was built into.</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    public Entity PrefabOf<T>(Id<T> id)
+        where T : struct, ISectionData<T>
+    {
+        CheckOwned(id);
 
         if (typeof(T) == typeof(TraitEntry))
         {

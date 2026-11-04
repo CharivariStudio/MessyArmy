@@ -87,8 +87,9 @@ public sealed class Sim : IDisposable
             LoumComponents.Register(_world); // Loum's own, then the game's
             data.Game.RegisterComponents(_world);
             var bits = SimContent.RegisterBits(_world, data);
+            var companions = SimContent.RegisterCompanions(_world, data, bits);
             _world.SealComponents();
-            _content = SimContent.Build(_world, data, bits);
+            _content = SimContent.Build(_world, data, bits, companions);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
             var marks = new StatMarks();

@@ -1877,8 +1877,9 @@ back into C# everywhere.
 - **The `while` service compares what a unit has, its template's traits included** (decided
   2026-11-04, decision 224; completes decision 216 for decision 210's templates). `Seen` holds the
   unit's own trait bits OR its template's, as last evaluated, and the comparison uses the same OR,
-  so it keeps its size. A template changing in play (c1d, effects: a decree on a faction) rewrites
-  the few prefabs below it and asks for one pass over their units; each unit's comparison then
+  so it keeps its size. A template changing in play (c1d, effects: a decree on a faction) changes
+  its companion only (decision 238 amends "rewrites the few prefabs below it") and asks for one
+  pass over their units; each unit's comparison then
   finds the flip as it finds its own, through the same index and the same settling (decision
   223). One change point for every source of a trait, and a trait generated onto a template needs
   nothing more. Set aside: a separate path evaluating the template's readers directly (a second
@@ -1928,6 +1929,129 @@ back into C# everywhere.
   glance. Set aside: at most two decimals (a rate slower than 1 % every 200 s reading `0 %/s`)
   and per minute (round figures today, but large ones for fast rates later, and a unit apart from
   the data's per-second rates).
+- **Templates and their units settle in one loop, within the tick** (decided 2026-11-04,
+  decision 237; extends decision 223 across levels, built in c1d). A tick's evaluation runs: the
+  threshold pass (units' zones, and the sums of the watched averages, decision 197); then the
+  templates (a few dozen, on the sim's thread: their averages divided and checked, their
+  `while`s evaluated on their companions, decision 228); then the units whose `while`s read a
+  trait that flipped, through the dependency index. A unit's grant to its template (decision
+  211's holders) changing the template's count sends the loop back to the templates. Every step,
+  a template's or a unit's, counts toward the same limit of 8 (decision 223), so the inspector
+  never shows a furious faction whose units don't fear yet, nor a market holding whose faction
+  hasn't gained. The loader already counts these steps: its graph of traits (decision 218) links
+  a `has` at any scope and a grant to any receiver, so a cycle or a chain across levels is refused
+  at its line as one within a unit is; it can refuse a loop only two scopes sharing a trait make
+  look like one, the safe side. Set aside: templates first and grants up to them a tick later
+  (two rules, a chain going up then down taking several ticks) and templates at the end of the
+  tick (a faction and its units disagreeing for a tick at each flip).
+- **Units read their templates' live traits through a link to the companions** (decided
+  2026-11-04, decision 238; settles decisions 224 and 228 together, built in c1d). Each prefab
+  holds, in a shared component set when the sim is built, the companion of each entry up its
+  chain (unit type, faction, family). Once per chunk the `while` service reads those few
+  companions' live bits and ORs them with the prefab's static `Template`; a condition with a
+  scope (`has: furious, scope: faction`) reads its level's companion and that entry's static
+  traits alone. The companion is the one place a template's live state lives: nothing copied,
+  nothing to keep in step, a save holding the companions only. A few reads a chunk, not a unit:
+  about 3,000 a tick for a million units. Set aside: copying a companion's bits into the prefabs
+  below it (decision 224 as first written: live state on the static prefab, rebuilt after a load,
+  and per-level copies still needed for scopes) and a table on the C# side from prefab and level
+  to companion (sim structure outside Flecs, against decision 72, out of the kernels' reach).
+- **A template with no living unit has no average: no zone, no threshold bit** (decided
+  2026-11-04, decision 239; completes decision 197, built in c1d). When a watched template's count
+  of living units is 0 (the last one died, or none spawned yet), its gauge gives it no zone trait
+  and a threshold on its average leaves its bit off, so `{ not: ... }` of it is true: decision
+  220's rule for a unit without the stat, no value, no bit. The first unit back makes the next
+  tick's average, and the zones return through the usual path. The inspector and `run` show "no
+  units" in place of a number. A `while` holding through `not` on an empty template grants to no
+  unit, so it changes nothing anyone sees. Set aside: the last average kept (a wiped-out faction
+  furious forever, a value from units that no longer exist, saved frozen) and the stat's start
+  value (an invented figure, and which one when the unit types below start differently).
+- **Units' grants up to a template are counted per worker, summed after the barrier** (decided
+  2026-11-04, decision 240; settles how decision 211's counts are kept, built in c1d). During the
+  `while` evaluation each worker adds its +1s (a holder's `while` starting to hold) and -1s
+  (stopping) into its own small array, one slot per (template, grants block) the bake knows can
+  be fed from below. After the barrier, the sim's thread adds the arrays into the companions'
+  counts, and the templates take their turn in decision 237's loop. Decision 197's pattern for
+  averages: no shared write, no atomics, the same counts on any number of threads. A holder that
+  dies or despawns while holding gives its -1, and one spawned already holding its +1; a test
+  recounts every block from the units' `Holds` bits after spawns, deaths and flips and compares.
+  Set aside: atomic increments on the companion (every worker contending for one faction's
+  counter when a famine flips a million units, and a worker writing another entity) and a
+  recount every tick (every unit read for each block even when nothing changed, and a full scan
+  again for each turn of decision 237's loop).
+- **A scope a holder's chain lacks is false there; an error when no holder can reach it**
+  (decided 2026-11-04, decision 241; completes decision 208 as decision 220 does for stats, built
+  in c1d). A `while` written on a template is held by every unit below it (decision 213), and a
+  mixed template (a family over unit types with a faction and others without) may cover holders
+  whose chain has no entry of the scoped section. On those, a condition scoped there is false, so
+  `{ not: ... }` of it is true, and a grant to that receiver goes nowhere. When the sim is built,
+  a `while` with a scope no holder below its template can reach is an error at its line (`scope:
+  faction`: no unit below `families.beast` has a faction), catching the typo or the misplaced
+  `while`. One rule for what isn't there, a stat or a level: no value, no bit. Set aside: an error
+  as soon as one holder lacks the level (a mixed template never carrying a `while` that reads its
+  factions, the data duplicated per faction) and falling back to the nearest level that exists
+  (`scope: faction` silently reading a family, the line no longer saying which entity it means).
+- **c1d builds the flow down from templates; the flow up comes with buildings** (decided
+  2026-11-04, decision 242; splits decision 201's c1d). c1d builds what the data uses today:
+  companions (decision 228), watched averages and their zones (decisions 197 and 239), templates
+  evaluated before their units in the tick (decision 237), units reading their templates through
+  the link (decision 238) and scopes a chain lacks (decision 241), with `factions.skeleton`'s
+  `fear` while the faction is furious on average as its user in `run`. Grants up to a template
+  (decision 211's holders, decision 240's per-worker counts, decision 237's loop back up) wait for
+  their first user, the goblin market (`grants: { scope: faction }`), when buildings come; until
+  then the loader reads them and reports them as not in the sim yet, as now. Set aside: both flows
+  in c1d (the up flow, its counts and the deaths and spawns they must get right, with no user in
+  `run`: decision 147's set-aside) and a placeholder upward grant in `GD.yaml` (a rule invented
+  for the code, to remove when the market comes).
+- **`run` shows templates as it shows units: table, events and a trait list** (decided
+  2026-11-04, decision 243; extends decisions 157, 163 and 178, built in c1d). The table every
+  few ticks gains one column per watched average, named by its template and stat (`skeleton
+  happiness`), with its value and zone (`8.5 % furious`, or `no units`, decision 239); only
+  watched averages get one, so the table stays narrow. `--events` prints each template's zone
+  changes beside the units' (`tick 640: factions.skeleton enters furious`). `--template
+  factions.skeleton` prints that template's trait list at the end, in `--unit`'s format: its
+  zones and the `while`s it holds, each with its source; `--unit` already shows a granted `fear`
+  with its. Set aside: `--template` alone (when the faction turned furious, or whether it
+  flickered, unseen without rerunning) and the events alone (no value between changes, and the
+  template's traits not shown).
+- **Every entry with a prefab gets a companion, made when the sim is built** (decided 2026-11-04,
+  decision 244; settles which templates decision 228 means). Every unit type, faction and family
+  gets its companion, read or not, so the link (decision 238) is whole: each level up a chain has
+  one, and no read checks for a missing one. A decree on any faction or a `scope: type` read later
+  needs no new rule. The cost is a few dozen nearly empty entities: their bits, and an average's
+  slots only where one is watched. Gauges' prefabs hold units' zones, no template's state: they
+  get none. Made before the prefabs, in the data's order, so each prefab links to them as it's
+  made. For saves: a companion's state (`Loum::LiveTraits`) is saved and the companion named by
+  its entry's key; the link holds Flecs ids, so it's static on the prefab and rebuilt with it
+  whenever a sim is made or loaded, never saved (decision 72). Set aside: companions only for the entries something reads in
+  play (holes in the link, and which entities exist, so what a save holds, changing with each
+  reader added to the data) and companions made on first use (entities created mid-tick, maybe
+  from a worker, their ids depending on the order of play).
+- **c1d is built in three steps** (decided 2026-11-04, decision 245; with decision 242's scope).
+  c1d-1, companions and the link (decisions 228, 238 and 244): a companion per entry at sim build
+  and each prefab's shared link to those up its chain, no behaviour changed, tested by structure
+  (every link present, the same ids on every run). c1d-2, watched averages and their zones
+  (decisions 197 and 239): the threshold pass's per-worker sums, the sim's thread dividing and
+  giving each companion its zones, `no units` when empty, and `run`'s columns and template events
+  (decision 243), the skeleton faction turning furious in `run`. c1d-3, units reading their
+  templates (decisions 237, 238 and 241): scoped conditions reading the companions once a chunk,
+  templates evaluated before their units, a scope a chain lacks false there and an error when no
+  holder reaches it, and `--template`, skeletons gaining `fear` while their faction is furious.
+  Each step reviewed and committed, all tests passing. Set aside: two steps (structure and
+  behaviour reviewed together in the first) and one (c1's largest diff, a mistake in the
+  companions found only once everything depends on them).
+- **A scoped read notices a flip through a snapshot per prefab** (decided 2026-11-04, decision
+  246; completes decision 224 for scopes, built in c1d-3). A condition scoped to a template
+  (`has: furious, scope: faction`) tests that level's bits alone, which are in neither the unit's
+  bits nor `Seen`. The `while` service keeps, per prefab, the companion bits it last evaluated
+  that prefab's units against: one snapshot per prefab, since all its units share the same
+  companions. When a linked companion's bits differ from it, the units of that prefab whose
+  `while`s read a flipped trait at that scope are re-evaluated, through the dependency index
+  keyed by scope and trait, within decision 237's loop; then the snapshot takes the new bits. A
+  few words a prefab, a dozen prefabs. Set aside: each unit's `Seen` widened to every scoped
+  level (four times the bits a million times over, for what a prefab's units all share) and every
+  unit below a template re-evaluated on any change of its companion (decision 200's set-aside:
+  `while`s that don't read the faction re-evaluated too).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -129,7 +129,8 @@ public sealed class ConditionOp
     /// dump, the inspector and the tests show. Null when the operations don't leave exactly one
     /// truth.
     /// </summary>
-    internal static string? Text(IReadOnlyList<ConditionOp> ops, GameData data)
+    /// <param name="design">In design units (decision 226), <c>at_least: 90 %</c>, rather than sim units.</param>
+    internal static string? Text(IReadOnlyList<ConditionOp> ops, GameData data, bool design)
     {
         var stack = new Stack<string>();
         foreach (var op in ops)
@@ -137,7 +138,7 @@ public sealed class ConditionOp
             if (op.IsLeaf)
             {
                 var scope = op.Scope is { Kind: not WhileScope.ScopeKind.Self } s ? $", scope: {s.Text(data)}" : "";
-                stack.Push($"{{ {op.Leaf(data)}{scope} }}");
+                stack.Push($"{{ {op.Leaf(data, design)}{scope} }}");
                 continue;
             }
             var count = op.Code == ConditionCode.Not ? 1 : op.Count;
@@ -163,8 +164,9 @@ public sealed class ConditionOp
         [.. ValueEnumerable.Range(0, data.Ids<TraitEntry>().Length).Select(i => data.KeyAt(typeof(TraitEntry), i))];
 
     // A leaf's own key and value: `has: furious`, `is: factions.goblin`, `stat: needs.joy, at_least: 8000`.
-    private string Leaf(GameData data)
+    private string Leaf(GameData data, bool design)
     {
+        string Bound(long value) => design ? DesignUnits.Percent(value) : DataDump.Number(value);
         var traits = TraitKeys(data);
         return Code switch
         {
@@ -182,8 +184,8 @@ public sealed class ConditionOp
                     .ToArray()
             ),
             _ =>
-                $"stat: {Threshold.Stat}, {(Code == ConditionCode.AtLeast ? "at_least" : "below")}: {DataDump.Number(Threshold.Bound)}"
-                    + (Threshold.Margin == 0 ? "" : $", margin: {DataDump.Number(Threshold.Margin)}"),
+                $"stat: {Threshold.Stat}, {(Code == ConditionCode.AtLeast ? "at_least" : "below")}: {Bound(Threshold.Bound)}"
+                    + (Threshold.Margin == 0 ? "" : $", margin: {Bound(Threshold.Margin)}"),
         };
     }
 }
@@ -238,6 +240,10 @@ public sealed class WhileRule
         rule.When.AsValueEnumerable().All(static op => op.Scope is null or { Kind: WhileScope.ScopeKind.Self })
         && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
 
-    /// <summary>The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>.</summary>
-    internal string Text(GameData data) => $"when {ConditionOp.Text(When, data) ?? "(broken condition)"}";
+    /// <summary>
+    /// The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>; its
+    /// thresholds in design units when <paramref name="design"/> (decision 226), else in sim units.
+    /// </summary>
+    internal string Text(GameData data, bool design) =>
+        $"when {ConditionOp.Text(When, data, design) ?? "(broken condition)"}";
 }

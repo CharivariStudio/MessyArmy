@@ -48,4 +48,56 @@ public class DesignUnitsTests
     [InlineData(0.01, UnitKind.TilesPerSecond)]
     public void Values_that_are_not_whole_sim_units_are_rejected(double value, UnitKind kind) =>
         Assert.False(DesignUnits.TryConvert((decimal)value, kind, 20, out _));
+
+    [Theory]
+    [InlineData(9000, UnitKind.Percent, "90 %")]
+    [InlineData(50, UnitKind.Percent, "0.5 %")]
+    [InlineData(-500, UnitKind.Percent, "-5 %")]
+    [InlineData(1500, UnitKind.Tiles, "1.5 tiles")]
+    [InlineData(125, UnitKind.TilesPerSecond, "2.5 tiles/s")]
+    [InlineData(10, UnitKind.Integer, "10")]
+    public void Values_print_back_in_their_design_unit(long simValue, UnitKind kind, string expected) =>
+        Assert.Equal(expected, DesignUnits.Format(simValue, kind, 20));
+
+    [Fact]
+    public void A_percent_prints_without_a_tick_rate() => Assert.Equal("-12.5 %", DesignUnits.Percent(-1250));
+
+    [Theory]
+    [InlineData(6000, "5 m")] // whole minutes
+    [InlineData(1200, "1 m")]
+    [InlineData(200, "10 s")]
+    [InlineData(1800, "90 s")] // not whole minutes: seconds
+    [InlineData(10, "0.5 s")]
+    [InlineData(0, "0 s")]
+    public void Durations_print_in_the_largest_exact_unit(long ticks, string expected) =>
+        Assert.Equal(expected, DesignUnits.Duration(ticks, 20));
+
+    [Theory]
+    [InlineData("0.1", "0.1")]
+    [InlineData("0.05", "0.05")]
+    [InlineData("0.0333333", "0.033")] // two significant digits
+    [InlineData("0.00166666", "0.0017")] // a slow rate never reads 0 (decision 236)
+    [InlineData("12.345", "12.35")] // at least two decimals
+    [InlineData("3", "3")]
+    [InlineData("-0.0333333", "-0.033")]
+    [InlineData("0", "0")]
+    [InlineData("0.00000000000000123456", "0.0000000000000012")] // past 12 decimals: still not 0
+    [InlineData("0.0000000000000000000000000001", "0.0000000000000000000000000001")] // decimal's smallest: 28 places, no throw
+    public void A_per_second_figure_keeps_two_significant_digits(string value, string expected) =>
+        Assert.Equal(
+            expected,
+            DesignUnits.PerSecond(decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture))
+        );
+
+    [Theory]
+    [InlineData(50, 100, UnitKind.Percent, "0.5 % every 5 s (0.1 %/s)")]
+    [InlineData(100, 600, UnitKind.Percent, "1 % every 30 s (0.033 %/s)")]
+    [InlineData(3, 1200, UnitKind.Integer, "3 every 1 m (0.05/s)")]
+    [InlineData(0, 1, UnitKind.Percent, "0 % every 0.05 s (0 %/s)")] // never
+    public void A_rate_prints_as_written_then_per_second(long amount, long every, UnitKind kind, string expected) =>
+        Assert.Equal(expected, DesignUnits.Rate(new Loum.Values.Rate(amount, every), kind, 20));
+
+    [Fact]
+    public void A_rate_with_no_time_prints_as_written_alone() =>
+        Assert.Equal("1 % every 0 s", DesignUnits.Rate(new Loum.Values.Rate(100, 0), UnitKind.Percent, 20));
 }

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Loum.Authoring;
 
 /// <summary>
@@ -374,7 +372,7 @@ public sealed class GameData
     /// </summary>
     public string Dump()
     {
-        var dump = new DataDump(this);
+        var dump = new DataDump(this, design: false); // decision 116: the bake compares exact integers
         foreach (var word in Words)
         {
             if (word.KeyedBy is not null)
@@ -1254,17 +1252,13 @@ public sealed class GameData
                         on = On(on, Read(raw, on ^ negated));
                     if (On(on, Read(raw, on ^ negated)) == on)
                         continue;
-                    return $"`{rule.Text(this)}`: its grants move `{sw.Stat}` by {Percent(Read(raw, true) - Read(raw, false))} at {Percent(Read(raw, false))}, past its margin of {Percent(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
+                    return $"`{rule.Text(this, design: true)}`: its grants move `{sw.Stat}` by {DesignUnits.Percent(Read(raw, true) - Read(raw, false))} at {DesignUnits.Percent(Read(raw, false))}, past its margin of {DesignUnits.Percent(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
                 }
             }
         }
 
         return null;
     }
-
-    // A % stat's sim units in its design unit: 9000 is `90 %`.
-    private static string Percent(long simValue) =>
-        string.Create(CultureInfo.InvariantCulture, $"{simValue / 100m:0.##} %");
 
     /// <summary>The most `while` steps a chain may take: all settle within the tick (decision 223).</summary>
     internal const int MaxChain = 8;
@@ -1353,7 +1347,7 @@ public sealed class GameData
     /// block writing it, <c>when { has: furious }, from brute (families)</c>.
     /// </summary>
     internal string WhileSource(WhileRule rule, Type section, int index) =>
-        $"{rule.Text(this)}, from {KeyAt(section, index)} ({Shape(section).Key})";
+        $"{rule.Text(this, design: true)}, from {KeyAt(section, index)} ({Shape(section).Key})";
 
     /// <summary>
     /// The modifiers a holding <c>while</c>'s grants to the unit write themselves, one line each,
@@ -1368,7 +1362,7 @@ public sealed class GameData
             foreach (var modifier in grant.Traits.Modifiers)
             {
                 if (modifier.Stat.Shape is not null) // a word not implemented yet: new, not shown
-                    yield return new TraitLine($"modifier: {modifier}", source, [], false);
+                    yield return new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], false);
             }
         }
     }
@@ -1453,7 +1447,7 @@ public sealed class GameData
         foreach (var modifier in traits.Modifiers)
         {
             if (modifier.Stat.Shape is not null)
-                lines.Add(new TraitLine($"modifier: {modifier}", source, [], repeat));
+                lines.Add(new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], repeat));
         }
         // Decision 196: each `while`, its grants below it (they're held only while it's true: never replacing).
         foreach (var rule in traits.Whiles)
@@ -1468,7 +1462,7 @@ public sealed class GameData
                 else
                     granted.Add(new TraitLine($"to {grant.Receiver.Text(this)}", source, block, false));
             }
-            lines.Add(new TraitLine($"while: {rule.Text(this)}", source, granted, false));
+            lines.Add(new TraitLine($"while: {rule.Text(this, design: true)}", source, granted, false));
         }
         var ids = Ids<TraitEntry>().ToArray();
         foreach (var (trait, _) in traits.Includes)
@@ -1494,13 +1488,13 @@ public sealed class GameData
         return union;
     }
 
-    // Each word's values, one line per word or key: (`needs.hunger`, `needs.hunger: start 8000, decay 100 every 200`).
+    // Each word's values in design units, one line per word or key: (`needs.hunger`, `needs.hunger: start 80 %, decay 1 % every 10 s (0.1 %/s)`).
     private List<(string Label, string Text)> WordLines(TraitsData traits)
     {
         var lines = new List<(string, string)>();
         foreach (var word in Words)
         {
-            var dump = new DataDump(this);
+            var dump = new DataDump(this, design: true); // decision 226: what people read
             word.Dump(traits, word.Key, dump);
             var fields = new List<(string Label, List<string> Values)>();
             foreach (var line in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))

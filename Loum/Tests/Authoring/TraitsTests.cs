@@ -236,7 +236,7 @@ public sealed class TraitsTests
         Assert.Equal(
             [
                 ("mobile: speed 3", "own", false, 0),
-                ("moods.calm: start 5000", "own", false, 0),
+                ("moods.calm: start 50 %", "own", false, 0),
                 ("glutton", "included", false, 2),
                 ("mobile: speed 2", "brute (families)", true, 0),
             ],
@@ -247,8 +247,58 @@ public sealed class TraitsTests
         var bigAppetite = glutton[1];
         Assert.Equal(("big_appetite", "included by glutton"), (bigAppetite.Text, bigAppetite.Source));
         Assert.Equal(
-            [("moods.calm: start 7000", true), ("moods.grit: start 2000", false)],
+            [("moods.calm: start 70 %", true), ("moods.grit: start 20 %", false)],
             bigAppetite.Children.AsValueEnumerable().Select(static l => (l.Text, l.Replaced)).ToArray()
+        );
+    }
+
+    // Decisions 226, 227, 235 and 236: a % with its unit, a rate as written then per second, a
+    // threshold and a modifier as the YAML writes them.
+    private static GameData WithUnits() =>
+        TestSims.Load(
+            Base.Replace(
+                "moods: { calm: { start: 50 } }",
+                "moods: { calm: { start: 50, decay: { amount: 0.5, every: 5s } }, grit: { start: 2.5, decay: { amount: 1, every: 10m } } }, while: [ { when: { stat: moods.calm, at_least: 90, margin: 2 }, grants: { modifiers: [ { stat: moods.grit, flat: 5 } ] } } ]",
+                StringComparison.Ordinal
+            )
+        );
+
+    [Fact]
+    public void A_trait_tree_shows_design_units()
+    {
+        var own = WithUnits()
+            .TraitTree("units", "grunt")!
+            .AsValueEnumerable()
+            .Where(static l => l.Source == "own")
+            .ToArray(); // !: grunt is there
+
+        Assert.Equal(
+            [
+                "mobile: speed 3",
+                "moods.calm: start 50 %, decay 0.5 % every 5 s (0.1 %/s)",
+                "moods.grit: start 2.5 %, decay 1 % every 10 m (0.0017 %/s)",
+                "while: when { stat: moods.calm, at_least: 90 %, margin: 2 % }",
+            ],
+            own.AsValueEnumerable().Select(static l => l.Text).ToArray()
+        );
+        Assert.Equal("modifier: moods.grit flat 5 %", Assert.Single(own[^1].Children).Text);
+    }
+
+    [Fact]
+    public void The_dump_keeps_sim_units()
+    {
+        var dump = WithUnits().Dump(); // decision 116: the bake compares exact integers
+
+        Assert.Contains("units.grunt.traits.moods.calm.decay: 50 every 100\n", dump, StringComparison.Ordinal);
+        Assert.Contains(
+            "units.grunt.traits.while[0]: when { stat: moods.calm, at_least: 9000, margin: 200 }\n",
+            dump,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "units.grunt.traits.while[0].grants[0].modifiers: moods.grit flat 500\n",
+            dump,
+            StringComparison.Ordinal
         );
     }
 

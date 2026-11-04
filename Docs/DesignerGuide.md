@@ -141,7 +141,10 @@ The rules, all checked by `check` at their line:
 To see what an entry ends up with, and where each word comes from:
 `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each line says its source (its
 own, a named trait, or an entry up its `is` chain), and what something nearer the unit replaces
-is marked `replaced`.
+is marked `replaced`. Values read as you write them, with their units: `start 50 %`, a threshold
+`at_least: 90 %`, a modifier `flat 5 %`. A rate shows what you wrote, then the same per second so
+two rates compare at a glance: `decay 0.5 % every 5 s (0.1 %/s)`. Its time reads in minutes when
+it's a whole number of them, so `every: 60s` shows as `every 1 m`.
 
 ### `modifiers`: changing a stat
 

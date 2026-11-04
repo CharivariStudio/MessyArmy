@@ -1911,6 +1911,23 @@ back into C# everywhere.
   at a glance. Set aside: as written alone (`1 % every 2 s` against `3 % every 5 s` not
   comparable at a glance) and per second alone (not what was written, and a slow rate reading
   `0.003 %/s`).
+- **A rate's time is rebuilt from its ticks, in the largest exact unit** (decided 2026-11-04,
+  decision 235; settles how decision 227's "as written" is printed). The printer turns a rate's
+  ticks back into seconds with the sim's tick rate, then into minutes when the time is a whole
+  number of them: 6000 ticks at 20 per second print `5 m`, 200 print `10 s`, 90 s stays `90 s`.
+  A value from the data, one a modifier changed in play and one procedural content generated
+  print alike, and the runtime keeps no text for display. Only the spelling can differ from the
+  YAML's (`every: 60s` prints `1 m`), never the time. Set aside: each value's YAML text kept and
+  printed verbatim (strings carried for display, and a second path anyway for values with no
+  text) and seconds always (`5m` reading `300 s`, harder to find in the data).
+- **A rate's per-second figure keeps two significant digits** (decided 2026-11-04, decision 236;
+  amends decision 227's "at most two decimals"). The figure beside a rate is rounded to two
+  significant digits, with at least two decimals, trailing zeros dropped: today's rates read
+  `0.05`, `0.1`, `0.2` and `0.033 %/s`, and a slow one, 1 % every 10 m, `0.0017 %/s`, never `0`.
+  Every line stays per second, the unit the data's other rates use, so two rates compare at a
+  glance. Set aside: at most two decimals (a rate slower than 1 % every 200 s reading `0 %/s`)
+  and per minute (round figures today, but large ones for fast rates later, and a unit apart from
+  the data's per-second rates).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

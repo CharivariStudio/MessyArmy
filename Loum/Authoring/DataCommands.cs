@@ -121,10 +121,11 @@ public static class DataCommands
             return 1;
         }
         output.WriteLine(entry);
-        WriteLines(tree, 1, output);
+        WriteTraits(tree, output);
         return 0;
     }
 
+    // Where the sources start: past the longest line of the list, at least this far.
     private const int TraitColumn = 56;
 
     /// <summary>Writes a trait list as <c>traits</c> does: one line each, indented by depth, its source in a column.</summary>
@@ -132,18 +133,25 @@ public static class DataCommands
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentNullException.ThrowIfNull(output);
-        WriteLines(lines, 1, output);
+        WriteLines(lines, 1, Math.Max(TraitColumn, Widest(lines, 1)), output);
     }
 
-    private static void WriteLines(IReadOnlyList<TraitLine> lines, int depth, TextWriter output)
+    // The widest line of the list, indented as it's written.
+    private static int Widest(IReadOnlyList<TraitLine> lines, int depth)
+    {
+        var widest = 0;
+        foreach (var line in lines)
+            widest = Math.Max(widest, Math.Max(depth * 2 + line.Text.Length, Widest(line.Children, depth + 1)));
+        return widest;
+    }
+
+    private static void WriteLines(IReadOnlyList<TraitLine> lines, int depth, int column, TextWriter output)
     {
         foreach (var line in lines)
         {
             var text = new string(' ', depth * 2) + line.Text;
-            output.WriteLine(
-                $"{text.PadRight(TraitColumn)} {line.Source}{(line.Replaced ? ", replaced" : "")}".TrimEnd()
-            );
-            WriteLines(line.Children, depth + 1, output);
+            output.WriteLine($"{text.PadRight(column)} {line.Source}{(line.Replaced ? ", replaced" : "")}".TrimEnd());
+            WriteLines(line.Children, depth + 1, column, output);
         }
     }
 

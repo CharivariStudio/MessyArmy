@@ -46,6 +46,12 @@ public sealed record Modifier
     public long Percent { get; }
 
     /// <summary>The modifier as the data writes it, in sim units, the same on every machine: <c>needs.hunger.decay percent 50</c>.</summary>
-    public override string ToString() =>
-        $"{Stat}{(Part == StatPart.Value ? "" : "." + Part.ToString().ToLowerInvariant())} {(Flat != 0 ? "flat " + DataDump.Number(Flat) : "percent " + DataDump.Number(Percent))}";
+    public override string ToString() => Text(design: false);
+
+    /// <summary>
+    /// The modifier as the data writes it: <c>needs.happiness flat 500</c>, or in design mode
+    /// (decision 226) <c>needs.happiness flat 5 %</c>, a word of stats being in % (decision 160).
+    /// </summary>
+    internal string Text(bool design) =>
+        $"{Stat}{(Part == StatPart.Value ? "" : "." + Part.ToString().ToLowerInvariant())} {(Flat != 0 ? "flat " + (design ? DesignUnits.Percent(Flat) : DataDump.Number(Flat)) : "percent " + DataDump.Number(Percent))}";
 }

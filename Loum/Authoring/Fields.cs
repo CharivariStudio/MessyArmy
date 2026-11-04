@@ -223,7 +223,7 @@ internal sealed class NumberField<T>(
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is { } number)
-            dump.Line($"{path}.{Name}", DataDump.Number(number));
+            dump.Line($"{path}.{Name}", dump.Value(number, kind));
     }
 
     internal override string? Code(in T source, ContentCode code) =>
@@ -250,7 +250,7 @@ internal sealed class RateField<T>(
     internal override void Dump(in T source, string path, DataDump dump)
     {
         if (get(in source) is { } rate)
-            dump.Line($"{path}.{Name}", $"{DataDump.Number(rate.Amount)} every {DataDump.Number(rate.Every)}");
+            dump.Line($"{path}.{Name}", dump.Rate(rate, kind));
     }
 
     internal override string? Code(in T source, ContentCode code) =>
@@ -277,25 +277,27 @@ internal sealed class RateField<T>(
         else
             reader.Diagnostics.Error(key.Range, $"`{Name}` needs `every`.");
         // Decision 151: a stat's 32-bit columns hold a rate up to Limits.Bound, in amount and in ticks;
-        // past it, an error here, at its line, rather than when a sim is made.
+        // past it, an error here, at its line, rather than when a sim is made. Said in design units
+        // (decision 226); a duration is read only with the tick rate, so `every` has one.
+        var tps = reader.TicksPerSecond ?? 1;
         if (amount is { } big and (> Limits.Bound or < -Limits.Bound) && map.Get("amount") is { } bigNode)
         {
             reader.Diagnostics.Error(
                 bigNode.Range,
-                $"`amount` is at most {Limits.Bound} in sim units, either way (decision 151): this one is {big}."
+                $"`amount` is at most {DesignUnits.Format(Limits.Bound, kind, tps)}, either way (decision 151): this one is {DesignUnits.Format(big, kind, tps)}."
             );
             amount = null;
         }
-        if (every is > Limits.Bound && map.Get("every") is { } longNode)
+        if (every is { } e and > Limits.Bound && map.Get("every") is { } longNode)
         {
             reader.Diagnostics.Error(
                 longNode.Range,
-                $"`every` is at most {Limits.Bound} ticks (decision 151): this one is {every} ticks."
+                $"`every` is at most {DesignUnits.Duration(Limits.Bound, tps)} (decision 151): this one is {DesignUnits.Duration(e, tps)}."
             );
             every = null;
         }
-        if (amount is { } a && every is { } e)
-            set(ref target, new Rate(a, e));
+        if (amount is { } a && every is { } ticks)
+            set(ref target, new Rate(a, ticks));
     }
 }
 
@@ -365,7 +367,7 @@ internal sealed class NameMapField<T>(
         if (map.Count == 0)
             dump.Line($"{path}.{Name}", "{}");
         foreach (var (key, value) in map)
-            dump.Line($"{path}.{Name}.{DataDump.Key(key)}", DataDump.Number(value));
+            dump.Line($"{path}.{Name}.{DataDump.Key(key)}", dump.Value(value, kind));
     }
 
     internal override string? Code(in T source, ContentCode code)

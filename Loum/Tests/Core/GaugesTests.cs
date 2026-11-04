@@ -284,7 +284,7 @@ public sealed class GaugesTests
 
         Assert.Same(data.Find<TraitEntry>("serene"), serene);
         Assert.Equal(
-            ["modifier: moods.grit flat 500"],
+            ["modifier: moods.grit flat 5 %"],
             data.TraitTree(serene).AsValueEnumerable().Select(static l => l.Text).ToArray()
         );
         Assert.Throws<ArgumentOutOfRangeException>(() => data.ZoneTrait(data.Find<GaugeEntry>("moods.calm"), 3));
@@ -355,7 +355,7 @@ public sealed class GaugesTests
         var lines = sim.TraitsOf(watcher!.Seen[0].Change.Entity); // !: Add ran the factory
 
         Assert.Equal(("serene", "zone of moods.calm"), (lines[^1].Text, lines[^1].Source));
-        Assert.Equal("modifier: moods.grit flat 500", lines[^1].Children[0].Text);
+        Assert.Equal("modifier: moods.grit flat 5 %", lines[^1].Children[0].Text);
         Assert.Equal(lines.Count - 1, sim.TraitsOf(sim.Content.PrefabOf(data.Find<UnitEntry>("sage"))).Count); // the prefab is in no zone
     }
 

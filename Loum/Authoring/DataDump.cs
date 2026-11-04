@@ -18,7 +18,12 @@ namespace Loum.Authoring;
 /// units.goblin.look.name: text "Goblin"
 /// </code>
 /// </example>
-internal sealed class DataDump(GameData data)
+/// <remarks>
+/// In design mode (decision 226), numbers, rates, conditions and modifiers are printed in their
+/// design units instead, <c>needs.hunger.decay: 0.5 % every 5 s (0.1 %/s)</c>: the trait list's
+/// lines, never the bake's comparison.
+/// </remarks>
+internal sealed class DataDump(GameData data, bool design)
 {
     private readonly StringBuilder _text = new();
 
@@ -37,6 +42,19 @@ internal sealed class DataDump(GameData data)
 
     /// <summary>A whole number as the dump writes it: plain, in sim units.</summary>
     public static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>True in design mode: values in their design units, for people (decision 226).</summary>
+    public bool Design { get; } = design;
+
+    /// <summary>A number of <paramref name="kind"/>: in sim units, or in its design unit in design mode.</summary>
+    public string Value(long simValue, UnitKind kind) =>
+        Design ? DesignUnits.Format(simValue, kind, Data.TicksPerSecond) : Number(simValue);
+
+    /// <summary>A rate whose amount is of <paramref name="kind"/>: <c>50 every 100</c>, or in design mode as written then per second.</summary>
+    public string Rate(Values.Rate rate, UnitKind kind) =>
+        Design
+            ? DesignUnits.Rate(rate, kind, Data.TicksPerSecond)
+            : $"{Number(rate.Amount)} every {Number(rate.Every)}";
 
     /// <summary>A line holding one value.</summary>
     public void Line(string path, string value) => _text.Append(path).Append(": ").Append(value).Append('\n');
@@ -61,7 +79,7 @@ internal sealed class DataDump(GameData data)
         var modifiers = traits
             .Modifiers.AsValueEnumerable()
             .Where(static m => m.Stat.Shape is not null) // a word not implemented yet: new, not data (decision 169)
-            .Select(static m => m.ToString())
+            .Select(m => m.Text(Design))
             .JoinToString("; ");
         if (modifiers.Length > 0)
             Line($"{path}.modifiers", modifiers);
@@ -69,7 +87,7 @@ internal sealed class DataDump(GameData data)
         for (var i = 0; i < traits.Whiles.Count; i++)
         {
             var rule = traits.Whiles[i];
-            Line($"{path}.while[{i}]", rule.Text(Data));
+            Line($"{path}.while[{i}]", rule.Text(Data, Design));
             for (var g = 0; g < rule.Grants.Count; g++)
             {
                 var grant = rule.Grants[g];

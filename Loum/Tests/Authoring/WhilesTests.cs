@@ -61,7 +61,7 @@ public sealed class WhilesTests
     private static string When(string condition)
     {
         var data = TestSims.Load(Family($"{{ when: {condition}, grants: {{ include: [fury] }} }}"));
-        return ConditionOp.Text(Rule(data).When, data)!; // !: a condition read leaves one truth
+        return ConditionOp.Text(Rule(data).When, data, design: false)!; // !: a condition read leaves one truth
     }
 
     [Theory]
@@ -327,7 +327,7 @@ public sealed class WhilesTests
         var data = TestSims.Load(text);
 
         var rule = Assert.Single(data.TraitsOf(typeof(UnitEntry), 0)!.Whiles); // !: the grunt writes `traits`
-        Assert.Equal("when { min: serene }", rule.Text(data));
+        Assert.Equal("when { min: serene }", rule.Text(data, design: false));
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public sealed class WhilesTests
         // The type's block under a line naming it; the unit's own (self) directly below the `while`.
         Assert.Equal(["to type", "calm_down"], line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray());
         Assert.Equal(
-            ["modifier: moods.calm flat 500", "berserk"],
+            ["modifier: moods.calm flat 5 %", "berserk"],
             line.Children[0].Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
         );
     }
@@ -546,19 +546,19 @@ public sealed class WhilesTests
     // Decision 221: a grant pushing the stat it reads back out by more than the margin.
     [InlineData(
         "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, flat: -5 } ] } }",
-        "`when { stat: moods.calm, at_least: 6000, margin: 200 }`: its grants move `moods.calm` by -5 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "`when { stat: moods.calm, at_least: 60 %, margin: 2 % }`: its grants move `moods.calm` by -5 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
         "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, percent: -10 } ] } }",
-        "`when { stat: moods.calm, at_least: 6000, margin: 200 }`: its grants move `moods.calm` by -6 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "`when { stat: moods.calm, at_least: 60 %, margin: 2 % }`: its grants move `moods.calm` by -6 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
         "{ when: { not: { stat: moods.calm, at_least: 60, margin: 2 } }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }",
-        "`when { not: { stat: moods.calm, at_least: 6000, margin: 200 } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "`when { not: { stat: moods.calm, at_least: 60 %, margin: 2 % } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
         "{ when: { stat: moods.calm, below: 20 }, grants: { include: [calm_down] } }",
-        "`when { stat: moods.calm, below: 2000 }`: its grants move `moods.calm` by 0.95 % at 19.05 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "`when { stat: moods.calm, below: 20 % }`: its grants move `moods.calm` by 0.95 % at 19.05 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // calm_down's +5 %, through its include
     [InlineData(
         "{ when: { has: serene }, grants: { modifiers: [ { stat: moods.calm, flat: -1 } ] } }",
@@ -574,7 +574,7 @@ public sealed class WhilesTests
     )] // a range's lower end
     [InlineData(
         "{ when: { not: { any: [ { stat: moods.calm, at_least: 60, margin: 2 }, { has: fury } ] } }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }",
-        "`when { not: { any: [{ stat: moods.calm, at_least: 6000, margin: 200 }, { has: fury }] } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "`when { not: { any: [{ stat: moods.calm, at_least: 60 %, margin: 2 % }, { has: fury }] } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // `not any` is an `all` of `not`s: the threshold decides
     public void A_while_that_would_flicker_through_its_own_stat_is_refused(string item, string message) =>
         Assert.Contains(message, Errors(Family(item)));

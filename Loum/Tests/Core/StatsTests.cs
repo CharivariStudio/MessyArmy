@@ -407,15 +407,15 @@ public sealed class StatsTests
     [Theory]
     [InlineData(
         "{ amount: 1, every: 999999999s }",
-        "`every` is at most 1073741823 ticks (decision 151): this one is 19999999980 ticks."
+        "`every` is at most 53687091.15 s (decision 151): this one is 999999999 s."
     )]
     [InlineData(
         "{ amount: 1073741824, every: 1s }",
-        "`amount` is at most 1073741823 in sim units, either way (decision 151): this one is 1073741824."
+        "`amount` is at most 1073741823, either way (decision 151): this one is 1073741824."
     )]
     [InlineData(
         "{ amount: -9223372036854775808, every: 1s }",
-        "`amount` is at most 1073741823 in sim units, either way (decision 151)"
+        "`amount` is at most 1073741823, either way (decision 151)"
     )]
     public void A_rate_past_what_a_stat_holds_is_an_error_at_its_line(string rate, string error)
     {

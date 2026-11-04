@@ -154,7 +154,7 @@ public sealed partial class GameDataFileTests
         Assert.Contains(
             load.Diagnostics,
             static d =>
-                d.Message.StartsWith("`every` is at most 1073741823 ticks (decision 151)", StringComparison.Ordinal)
+                d.Message.StartsWith("`every` is at most 53687091.15 s (decision 151)", StringComparison.Ordinal)
         );
     }
 }

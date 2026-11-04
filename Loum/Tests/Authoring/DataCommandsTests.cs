@@ -149,6 +149,25 @@ public sealed class DataCommandsTests : IDisposable
         );
     }
 
+    [Fact]
+    public void Traits_moves_the_sources_past_a_line_longer_than_their_column()
+    {
+        Write(
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n"
+                + "units:\n  grunt: { is: orc, traits: { mobile: { speed: 2 }, moods: { calm: { start: 50, decay: { amount: 0.25, every: 10s } } } } }\n"
+        );
+
+        var (code, output) = Run("traits", _folder.FullName, "units.grunt");
+
+        Assert.Equal(0, code);
+        var lines = output.TrimEnd().Split('\n');
+        Assert.Equal("  moods.calm: start 50 %, decay 0.25 % every 10 s (0.025 %/s) own", lines[2]);
+        Assert.Equal(
+            lines[2].LastIndexOf(" own", StringComparison.Ordinal),
+            lines[1].LastIndexOf(" own", StringComparison.Ordinal)
+        ); // lined up
+    }
+
     [Theory]
     [InlineData("units.nobody")]
     [InlineData("grunt")]

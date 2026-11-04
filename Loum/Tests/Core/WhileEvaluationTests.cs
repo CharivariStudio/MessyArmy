@@ -294,8 +294,8 @@ public sealed class WhileEvaluationTests
         Assert.Equal(8_600, Read(sim, data, sage, "ease"));
         Assert.Equal(
             [
-                ("modifier: moods.ease flat 300", "when { has: serene }, from brute (families)"),
-                ("modifier: moods.ease flat 300", "when { not: { has: raging } }, from brute (families)"),
+                ("modifier: moods.ease flat 3 %", "when { has: serene }, from brute (families)"),
+                ("modifier: moods.ease flat 3 %", "when { not: { has: raging } }, from brute (families)"),
             ],
             Granted(sim, sage)
         );
@@ -527,7 +527,7 @@ public sealed class WhileEvaluationTests
         var error = Assert.Throws<InvalidOperationException>(() => New(data));
 
         Assert.EndsWith(
-            ": `when { stat: moods.ease, at_least: 5000 }`: `moods.ease` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
+            ": `when { stat: moods.ease, at_least: 50 % }`: `moods.ease` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
             error.Message,
             StringComparison.Ordinal
         );

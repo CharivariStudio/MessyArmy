@@ -154,7 +154,7 @@ public sealed class ModifiersTests
             .Select(static l => l.Children[0].Children[0])
             .ToArray();
         Assert.Equal(
-            [("modifier: moods.calm flat 400", false), ("modifier: moods.calm flat 400", true)],
+            [("modifier: moods.calm flat 4 %", false), ("modifier: moods.calm flat 4 %", true)],
             c.AsValueEnumerable().Select(static l => (l.Text, l.Replaced)).ToArray()
         );
     }

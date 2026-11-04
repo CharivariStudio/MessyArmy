@@ -250,7 +250,7 @@ internal sealed class SimContent
                             ? $"with `{_data.KeyAt(section, index)}`"
                             : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
                     throw new InvalidOperationException(
-                        $"{info.Rule!.At}: `{info.Rule.Text(_data)}`: `{threshold.Path}` is on no unit {holders}: this threshold can never be true (decision 220)."
+                        $"{info.Rule!.At}: `{info.Rule.Text(_data, design: true)}`: `{threshold.Path}` is on no unit {holders}: this threshold can never be true (decision 220)."
                     );
                 }
             }
@@ -540,7 +540,7 @@ internal sealed class SimContent
         if (parts.Count != 1)
         {
             throw new InvalidOperationException(
-                $"`{rule.Text(_data)}` doesn't leave one truth: the loader's operations are broken."
+                $"`{rule.Text(_data, design: true)}` doesn't leave one truth: the loader's operations are broken."
             );
         }
         var steps = Fold(
@@ -553,7 +553,7 @@ internal sealed class SimContent
         if (Conditions.Depth([.. steps]) < 0)
         {
             throw new InvalidOperationException(
-                $"`{rule.Text(_data)}` nests more than {Conditions.MaxDepth - 1} conditions deep: write it flatter."
+                $"`{rule.Text(_data, design: true)}` nests more than {Conditions.MaxDepth - 1} conditions deep: write it flatter."
             );
         }
 

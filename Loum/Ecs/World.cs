@@ -483,7 +483,9 @@ public sealed class World : IDisposable
     ~World()
     {
 #if DEBUG
-        Console.Error.WriteLine("Loum: a World was never disposed. Dispose it (`using var world = ...`).");
+        // .NET finalizes an object whose constructor threw too: no handle, no world to report.
+        if (_handle != 0)
+            Console.Error.WriteLine("Loum: a World was never disposed. Dispose it (`using var world = ...`).");
 #endif
         Free();
     }

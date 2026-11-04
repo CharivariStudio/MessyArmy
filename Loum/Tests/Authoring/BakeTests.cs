@@ -154,6 +154,7 @@ public sealed class BakeTests
         Assert.Equal(
             [
                 "BakedContent",
+                "Critters",
                 "Factions",
                 "Families",
                 "Gauges",

@@ -31,6 +31,6 @@ public sealed class GameDefinitionTests
             GameDefinition.Combine(LoumGame.Definition, LoumGame.Definition)
         );
 
-        Assert.StartsWith("The section `factions` is declared by both", error.Message);
+        Assert.StartsWith("The section `critters` is declared by both", error.Message);
     }
 }

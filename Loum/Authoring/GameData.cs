@@ -270,7 +270,8 @@ public sealed class GameData
             .Where(static field => field.Required)
             .Select(static field => $"`{field.Name}`")
             .ToList();
-        if (required.Count > 0 && !set.Unreadable) // a file that can't be read may write it
+        // A file that can't be read may write it; one that writes it with the wrong shape has its error.
+        if (required.Count > 0 && !set.Unreadable && !set.Writes(table.Shape.Key))
         {
             reader.Diagnostics.Error(
                 new SourceRange(set.FirstFile, 1, 1, 1, 1),

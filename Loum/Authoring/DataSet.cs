@@ -32,13 +32,13 @@ internal sealed record DataEntry(string Section, string Id, DataValue Key, DataM
 internal sealed class DataSet
 {
     private readonly Dictionary<string, List<DataEntry>> _entries;
-    private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
+    private readonly Dictionary<string, (DataValue Key, DataMap? Fields)> _singles;
     private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
     private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(
         Dictionary<string, List<DataEntry>> entries,
-        Dictionary<string, (DataValue Key, DataMap Fields)> singles,
+        Dictionary<string, (DataValue Key, DataMap? Fields)> singles,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
         Dictionary<string, SectionLayout> shapes
     )
@@ -114,7 +114,7 @@ internal sealed class DataSet
         List<string> names = [.. sections.AsValueEnumerable().Select(shape => shape.Name)];
 
         var entries = new Dictionary<string, List<DataEntry>>(StringComparer.Ordinal);
-        var singles = new Dictionary<string, (DataValue Key, DataMap Fields)>(StringComparer.Ordinal);
+        var singles = new Dictionary<string, (DataValue Key, DataMap? Fields)>(StringComparer.Ordinal);
         foreach (var shape in sections)
         {
             if (!shape.Single)
@@ -185,12 +185,26 @@ internal sealed class DataSet
     public IReadOnlyList<DataEntry> Entries(string section) =>
         _entries.TryGetValue(section, out var list) ? list : throw Undeclared(section, single: false);
 
-    /// <summary>A section declared as one block, or null if no file writes it.</summary>
+    /// <summary>
+    /// A section declared as one block, or null if no file writes it, or writes it as something
+    /// other than a map of fields (an error at its place: see <see cref="Writes"/>).
+    /// </summary>
     public DataMap? Single(string section)
     {
         if (!_shapes.TryGetValue(section, out var shape) || !shape.Single)
             throw Undeclared(section, single: true);
         return _singles.TryGetValue(section, out var block) ? block.Fields : null;
+    }
+
+    /// <summary>
+    /// True when a file writes the one-block section, even as something other than a map of fields:
+    /// that file's error says what's wrong, so the section isn't also missing.
+    /// </summary>
+    public bool Writes(string section)
+    {
+        if (!_shapes.TryGetValue(section, out var shape) || !shape.Single)
+            throw Undeclared(section, single: true);
+        return _singles.ContainsKey(section);
     }
 
     /// <summary>A section's <c>look_schema</c> (decision 97), or null if no file writes one.</summary>
@@ -208,7 +222,7 @@ internal sealed class DataSet
     private static void AddSingle(
         DataValue key,
         DataNode value,
-        Dictionary<string, (DataValue Key, DataMap Fields)> singles,
+        Dictionary<string, (DataValue Key, DataMap? Fields)> singles,
         Diagnostics diagnostics
     )
     {
@@ -230,6 +244,7 @@ internal sealed class DataSet
                 break;
             default:
                 diagnostics.Error(value.Range, $"`{key.Text}` is a map of fields.");
+                singles.Add(key.Text, (key, null)); // written: not also "no file writes" it
                 break;
         }
     }

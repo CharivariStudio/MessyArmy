@@ -298,6 +298,26 @@ public sealed class GameDataTests
     }
 
     [Fact]
+    public void Sim_written_as_a_value_is_one_error_not_also_missing()
+    {
+        var load = GameData.Load(
+            [
+                (
+                    "a.yaml",
+                    "sim: 20\nunits:\n  grunt: { is: orc, traits: {} }\n"
+                        + "factions:\n  orc: { is: brute, traits: {} }\nfamilies:\n  brute: { traits: {} }\n"
+                ),
+            ],
+            LoumGame.Definition,
+            Assets
+        );
+
+        var error = Assert.Single(load.Diagnostics);
+        Assert.Equal("`sim` is a map of fields.", error.Message);
+        Assert.Null(load.Data);
+    }
+
+    [Fact]
     public void Without_sim_the_data_is_an_error_and_durations_are_not_reported_again()
     {
         var load = GameData.Load(

@@ -758,15 +758,23 @@ public sealed class GameData
 
     // Every entry's own block of words, in the sections' order, then the entries' (D2: never a
     // dictionary's order, so what's reported comes the same way every time).
-    private List<TraitsData> OrderedBlocks()
+    private List<TraitsData> OrderedBlocks() =>
+        [.. WrittenBlocks().AsValueEnumerable().Select(static block => block.Own)];
+
+    /// <summary>
+    /// Every block of words an entry or a named trait writes itself, its includes not expanded,
+    /// with its section and index: in the sections' order, then the entries' (D2). Where the sim
+    /// numbers the data's <c>while</c>s (decision 199).
+    /// </summary>
+    internal List<(Type Section, int Index, TraitsData Own)> WrittenBlocks()
     {
-        var blocks = new List<TraitsData>();
+        var blocks = new List<(Type, int, TraitsData)>();
         foreach (var table in _ordered)
         {
             for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
             {
                 if (_traits.GetValueOrDefault((table.Shape.Type, i)) is { } own)
-                    blocks.Add(own);
+                    blocks.Add((table.Shape.Type, i, own));
             }
         }
         return blocks;
@@ -852,46 +860,158 @@ public sealed class GameData
             }
         }
 
-        // The traits a trait's `while`s grant, its includes' included (they're its words once expanded).
-        var grants = new List<(int Trait, SourceRange At)>[traitTable.Keys.Count];
-        for (var t = 0; t < grants.Length; t++)
+        // Decision 218: the graph of traits. A `while` links the named trait carrying it and each
+        // trait it reads (`has`, at any scope) to each trait its grants give; a trait links to what it
+        // includes (a grant's includes come with it). A cycle with a `while` in it is an error at the
+        // edge closing it; a cycle of includes alone was reported as one above.
+        // A `while` reading no trait a grant can give (`is`, a zone's trait: never granted) hangs from
+        // a start of its own, the last node, so every `while` counts as a step (decision 223): the
+        // sim needs a pass for each.
+        var start = traitTable.Keys.Count;
+        var edges = new List<(int Trait, SourceRange At, bool Rule)>[start + 1];
+        for (var t = 0; t < edges.Length; t++)
         {
-            grants[t] = [];
-            foreach (var rule in TraitsOf(typeof(TraitEntry), t)?.Whiles ?? [])
+            edges[t] = [];
+            if (t == start)
+                continue;
+            foreach (var (included, at) in OwnTraitsOf(typeof(TraitEntry), t)?.Includes ?? [])
+                edges[t].Add((included, at, false));
+        }
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            foreach (var rule in own.Whiles)
             {
-                foreach (var grant in rule.Grants)
-                    grants[t].AddRange(grant.Traits.Includes);
+                var sources = new SortedSet<int>(); // D2: in the traits' order
+                if (section == typeof(TraitEntry))
+                    sources.Add(index);
+                foreach (var op in rule.When)
+                {
+                    if (op.Code == ConditionCode.Has && op.Trait >= 0)
+                        sources.Add(op.Trait);
+                }
+                if (sources.Count == 0)
+                    sources.Add(start);
+                foreach (var source in sources)
+                {
+                    foreach (var grant in rule.Grants)
+                    {
+                        foreach (var (granted, at) in grant.Traits.Includes)
+                            edges[source].Add((granted, at, true));
+                    }
+                }
             }
         }
-        var state = new int[traitTable.Keys.Count]; // 0: not seen, 1: on the path, 2: done
-        var path = new List<int>();
+        var state = new int[edges.Length]; // 0: not seen, 1: on the path, 2: done
+        var path = new List<(int Trait, bool Rule)>(); // each trait on the path, and whether a `while` led to it
         void Visit(int trait)
         {
             state[trait] = 1;
-            path.Add(trait);
-            foreach (var (next, at) in grants[trait])
+            foreach (var (next, at, rule) in edges[trait])
             {
                 if (state[next] == 1)
                 {
-                    var cycle = path[path.IndexOf(next)..].AsValueEnumerable().Select(t => traitTable.Keys[t]).ToList();
+                    // The path from `next` to here, then this edge, none for an edge back to itself.
+                    var from = next == trait ? path.Count : path.FindIndex(p => p.Trait == next);
+                    var through = rule || path[from..].AsValueEnumerable().Any(static p => p.Rule);
+                    if (!through)
+                        continue; // includes alone: an include cycle, reported where includes are expanded
+                    var cycle = path[from..].AsValueEnumerable().Select(p => traitTable.Keys[p.Trait]).ToList();
+                    cycle.Add(traitTable.Keys[trait]);
                     cycle.Add(traitTable.Keys[next]);
-                    error(
+                    Report(
                         at,
                         $"`{traitTable.Keys[next]}` grants itself back through `while`s: {string.Join(" → ", cycle)}."
                     );
                 }
                 else if (state[next] == 0)
                 {
+                    path.Add((trait, rule));
                     Visit(next);
+                    path.RemoveAt(path.Count - 1);
                 }
             }
-            path.RemoveAt(path.Count - 1);
             state[trait] = 2;
+        }
+        var cycles = false;
+        void Report(SourceRange at, string message)
+        {
+            cycles = true;
+            error(at, message);
         }
         for (var t = 0; t < state.Length; t++)
         {
             if (state[t] == 0)
                 Visit(t);
+        }
+        if (!cycles)
+            CheckChains(edges, traitTable.Keys, error);
+    }
+
+    /// <summary>
+    /// The traits of a range of one gauge's zones, by trait index, lowest first (decision 176): an
+    /// end of -1 is the gauge's first or last zone; nothing when neither end names a zone.
+    /// </summary>
+    internal int[] ZoneRange((int Min, int Max) range)
+    {
+        var bound = range.Min >= 0 ? range.Min : range.Max;
+        if (bound < 0 || !ZoneOf(bound, out var at))
+            return [];
+        var traits = _zoneTraits[at.Gauge];
+        var low = range.Min >= 0 && ZoneOf(range.Min, out var min) ? min.Zone : 0;
+        var high = range.Max >= 0 && ZoneOf(range.Max, out var max) ? max.Zone : traits.Length - 1;
+        return high < low ? [] : traits[low..(high + 1)];
+    }
+
+    /// <summary>The most `while` steps a chain may take: all settle within the tick (decision 223).</summary>
+    internal const int MaxChain = 8;
+
+    // Decision 223: the longest chain of `while`s from each trait, in steps (a grant read by another
+    // `while`), the graph having no cycle; one deeper than MaxChain is an error at its first grant.
+    private static void CheckChains(
+        List<(int Trait, SourceRange At, bool Rule)>[] edges,
+        IReadOnlyList<string> keys,
+        Action<SourceRange, string> error
+    )
+    {
+        var depth = new int[edges.Length];
+        var next = new int[edges.Length]; // where the deepest chain goes from each trait, -1 at its end
+        var at = new SourceRange[edges.Length];
+        var done = new bool[edges.Length];
+        int Depth(int trait)
+        {
+            if (done[trait])
+                return depth[trait];
+            done[trait] = true;
+            next[trait] = -1;
+            foreach (var (to, where, rule) in edges[trait])
+            {
+                var steps = Depth(to) + (rule ? 1 : 0);
+                if (steps <= depth[trait])
+                    continue;
+                depth[trait] = steps;
+                next[trait] = to;
+                at[trait] = where;
+            }
+            return depth[trait];
+        }
+        var reported = new bool[edges.Length];
+        for (var t = 0; t < edges.Length; t++)
+        {
+            if (Depth(t) <= MaxChain || reported[t])
+                continue;
+            // The last node is the start of the `while`s reading no trait: not a trait, no key.
+            var chain = new List<string>();
+            for (var on = t; on >= 0; on = next[on])
+            {
+                if (on < keys.Count)
+                    chain.Add(keys[on]);
+                reported[on] = true; // the chain's later traits: reported with this one
+            }
+            var head = t < keys.Count ? $"`{keys[t]}`" : "A `while` reading no trait";
+            error(
+                at[t],
+                $"{head} starts a chain of {depth[t]} `while` steps: {string.Join(" → ", chain)}. At most {MaxChain} settle in a tick (decision 223): shorten it."
+            );
         }
     }
 
@@ -922,6 +1042,53 @@ public sealed class GameData
             ? Block(words, name, name, [], [], [], repeat: false)
             : [];
         return new TraitLine(name, $"zone of {Key(Ids<GaugeEntry>()[gauge])}", children, false);
+    }
+
+    /// <summary>
+    /// Where a <c>while</c> holding on a unit comes from (decision 214): its condition and the
+    /// block writing it, <c>when { has: furious }, from brute (families)</c>.
+    /// </summary>
+    internal string WhileSource(WhileRule rule, Type section, int index) =>
+        $"{rule.Text(this)}, from {KeyAt(section, index)} ({Shape(section).Key})";
+
+    /// <summary>
+    /// The modifiers a holding <c>while</c>'s grants to the unit write themselves, one line each,
+    /// from <paramref name="source"/>. Grants to another receiver aren't the unit's: not listed.
+    /// </summary>
+    internal static IEnumerable<TraitLine> GrantModifierLines(WhileRule rule, string source)
+    {
+        foreach (var grant in rule.Grants)
+        {
+            if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                continue;
+            foreach (var modifier in grant.Traits.Modifiers)
+            {
+                if (modifier.Stat.Shape is not null) // a word not implemented yet: new, not shown
+                    yield return new TraitLine($"modifier: {modifier}", source, [], false);
+            }
+        }
+    }
+
+    /// <summary>The traits a holding <c>while</c> grants the unit itself, by index: those its grant blocks name.</summary>
+    internal static IEnumerable<int> GrantedTraits(WhileRule rule) =>
+        rule
+            .Grants.AsValueEnumerable()
+            .Where(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self)
+            .SelectMany(static g => g.Traits.Includes)
+            .Select(static include => include.Trait)
+            .ToArray();
+
+    /// <summary>
+    /// A trait a unit holds through <c>while</c>s (decision 219): its key once, its sources
+    /// (every <c>while</c> granting it) joined, its words below it as a named trait's are.
+    /// </summary>
+    internal TraitLine GrantedLine(int trait, IEnumerable<string> sources)
+    {
+        var name = KeyAt(typeof(TraitEntry), trait);
+        var children = OwnTraitsOf(typeof(TraitEntry), trait) is { } words
+            ? Block(words, name, name, [], [], [], repeat: false)
+            : [];
+        return new TraitLine(name, string.Join("; ", sources), children, false);
     }
 
     /// <summary>

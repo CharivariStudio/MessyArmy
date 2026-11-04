@@ -258,10 +258,20 @@ factions:
 - **A grants block** holds what can come and go in play: `modifiers`, and named traits with `include`
   (themselves holding only that). Other words, zones' traits and a `while` directly in `grants`
   are refused; put a `while` in a named trait and include that trait.
-- A trait can't grant itself back through `while`s (A grants B, whose `while` grants A): the
-  check says where.
-- For now a `while` is read and checked, and listed as "not evaluated by the sim yet": the sim
-  runs it in a coming step.
+- **No loops.** A trait can't come back to itself through `while`s, counting what conditions
+  read: `{ not: { has: focus } }` granting `focus` would switch every tick, and A granting B
+  while B grants A would never let go once started. The check refuses it and says where. To keep
+  a state going, write its cause: `while furious`, the zone's margin keeping it from flickering.
+- **Chains settle at once, 8 steps at most.** A grant another `while` reads takes effect the same
+  tick (serene grants `a`, `a` grants `focus`: both on the tick the unit is serene). A chain of
+  more than 8 `while`s is refused: shorten it.
+- **A trait counts once.** Held through its unit type, a zone and two `while`s, `focus` gives its
+  bonus once and shows once, with its sources. A grants block's own `modifiers` (with no named
+  trait) count once for each `while` that holds.
+- The sim evaluates a `while` reading its unit's own traits, zones and `is`. Thresholds
+  (`stat: ... at_least`) and other scopes are read and checked, and come in the next steps: until
+  then those `while`s never hold. A unit's trait list (`run --unit`) shows each `while` that
+  holds, what it gives and where it's written.
 
 ### Walkthrough: add a new unit
 

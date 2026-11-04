@@ -18,21 +18,65 @@ internal sealed class SimContent
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
     private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
     private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; looked up only
+    private readonly Dictionary<Type, int> _firstEntry; // each section's first entry number (decision 216's entry bits)
+    private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
 
-    private SimContent(GameData data)
+    private SimContent(GameData data, TraitBits bits)
     {
         _data = data;
+        Bits = bits;
         _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
+        _firstEntry = FirstEntries(data);
     }
 
     /// <summary>
-    /// Builds the prefabs and the keys' entities into <paramref name="world"/>, whose components are
-    /// registered. A prefab is baked before any prefab derives from it: a prefab's list of
-    /// per-unit components is fixed once one derives from it (decision 45).
+    /// Registers the components holding the data's traits and <c>while</c>s as bits (decision
+    /// 216), sized by the data, into <paramref name="world"/> before its components are sealed.
     /// </summary>
-    public static SimContent Build(World world, GameData data)
+    public static TraitBits RegisterBits(World world, GameData data)
     {
-        var content = new SimContent(data);
+        var entries = 0;
+        foreach (var table in data.Tables)
+        {
+            if (HasPrefabs(table))
+                entries += table.Keys.Count;
+        }
+        var whiles = 0;
+        foreach (var (_, _, own) in data.WrittenBlocks())
+            whiles += own.Whiles.Count;
+        return new TraitBits(world, data.Ids<TraitEntry>().Length, entries, whiles);
+    }
+
+    // A named trait is a bundle of words its includers bake (decision 165), a one-block section a
+    // block of settings: neither has prefabs.
+    private static bool HasPrefabs(SectionTable table) => !table.Shape.Single && table.Shape.Type != typeof(TraitEntry);
+
+    // Each entry with a prefab numbered, sections in the data's order then entries (D2).
+    private static Dictionary<Type, int> FirstEntries(GameData data)
+    {
+        var first = new Dictionary<Type, int>();
+        var next = 0;
+        foreach (var table in data.Tables)
+        {
+            if (!HasPrefabs(table))
+                continue;
+            first.Add(table.Shape.Type, next);
+            next += table.Keys.Count;
+        }
+        return first;
+    }
+
+    /// <summary>The components holding the traits and <c>while</c>s as bits (decision 216).</summary>
+    public TraitBits Bits { get; }
+
+    /// <summary>
+    /// Builds the prefabs and the keys' entities into <paramref name="world"/>, whose components are
+    /// registered, <paramref name="bits"/> among them. A prefab is baked before any prefab derives
+    /// from it: a prefab's list of per-unit components is fixed once one derives from it (decision 45).
+    /// </summary>
+    public static SimContent Build(World world, GameData data, TraitBits bits)
+    {
+        var content = new SimContent(data, bits);
         foreach (var word in data.Words)
         {
             if (word.KeyedBy is null)
@@ -44,18 +88,24 @@ internal sealed class SimContent
         }
         foreach (var table in data.Tables)
         {
-            if (!table.Shape.Single && table.Shape.Type != typeof(TraitEntry)) // a named trait has no prefab (decision 165)
+            if (HasPrefabs(table))
                 content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
         }
 
         var bake = new WordBake(world);
         content._gauges = content.Gauges(world, bake);
+        content.NumberWhiles();
+        content.TraitGrants =
+        [
+            .. ValueEnumerable
+                .Range(0, bits.TraitCount)
+                .Select(t => content.Sums(data.OwnTraitsOf(typeof(TraitEntry), t)?.Modifiers ?? [])),
+        ];
         foreach (var table in data.Tables)
         {
-            // A named trait is a bundle of words its includers bake (decision 165): no prefab of its own.
-            if (table.Shape.Type == typeof(TraitEntry))
+            if (!HasPrefabs(table))
                 continue;
-            for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+            for (var i = 0; i < table.Keys.Count; i++)
                 content.Prefab(world, bake, table.Shape.Type, i);
         }
 
@@ -79,15 +129,28 @@ internal sealed class SimContent
     /// What a gauge is in the sim (decisions 159 and 174): its entity, the target of its
     /// <see cref="GaugeZone"/> pairs; its stat's key entity (None for a stat of a word not
     /// implemented yet: the gauge is left out, decision 169); each zone's lower bound and the
-    /// margin, in sim units: its ordered thresholds (decision 198); and the number in
-    /// <see cref="Whiles"/> of the <c>while</c> each zone is lowered into, which holds its grants.
+    /// margin, in sim units: its ordered thresholds (decision 198); the number in
+    /// <see cref="Whiles"/> of the <c>while</c> each zone is lowered into, which holds its grants;
+    /// and each zone's trait's bit in <see cref="TraitBits.Own"/> (decision 209), none in a bare
+    /// world, where nothing reads them.
     /// </summary>
-    internal sealed record GaugeInfo(Entity Gauge, Entity Stat, int[] Bounds, int Margin, int[] Whiles);
+    internal sealed record GaugeInfo(Entity Gauge, Entity Stat, int[] Bounds, int Margin, int[] Whiles)
+    {
+        /// <summary>Each zone's trait's bit, by zone; empty when no bits are kept.</summary>
+        public int[] ZoneTraits { get; init; } = [];
+
+        /// <summary>
+        /// Each zone's trait's bit with those of every trait it includes, by zone, as
+        /// <see cref="TraitBits.Own"/>'s words; none in a bare world, where a zone is its trait alone.
+        /// </summary>
+        public ulong[][] ZoneMasks { get; init; } = [];
+    }
 
     /// <summary>
-    /// Every <c>while</c> of the data, numbered (decision 199): each gauge's zones in c1a, their
+    /// Every <c>while</c> of the data, numbered (decision 199): each gauge's zones first, their
     /// grants its trait's modifiers summed per stat, includes expanded, those on a word not
-    /// implemented yet left out (decision 169).
+    /// implemented yet left out (decision 169); then every <c>while</c> the data writes, in the
+    /// blocks' order (decision 216).
     /// </summary>
     public WhileRegistry Whiles { get; } = new();
 
@@ -121,24 +184,37 @@ internal sealed class SimContent
                 bounds[zone] = (int)entry.Zones.Items[zone].Value; // a % stat's basis points: within an int
             // Each zone lowered into the `while` holding its trait (decision 198).
             var whiles = new int[bounds.Length];
+            var traits = new int[bounds.Length];
+            var masks = new ulong[bounds.Length][];
             for (var zone = 0; zone < bounds.Length; zone++)
-                whiles[zone] = Whiles.AddZone(i, zone, Grants(_data.ZoneTrait(ids[i], zone)));
+            {
+                var trait = _data.ZoneTrait(ids[i], zone).Index;
+                whiles[zone] = Whiles.AddZone(i, zone);
+                traits[zone] = trait;
+                masks[zone] = new ulong[Bits.Own.Words];
+                Reach(trait, masks[zone]); // its trait and what it includes (decision 209)
+            }
             gauges[i] = new GaugeInfo(
                 Prefab(world, bake, typeof(GaugeEntry), i),
                 stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
                 bounds,
                 (int)(entry.Margin ?? 0),
                 whiles
-            );
+            )
+            {
+                ZoneTraits = traits,
+                ZoneMasks = masks,
+            };
         }
 
         return gauges;
     }
 
     /// <summary>
-    /// A unit's traits (decision 178): its entry's tree (decision 166), then the trait of each
-    /// <c>while</c> that holds on it, by number (decision 199): in c1a, each zone it's in (decision
-    /// 180), its source the zone.
+    /// A unit's traits (decision 178): its entry's tree (decision 166), then what each <c>while</c>
+    /// holding on it gives, by number (decision 199): each zone it's in (decision 180), its source
+    /// the zone; then each written <c>while</c> holding (decision 214), its grants' traits and
+    /// modifiers, their source its condition and the block writing it.
     /// </summary>
     /// <exception cref="ArgumentException">The entity isn't alive, or is neither an entry's prefab nor spawned from one.</exception>
     public IReadOnlyList<TraitLine> TraitsOf(World world, Entity entity)
@@ -168,28 +244,203 @@ internal sealed class SimContent
             var held = Whiles.All[gauge.Whiles[zone]];
             lines.Add(_data.ZoneLine(held.Gauge, held.Zone));
         }
+        // Each written `while` holding on it (decisions 214 and 216), by its bit: a prefab holds none.
+        // What its grant blocks write themselves, then each trait granted once with every `while`
+        // granting it (decision 219); one its template has is in its tree already.
+        var holds = new ulong[Bits.Holds.Words];
+        world.GetWords(entity, Bits.Holds, holds);
+        var template = new ulong[Bits.Template.Words];
+        world.GetWords(entity, Bits.Template, template);
+        var granted = new SortedDictionary<int, List<string>>(); // D2: in the traits' order
+        for (var slot = TraitBits.Next(holds, 0); slot >= 0; slot = TraitBits.Next(holds, slot + 1))
+        {
+            var info = Whiles.Written[slot];
+            var source = _data.WhileSource(info.Rule!, info.Writer.Section!, info.Writer.Index); // !: a written one has both
+            lines.AddRange(GameData.GrantModifierLines(info.Rule!, source));
+            foreach (var trait in GameData.GrantedTraits(info.Rule!))
+            {
+                if (TraitBits.Test(template, trait))
+                    continue;
+                if (!granted.TryGetValue(trait, out var sources))
+                    granted.Add(trait, sources = []);
+                sources.Add(source);
+            }
+        }
+        foreach (var (trait, sources) in granted)
+            lines.Add(_data.GrantedLine(trait, sources));
 
         return lines;
     }
 
-    // A zone's trait's modifiers, summed per stat in the order each stat first comes (decision 175).
-    private (Entity Stat, StatMods Mods)[] Grants(Id<TraitEntry> trait)
+    // Modifiers summed per stat, in the order each stat first comes.
+    private (Entity Stat, StatMods Mods)[] Sums(IEnumerable<Modifier> modifiers)
     {
         var sums = new List<(Entity Stat, StatMods Mods)>();
-        foreach (var modifier in _data.TraitsOf(typeof(TraitEntry), trait.Index)?.Modifiers ?? [])
-        {
-            if (modifier.Stat.Shape is not { } word)
-                continue; // a word not implemented yet: new, left out (decision 169)
-            var stat = _keys[word.Type][modifier.Stat.Index];
-            var at = sums.FindIndex(s => s.Stat == stat);
-            if (at < 0)
-                sums.Add((stat, default(StatMods).With(modifier)));
-            else
-                sums[at] = (stat, sums[at].Mods.With(modifier));
-        }
-
+        foreach (var modifier in modifiers)
+            Add(sums, modifier);
         return [.. sums];
     }
+
+    /// <summary>
+    /// Each named trait's own modifiers, its includes' not with them (they have bits of their own),
+    /// summed per stat, by trait bit (decision 219): what a trait held in play gives, once.
+    /// </summary>
+    public IReadOnlyList<(Entity Stat, StatMods Mods)[]> TraitGrants { get; private set; } = [];
+
+    private void Add(List<(Entity Stat, StatMods Mods)> sums, Modifier modifier)
+    {
+        if (modifier.Stat.Shape is not { } word)
+            return; // a word not implemented yet: new, left out (decision 169)
+        var stat = _keys[word.Type][modifier.Stat.Index];
+        var at = sums.FindIndex(s => s.Stat == stat);
+        if (at < 0)
+            sums.Add((stat, default(StatMods).With(modifier)));
+        else
+            sums[at] = (stat, sums[at].Mods.With(modifier));
+    }
+
+    // Every `while` the data writes, numbered after the zones' in the blocks' order (decision 216):
+    // its condition compiled, what carries it first; its grants to the subject itself, as sums and
+    // as trait bits. Grants to another receiver wait for templates (c1d).
+    private void NumberWhiles()
+    {
+        foreach (var (section, index, own) in _data.WrittenBlocks())
+        {
+            // What carries it: a named trait's own bit, an entry's bit; a block with no prefab, nothing.
+            var carrier =
+                section == typeof(TraitEntry) ? index
+                : _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
+                : -1;
+            foreach (var rule in own.Whiles)
+            {
+                var self = rule
+                    .Grants.AsValueEnumerable()
+                    .Where(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self)
+                    .Select(static g => g.Traits)
+                    .ToArray();
+                var granted = new ulong[TraitBits.WordsFor(Bits.TraitCount)];
+                foreach (var block in self)
+                {
+                    foreach (var (trait, _) in block.Includes)
+                        Reach(trait, granted);
+                }
+                Whiles.AddWritten(
+                    // Decision 219: the modifiers its grant blocks write themselves; its traits' come from their bits.
+                    new WhileRegistry.WhileInfo(
+                        -1,
+                        -1,
+                        -1,
+                        Sums(self.AsValueEnumerable().SelectMany(static b => b.Modifiers).ToArray())
+                    )
+                    {
+                        Steps = Compile(rule, carrier),
+                        Granted = granted,
+                        Writer = (section, index),
+                        Rule = rule,
+                    }
+                );
+            }
+        }
+    }
+
+    // A named trait's bit and every trait it includes, through theirs (the load refuses cycles).
+    private void Reach(int trait, Span<ulong> bits)
+    {
+        TraitBits.Set(bits, trait);
+        foreach (var (included, _) in _data.OwnTraitsOf(typeof(TraitEntry), trait)?.Includes ?? [])
+            Reach(included, bits);
+    }
+
+    // A condition as steps (decision 204), behind whether the subject has what carries it: true
+    // only while both are. Each `all` and `any` folds its items two at a time (a, b, ALL 2, c, ALL
+    // 2), so a list's width costs no depth: only nesting does, which the parser bounds. Null when
+    // it reads what c1c doesn't evaluate yet: another scope (c1d), a threshold (c1c-3); such a
+    // `while` never holds.
+    private ConditionStep[]? Compile(WhileRule rule, int carrier)
+    {
+        var parts = new Stack<List<ConditionStep>>();
+        foreach (var op in rule.When)
+        {
+            if (op.IsLeaf && op.Scope is { Kind: not WhileScope.ScopeKind.Self })
+                return null;
+            switch (op.Code)
+            {
+                case ConditionCode.Has:
+                    parts.Push([new ConditionStep(StepCode.Bit, op.Trait)]);
+                    break;
+                case ConditionCode.Is:
+                    var (section, index) = op.Entry;
+                    var entry =
+                        section is not null && _firstEntry.TryGetValue(section, out var first)
+                            ? Bits.EntryBit(first + index)
+                            : -1;
+                    parts.Push([Leaf(entry)]);
+                    break;
+                case ConditionCode.Zones:
+                    var zones = _data.ZoneRange(op.Range);
+                    if (zones.Length == 0)
+                    {
+                        parts.Push([Leaf(-1)]);
+                        break;
+                    }
+                    var leaves = zones
+                        .AsValueEnumerable()
+                        .Select(static trait => new List<ConditionStep> { new(StepCode.Bit, trait) })
+                        .ToArray();
+                    parts.Push(Fold(leaves, StepCode.Any));
+                    break;
+                case ConditionCode.Not:
+                    parts.Peek().Add(new ConditionStep(StepCode.Not, 0));
+                    break;
+                case ConditionCode.All:
+                case ConditionCode.Any:
+                    var items = new List<ConditionStep>[op.Count];
+                    for (var i = op.Count - 1; i >= 0; i--)
+                        items[i] = parts.Pop();
+                    parts.Push(Fold(items, op.Code == ConditionCode.All ? StepCode.All : StepCode.Any));
+                    break;
+                default: // AtLeast, Below: thresholds, c1c-3
+                    return null;
+            }
+        }
+        if (parts.Count != 1)
+        {
+            throw new InvalidOperationException(
+                $"`{rule.Text(_data)}` doesn't leave one truth: the loader's operations are broken."
+            );
+        }
+        var steps = Fold(
+            [
+                [Leaf(carrier)],
+                parts.Pop(),
+            ],
+            StepCode.All
+        );
+        if (Conditions.Depth([.. steps]) < 0)
+        {
+            throw new InvalidOperationException(
+                $"`{rule.Text(_data)}` nests more than {Conditions.MaxDepth - 1} conditions deep: write it flatter."
+            );
+        }
+
+        return [.. steps];
+    }
+
+    // Items combined two at a time: the first, then each next followed by `code` 2.
+    private static List<ConditionStep> Fold(List<ConditionStep>[] items, StepCode code)
+    {
+        var steps = items[0];
+        for (var i = 1; i < items.Length; i++)
+        {
+            steps.AddRange(items[i]);
+            steps.Add(new ConditionStep(code, 2));
+        }
+
+        return steps;
+    }
+
+    private static ConditionStep Leaf(int bit) =>
+        bit < 0 ? new ConditionStep(StepCode.False, 0) : new ConditionStep(StepCode.Bit, bit);
 
     /// <summary>The key of every stat the data gives (<c>hunger</c>, <c>sleep</c>), in bake order: what Loum's stat systems iterate.</summary>
     public IReadOnlyList<Entity> StatKeys { get; private set; } = [];
@@ -227,7 +478,26 @@ internal sealed class SimContent
             if (!gauge.Stat.IsNone && world.Has<StatValue>(prefab, gauge.Stat))
                 world.Set(prefab, gauge.Gauge, GaugeZone.None);
         }
+        SetBits(world, prefab, @base, section, index);
         return prefabs[index] = prefab;
+    }
+
+    // Decisions 209, 210 and 216: the prefab's template bits, its base's with the traits its own
+    // block includes and its own entry's bit, shared by its units; each unit's own bits copied
+    // from it at spawn, empty: no zone, no grant, nothing seen, nothing holding.
+    private void SetBits(World world, Entity prefab, Entity @base, Type section, int index)
+    {
+        var template = new ulong[Bits.Template.Words];
+        if (!@base.IsNone)
+            _templates[@base].CopyTo(template, 0);
+        foreach (var (trait, _) in _data.OwnTraitsOf(section, index)?.Includes ?? [])
+            Reach(trait, template);
+        TraitBits.Set(template, Bits.EntryBit(_firstEntry[section] + index));
+        _templates[prefab] = template;
+        world.SetWords(prefab, Bits.Template, template);
+        world.SetWords(prefab, Bits.Own, new ulong[Bits.Own.Words]);
+        world.SetWords(prefab, Bits.Seen, new ulong[Bits.Seen.Words]);
+        world.SetWords(prefab, Bits.Holds, new ulong[Bits.Holds.Words]);
     }
 
     /// <summary>Checks that every spawn of <paramref name="start"/> names an entry of <paramref name="data"/>: before any world exists.</summary>

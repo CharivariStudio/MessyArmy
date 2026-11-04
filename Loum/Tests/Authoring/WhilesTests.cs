@@ -23,6 +23,7 @@ public sealed class WhilesTests
         traits:
           berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
           calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
+          fury: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
         gauges:
           moods:
             calm:
@@ -59,7 +60,7 @@ public sealed class WhilesTests
 
     private static string When(string condition)
     {
-        var data = TestSims.Load(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}"));
+        var data = TestSims.Load(Family($"{{ when: {condition}, grants: {{ include: [fury] }} }}"));
         return ConditionOp.Text(Rule(data).When, data)!; // !: a condition read leaves one truth
     }
 
@@ -90,7 +91,7 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(
             Family(
-                "{ when: [ { is: units.grunt }, { any: [ { has: berserk }, { stat: moods.calm, below: 20 } ] } ], grants: { include: [berserk] } }"
+                "{ when: [ { is: units.grunt }, { any: [ { has: berserk }, { stat: moods.calm, below: 20 } ] } ], grants: { include: [fury] } }"
             )
         );
 
@@ -113,7 +114,7 @@ public sealed class WhilesTests
     [InlineData("scope: units.grunt,", "units.grunt")]
     public void A_receiver_is_a_level_of_the_chain_or_a_named_template(string scope, string text)
     {
-        var data = TestSims.Load(Family($"{{ when: {{ has: berserk }}, grants: {{ {scope} include: [berserk] }} }}"));
+        var data = TestSims.Load(Family($"{{ when: {{ has: berserk }}, grants: {{ {scope} include: [fury] }} }}"));
 
         Assert.Equal(text, Assert.Single(Rule(data).Grants).Receiver.Text(data));
     }
@@ -289,17 +290,25 @@ public sealed class WhilesTests
         Assert.Empty(load.Data.TraitsOf(typeof(FamilyEntry), 0)!.Whiles); // !: the family writes `traits`
     }
 
-    [Fact]
-    public void A_while_is_read_and_checked_and_not_in_the_sim_yet()
+    [Theory]
+    [InlineData("{ when: { has: serene }, grants: { include: [fury] } }", false)]
+    [InlineData(
+        "{ when: [ { is: units.grunt }, { min: tense } ], grants: { modifiers: [ { stat: moods.calm, flat: 1 } ] } }",
+        false
+    )]
+    [InlineData("{ when: { has: fury, scope: faction }, grants: { include: [calm_down] } }", true)] // another scope: c1d
+    [InlineData("{ when: { stat: moods.calm, below: 20 }, grants: { include: [fury] } }", true)] // a threshold: c1c-3
+    [InlineData("{ when: { has: serene }, grants: { scope: faction, include: [fury] } }", true)] // another receiver: c1d
+    public void Only_a_while_the_sim_doesnt_evaluate_yet_is_reported_new(string item, bool reported)
     {
-        var load = Load(Family("{ when: { has: berserk }, grants: { include: [berserk] } }"));
+        var load = Load(Family(item));
 
-        Assert.Contains(
-            load.Diagnostics,
-            static d =>
-                d.Severity == Severity.New
-                && d.Message == "`while` is read and checked, and not evaluated by the sim yet"
-        );
+        var news = load
+            .Diagnostics.AsValueEnumerable()
+            .Count(static d =>
+                d.Severity == Severity.New && d.Message.StartsWith("This `while`", StringComparison.Ordinal)
+            );
+        Assert.Equal(reported ? 1 : 0, news);
     }
 
     [Fact]
@@ -326,12 +335,12 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(
             Family(
-                "{ when: { has: berserk, scope: faction }, grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { include: [calm_down] } ] }"
+                "{ when: { has: fury, scope: faction }, grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { include: [calm_down] } ] }"
             )
         );
 
         var dump = data.Dump();
-        Assert.Contains("families.brute.traits.while[0]: when { has: berserk, scope: faction }\n", dump);
+        Assert.Contains("families.brute.traits.while[0]: when { has: fury, scope: faction }\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].scope: type\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].include: berserk\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].modifiers: moods.calm flat 500\n", dump);
@@ -339,7 +348,7 @@ public sealed class WhilesTests
         Assert.Contains("families.brute.traits.while[0].grants[1].include: calm_down\n", dump);
 
         var line = Assert.Single(data.TraitTree(data.Find<FamilyEntry>("brute")));
-        Assert.Equal("while: when { has: berserk, scope: faction }", line.Text);
+        Assert.Equal("while: when { has: fury, scope: faction }", line.Text);
         // The type's block under a line naming it; the unit's own (self) directly below the `while`.
         Assert.Equal(["to type", "calm_down"], line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray());
         Assert.Equal(
@@ -353,7 +362,7 @@ public sealed class WhilesTests
     {
         var text = Family(
             """
-            { when: [ { is: units.grunt }, { any: [ { has: berserk, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
+            { when: [ { is: units.grunt }, { any: [ { has: fury, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
             { when: { max: tense }, grants: { scope: family, include: [calm_down] } }
             """.ReplaceLineEndings(" ")
         );
@@ -467,10 +476,70 @@ public sealed class WhilesTests
     [Fact]
     public void A_grants_includes_are_expanded_with_their_modifiers()
     {
-        var data = TestSims.Load(Family("{ when: { has: berserk }, grants: { include: [berserk] } }"));
+        var data = TestSims.Load(Family("{ when: { has: calm_down }, grants: { include: [berserk] } }"));
 
         var granted = Assert.Single(Rule(data).Grants).Traits.Baked;
         Assert.Equal("moods.grit flat 1000", Assert.Single(granted.Modifiers).ToString());
+    }
+
+    [Theory]
+    // Decision 218: what a condition reads counts, at any scope, and a grant's includes come with it.
+    [InlineData(
+        "{ when: { has: fury, scope: faction }, grants: { include: [fury] } }",
+        "`fury` grants itself back through `while`s: fury → fury."
+    )]
+    [InlineData(
+        "{ when: { has: berserk }, grants: { include: [calm_down] } }",
+        "`berserk` grants itself back through `while`s: berserk → calm_down → berserk."
+    )]
+    public void A_while_granting_what_its_condition_reads_is_a_cycle(string item, string message)
+    {
+        var text = Family(item)
+            .Replace(
+                "calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "calm_down: { include: [berserk] }",
+                StringComparison.Ordinal
+            );
+
+        Assert.Contains(message, Errors(text));
+    }
+
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(9, true)]
+    public void A_chain_deeper_than_eight_steps_is_refused(int steps, bool refused)
+    {
+        // Decision 223: c0 carries a `while` granting c1, c1 one granting c2, ... each read by the next.
+        var traits = new System.Text.StringBuilder();
+        for (var i = 0; i < steps; i++)
+        {
+            traits.Append(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"  c{i}: {{ while: [ {{ when: {{ has: c{i} }}, grants: {{ include: [c{i + 1}] }} }} ] }}\n"
+            );
+        }
+        traits.Append(System.Globalization.CultureInfo.InvariantCulture, $"  c{steps}: {{}}\n");
+        var text = Base.Replace("  fury: {", traits + "  fury: {", StringComparison.Ordinal);
+
+        var errors = Errors(text)
+            .AsValueEnumerable()
+            .Where(static e => e.Contains("starts a chain", StringComparison.Ordinal))
+            .ToArray();
+
+        if (refused)
+        {
+            var chain = string.Join(" → ", ValueEnumerable.Range(0, steps + 1).Select(static i => $"c{i}").ToArray());
+            Assert.Equal(
+                [
+                    $"`c0` starts a chain of {steps} `while` steps: {chain}. At most 8 settle in a tick (decision 223): shorten it.",
+                ],
+                errors
+            );
+        }
+        else
+        {
+            Assert.Empty(errors);
+        }
     }
 
     [Fact]
@@ -479,7 +548,7 @@ public sealed class WhilesTests
         // berserk's `while` grants rage, which includes berserk: berserk comes back through rage.
         var text = Base.Replace(
             "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
-            "  berserk: { while: [ { when: { has: rage }, grants: { include: [rage] } } ] }\n  rage: { include: [berserk] }",
+            "  berserk: { while: [ { when: { has: serene }, grants: { include: [rage] } } ] }\n  rage: { include: [berserk] }",
             StringComparison.Ordinal
         );
 

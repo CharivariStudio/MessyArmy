@@ -97,9 +97,11 @@ public sealed class GrantsTests
         );
         Assert.True(sim.Content.GaugeInfos[0].Stat.IsNone); // mood.calm: left out (decision 169)
         Assert.Equal([1, 2, 3], sim.Content.GaugeInfos[1].Whiles);
-        Assert.Empty(whiles[1].Grants); // raging
-        Assert.Empty(whiles[2].Grants); // tense
-        Assert.Equal([(grit, new StatMods(500, 0, 0, 0, 0, 0, 0, 0))], whiles[3].Grants); // serene: grit +5 %
+        // A zone's modifiers are its trait's, read from its bit (decision 219).
+        var traits = sim.Content.TraitGrants;
+        Assert.Empty(traits[data.Find<TraitEntry>("raging").Index]);
+        Assert.Empty(traits[data.Find<TraitEntry>("tense").Index]);
+        Assert.Equal([(grit, new StatMods(500, 0, 0, 0, 0, 0, 0, 0))], traits[data.Find<TraitEntry>("serene").Index]); // grit +5 %
 
         var sage = First(sim, data);
         sim.Step(); // placed serene: the working gauge's grant, and its line, through its own numbers
@@ -382,29 +384,5 @@ public sealed class GrantsTests
 
         Assert.Equal(1_000, values.Count);
         Assert.All(values, static v => Assert.Equal(2_000, v));
-    }
-
-    [Fact]
-    public void More_gauges_than_a_query_reads_side_by_side_are_refused()
-    {
-        // 15 moods, each with a gauge: 2 + 15 terms, one past LOUM_MAX_TERMS.
-        var moods = ValueEnumerable.Range(0, 15).Select(static i => $"m{i}: {{ start: 50 }}").JoinToString(", ");
-        var gauges = ValueEnumerable
-            .Range(0, 15)
-            .Select(static i =>
-                $"    m{i}:\n      zones: {{ z{i}: {{ from: 0, modifiers: [ {{ stat: moods.m0, flat: 1 }} ] }} }}\n"
-            )
-            .JoinToString("");
-        var data = TestSims.Load(
-            "sim: { ticks_per_second: 20 }\nfamilies: { brute: { traits: {} } }\nfactions: { orc: { is: brute, traits: {} } }\n"
-                + $"units:\n  sage: {{ is: orc, traits: {{ moods: {{ {moods} }} }} }}\ngauges:\n  moods:\n{gauges}"
-        );
-
-        var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
-
-        Assert.Equal(
-            "15 gauges, and their zones grant: a sim reads at most 14 gauges side by side (LOUM_MAX_TERMS, 16 terms a query). Grant from fewer gauges, or raise LOUM_MAX_TERMS.",
-            error.Message
-        );
     }
 }

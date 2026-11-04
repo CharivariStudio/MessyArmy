@@ -1,3 +1,4 @@
+using System.Numerics;
 using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
@@ -7,17 +8,27 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// A sim split over workers ends every tick as the same sim on one thread does (decisions 182,
-/// 183 and 185): every unit's stats, own sums and zones, and every zone change in its order. A
-/// small M splits a small world, so each pass is cut across tables and chunks.
+/// 183 and 185): every unit's stats, own sums, zones, trait bits and <c>while</c>s holding
+/// (decision 216), and every zone change in its order. A small M splits a small world, so each
+/// pass is cut across tables and chunks.
 /// </summary>
 public sealed class SplitTests
 {
     // Two gauges granting each other, three kinds of unit with different starts and rates: zone
-    // changes spread over the ticks, chains of grants, units of three tables in each pass.
+    // changes spread over the ticks, chains of grants, units of three tables in each pass; and
+    // `while`s on both gauges' zones, one reading another's grant, flipping as the zones do.
     private static readonly GameData Data = TestSims.Load(
         """
         sim: { ticks_per_second: 20 }
-        families: { brute: { traits: {} } }
+        families:
+          brute:
+            traits:
+              while:
+                - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
+                - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
+        traits:
+          restless: { modifiers: [ { stat: moods.grit, flat: -4 } ] }
+          steady: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
         factions: { orc: { is: brute, traits: {} } }
         units:
           sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 7, every: 3s } }, grit: { start: 30, decay: { amount: 1, every: 2s } } } } }
@@ -67,8 +78,9 @@ public sealed class SplitTests
         return sim;
     }
 
-    // Every unit's stat columns, own sums and zones, by SimId, folded into one number.
-    private static ulong State(Sim sim)
+    // Every unit's stat columns, own sums, zones and bits, by SimId, folded into one number; and how
+    // many `while`s hold on them, so the test sees them flip.
+    private static (ulong Hash, int Holding) State(Sim sim)
     {
         var rows = new SortedDictionary<long, ulong>();
         void Fold(long id, long value)
@@ -128,10 +140,28 @@ public sealed class SplitTests
             }
         }
 
+        var bits = sim.Content.Bits;
+        var holding = 0;
+        using (var words = sim.World.Query().With<SimId>(Access.Read).With(bits.Own).With(bits.Holds).Build())
+        {
+            foreach (var chunk in words)
+            {
+                var ids = chunk.Field<SimId>(0);
+                var own = chunk.Words(1, bits.Own);
+                var holds = chunk.Words(2, bits.Holds);
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    Fold(ids[i].Value, (long)own[i * bits.Own.Words]);
+                    Fold(ids[i].Value, (long)holds[i * bits.Holds.Words]);
+                    holding += BitOperations.PopCount(holds[i * bits.Holds.Words]);
+                }
+            }
+        }
+
         var all = 14_695_981_039_346_656_037UL;
         foreach (var (id, hash) in rows)
             all = (all ^ (ulong)id ^ hash) * 1_099_511_628_211UL;
-        return all;
+        return (all, holding);
     }
 
     // Term `term` (1 to 9) of State's query, as ints.
@@ -157,16 +187,24 @@ public sealed class SplitTests
         using var one = New(1, 1, out var oneLog);
         using var split = New(threads, rowsPerWorker, out var splitLog);
 
+        var held = new HashSet<int>();
         for (var tick = 1; tick <= 400; tick++)
         {
             one.Step();
             split.Step();
-            Assert.True(State(one) == State(split), $"The split sim differs after tick {tick}.");
+            var state = State(one);
+            Assert.True(state.Hash == State(split).Hash, $"The split sim differs after tick {tick}.");
+            held.Add(state.Holding);
         }
 
         Assert.True(oneLog().Seen.Count > 1_500, $"Only {oneLog().Seen.Count} zone changes: the test should see many.");
         Assert.Equal(0, one.Workers.SplitPasses);
         Assert.True(split.Workers.SplitPasses > 400, $"Only {split.Workers.SplitPasses} passes split."); // more than one a tick
         Assert.Equal(oneLog().Seen, splitLog().Seen);
+        Assert.True(
+            held.Count > 2,
+            $"The `while`s held on {held.Count} different counts of units: the test should see them flip."
+        );
+        Assert.True(one.Content.Bits.WhileCount == 2 && one.Content.Bits.Own.Words == 1); // what State folds: every bit
     }
 }

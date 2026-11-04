@@ -86,18 +86,27 @@ public sealed class Sim : IDisposable
             _events = new SimEvents(_workers.Count);
             LoumComponents.Register(_world); // Loum's own, then the game's
             data.Game.RegisterComponents(_world);
+            var bits = SimContent.RegisterBits(_world, data);
             _world.SealComponents();
-            _content = SimContent.Build(_world, data);
+            _content = SimContent.Build(_world, data, bits);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
             var marks = new StatMarks();
-            var whileService = new WhileService(_world, _content.GaugeInfos, _content.Whiles, marks, _workers);
+            var whileService = new WhileService(
+                _world,
+                _content.GaugeInfos,
+                _content.Whiles,
+                _content.TraitGrants,
+                marks,
+                _workers,
+                bits
+            );
             _after =
             [
                 new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
-                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, placing: true), // decision 164: before the decay
+                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, bits, placing: true), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys, _workers),
-                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers),
+                new ThresholdsSystem(_world, _content.GaugeInfos, zoneChanges, marks, _workers, bits),
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
             ];

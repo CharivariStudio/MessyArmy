@@ -1760,6 +1760,137 @@ back into C# everywhere.
   16-bit columns first (reworked when effects arrive, decision 195) and splitting the game's own
   systems over the workers as Loum's passes split (Messy.Game's queries generated for it, useful
   once Messy has heavy systems).
+- **The `while` service finds what flipped by comparing a unit's trait bits with those it last
+  saw** (decided 2026-11-04, decision 216; built in c1c). Each unit keeps a `Seen` copy of its
+  trait bits (decision 209) as of its last evaluation; the service XORs the two, a 64-bit word at a time, and
+  re-evaluates only the `while`s the dependency index (decision 200) lists for the bits that
+  differ, then copies the bits it evaluated against into `Seen`. Writers (the threshold pass, the
+  service's own grants, effects later) only write the trait bits, the one change point of
+  decision 195, so no writer can forget to report a flip. A grant that flips a trait shows in the
+  next tick's comparison: a chain advances one step a tick by itself. On a tick after a grant
+  flipped something, the service compares every unit, not only the marked ones: one pass, on
+  those ticks alone. A spawned unit is evaluated whole on its first tick, every `while` it has, so a
+  condition true with nothing flipped (`not: { has: furious }`) holds from the start. The fixed
+  traits of a unit's templates are one shared bitmap on its prefab, their chain's union, read once
+  a chunk (every row of a chunk has the same prefab): `has` is two bit tests, and a template
+  changing in play (c1d, effects) rewrites the few prefabs below it, never a unit's bits (decision
+  210). Decision 199's `present` bit isn't stored: a `while` is present while the subject has what
+  carries it, its entry (an `is` bit of its template) or its named trait (a trait bit), and that
+  test is its compiled condition's first step, so a trait granted or lost re-evaluates the
+  `while`s it carries through the same index, with no second copy to keep in step. Set aside: a
+  `Changed` column each writer sets (as exact and as costly, but each writer
+  must remember it, and one that forgets misses a re-evaluation silently) and re-evaluating
+  every `while` of a marked unit (no memory, against decision 200's index, and chains still need
+  their own signal).
+- **A threshold is a hidden trait bit, checked per stat in the threshold pass** (decided
+  2026-11-04, decision 217; built in c1c-3, settles decision 213). Each distinct threshold of the
+  data (stat, `at_least` or `below`, bound, margin), shared by every `while` testing it, gets a
+  hidden trait's bit in the unit's trait bits (decision 209). After the gauges, one loop per stat
+  with thresholds checks all of them against the value as read (decision 152): a bit on turns off
+  once the value is past its bound by the margin, a bit off turns on at its bound, so the bit is
+  both the condition and the margin's memory. One bit per threshold per unit, one pass per stat
+  whatever its number of thresholds, and a flip is seen by the `while` service's comparison
+  (decision 216) with nothing more to wire. No event: a threshold shows through the `while`s it
+  turns on, in the inspector and `run`; events for one can come if a designer needs to watch it.
+  Set aside: a hidden gauge per threshold (an `int` per unit and a pass per threshold, and hidden
+  zone events to filter) and thresholds merged into their stat's gauge as more cuts (its zones
+  and events changing for reasons the designer didn't write, and nothing for a stat without a
+  gauge).
+- **Every cycle through `while`s is refused, conditions included** (decided 2026-11-04, decision
+  218; completes decision 199's "the loader refuses cycles"). The graph's nodes are traits; a
+  `while` links each trait it reads (`has`, at any scope) and the named trait carrying it to every
+  trait its grants give, their includes with them; a trait links to what it includes. A cycle with
+  a `while` in it is an error at the `include` closing it, as an `include` cycle is: it catches
+  the `while` that flickers (`{ not: { has: focus } }` granting `focus`, on and off every tick, and
+  every unit visited every tick) and the pair that latches (`a` granting `b`, `b` granting `a`,
+  on forever once started). A `while` generated in play is checked against the same graph when
+  it's added, and refused if it closes a cycle. A deliberate latch is written with its cause
+  (`while furious`), the margin giving the hysteresis. A loop through values (a `while` reading a
+  stat its grants change) isn't a cycle of traits: left to a warning, later. Set aside: refusing
+  only cycles through a `not` (latches kept as self-sustaining states, which only end when the data
+  changes) and detecting flicker in play (a runtime cost, harder to keep deterministic, and the
+  bug found in play rather than at load).
+- **A trait counts once, whatever its sources** (decided 2026-11-04, decision 219; extends
+  decision 211's "once by default" from several holders to every source). A unit given one trait
+  by its template, a zone and two `while`s holds it once: one bit (decision 209), one bonus, one
+  line in the inspector listing its sources. Its own sums are the modifiers of each trait it
+  holds in play (its zones' and grants' bits, each trait's own modifiers once, its includes
+  having their own bits), the traits its template already has skipped since the template counts
+  them (decision 153), plus the modifiers a grant block writes itself, with no trait, per
+  `while` holding. Zones and grants are then one rule: the sums are read from the bits. Stacking
+  stays `stacks: N` on a grants block, written and capped (decision 211, c1d). Set aside: each
+  source adding its modifiers (stacking by default, against decision 211, and the bit and the
+  bonus disagreeing on what's held) and once per `while` plus the template once (two `while`s
+  granting one trait still doubling it).
+- **A threshold is false on a unit without its stat, and an error when no unit below the
+  `while`'s template could have it** (decided 2026-11-04, decision 220; built in c1c-3). A
+  `while` written on a template is held by every unit below it (decision 213), and a mixed
+  template may cover unit types without the stat: on those the threshold's bit stays off, so `{
+  not: { stat: ... } }` is true there. When the sim is built, a threshold whose stat no prefab
+  below its template has, from what their bakes gave them, is an error at the `while`'s line
+  (`needs.joy` is on no unit below `families.brute`: this threshold can never be true), catching
+  the typo or the stat removed from a unit type. A condition generated in play gets the same
+  meaning: no stat, no bit. Set aside: an error as soon as one unit below lacks the stat (a mixed
+  template could never carry such a `while`, the data duplicated per type) and always silently
+  false (a typo leaving a dead `while` with no message).
+- **A `while` that would flicker through its own stat is an error, computed exactly** (decided
+  2026-11-04, decision 221; built in c1c-3, completes decision 218's loop through values). For a
+  `while` whose condition reads a stat (a threshold, or a zone of its gauge), the value modifiers
+  (flat and percent) its grants put on that stat, its granted traits' included, are computed at
+  the bound: if they push the value as read back out of the condition by more than the margin, it
+  would switch every tick, and that's an error at its line with the numbers (`joy −5 % at 90 %
+  pushes it below 88 %: it would switch every tick; widen the margin or change the grant`).
+  Modifiers pushing the other way, or by less than the margin, are fine and say nothing; decay
+  modifiers aren't checked (a slow loop, "starving makes hunger fall slower", is a design). A
+  condition generated in play gets the same check when it's added. Set aside: a warning whenever
+  a `while`'s grants touch the stat it reads (noisy on legitimate designs, with no way to silence
+  one known to be fine) and nothing at load (a flicker found in play, and every unit visited
+  every tick).
+- **A stat joins the sums when a rule first changes it, generated ones included** (decided
+  2026-11-04, decision 222; built with effects, decision 215). The `while` service sums, and the
+  stats system's second pass computes, only the stats some trait held in play or some grant block
+  changes (decision 173); the data's are known at the start. A trait or `while` generated in play
+  that changes a stat none did before adds that stat's sums query and its place in the second pass
+  on the sim's thread between two passes, as generated rules are added (decisions 199 and 200), so
+  marked ticks pay only for the stats something can change. That path runs only in play: it gets
+  its own tests (a generated rule on a new stat, its first tick, a save and load after it). Set
+  aside: every stat summed from the start (one more pass per stat on every marked tick, for stats
+  nothing may ever change) and generated rules limited to the stats the data's rules change (a
+  hidden limit on generation).
+- **Chains settle within the tick, at most 8 steps deep** (decided 2026-11-04, decision 223;
+  replaces decision 200's one step a tick). Decision 200 spread chains over ticks because a chain
+  could be any length or circular; with cycles refused (decision 218), the longest chain is known
+  at load: the deepest path of `while`s in the graph of traits. After the evaluation pass, the
+  units whose grants flipped are evaluated again, until nothing flips: a grant shows the tick its
+  cause does, and a condition never sees a cause and its grant out of step (the red team's
+  phantom: `[ { has: a }, { has: tense } ]` holding one tick as serene's `a` lagged). The loader
+  refuses a chain deeper than 8 steps at the grant closing it, so a tick's worst cost is known; a
+  generated rule faces the same check when it's added and is refused past it, the generator
+  asking first (`CanAdd`) so it never meets the refusal blind. The cross-tick "pending" flag goes,
+  and its save caveat with it. Set aside: one step a tick (flat cost, but one-tick phantom states
+  a designer has to know about) and settling uncapped (a generated chain of 50 steps costing 50
+  passes in one tick).
+- **The `while` service compares what a unit has, its template's traits included** (decided
+  2026-11-04, decision 224; completes decision 216 for decision 210's templates). `Seen` holds the
+  unit's own trait bits OR its template's, as last evaluated, and the comparison uses the same OR,
+  so it keeps its size. A template changing in play (c1d, effects: a decree on a faction) rewrites
+  the few prefabs below it and asks for one pass over their units; each unit's comparison then
+  finds the flip as it finds its own, through the same index and the same settling (decision
+  223). One change point for every source of a trait, and a trait generated onto a template needs
+  nothing more. Set aside: a separate path evaluating the template's readers directly (a second
+  way to notice a change, `Seen` no longer what the unit was evaluated against) and copying the
+  template's traits into each unit (decision 210's set-aside: a million writes when a family flips).
+- **An entity's overflow list has a fixed capacity, set per game** (decided 2026-11-04, decision
+  225; settles what decision 199 left to c1's implementation; built with effects). The overflow
+  component holds N entries of (number, held) inline, sized like the other components of words,
+  N in the sim settings, 8 by default. Grants are written by the workers during the evaluation,
+  which neither allocate (decision 49) nor change an entity's components, so the list can't grow
+  there: past N, a generated grant is refused, `CanAdd` saying so beforehand, as for a cycle or a
+  chain's depth (decisions 218 and 223). No allocation, the same on every worker, deterministic,
+  the worst memory known; a game needing more raises N in its data. Set aside: an inline part
+  spilling into a world-wide store (no cap, but a second storage path, grants deferred to the
+  sim's thread, and a part of the save only procedural play exercises; it can come later behind
+  the same component) and a fixed reserve of bits on every entity (decision 199's set-aside).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

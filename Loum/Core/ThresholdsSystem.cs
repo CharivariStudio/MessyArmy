@@ -13,7 +13,9 @@ namespace Loum.Core;
 /// its gauge's <c>while</c>s holds. Each change is a <see cref="ZoneChanged"/> event (decision
 /// 162). A placing instance, run before the decay (decision 164), only places new units, on the
 /// ticks something spawned, so a unit's first zone comes from its starting value. A unit that
-/// changes zone is marked for the while service and the stats system, and counted (decision 181).
+/// changes zone is marked for the while service and the stats system, and counted (decision 181);
+/// its old zone's trait bit cleared and its new one's set (decision 209), what the <c>while</c>
+/// service compares (decision 216).
 /// Split over the workers one gauge at a time (decision 186): a unit's one mark is written by one
 /// worker, and the events merged after each gauge come out in the sequential order.
 /// </summary>
@@ -25,6 +27,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly StatMarks _marks;
     private readonly bool _placing;
     private readonly Workers _workers;
+    private readonly TraitBits? _bits; // null in a bare world: no trait bits to keep
     private readonly ChunkSet _set = new();
 
     // S1: scratch, no sim state: each worker's count of changes in the gauge running, added to the
@@ -41,10 +44,12 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         Events<ZoneChanged> changes,
         StatMarks marks,
         Workers workers,
+        TraitBits? bits = null,
         bool placing = false
     )
     {
         _world = world;
+        _bits = bits;
         _marks = marks;
         _placing = placing;
         _workers = workers;
@@ -58,26 +63,29 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _changed = new long[workers.Count];
         _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
-        {
-            var stat = gauges[i].Stat;
-            _gauges[i] = (
-                gauges[i],
-                stat.IsNone // a stat of a word not implemented yet: no unit has it (decision 169)
-                    ? null
-                    : world
-                        .Query()
-                        .With<StatValue>(stat, Access.Read) // 0
-                        .With<GaugeZone>(gauges[i].Gauge, Access.ReadWrite) // 1
-                        .Optional<SimId>(Access.Read) // 2: every unit Loum spawns has one
-                        .With<StatMin>(stat, Access.Read) // 3
-                        .With<StatMax>(stat, Access.Read) // 4
-                        .With<StatFlat>(stat, Access.Read) // 5
-                        .With<StatPercent>(stat, Access.Read) // 6
-                        .With<StatsDirty>(Access.ReadWrite) // 7: on every unit with a stat (StatColumns.Set)
-                        .Build()
-            );
-        }
+            _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits));
         _changes = changes;
+    }
+
+    // A gauge's query; none for a stat of a word not implemented yet: no unit has it (decision 169).
+    private static Query? Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits)
+    {
+        var stat = gauge.Stat;
+        if (stat.IsNone)
+            return null;
+        var builder = world
+            .Query()
+            .With<StatValue>(stat, Access.Read) // 0
+            .With<GaugeZone>(gauge.Gauge, Access.ReadWrite) // 1
+            .Optional<SimId>(Access.Read) // 2: every unit Loum spawns has one
+            .With<StatMin>(stat, Access.Read) // 3
+            .With<StatMax>(stat, Access.Read) // 4
+            .With<StatFlat>(stat, Access.Read) // 5
+            .With<StatPercent>(stat, Access.Read) // 6
+            .With<StatsDirty>(Access.ReadWrite); // 7: on every unit with a stat (StatColumns.Set)
+        if (bits is not null)
+            builder.Optional(bits.Own, Access.ReadWrite); // 8: on every unit of the data
+        return builder.Build();
     }
 
     public void Run(in Tick tick)
@@ -125,7 +133,16 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             // Most parts have no value modifier: one SIMD scan each, then the stored values as they are
             // (already within their limits), with no read per unit (decision 152's cost, paid only when used).
             plain: flat.IndexOfAnyExcept(0) < 0 && percent.IndexOfAnyExcept(0) < 0,
-            new Publisher(_changes, part.Entities, part.Field<SimId>(2), tag, worker)
+            new Publisher(
+                _changes,
+                part.Entities,
+                part.Field<SimId>(2),
+                tag,
+                worker,
+                _bits is not null && part.IsSet(8) ? part.Words(8, _bits.Own) : default,
+                _bits?.Own.Words ?? 0,
+                info.ZoneTraits
+            )
         );
     }
 
@@ -149,13 +166,17 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         public readonly Span<StatsDirty> Marks = marks;
     }
 
-    // What a change publishes: read only when a unit changes zone, so the loop holds none of it in registers.
+    // What a change publishes and flips: read only when a unit changes zone, so the loop holds none
+    // of it in registers.
     private readonly ref struct Publisher(
         Events<ZoneChanged> changes,
         ReadOnlySpan<Entity> entities,
         ReadOnlySpan<SimId> ids,
         int gauge,
-        int worker
+        int worker,
+        Span<ulong> traits,
+        int words,
+        int[] zoneTraits
     )
     {
         private readonly Events<ZoneChanged> _changes = changes;
@@ -163,12 +184,24 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         private readonly ReadOnlySpan<SimId> _ids = ids; // empty without one
         private readonly int _gauge = gauge;
         private readonly int _worker = worker;
+        private readonly Span<ulong> _traits = traits; // each row's trait bits; empty without them
+        private readonly int _words = words;
+        private readonly int[] _zoneTraits = zoneTraits; // empty in a bare world
 
-        public void Publish(int row, int from, int to) =>
+        public void Publish(int row, int from, int to)
+        {
+            if (!_traits.IsEmpty && _zoneTraits.Length > 0)
+            {
+                var bits = _traits.Slice(row * _words, _words);
+                if (from >= 0)
+                    TraitBits.Clear(bits, _zoneTraits[from]);
+                TraitBits.Set(bits, _zoneTraits[to]);
+            }
             _changes.Publish(
                 _worker,
                 new ZoneChanged(_entities[row], _ids.IsEmpty ? default : _ids[row], _gauge, from, to)
             );
+        }
     }
 
     // Moves each row's zone, marks and publishes each change; returns how many changed. Its own

@@ -1,0 +1,90 @@
+using System.Numerics;
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// An entity's traits and <c>while</c>s as bits (decisions 199, 203, 209, 210 and 216), in
+/// components the bake sizes. On each unit: <see cref="Own"/>, the traits it holds in play (its
+/// zones', set by the threshold pass, and its grants', by the <c>while</c> service);
+/// <see cref="Seen"/>, those bits with its template's traits as the service last evaluated
+/// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per <c>while</c> of the data that isn't a zone's, set while it
+/// holds. On each prefab, shared by its units: <see cref="Template"/>, the traits its chain's
+/// entries include, then one bit per entry of the chain, which <c>is</c> reads. A trait's bit is
+/// its index among the data's named traits; an entry's is <see cref="TraitCount"/> plus its
+/// number. Made before the world's components are sealed.
+/// </summary>
+internal sealed class TraitBits
+{
+    /// <summary>Registers the four components, each sized for these counts.</summary>
+    /// <param name="world">The world, its components not sealed yet.</param>
+    /// <param name="traits">How many named traits the data has, zones' included.</param>
+    /// <param name="entries">How many entries have a prefab.</param>
+    /// <param name="whiles">How many <c>while</c>s the data has that aren't a zone's.</param>
+    public TraitBits(World world, int traits, int entries, int whiles)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(traits);
+        ArgumentOutOfRangeException.ThrowIfNegative(entries);
+        ArgumentOutOfRangeException.ThrowIfNegative(whiles);
+        TraitCount = traits;
+        EntryCount = entries;
+        WhileCount = whiles;
+        Own = world.RegisterWords("Loum::Traits", WordsFor(traits), ComponentKind.State);
+        Seen = world.RegisterWords("Loum::SeenTraits", WordsFor(traits + 1), ComponentKind.State);
+        Holds = world.RegisterWords("Loum::WhileHolds", WordsFor(whiles), ComponentKind.State);
+        Template = world.RegisterWords("Loum::TemplateTraits", WordsFor(traits + entries), ComponentKind.SharedState);
+    }
+
+    /// <summary>How many named traits the data has: the bits of <see cref="Own"/>.</summary>
+    public int TraitCount { get; }
+
+    /// <summary>How many entries have a prefab: the bits of <see cref="Template"/> after its traits'.</summary>
+    public int EntryCount { get; }
+
+    /// <summary>How many <c>while</c>s aren't a zone's: the bits of <see cref="Holds"/>.</summary>
+    public int WhileCount { get; }
+
+    /// <summary>The traits a unit holds in play: its zones' and its grants'.</summary>
+    public WordsComponent Own { get; }
+
+    /// <summary>
+    /// <see cref="Own"/> with the template's traits as last evaluated (decision 224), then the bit
+    /// saying it was (<see cref="TraitCount"/>).
+    /// </summary>
+    public WordsComponent Seen { get; }
+
+    /// <summary>One bit per <c>while</c> that isn't a zone's, set while it holds.</summary>
+    public WordsComponent Holds { get; }
+
+    /// <summary>On a prefab: the traits its chain includes, then its chain's entries.</summary>
+    public WordsComponent Template { get; }
+
+    /// <summary>The bit of an entry, by its number: after every trait's.</summary>
+    public int EntryBit(int entry) => TraitCount + entry;
+
+    /// <summary>How many 64-bit words hold <paramref name="bits"/> bits: at least one.</summary>
+    public static int WordsFor(int bits) => Math.Max(1, (bits + 63) / 64);
+
+    /// <summary>True when the bit is set; false past the words' end.</summary>
+    public static bool Test(ReadOnlySpan<ulong> words, int bit) =>
+        (uint)(bit >> 6) < (uint)words.Length && (words[bit >> 6] & (1UL << (bit & 63))) != 0;
+
+    /// <summary>Sets a bit.</summary>
+    public static void Set(Span<ulong> words, int bit) => words[bit >> 6] |= 1UL << (bit & 63);
+
+    /// <summary>Clears a bit.</summary>
+    public static void Clear(Span<ulong> words, int bit) => words[bit >> 6] &= ~(1UL << (bit & 63));
+
+    /// <summary>The next set bit at or after <paramref name="from"/>, or -1.</summary>
+    public static int Next(ReadOnlySpan<ulong> words, int from)
+    {
+        for (var w = from >> 6; w < words.Length; w++)
+        {
+            var word = w == from >> 6 ? words[w] & (ulong.MaxValue << (from & 63)) : words[w];
+            if (word != 0)
+                return (w << 6) + BitOperations.TrailingZeroCount(word);
+        }
+
+        return -1;
+    }
+}

@@ -1,103 +1,205 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Loum.Ecs;
 
 namespace Loum.Core;
 
 /// <summary>
-/// The <c>while</c> service (decision 198): sets each marked unit's own modifier sums from the
-/// <c>while</c>s that hold on it (decisions 172, 175 and 181). In c1a those are its zones' (a
-/// gauge's zone lowered into a <c>while</c> holding its trait, holding while the unit is in it,
-/// which its zone index says). Run after the threshold pass, which marks every unit it moves, and
-/// before the stats system's second pass, which computes them (decision 173). A unit's sums on a
-/// stat are the grants on that stat of every <c>while</c> holding on it, recomputed whole, so
-/// nothing adds up wrong whatever was missed. One pass over the units' chunks per granted stat, a
-/// chunk with no mark skipped by one scan; nothing on a quiet tick. Split over the workers
-/// (decision 182): each granted stat's sums are its own columns.
+/// The <c>while</c> service (decision 198): evaluates the written <c>while</c>s whose inputs
+/// flipped (decisions 200 and 216), then sets each marked unit's own modifier sums from the traits
+/// it holds in play (decisions 172, 175, 181 and 219). Run after the threshold pass, which marks
+/// every unit it moves and flips its zones' trait bits, and before the stats system's second pass,
+/// which computes the sums (decision 173).
+/// <para>
+/// The evaluation makes each visited unit's bits whole from their sources when a zone includes
+/// another trait, compares them with those it last saw (decision 216) and evaluates again the
+/// <c>while</c>s the dependency index lists for the bits that differ, a spawned unit's every one;
+/// a <c>while</c> starting or stopping to hold rewrites the unit's bits whole from their sources
+/// (its zones with what they include, the grants of its <c>while</c>s holding) and marks it. It
+/// visits the marked units, every unit on a tick something spawned; then again the units whose
+/// grants flipped, until nothing flips, so a chain settles within the tick (decision 223).
+/// </para>
+/// <para>
+/// A unit's sums on a stat are its traits' (decision 219): each trait it holds in play gives its
+/// own modifiers once, whatever its sources, but for those its template has (counted on the
+/// prefab, decision 153); plus what each holding <c>while</c>'s grant blocks write themselves.
+/// Recomputed whole, so nothing adds up wrong whatever was missed. One pass over the units' chunks
+/// per stat a trait or a grant block changes, a chunk with no mark skipped by one scan; nothing on
+/// a quiet tick. Split over the workers (decision 182): each stat's sums are its own columns, each
+/// unit's bits its own.
+/// </para>
 /// </summary>
 internal sealed class WhileService : ISystem, IPartJob
 {
-    private readonly Query[] _stats; // one per granted stat: its own sums, the mark, each gauge's zone
+    private readonly World _world;
+    private readonly TraitBits _bits;
+    private readonly Query[] _stats; // one per stat: its own sums, the mark, the unit's bits, its template's
     private readonly StatMarks _marks;
-    private readonly int _gauges; // terms 2 to 1 + _gauges: each gauge's zone, optional
-    private readonly StatMods[][][] _grants; // by gauge, zone and granted stat
+    private readonly StatMods[][] _traits; // by stat and trait bit: each trait's own modifiers on it
+    private readonly ulong[][] _touching; // by stat, Own.Words each: the traits whose modifiers change it
+    private readonly StatMods[][] _written; // by stat and written `while`: its grant blocks' own modifiers on it
+    private readonly ulong[][] _writing; // by stat, Holds.Words each: the written `while`s whose blocks change it
+    private readonly Evaluation _evaluation;
     private readonly Workers _workers;
     private readonly ChunkSet _set = new();
 
-    // S1: a buffer of zones per worker, reused by every pass; no sim state.
-    private readonly int[][] _zones;
+    // S1: a mask per worker, reused by every pass; no sim state.
+    private readonly ulong[][] _masks;
 
+    // S1: outside Flecs on purpose: it only says whether to visit every unit. Lost on a load, the
+    // pass after it visits every unit anyway (a load spawns), so nothing is missed.
+    private long _seen; // World.Spawned at the last evaluation
+
+    /// <summary>Builds the evaluation and a sums query per stat a trait held in play or a grant block changes.</summary>
+    /// <param name="world">The world the bits are registered in.</param>
+    /// <param name="gauges">The gauges: their zones' traits and what they include.</param>
+    /// <param name="whiles">Every <c>while</c>, the written ones evaluated here.</param>
+    /// <param name="traits">Each named trait's own modifiers summed per stat, by trait bit.</param>
+    /// <param name="marks">The units marked this tick, counted (decision 181).</param>
+    /// <param name="workers">The pool the passes split over.</param>
+    /// <param name="bits">The components holding the traits and <c>while</c>s as bits.</param>
     public WhileService(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
         WhileRegistry whiles,
+        IReadOnlyList<(Entity Stat, StatMods Mods)[]> traits,
         StatMarks marks,
-        Workers workers
+        Workers workers,
+        TraitBits bits
     )
     {
+        ArgumentOutOfRangeException.ThrowIfNotEqual(traits.Count, bits.TraitCount);
+        _world = world;
+        _bits = bits;
         _marks = marks;
         _workers = workers;
-        _zones = new int[workers.Count][];
-        _zones.AsSpan().Fill([]);
-        // The gauges a unit can be in (a stat of a word not implemented yet has none, decision 169),
-        // and every stat one of their zones grants, in the order they first come.
-        var used = gauges.AsValueEnumerable().Where(static g => !g.Stat.IsNone).ToArray();
-        var stats = new List<Entity>();
-        foreach (var gauge in used)
+        var written = whiles.Written;
+        // The traits a unit can hold in play (decision 209): its zones', with what they include, and
+        // its grants'; every stat one of them or a grant block changes, in the order first met.
+        var held = new ulong[bits.Own.Words];
+        foreach (var gauge in gauges)
         {
-            foreach (var number in gauge.Whiles)
+            for (var zone = 0; zone < gauge.ZoneTraits.Length; zone++)
+                Or(held, Reach(gauge, zone, bits.Own.Words));
+        }
+        foreach (var info in written)
+            Or(held, info.Granted);
+        var stats = new List<Entity>();
+        for (var t = TraitBits.Next(held, 0); t >= 0; t = TraitBits.Next(held, t + 1))
+            Collect(stats, traits[t]);
+        foreach (var info in written)
+            Collect(stats, info.Grants);
+        Stats = stats;
+
+        _traits = new StatMods[stats.Count][];
+        _touching = new ulong[stats.Count][];
+        _written = new StatMods[stats.Count][];
+        _writing = new ulong[stats.Count][];
+        for (var s = 0; s < stats.Count; s++)
+        {
+            _traits[s] = new StatMods[bits.TraitCount];
+            _touching[s] = new ulong[bits.Own.Words];
+            for (var t = TraitBits.Next(held, 0); t >= 0; t = TraitBits.Next(held, t + 1))
             {
-                foreach (var (stat, _) in whiles.All[number].Grants)
+                foreach (var (stat, mods) in traits[t])
                 {
-                    if (!stats.Contains(stat))
-                        stats.Add(stat);
+                    if (stat != stats[s])
+                        continue;
+                    _traits[s][t] = mods;
+                    TraitBits.Set(_touching[s], t);
+                }
+            }
+            _written[s] = new StatMods[written.Count];
+            _writing[s] = new ulong[bits.Holds.Words];
+            for (var w = 0; w < written.Count; w++)
+            {
+                foreach (var (stat, mods) in written[w].Grants)
+                {
+                    if (stat != stats[s])
+                        continue;
+                    _written[s][w] = mods;
+                    TraitBits.Set(_writing[s], w);
                 }
             }
         }
-
-        Stats = stats;
-        _gauges = used.Length;
-        // A query per granted stat reads every gauge's zone: only then is their number bounded.
-        if (stats.Count > 0 && 2 + used.Length > Query.MaxTerms)
-        {
-            throw new InvalidOperationException(
-                $"{used.Length} gauges, and their zones grant: a sim reads at most {Query.MaxTerms - 2} gauges side by side (LOUM_MAX_TERMS, {Query.MaxTerms} terms a query). Grant from fewer gauges, or raise LOUM_MAX_TERMS."
-            );
-        }
-        _grants = new StatMods[used.Length][][];
-        for (var g = 0; g < used.Length; g++)
-        {
-            _grants[g] = new StatMods[used[g].Whiles.Length][];
-            for (var z = 0; z < used[g].Whiles.Length; z++)
-            {
-                _grants[g][z] = new StatMods[stats.Count];
-                foreach (var (stat, mods) in whiles.All[used[g].Whiles[z]].Grants)
-                    _grants[g][z][stats.IndexOf(stat)] = mods;
-            }
-        }
-        _stats = new Query[stats.Count]; // none when no zone grants anything: nothing to do, ever
+        _stats = new Query[stats.Count]; // none when nothing held in play changes a stat: nothing to sum, ever
         for (var s = 0; s < stats.Count; s++)
         {
-            var builder = world
+            _stats[s] = world
                 .Query()
                 .With<OwnMods>(stats[s], Access.Write) // 0: on every unit with the stat
-                .With<StatsDirty>(Access.Read); // 1
-            foreach (var gauge in used)
-                builder.Optional<GaugeZone>(gauge.Gauge, Access.Read); // 2 + gauge
-            _stats[s] = builder.Build();
+                .With<StatsDirty>(Access.Read) // 1
+                .With(bits.Own, Access.Read) // 2: on every unit of the data
+                .With(bits.Holds, Access.Read) // 3
+                .With(bits.Template, Access.Read) // 4: on the prefab
+                .Build();
+        }
+        _masks = new ulong[workers.Count][];
+        for (var w = 0; w < workers.Count; w++)
+            _masks[w] = new ulong[bits.Own.Words];
+        _evaluation = new Evaluation(world, bits, written, gauges, workers.Count);
+    }
+
+    // A zone's trait's bit with what it includes; a bare world's gauge gives the trait alone.
+    private static ulong[] Reach(SimContent.GaugeInfo gauge, int zone, int words)
+    {
+        if (zone < gauge.ZoneMasks.Length)
+            return gauge.ZoneMasks[zone];
+        var reach = new ulong[words];
+        TraitBits.Set(reach, gauge.ZoneTraits[zone]);
+        return reach;
+    }
+
+    private static void Or(Span<ulong> into, ReadOnlySpan<ulong> bits)
+    {
+        for (var w = 0; w < into.Length && w < bits.Length; w++)
+            into[w] |= bits[w];
+    }
+
+    private static void Collect(List<Entity> stats, (Entity Stat, StatMods Mods)[] grants)
+    {
+        foreach (var (stat, _) in grants)
+        {
+            if (!stats.Contains(stat))
+                stats.Add(stat);
         }
     }
 
     /// <summary>
-    /// Every stat a zone grants, in the order first granted: the only stats a unit's zones can
-    /// change, so the only ones the stats system's second pass computes (decision 173).
+    /// Every stat a trait held in play or a grant block changes, in the order first met: the only
+    /// stats a unit's zones and <c>while</c>s can change, so the only ones the stats system's
+    /// second pass computes (decision 173).
     /// </summary>
     public IReadOnlyList<Entity> Stats { get; }
 
     public void Run(in Tick tick)
     {
+        var spawned = _world.Spawned != _seen;
+        if (_evaluation.Needed && (spawned || _marks.Count > 0))
+        {
+            _seen = _world.Spawned;
+            // Decision 223: again on the units whose grants flipped a trait some `while` reads, until
+            // nothing does; the loader bounds a chain to MaxChain `while`s, each a pass, and the last
+            // pass flips nothing a `while` reads: at most MaxChain + 1 passes a tick.
+            _evaluation.Every = spawned;
+            for (var round = 0; ; round++)
+            {
+                _workers.Run(_evaluation.Query, 0, _set, _evaluation);
+                _marks.Count += _evaluation.Collect();
+                if (!_evaluation.Flipped)
+                    break;
+                if (round == Authoring.GameData.MaxChain)
+                {
+                    throw new InvalidOperationException(
+                        $"A chain of `while`s still flips after {round + 1} passes: the loader allows {Authoring.GameData.MaxChain} steps (decision 223)."
+                    );
+                }
+                _evaluation.Every = _evaluation.Unmarked; // a unit with no mark flipped: no mark to find it by
+            }
+        }
         if (_marks.Count == 0)
-            return; // no unit changed zone: most ticks
-        _workers.Run(_stats, _set, this); // every granted stat in one dispatch (decision 189)
+            return; // no unit changed zone, no `while` flipped: most ticks
+        _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
     }
 
     void IPartJob.Run(Query.Chunk part, int tag, int worker)
@@ -106,42 +208,36 @@ internal sealed class WhileService : ISystem, IPartJob
         if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
             return; // no unit marked here: most parts, one scan
         var own = part.Field<OwnMods>(0);
-        var zones = Zones(part, marks.Length, worker);
+        int words = _bits.Own.Words,
+            slots = _bits.Holds.Words;
+        var traits = part.Words(2, _bits.Own);
+        var holds = part.Words(3, _bits.Holds);
+        // The traits that change this stat, less those the template counts: once a part.
+        var template = part.SharedWords(4, _bits.Template);
+        var mask = _masks[worker].AsSpan();
+        var touching = _touching[tag];
+        for (var w = 0; w < words; w++)
+            mask[w] = touching[w] & ~template[w];
+        var mods = _traits[tag];
+        var written = _written[tag];
+        var writing = _writing[tag];
         for (var i = 0; i < own.Length; i++)
         {
             if (!marks[i].Value)
                 continue;
             var sum = default(StatMods);
-            for (var g = 0; g < _gauges; g++)
+            for (var w = 0; w < words; w++)
             {
-                var zone = zones[(g * own.Length) + i];
-                if (zone >= 0)
-                    sum += _grants[g][zone][tag];
+                for (var bits = traits[(i * words) + w] & mask[w]; bits != 0; bits &= bits - 1)
+                    sum += mods[(w << 6) + BitOperations.TrailingZeroCount(bits)];
+            }
+            for (var w = 0; w < slots; w++)
+            {
+                for (var bits = holds[(i * slots) + w] & writing[w]; bits != 0; bits &= bits - 1)
+                    sum += written[(w << 6) + BitOperations.TrailingZeroCount(bits)];
             }
             own[i] = Own(sum);
         }
-    }
-
-    // Each gauge's zones side by side, -1 for a unit without that gauge's stat or not placed yet.
-    private ReadOnlySpan<int> Zones(Query.Chunk chunk, int count, int worker)
-    {
-        ref var buffer = ref _zones[worker];
-        if (buffer.Length < _gauges * count)
-            buffer = new int[_gauges * count]; // grows once, to the largest part
-        for (var g = 0; g < _gauges; g++)
-        {
-            var zones = buffer.AsSpan(g * count, count);
-            if (!chunk.IsSet(2 + g))
-            {
-                zones.Fill(-1);
-                continue;
-            }
-            var column = chunk.Field<GaugeZone>(2 + g);
-            for (var i = 0; i < count; i++)
-                zones[i] = column[i].Index;
-        }
-
-        return buffer;
     }
 
     // The sums as the column keeps them, each within Limits.Bound (decision 151): a few grants' worth.
@@ -159,4 +255,347 @@ internal sealed class WhileService : ISystem, IPartJob
         };
 
     private static int Within(long value) => (int)Math.Clamp(value, -Limits.Bound, Limits.Bound);
+
+    /// <summary>
+    /// The evaluation (decisions 200, 204 and 216): on each visited unit, the written
+    /// <c>while</c>s whose inputs flipped since it last looked evaluated again; their holds bits,
+    /// the unit's bits and its mark set from them. Split over the workers: a unit's bits are
+    /// written by one worker, each worker counts its own marks and flips. At most 63 traits (Seen's
+    /// evaluated bit in the same word) and 64 <c>while</c>s, the usual case, take a path on plain
+    /// words.
+    /// </summary>
+    private sealed class Evaluation : IPartJob
+    {
+        private readonly TraitBits _bits;
+        private readonly ConditionStep[]?[] _steps; // by slot; null: never holds (decision 213's thresholds, c1d's scopes)
+        private readonly ulong[] _granted; // by slot, Own.Words each: the traits it grants the unit
+        private readonly ulong[] _index; // by trait bit, Holds.Words each: the slots reading it (decision 200)
+        private readonly ulong[] _every; // every slot: a spawned unit's first evaluation
+        private readonly ulong[] _zones; // every zone's trait: the bits the threshold pass sets
+        private readonly ulong[] _reach; // by trait bit, Own.Words each: a zone's trait and what it includes
+        private readonly ulong[] _traits; // every trait's bit: not Seen's last, which says it was evaluated
+        private readonly ulong[] _read; // every trait some `while` reads: a flip of one is a chain's next step
+        private readonly bool _includes; // a zone's trait includes another: a unit's bits made whole on each visit
+        private readonly bool _word; // one word of traits, of Seen and of `while`s: the path on plain words
+
+        // S1: per-worker counts and scratch, added up or reused after each pass; no sim state.
+        private readonly long[] _marked;
+        private readonly bool[] _flipped;
+        private readonly bool[] _unmarked;
+        private readonly ulong[][] _scratch;
+
+        public Evaluation(
+            World world,
+            TraitBits bits,
+            IReadOnlyList<WhileRegistry.WhileInfo> written,
+            IReadOnlyList<SimContent.GaugeInfo> gauges,
+            int workers
+        )
+        {
+            _bits = bits;
+            int own = bits.Own.Words,
+                holds = bits.Holds.Words;
+            _word = own == 1 && bits.Seen.Words == 1 && holds == 1;
+            _steps = new ConditionStep[]?[written.Count];
+            _granted = new ulong[written.Count * own];
+            _index = new ulong[bits.TraitCount * holds];
+            _every = new ulong[holds];
+            for (var slot = 0; slot < written.Count; slot++)
+            {
+                TraitBits.Set(_every, slot);
+                _steps[slot] = written[slot].Steps;
+                written[slot].Granted.AsSpan().CopyTo(_granted.AsSpan(slot * own, own));
+                foreach (var step in written[slot].Steps ?? [])
+                {
+                    if (step.Code == StepCode.Bit && step.Operand < bits.TraitCount)
+                        TraitBits.Set(_index.AsSpan(step.Operand * holds, holds), slot);
+                }
+            }
+            _zones = new ulong[own];
+            _reach = new ulong[bits.TraitCount * own];
+            _traits = new ulong[own];
+            _read = new ulong[own];
+            for (var trait = 0; trait < bits.TraitCount; trait++)
+            {
+                TraitBits.Set(_traits, trait);
+                if (_index.AsSpan(trait * holds, holds).IndexOfAnyExcept(0UL) >= 0)
+                    TraitBits.Set(_read, trait);
+            }
+            foreach (var gauge in gauges)
+            {
+                for (var zone = 0; zone < gauge.ZoneTraits.Length; zone++)
+                {
+                    var trait = gauge.ZoneTraits[zone];
+                    TraitBits.Set(_zones, trait);
+                    var reach = Reach(gauge, zone, own);
+                    reach.AsSpan().CopyTo(_reach.AsSpan(trait * own, own));
+                    var count = 0;
+                    foreach (var word in reach)
+                        count += BitOperations.PopCount(word);
+                    _includes |= count > 1;
+                }
+            }
+            _marked = new long[workers];
+            _flipped = new bool[workers];
+            _unmarked = new bool[workers];
+            _scratch = new ulong[workers][];
+            for (var w = 0; w < workers; w++)
+                _scratch[w] = new ulong[holds + own];
+            Query = world
+                .Query()
+                .With(bits.Own, Access.ReadWrite) // 0
+                .With(bits.Seen, Access.ReadWrite) // 1
+                .With(bits.Holds, Access.ReadWrite) // 2
+                .With(bits.Template, Access.Read) // 3: on the prefab
+                .Optional<StatsDirty>(Access.ReadWrite) // 4: on every unit with a stat
+                .Build();
+        }
+
+        /// <summary>Every unit of the data: its bits.</summary>
+        public Query Query { get; }
+
+        /// <summary>True to visit every unit, false for the marked ones only.</summary>
+        public bool Every { get; set; }
+
+        /// <summary>True when the last pass flipped a grant's trait: another pass settles it (decision 223).</summary>
+        public bool Flipped { get; private set; }
+
+        /// <summary>True when a unit it flipped has no mark to be found by: the next pass visits every unit.</summary>
+        public bool Unmarked { get; private set; }
+
+        /// <summary>
+        /// False with no written <c>while</c> and no zone including another trait: the threshold
+        /// pass's bits are then whole already, and nothing is evaluated.
+        /// </summary>
+        public bool Needed => _steps.Length > 0 || _includes;
+
+        /// <summary>
+        /// The units the last pass marked, its workers' counts added; <see cref="Flipped"/> and
+        /// <see cref="Unmarked"/> set.
+        /// </summary>
+        public long Collect()
+        {
+            var marked = 0L;
+            foreach (ref var count in _marked.AsSpan())
+            {
+                marked += count;
+                count = 0;
+            }
+            Flipped = false;
+            Unmarked = false;
+            for (var w = 0; w < _flipped.Length; w++)
+            {
+                Flipped |= _flipped[w];
+                Unmarked |= _unmarked[w];
+                _flipped[w] = false;
+                _unmarked[w] = false;
+            }
+
+            return marked;
+        }
+
+        public void Run(Query.Chunk part, int tag, int worker)
+        {
+            var marks = part.IsSet(4) ? part.Field<StatsDirty>(4) : default;
+            if (!Every && (marks.IsEmpty || MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0))
+                return; // nothing marked here: most parts on most ticks
+            int own = _bits.Own.Words,
+                seen = _bits.Seen.Words,
+                holds = _bits.Holds.Words;
+            var traits = part.Words(0, _bits.Own);
+            var seens = part.Words(1, _bits.Seen);
+            var held = part.Words(2, _bits.Holds);
+            var template = part.SharedWords(3, _bits.Template);
+            var scratch = _scratch[worker];
+            var rows = traits.Length / own;
+            for (var i = 0; i < rows; i++)
+            {
+                if (!Every && !marks[i].Value)
+                    continue;
+                var changed = _word
+                    ? EvaluateWord(ref traits[i], ref seens[i], ref held[i], template, worker)
+                    : Evaluate(
+                        new Unit(traits.Slice(i * own, own), seens.Slice(i * seen, seen), held.Slice(i * holds, holds)),
+                        template,
+                        scratch,
+                        worker
+                    );
+                if (!changed)
+                    continue;
+                if (marks.IsEmpty)
+                {
+                    _unmarked[worker] = true; // no stat, no mark: a next pass looks at every unit
+                }
+                else if (!marks[i].Value)
+                {
+                    marks[i].Value = true; // its sums change (decision 181), and the next pass finds it
+                    _marked[worker]++;
+                }
+            }
+        }
+
+        // One unit's bits, as Evaluate reads and writes them.
+        private readonly ref struct Unit(Span<ulong> traits, Span<ulong> seen, Span<ulong> holds)
+        {
+            public readonly Span<ulong> Traits = traits;
+            public readonly Span<ulong> Seen = seen;
+            public readonly Span<ulong> Holds = holds;
+        }
+
+        // Evaluate on plain words: one word of traits, Seen's evaluated bit in it, one of `while`s.
+        private bool EvaluateWord(
+            ref ulong traits,
+            ref ulong seen,
+            ref ulong holds,
+            ReadOnlySpan<ulong> template,
+            int worker
+        )
+        {
+            if (_includes)
+                traits = WholeWord(traits, holds); // a zone's includes come with it, this tick
+            var evaluated = 1UL << _bits.TraitCount; // below 64 on this path: Seen is one word
+            var select = _every[0]; // never evaluated: spawned since the last pass
+            var has = traits | (template[0] & _traits[0]); // its own and its template's (decision 224)
+            if ((seen & evaluated) != 0)
+            {
+                var diff = (has ^ seen) & _traits[0];
+                if (diff == 0)
+                    return false; // nothing flipped since it last looked
+                select = 0;
+                for (; diff != 0; diff &= diff - 1)
+                    select |= _index[BitOperations.TrailingZeroCount(diff)];
+            }
+            seen = has | evaluated; // what it evaluated against: a grant's flip shows in the next pass
+
+            var now = holds;
+            var own = new ReadOnlySpan<ulong>(ref traits);
+            for (; select != 0; select &= select - 1)
+            {
+                var slot = BitOperations.TrailingZeroCount(select);
+                var steps = _steps[slot];
+                var bit = 1UL << slot;
+                now = steps is not null && Conditions.Evaluate(steps, own, template) ? now | bit : now & ~bit;
+            }
+            if (now == holds)
+                return false;
+            holds = now;
+            var next = WholeWord(traits, now);
+            if (((next ^ traits) & _read[0]) != 0)
+                _flipped[worker] = true; // a chain's next step, settled by another pass (decision 223)
+            traits = next;
+
+            return true;
+        }
+
+        // Whole on plain words.
+        private ulong WholeWord(ulong traits, ulong holds)
+        {
+            var next = 0UL;
+            for (var zones = traits & _zones[0]; zones != 0; zones &= zones - 1)
+                next |= _reach[BitOperations.TrailingZeroCount(zones)];
+            for (; holds != 0; holds &= holds - 1)
+                next |= _granted[BitOperations.TrailingZeroCount(holds)];
+            return next;
+        }
+
+        // Evaluates the unit's `while`s whose inputs flipped, all of them the first time; true when one
+        // started or stopped holding, the unit's bits then made whole from their sources (decision
+        // 175's rule: nothing drifts, and a trait two sources give stays while either does).
+        private bool Evaluate(Unit unit, ReadOnlySpan<ulong> template, Span<ulong> scratch, int worker)
+        {
+            var words = unit.Holds.Length;
+            var select = scratch[..words];
+            var next = scratch.Slice(words, unit.Traits.Length);
+            if (_includes)
+            {
+                Whole(unit, next);
+                next.CopyTo(unit.Traits); // a zone's includes come with it, this tick
+            }
+            if (!TraitBits.Test(unit.Seen, _bits.TraitCount))
+            {
+                _every.CopyTo(select); // never evaluated: spawned since the last pass
+            }
+            else if (!Differ(unit, template, select))
+            {
+                return false; // nothing flipped since it last looked
+            }
+            // What it evaluated against, its template's traits with its own (decision 224): a grant's flip shows in the next pass.
+            for (var w = 0; w < unit.Traits.Length; w++)
+                unit.Seen[w] = unit.Traits[w] | (template[w] & _traits[w]);
+            TraitBits.Set(unit.Seen, _bits.TraitCount);
+
+            var changed = false;
+            for (var slot = TraitBits.Next(select, 0); slot >= 0; slot = TraitBits.Next(select, slot + 1))
+            {
+                var steps = _steps[slot];
+                var now = steps is not null && Conditions.Evaluate(steps, unit.Traits, template);
+                if (now == TraitBits.Test(unit.Holds, slot))
+                    continue;
+                if (now)
+                    TraitBits.Set(unit.Holds, slot);
+                else
+                    TraitBits.Clear(unit.Holds, slot);
+                changed = true;
+            }
+            if (!changed)
+                return false;
+
+            Whole(unit, next);
+            for (var w = 0; w < next.Length; w++)
+            {
+                if (((next[w] ^ unit.Traits[w]) & _read[w]) != 0)
+                    _flipped[worker] = true; // a chain's next step, settled by another pass (decision 223)
+            }
+            next.CopyTo(unit.Traits);
+
+            return true;
+        }
+
+        // The `while`s reading a bit that differs from what the unit last saw, its template's traits
+        // with its own (decision 224), into select; false for none.
+        private bool Differ(Unit unit, ReadOnlySpan<ulong> template, Span<ulong> select)
+        {
+            var words = select.Length;
+            select.Clear();
+            var flipped = false;
+            for (var w = 0; w < unit.Traits.Length; w++)
+            {
+                var has = unit.Traits[w] | (template[w] & _traits[w]);
+                for (var diff = (has ^ unit.Seen[w]) & _traits[w]; diff != 0; diff &= diff - 1)
+                {
+                    var bit = (w << 6) + BitOperations.TrailingZeroCount(diff);
+                    var readers = _index.AsSpan(bit * words, words);
+                    for (var r = 0; r < words; r++)
+                        select[r] |= readers[r];
+                    flipped = true;
+                }
+            }
+
+            return flipped;
+        }
+
+        // The unit's bits from their sources: each zone's trait it's in with what it includes, then
+        // what every holding `while` grants. Anything else is dropped (effects will be a source of
+        // their own, decision 215).
+        private void Whole(Unit unit, Span<ulong> next)
+        {
+            var own = next.Length;
+            next.Clear();
+            for (var w = 0; w < own; w++)
+            {
+                for (var zones = unit.Traits[w] & _zones[w]; zones != 0; zones &= zones - 1)
+                {
+                    var reach = _reach.AsSpan(((w << 6) + BitOperations.TrailingZeroCount(zones)) * own, own);
+                    for (var r = 0; r < own; r++)
+                        next[r] |= reach[r];
+                }
+            }
+            for (var slot = TraitBits.Next(unit.Holds, 0); slot >= 0; slot = TraitBits.Next(unit.Holds, slot + 1))
+            {
+                var granted = _granted.AsSpan(slot * own, own);
+                for (var w = 0; w < own; w++)
+                    next[w] |= granted[w];
+            }
+        }
+    }
 }

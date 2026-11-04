@@ -149,16 +149,34 @@ public class AllocationTests
     }
 
     [Theory]
-    [InlineData(1, 16_384)]
-    [InlineData(4, 50)] // every pass split over 4 threads (decision 182): their allocations counted too (decision 188)
-    public void A_tick_where_every_unit_changes_zone_and_grants_allocates_nothing(int threads, int rowsPerWorker)
+    [InlineData(1, 16_384, 0)]
+    [InlineData(4, 50, 0)] // every pass split over 4 threads (decision 182): their allocations counted too (decision 188)
+    [InlineData(1, 16_384, 70)] // 76 traits: two words of bits, the evaluation's path past one word
+    [InlineData(4, 50, 70)]
+    public void A_tick_where_every_unit_changes_zone_and_grants_allocates_nothing(
+        int threads,
+        int rowsPerWorker,
+        int fillers
+    )
     {
         // A famine's tick (decisions 173, 175 and 181): on tick 241 every sage leaves serene, whose
-        // grant goes, for tense's: 1 000 marks, own sums and stats computed again.
+        // grant goes, for tense's: 1 000 marks, own sums and stats computed again. Its `while` stops
+        // holding, its grant's trait goes, and the `while` reading that trait follows in a second
+        // pass of the same tick (decisions 216 and 223): every unit's bits compared and evaluated, twice.
+        var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"  f{i}: {{}}\n").ToArray());
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
-            families: { brute: { traits: {} } }
+            families:
+              brute:
+                traits:
+                  while:
+                    - { when: { has: serene }, grants: { include: [proud] } }
+                    - { when: [ { has: proud }, { not: { has: raging } } ], grants: { include: [bold] } }
+            traits:
+              proud: { modifiers: [ { stat: moods.grit, flat: 2 } ] }
+              bold: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
+            FILLER
             factions: { orc: { is: brute, traits: {} } }
             units:
               sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
@@ -170,7 +188,7 @@ public class AllocationTests
                     raging: { from: 0 }
                     tense: { from: 40, modifiers: [ { stat: moods.grit, flat: -5 } ] }
                     serene: { from: 60, modifiers: [ { stat: moods.grit, flat: 5 } ] }
-            """
+            """.Replace("FILLER", filler, StringComparison.Ordinal)
         );
         using var sim = new Loum.Core.Sim(
             9,

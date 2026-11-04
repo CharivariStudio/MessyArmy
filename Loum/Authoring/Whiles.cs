@@ -229,6 +229,18 @@ public sealed class WhileRule
     /// <summary>Where it's written; nothing for a builder's.</summary>
     internal SourceRange At { get; }
 
+    /// <summary>
+    /// True when the sim evaluates it now: its condition reads its subject's own traits, zones and
+    /// <c>is</c>, and it grants to its subject only; a threshold waits for c1c-3, another scope or
+    /// receiver for c1d.
+    /// </summary>
+    internal static bool Evaluated(WhileRule rule) =>
+        rule.When.AsValueEnumerable()
+            .All(static op =>
+                op.Code is not (ConditionCode.AtLeast or ConditionCode.Below)
+                && op.Scope is null or { Kind: WhileScope.ScopeKind.Self }
+            ) && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
+
     /// <summary>The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>.</summary>
     internal string Text(GameData data) => $"when {ConditionOp.Text(When, data) ?? "(broken condition)"}";
 }

@@ -28,8 +28,19 @@ public class DesignUnitsTests
     [InlineData("5 s")]
     [InlineData("1h")]
     [InlineData("")]
+    [InlineData("\uFF13\uFF10s")] // full-width digits
+    [InlineData("99999999999999999999999999999s")] // past what a decimal holds
+    [InlineData("9999999999999999999999999999m")] // in seconds, past what a decimal holds
     public void Malformed_durations_are_rejected(string text) =>
         Assert.False(DesignUnits.TryParseDuration(text, out _));
+
+    [Fact]
+    public void A_duration_past_what_a_long_holds_in_ticks_is_rejected()
+    {
+        Assert.False(DesignUnits.TryToTicks(1_000_000_000_000_000_000m, 20, out _));
+        Assert.False(DesignUnits.FitsInTicks(1_000_000_000_000_000_000m, 20));
+        Assert.True(DesignUnits.FitsInTicks(0.33m, 20)); // fits, but isn't whole ticks
+    }
 
     [Theory]
     [InlineData(10, UnitKind.Integer, 10)]
@@ -46,8 +57,29 @@ public class DesignUnitsTests
     [InlineData(0.5, UnitKind.Integer)]
     [InlineData(0.005, UnitKind.Percent)]
     [InlineData(0.01, UnitKind.TilesPerSecond)]
-    public void Values_that_are_not_whole_sim_units_are_rejected(double value, UnitKind kind) =>
+    public void Values_that_are_not_whole_sim_units_are_rejected(double value, UnitKind kind)
+    {
         Assert.False(DesignUnits.TryConvert((decimal)value, kind, 20, out _));
+        Assert.True(DesignUnits.Fits((decimal)value, kind, 20));
+    }
+
+    [Theory]
+    [InlineData("100000000000000000", UnitKind.Percent)] // 1e19 basis points
+    [InlineData("10000000000000000000", UnitKind.Integer)]
+    [InlineData("-10000000000000000000", UnitKind.Integer)]
+    [InlineData("79228162514264337593543950335", UnitKind.Tiles)] // decimal.MaxValue: x 1000 overflows decimal itself
+    [InlineData("79228162514264337593543950335", UnitKind.TilesPerSecond)]
+    public void Values_past_what_a_long_holds_are_rejected(string value, UnitKind kind)
+    {
+        var design = decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.False(DesignUnits.TryConvert(design, kind, 20, out _));
+        Assert.False(DesignUnits.Fits(design, kind, 20));
+    }
+
+    [Fact]
+    public void The_largest_long_converts() =>
+        Assert.True(DesignUnits.TryConvert(long.MaxValue, UnitKind.Integer, 20, out var sim) && sim == long.MaxValue);
 
     [Theory]
     [InlineData(9000, UnitKind.Percent, "90 %")]

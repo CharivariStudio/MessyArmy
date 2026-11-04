@@ -179,7 +179,7 @@ internal readonly record struct Bounds(long Min, long Max, bool Exclusive)
     public bool Holds(decimal value) =>
         Exclusive
             ? (Min == long.MinValue || value > Min) && (Max == long.MaxValue || value < Max)
-            : value >= Min && value <= Max;
+            : (Min == long.MinValue || value >= Min) && (Max == long.MaxValue || value <= Max);
 
     /// <summary>True when neither bound is set: any value holds.</summary>
     public bool None => Min == long.MinValue && Max == long.MaxValue;

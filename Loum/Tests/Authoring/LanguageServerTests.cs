@@ -64,7 +64,7 @@ public sealed class LanguageServerTests : IDisposable
         return messages;
     }
 
-    private void Open(string text) =>
+    private void Open(string text, string? uri = null) =>
         _server.Handle(
             Notification(
                 "textDocument/didOpen",
@@ -72,7 +72,7 @@ public sealed class LanguageServerTests : IDisposable
                 {
                     ["textDocument"] = new JsonObject
                     {
-                        ["uri"] = Uri,
+                        ["uri"] = uri ?? Uri,
                         ["languageId"] = "yaml",
                         ["version"] = 1,
                         ["text"] = text,
@@ -293,6 +293,22 @@ public sealed class LanguageServerTests : IDisposable
 
         Assert.True(_server.Dirty);
         Assert.Empty(Published()); // the file on disk is valid
+    }
+
+    [Fact]
+    public void A_file_opened_under_another_spelling_of_its_uri_keeps_its_diagnostics()
+    {
+        var broken = Valid.Replace("is: brute", "is: brut", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(_folder.FullName, "data.yaml"), broken);
+        Assert.Single(Published()); // closed: under the uri the server spells
+
+        // The same file as an editor may spell it: VS Code writes Windows' `C:` as `c%3A`.
+        Open(broken, Uri.Replace("data.yaml", "dat%61.yaml", StringComparison.Ordinal));
+        _server.Publish();
+
+        // An editor shows a file's last list, under either spelling: it's the error, not an empty one.
+        var last = Sent().AsValueEnumerable().Last(m => (string?)m["method"] == "textDocument/publishDiagnostics");
+        Assert.Single(last["params"]!["diagnostics"]!.AsArray());
     }
 
     [Fact]

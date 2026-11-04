@@ -248,6 +248,16 @@ internal sealed class LanguageServer
                 byFile[file] = list = [];
             list.Add(ToLsp(diagnostic));
         }
+        // A uri no file has now: a file gone from the folder since, or one opened or closed since,
+        // whose uri changed spelling (an open file keeps the editor's, `file:///c%3A/...` for .NET's
+        // `file:///C:/...`). Cleared first: an editor reads both spellings as the same file, and a
+        // clear sent after its new list would wipe that list.
+        var uris = byFile.Keys.AsValueEnumerable().Select(UriOf).ToArray();
+        foreach (var uri in _published)
+        {
+            if (!uris.AsValueEnumerable().Contains(uri))
+                Notify("textDocument/publishDiagnostics", Diagnostics(uri, []));
+        }
         var published = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var (file, diagnostics) in byFile)
         {
@@ -259,13 +269,6 @@ internal sealed class LanguageServer
             Notify("textDocument/publishDiagnostics", Diagnostics(uri, diagnostics));
             if (diagnostics.Count > 0)
                 published.Add(uri);
-        }
-        // A file gone from the folder since: its diagnostics go with it.
-        var uris = byFile.Keys.AsValueEnumerable().Select(UriOf).ToArray();
-        foreach (var uri in _published)
-        {
-            if (!uris.AsValueEnumerable().Contains(uri))
-                Notify("textDocument/publishDiagnostics", Diagnostics(uri, []));
         }
         _published.Clear();
         _published.UnionWith(published);

@@ -190,6 +190,44 @@ public sealed class GrantsTests
     }
 
     [Fact]
+    public void A_whole_rate_made_fractional_by_a_grant_still_spreads_identical_units()
+    {
+        // ease loses exactly 1 basis point a tick (a whole rate, no place in a cycle); serene, where
+        // the sages start, makes it a quarter point a tick. Decision 143's phase spreads identical
+        // units over those four ticks: they don't all lose their point on the same one.
+        var data = TestSims.Load(
+            Units.Replace(
+                "ease: { start: 80 }",
+                "ease: { start: 80, decay: { amount: 0.01, every: 50ms } }",
+                StringComparison.Ordinal
+            )
+                + Gauges.Replace(
+                    "modifiers: [ { stat: moods.grit, flat: 5 } ]",
+                    "modifiers: [ { stat: moods.ease.decay, percent: -75 } ]",
+                    StringComparison.Ordinal
+                )
+        );
+        using var sim = Sages(data, 8);
+        var ease = sim.Content.KeyOf(Mood(data, "ease"));
+        using var units = sim.World.Query().With<SimId>(Access.Read).Build();
+        var spread = false;
+
+        for (var tick = 0; tick < 12; tick++)
+        {
+            sim.Step();
+            var values = new SortedSet<int>();
+            foreach (var chunk in units)
+            {
+                foreach (var unit in chunk.Entities)
+                    values.Add(sim.World.GetStat(unit, ease).Value);
+            }
+            spread |= values.Count > 1;
+        }
+
+        Assert.True(spread); // some tick had sages a point apart
+    }
+
+    [Fact]
     public void A_unit_with_the_granted_stat_but_not_the_gauges_has_no_grant()
     {
         var data = Load();

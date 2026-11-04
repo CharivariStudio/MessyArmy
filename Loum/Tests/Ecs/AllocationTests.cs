@@ -269,4 +269,29 @@ public class AllocationTests
             times: 100
         );
     }
+
+    [Fact]
+    public void Reading_and_writing_a_component_of_words_allocates_nothing()
+    {
+        // Decision 203: a component sized at load, read and written as each row's words.
+        using var world = new World();
+        var bits = world.RegisterWords("Tests::Bits", 2, ComponentKind.State);
+        var prefab = world.CreatePrefab("units::goblin");
+        world.SetWords(prefab, bits, [1, 0]);
+        world.Spawn(prefab, new Entity[1_000]);
+        using var query = world.Query().With(bits, Access.ReadWrite).Build();
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                foreach (var chunk in query)
+                {
+                    var words = chunk.Words(0, bits);
+                    for (var i = 0; i < words.Length; i += 2)
+                        words[i + 1] ^= words[i];
+                }
+            },
+            times: 100
+        );
+    }
 }

@@ -1710,6 +1710,19 @@ back into C# everywhere.
   test, but a million writes when a family flips, and two places to keep in step) and `has`
   reading its scope's own bits only (a unit with the modifiers of a trait it doesn't have,
   against decision 154 and the inspector).
+- **A grants block counts its holders, and stacks only when the data says so** (decided
+  2026-11-03, decision 211; built with templates in c1d). Several holders can feed one receiver
+  only through a template (two markets granting to their faction, every unit to its faction) or,
+  later, effects. The receiver keeps a count per (`while`, block): +1 when a holder's `while`
+  starts holding, -1 when it stops. By default the block's grants apply once while the count is
+  above 0 (two markets, +10 %); `stacks: 5` in a block applies them once per holder up to that
+  many (two markets, +20 %), always with a maximum, so a thousand holders can't run a stat
+  away. The trait's bit means "held at least once" either way (decision 209), so `has` and the
+  bitmap don't change; the inspector shows "held through 2 markets", or "×2" for a stacking
+  block. Stacking multiplies the grant in the sums, and a later profile row (decision 190) keys
+  on the count too, fine for templates, a few dozen. Set aside: once only (a design wanting
+  "the more markets, the more bonus" with no way to say it) and stacked always (unbounded by
+  default, dangerous with many holders).
 - **A `while`'s receivers are on its grants: one condition, several receivers** (decided
   2026-11-03, decision 212; changes decisions 196 and 205's item-level `scope`). `grants` is a
   block or a list of blocks, each with an optional `scope`, `self` by default: `grants: [ {
@@ -1739,19 +1752,14 @@ back into C# everywhere.
   active lines, `GameData.TraitTree` the entry's whole tree. Set aside: a dimmed section of
   `while`s that don't hold on the entity (what could be, mixed into what is) and every `while`
   in the entity's list with its state.
-- **A grants block counts its holders, and stacks only when the data says so** (decided
-  2026-11-03, decision 211; built with templates in c1d). Several holders can feed one receiver
-  only through a template (two markets granting to their faction, every unit to its faction) or,
-  later, effects. The receiver keeps a count per (`while`, block): +1 when a holder's `while`
-  starts holding, -1 when it stops. By default the block's grants apply once while the count is
-  above 0 (two markets, +10 %); `stacks: 5` in a block applies them once per holder up to that
-  many (two markets, +20 %), always with a maximum, so a thousand holders can't run a stat
-  away. The trait's bit means "held at least once" either way (decision 209), so `has` and the
-  bitmap don't change; the inspector shows "held through 2 markets", or "×2" for a stacking
-  block. Stacking multiplies the grant in the sums, and a later profile row (decision 190) keys
-  on the count too, fine for templates, a few dozen. Set aside: once only (a design wanting
-  "the more markets, the more bonus" with no way to say it) and stacked always (unbounded by
-  default, dangerous with many holders).
+- **After c1, effects; then movement** (decided 2026-11-03, decision 215). Effects adding and
+  removing traits (a decree, a doctrine, a request's outcome, on a unit or a template) come right
+  after c1: the third source of decision 194, in decision 195's order, bringing the traits generated
+  in play and their overflow lists (decisions 199 and 209), so stat, trait and condition work end to
+  end. The movement slice follows, the first gameplay seen in Godot. Set aside for now: profiles and
+  16-bit columns first (reworked when effects arrive, decision 195) and splitting the game's own
+  systems over the workers as Loum's passes split (Messy.Game's queries generated for it, useful
+  once Messy has heavy systems).
 - **States become gauges, split into zones, keyed by their stat's path** (decided 2026-11-02,
   decision 174). "State" and "level" read as a unit's whole condition and a rank; what s1 built
   is a stat's gauge with its marked zones, which `GD.yaml`'s needs already are. `gauges: { needs:

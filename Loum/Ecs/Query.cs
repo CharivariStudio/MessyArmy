@@ -55,6 +55,7 @@ public sealed class QueryBuilder
 {
     private readonly World _world;
     private readonly List<LoumTerm> _terms = [];
+    private readonly List<int> _words = []; // each term's size in words, 0 for a typed one
     private int _vars;
 
     internal QueryBuilder(World world) => _world = world;
@@ -90,6 +91,24 @@ public sealed class QueryBuilder
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Optional<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, source);
+
+    /// <summary>The component of words <paramref name="component"/> (decision 203).</summary>
+    internal QueryBuilder With(WordsComponent component, Access access = Access.Default, Source source = Source.Default)
+    {
+        _world.CheckWords(component);
+        return Add(component.Id, 0, Native.NoVar, access, Oper.And, source, component.Words);
+    }
+
+    /// <summary>Matches with or without the component of words <paramref name="component"/>.</summary>
+    internal QueryBuilder Optional(
+        WordsComponent component,
+        Access access = Access.Default,
+        Source source = Source.Default
+    )
+    {
+        _world.CheckWords(component);
+        return Add(component.Id, 0, Native.NoVar, access, Oper.Optional, source, component.Words);
+    }
 
     /// <summary>Matches only entities without <typeparamref name="T"/>.</summary>
     public QueryBuilder Without<T>(Source source = Source.Default)
@@ -143,10 +162,10 @@ public sealed class QueryBuilder
     {
         var terms = _terms.ToArray();
         Status.Check(Native.QueryNew(_world.Handle, terms, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First));
+        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words]);
     }
 
-    private QueryBuilder Add(ulong first, ulong second, int var, Access access, Oper oper, Source source)
+    private QueryBuilder Add(ulong first, ulong second, int var, Access access, Oper oper, Source source, int words = 0)
     {
         if (_terms.Count == Native.MaxTerms)
             throw new InvalidOperationException($"A query has at most {Native.MaxTerms} terms.");
@@ -161,6 +180,7 @@ public sealed class QueryBuilder
                 Source = (int)source,
             }
         );
+        _words.Add(words);
         return this;
     }
 
@@ -194,6 +214,7 @@ public sealed class Query : IDisposable
 
     private readonly World _world;
     private readonly ulong[] _components; // each term's component (a pair's first)
+    private readonly int[] _words; // each term's size in words (decision 203), 0 for a typed one
     private LoumChunk _chunk; // the running loop's current chunk, filled by the native side
     private bool _looping; // its loop started and hasn't ended: Dispose waits for it
     private int _loop; // the running (or last) loop's number: only its enumerator acts on it
@@ -206,8 +227,9 @@ public sealed class Query : IDisposable
     /// <summary>The running loop's number, 0 when none runs: for tests that rebuild its chunk.</summary>
     internal int RunningLoop => _looping ? _loop : 0;
 
-    internal Query(World world, ulong id, ulong[] components)
+    internal Query(World world, ulong id, ulong[] components, int[] words)
     {
+        _words = words;
         _world = world;
         Id = id;
         _components = components;
@@ -477,6 +499,49 @@ public sealed class Query : IDisposable
                 Ints<StatFlat>(first + 3),
                 Ints<StatPercent>(first + 4)
             );
+
+        /// <summary>
+        /// Term <paramref name="term"/>'s words (decision 203), <see cref="WordsComponent.Words"/> a
+        /// row, the rows one after another; empty when an optional term didn't match. Throws for a
+        /// shared term (read it with <see cref="SharedWords"/>).
+        /// </summary>
+        internal Span<ulong> Words(int term, WordsComponent component)
+        {
+            CheckWords(term, component);
+            if (!IsSet(term))
+                return default;
+            ref readonly var data = ref Data;
+            if ((data.SelfMask & Bit(term)) == 0)
+                throw new InvalidOperationException($"Term {term} is shared in this chunk: read it with SharedWords.");
+            var all = ChunkMemory.Column<ulong>(data.Fields[term], data.Count * component.Words);
+            return _set is null ? all : all.Slice(_start * component.Words, _rows * component.Words);
+        }
+
+        /// <summary>
+        /// Term <paramref name="term"/>'s one value of words for every row, read from a prefab.
+        /// Throws when the term is per-unit in this chunk (read it with <see cref="Words"/>) or didn't match.
+        /// </summary>
+        internal ReadOnlySpan<ulong> SharedWords(int term, WordsComponent component)
+        {
+            CheckWords(term, component);
+            if (!IsSet(term))
+                throw new InvalidOperationException($"Term {term} didn't match this chunk.");
+            ref readonly var data = ref Data;
+            if ((data.SelfMask & Bit(term)) != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Term {term} is owned by these rows, not shared: read it with Words."
+                );
+            }
+            return ChunkMemory.Column<ulong>(data.Fields[term], component.Words);
+        }
+
+        private void CheckWords(int term, WordsComponent component)
+        {
+            CheckTerm(term);
+            if (Owner._components[term] != component.Id || Owner._words[term] != component.Words)
+                throw new InvalidOperationException($"Term {term} isn't that component of words.");
+        }
 
         /// <summary>
         /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when

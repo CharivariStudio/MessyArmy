@@ -23,6 +23,10 @@ public sealed class World : IDisposable
     private ulong[] _ids = new ulong[Math.Max(16, ComponentIndex.Count)];
     private ComponentKind[] _kinds = new ComponentKind[Math.Max(16, ComponentIndex.Count)];
 
+    // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
+    private readonly Dictionary<string, ulong> _wordNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<ulong, int> _wordSizes = [];
+
     /// <param name="maxLoops">
     /// How many query loops may run at once, nested, from 1 to 256. Their memory is reserved now,
     /// so looping never allocates; one loop too many throws.
@@ -287,6 +291,111 @@ public sealed class World : IDisposable
 
     internal void Remove<T>(Entity entity, Entity target)
         where T : unmanaged => RemoveId<T>(entity, Pair<T>(target));
+
+    /// <summary>
+    /// Registers a component of <paramref name="words"/> 64-bit words, its size known only at
+    /// load (decision 203): <paramref name="name"/> for debugging, <paramref name="kind"/> as
+    /// <see cref="Register{T}"/>'s, never a tag.
+    /// </summary>
+    internal WordsComponent RegisterWords(string name, int words, ComponentKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentOutOfRangeException.ThrowIfLessThan(words, 1);
+        if (kind == ComponentKind.Tag)
+            throw new ArgumentException("A component of words holds data: not a tag.", nameof(kind));
+        // Checked here, not only by Flecs: names are dropped in release builds, where a bad or
+        // repeated one would pass silently.
+        if (!IsPlainName(name))
+        {
+            throw new ArgumentException(
+                $"`{name}` isn't a component's name: `::`-separated segments of letters, digits, `_` and `-`.",
+                nameof(name)
+            );
+        }
+        if (_componentsSealed)
+        {
+            throw new InvalidOperationException(
+                $"{name}: a sim's components are registered once, before its systems are made."
+            );
+        }
+        if (_wordNames.ContainsKey(name))
+            throw new InvalidOperationException($"{name} is already registered in this world.");
+        var shared = kind is ComponentKind.SharedFixed or ComponentKind.SharedState;
+        var component = new WordsComponent(0, words, kind);
+        Status.Check(
+            Native.ComponentNew(
+                Handle,
+                NameBytes(name),
+                component.Bytes,
+                sizeof(ulong),
+                shared ? Native.InstantiateInherit : Native.InstantiateOverride,
+                out var id
+            ),
+            $"Registering {name}"
+        );
+        component = new WordsComponent(id, words, kind);
+        _wordNames.Add(name, id);
+        _wordSizes.Add(id, words);
+        return component;
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="component"/> was registered in this world with its size: a
+    /// query reads as many words a row as it says, so it must be what Flecs holds.
+    /// </summary>
+    internal void CheckWords(WordsComponent component)
+    {
+        if (!_wordSizes.TryGetValue(component.Id, out var words) || words != component.Words)
+        {
+            throw new ArgumentException(
+                "That component of words isn't this world's, as registered: take it from RegisterWords.",
+                nameof(component)
+            );
+        }
+    }
+
+    // The native side's rule for a name (is_plain_segment in loum_ecs.cpp), segment by segment.
+    private static bool IsPlainName(string name) =>
+        name.Split("::")
+            .AsValueEnumerable()
+            .All(static segment =>
+                segment.Length > 0
+                && segment is not ("_" or "this")
+                && segment.AsValueEnumerable().All(static c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+            );
+
+    /// <summary>Sets <paramref name="component"/> on <paramref name="entity"/> to <paramref name="value"/>, one word each.</summary>
+    internal void SetWords(Entity entity, WordsComponent component, ReadOnlySpan<ulong> value)
+    {
+        if (value.Length != component.Words)
+        {
+            throw new ArgumentException(
+                $"The component holds {component.Words} words, not {value.Length}.",
+                nameof(value)
+            );
+        }
+        Status.Check(Native.Set(Handle, entity.Id, component.Id, MemoryMarshal.AsBytes(value)), "Setting words");
+    }
+
+    /// <summary>Reads <paramref name="component"/> of <paramref name="entity"/>, owned or inherited, into <paramref name="value"/>.</summary>
+    internal void GetWords(Entity entity, WordsComponent component, Span<ulong> value)
+    {
+        if (value.Length != component.Words)
+        {
+            throw new ArgumentException(
+                $"The component holds {component.Words} words, not {value.Length}.",
+                nameof(value)
+            );
+        }
+        Status.Check(Native.Get(Handle, entity.Id, component.Id, MemoryMarshal.AsBytes(value)), "Getting words");
+    }
+
+    /// <summary>True when <paramref name="entity"/> has <paramref name="component"/>, owned or inherited.</summary>
+    internal bool HasWords(Entity entity, WordsComponent component)
+    {
+        Status.Check(Native.loum_ecs_has(Handle, entity.Id, component.Id, out var has), "Checking words");
+        return has;
+    }
 
     // `id` is T's component or a pair whose first is T; the native side checks the size against
     // it. A value crosses as its bytes, the span's length being T's size.

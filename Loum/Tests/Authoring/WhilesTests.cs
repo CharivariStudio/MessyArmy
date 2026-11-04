@@ -239,6 +239,10 @@ public sealed class WhilesTests
         "`tense` is a zone of `moods.calm` and `strong` of `moods.grit`: a range is of one gauge."
     )]
     [InlineData(
+        "{ min: weak, max: serene }", // serene, calm's third zone, is past grit's two
+        "`weak` is a zone of `moods.grit` and `serene` of `moods.calm`: a range is of one gauge."
+    )]
+    [InlineData(
         "{ min: serene, max: tense }",
         "`serene` comes after `tense` in `moods.calm`: `min` is the lower zone."
     )]

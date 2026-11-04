@@ -53,8 +53,12 @@
     <MakeDir Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Directories="$(_LoumToolLinks)" />
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)')"
           Command="ln -sfn &quot;$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)&quot; &quot;$(_LoumToolLinks)/%(_LoumLinkedTool.Identity).exe&quot;" />
+    <!-- Windows: mklink makes the junction, not the folder it sits in, so .tools first. The `if` is
+         in parentheses: cmd takes the rest of the line, `& mklink` included, as the `if`'s command,
+         so without them mklink ran only when a junction was already there, never on a fresh clone. -->
+    <MakeDir Condition="$([MSBuild]::IsOSPlatform('Windows'))" Directories="$(MSBuildThisFileDirectory).tools" />
     <Exec Condition="$([MSBuild]::IsOSPlatform('Windows'))"
-          Command="if exist &quot;$(_LoumToolLinks)&quot; rmdir &quot;$(_LoumToolLinks)&quot; &amp; mklink /J &quot;$(_LoumToolLinks)&quot; &quot;$(LoumLlvmDir)\bin&quot; &gt; nul"
+          Command="(if exist &quot;$(_LoumToolLinks)&quot; rmdir &quot;$(_LoumToolLinks)&quot;) &amp; mklink /J &quot;$(_LoumToolLinks)&quot; &quot;$(LoumLlvmDir)\bin&quot; &gt; nul"
           StandardOutputImportance="low" />
   </Target>
   <ItemGroup>

@@ -27,32 +27,32 @@ public sealed class SplitTests
                 while:
                   - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
                   - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
-                  - { when: [ { stat: moods.calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
-                  - { when: { stat: moods.grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
+                  - { when: [ { stat: calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
+                  - { when: { stat: grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
         traits:
           types:
-            restless: { modifiers: [ { stat: moods.grit, flat: -4 } ] }
-            steady: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
-        factions: { types: { orc: { is: brute, traits: {} } } }
-        units:
-          types:
-            sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 7, every: 3s } }, grit: { start: 30, decay: { amount: 1, every: 2s } } } } }
-            hermit: { is: orc, traits: { moods: { calm: { start: 62, decay: { amount: 1, every: 1s } }, grit: { start: 80, decay: { amount: 3, every: 1s } } } } }
-            pup: { is: orc, traits: { moods: { calm: { start: 45 } } } }
-        gauges:
-          moods:
+            restless: { modifiers: [ { stat: grit, flat: -4 } ] }
+            steady: { modifiers: [ { stat: calm, percent: 5 } ] }
             calm:
+              stat: { start: 0, max: 100 }
               margin: 2
               zones:
                 raging: { from: 0 }
-                tense: { from: 40, modifiers: [ { stat: moods.grit, flat: -5 } ] }
-                serene: { from: 60, modifiers: [ { stat: moods.grit, flat: 5 }, { stat: moods.grit, percent: 10 } ] }
+                tense: { from: 40, modifiers: [ { stat: grit, flat: -5 } ] }
+                serene: { from: 60, modifiers: [ { stat: grit, flat: 5 }, { stat: grit, percent: 10 } ] }
             grit:
+              stat: { start: 0, max: 100 }
               margin: 1
               zones:
-                weak: { from: 0, modifiers: [ { stat: moods.calm, flat: -3 } ] }
+                weak: { from: 0, modifiers: [ { stat: calm, flat: -3 } ] }
                 firm: { from: 25 }
-                strong: { from: 50, modifiers: [ { stat: moods.calm, percent: -10 } ] }
+                strong: { from: 50, modifiers: [ { stat: calm, percent: -10 } ] }
+        factions: { types: { orc: { is: brute, traits: {} } } }
+        units:
+          types:
+            sage: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70, decay: { amount: 7, every: 3s } } }, grit: { stat: { start: 30, decay: { amount: 1, every: 2s } } } } }
+            hermit: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 62, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 80, decay: { amount: 3, every: 1s } } } } }
+            pup: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 45 } } } }
         """
     );
 

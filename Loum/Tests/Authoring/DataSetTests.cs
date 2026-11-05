@@ -10,7 +10,6 @@ public class DataSetTests
         new("units", Single: false),
         new("factions", Single: false),
         new("sim", Single: true),
-        new("gauges", Single: false, Grouped: true),
         new("traits", Single: false),
     ];
 
@@ -168,7 +167,6 @@ public class DataSetTests
     [Theory]
     [InlineData("units:\n")] // a section written with nothing under it
     [InlineData("units:\n  types:\n")] // its entries, none
-    [InlineData("gauges:\n")] // a grouped section, nothing under it
     public void A_section_written_with_nothing_under_it_has_no_entries(string text)
     {
         var (data, diagnostics) = Load(("a.yaml", text));
@@ -178,15 +176,26 @@ public class DataSetTests
     }
 
     [Fact]
-    public void A_grouped_sections_look_schema_is_its_own_not_an_entry()
+    public void A_traits_zones_are_traits_of_their_own_named_where_written()
     {
+        // Decisions 180 and 286: each zone of a trait's stat is a trait; the trait keeps its bound.
         var (data, diagnostics) = Load(
-            ("a.yaml", "gauges:\n  look_schema: { name: text }\n  needs:\n    hunger: {}\n")
+            (
+                "a.yaml",
+                "traits:\n  types:\n    calm: { stat: { start: 0 }, zones: { low: { from: 0 }, high: { from: 50 } } }\n"
+            )
         );
 
         Assert.Empty(diagnostics.Items);
-        Assert.NotNull(data.LookSchema("gauges"));
-        Assert.Equal(["needs.hunger"], Ids(data, "gauges"));
+        Assert.Equal(["calm", "high", "low"], Ids(data, "traits"));
+        Assert.Equal(
+            "traits.calm.zones.high",
+            data.Entries("traits").AsValueEnumerable().First(e => e.Id == "high").Shown
+        );
+        var zones = Assert.IsType<DataMap>(
+            data.Entries("traits").AsValueEnumerable().First(e => e.Id == "calm").Fields.Get("zones")
+        );
+        Assert.Equal(["low", "high"], zones.Pairs.AsValueEnumerable().Select(static p => p.Key.Text).ToArray());
     }
 
     [Theory]

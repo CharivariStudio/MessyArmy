@@ -34,7 +34,7 @@ public abstract class FieldShape
     /// <summary>The keys written inside the field's value, for completion: <c>amount</c> and <c>every</c> for a rate; none for other fields.</summary>
     internal virtual IReadOnlyList<string> SubKeys => [];
 
-    /// <summary>True for a stat's path (<c>needs.hunger</c>), whose values completion offers from the data.</summary>
+    /// <summary>True for a stat (<c>hunger</c>), whose values completion offers from the data.</summary>
     internal virtual bool IsStat => false;
 
     /// <summary>True for an entry's <c>traits:</c>, a block of words.</summary>
@@ -158,7 +158,7 @@ public static class Field
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
-    /// <summary>A stat's path, <c>needs.hunger</c> (decision 160): a key of a word of stats, resolved once every key is known.</summary>
+    /// <summary>A stat, by its name, <c>hunger</c> (decision 297): a named trait's own, resolved once every key is known.</summary>
     public static FieldShape<T> Stat<T>(
         string name,
         string member,
@@ -182,6 +182,16 @@ public static class Field
     )
         where T : struct =>
         new NameMapField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
+
+    /// <summary>A yes or no, written <c>true</c> or <c>false</c>: a stat's <c>fixed</c> (decision 284).</summary>
+    public static FieldShape<T> Bool<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, bool> set,
+        Getter<T, bool?> get
+    )
+        where T : struct => new BoolField<T>(name, member, required, set, get);
 
     /// <summary>The entry's <c>traits:</c>, the words under it (decision 96).</summary>
     public static FieldShape<T> Traits<T>(bool required, Setter<T, Words> set, Getter<T, Words?> get)
@@ -252,6 +262,41 @@ internal sealed class NumberField<T>(
 
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } number ? ContentCode.Long(number) : null;
+}
+
+/// <summary>A yes or no, from <c>true</c> or <c>false</c>, unquoted.</summary>
+internal sealed class BoolField<T>(string name, string member, bool required, Setter<T, bool> set, Getter<T, bool?> get)
+    : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind => "`true` or `false`";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is DataValue { Quoted: false, Text: "true" or "false" } text)
+        {
+            set(ref target, text.Text == "true");
+            return;
+        }
+        reader.Diagnostics.Error(value.Range, $"`{Name}` is `true` or `false`.");
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } flag)
+            dump.Line($"{path}.{Name}", flag ? "true" : "false");
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } flag ? (flag ? "true" : "false") : null;
 }
 
 /// <summary>A <see cref="Rate"/>, from <c>{ amount, every }</c>.</summary>
@@ -333,7 +378,7 @@ internal sealed class RateField<T>(
     }
 }
 
-/// <summary>A stat's path, <c>needs.hunger</c>, resolved by the reader once every key is known (decision 160).</summary>
+/// <summary>A stat, by its name, <c>hunger</c>, resolved by the reader once every key is known (decisions 276 and 297).</summary>
 internal sealed class StatField<T>(string name, string member, bool required, Setter<T, Stat> set, Getter<T, Stat?> get)
     : FieldShape<T>(name, member, required)
     where T : struct
@@ -346,7 +391,7 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
             set(ref target, value);
     }
 
-    internal override string Kind => "a stat's path, `word.key`, as `needs.hunger`";
+    internal override string Kind => "a stat, by its name, as `hunger`";
 
     internal override bool IsStat => true;
 
@@ -359,34 +404,29 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } stat ? ContentCode.Stat(stat) : null;
 
+    // Read as a modifier's stat is (decisions 276 and 296), its value only.
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         if (value is not DataValue { IsNull: false, Quoted: false } text)
         {
-            reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat: `word.key`, as `needs.hunger`.");
+            reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat, by its name: `hunger`.");
             return;
         }
-        var parts = text.Text.Split('.');
-        if (parts.Length == 3 && DataKeys.IsSnakeCase(parts[0]) && DataKeys.IsSnakeCase(parts[1]))
+        if (reader.StatPath(text) is not var (stat, part))
+            return; // reported: an error, or new
+        if (part != StatPart.Value)
         {
             reader.Diagnostics.Error(
                 text.Range,
-                $"`{text.Text}` names the stat's `{parts[2]}`: `{Name}` reads a stat's value, `{parts[0]}.{parts[1]}`."
+                $"`{Name}` reads a stat's value: write its name, as `hunger`, with no `.decay`, `.min` or `.max`."
             );
             return;
         }
-        if (parts.Length != 2 || !DataKeys.IsSnakeCase(parts[0]) || !DataKeys.IsSnakeCase(parts[1]))
-        {
-            reader.Diagnostics.Error(text.Range, $"`{text.Text}` isn't a stat: write `word.key`, as `needs.hunger`.");
-            return;
-        }
-        var stat = new Stat(parts[0], parts[1]);
-        reader.Pending(stat, text.Range);
         set(ref target, stat);
     }
 }
 
-/// <summary>Names, each with a whole number, in the data's order: a gauge's zones' bounds, <c>{ starving: 0, hungry: 20 }</c> once read.</summary>
+/// <summary>Names, each with a whole number, in the data's order: a stat's zones' bounds, <c>{ starving: 0, hungry: 20 }</c> once read.</summary>
 internal sealed class NameMapField<T>(
     string name,
     string member,
@@ -401,7 +441,7 @@ internal sealed class NameMapField<T>(
     internal override bool IsSet(in T source) => get(in source) is not null;
 
     // Decision 293: keyed by names, merged name by name, in the order written further up (a name
-    // map's order is the data's: a gauge's zones rise), each name the nearer writes again taking its
+    // map's order is the data's: a stat's zones rise), each name the nearer writes again taking its
     // value in place, its new names after.
     internal override void Merge(ref T target, in T source, bool targetWrote)
     {

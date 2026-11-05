@@ -9,11 +9,8 @@ namespace Loum.Authoring;
 /// </summary>
 /// <example>
 /// <code>
-/// private static void Bake(in NeedData need, WordBake bake)
-/// {
-///     bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay ?? Rate.Never)); // a stat: each unit its value, decaying
-///     bake.Set(new Speed { Value = need.Pace });                                  // [State]: each unit its own copy
-/// }
+/// private static void Bake(in MobileData mobile, WordBake bake) =>
+///     bake.Set(new Speed { Value = mobile.Speed }); // [State]: each unit its own copy
 /// </code>
 /// </example>
 public sealed class WordBake
@@ -22,7 +19,6 @@ public sealed class WordBake
     private Entity _prefab;
     private Entity _key;
     private bool _open;
-    private bool _stats; // the word baking is a word of stats (decision 160)
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
 
     internal WordBake(World world) => _world = world;
@@ -71,14 +67,15 @@ public sealed class WordBake
     /// <c>(hunger)</c>, starting at <paramref name="start"/>, within <paramref name="limits"/> and
     /// decaying by its rate. Each unit gets its own value; the stats system computes its effective
     /// limits and rate, modifiers included, before its first decay, whatever spawned it (decision
-    /// 146).
+    /// 146). Loum's own: <see cref="StatData"/> bakes a named trait's stat with it (decision 297);
+    /// a word's stats come with their first user (decision 296).
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// Used outside its <c>Bake</c> call or by a word without a key (a stat is a pair, so the
     /// systems see every stat alike), or <paramref name="limits"/> cross, or its decay's period is
     /// under one tick, or a number is past <see cref="Limits.Bound"/> (decision 151).
     /// </exception>
-    public void SetStat(long start, in Limits limits)
+    internal void SetStat(long start, in Limits limits)
     {
         if (!_open)
         {
@@ -91,14 +88,6 @@ public sealed class WordBake
         {
             throw new InvalidOperationException(
                 "A stat is set by a keyed word ([Word(KeyedBy = ...)]): it's the pair with its key, as (hunger)."
-            );
-        }
-
-        // Decision 160: a word of stats promises its keys run from 0 to 100 %, what gauges read.
-        if (_stats && (limits.Min < 0 || limits.Max > 10_000))
-        {
-            throw new InvalidOperationException(
-                $"A word of stats runs from 0 to 100 %, 0 to 10_000: these limits are {limits.Min} to {limits.Max}."
             );
         }
 
@@ -115,7 +104,6 @@ public sealed class WordBake
         where T : struct, IWordData<T>
     {
         _key = key;
-        _stats = T.Shape.Stats;
         _open = true;
         try
         {

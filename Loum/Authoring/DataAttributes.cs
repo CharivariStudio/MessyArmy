@@ -64,13 +64,6 @@ public sealed class WordAttribute(string key) : Attribute
     /// reported as new. At least one.
     /// </summary>
     public Type[] On { get; set; } = [];
-
-    /// <summary>
-    /// True when each key is a stat, a value from 0 to 100 % that a gauge or a modifier names as
-    /// <c>word.key</c> (decision 160), and that the word's <c>Bake</c> gives with
-    /// <c>WordBake.SetStat</c>. Only on a keyed word (LOUM1218).
-    /// </summary>
-    public bool Stats { get; set; }
 }
 
 /// <summary>A whole number written as is (counts, health, points): <c>x 1</c>.</summary>
@@ -91,7 +84,7 @@ public sealed class CountAttribute : Attribute
     public bool Exclusive { get; set; }
 }
 
-/// <summary>A value in % with at most two decimals, a need: basis points, <c>x 100</c>.</summary>
+/// <summary>A value in % with at most two decimals, a chance: basis points, <c>x 100</c>.</summary>
 /// <remarks>Bounds are in %, as the designer writes them (decision 99).</remarks>
 [AttributeUsage(AttributeTargets.Field, Inherited = false)]
 public sealed class PercentAttribute : Attribute
@@ -100,6 +93,23 @@ public sealed class PercentAttribute : Attribute
     public long Min { get; set; } = long.MinValue;
 
     /// <summary>The largest value allowed, in %; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the value must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}
+
+/// <summary>
+/// A number with at most two decimals, shown plain, a stat's (decision 284): x 100. Bounds are as
+/// written, in the number's own terms (decision 99).
+/// </summary>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class DecimalAttribute : Attribute
+{
+    /// <summary>The smallest value allowed; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest value allowed; none by default.</summary>
     public long Max { get; set; } = long.MaxValue;
 
     /// <summary>True when the value must be strictly between the bounds.</summary>

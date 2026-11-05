@@ -54,7 +54,7 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A section's ids, in ordinal order as the loader numbers them: one id object per entry.</summary>
-    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't an entry's key (snake_case; a gauge's <c>word.key</c>, decision 174).</exception>
+    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't an entry's key (snake_case, decision 131).</exception>
     public Id<T>[] Section<T>(string[] keys)
         where T : struct, ISectionData<T>
     {
@@ -63,7 +63,7 @@ public sealed class GameDataBuilder
         if (T.Shape.Single)
             throw new InvalidOperationException($"`{T.Shape.Key}` is one block: give it with Settings.");
         string[] copy = [.. keys];
-        Ordered(copy, T.Shape.Key, nameof(keys), T.Shape.Grouped);
+        Ordered(copy, T.Shape.Key, nameof(keys));
         return [.. ((SectionTable<T>)Table<T>(copy)).Ids]; // a copy: the table's own stays as built
     }
 
@@ -218,36 +218,26 @@ public sealed class GameDataBuilder
         return new IdMap<T, long>(sorted);
     }
 
-    /// <summary>A stat's path (decision 160), naming one of this builder's keys of a word of stats.</summary>
-    /// <exception cref="ArgumentException">The key isn't this builder's, or its word's keys aren't stats.</exception>
-    public Stat Stat<T>(WordKey<T> key)
-        where T : struct, IWordData<T>
+    /// <summary>A stat (decisions 276 and 297), by one of this builder's keys of <see cref="StatData"/>: a named trait's own.</summary>
+    /// <exception cref="ArgumentException">The key isn't this builder's.</exception>
+    public Stat Stat(WordKey<StatData> key)
     {
         ArgumentNullException.ThrowIfNull(key);
         Open();
-        Declared<T>();
-        if (!T.Shape.Stats)
-        {
-            throw new ArgumentException(
-                $"`{T.Shape.Key}`'s keys aren't stats: a stat is a key of a word of stats.",
-                nameof(key)
-            );
-        }
-
         if (
-            !_keys.TryGetValue(typeof(T), out var keys)
+            !_keys.TryGetValue(typeof(StatData), out var keys)
             || key.Index >= keys.Objects.Length
             || !ReferenceEquals(keys.Objects.GetValue(key.Index), key)
         )
         {
             throw new ArgumentException(
-                $"This key of `{T.Shape.Key}` isn't this builder's: take it from its Keys.",
+                "This key of `stats` isn't this builder's: take it from its Keys.",
                 nameof(key)
             );
         }
 
-        var stat = new Stat(T.Shape.Key, keys.Names[key.Index]);
-        stat.Resolve(T.Shape, key.Index);
+        var stat = new Stat(keys.Names[key.Index]);
+        stat.Resolve(StatData.Word, key.Index);
         _stats.Add(stat);
         return stat;
     }
@@ -478,13 +468,13 @@ public sealed class GameDataBuilder
         return scope;
     }
 
-    // An entry of a chain (decisions 205 and 206): this builder's, not a named trait nor a gauge.
+    // An entry of a chain (decisions 205 and 206): this builder's, not a named trait.
     private void Template<T>(Id<T> id, string parameter)
         where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(id, parameter);
         Own(id);
-        if (typeof(T) == typeof(TraitEntry) || typeof(T) == typeof(GaugeEntry))
+        if (typeof(T) == typeof(TraitEntry))
             throw new ArgumentException($"`{T.Shape.Key}` isn't a section of templates a chain holds.", parameter);
     }
 
@@ -776,16 +766,14 @@ public sealed class GameDataBuilder
     }
 
     // In the loader's order and form (decisions 70 and 131): data built from literals has the keys a load would.
-    private static void Ordered(string[] keys, string of, string parameter, bool grouped = false)
+    private static void Ordered(string[] keys, string of, string parameter)
     {
         foreach (var key in keys)
         {
-            if (key is null || !DataKeys.IsEntryKey(key, grouped))
+            if (key is null || !DataKeys.IsSnakeCase(key))
             {
                 throw new ArgumentException(
-                    key is null
-                        ? $"A key of `{of}` is null."
-                        : $"A key of `{of}`: {DataKeys.EntryKeyRefusal(key, grouped)}",
+                    key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}",
                     parameter
                 );
             }

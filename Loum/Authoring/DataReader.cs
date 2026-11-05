@@ -63,11 +63,10 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public override void Read(int index, DataValue key, DataNode fields, string shown, DataReader reader) =>
         Entries[index] = reader.ReadFields(
             key,
-                // A named trait is written flat (decision 167): its words are the entry's own keys, read
-                // as the `traits:` its struct declares; its `look` stays the entry's.
-                typeof(T) == typeof(TraitEntry)
-                    ? Flat(fields)
-                : typeof(T) == typeof(GaugeEntry) ? WithStat(key, fields, reader)
+            // A named trait is written flat (decision 167): its words are the entry's own keys, read
+            // as the `traits:` its struct declares; its `look` stays the entry's.
+            typeof(T) == typeof(TraitEntry)
+                ? Flat(fields)
                 : fields,
             shape.TypedFields,
             shape.Key,
@@ -75,57 +74,22 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             entry: !shape.Single
         );
 
+    // A named trait's own keys (decisions 180, 286 and 297): its look, and its stat's zones and
+    // margin; its `stat` and everything else are its words, `stat` read under its own name.
     private static DataNode Flat(DataNode fields)
     {
         if (fields is not DataMap map)
             return fields;
-        var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != DataReader.Look).ToArray();
-        var looks = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text == DataReader.Look).ToArray();
-        var traitsKey = new DataValue(map.Range, TraitEntry.Section.Fields[0].Name, quoted: false); // its one field, `traits`
-        return new DataMap(map.Range, [.. looks, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
-    }
-
-    private const string While = "while";
-
-    // A gauge is its stat's (decision 174): `needs.hunger`, its key, read as the `stat` its struct
-    // declares, at the key's line; a `stat` written in it is refused, not read over the path. A key
-    // the data set refused (decision 131) is read as its fix, `moods.Calm` as `moods.calm`, so its
-    // stat isn't a second error. A gauge has no `while` (decision 176): a zone's effects are its
-    // trait's words. An entry is always a map here: the data set refuses anything else.
-    private static DataMap WithStat(DataValue key, DataNode fields, DataReader reader)
-    {
-        var map = (DataMap)fields;
-        var name = GaugeEntry.FieldName(nameof(GaugeEntry.Stat)); // `stat`
-        var path = key
-            .Text.Split('.')
-            .AsValueEnumerable()
-            .Select(static part => DataKeys.Fixed(part))
-            .JoinToString('.');
-        List<DataPair> pairs =
+        string[] own =
         [
-            new(new DataValue(key.Range, name, quoted: false), new DataValue(key.Range, path, quoted: false)),
+            DataReader.Look,
+            TraitEntry.FieldName(nameof(TraitEntry.Margin)),
+            TraitEntry.FieldName(nameof(TraitEntry.Zones)),
         ];
-        foreach (var pair in map.Pairs)
-        {
-            if (pair.Key.Text == name)
-            {
-                reader.Diagnostics.Error(
-                    pair.Key.Range,
-                    $"A gauge's stat is its path (decision 174): `{key.Text}` already names it; remove `{name}`."
-                );
-                continue;
-            }
-            if (pair.Key.Text == While)
-            {
-                reader.Diagnostics.Error(
-                    pair.Key.Range,
-                    "A gauge has no `while` (decisions 176 and 180): write a zone's effects in the zone, beside its `from`, as a trait's words."
-                );
-                continue;
-            }
-            pairs.Add(pair);
-        }
-        return new DataMap(map.Range, pairs);
+        var words = map.Pairs.AsValueEnumerable().Where(p => !own.AsSpan().Contains(p.Key.Text)).ToArray();
+        var kept = map.Pairs.AsValueEnumerable().Where(p => own.AsSpan().Contains(p.Key.Text)).ToArray();
+        var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
+        return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
     }
 
     public override void RunCheck(int index, DataCheck check) =>
@@ -198,7 +162,11 @@ internal sealed class DataReader
         _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _ordered = tables;
         _words = words.AsValueEnumerable().ToDictionary(static word => word.Key, StringComparer.Ordinal);
-        _wordKeys = [.. words.AsValueEnumerable().Select(static word => word.Key)];
+        // What a designer writes by its key: `stats` isn't yet (decision 296), a trait's `stat:` being its value.
+        _wordKeys =
+        [
+            .. words.AsValueEnumerable().Where(static w => w.Type != typeof(StatData)).Select(static w => w.Key),
+        ];
     }
 
     /// <summary>Where every problem and to-do goes.</summary>
@@ -402,9 +370,39 @@ internal sealed class DataReader
                 );
                 continue;
             }
+            if (pair.Key.Text == TraitEntry.StatKey)
+            {
+                ReadOwnStat(pair, traits);
+                continue;
+            }
+            // A named trait's own keys beside its `stat:` (decision 286): only the trait's stat has zones.
+            if (
+                pair.Key.Text == TraitEntry.FieldName(nameof(TraitEntry.Zones))
+                || pair.Key.Text == TraitEntry.FieldName(nameof(TraitEntry.Margin))
+            )
+            {
+                Diagnostics.Error(
+                    pair.Key.Range,
+                    $"`{pair.Key.Text}` belongs to a named trait's own stat, beside its `{TraitEntry.StatKey}:` (decision 286): write it in the trait."
+                );
+                continue;
+            }
             if (!_words.TryGetValue(pair.Key.Text, out var word))
             {
-                Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, _wordKeys);
+                var named = Table(typeof(TraitEntry));
+                if (named.TryIndex(pair.Key.Text, out var tuned))
+                    ReadTune(pair, tuned, traits);
+                else // a typo of a word or of a named trait to tune: the hint names either
+                    Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, [.. _wordKeys, .. named.Keys]);
+                continue;
+            }
+            if (word.Type == typeof(StatData))
+            {
+                Diagnostics.NotImplemented(
+                    pair.Key.Range,
+                    $"{word.Key} (an entry's own stats, decision 296)",
+                    $"`{word.Key}` isn't implemented yet: a stat is a named trait's own for now, its `{TraitEntry.StatKey}:` (decision 297)"
+                );
                 continue;
             }
             // A named trait may hold any word: the entry including it is where a word's sections are checked.
@@ -435,6 +433,100 @@ internal sealed class DataReader
         }
     }
 
+    // A named trait's own stat (decision 297), `stat: { start: 100, max: 100 }`: the value of
+    // `stats` under the trait's name. Only a named trait declares one; a level tunes it by the
+    // trait's name, `hunger: { stat: {...} }`.
+    private void ReadOwnStat(DataPair pair, TraitsData traits)
+    {
+        if (_entry.Section != typeof(TraitEntry) || _entry.Index < 0)
+        {
+            Diagnostics.Error(
+                pair.Key.Range,
+                $"`{TraitEntry.StatKey}` is a named trait's own stat (decision 297): declare it in one, and tune it here by the trait's name, `hunger: {{ {TraitEntry.StatKey}: {{ ... }} }}`."
+            );
+            return;
+        }
+        ReadStat(pair.Key, Table(typeof(TraitEntry)).Keys[_entry.Index], pair.Value, traits);
+    }
+
+    // `hunger: { stat: { decay: ... } }` (decisions 283 and 297): a level tuning a named trait's
+    // own stat, the value of `stats` under the trait's name, merged over the trait's field by
+    // field (decision 278). The load checks it binds (decision 281). The trait's zones and margin
+    // are its own: zones can't be overridden yet (decision 278).
+    private void ReadTune(DataPair pair, int trait, TraitsData traits)
+    {
+        if (pair.Value is DataValue { IsNull: true })
+            return;
+        if (pair.Value is not DataMap map)
+        {
+            Diagnostics.Error(
+                pair.Value.Range,
+                $"`{pair.Key.Text}` tunes the named trait: `{pair.Key.Text}: {{ {TraitEntry.StatKey}: {{ decay: ... }} }}`."
+            );
+            return;
+        }
+        if (_entry == (typeof(TraitEntry), trait))
+        {
+            Diagnostics.Error(
+                pair.Key.Range,
+                $"`{pair.Key.Text}` is this trait: write its `{TraitEntry.StatKey}:` directly, not under its own name."
+            );
+            return;
+        }
+        foreach (var (name, value) in map.Pairs)
+        {
+            if (name.Text == TraitEntry.StatKey)
+            {
+                ReadStat(pair.Key, pair.Key.Text, value, traits);
+                continue;
+            }
+            if (
+                name.Text == TraitEntry.FieldName(nameof(TraitEntry.Zones))
+                || name.Text == TraitEntry.FieldName(nameof(TraitEntry.Margin))
+            )
+            {
+                Diagnostics.Error(
+                    name.Range,
+                    $"`{name.Text}` is `{pair.Key.Text}`'s own: a level tunes its `{TraitEntry.StatKey}`, and zones can't be overridden yet (decision 278)."
+                );
+                continue;
+            }
+            Diagnostics.NotImplemented(
+                name.Range,
+                $"{name.Text} in a tune (a named trait's words tuned, decision 283)",
+                name.Text,
+                [TraitEntry.StatKey],
+                $"{pair.Key.Text}.{name.Text}"
+            );
+        }
+    }
+
+    // A stat's fields (decision 284) as the value of `stats` under `name`, merged with the other
+    // stats the block writes; its keys numbered with every other word's.
+    private void ReadStat(DataValue at, string name, DataNode node, TraitsData traits)
+    {
+        var shape = ShapeOf<StatData>();
+        if (traits.Find<StatData>() is not { } values)
+        {
+            traits.Add(values = new WordValues<StatData>(keyed: true) { At = at.Range });
+            if (!_traits.TryGetValue(shape, out var all))
+                _traits.Add(shape, all = []);
+            all.Add(traits);
+        }
+        var data = ReadWordFields(
+            at,
+            node,
+            shape.TypedFields,
+            TraitEntry.StatKey,
+            $"{name}.{TraitEntry.StatKey}",
+            out var written
+        );
+        values.AddPending(name, data, written, at.Range);
+    }
+
+    private static WordShape<T> ShapeOf<T>()
+        where T : struct, IWordData<T> => T.Shape;
+
     /// <summary>
     /// Reads a section's own block of words (decision 285): its words as an entry of the section
     /// writes them (decision 95: each only where it's declared), recorded as no entry's.
@@ -458,15 +550,12 @@ internal sealed class DataReader
     /// <summary>The key that lists a block of words's conditional traits (decision 196): never a word's.</summary>
     public const string While = "while";
 
-    // `modifiers: [ { stat: needs.happiness, flat: -20 }, { stat: needs.hunger.decay, percent: 50 } ]`.
+    // `modifiers: [ { stat: happiness, flat: -20 }, { stat: hunger.decay, percent: 50 } ]`.
     private void ReadModifiers(DataNode node, TraitsData traits)
     {
         if (node is not DataList list)
         {
-            Diagnostics.Error(
-                node.Range,
-                "`modifiers` is a list: `modifiers: [ { stat: needs.happiness, flat: -20 } ]`."
-            );
+            Diagnostics.Error(node.Range, "`modifiers` is a list: `modifiers: [ { stat: happiness, flat: -20 } ]`.");
             return;
         }
         foreach (var item in list.Items)
@@ -485,68 +574,92 @@ internal sealed class DataReader
             var percentNode = map.Get("percent");
             if (map.Get("stat") is not DataValue { IsNull: false, Quoted: false } path)
             {
-                Diagnostics.Error(item.Range, "A modifier names its `stat`: `{ stat: needs.happiness, flat: -20 }`.");
+                Diagnostics.Error(item.Range, "A modifier names its `stat`: `{ stat: happiness, flat: -20 }`.");
                 continue;
             }
             if ((flatNode is null) == (percentNode is null))
             {
                 Diagnostics.Error(
                     item.Range,
-                    "A modifier has `flat` or `percent`, one of them: `{ stat: needs.happiness, flat: -20 }`."
+                    "A modifier has `flat` or `percent`, one of them: `{ stat: happiness, flat: -20 }`."
                 );
                 continue;
             }
-            if (ModifierStat(path) is not var (stat, part))
+            if (StatPath(path) is not var (stat, part))
                 continue;
-            // Decision 170: `flat` in the stat's own unit; a word of stats is in % (decision 160).
-            var bounds = new Bounds(-Ecs.Limits.Bound / 100, Ecs.Limits.Bound / 100, Exclusive: false);
-            var flat = flatNode is null ? 0 : Number("flat", flatNode, UnitKind.Percent, bounds);
+            // Decisions 170 and 284: `flat` in the stat's own unit, a number with two decimals.
+            var bounds = new Bounds(-StatData.BoundWritten, StatData.BoundWritten, Exclusive: false);
+            var flat = flatNode is null ? 0 : Number("flat", flatNode, UnitKind.Decimal, bounds);
             var percent = percentNode is null ? 0 : Number("percent", percentNode, UnitKind.Integer, bounds);
             if (flat is { } f && percent is { } p)
                 traits.Modifiers.Add(new Modifier(stat, part, f, p));
         }
     }
 
-    // `needs.hunger` or `needs.hunger.decay`: the stat, kept to resolve once every key is known, and its part.
-    private (Stat, StatPart)? ModifierStat(DataValue path)
+    /// <summary>
+    /// A stat as the data names it (decisions 276 and 297), <c>hunger</c> or <c>hunger.decay</c>:
+    /// the stat, kept to resolve once every key is known, and its part; null when it's reported. A
+    /// stat a word or a trait declares, <c>combatant.attack</c>, comes with its first user
+    /// (decision 296): new on a word with no code yet, an error on one that has.
+    /// </summary>
+    public (Stat, StatPart)? StatPath(DataValue path)
     {
         var parts = path.Text.Split('.');
-        // A single name that isn't a word with code is planned, as a word under `traits:` (decision 169).
-        if (parts is [var alone] && DataKeys.IsSnakeCase(alone) && !_words.ContainsKey(alone))
-        {
-            Diagnostics.NotImplemented(path.Range, alone, alone, _wordKeys, path.Text);
-            return null;
-        }
-        if (parts.Length is < 2 or > 3 || !DataKeys.IsSnakeCase(parts[0]) || !DataKeys.IsSnakeCase(parts[1]))
+        if (parts.Length > 3 || !parts.AsValueEnumerable().All(DataKeys.IsSnakeCase))
         {
             Diagnostics.Error(
                 path.Range,
-                $"`{path.Text}` isn't a stat: write `word.key`, as `needs.hunger`, or with `.decay`, `.min` or `.max`."
+                $"`{path.Text}` isn't a stat: write its name, as `hunger`, or with `.decay`, `.min` or `.max`."
             );
             return null;
         }
-        StatPart? part =
-            parts.Length == 2
-                ? StatPart.Value
-                : parts[2] switch
-                {
-                    "decay" => StatPart.Decay,
-                    "min" => StatPart.Min,
-                    "max" => StatPart.Max,
-                    _ => null,
-                };
-        if (part is not { } known)
+        var part = parts.Length == 1 ? StatPart.Value : Part(parts[^1]);
+        if (parts.Length == 1 || (parts.Length == 2 && part is not null))
+        {
+            var stat = new Stat(parts[0]);
+            Pending(stat, path.Range);
+            return (stat, part!.Value); // !: set for a name alone or one with its part
+        }
+        // Past a named trait's stat, or a part a stat hasn't: an error. A named trait's other stats,
+        // `berserk.rage`, come with their first user (decision 296).
+        var named = Table(typeof(TraitEntry)).TryIndex(parts[0], out _);
+        if (part is null && (named || parts.Length == 3))
         {
             Diagnostics.Error(
                 path.Range,
-                $"`{parts[2]}` isn't part of a stat: write `.decay`, `.min` or `.max`, or nothing for its value."
+                $"`{parts[^1]}` isn't part of a stat: write `.decay`, `.min` or `.max`, or nothing for its value."
             );
             return null;
         }
-        var stat = new Stat(parts[0], parts[1]);
-        Pending(stat, path.Range);
-        return (stat, known);
+        if (named)
+        {
+            Diagnostics.Error(
+                path.Range,
+                $"`{path.Text}` isn't a stat: write its name, as `hunger`, or with `.decay`, `.min` or `.max`."
+            );
+            return null;
+        }
+        if (_words.TryGetValue(parts[0], out var word) && word.Type != typeof(StatData))
+        {
+            Diagnostics.Error(
+                path.Range,
+                $"`{parts[0]}` declares no stat: `{path.Text}` names none (a word's stats come with their first user, decision 296)."
+            );
+            return null;
+        }
+        Diagnostics.NotImplemented(path.Range, parts[0], parts[0], _wordKeys, path.Text);
+        return null;
     }
+
+    // A stat's part as the data writes it, after its name: null for anything else.
+    private static StatPart? Part(string text) =>
+        text switch
+        {
+            "decay" => StatPart.Decay,
+            "min" => StatPart.Min,
+            "max" => StatPart.Max,
+            _ => null,
+        };
 
     // `while: [ { when: Condition, grants: { scope: faction, include: [berserk] } } ]` (decisions 196 and 212).
     private void ReadWhiles(DataNode node, TraitsData traits)
@@ -713,7 +826,7 @@ internal sealed class DataReader
         return all;
     }
 
-    // `{ stat: needs.hunger, below: 20, margin: 2 }` (decisions 202 and 207): the value as read, in the stat's unit.
+    // `{ stat: hunger, below: 20, margin: 2 }` (decisions 202 and 207): the value as read, in the stat's unit.
     private bool ReadThreshold(DataMap map, WhileScope scope, List<ConditionOp> ops)
     {
         foreach (var (name, _) in map.Pairs)
@@ -733,30 +846,30 @@ internal sealed class DataReader
         {
             Diagnostics.Error(
                 map.Range,
-                "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+                "A threshold has `at_least` or `below`, one of them: `{ stat: hunger, below: 20 }`."
             );
             return false;
         }
         if (map.Get("stat") is not DataValue { IsNull: false, Quoted: false } path)
         {
-            Diagnostics.Error(map.Range, "A threshold names its `stat`: `{ stat: needs.hunger, below: 20 }`.");
+            Diagnostics.Error(map.Range, "A threshold names its `stat`: `{ stat: hunger, below: 20 }`.");
             return false;
         }
-        if (ModifierStat(path) is not var (stat, part))
+        if (StatPath(path) is not var (stat, part))
             return false;
         if (part != StatPart.Value)
         {
             Diagnostics.Error(
                 path.Range,
-                "A threshold reads a stat's value: write its path, as `needs.hunger`, with no `.decay`, `.min` or `.max`."
+                "A threshold reads a stat's value: write its name, as `hunger`, with no `.decay`, `.min` or `.max`."
             );
             return false;
         }
-        var bounds = new Bounds(-Ecs.Limits.Bound / 100, Ecs.Limits.Bound / 100, Exclusive: false);
+        var bounds = new Bounds(-StatData.BoundWritten, StatData.BoundWritten, Exclusive: false);
         var code = atLeast is null ? ConditionCode.Below : ConditionCode.AtLeast;
-        var bound = Number(atLeast is null ? "below" : "at_least", atLeast ?? below!, UnitKind.Percent, bounds); // !: one is set
+        var bound = Number(atLeast is null ? "below" : "at_least", atLeast ?? below!, UnitKind.Decimal, bounds); // !: one is set
         long? margin = map.Get("margin") is { } m
-            ? Number("margin", m, UnitKind.Percent, new Bounds(0, Ecs.Limits.Bound / 100, Exclusive: false))
+            ? Number("margin", m, UnitKind.Decimal, new Bounds(0, StatData.BoundWritten, Exclusive: false))
             : 0;
         if (bound is not { } b || margin is not { } g)
             return false;
@@ -852,12 +965,7 @@ internal sealed class DataReader
         var (key, id) = (value.Text[..dot], value.Text[(dot + 1)..]);
         var table = _ordered
             .AsValueEnumerable()
-            .FirstOrDefault(t =>
-                t.Shape.Key == key
-                && !t.Shape.Single
-                && t.Shape.Type != typeof(TraitEntry)
-                && t.Shape.Type != typeof(GaugeEntry)
-            );
+            .FirstOrDefault(t => t.Shape.Key == key && !t.Shape.Single && t.Shape.Type != typeof(TraitEntry));
         if (table is null)
         {
             Diagnostics.Error(
@@ -1064,7 +1172,7 @@ internal sealed class DataReader
         return null;
     }
 
-    /// <summary>The stats read so far with where each is written: resolved once every key is known (decision 160).</summary>
+    /// <summary>The stats read so far with where each is written: resolved once every key is known (decision 297).</summary>
     public List<(Stat Stat, SourceRange At)> Stats { get; } = [];
 
     /// <summary>Keeps <paramref name="stat"/> to resolve once every word's keys are numbered.</summary>

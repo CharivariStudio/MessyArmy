@@ -108,10 +108,12 @@ public sealed partial class GameDataFileTests
     [Fact]
     public void A_goblins_hunger_is_read_in_sim_units()
     {
-        var needs = Data.Entry(Data.Id(Units.Goblin)).Traits.Keyed<NeedData>();
-        var hunger = Assert.Single(needs.ToArray(), need => Data.Key(need.Key) == "hunger").Data;
-        Assert.Equal(10_000, hunger.Start); // 100 %
-        Assert.Equal(new Rate(50, 5 * Data.TicksPerSecond), hunger.Decay); // 0.5 % every 5s
+        // A need is a named trait's stat (decisions 277 and 297): the trait's own, tuned by the goblin.
+        var stats = Data.Entry(Data.Id(Units.Goblin)).Traits.Keyed<StatData>();
+        var hunger = Assert.Single(stats.ToArray(), stat => Data.Key(stat.Key) == "hunger").Data;
+        Assert.Equal(10_000, hunger.Start); // 100, the trait's
+        Assert.Equal(10_000, hunger.Max);
+        Assert.Equal(new Rate(50, 5 * Data.TicksPerSecond), hunger.Decay); // 0.5 every 5s, the goblin's
     }
 
     [Fact]

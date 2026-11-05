@@ -40,11 +40,16 @@ public sealed class DataGeneratorTests
             using Loum.Authoring;
             using Loum.Values;
             namespace Game.Rules;
-            [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)], Stats = true)]
+            [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)])]
             public partial struct NeedData
             {
                 [Percent(Min = 0, Max = 100)] public long Start;
                 [Rate(UnitKind.Percent, Min = 0)] public Rate? Decay;
+                [Decimal(Min = -5, Max = 100)] public long? Level;
+                [Decimal] public NameMap? Marks;
+                [Rate(UnitKind.Decimal)] public Rate? Drift;
+                public bool? Shown;
+                public bool Kept;
                 private static void Bake(in NeedData need, WordBake bake) { }
             }
             [Word("glows", On = [typeof(MapObjectEntry), typeof(FactionEntry)])]
@@ -123,7 +128,8 @@ public sealed class DataGeneratorTests
                 [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
                 [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
                 [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
-                [Word("pulses", On = [typeof(OrcEntry)], Stats = true)] public partial struct PulseData { }   // stats with no keys
+                [Word("stat", On = [typeof(OrcEntry)])] public partial struct StatData { }   // a named trait's own stat
+                [Word("zones", On = [typeof(OrcEntry)])] public partial struct ZoneData { }   // a stat's zones
                 [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
                 [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
                 [Word("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers
@@ -167,6 +173,8 @@ public sealed class DataGeneratorTests
                     public Id<NotASection> Elsewhere;
                     [Count] public IdMap<UnitEntry, int> NotLong;
                     [Count] public Stat Measured;
+                    public Stat Required;
+                    [Decimal] public bool Flag;
                     public NameMap Unitless;
                     public Id<UnitEntry> Parent;
                     public Words Words;

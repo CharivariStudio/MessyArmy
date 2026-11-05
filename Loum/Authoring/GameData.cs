@@ -15,6 +15,9 @@ public sealed class GameData
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
     private readonly Dictionary<Type, TraitsData> _blocks; // each section's own block of words (decision 285); looked up only (D2)
+    private int[] _gauges = []; // each gauge's named trait, by index in `traits`: those whose stat has zones, in their order (decision 286)
+    private Id<TraitEntry>[] _gaugeIds = []; // the same, as ids
+    private Stat?[] _gaugeStats = []; // each gauge's stat, its trait's own (decision 297); null when the trait writes none, an error
     private int[][] _zoneTraits = []; // each gauge's zones' traits, by index in `traits` (decision 180)
     private readonly Dictionary<int, (int Gauge, int Zone)> _zoneOf = []; // each zone's trait's zone; looked up only (D2)
 
@@ -90,7 +93,7 @@ public sealed class GameData
     }
 
     private static SectionLayout[] Layouts(DataShapes shapes) =>
-        [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single, s.Grouped))];
+        [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single))];
 
     private static DataLoad Read(
         DataSet set,
@@ -150,7 +153,7 @@ public sealed class GameData
         foreach (var word in shapes.Words)
             wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
         foreach (var (stat, at) in reader.Stats)
-            ResolveStat(stat, at, shapes, wordKeys, diagnostics);
+            ResolveStat(stat, at, wordKeys, diagnostics);
 
         var data = new GameData(
             game,
@@ -177,6 +180,8 @@ public sealed class GameData
                 ),
         };
         data.ReportCycles(diagnostics);
+        data.CheckTraitNames(diagnostics);
+        data.BindTunes(diagnostics);
         data.ExpandIncludes(diagnostics.Error);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
@@ -186,7 +191,7 @@ public sealed class GameData
                 for (var i = 0; i < table.Keys.Count; i++)
                 {
                     if (
-                        DataKeys.IsEntryKey(table.Keys[i], table.Shape.Grouped)
+                        DataKeys.IsSnakeCase(table.Keys[i])
                         && DataKeys.HandleRefusal(table.Shape.Key, table.Keys[i]) is { } refusal
                     )
                     {
@@ -221,47 +226,28 @@ public sealed class GameData
         return new DataLoad(diagnostics.HasErrors ? null : data, diagnostics);
     }
 
-    // Decision 160: a stat's path names a key of a word of stats; anything else is an error at its line.
+    // Decisions 276 and 297: a stat's name names a named trait's own stat, a key of `stats`;
+    // anything else is an error at its line, with the closest name when there's one.
     private static void ResolveStat(
         Stat stat,
         SourceRange at,
-        DataShapes shapes,
         Dictionary<Type, WordKeys> wordKeys,
         Diagnostics diagnostics
     )
     {
-        var words = shapes.Words.AsValueEnumerable().Where(static w => w.Stats).ToArray();
-        if (words.AsValueEnumerable().FirstOrDefault(w => w.Key == stat.Word) is not { } word)
-        {
-            if (shapes.Words.AsValueEnumerable().Any(w => w.Key == stat.Word))
-            {
-                diagnostics.Error(at, $"`{stat.Word}`'s keys aren't stats: `{stat}` names no stat.");
-                return;
-            }
-            // Decision 169: a word with no code yet is planned, not wrong: new, left out of the sim,
-            // with a suggestion when it's close to a word of stats (a typo and a planned word look alike).
-            diagnostics.NotImplemented(
-                at,
-                stat.Word,
-                stat.Word,
-                words.AsValueEnumerable().Select(static w => w.Key).ToArray(),
-                stat.ToString()
-            );
-            return;
-        }
-        var names = wordKeys[word.Type].Names;
+        var names = wordKeys[typeof(StatData)].Names;
         for (var i = 0; i < names.Count; i++)
         {
             if (names[i] == stat.Key)
             {
-                stat.Resolve(word, i);
+                stat.Resolve(StatData.Word, i);
                 return;
             }
         }
         var suggestion = Suggestions.Closest(stat.Key, names);
         diagnostics.Error(
             at,
-            $"`{stat}` isn't a {word.KeyedBy}{(suggestion is null ? $": no entry writes `{stat.Key}` under `{word.Key}`." : $": did you mean `{suggestion}`?")}"
+            $"`{stat}` isn't a stat{(suggestion is null ? $": no named trait `{stat}` writes its `{TraitEntry.StatKey}:` (decision 297)." : $": did you mean `{suggestion}`?")}"
         );
     }
 
@@ -334,6 +320,141 @@ public sealed class GameData
                 }
             }
         }
+    }
+
+    // Decisions 283 and 297: a named trait's name is a key of every block (a tune), so it's never
+    // a word's, nor a key a block or a named trait reserves.
+    private void CheckTraitNames(Diagnostics diagnostics)
+    {
+        var traits = _tables[typeof(TraitEntry)];
+        var places = Places.GetValueOrDefault(typeof(TraitEntry));
+        for (var t = 0; t < traits.Keys.Count; t++)
+        {
+            var name = traits.Keys[t];
+            var at = places?[t] ?? default;
+            if (WordShape.Reserved(name) || name is "traits" or "is")
+            {
+                diagnostics.Error(
+                    at,
+                    $"`{name}` is a key of its own in a block of words or a named trait: name the trait otherwise (a level tunes a trait by its name, decision 283)."
+                );
+            }
+            else if (Words.AsValueEnumerable().Any(w => w.Key == name))
+            {
+                diagnostics.Error(
+                    at,
+                    $"`{name}` is a word: a level tunes a named trait by its name (decision 283), so a trait isn't named like a word; name it otherwise."
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// Binds each tune (decisions 283 and 297): a value of <c>stats</c> a level writes under a named
+    /// trait's name other than its own tunes that trait's stat. The trait declares one, or the tune
+    /// is an error; the level has the trait, through <c>include</c>, its own or a level above's, or
+    /// the tune doesn't bind: left out, with a warning (decision 281), so a tune never adds a trait.
+    /// Once every key is numbered, before the includes are expanded.
+    /// </summary>
+    internal void BindTunes(Diagnostics diagnostics)
+    {
+        var traitTable = _tables[typeof(TraitEntry)];
+        var names = KeyNames(StatData.Word);
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            if (own.Find<StatData>() is not { } stats)
+                continue;
+            var unbound = new List<int>();
+            for (var k = 0; k < stats.Items.Length; k++)
+            {
+                var name = names[stats.Items[k].Key.Index];
+                if (section == typeof(TraitEntry) && traitTable.Keys[index] == name)
+                    continue; // the trait's own stat
+                var at = stats.ItemsWritten[k].At;
+                if (!traitTable.TryIndex(name, out var trait) || OwnStat(trait) is null)
+                {
+                    diagnostics.Error(
+                        at,
+                        $"`{name}` has no stat to tune: write its `{TraitEntry.StatKey}:` in `traits.{name}` (decision 297)."
+                    );
+                    continue;
+                }
+                // Decision 286: a stat's zones are set on its bounds, so a tune leaves them be.
+                var bounds = StatData.Bit(nameof(StatData.Min)) | StatData.Bit(nameof(StatData.Max));
+                if (Entries<TraitEntry>()[trait].Zones is not null && (stats.ItemsWritten[k].Written & bounds) != 0)
+                {
+                    diagnostics.Error(
+                        at,
+                        $"`{name}`'s zones are set on its stat's bounds: a tune writes no `min` or `max` (decision 286)."
+                    );
+                    continue;
+                }
+                if (Has(section, index, trait))
+                    continue;
+                diagnostics.Warning(
+                    at,
+                    $"`{name}` isn't included here, nor above: this tune doesn't bind (decision 283) and is left out (decision 281). Include `{name}` here, or tune it where it's included."
+                );
+                unbound.Add(stats.Items[k].Key.Index);
+            }
+            foreach (var key in unbound)
+                stats.RemoveKey(key);
+            if (unbound.Count > 0 && stats.Items.Length == 0)
+                own.Remove<StatData>(); // nothing left: the level writes no stat
+        }
+    }
+
+    // Decision 283: a level has a named trait through `include`, its own or a level above's. Above
+    // an entry: its `is` chain, with each level's section's block (decision 285), which sits above
+    // its entries. A section's block: its own includes, or above every entry holding it. A named
+    // trait: its own includes.
+    private bool Has(Type section, int index, int trait)
+    {
+        if (section == typeof(TraitEntry))
+            return Reaches(OwnTraitsOf(section, index)?.Includes ?? [], trait);
+        if (index >= 0)
+            return Above(section, index, trait);
+        if (Reaches(BlockOf(section)?.Includes ?? [], trait))
+            return true;
+        var table = _tables[section];
+        for (var i = 0; i < table.Keys.Count; i++)
+        {
+            if (
+                HoldsBlockItself(section, i)
+                && !(_links.TryGetValue((section, i), out var link) && Above(link.Section, link.Index, trait))
+            )
+            {
+                return false;
+            }
+        }
+        return table.Keys.Count > 0;
+    }
+
+    // An entry or a level above it includes the trait, or its section's block does.
+    private bool Above(Type section, int index, int trait)
+    {
+        (Type Section, int Index)? at = (section, index);
+        for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle, reported, ends
+        {
+            if (
+                Reaches(OwnTraitsOf(level.Section, level.Index)?.Includes ?? [], trait)
+                || Reaches(BlockOf(level.Section)?.Includes ?? [], trait)
+            )
+            {
+                return true;
+            }
+            at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+        }
+        return false;
+    }
+
+    // True when these includes reach the trait, through theirs.
+    private bool Reaches(List<(int Trait, SourceRange At)> includes, int trait)
+    {
+        var reached = new SortedSet<int>();
+        foreach (var (included, _) in includes)
+            Reach(included, reached);
+        return reached.Contains(trait);
     }
 
     /// <summary>The entries of <typeparamref name="T"/>'s section, in the order of their ids.</summary>
@@ -571,12 +692,28 @@ public sealed class GameData
         return true;
     }
 
-    /// <summary>The trait of a gauge's zone (decision 180), the zone by its place among the gauge's zones.</summary>
+    /// <summary>
+    /// The gauges (decisions 180 and 286): the named traits whose own stat is split into zones, in
+    /// the traits' order. A unit holding a gauge's stat is in one of its zones at a time; a gauge's
+    /// place here is the one the sim's zone events name.
+    /// </summary>
+    public ReadOnlySpan<Id<TraitEntry>> Gauges => _gaugeIds;
+
+    /// <summary>A gauge's place among <see cref="Gauges"/>, by its trait; -1 for a trait whose stat has no zones.</summary>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    internal int GaugeOf(Id<TraitEntry> trait) => Array.IndexOf(_gauges, Own(trait));
+
+    /// <summary>A gauge's name, its trait's: <c>hunger</c>.</summary>
+    internal string GaugeKey(int gauge) => _tables[typeof(TraitEntry)].Keys[_gauges[gauge]];
+
+    /// <summary>A gauge's stat, its trait's own (decision 297); null for a trait with zones and no stat, an error at load.</summary>
+    internal Stat? GaugeStat(int gauge) => _gaugeStats[gauge];
+
+    /// <summary>The trait of a gauge's zone (decision 180), the zone by its place among the gauge's zones.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The gauge has no such zone.</exception>
-    internal Id<TraitEntry> ZoneTrait(Id<GaugeEntry> gauge, int zone)
+    internal Id<TraitEntry> ZoneTrait(int gauge, int zone)
     {
-        var traits = _zoneTraits[Own(gauge)];
+        var traits = _zoneTraits[gauge];
         ArgumentOutOfRangeException.ThrowIfNegative(zone);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(zone, traits.Length);
         return Ids<TraitEntry>()[traits[zone]];
@@ -585,16 +722,27 @@ public sealed class GameData
     /// <summary>The gauge and zone a trait is the trait of (decision 180); false for a named trait.</summary>
     internal bool ZoneOf(int trait, out (int Gauge, int Zone) zone) => _zoneOf.TryGetValue(trait, out zone);
 
-    // Decision 180: each zone's trait, by its name. The loader writes them together, so only data
-    // built by hand can miss one, or give two zones one.
+    // Decisions 180 and 286: each named trait whose stat has zones is a gauge, each zone's trait
+    // found by its name. The loader writes them together, so only data built by hand can miss one,
+    // or give two zones one.
     private void LinkZones(Action<SourceRange, string> error)
     {
         var traits = _tables[typeof(TraitEntry)];
-        var gauges = Entries<GaugeEntry>();
-        _zoneTraits = new int[gauges.Length][];
-        for (var g = 0; g < gauges.Length; g++)
+        var entries = Entries<TraitEntry>();
+        var gauges = new List<int>();
+        for (var t = 0; t < entries.Length; t++)
         {
-            var zones = gauges[g].Zones is { } map ? map.Items : [];
+            if (entries[t].Zones is not null)
+                gauges.Add(t);
+        }
+        _gauges = [.. gauges];
+        _gaugeIds = [.. gauges.AsValueEnumerable().Select(t => Ids<TraitEntry>()[t])];
+        _gaugeStats = [.. gauges.AsValueEnumerable().Select(OwnStat)];
+        _zoneTraits = new int[_gauges.Length][];
+        var places = Places.GetValueOrDefault(typeof(TraitEntry));
+        for (var g = 0; g < _gauges.Length; g++)
+        {
+            var zones = entries[_gauges[g]].Zones!.Items; // !: a gauge's trait has zones
             _zoneTraits[g] = new int[zones.Length];
             for (var z = 0; z < zones.Length; z++)
             {
@@ -602,7 +750,7 @@ public sealed class GameData
                 {
                     error(
                         default,
-                        $"`gauges.{Key(Ids<GaugeEntry>()[g])}`'s zone `{zones[z].Name}` has no trait: a zone is written with its trait (decision 180)."
+                        $"`traits.{GaugeKey(g)}`'s zone `{zones[z].Name}` has no trait: a zone is written with its trait (decision 180)."
                     );
                     continue;
                 }
@@ -616,6 +764,35 @@ public sealed class GameData
                 _zoneTraits[g][z] = trait;
             }
         }
+        for (var g = 0; g < _gauges.Length; g++)
+        {
+            if (_gaugeStats[g] is null)
+            {
+                error(
+                    places?[_gauges[g]] ?? default,
+                    $"`{GaugeKey(g)}`'s zones split its own stat (decision 286): write its `{TraitEntry.StatKey}:` beside them."
+                );
+            }
+        }
+    }
+
+    // A named trait's own stat (decision 297): its value under its own name in its own words,
+    // resolved to that key; null when it writes none.
+    private Stat? OwnStat(int trait)
+    {
+        var name = _tables[typeof(TraitEntry)].Keys[trait];
+        if (_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Find<StatData>() is not { } stats)
+            return null;
+        var names = KeyNames(StatData.Word);
+        foreach (var (key, _) in stats.Items)
+        {
+            if (names[key.Index] != name)
+                continue;
+            var stat = new Stat(name);
+            stat.Resolve(StatData.Word, key.Index);
+            return stat;
+        }
+        return null;
     }
 
     /// <summary>
@@ -624,8 +801,8 @@ public sealed class GameData
     /// traits writing the same field, an include coming back to its trait, a word an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
     /// include; a zone's trait holding a word a unit can't gain in play (decision 154) is one at
-    /// its zone. A <c>while</c> on a stat of a word not implemented yet is left out first (decision
-    /// 169: reported new when its stat was resolved); each <c>while</c>'s grants are expanded as a
+    /// its zone. A <c>while</c> on a stat naming none is left out first (an error, reported when
+    /// its stat was resolved); each <c>while</c>'s grants are expanded as a
     /// block, and <see cref="CheckWhiles"/> checks ranges of zones, grants and cycles through
     /// <c>while</c>s. A section's own block (decision 285) is expanded as an entry's, then folded
     /// into each entry of the section below the entry's own level, once in a chain. Then each
@@ -635,7 +812,8 @@ public sealed class GameData
     internal void ExpandIncludes(Action<SourceRange, string> error)
     {
         LinkZones(error);
-        // Decision 169: a threshold on a planned stat is new, not data, as a modifier on one is.
+        // A threshold whose stat names none is an error, reported: left out, so what follows reads
+        // only resolved stats on data with errors too.
         foreach (var block in OrderedBlocks())
         {
             block.Whiles.RemoveAll(static rule =>
@@ -652,7 +830,7 @@ public sealed class GameData
                 {
                     error(
                         at,
-                        $"`{traitTable.Keys[trait]}` is a zone of `{Key(Ids<GaugeEntry>()[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so it can't be included."
+                        $"`{traitTable.Keys[trait]}` is a zone of `{GaugeKey(zone.Gauge)}`: a unit has its trait only while in that zone (decision 180), so it can't be included."
                     );
                 }
             }
@@ -720,10 +898,12 @@ public sealed class GameData
             var result = new TraitsData();
             foreach (var word in Words)
                 word.Fill(result, own);
-            var parts = own
+            var written = own
                 .Includes.AsValueEnumerable()
                 .Select(include => (include, Expanded: Trait(include.Trait, include.At)))
                 .ToArray();
+            var parts = MergeOrder(written);
+            own.MergeOrder = [.. parts.AsValueEnumerable().Select(static p => p.include)];
             for (var b = 0; b < parts.Length; b++)
             {
                 foreach (var word in Words)
@@ -740,6 +920,10 @@ public sealed class GameData
                         }
                         // The block's own field, or the same field from the same trait through two paths: no collision.
                         if (kept == origin || kept == from)
+                            continue;
+                        // Decision 298: the value from a trait reaching the other's (a tune over the
+                        // trait it tunes) wins; merged first, it's the one kept.
+                        if (reached[kept]?.Contains(from) == true)
                             continue;
                         var earlier = parts[..b]
                             .AsValueEnumerable()
@@ -769,6 +953,77 @@ public sealed class GameData
             return (result, origins);
         }
 
+        // Decision 298: a level's includes in the order they merge, the first kept field by field.
+        // Of two writing one field, the one whose value comes from a trait reaching the other's (a
+        // tune over the trait it tunes, carried in a bundle or not) goes first; otherwise the order
+        // written. Ties that loop (each tuning what the other brings) keep the order written: the
+        // field is then reported as written twice.
+        (
+            (int Trait, SourceRange At) include,
+            (TraitsData Words, Dictionary<(WordShape, int, int), int> Origins) Expanded
+        )[] MergeOrder(
+            (
+                (int Trait, SourceRange At) include,
+                (TraitsData Words, Dictionary<(WordShape, int, int), int> Origins) Expanded
+            )[] written
+        )
+        {
+            var before = new HashSet<(int, int)>(); // (first, then): looked up only (D2)
+            for (var i = 0; i < written.Length; i++)
+            {
+                for (var j = i + 1; j < written.Length; j++)
+                {
+                    foreach (var word in Words)
+                    {
+                        foreach (var (key, field) in word.Writes(written[i].Expanded.Words))
+                        {
+                            if (field < 0 || !written[j].Expanded.Origins.TryGetValue((word, key, field), out var oj))
+                                continue;
+                            var oi = written[i].Expanded.Origins[(word, key, field)];
+                            if (oi != oj && reached[oi]?.Contains(oj) == true)
+                                before.Add((i, j));
+                            else if (oi != oj && reached[oj]?.Contains(oi) == true)
+                                before.Add((j, i));
+                        }
+                    }
+                }
+            }
+            // Each in the order written, what it waits for placed just before it; a loop, as written.
+            var ordered = new List<((int, SourceRange), (TraitsData, Dictionary<(WordShape, int, int), int>))>(
+                written.Length
+            );
+            var placed = new bool[written.Length];
+            void Place(int part)
+            {
+                if (placed[part])
+                    return;
+                placed[part] = true; // set first: what waits for it isn't placed again on the way
+                for (var other = 0; other < written.Length; other++)
+                {
+                    // One it waits for, unless that one also waits for it (a loop: as written).
+                    if (before.Contains((other, part)) && !Precedes(part, other, new bool[written.Length]))
+                        Place(other);
+                }
+                ordered.Add(written[part]);
+            }
+            // True when `first` comes before `then` through the waits, directly or not.
+            bool Precedes(int first, int then, bool[] seen)
+            {
+                if (before.Contains((first, then)))
+                    return true;
+                seen[first] = true;
+                for (var next = 0; next < written.Length; next++)
+                {
+                    if (!seen[next] && before.Contains((first, next)) && Precedes(next, then, seen))
+                        return true;
+                }
+                return false;
+            }
+            for (var part = 0; part < written.Length; part++)
+                Place(part);
+            return [.. ordered];
+        }
+
         foreach (var table in _ordered)
         {
             for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
@@ -790,7 +1045,7 @@ public sealed class GameData
             foreach (var word in Words)
             {
                 if (
-                    word.On.AsValueEnumerable().Contains(section.Type)
+                    word.IsOn(section.Type)
                     || word.Writes(own).AsValueEnumerable().Any()
                     || !word.Writes(expanded).AsValueEnumerable().Any()
                 )
@@ -912,6 +1167,7 @@ public sealed class GameData
             for (var i = 0; i < table.Keys.Count && table.Shape.HoldsBlock; i++)
                 CheckDown(table.Shape.Type, i);
         }
+        CheckStats(error);
 
         // A `while`'s grants are a block of their own: expanded as one, so its includes' modifiers count.
         foreach (var block in OrderedBlocks())
@@ -941,10 +1197,53 @@ public sealed class GameData
                 {
                     error(
                         places?[trait] ?? default,
-                        $"`{traitTable.Keys[trait]}` holds `{word.Key}`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+                        $"`{traitTable.Keys[trait]}` holds `{word.WrittenKey}`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
                     );
                 }
             }
+        }
+    }
+
+    // Decision 284: a stat's bounds don't cross, and it starts within them: on what each entry holds
+    // (its chain merged, decision 294), and on each named trait's own stat, so one nothing includes
+    // yet is checked too; said once, at the nearest place writing the value. A `start` no level
+    // writes is its own error (decision 292), not one here.
+    private void CheckStats(Action<SourceRange, string> error)
+    {
+        var said = new HashSet<(SourceRange, string)>(); // looked up only (D2)
+        var definitions = new HashSet<string>(StringComparer.Ordinal); // a trait's own stat's: said at it alone; looked up only
+        var names = KeyNames(StatData.Word);
+        void Check(WordValues<StatData>? stats, string? only)
+        {
+            for (var k = 0; k < (stats?.Items.Length ?? 0); k++)
+            {
+                var (key, stat) = stats!.Items[k]; // !: no items without it
+                var name = names[key.Index];
+                if (only is not null && name != only)
+                    continue; // a named trait's tune of another: checked where it's held
+                var (min, max) = (stat.Min ?? 0, stat.Max ?? Ecs.Limits.Bound);
+                var (written, at) = stats.ItemsWritten[k];
+                var message =
+                    min > max
+                        ? $"`{name}`'s stat runs from {DesignUnits.Stat(min)} to {DesignUnits.Stat(max)}: its `min` is above its `max`."
+                    : (written & StatData.Bit(nameof(StatData.Start))) != 0 && (stat.Start < min || stat.Start > max)
+                        ? $"`{name}`'s stat starts at {DesignUnits.Stat(stat.Start)}, outside its bounds, {DesignUnits.Stat(min)} to {DesignUnits.Stat(max)}."
+                    : null;
+                if (message is null || (only is null && definitions.Contains(message)))
+                    continue; // fine, or the trait's own mistake, said where it's written
+                if (only is not null)
+                    definitions.Add(message);
+                if (said.Add((at, message)))
+                    error(at, message);
+            }
+        }
+        var traits = _tables[typeof(TraitEntry)];
+        for (var t = 0; t < traits.Keys.Count; t++)
+            Check(OwnTraitsOf(typeof(TraitEntry), t)?.Find<StatData>(), traits.Keys[t]);
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count && table.Shape.HoldsBlock; i++)
+                Check(HeldOf(table.Shape.Type, i)?.Find<StatData>(), null);
         }
     }
 
@@ -983,7 +1282,6 @@ public sealed class GameData
     private void CheckWhiles(Action<SourceRange, string> error)
     {
         var traitTable = _tables[typeof(TraitEntry)];
-        var gauges = Ids<GaugeEntry>();
         foreach (var block in OrderedBlocks())
         {
             foreach (var rule in block.Whiles)
@@ -1018,14 +1316,14 @@ public sealed class GameData
                         {
                             error(
                                 op.At,
-                                $"`{traitTable.Keys[min]}` is a zone of `{Key(gauges[l.Gauge])}` and `{traitTable.Keys[max]}` of `{Key(gauges[h.Gauge])}`: a range is of one gauge."
+                                $"`{traitTable.Keys[min]}` is a zone of `{GaugeKey(l.Gauge)}` and `{traitTable.Keys[max]}` of `{GaugeKey(h.Gauge)}`: a range is of one gauge."
                             );
                         }
                         else if (l.Zone > h.Zone)
                         {
                             error(
                                 op.At,
-                                $"`{traitTable.Keys[min]}` comes after `{traitTable.Keys[max]}` in `{Key(gauges[l.Gauge])}`: `min` is the lower zone."
+                                $"`{traitTable.Keys[min]}` comes after `{traitTable.Keys[max]}` in `{GaugeKey(l.Gauge)}`: `min` is the lower zone."
                             );
                         }
                     }
@@ -1036,7 +1334,7 @@ public sealed class GameData
                     {
                         error(
                             at,
-                            $"`{traitTable.Keys[trait]}` is a zone of `{Key(gauges[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it."
+                            $"`{traitTable.Keys[trait]}` is a zone of `{GaugeKey(zone.Gauge)}`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it."
                         );
                         continue;
                     }
@@ -1048,7 +1346,7 @@ public sealed class GameData
                         {
                             error(
                                 at,
-                                $"`{traitTable.Keys[trait]}` holds `{word.Key}`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers` for now."
+                                $"`{traitTable.Keys[trait]}` holds `{word.WrittenKey}`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers` for now."
                             );
                         }
                     }
@@ -1339,21 +1637,23 @@ public sealed class GameData
         var zones = ZoneRange(range);
         if (zones.Length == 0 || !ZoneOf(zones[0], out var low) || !ZoneOf(zones[^1], out var high))
             return switches;
-        ref readonly var gauge = ref Entries<GaugeEntry>()[low.Gauge];
-        var bounds = gauge.Zones.Items;
+        if (GaugeStat(low.Gauge) is not { } gaugeStat)
+            return switches; // a trait with zones and no stat: an error at load
+        ref readonly var gauge = ref Entries<TraitEntry>()[_gauges[low.Gauge]];
+        var bounds = gauge.Zones!.Items; // !: a gauge's trait has zones
         var m = gauge.Margin ?? 0;
         if (low.Zone > 0)
-            switches.Add(new Switch(gauge.Stat, true, bounds[low.Zone].Value, bounds[low.Zone].Value - m, m));
+            switches.Add(new Switch(gaugeStat, true, bounds[low.Zone].Value, bounds[low.Zone].Value - m, m));
         if (high.Zone < bounds.Length - 1)
         {
             var next = bounds[high.Zone + 1].Value;
-            switches.Add(new Switch(gauge.Stat, false, next - m, next, m)); // back in below its margin, out from the bound
+            switches.Add(new Switch(gaugeStat, false, next - m, next, m)); // back in below its margin, out from the bound
         }
 
         return switches;
     }
 
-    // A modifier on the value of `stat`, a stat of a word implemented (two planned stats aren't one).
+    // A modifier on the value of `stat`, a resolved stat (two unresolved ones aren't one).
     private static bool OnValueOf(Modifier modifier, Stat stat) =>
         modifier.Part == StatPart.Value
         && modifier.Stat.Shape is { } word
@@ -1366,7 +1666,7 @@ public sealed class GameData
         foreach (var sw in Switches(op))
         {
             if (sw.Stat.Shape is null)
-                continue; // a stat of a word not implemented yet: new, nothing to read
+                continue; // a stat naming none: an error at load, nothing to read
             // The holder's chain's own value modifiers on the stat, then what the grants add.
             long baseFlat = 0,
                 basePercent = 0;
@@ -1450,7 +1750,7 @@ public sealed class GameData
                         on = On(on, Read(raw, on ^ negated));
                     if (On(on, Read(raw, on ^ negated)) == on)
                         continue;
-                    return $"`{rule.Text(this, design: true)}`: its grants move `{sw.Stat}` by {DesignUnits.Percent(Read(raw, true) - Read(raw, false))} at {DesignUnits.Percent(Read(raw, false))}, past its margin of {DesignUnits.Percent(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
+                    return $"`{rule.Text(this, design: true)}`: its grants move `{sw.Stat}` by {DesignUnits.Stat(Read(raw, true) - Read(raw, false))} at {DesignUnits.Stat(Read(raw, false))}, past its margin of {DesignUnits.Stat(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
                 }
             }
         }
@@ -1537,7 +1837,7 @@ public sealed class GameData
         var children = OwnTraitsOf(typeof(TraitEntry), trait) is { } words
             ? Block(words, name, name, [], [], [], repeat: false)
             : [];
-        return new TraitLine(name, $"zone of {Key(Ids<GaugeEntry>()[gauge])}", children, false);
+        return new TraitLine(name, $"zone of {GaugeKey(gauge)}", children, false);
     }
 
     /// <summary>
@@ -1546,14 +1846,14 @@ public sealed class GameData
     /// </summary>
     internal TraitLine AverageLine(int gauge, int zone, long value, int count)
     {
-        var key = KeyAt(typeof(GaugeEntry), gauge);
+        var key = GaugeKey(gauge);
         return zone < 0
             ? new TraitLine($"{key}: no units", $"average of {key}", [], false)
             : ZoneLine(gauge, zone) with
             {
                 Source = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"average of {key}, {DesignUnits.Percent(value)} over {count} unit(s)"
+                    $"average of {key}, {DesignUnits.Stat(value)} over {count} unit(s)"
                 ),
             };
     }
@@ -1581,10 +1881,7 @@ public sealed class GameData
             if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
                 continue;
             foreach (var modifier in grant.Traits.Modifiers)
-            {
-                if (modifier.Stat.Shape is not null) // a word not implemented yet: new, not shown
-                    yield return new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], false);
-            }
+                yield return new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], false);
         }
     }
 
@@ -1674,12 +1971,9 @@ public sealed class GameData
             lines.Add(new TraitLine(text, source, [], before.Contains(label) || here.Contains(label)));
             here.Add(label);
         }
-        // Modifiers stack (decision 153): never replaced. Those on a word not implemented yet are new, not shown.
+        // Modifiers stack (decision 153): never replaced.
         foreach (var modifier in traits.Modifiers)
-        {
-            if (modifier.Stat.Shape is not null)
-                lines.Add(new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], repeat));
-        }
+            lines.Add(new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], repeat));
         // Decision 196: each `while`, its grants below it (they're held only while it's true: never replacing).
         foreach (var rule in traits.Whiles)
         {
@@ -1696,7 +1990,7 @@ public sealed class GameData
             lines.Add(new TraitLine($"while: {rule.Text(this, design: true)}", source, granted, false));
         }
         var ids = Ids<TraitEntry>().ToArray();
-        foreach (var (trait, _) in traits.Includes)
+        foreach (var (trait, _) in traits.MergeOrder ?? traits.Includes) // as they merge (decision 298)
         {
             var inner = new HashSet<string>(StringComparer.Ordinal);
             var name = Key(ids[trait]);
@@ -1719,8 +2013,8 @@ public sealed class GameData
         return union;
     }
 
-    // Each field a block writes, in design units, one line each (decision 295): (`needs.hunger.start`,
-    // `needs.hunger.start: 80 %`); a word or key written with no field, its name alone.
+    // Each field a block writes, in design units, one line each (decision 295): (`hunger.stat.start`,
+    // `hunger.stat.start: 80`); a word or key written with no field, its name alone.
     private List<(string Label, string Text)> WordLines(TraitsData traits)
     {
         var lines = new List<(string, string)>();
@@ -1732,7 +2026,10 @@ public sealed class GameData
             foreach (var line in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var colon = line.IndexOf(':', StringComparison.Ordinal);
-                items.Add((line[..colon], line[(colon + 1)..].Trim()));
+                var path = line[..colon];
+                if (word.KeyedBy is not null && path.Split('.', 3) is [_, var key, .. var rest])
+                    path = rest is [var fields] ? $"{word.KeyPath(key)}.{fields}" : word.KeyPath(key); // `hunger.stat.start`
+                items.Add((path, line[(colon + 1)..].Trim()));
             }
             var depth = word.KeyedBy is null ? 1 : 2; // `mobile`, or `needs.hunger`: a value
             for (var i = 0; i < items.Count; i++)
@@ -1756,9 +2053,11 @@ public sealed class GameData
         return lines;
     }
 
-    // `needs.hunger.start`, or `mobile.speed` for a word holding one value.
+    // `needs.hunger.start`, or `mobile.speed` for a word holding one value, `hunger.stat.start` for a stat.
     private string Written(WordShape word, int key, int field) =>
-        key < 0 ? $"{word.Key}.{word.FieldName(field)}" : $"{word.Key}.{KeyNames(word)[key]}.{word.FieldName(field)}";
+        key < 0
+            ? $"{word.Key}.{word.FieldName(field)}"
+            : $"{word.KeyPath(KeyNames(word)[key])}.{word.FieldName(field)}";
 
     /// <summary>True when <paramref name="id"/> is this load's id of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
     internal bool Owns(Type section, int index, object id) =>

@@ -5,11 +5,7 @@ namespace Loum.Authoring;
 /// True for a section that is one block across all files (<c>sim:</c>); false for a section of
 /// entries keyed by id (<c>units:</c>), which may spread over several files.
 /// </param>
-/// <param name="Grouped">
-/// True for a section of entries written under a word, <c>gauges: { needs: { hunger: {...} } }</c>
-/// (decision 174): each entry keyed <c>needs.hunger</c>.
-/// </param>
-internal sealed record SectionLayout(string Name, bool Single, bool Grouped = false);
+internal sealed record SectionLayout(string Name, bool Single);
 
 /// <summary>One entry of a section: a family, a unit, a building...</summary>
 /// <param name="Key">The id as written, for messages pointing at it.</param>
@@ -18,7 +14,7 @@ internal sealed record DataEntry(string Section, string Id, DataValue Key, DataM
 {
     /// <summary>
     /// Where the entry is written, as messages name it: <c>units.grunt</c>, or for a zone's trait
-    /// its zone, <c>gauges.needs.heat.zones.freezing</c> (decision 180).
+    /// its zone, <c>traits.heat.zones.freezing</c> (decision 180).
     /// </summary>
     public string Shown { get; init; } = $"{Section}.{Id}";
 }
@@ -27,8 +23,7 @@ internal sealed record DataEntry(string Section, string Id, DataValue Key, DataM
 /// The game data: every <c>*.yaml</c> of a folder, merged (decision 70). Any file may hold any
 /// sections, and a section of entries may spread over several files. A section of entries writes
 /// them under <c>types:</c>, beside its own block of words, <c>traits:</c>, and its
-/// <c>look_schema:</c> (decision 285): <c>units: { traits: {...}, types: { grunt: {...} } }</c>;
-/// <c>gauges:</c> keeps its entries under their word until d1-4 (decision 291).
+/// <c>look_schema:</c> (decision 285): <c>units: { traits: {...}, types: { grunt: {...} } }</c>.
 /// An id is unique within its section across all files, and entries come in ordinal order of
 /// their ids, so which file holds an entry changes nothing. A section the code doesn't declare is
 /// reported as new.
@@ -172,20 +167,13 @@ internal sealed class DataSet
                 }
                 if (shape.Single)
                     AddSingle(key, value, singles, diagnostics);
-                else if (shape.Grouped)
-                    AddGrouped(key, value, entries[shape.Name], firstAt, lookSchemas, diagnostics);
                 else
                     AddSection(key, value, entries[shape.Name], firstAt, lookSchemas, blocks, diagnostics);
             }
         }
 
-        if (
-            entries.TryGetValue(GaugeEntry.Section.Key, out var gauges)
-            && entries.TryGetValue(TraitEntry.Section.Key, out var traits)
-        )
-        {
-            ZoneTraits(gauges, traits, firstAt, diagnostics);
-        }
+        if (entries.TryGetValue(TraitEntry.Section.Key, out var traits))
+            ZoneTraits(traits, firstAt, diagnostics);
 
         foreach (var shape in sections)
         {
@@ -358,90 +346,36 @@ internal sealed class DataSet
         }
     }
 
-    // `gauges: { needs: { hunger: {...} } }` (decision 174): each key of a word an entry keyed
-    // `needs.hunger`; and its `look_schema`. It keeps this shape until d1-4 removes it (decision 291).
-    private static void AddGrouped(
-        DataValue section,
-        DataNode value,
-        List<DataEntry> into,
-        Dictionary<(string, string), DataValue> firstAt,
-        Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
-        Diagnostics diagnostics
-    )
-    {
-        if (value is DataValue { IsNull: true })
-            return;
-        if (value is not DataMap map)
-        {
-            diagnostics.Error(
-                value.Range,
-                $"`{section.Text}` is a map of words, each a map of entries keyed by its keys: `{section.Text}: {{ needs: {{ hunger: {{...}} }} }}`."
-            );
-            return;
-        }
-        foreach (var (id, fields) in map.Pairs)
-        {
-            // Decision 97: what the section's entries show, never an id; one block across all files.
-            if (id.Text == DataReader.LookSchema)
-            {
-                AddOnce(section, id, fields, lookSchemas, diagnostics);
-                continue;
-            }
-            DataKeys.Check(id, diagnostics); // decision 131: still read, so what names it isn't also an error
-            if (fields is DataValue { IsNull: true })
-                continue;
-            if (fields is not DataMap group)
-            {
-                diagnostics.Error(
-                    fields.Range,
-                    $"`{section.Text}.{id.Text}` is a map of entries keyed by `{id.Text}`'s keys: `{id.Text}: {{ hunger: {{...}} }}`."
-                );
-                continue;
-            }
-            foreach (var (key, entry) in group.Pairs)
-            {
-                DataKeys.Check(key, diagnostics);
-                AddEntry(
-                    section,
-                    new DataValue(key.Range, $"{id.Text}.{key.Text}", quoted: false),
-                    entry,
-                    into,
-                    firstAt,
-                    diagnostics
-                );
-            }
-        }
-    }
-
-    // Decision 180: each zone is written with its trait, `freezing: { from: 0, look: {...},
-    // modifiers: [...] }`. The trait becomes an entry of `traits`, named where it's written; the
-    // gauge keeps the bound, `zones: { freezing: 0 }`, the value node as written.
+    // Decision 180: each zone of a trait's stat (decision 286) is written with its trait,
+    // `freezing: { from: 0, look: {...}, modifiers: [...] }`. The zone's trait becomes an entry of
+    // `traits`, named where it's written; the trait keeps the bound, `zones: { freezing: 0 }`, the
+    // value node as written.
     private static void ZoneTraits(
-        List<DataEntry> gauges,
         List<DataEntry> traits,
         Dictionary<(string, string), DataValue> firstAt,
         Diagnostics diagnostics
     )
     {
-        var zonesKey = GaugeEntry.FieldName(nameof(GaugeEntry.Zones)); // `zones`
-        for (var g = 0; g < gauges.Count; g++)
+        var zonesKey = TraitEntry.FieldName(nameof(TraitEntry.Zones)); // `zones`
+        var written = traits.Count; // the traits written: a zone's own has no zones
+        for (var g = 0; g < written; g++)
         {
-            var gauge = gauges[g];
+            var gauge = traits[g];
             if (gauge.Fields.Get(zonesKey) is not DataMap zones)
             {
-                if (gauge.Fields.Get(zonesKey) is { } written and not DataValue { IsNull: true })
+                if (gauge.Fields.Get(zonesKey) is { } wrong and not DataValue { IsNull: true })
                 {
                     diagnostics.Error(
-                        written.Range,
-                        $"`{zonesKey}` is a map of zones, each with its bound and its trait (decision 180): `{zonesKey}: {{ starving: {{ {GaugeEntry.From}: 0, look: {{ name: Starving }} }} }}`."
+                        wrong.Range,
+                        $"`{zonesKey}` is a map of zones, each with its bound and its trait (decision 180): `{zonesKey}: {{ starving: {{ {TraitEntry.From}: 0, look: {{ name: Starving }} }} }}`."
                     );
                     // Said once: read as no zone, so neither the reader nor a missing `zones` says it again.
-                    gauges[g] = gauge with
+                    traits[g] = gauge with
                     {
-                        Fields = Replaced(gauge.Fields, zonesKey, new DataMap(written.Range, [])),
+                        Fields = Replaced(gauge.Fields, zonesKey, new DataMap(wrong.Range, [])),
                     };
                 }
-                continue; // none: the reader says it's missing
+                continue; // a trait whose stat has no zones
             }
             var bounds = new List<DataPair>();
             foreach (var (name, zone) in zones.Pairs)
@@ -459,16 +393,16 @@ internal sealed class DataSet
                 {
                     diagnostics.Error(
                         zone.Range,
-                        $"A zone is a map, its bound and its trait (decision 180): `{name.Text}: {{ {GaugeEntry.From}: 20, look: {{ name: ... }} }}`."
+                        $"A zone is a map, its bound and its trait (decision 180): `{name.Text}: {{ {TraitEntry.From}: 20, look: {{ name: ... }} }}`."
                     );
                     continue;
                 }
-                if (map.Get(GaugeEntry.From) is not { } from)
+                if (map.Get(TraitEntry.From) is not { } from)
                 {
-                    diagnostics.Error(name.Range, $"`{shown}` needs `{GaugeEntry.From}`: where the zone starts, in %.");
+                    diagnostics.Error(name.Range, $"`{shown}` needs `{TraitEntry.From}`: where the zone starts.");
                     continue;
                 }
-                var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != GaugeEntry.From).ToArray();
+                var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != TraitEntry.From).ToArray();
                 var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, words))
                 {
                     Shown = shown,
@@ -485,7 +419,7 @@ internal sealed class DataSet
                 firstAt.Add((trait.Section, trait.Id), name);
                 bounds.Add(new DataPair(name, from)); // only a zone with its trait: a refused one is said once
             }
-            gauges[g] = gauge with { Fields = Replaced(gauge.Fields, zonesKey, new DataMap(zones.Range, bounds)) };
+            traits[g] = gauge with { Fields = Replaced(gauge.Fields, zonesKey, new DataMap(zones.Range, bounds)) };
         }
     }
 

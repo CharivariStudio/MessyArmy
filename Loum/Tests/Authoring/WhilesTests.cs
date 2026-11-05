@@ -11,7 +11,7 @@ namespace Loum.Tests.Authoring;
 /// </summary>
 public sealed class WhilesTests
 {
-    // Two gauges on two moods; berserk and calm_down are named traits a `while` may grant.
+    // Two traits whose stats have zones; berserk and calm_down are named traits a `while` may grant.
     private const string Base = """
         sim: { ticks_per_second: 20 }
         families:
@@ -22,20 +22,20 @@ public sealed class WhilesTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            grunt: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+            grunt: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70 } }, grit: { stat: { start: 20 } } } }
         traits:
           types:
-            berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
-            calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
-            fury: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
-        gauges:
-          moods:
+            berserk: { modifiers: [ { stat: grit, flat: 10 } ] }
+            calm_down: { modifiers: [ { stat: calm, percent: 5 } ] }
+            fury: { modifiers: [ { stat: grit, flat: 1 } ] }
             calm:
+              stat: { start: 0, max: 100 }
               zones:
                 raging: { from: 0 }
                 tense: { from: 40 }
                 serene: { from: 60 }
             grit:
+              stat: { start: 0, max: 100 }
               zones:
                 weak: { from: 0 }
                 strong: { from: 50 }
@@ -75,8 +75,8 @@ public sealed class WhilesTests
     [InlineData("{ is: [units.grunt, families.brute] }", "{ any: [{ is: units.grunt }, { is: families.brute }] }")]
     [InlineData("{ min: tense }", "{ min: tense }")]
     [InlineData("{ min: tense, max: serene }", "{ min: tense, max: serene }")]
-    [InlineData("{ stat: moods.calm, below: 20 }", "{ stat: moods.calm, below: 2000 }")]
-    [InlineData("{ stat: moods.grit, at_least: 80, margin: 2 }", "{ stat: moods.grit, at_least: 8000, margin: 200 }")]
+    [InlineData("{ stat: calm, below: 20 }", "{ stat: calm, below: 2000 }")]
+    [InlineData("{ stat: grit, at_least: 80, margin: 2 }", "{ stat: grit, at_least: 8000, margin: 200 }")]
     [InlineData("{ not: { has: berserk } }", "{ not: { has: berserk } }")]
     [InlineData("{ any: [ { has: berserk }, { min: serene } ] }", "{ any: [{ has: berserk }, { min: serene }] }")]
     [InlineData("[ { is: units.grunt }, { has: berserk } ]", "[{ is: units.grunt }, { has: berserk }]")]
@@ -95,7 +95,7 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(
             Family(
-                "{ when: [ { is: units.grunt }, { any: [ { has: berserk }, { stat: moods.calm, below: 20 } ] } ], grants: { include: [fury] } }"
+                "{ when: [ { is: units.grunt }, { any: [ { has: berserk }, { stat: calm, below: 20 } ] } ], grants: { include: [fury] } }"
             )
         );
 
@@ -166,27 +166,27 @@ public sealed class WhilesTests
     )]
     // Thresholds (decision 207).
     [InlineData(
-        "[ { when: { stat: moods.calm }, grants: {} } ]",
-        "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+        "[ { when: { stat: calm }, grants: {} } ]",
+        "A threshold has `at_least` or `below`, one of them: `{ stat: hunger, below: 20 }`."
     )]
     [InlineData(
-        "[ { when: { stat: moods.calm, at_least: 1, below: 2 }, grants: {} } ]",
-        "A threshold has `at_least` or `below`, one of them: `{ stat: needs.hunger, below: 20 }`."
+        "[ { when: { stat: calm, at_least: 1, below: 2 }, grants: {} } ]",
+        "A threshold has `at_least` or `below`, one of them: `{ stat: hunger, below: 20 }`."
     )]
     [InlineData(
-        "[ { when: { stat: moods.calm, above: 2 }, grants: {} } ]",
+        "[ { when: { stat: calm, above: 2 }, grants: {} } ]",
         "A threshold has `stat`, `at_least` or `below`, and `margin`, not `above`."
     )]
     [InlineData(
-        "[ { when: { stat: moods.calm.decay, below: 2 }, grants: {} } ]",
-        "A threshold reads a stat's value: write its path, as `needs.hunger`, with no `.decay`, `.min` or `.max`."
+        "[ { when: { stat: calm.decay, below: 2 }, grants: {} } ]",
+        "A threshold reads a stat's value: write its name, as `hunger`, with no `.decay`, `.min` or `.max`."
     )]
     [InlineData(
-        "[ { when: { stat: \"moods.calm\", below: 2 }, grants: {} } ]",
-        "A threshold names its `stat`: `{ stat: needs.hunger, below: 20 }`."
+        "[ { when: { stat: \"calm\", below: 2 }, grants: {} } ]",
+        "A threshold names its `stat`: `{ stat: hunger, below: 20 }`."
     )]
     [InlineData(
-        "[ { when: { stat: moods.calm, below: 2, margin: -1 }, grants: {} } ]",
+        "[ { when: { stat: calm, below: 2, margin: -1 }, grants: {} } ]",
         "`margin` is -1: it's between 0 and 10737418."
     )]
     // Zones.
@@ -240,12 +240,9 @@ public sealed class WhilesTests
     [InlineData("{ min: berserk }", "`berserk` isn't a zone: `min` names a zone of a gauge (decision 176).")]
     [InlineData(
         "{ min: tense, max: strong }",
-        "`tense` is a zone of `moods.calm` and `strong` of `moods.grit`: a range is of one gauge."
+        "`tense` is a zone of `calm` and `strong` of `grit`: a range is of one gauge."
     )]
-    [InlineData(
-        "{ min: serene, max: tense }",
-        "`serene` comes after `tense` in `moods.calm`: `min` is the lower zone."
-    )]
+    [InlineData("{ min: serene, max: tense }", "`serene` comes after `tense` in `calm`: `min` is the lower zone.")]
     public void A_range_of_zones_is_of_one_gauge_lowest_first(string condition, string error) =>
         Assert.Contains(error, Errors(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}")));
 
@@ -258,7 +255,7 @@ public sealed class WhilesTests
         var errors = Errors(text);
 
         Assert.Contains(
-            "`serene` is a zone of `moods.calm`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it.",
+            "`serene` is a zone of `calm`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it.",
             errors
         );
         Assert.Contains(
@@ -271,7 +268,7 @@ public sealed class WhilesTests
     public void A_trait_granting_itself_back_through_whiles_is_a_cycle()
     {
         var text = Base.Replace(
-            "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
+            "  berserk: { modifiers: [ { stat: grit, flat: 10 } ] }",
             "  berserk: { while: [ { when: { has: berserk }, grants: { include: [rage] } } ] }\n    rage: { while: [ { when: { has: rage }, grants: { include: [berserk] } } ] }",
             StringComparison.Ordinal
         );
@@ -297,12 +294,12 @@ public sealed class WhilesTests
     [Theory]
     [InlineData("{ when: { has: serene }, grants: { include: [fury] } }", false)]
     [InlineData(
-        "{ when: [ { is: units.grunt }, { min: tense } ], grants: { modifiers: [ { stat: moods.calm, flat: 1 } ] } }",
+        "{ when: [ { is: units.grunt }, { min: tense } ], grants: { modifiers: [ { stat: calm, flat: 1 } ] } }",
         false
     )]
     [InlineData("{ when: { has: fury, scope: faction }, grants: { include: [calm_down] } }", false)] // a template's scope (c1d)
-    [InlineData("{ when: { stat: moods.calm, below: 20, scope: faction }, grants: { include: [fury] } }", true)] // a threshold there: no user yet (decision 242)
-    [InlineData("{ when: { stat: moods.calm, below: 20 }, grants: { include: [fury] } }", false)] // a threshold (decision 217)
+    [InlineData("{ when: { stat: calm, below: 20, scope: faction }, grants: { include: [fury] } }", true)] // a threshold there: no user yet (decision 242)
+    [InlineData("{ when: { stat: calm, below: 20 }, grants: { include: [fury] } }", false)] // a threshold (decision 217)
     [InlineData("{ when: { has: serene }, grants: { scope: faction, include: [fury] } }", true)] // another receiver: with buildings (decision 242)
     public void Only_a_while_the_sim_doesnt_evaluate_yet_is_reported_new(string item, bool reported)
     {
@@ -320,15 +317,11 @@ public sealed class WhilesTests
     public void A_named_traits_whiles_come_with_it_through_include()
     {
         var text = Base.Replace(
-                "  calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "  calm_down: { modifiers: [ { stat: calm, percent: 5 } ] }",
                 "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }",
                 StringComparison.Ordinal
             )
-            .Replace(
-                "grunt: { is: orc, traits: {",
-                "grunt: { is: orc, traits: { include: [calm_down],",
-                StringComparison.Ordinal
-            );
+            .Replace("include: [ calm, grit ]", "include: [ calm, grit, calm_down ]", StringComparison.Ordinal);
         var data = TestSims.Load(text);
 
         var rule = Assert.Single(data.TraitsOf(typeof(UnitEntry), 0)!.Whiles); // !: the grunt writes `traits`
@@ -340,7 +333,7 @@ public sealed class WhilesTests
     {
         var data = TestSims.Load(
             Family(
-                "{ when: { has: fury, scope: faction }, grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { include: [calm_down] } ] }"
+                "{ when: { has: fury, scope: faction }, grants: [ { scope: type, include: [berserk], modifiers: [ { stat: calm, flat: 5 } ] }, { include: [calm_down] } ] }"
             )
         );
 
@@ -348,7 +341,7 @@ public sealed class WhilesTests
         Assert.Contains("families.brute.traits.while[0]: when { has: fury, scope: faction }\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].scope: type\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].include: berserk\n", dump);
-        Assert.Contains("families.brute.traits.while[0].grants[0].modifiers: moods.calm flat 500\n", dump);
+        Assert.Contains("families.brute.traits.while[0].grants[0].modifiers: calm flat 500\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[1].scope: self\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[1].include: calm_down\n", dump);
 
@@ -357,7 +350,7 @@ public sealed class WhilesTests
         // The type's block under a line naming it; the unit's own (self) directly below the `while`.
         Assert.Equal(["to type", "calm_down"], line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray());
         Assert.Equal(
-            ["modifier: moods.calm flat 5 %", "berserk"],
+            ["modifier: calm flat 5", "berserk"],
             line.Children[0].Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
         );
     }
@@ -367,7 +360,7 @@ public sealed class WhilesTests
     {
         var text = Family(
             """
-            { when: [ { is: units.grunt }, { any: [ { has: fury, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: moods.calm, below: 20, margin: 2 } }, { stat: moods.grit, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: moods.calm, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
+            { when: [ { is: units.grunt }, { any: [ { has: fury, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: calm, below: 20, margin: 2 } }, { stat: grit, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: calm, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
             { when: { max: tense }, grants: { scope: family, include: [calm_down] } }
             """.ReplaceLineEndings(" ")
         );
@@ -465,15 +458,11 @@ public sealed class WhilesTests
     public void A_trait_reached_twice_brings_its_while_once()
     {
         var text = Base.Replace(
-                "  calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "  calm_down: { modifiers: [ { stat: calm, percent: 5 } ] }",
                 "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }\n    left: { include: [calm_down] }\n    right: { include: [calm_down] }",
                 StringComparison.Ordinal
             )
-            .Replace(
-                "grunt: { is: orc, traits: {",
-                "grunt: { is: orc, traits: { include: [left, right],",
-                StringComparison.Ordinal
-            );
+            .Replace("include: [ calm, grit ]", "include: [ calm, grit, left, right ]", StringComparison.Ordinal);
 
         Assert.Single(TestSims.Load(text).TraitsOf(typeof(UnitEntry), 0)!.Whiles); // !: the grunt writes `traits`
     }
@@ -484,7 +473,7 @@ public sealed class WhilesTests
         var data = TestSims.Load(Family("{ when: { has: calm_down }, grants: { include: [berserk] } }"));
 
         var granted = Assert.Single(Rule(data).Grants).Traits.Baked;
-        Assert.Equal("moods.grit flat 1000", Assert.Single(granted.Modifiers).ToString());
+        Assert.Equal("grit flat 1000", Assert.Single(granted.Modifiers).ToString());
     }
 
     [Theory]
@@ -501,7 +490,7 @@ public sealed class WhilesTests
     {
         var text = Family(item)
             .Replace(
-                "calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
+                "calm_down: { modifiers: [ { stat: calm, percent: 5 } ] }",
                 "calm_down: { include: [berserk] }",
                 StringComparison.Ordinal
             );
@@ -550,36 +539,36 @@ public sealed class WhilesTests
     [Theory]
     // Decision 221: a grant pushing the stat it reads back out by more than the margin.
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, flat: -5 } ] } }",
-        "`when { stat: moods.calm, at_least: 60 %, margin: 2 % }`: its grants move `moods.calm` by -5 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { stat: calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: calm, flat: -5 } ] } }",
+        "`when { stat: calm, at_least: 60, margin: 2 }`: its grants move `calm` by -5 at 60, past its margin of 2: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, percent: -10 } ] } }",
-        "`when { stat: moods.calm, at_least: 60 %, margin: 2 % }`: its grants move `moods.calm` by -6 % at 60 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { stat: calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: calm, percent: -10 } ] } }",
+        "`when { stat: calm, at_least: 60, margin: 2 }`: its grants move `calm` by -6 at 60, past its margin of 2: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
-        "{ when: { not: { stat: moods.calm, at_least: 60, margin: 2 } }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }",
-        "`when { not: { stat: moods.calm, at_least: 60 %, margin: 2 % } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { not: { stat: calm, at_least: 60, margin: 2 } }, grants: { modifiers: [ { stat: calm, flat: 5 } ] } }",
+        "`when { not: { stat: calm, at_least: 60, margin: 2 } }`: its grants move `calm` by 5 at 55, past its margin of 2: it would switch every tick (decision 221). Widen the margin or change the grant."
     )]
     [InlineData(
-        "{ when: { stat: moods.calm, below: 20 }, grants: { include: [calm_down] } }",
-        "`when { stat: moods.calm, below: 20 % }`: its grants move `moods.calm` by 0.95 % at 19.05 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { stat: calm, below: 20 }, grants: { include: [calm_down] } }",
+        "`when { stat: calm, below: 20 }`: its grants move `calm` by 0.95 at 19.05, past its margin of 0: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // calm_down's +5 %, through its include
     [InlineData(
-        "{ when: { has: serene }, grants: { modifiers: [ { stat: moods.calm, flat: -1 } ] } }",
-        "`when { has: serene }`: its grants move `moods.calm` by -1 % at 60 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { has: serene }, grants: { modifiers: [ { stat: calm, flat: -1 } ] } }",
+        "`when { has: serene }`: its grants move `calm` by -1 at 60, past its margin of 0: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // a zone: its gauge's margin, none here
     [InlineData(
-        "{ when: { max: tense }, grants: { modifiers: [ { stat: moods.calm, flat: 1 } ] } }",
-        "`when { max: tense }`: its grants move `moods.calm` by 1 % at 59 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { max: tense }, grants: { modifiers: [ { stat: calm, flat: 1 } ] } }",
+        "`when { max: tense }`: its grants move `calm` by 1 at 59, past its margin of 0: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // a range's upper end
     [InlineData(
-        "{ when: { min: serene }, grants: { modifiers: [ { stat: moods.calm, flat: -1 } ] } }",
-        "`when { min: serene }`: its grants move `moods.calm` by -1 % at 60 %, past its margin of 0 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { min: serene }, grants: { modifiers: [ { stat: calm, flat: -1 } ] } }",
+        "`when { min: serene }`: its grants move `calm` by -1 at 60, past its margin of 0: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // a range's lower end
     [InlineData(
-        "{ when: { not: { any: [ { stat: moods.calm, at_least: 60, margin: 2 }, { has: fury } ] } }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }",
-        "`when { not: { any: [{ stat: moods.calm, at_least: 60 %, margin: 2 % }, { has: fury }] } }`: its grants move `moods.calm` by 5 % at 55 %, past its margin of 2 %: it would switch every tick (decision 221). Widen the margin or change the grant."
+        "{ when: { not: { any: [ { stat: calm, at_least: 60, margin: 2 }, { has: fury } ] } }, grants: { modifiers: [ { stat: calm, flat: 5 } ] } }",
+        "`when { not: { any: [{ stat: calm, at_least: 60, margin: 2 }, { has: fury }] } }`: its grants move `calm` by 5 at 55, past its margin of 2: it would switch every tick (decision 221). Widen the margin or change the grant."
     )] // `not any` is an `all` of `not`s: the threshold decides
     public void A_while_that_would_flicker_through_its_own_stat_is_refused(string item, string message) =>
         Assert.Contains(message, Errors(Family(item)));
@@ -590,7 +579,7 @@ public sealed class WhilesTests
         // calm_down lifts calm by 5 %, past no margin: granted below 60 % by a `while` reading calm, it would
         // flicker, but every unit has it already through its section's block (decision 285), so
         // the grant adds nothing (decision 219).
-        const string item = "{ when: { stat: moods.calm, below: 60 }, grants: { include: [calm_down] } }";
+        const string item = "{ when: { stat: calm, below: 60 }, grants: { include: [calm_down] } }";
         var text = Family(item)
             .Replace(
                 "units:\n  types:",
@@ -610,36 +599,32 @@ public sealed class WhilesTests
 
     [Theory]
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, flat: -1 } ] } }"
+        "{ when: { stat: calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: calm, flat: -1 } ] } }"
     )] // within the margin
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }"
+        "{ when: { stat: calm, at_least: 60, margin: 2 }, grants: { modifiers: [ { stat: calm, flat: 5 } ] } }"
     )] // the same way
+    [InlineData("{ when: { stat: calm, at_least: 60 }, grants: { modifiers: [ { stat: calm.decay, percent: 50 } ] } }")] // a decay: a slow loop
+    [InlineData("{ when: { stat: calm, at_least: 60 }, grants: { modifiers: [ { stat: grit, flat: -50 } ] } }")] // another stat
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60 }, grants: { modifiers: [ { stat: moods.calm.decay, percent: 50 } ] } }"
-    )] // a decay: a slow loop
-    [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60 }, grants: { modifiers: [ { stat: moods.grit, flat: -50 } ] } }"
-    )] // another stat
-    [InlineData(
-        "{ when: { any: [ { stat: moods.calm, at_least: 60 }, { has: fury } ] }, grants: { modifiers: [ { stat: moods.calm, flat: -5 } ] } }"
+        "{ when: { any: [ { stat: calm, at_least: 60 }, { has: fury } ] }, grants: { modifiers: [ { stat: calm, flat: -5 } ] } }"
     )] // another item may keep it
     [InlineData(
-        "{ when: { stat: moods.calm, at_least: 60 }, grants: { scope: faction, modifiers: [ { stat: moods.calm, flat: -5 } ] } }"
+        "{ when: { stat: calm, at_least: 60 }, grants: { scope: faction, modifiers: [ { stat: calm, flat: -5 } ] } }"
     )] // another receiver
     [InlineData(
-        "{ when: { not: [ { stat: moods.calm, at_least: 60 }, { has: fury } ] }, grants: { modifiers: [ { stat: moods.calm, flat: 5 } ] } }"
+        "{ when: { not: [ { stat: calm, at_least: 60 }, { has: fury } ] }, grants: { modifiers: [ { stat: calm, flat: 5 } ] } }"
     )] // `not all` is an `any` of `not`s
     public void A_while_whose_grants_cant_make_it_flicker_is_accepted(string item) =>
         Assert.DoesNotContain(Errors(Family(item)), static e => e.Contains("decision 221", StringComparison.Ordinal));
 
     [Theory]
     [InlineData("", true)] // −3 % against a 2 % margin
-    [InlineData("modifiers: [ { stat: moods.calm, percent: -50 } ],", false)] // halved by the orcs' −50 %: −1.5 %
+    [InlineData("modifiers: [ { stat: calm, percent: -50 } ],", false)] // halved by the orcs' −50 %: −1.5 %
     public void The_holders_own_modifiers_on_the_stat_count_in_the_flicker_check(string orc, bool refused)
     {
         var text = Family(
-                "{ when: { stat: moods.calm, at_least: 30, margin: 2 }, grants: { modifiers: [ { stat: moods.calm, flat: -3 } ] } }"
+                "{ when: { stat: calm, at_least: 30, margin: 2 }, grants: { modifiers: [ { stat: calm, flat: -3 } ] } }"
             )
             .Replace("orc: { is: brute, traits: {", $"orc: {{ is: brute, traits: {{ {orc}", StringComparison.Ordinal);
 
@@ -653,12 +638,8 @@ public sealed class WhilesTests
     public void A_granted_trait_the_template_has_already_cant_make_it_flicker()
     {
         // Decision 219: the grunt includes calm_down, so granting it adds nothing to its calm.
-        var text = Family("{ when: { stat: moods.calm, below: 20 }, grants: { include: [calm_down] } }")
-            .Replace(
-                "grunt: { is: orc, traits: {",
-                "grunt: { is: orc, traits: { include: [calm_down],",
-                StringComparison.Ordinal
-            );
+        var text = Family("{ when: { stat: calm, below: 20 }, grants: { include: [calm_down] } }")
+            .Replace("include: [ calm, grit ]", "include: [ calm, grit, calm_down ]", StringComparison.Ordinal);
 
         Assert.DoesNotContain(Errors(text), static e => e.Contains("decision 221", StringComparison.Ordinal));
     }
@@ -668,7 +649,7 @@ public sealed class WhilesTests
     {
         // berserk's `while` grants rage, which includes berserk: berserk comes back through rage.
         var text = Base.Replace(
-            "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
+            "  berserk: { modifiers: [ { stat: grit, flat: 10 } ] }",
             "  berserk: { while: [ { when: { has: serene }, grants: { include: [rage] } } ] }\n    rage: { include: [berserk] }",
             StringComparison.Ordinal
         );
@@ -706,12 +687,12 @@ public sealed class WhilesTests
         );
 
     [Fact]
-    public void A_one_block_section_names_no_scope_and_a_builder_scopes_no_gauge()
+    public void A_one_block_section_names_no_scope_and_a_builder_scopes_no_named_trait()
     {
         Assert.Throws<ArgumentException>(() => new SectionShape<RuleSettings>("rules", true, [], scope: "rule"));
         var builder = Builder();
-        var gauges = builder.Section<GaugeEntry>(["moods.calm"]);
-        Assert.Throws<ArgumentException>(() => builder.Scope(gauges[0]));
+        var traits = builder.Section<TraitEntry>(["calm"]);
+        Assert.Throws<ArgumentException>(() => builder.Scope(traits[0]));
     }
 
     [Fact]

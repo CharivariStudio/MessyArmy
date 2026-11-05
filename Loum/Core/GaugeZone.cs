@@ -25,7 +25,7 @@ public readonly record struct GaugeZone
 /// </summary>
 /// <param name="Entity">The unit.</param>
 /// <param name="Unit">Its stable id, for a save or a presenter; <c>default</c> for an entity the sim didn't number.</param>
-/// <param name="Gauge">The gauge's place among the data's gauges (<c>data.Ids&lt;GaugeEntry&gt;()</c>).</param>
+/// <param name="Gauge">The gauge's place among the data's gauges (<c>data.Gauges</c>).</param>
 /// <param name="From">The zone it left, -1 for none (its first, decision 161).</param>
 /// <param name="To">The zone it entered.</param>
 public readonly record struct ZoneChanged(Entity Entity, SimId Unit, int Gauge, int From, int To);

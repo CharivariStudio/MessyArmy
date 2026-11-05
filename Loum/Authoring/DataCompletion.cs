@@ -114,11 +114,6 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             Fields(shape.Type, shape.Fields, rest, valueOf, items);
             return;
         }
-        if (shape.Grouped)
-        {
-            Gauge(rest, valueOf, items);
-            return;
-        }
         // Decision 285: the section's entries under `types:`, beside its own block and look schema.
         var block = shape.HoldsBlock;
         if (rest.Length == 0)
@@ -148,8 +143,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             return;
         if (shape.Type == typeof(TraitEntry))
         {
-            // A named trait is written flat (decision 167): its words beside its `look`, any word.
-            Block(rest[2..], valueOf, null, [DataReader.Look], items);
+            NamedTrait(rest[1], rest[2..], valueOf, items);
             return;
         }
         Entry(shape, rest[2..], valueOf, items);
@@ -218,41 +212,48 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             items.AddRange(Stats(parts: false));
     }
 
-    // `gauges: { needs: { hunger: { margin, zones: { starving: { from, look, ... } } } } }` (decision 174).
-    private void Gauge(string[] rest, string? valueOf, List<CompletionItem> items)
+    // A named trait is written flat (decision 167): its words beside its `look`, any word, and its
+    // own stat with its zones (decisions 286 and 297), `hunger: { stat: {...}, margin, zones: {
+    // starving: { from, look, ... } } }`, each zone a trait of its own (decision 180).
+    private void NamedTrait(string self, string[] rest, string? valueOf, List<CompletionItem> items)
     {
-        var gauge = GaugeEntry.Section;
-        var zones = GaugeEntry.FieldName(nameof(GaugeEntry.Zones));
-        switch (rest.Length)
+        var zones = TraitEntry.FieldName(nameof(TraitEntry.Zones));
+        if (rest.Length > 0 && rest[0] == TraitEntry.StatKey)
         {
-            case 0 when valueOf is null:
-                foreach (var word in shapes.Words)
-                {
-                    if (word.Stats)
-                        items.Add(WordItem(word));
-                }
-                break;
-            case 1 when valueOf is null:
-                items.AddRange(Keys(rest[0]));
-                break;
-            case 2 when valueOf is null:
-                // The stat is the gauge's path, never written (decision 174).
-                foreach (var field in gauge.Fields)
-                {
-                    if (!field.IsStat)
-                        items.Add(FieldItem(gauge.Type, field));
-                }
-                break;
-            case > 3 when rest[2] == zones:
-                // A zone is a trait (decision 180): its bound beside its look and its words.
-                Block(rest[4..], valueOf, null, [GaugeEntry.From, DataReader.Look], items);
-                break;
+            Fields(typeof(StatData), StatData.Word.Fields, rest[1..], valueOf, items);
+            return;
         }
+        if (rest.Length > 0 && rest[0] == zones)
+        {
+            // The zones' names are the designer's; each zone its bound beside its trait's words.
+            if (rest.Length > 1)
+                Block(rest[2..], valueOf, null, [TraitEntry.From, DataReader.Look], items, tunes: null);
+            return;
+        }
+        if (rest.Length == 0 && valueOf is null)
+        {
+            // Its own fields, its stat's margin and zones, with their doc comments.
+            foreach (var field in TraitEntry.Section.Fields)
+            {
+                if (!field.HoldsWords)
+                    items.Add(FieldItem(typeof(TraitEntry), field));
+            }
+        }
+        Block(rest, valueOf, null, [DataReader.Look, TraitEntry.StatKey], items, tunes: self);
     }
 
     // A block of words: an entry's `traits:`, a named trait, a zone. `on` is the section the words
-    // must be declared on (decision 95); null where any word goes (a named trait, a zone).
-    private void Block(string[] rest, string? valueOf, Type? on, string[] extras, List<CompletionItem> items)
+    // must be declared on (decision 95); null where any word goes (a named trait, a zone). Every
+    // named trait's stat may be tuned there (decision 283) but `tunes`, the trait being written,
+    // which writes its own; none in a zone (null), which holds no stat.
+    private void Block(
+        string[] rest,
+        string? valueOf,
+        Type? on,
+        string[] extras,
+        List<CompletionItem> items,
+        string? tunes = ""
+    )
     {
         if (rest.Length == 0)
         {
@@ -260,13 +261,20 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             {
                 foreach (var word in shapes.Words)
                 {
-                    if (on is null || word.On.AsValueEnumerable().Contains(on))
+                    // `stats` is a named trait's `stat:` for now (decision 296).
+                    if (word.Type != typeof(StatData) && (on is null || word.On.AsValueEnumerable().Contains(on)))
                         items.Add(WordItem(word));
                 }
                 foreach (var key in BlockKeys)
                     items.Add(Keyword(key, BlockKeyDetail(key)));
                 foreach (var key in extras)
-                    items.Add(Keyword(key, key == GaugeEntry.From ? "the zone's lower bound, in %" : "what it shows"));
+                    items.Add(Keyword(key, ExtraDetail(key)));
+                // Decision 283: a level tunes a named trait's stat by the trait's name.
+                foreach (var stat in index.Stats)
+                {
+                    if (tunes is not null && stat != tunes)
+                        items.Add(Name(stat, "tunes the named trait's stat (decision 283)"));
+                }
             }
             else if (valueOf == DataReader.Include)
             {
@@ -286,7 +294,21 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 While(rest[1..], valueOf, items);
                 return;
         }
-        if (Word(rest[0]) is not { } shape)
+        if (index.Stats.Contains(rest[0]))
+        {
+            // `hunger: { stat: { decay: ... } }` (decisions 283 and 297).
+            if (rest.Length == 1)
+            {
+                if (valueOf is null)
+                    items.Add(Keyword(TraitEntry.StatKey, "the trait's stat, tuned field by field (decision 278)"));
+            }
+            else if (rest[1] == TraitEntry.StatKey)
+            {
+                Fields(typeof(StatData), StatData.Word.Fields, rest[2..], valueOf, items);
+            }
+            return;
+        }
+        if (Word(rest[0]) is not { } shape || shape.Type == typeof(StatData))
             return;
         var fields = rest[1..];
         if (shape.KeyedBy is not null)
@@ -416,22 +438,17 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         return items;
     }
 
-    // `needs.hunger`: a key of a word of stats (decision 160); with its parts for a modifier.
+    // `hunger`: a named trait's own stat, by its name (decisions 276 and 297); with its parts for a modifier.
     private List<CompletionItem> Stats(bool parts)
     {
         var items = new List<CompletionItem>();
-        foreach (var word in shapes.Words)
+        foreach (var stat in index.Stats)
         {
-            if (!word.Stats)
+            items.Add(Name(stat, "a stat"));
+            if (!parts)
                 continue;
-            foreach (var key in index.WordKeys(word.Key))
-            {
-                items.Add(Name($"{word.Key}.{key}", "a stat"));
-                if (!parts)
-                    continue;
-                foreach (var part in StatParts)
-                    items.Add(Name($"{word.Key}.{key}.{part}", $"the stat's {part}"));
-            }
+            foreach (var part in StatParts)
+                items.Add(Name($"{stat}.{part}", $"the stat's {part}"));
         }
         return items;
     }
@@ -442,7 +459,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         var items = new List<CompletionItem>();
         foreach (var section in shapes.Sections)
         {
-            if (section.Single || section.Grouped || section.Type == typeof(TraitEntry))
+            if (section.Single || section.Type == typeof(TraitEntry))
                 continue;
             items.AddRange(
                 index
@@ -471,6 +488,14 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         items.AddRange(Qualified());
         return items;
     }
+
+    private static string ExtraDetail(string key) =>
+        key switch
+        {
+            TraitEntry.From => "the zone's lower bound, on its stat",
+            TraitEntry.StatKey => "the trait's own stat (decision 297)",
+            _ => "what it shows",
+        };
 
     private static string BlockKeyDetail(string key) =>
         key switch

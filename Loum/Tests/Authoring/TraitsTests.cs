@@ -257,14 +257,19 @@ public sealed class TraitsTests
     }
 
     // Decisions 226, 227, 235 and 236: a % with its unit, a rate as written then per second, a
-    // threshold and a modifier as the YAML writes them.
+    // threshold and a modifier as the YAML writes them; a stat with no unit (decision 284), tuned.
     private static GameData WithUnits() =>
         TestSims.Load(
             Base.Replace(
-                "moods: { calm: { start: 50 } }",
-                "moods: { calm: { start: 50, decay: { amount: 0.5, every: 5s } }, grit: { start: 2.5, decay: { amount: 1, every: 10m } } }, while: [ { when: { stat: moods.calm, at_least: 90, margin: 2 }, grants: { modifiers: [ { stat: moods.grit, flat: 5 } ] } } ]",
-                StringComparison.Ordinal
-            )
+                    "include: [ glutton ], mobile: { speed: 3 }, moods: { calm: { start: 50 } }",
+                    "include: [ glutton, zeal, spark ], mobile: { speed: 3 }, moods: { calm: { start: 50, decay: { amount: 0.5, every: 5s } }, grit: { start: 2.5, decay: { amount: 1, every: 10m } } }, zeal: { stat: { decay: { amount: 0.25, every: 5s } } }, while: [ { when: { stat: zeal, at_least: 90, margin: 2 }, grants: { modifiers: [ { stat: spark, flat: 5 } ] } } ]",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "    glutton:\n",
+                    "    zeal: { look: { name: Zeal }, stat: { start: 95, max: 100 } }\n    spark: { look: { name: Spark }, stat: { start: 0, min: -1.5, max: 100 } }\n    glutton:\n",
+                    StringComparison.Ordinal
+                )
         );
 
     [Fact]
@@ -283,11 +288,12 @@ public sealed class TraitsTests
                 "moods.calm.decay: 0.5 % every 5 s (0.1 %/s)",
                 "moods.grit.start: 2.5 %",
                 "moods.grit.decay: 1 % every 10 m (0.0017 %/s)",
-                "while: when { stat: moods.calm, at_least: 90 %, margin: 2 % }",
+                "zeal.stat.decay: 0.25 every 5 s (0.05/s)",
+                "while: when { stat: zeal, at_least: 90, margin: 2 }",
             ],
             own.AsValueEnumerable().Select(static l => l.Text).ToArray()
         );
-        Assert.Equal("modifier: moods.grit flat 5 %", Assert.Single(own[^1].Children).Text);
+        Assert.Equal("modifier: spark flat 5", Assert.Single(own[^1].Children).Text);
     }
 
     [Fact]
@@ -297,12 +303,12 @@ public sealed class TraitsTests
 
         Assert.Contains("units.grunt.traits.moods.calm.decay: 50 every 100\n", dump, StringComparison.Ordinal);
         Assert.Contains(
-            "units.grunt.traits.while[0]: when { stat: moods.calm, at_least: 9000, margin: 200 }\n",
+            "units.grunt.traits.while[0]: when { stat: zeal, at_least: 9000, margin: 200 }\n",
             dump,
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "units.grunt.traits.while[0].grants[0].modifiers: moods.grit flat 500\n",
+            "units.grunt.traits.while[0].grants[0].modifiers: spark flat 500\n",
             dump,
             StringComparison.Ordinal
         );

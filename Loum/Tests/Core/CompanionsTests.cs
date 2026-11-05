@@ -26,7 +26,7 @@ public sealed class CompanionsTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            grunt: { is: orc, traits: { moods: { calm: { start: 50 } } } }
+            grunt: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 50 } } } }
         templates:
           types:
             a: { is: b }
@@ -35,9 +35,7 @@ public sealed class CompanionsTests
         traits:
           types:
             focus: {}
-        gauges:
-          moods:
-            calm: { zones: { low: { from: 0 } } }
+            calm: { stat: { start: 0, max: 100 }, zones: { low: { from: 0 } } }
         """;
 
     private static readonly GameData Loaded = TestSims.Load(Data);
@@ -252,14 +250,14 @@ public sealed class CompanionsTests
     }
 
     [Fact]
-    public void A_gauge_has_no_companion()
+    public void A_named_trait_has_no_companion()
     {
         using var sim = New();
 
         Assert.Contains(
             "decision 244",
             Assert
-                .Throws<InvalidOperationException>(() => sim.Content.CompanionOf(Loaded.Find<GaugeEntry>("moods.calm")))
+                .Throws<InvalidOperationException>(() => sim.Content.CompanionOf(Loaded.Find<TraitEntry>("calm")))
                 .Message
         );
     }

@@ -34,6 +34,7 @@ public class DesignUnitsTests
     [Theory]
     [InlineData(10, UnitKind.Integer, 10)]
     [InlineData(0.5, UnitKind.Percent, 50)]
+    [InlineData(-12.25, UnitKind.Decimal, -1225)] // a stat's number (decision 284)
     [InlineData(2.5, UnitKind.TilesPerSecond, 125)]
     [InlineData(1.5, UnitKind.Tiles, 1500)]
     public void Values_convert_to_sim_units(double value, UnitKind kind, long expected)
@@ -45,6 +46,7 @@ public class DesignUnitsTests
     [Theory]
     [InlineData(0.5, UnitKind.Integer)]
     [InlineData(0.005, UnitKind.Percent)]
+    [InlineData(0.125, UnitKind.Decimal)] // at most two decimals
     [InlineData(0.01, UnitKind.TilesPerSecond)]
     public void Values_that_are_not_whole_sim_units_are_rejected(double value, UnitKind kind) =>
         Assert.False(DesignUnits.TryConvert((decimal)value, kind, 20, out _));
@@ -53,6 +55,7 @@ public class DesignUnitsTests
     [InlineData(9000, UnitKind.Percent, "90 %")]
     [InlineData(50, UnitKind.Percent, "0.5 %")]
     [InlineData(-500, UnitKind.Percent, "-5 %")]
+    [InlineData(-1250, UnitKind.Decimal, "-12.5")]
     [InlineData(1500, UnitKind.Tiles, "1.5 tiles")]
     [InlineData(125, UnitKind.TilesPerSecond, "2.5 tiles/s")]
     [InlineData(10, UnitKind.Integer, "10")]
@@ -60,7 +63,7 @@ public class DesignUnitsTests
         Assert.Equal(expected, DesignUnits.Format(simValue, kind, 20));
 
     [Fact]
-    public void A_percent_prints_without_a_tick_rate() => Assert.Equal("-12.5 %", DesignUnits.Percent(-1250));
+    public void A_stat_prints_with_no_unit() => Assert.Equal("-12.5", DesignUnits.Stat(-1250)); // decision 284
 
     [Theory]
     [InlineData(6000, "5 m")] // whole minutes

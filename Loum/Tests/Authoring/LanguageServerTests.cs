@@ -302,7 +302,7 @@ public sealed class LanguageServerTests : IDisposable
 
         Assert.Contains("units", labels);
         Assert.Contains("factions", labels);
-        Assert.Contains("gauges", labels); // Loum's own
+        Assert.Contains("traits", labels); // Loum's own
     }
 
     [Fact]
@@ -367,9 +367,8 @@ public sealed class LanguageServerTests : IDisposable
             traits:
               types:
                 calm: {}
-            gauges:
-              moods:
                 joy:
+                  stat: { start: 0 }
                   zones: { sad: { from: 0 }, glad: { from: 50 } }
             families:
               types:
@@ -379,7 +378,7 @@ public sealed class LanguageServerTests : IDisposable
                       - when: { has: | }
             """;
 
-        Assert.Equal(["calm", "glad", "sad"], Complete(Data.Replace("\r\n", "\n", StringComparison.Ordinal)));
+        Assert.Equal(["calm", "joy", "glad", "sad"], Complete(Data.Replace("\r\n", "\n", StringComparison.Ordinal))); // named traits, then zones
         Assert.Contains(
             "families.brute",
             Complete(
@@ -395,12 +394,29 @@ public sealed class LanguageServerTests : IDisposable
             )
         );
         Assert.Equal(
-            ["moods.joy"],
+            ["joy"],
             Complete(
                 Data.Replace("{ has: | }", "{ stat: | }", StringComparison.Ordinal)
                     .Replace("\r\n", "\n", StringComparison.Ordinal)
             )
         );
+    }
+
+    [Fact]
+    public void A_trait_is_offered_no_tune_of_itself_nor_a_zone_any_tune()
+    {
+        // Decision 297: a trait writes its own stat under `stat:`; a zone holds no stat.
+        var own = Complete(
+            "traits:\n  types:\n    calm: { stat: { start: 0 } }\n    joy:\n      stat: { start: 0 }\n      |\n"
+        );
+        var zone = Complete(
+            "traits:\n  types:\n    calm: { stat: { start: 0 } }\n    joy:\n      stat: { start: 0 }\n      zones:\n        sad:\n          |\n"
+        );
+
+        Assert.Contains("calm", own);
+        Assert.DoesNotContain("joy", own);
+        Assert.DoesNotContain("calm", zone);
+        Assert.DoesNotContain("joy", zone);
     }
 
     [Fact]
@@ -434,14 +450,26 @@ public sealed class LanguageServerTests : IDisposable
     [Theory]
     // A one-block section's fields.
     [InlineData("sim:\n  t|\n", "ticks_per_second")]
-    // Gauges (decision 174): the words of stats, their keys from the data, a gauge's fields
-    // without its stat, then a zone's bound, look and words.
-    [InlineData("gauges:\n  |\n", "moods")]
-    [InlineData("units:\n  types:\n    a: { traits: { moods: { joy: {} } } }\ngauges:\n  moods:\n    |\n", "joy")]
-    [InlineData("gauges:\n  moods:\n    joy:\n      |\n", "margin,zones")]
-    [InlineData("gauges:\n  moods:\n    joy:\n      zones:\n        sad:\n          |\n", "from,look,include,mobile")]
-    // A named trait: written flat, any word, its look.
-    [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods")]
+    // A named trait: written flat, any word but `stats` (decision 296), its look, its own stat
+    // with its margin and zones (decisions 286 and 297); its stat's fields; a zone's bound, look
+    // and words; a stat tuned by its trait's name (decision 283).
+    [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods,stat,margin,zones")]
+    [InlineData("traits:\n  types:\n    calm:\n      stat: { | }\n", "start,min,max,decay,fixed")]
+    [InlineData("traits:\n  types:\n    joy:\n      zones:\n        sad:\n          |\n", "from,look,include,mobile")]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        |\n",
+        "joy,needs,include"
+    )]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { | }\n",
+        "stat"
+    )]
+    // Neither a trait's own name, which writes its stat, nor in a zone, which holds none (decision 297).
+    [InlineData("traits:\n  types:\n    joy: { stat: { start: 0 } }\n    calm:\n      |\n", "joy")]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { stat: { d| } }\n",
+        "decay"
+    )]
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
     [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
     [InlineData("units:\n  look_schema: { name: text }\n  types:\n    grunt:\n      look:\n        |\n", "name")]
@@ -468,8 +496,8 @@ public sealed class LanguageServerTests : IDisposable
         "calm"
     )]
     [InlineData(
-        "units:\n  types:\n    a: { traits: { moods: { joy: {} } } }\n    b:\n      traits:\n        while:\n          - grants:\n              modifiers: [ { stat: | } ]\n",
-        "moods.joy,moods.joy.decay"
+        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    b:\n      traits:\n        while:\n          - grants:\n              modifiers: [ { stat: | } ]\n",
+        "joy,joy.decay,joy.min,joy.max"
     )]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        modifiers: [ { | } ]\n", "stat,flat,percent")]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        include: |\n", "")]
@@ -542,7 +570,13 @@ public sealed class LanguageServerTests : IDisposable
     )]
     [InlineData("units:\n  traits:\n    needs: {}\n", 2, 5, "**needs**: a word, one entry per need")]
     [InlineData("units:\n  types: {}\n", 1, 3, "**types**: the section's entries")]
-    [InlineData("gauges:\n  moods:\n    joy:\n      zones: {}\n", 3, 7, "**zones**: names, each with a %")]
+    [InlineData(
+        "traits:\n  types:\n    joy:\n      zones: {}\n",
+        3,
+        7,
+        "**zones**: names, each with a number with at most two decimals"
+    )]
+    [InlineData("traits:\n  types:\n    joy:\n      stat: { fixed: true }\n", 3, 16, "**fixed**: `true` or `false`")]
     [InlineData("templates:\n  types:\n    a:\n      tiers: {}\n", 3, 7, "(optional)")]
     public void Hover_shows_a_words_or_a_fields_kind(string text, int line, int character, string expected)
     {
@@ -645,12 +679,12 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void Hover_on_a_section_shows_its_doc_comment()
     {
-        Open("gauges: {}\n");
+        Open("traits: {}\n");
 
         _server.Handle(Request(4, "textDocument/hover", Position(0, 2)));
 
         var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
-        Assert.Contains("A gauge (decisions 158 to 161", contents, StringComparison.Ordinal);
+        Assert.Contains("A named trait (decisions 154, 165 and 167)", contents, StringComparison.Ordinal);
     }
 
     [Fact]

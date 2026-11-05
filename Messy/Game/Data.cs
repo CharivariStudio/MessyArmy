@@ -1,6 +1,4 @@
 using Loum.Authoring;
-using Loum.Ecs;
-using Loum.Values;
 
 namespace Messy.Game;
 
@@ -59,26 +57,6 @@ public partial struct UnitEntry
     /// <summary>The faction it belongs to.</summary>
     public Id<FactionEntry> Is;
 
-    /// <summary>The unit's own words: its needs.</summary>
+    /// <summary>The unit's own words, the named traits it includes, its needs among them (decision 277).</summary>
     public Words Traits;
-}
-
-/// <summary>
-/// One need (<c>needs: { hunger: {...} }</c>), in %: where it starts on a new unit, and how fast it
-/// goes down. A need a unit doesn't list doesn't exist for it.
-/// </summary>
-[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)], Stats = true)]
-public partial struct NeedData
-{
-    /// <summary>The value a unit starts with, 0 to 100 %.</summary>
-    [Percent(Min = 0, Max = 100)]
-    public long Start;
-
-    /// <summary>How much it goes down, spread evenly; never down without one.</summary>
-    [Rate(UnitKind.Percent, Min = 0, Exclusive = true)]
-    public Rate? Decay;
-
-    // A stat (decisions 145 and 150): each unit its own value, decaying, kept from 0 to 100 %.
-    private static void Bake(in NeedData need, WordBake bake) =>
-        bake.SetStat(need.Start, new Limits(0, 10_000, need.Decay ?? Rate.Never));
 }

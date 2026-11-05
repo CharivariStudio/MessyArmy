@@ -168,6 +168,12 @@ internal sealed class StatsSystem : ISystem, IPartJob
             (amount, every) = (amount / 2, Int128.Max(1, every / 2));
         var low = Within(Stack(limits.Min, mods.MinFlat, mods.MinPercent));
         var high = Math.Max(low, Within(Stack(limits.Max, mods.MaxFlat, mods.MaxPercent)));
+        if (limits.Fixed)
+        {
+            // Decision 284: fixed bounds, nothing in play crosses them; modifiers move the limits within.
+            low = (int)Math.Clamp(low, limits.Min, limits.Max);
+            high = (int)Math.Clamp(high, low, limits.Max);
+        }
         return (
             Effective(new Rate((long)amount, (long)every)),
             low,

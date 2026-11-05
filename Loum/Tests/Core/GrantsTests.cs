@@ -12,8 +12,8 @@ namespace Loum.Tests.Core;
 /// </summary>
 public sealed class GrantsTests
 {
-    // calm starts at 70 % and loses exactly 5 basis points a tick: serene until tick 241 (below
-    // 60 % minus the 2 % margin), tense after. grit and ease don't move.
+    // calm starts at 70 and loses exactly 5 hundredths a tick: serene until tick 241 (below 60
+    // minus the 2 margin), tense after. grit and ease don't move.
     private const string Units = """
         sim: { ticks_per_second: 20 }
         families:
@@ -24,24 +24,31 @@ public sealed class GrantsTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 }, ease: { start: 80 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit, ease ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }
             rock: { is: orc, traits: {} }
-            stone: { is: orc, traits: { moods: { grit: { start: 20 } } } }
+            stone: { is: orc, traits: { include: [ grit ], grit: { stat: { start: 20 } } } }
         """;
 
+    // calm's zones; ease's and grit's, none unless a test gives them (`, zones: {...}`).
     private const string Gauges = """
 
-        gauges:
-          moods:
+        traits:
+          types:
             calm:
+              stat: { start: 0, max: 100 }
               margin: 2
               zones:
                 raging: { from: 0 }
                 tense: { from: 40 }
-                serene: { from: 60, modifiers: [ { stat: moods.grit, flat: 5 } ] }
+                serene: { from: 60, modifiers: [ { stat: grit, flat: 5 } ] }
+            ease: { stat: { start: 0, max: 100 }EASE }
+            grit: { stat: { start: 0, max: 100 }GRIT }
         """;
 
-    private static GameData Load(string extra = "") => TestSims.Load(Units + Gauges + "\n" + extra);
+    private static string Traits(string ease = "", string grit = "") =>
+        Gauges.Replace("EASE", ease, StringComparison.Ordinal).Replace("GRIT", grit, StringComparison.Ordinal);
+
+    private static GameData Load(string ease = "", string grit = "") => TestSims.Load(Units + Traits(ease, grit));
 
     private static Sim Sages(GameData data, int count) =>
         new(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), count));
@@ -49,15 +56,15 @@ public sealed class GrantsTests
     private static int Read(Sim sim, GameData data, Entity unit, string mood) =>
         sim.World.GetStat(unit, sim.Content.KeyOf(Mood(data, mood))).Value;
 
-    private static WordKey<MoodData> Mood(GameData data, string key)
+    private static WordKey<StatData> Mood(GameData data, string key)
     {
-        foreach (var (mood, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<MoodData>())
+        foreach (var (stat, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {
-            if (data.Key(mood) == key)
-                return mood;
+            if (data.Key(stat) == key)
+                return stat;
         }
 
-        throw new InvalidOperationException($"The sage has no mood {key}.");
+        throw new InvalidOperationException($"The sage has no stat {key}.");
     }
 
     private static Entity First(Sim sim, GameData data)
@@ -83,38 +90,30 @@ public sealed class GrantsTests
     public void Each_zone_is_lowered_into_a_numbered_while_holding_its_grants()
     {
         // Decision 198: a gauge's zones become the `while`s holding their traits, numbered in the
-        // gauges' order (decision 199), each gauge pointing at its zones' numbers. A gauge on a
-        // word not implemented yet comes first: the working one's numbers and index start past it.
-        var data = TestSims.Load(
-            Units
-                + "\ngauges:\n  mood:\n    calm: { zones: { a: { from: 0 } } }\n"
-                + Gauges.Replace("\ngauges:\n", "", StringComparison.Ordinal)
-        );
+        // gauges' order, the traits' (decision 199), each gauge pointing at its zones' numbers.
+        var data = Load(ease: ", zones: { low: { from: 0 } }");
         using var sim = Sages(data, 1);
         var whiles = sim.Content.Whiles.All;
         var grit = sim.Content.KeyOf(Mood(data, "grit"));
 
         Assert.Equal(
-            [(0, 0, 0), (1, 1, 0), (2, 1, 1), (3, 1, 2)],
+            [(0, 0, 0), (1, 0, 1), (2, 0, 2), (3, 1, 0)],
             whiles.AsValueEnumerable().Select(static w => (w.Number, w.Gauge, w.Zone)).ToArray()
         );
-        Assert.True(sim.Content.GaugeInfos[0].Stat.IsNone); // mood.calm: left out (decision 169)
-        Assert.Equal([1, 2, 3], sim.Content.GaugeInfos[1].Whiles);
+        Assert.Equal([0, 1, 2], sim.Content.GaugeInfos[0].Whiles);
+        Assert.Equal([3], sim.Content.GaugeInfos[1].Whiles);
         // A zone's modifiers are its trait's, read from its bit (decision 219).
         var traits = sim.Content.TraitGrants;
         Assert.Empty(traits[data.Find<TraitEntry>("raging").Index]);
         Assert.Empty(traits[data.Find<TraitEntry>("tense").Index]);
-        Assert.Equal([(grit, new StatMods(500, 0, 0, 0, 0, 0, 0, 0))], traits[data.Find<TraitEntry>("serene").Index]); // grit +5 %
+        Assert.Equal([(grit, new StatMods(500, 0, 0, 0, 0, 0, 0, 0))], traits[data.Find<TraitEntry>("serene").Index]); // grit +5
 
         var sage = First(sim, data);
-        sim.Step(); // placed serene: the working gauge's grant, and its line, through its own numbers
+        sim.Step(); // placed serene: its grant, and its line
 
         Assert.Equal(2_500, Read(sim, data, sage, "grit"));
-        var line = Assert.Single(
-            sim.TraitsOf(sage),
-            static l => l.Source.StartsWith("zone of", StringComparison.Ordinal)
-        );
-        Assert.Equal(("serene", "zone of moods.calm"), (line.Text, line.Source));
+        var line = Assert.Single(sim.TraitsOf(sage), static l => l.Source == "zone of calm");
+        Assert.Equal("serene", line.Text);
     }
 
     [Fact]
@@ -126,7 +125,7 @@ public sealed class GrantsTests
 
         sim.Step(); // placed serene, its grant set, the stats computed again
 
-        Assert.Equal(2_500, Read(sim, data, sage, "grit")); // 20 % + 5 %
+        Assert.Equal(2_500, Read(sim, data, sage, "grit")); // 20 + 5
     }
 
     [Fact]
@@ -146,15 +145,15 @@ public sealed class GrantsTests
     [Fact]
     public void A_zone_a_grant_leads_to_follows_on_the_next_tick()
     {
-        // grit's own gauge: up past 24 % only with serene's 5 %.
-        var data = Load("    grit:\n      zones: { soft: { from: 0 }, hard: { from: 24 } }\n");
+        // grit's own zones: up past 24 only with serene's 5.
+        var data = Load(grit: ", zones: { soft: { from: 0 }, hard: { from: 24 } }");
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
-        var grit = sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.grit"));
+        var grit = sim.Content.GaugeOf(data.Find<TraitEntry>("grit"));
 
-        sim.Step(); // grit placed at 20 % (soft), then serene's grant: 25 %
+        sim.Step(); // grit placed at 20 (soft), then serene's grant: 25
         Assert.Equal(0, sim.World.Get<GaugeZone>(sage, grit).Index);
-        sim.Step(); // the threshold pass reads 25 %
+        sim.Step(); // the threshold pass reads 25
 
         Assert.Equal(1, sim.World.Get<GaugeZone>(sage, grit).Index);
     }
@@ -163,14 +162,14 @@ public sealed class GrantsTests
     public void Two_gauges_grants_on_one_stat_add_up()
     {
         var data = Load(
-            "    ease:\n      zones: { low: { from: 0 }, high: { from: 50, modifiers: [ { stat: moods.grit, flat: 3 } ] } }\n"
+            ease: ", zones: { low: { from: 0 }, high: { from: 50, modifiers: [ { stat: grit, flat: 3 } ] } }"
         );
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
 
         sim.Step();
 
-        Assert.Equal(2_800, Read(sim, data, sage, "grit")); // 20 % + 5 % + 3 %
+        Assert.Equal(2_800, Read(sim, data, sage, "grit")); // 20 + 5 + 3
     }
 
     [Fact]
@@ -178,11 +177,12 @@ public sealed class GrantsTests
     {
         var data = TestSims.Load(
             Units
-                + Gauges.Replace(
-                    "modifiers: [ { stat: moods.grit, flat: 5 } ]",
-                    "modifiers: [ { stat: moods.calm.decay, percent: 100 } ]",
-                    StringComparison.Ordinal
-                )
+                + Traits()
+                    .Replace(
+                        "modifiers: [ { stat: grit, flat: 5 } ]",
+                        "modifiers: [ { stat: calm.decay, percent: 100 } ]",
+                        StringComparison.Ordinal
+                    )
         );
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
@@ -225,12 +225,13 @@ public sealed class GrantsTests
     public void A_gauges_first_zone_grants_too()
     {
         var data = TestSims.Load(
-            Units.Replace("calm: { start: 70,", "calm: { start: 10,", StringComparison.Ordinal)
-                + Gauges.Replace(
-                    "raging: { from: 0 }",
-                    "raging: { from: 0, modifiers: [ { stat: moods.grit, flat: 2 } ] }",
-                    StringComparison.Ordinal
-                )
+            Units.Replace("calm: { stat: { start: 70,", "calm: { stat: { start: 10,", StringComparison.Ordinal)
+                + Traits()
+                    .Replace(
+                        "raging: { from: 0 }",
+                        "raging: { from: 0, modifiers: [ { stat: grit, flat: 2 } ] }",
+                        StringComparison.Ordinal
+                    )
         );
         using var sim = Sages(data, 1);
         sim.Step(); // placed raging, the first zone
@@ -243,16 +244,17 @@ public sealed class GrantsTests
     {
         var data = TestSims.Load(
             Units
-                + Gauges.Replace(
-                    "modifiers: [ { stat: moods.grit, flat: 5 } ]",
-                    "modifiers: [ { stat: moods.grit, flat: 5 }, { stat: moods.grit, percent: 10 } ]",
-                    StringComparison.Ordinal
-                )
+                + Traits()
+                    .Replace(
+                        "modifiers: [ { stat: grit, flat: 5 } ]",
+                        "modifiers: [ { stat: grit, flat: 5 }, { stat: grit, percent: 10 } ]",
+                        StringComparison.Ordinal
+                    )
         );
         using var sim = Sages(data, 1);
         sim.Step();
 
-        Assert.Equal(2_750, Read(sim, data, First(sim, data), "grit")); // (20 % + 5 %) × 110 / 100
+        Assert.Equal(2_750, Read(sim, data, First(sim, data), "grit")); // (20 + 5) × 110 / 100
     }
 
     [Fact]
@@ -260,12 +262,9 @@ public sealed class GrantsTests
     {
         var data = TestSims.Load(
             Units
-                + Gauges.Replace(
-                    "modifiers: [ { stat: moods.grit, flat: 5 } ]",
-                    "include: [ steeled ]",
-                    StringComparison.Ordinal
-                )
-                + "\ntraits:\n  types:\n    steeled: { modifiers: [ { stat: moods.grit, flat: 7 } ] }\n"
+                + Traits()
+                    .Replace("modifiers: [ { stat: grit, flat: 5 } ]", "include: [ steeled ]", StringComparison.Ordinal)
+                + "\n    steeled: { modifiers: [ { stat: grit, flat: 7 } ] }\n"
         );
         using var sim = Sages(data, 1);
         sim.Step();
@@ -276,14 +275,15 @@ public sealed class GrantsTests
     [Fact]
     public void A_grant_on_a_limit_moves_the_value_which_stays_when_the_zone_is_left()
     {
-        // A minimum raised to 30 % brings grit up to it; leaving serene lowers the minimum, not the value.
+        // A minimum raised to 30 brings grit up to it; leaving serene lowers the minimum, not the value.
         var data = TestSims.Load(
             Units
-                + Gauges.Replace(
-                    "modifiers: [ { stat: moods.grit, flat: 5 } ]",
-                    "modifiers: [ { stat: moods.grit.min, flat: 30 } ]",
-                    StringComparison.Ordinal
-                )
+                + Traits()
+                    .Replace(
+                        "modifiers: [ { stat: grit, flat: 5 } ]",
+                        "modifiers: [ { stat: grit.min, flat: 30 } ]",
+                        StringComparison.Ordinal
+                    )
         );
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
@@ -299,11 +299,11 @@ public sealed class GrantsTests
     [Fact]
     public void Units_crossing_on_different_ticks_each_have_their_own_zones_grant()
     {
-        // calm loses 5 basis points every 7 ticks: by phase, the sages leave serene over several
+        // calm loses 5 hundredths every 7 ticks: by phase, the sages leave serene over several
         // ticks, so a chunk holds marked and unmarked units. Each sage's grit follows its own zone.
-        var data = TestSims.Load(Units.Replace("every: 1s", "every: 7s", StringComparison.Ordinal) + Gauges);
+        var data = TestSims.Load(Units.Replace("every: 1s", "every: 7s", StringComparison.Ordinal) + Traits());
         using var sim = Sages(data, 20);
-        var calm = sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm"));
+        var calm = sim.Content.GaugeOf(data.Find<TraitEntry>("calm"));
         var grit = sim.Content.KeyOf(Mood(data, "grit"));
         using var units = sim.World.Query().With<SimId>(Access.Read).Build();
         var mixed = false;
@@ -355,14 +355,14 @@ public sealed class GrantsTests
     [Fact]
     public void Many_gauges_granting_nothing_still_make_a_sim()
     {
-        var moods = ValueEnumerable.Range(0, 15).Select(static i => $"m{i}: {{ start: 50 }}").JoinToString(", ");
+        var names = ValueEnumerable.Range(0, 15).Select(static i => $"m{i}").JoinToString(", ");
         var gauges = ValueEnumerable
             .Range(0, 15)
-            .Select(static i => $"    m{i}:\n      zones: {{ z{i}: {{ from: 0 }} }}\n")
+            .Select(static i => $"    m{i}: {{ stat: {{ start: 50 }}, zones: {{ z{i}: {{ from: 0 }} }} }}\n")
             .JoinToString("");
         var data = TestSims.Load(
             "sim: { ticks_per_second: 20 }\nfamilies: { types: { brute: { traits: {} } } }\nfactions: { types: { orc: { is: brute, traits: {} } } }\n"
-                + $"units:\n  types:\n    sage: {{ is: orc, traits: {{ moods: {{ {moods} }} }} }}\ngauges:\n  moods:\n{gauges}"
+                + $"units:\n  types:\n    sage: {{ is: orc, traits: {{ include: [ {names} ] }} }}\ntraits:\n  types:\n{gauges}"
         );
 
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));

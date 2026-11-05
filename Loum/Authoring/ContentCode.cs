@@ -156,7 +156,7 @@ internal sealed partial class ContentCode
     }
 
     // `public static class Factions { ... Goblin ... }`: one handle per entry, its summary where the
-    // entry is written; a grouped section's nested by word, `Gauges { Needs { Hunger } }` (decision 174).
+    // entry is written.
     private static void WriteHandles(GameData data, SectionTable table, string source, StringBuilder text)
     {
         var key = table.Shape.Key;
@@ -170,27 +170,8 @@ internal sealed partial class ContentCode
             $"\n    /// <summary>The handles of <c>{key}</c>' entries (decision 117){example}.</summary>\n"
         );
         text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(key)}\n    {{\n");
-        var word = ""; // the word whose class is open, for a grouped section; its keys come together, in ordinal order
         for (var i = 0; i < table.Keys.Count; i++)
         {
-            var indent = "        ";
-            var name = table.Keys[i];
-            if (table.Shape.Grouped)
-            {
-                var dot = name.IndexOf('.', StringComparison.Ordinal);
-                if (name[..dot] != word)
-                {
-                    if (word.Length > 0)
-                        text.Append("        }\n");
-                    word = name[..dot];
-                    text.Append(
-                        CultureInfo.InvariantCulture,
-                        $"        /// <summary>The handles of <c>{key}.{word}</c>' entries.</summary>\n        public static class {DataKeys.Pascal(word)}\n        {{\n"
-                    );
-                }
-                indent = "            ";
-                name = name[(dot + 1)..];
-            }
             var at = places is null
                 ? ""
                 : string.Create(
@@ -199,15 +180,13 @@ internal sealed partial class ContentCode
                 );
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"{indent}/// <summary><c>{key}.{table.Keys[i]}</c>{at}.</summary>\n"
+                $"        /// <summary><c>{key}.{table.Keys[i]}</c>{at}.</summary>\n"
             );
             text.Append(
                 CultureInfo.InvariantCulture,
-                $"{indent}public static global::Loum.Authoring.EntryKey<{TypeName(table.Shape.Type)}> {DataKeys.Pascal(name)} {{ get; }} = new({Text(table.Keys[i])});\n"
+                $"        public static global::Loum.Authoring.EntryKey<{TypeName(table.Shape.Type)}> {DataKeys.Pascal(table.Keys[i])} {{ get; }} = new({Text(table.Keys[i])});\n"
             );
         }
-        if (word.Length > 0)
-            text.Append("        }\n");
         text.Append("    }\n");
     }
 
@@ -219,8 +198,8 @@ internal sealed partial class ContentCode
     public string Key<T>(WordKey<T> key)
         where T : struct, IWordData<T> => $"{Keys(T.Shape.Key)}[{_data.Own(key)}]";
 
-    /// <summary>A stat's path as the generated code builds it: <c>builder.Stat(keys_needs[3])</c>.</summary>
-    public static string Stat(Stat stat) => $"{Builder}.Stat({Keys(stat.Word)}[{stat.Index}])";
+    /// <summary>A stat as the generated code builds it, by its key: <c>builder.Stat(keys_stats[3])</c>. A resolved one.</summary>
+    public static string Stat(Stat stat) => $"{Builder}.Stat({Keys(stat.Shape!.Key)}[{stat.Index}])"; // !: only resolved stats are baked
 
     /// <summary>An entry's words: <c>builder.Traits([...])</c>, each word in the order of its key.</summary>
     public string Traits(TraitsData traits)
@@ -232,10 +211,8 @@ internal sealed partial class ContentCode
                 words.Add(part);
         }
 
-        // Modifiers on a word not implemented yet are new, not data (decision 169): left out, as from the dump.
         var modifiers = traits
             .Modifiers.AsValueEnumerable()
-            .Where(static m => m.Stat.Shape is not null)
             .Select(static m =>
                 $"{Builder}.Modifier({Stat(m.Stat)}, global::Loum.Authoring.StatPart.{m.Part}, {Long(m.Flat)}, {Long(m.Percent)})"
             )

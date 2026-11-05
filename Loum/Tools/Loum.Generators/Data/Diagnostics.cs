@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count] or [Percent], a Rate with [Rate], an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat, a NameMap with [Count] or [Percent], or Traits, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a NameMap with [Count], [Percent] or [Decimal], or Traits, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -67,7 +67,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NoUnit = new(
         "LOUM1207",
         "A data number says its unit",
-        "{0}.{1} is a number: say its unit with [Count] or [Percent] (a Rate with [Rate(UnitKind.…)])",
+        "{0}.{1} is a number: say its unit with [Count], [Percent] or [Decimal] (a Rate with [Rate(UnitKind.…)])",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -165,8 +165,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ReservedWord = new(
         "LOUM1219",
-        "A word isn't named include, look, modifiers or while",
-        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names",
+        "A word isn't named include, look, modifiers, while, stat, margin or zones",
+        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -185,15 +185,6 @@ internal static class Diagnostics
         "LOUM1221",
         "A section or a word declares at most 64 fields",
         "{0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it",
-        Category,
-        DiagnosticSeverity.Error,
-        isEnabledByDefault: true
-    );
-
-    public static readonly DiagnosticDescriptor StatsUnkeyed = new(
-        "LOUM1218",
-        "A word of stats is keyed",
-        "{0} says Stats but holds one value: each stat is a key of its word, named `word.key` (decision 160); give it a KeyedBy",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

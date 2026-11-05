@@ -61,16 +61,17 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// The entity of an entry (a gauge, <c>needs.hunger</c>), the target of its pairs: what a query
-    /// with a fixed target is built with, <c>ZoneQuery.Build(setup.World, gauge: setup.EntityOf(hunger))</c>.
+    /// The entity of a gauge (decision 286), a named trait whose stat has zones, one of
+    /// <c>data.Gauges</c>: the target of its <see cref="GaugeZone"/> pairs, what a zone query is
+    /// built with, <c>ZoneQuery.Build(setup.World, gauge: setup.GaugeOf(hunger))</c>.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="id"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The id comes from another load of the data, or names a one-block section.</exception>
-    public Entity EntityOf<T>(Id<T> id)
-        where T : struct, ISectionData<T>
+    /// <exception cref="ArgumentNullException"><paramref name="trait"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    /// <exception cref="ArgumentException">The trait's stat has no zones.</exception>
+    public Entity GaugeOf(Id<TraitEntry> trait)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        return _content.PrefabOf(id);
+        ArgumentNullException.ThrowIfNull(trait);
+        return _content.GaugeOf(trait);
     }
 
     /// <summary>

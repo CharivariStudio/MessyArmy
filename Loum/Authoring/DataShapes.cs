@@ -115,12 +115,6 @@ public abstract class SectionShape
     /// <summary>The struct its entries are read into.</summary>
     public Type Type { get; }
 
-    /// <summary>
-    /// True for Loum's <c>gauges:</c>, whose entries are written under a word and keyed by their
-    /// stat's path, <c>needs.hunger</c> (decision 174); false for every other section.
-    /// </summary>
-    internal bool Grouped => Type == typeof(GaugeEntry);
-
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 
@@ -131,7 +125,6 @@ public abstract class SectionShape
     /// </summary>
     internal bool HoldsBlock =>
         !Single
-        && !Grouped
         && Type != typeof(TraitEntry)
         && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsWords);
 
@@ -185,8 +178,7 @@ public abstract class WordShape
         string? keyedBy,
         IReadOnlyList<Type> on,
         Type type,
-        IReadOnlyList<FieldShape> fields,
-        bool stats
+        IReadOnlyList<FieldShape> fields
     )
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -205,24 +197,28 @@ public abstract class WordShape
         On = on;
         Type = type;
         Fields = fields;
-        if (key is DataReader.Include or DataReader.Look or DataReader.Modifiers or DataReader.While)
+        if (Reserved(key))
         {
             throw new ArgumentException(
-                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
+                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297).",
                 nameof(key)
             );
         }
-
-        if (stats && keyedBy is null)
-        {
-            throw new ArgumentException(
-                $"`{key}` holds one value: a word of stats is keyed (decision 160).",
-                nameof(stats)
-            );
-        }
-
-        Stats = stats;
     }
+
+    /// <summary>
+    /// The keys a block of words or a named trait gives a meaning of its own (decisions 152, 167,
+    /// 196 and 297): no word, and no named trait, takes one as its name.
+    /// </summary>
+    internal static bool Reserved(string key) =>
+        key
+            is DataReader.Include
+                or DataReader.Look
+                or DataReader.Modifiers
+                or DataReader.While
+                or TraitEntry.StatKey
+                or "margin"
+                or "zones";
 
     /// <summary>The word's key in the data.</summary>
     public string Key { get; }
@@ -233,14 +229,26 @@ public abstract class WordShape
     /// <summary>The entry types of the sections it may appear in (decision 95).</summary>
     public IReadOnlyList<Type> On { get; }
 
+    /// <summary>
+    /// True when the word may be on <paramref name="section"/>'s entries (decision 95):
+    /// <see cref="StatData"/>, a named trait's stat (decision 297), goes wherever the trait does.
+    /// </summary>
+    internal bool IsOn(Type section) => Type == typeof(StatData) || On.AsValueEnumerable().Contains(section);
+
+    /// <summary>
+    /// A key's value as the designer writes it, <c>needs.hunger</c>; a named trait's stat under the
+    /// trait's name (decision 297), <c>hunger.stat</c>.
+    /// </summary>
+    internal string KeyPath(string key) => Type == typeof(StatData) ? $"{key}.{TraitEntry.StatKey}" : $"{Key}.{key}";
+
+    /// <summary>The key a designer writes the word with: its own, or a named trait's `stat` (decision 297).</summary>
+    internal string WrittenKey => Type == typeof(StatData) ? TraitEntry.StatKey : Key;
+
     /// <summary>The struct its value is read into.</summary>
     public Type Type { get; }
 
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
-
-    /// <summary>True when each of its keys is a stat from 0 to 100 % (decision 160): what a <see cref="Stat"/> may name.</summary>
-    public bool Stats { get; }
 
     /// <summary>True when the word has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
     public abstract bool Bakes { get; }
@@ -279,7 +287,7 @@ public abstract class WordShape
     /// <summary>
     /// Gives each value of what an entry holds (<paramref name="held"/>, its chain merged) that no
     /// level writes a required field of (decision 292): the nearest place writing the value, its
-    /// path (<c>needs.hunger</c>) and the field's name.
+    /// path (<c>needs.hunger</c>, a stat's <c>hunger.stat</c>) and the field's name.
     /// </summary>
     /// <param name="keyNames">The word's keys, by their place: the load's.</param>
     internal abstract void CheckWhole(
@@ -309,19 +317,15 @@ public sealed class WordShape<T> : WordShape
 {
     /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
     /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
-    /// <param name="stats">True when each key is a stat (decision 160): only for a keyed word.</param>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="stats"/> on a word with no <paramref name="keyedBy"/>, or a key `include`, `look` or `modifiers`.
-    /// </exception>
+    /// <exception cref="ArgumentException">A key a block or a named trait reserves, `include`, `look`, `modifiers`, `while`, `stat`, `margin` or `zones`.</exception>
     public WordShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
         IReadOnlyList<FieldShape<T>> fields,
-        WordBaker<T>? bake = null,
-        bool stats = false
+        WordBaker<T>? bake = null
     )
-        : base(key, keyedBy, on, typeof(T), fields, stats)
+        : base(key, keyedBy, on, typeof(T), fields)
     {
         TypedFields = fields;
         Baker = bake;
@@ -464,7 +468,7 @@ public sealed class WordShape<T> : WordShape
         }
         var items = word.Items;
         for (var i = 0; i < items.Length; i++)
-            Check($"{Key}.{keyNames[items[i].Key.Index]}", word.ItemsWritten[i].Written, word.ItemsWritten[i].At);
+            Check(KeyPath(keyNames[items[i].Key.Index]), word.ItemsWritten[i].Written, word.ItemsWritten[i].At);
 
         void Check(string path, ulong written, SourceRange at)
         {

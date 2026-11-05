@@ -34,14 +34,13 @@ public sealed class EntryKey<T>
 {
     /// <summary>The handle of the entry keyed <paramref name="key"/>; the bake writes one per entry (decisions 129 and 130).</summary>
     /// <exception cref="ArgumentException">
-    /// <paramref name="key"/> isn't snake_case, or for a gauge <c>word.key</c>, each part
-    /// snake_case (decision 174), so no data could have it (decision 131).
+    /// <paramref name="key"/> isn't snake_case, so no data could have it (decision 131).
     /// </exception>
     public EntryKey(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        if (!DataKeys.IsEntryKey(key, T.Shape.Grouped))
-            throw new ArgumentException(DataKeys.EntryKeyRefusal(key, T.Shape.Grouped), nameof(key));
+        if (!DataKeys.IsSnakeCase(key))
+            throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
         Key = key;
     }
 
@@ -79,45 +78,38 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
-/// A stat named in the data by its path, <c>needs.hunger</c> (decision 160): a key of a word whose
-/// keys are stats. The reader resolves it once every key is known, reporting a path that names no
-/// stat at its line; at bake it becomes the key's entity, so no path reaches the sim. A class, as
+/// A stat named in the data (decisions 276 and 297): a named trait's own stat, by the trait's name,
+/// <c>hunger</c>. The reader resolves it once every key is known, reporting a name that names no
+/// stat at its line; at bake it becomes the key's entity, so no name reaches the sim. A class, as
 /// <see cref="Id{T}"/> is (decision 103).
 /// </summary>
 public sealed class Stat
 {
-    internal Stat(string word, string key)
-    {
-        Word = word;
-        Key = key;
-    }
+    internal Stat(string key) => Key = key;
 
-    /// <summary>The word's key in the data, <c>needs</c>.</summary>
-    internal string Word { get; }
-
-    /// <summary>The stat's key under the word, <c>hunger</c>.</summary>
+    /// <summary>The stat's name, its key among <see cref="StatData"/>'s: <c>hunger</c>.</summary>
     internal string Key { get; }
 
-    /// <summary>The word, once resolved; null until then, or when the path names no stat.</summary>
+    /// <summary>The word holding it, once resolved: <see cref="StatData"/>'s; null until then, or when the name names no stat.</summary>
     internal WordShape? Shape { get; private set; }
 
     /// <summary>The key's place among the word's keys, once resolved.</summary>
     internal int Index { get; private set; } = -1;
 
-    /// <summary>Points the path at the word and its key: the reader's, after every key is numbered, or the builder's.</summary>
+    /// <summary>Points the name at its key: the reader's, after every key is numbered, or the builder's.</summary>
     internal void Resolve(WordShape shape, int index)
     {
         Shape = shape;
         Index = index;
     }
 
-    /// <summary>The path as the data writes it: <c>needs.hunger</c>.</summary>
-    public override string ToString() => $"{Word}.{Key}";
+    /// <summary>The stat as the data writes it: <c>hunger</c>.</summary>
+    public override string ToString() => Key;
 }
 
 /// <summary>
 /// Names the designer picks, each with a whole number, in the order the data writes them: a
-/// gauge's zones' bounds, <c>{ starving: 0, hungry: 20, fed: 50 }</c> once read (decision 180). A class, as <see cref="IdMap{TKey, TValue}"/> is.
+/// stat's zones' bounds, <c>{ starving: 0, hungry: 20, fed: 50 }</c> once read (decision 180). A class, as <see cref="IdMap{TKey, TValue}"/> is.
 /// </summary>
 public sealed class NameMap
 {
@@ -232,6 +224,12 @@ internal sealed class TraitsData
     public List<(int Trait, SourceRange At)> Includes { get; } = [];
 
     /// <summary>
+    /// Its includes in the order they merged, once expanded (decision 298): what the trait tree
+    /// lists them in, so its replaced marks match; null until then.
+    /// </summary>
+    public List<(int Trait, SourceRange At)>? MergeOrder { get; set; }
+
+    /// <summary>
     /// Its level's words with every included trait's, once the load expands them, its own fields
     /// winning (decision 292); for an entry, its section's block below them (decision 285) unless
     /// an entry of its own section up its chain holds it; with the level's modifiers and
@@ -259,6 +257,10 @@ internal sealed class TraitsData
     /// <summary>Adds a word read on this entry; a map's keys being unique, at most once.</summary>
     public void Add<T>(WordValues<T> word)
         where T : struct, IWordData<T> => _words.Add(typeof(T), word);
+
+    /// <summary>Takes a word away: one whose every key was left out (decision 281).</summary>
+    public void Remove<T>()
+        where T : struct, IWordData<T> => _words.Remove(typeof(T));
 }
 
 /// <summary>
@@ -307,6 +309,9 @@ internal sealed class WordValues<T>
         _items = [.. sorted.AsValueEnumerable().Select(static i => (i.Key, i.Data))];
         _itemsWritten = [.. sorted.AsValueEnumerable().Select(static i => (i.Written, i.At))];
     }
+
+    /// <summary>Takes a keyed word's value away, by its key's place: a tune that doesn't bind (decision 281).</summary>
+    public void RemoveKey(int key) => SetItems([.. All().AsValueEnumerable().Where(item => item.Key.Index != key)]);
 
     /// <summary>The values of a keyed word with what they write, in the order of the keys.</summary>
     public (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] All()

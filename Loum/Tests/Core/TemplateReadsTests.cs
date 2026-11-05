@@ -13,8 +13,8 @@ namespace Loum.Tests.Core;
 /// </summary>
 public sealed class TemplateReadsTests
 {
-    // orc's units lose 5 basis points of calm a tick from 61 %: orc's average leaves serene on tick
-    // 61 (below 58 %). `fear` adds 10 % to grit, which starts at 20 %. elf's scouts stay at 70 %.
+    // orc's units lose 5 hundredths of calm a tick from 61: orc's average leaves serene on tick
+    // 61 (below 58). `fear` adds 10 to grit, which starts at 20. elf's scouts stay at 70.
     // Template `a` has no faction up its chain; it includes `watch`, as sage does.
     private const string Text = """
         sim: { ticks_per_second: 20 }
@@ -27,21 +27,21 @@ public sealed class TemplateReadsTests
             elf: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { include: [ SAGE ], moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
-            scout: { is: elf, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
-            rock: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit SAGE ], calm: { stat: { start: 61, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } } } }
+            scout: { is: elf, traits: { include: [ calm, grit ], calm: { stat: { start: 70 } }, grit: { stat: { start: 20 } } } }
+            rock: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70 } }, grit: { stat: { start: 20 } } } }
         templates:
           types:
             a: { traits: { include: [ watch ] } }
         traits:
           types:
-            fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+            fear: { modifiers: [ { stat: grit, flat: 10 } ] }
             mark: {}
             chief: { include: [mark] }
             watch: { WATCH }
-        gauges:
-          moods:
+            grit: { stat: { start: 0, max: 100 } }
             calm:
+              stat: { start: 0, max: 100 }
               margin: 2
               zones:
                 raging: { from: 0 }
@@ -49,7 +49,7 @@ public sealed class TemplateReadsTests
                 serene: { from: 60 }
         """;
 
-    private static GameData Load(string brute = "", string orc = "", string watch = "", string sage = "watch") =>
+    private static GameData Load(string brute = "", string orc = "", string watch = "", string sage = ", watch") =>
         TestSims.Load(
             Text.Replace("BRUTE", brute, StringComparison.Ordinal)
                 .Replace("ORC", orc, StringComparison.Ordinal)
@@ -90,7 +90,7 @@ public sealed class TemplateReadsTests
 
     private static int Grit(Sim sim, GameData data, Entity unit)
     {
-        foreach (var (key, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<MoodData>())
+        foreach (var (key, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {
             if (data.Key(key) == "grit")
                 return sim.World.GetStat(unit, sim.Content.KeyOf(key)).Value;
@@ -108,7 +108,7 @@ public sealed class TemplateReadsTests
     private static TemplateAverage Orc(Sim sim, GameData data) =>
         sim.World.Get<TemplateAverage>(
             sim.Content.CompanionOf(data.Find<FactionEntry>("orc")),
-            sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm"))
+            sim.Content.GaugeOf(data.Find<TraitEntry>("calm"))
         );
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class TemplateReadsTests
             if (!serene && left == 0)
                 left = tick;
             Assert.Equal(serene ? 3_000 : 2_000, Grit(sim, data, sage)); // the same tick as its faction (decision 237)
-            Assert.Equal(3_000, Grit(sim, data, scout)); // elf, 70 %: serene throughout
+            Assert.Equal(3_000, Grit(sim, data, scout)); // elf, 70: serene throughout
         }
 
         Assert.Equal(61, left);
@@ -139,8 +139,8 @@ public sealed class TemplateReadsTests
     [InlineData(70)] // over 63 traits: the evaluation's path past one word
     public void A_factions_flip_reaches_a_unit_whose_own_zone_never_changes(int fillers)
     {
-        // A rock at 70 % stays serene; with a sage, orc's average (70 + sage) / 2 leaves serene when
-        // the sage drops below 46 % (tick 301), a tick the sage, tense since tick 61, doesn't move
+        // A rock at 70 stays serene; with a sage, orc's average (70 + sage) / 2 leaves serene when
+        // the sage drops below 46 (tick 301), a tick the sage, tense since tick 61, doesn't move
         // either: only the faction's flip can reach them (decision 246).
         var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"    f{i}: {{}}\n").ToArray());
         var data = TestSims.Load(
@@ -149,7 +149,7 @@ public sealed class TemplateReadsTests
             Text.Replace("BRUTE", While("{ has: tense, scope: faction }"), StringComparison.Ordinal)
                 .Replace("ORC", "", StringComparison.Ordinal)
                 .Replace("WATCH", "", StringComparison.Ordinal)
-                .Replace("SAGE", "watch", StringComparison.Ordinal)
+                .Replace("SAGE", ", watch", StringComparison.Ordinal)
                 .Replace("  mark: {}\n", "  mark: {}\n" + filler, StringComparison.Ordinal)
         );
         using var sim = new Sim(
@@ -176,8 +176,8 @@ public sealed class TemplateReadsTests
     [Fact]
     public void An_average_zone_never_flows_down_to_a_units_own_has()
     {
-        // Decision 247: `has: serene` is the sage's own zone. A rock at 70 % keeps orc's average
-        // serene while the sage itself turns tense (below 58 %, on tick 61).
+        // Decision 247: `has: serene` is the sage's own zone. A rock at 70 keeps orc's average
+        // serene while the sage itself turns tense (below 58, on tick 61).
         var data = Load(
             brute: "while: [ { when: { has: serene, scope: faction }, grants: { include: [mark] } }, { when: { has: serene }, grants: { include: [fear] } } ]"
         );
@@ -205,7 +205,7 @@ public sealed class TemplateReadsTests
     [InlineData("{ has: serene, scope: factions.orc }", true, true)] // a named scope: the same entry for all
     [InlineData("{ is: units.sage, scope: type }", true, false)] // its own entry
     [InlineData("{ not: { has: raging, scope: faction } }", true, true)]
-    [InlineData("{ not: { stat: moods.calm, below: 20, scope: faction } }", false, false)] // a threshold there: not evaluated yet (decision 242)
+    [InlineData("{ not: { stat: calm, below: 20, scope: faction } }", false, false)] // a threshold there: not evaluated yet (decision 242)
     public void A_condition_reads_the_template_its_scope_reaches(string when, bool sage, bool scout)
     {
         var data = Load(brute: While(when));
@@ -240,7 +240,7 @@ public sealed class TemplateReadsTests
             Text.Replace("BRUTE", "", StringComparison.Ordinal)
                 .Replace("ORC", "", StringComparison.Ordinal)
                 .Replace("WATCH", "", StringComparison.Ordinal)
-                .Replace("SAGE", "mark", StringComparison.Ordinal)
+                .Replace("SAGE", ", mark", StringComparison.Ordinal)
                 .Replace(
                     "templates:\n  types:",
                     $"templates:\n  traits: {{ while: [ {item} ] }}\n  types:",
@@ -265,12 +265,12 @@ public sealed class TemplateReadsTests
     [Fact]
     public void A_threshold_no_holder_of_a_sections_block_has_is_an_error_naming_the_block()
     {
-        var data = WithTemplatesWhile("{ when: { stat: moods.calm, at_least: 50 }, grants: { include: [fear] } }");
+        var data = WithTemplatesWhile("{ when: { stat: calm, at_least: 50 }, grants: { include: [fear] } }");
 
         var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
 
         Assert.EndsWith(
-            "`moods.calm` is on no unit below `all templates`: this threshold can never be true (decision 220).",
+            "`calm` is on no unit below `all templates`: this threshold can never be true (decision 220).",
             error.Message,
             StringComparison.Ordinal
         );

@@ -17,7 +17,7 @@ public enum UnitKind
     )]
     Integer,
 
-    /// <summary>A value in % (0-100), such as a need: basis points, x 100.</summary>
+    /// <summary>A value in % (0-100), such as a chance: basis points, x 100.</summary>
     Percent,
 
     /// <summary>A distance in tiles: milli-tiles, x 1000.</summary>
@@ -25,6 +25,17 @@ public enum UnitKind
 
     /// <summary>A speed in tiles per second: milli-tiles per tick, x 1000 / ticks_per_second.</summary>
     TilesPerSecond,
+
+    /// <summary>
+    /// A number with at most two decimals, shown as a plain number: a stat's (decision 284), its
+    /// values, bounds and zones. x 100.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Naming",
+        "CA1720",
+        Justification = "The designer guide's name for a number with decimals, not a type."
+    )]
+    Decimal,
 }
 
 /// <summary>What the data's units mean, in words for messages and the designer guide.</summary>
@@ -38,6 +49,7 @@ public static partial class DesignUnits
             UnitKind.Percent => "a % with at most two decimals",
             UnitKind.Tiles => "tiles with at most three decimals",
             UnitKind.TilesPerSecond => "tiles per second that converts to whole milli-tiles per tick",
+            UnitKind.Decimal => "a number with at most two decimals",
             _ => kind.ToString(),
         };
 
@@ -50,6 +62,7 @@ public static partial class DesignUnits
             UnitKind.Percent => value * 100m,
             UnitKind.Tiles => value * 1000m,
             UnitKind.TilesPerSecond => value * 1000m / ticksPerSecond,
+            UnitKind.Decimal => value * 100m,
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         simValue = 0;
@@ -98,8 +111,8 @@ public static partial class DesignUnits
     internal static string Format(long simValue, UnitKind kind, int ticksPerSecond) =>
         Written(Design(simValue, kind, ticksPerSecond)) + Suffix(kind);
 
-    /// <summary>A value in % as the designer writes it, <c>90 %</c>: what needs no tick rate.</summary>
-    internal static string Percent(long simValue) => Written(simValue / 100m) + Suffix(UnitKind.Percent);
+    /// <summary>A stat's number as the designer writes it, <c>90</c>, <c>2.5</c> (decision 284): no unit.</summary>
+    internal static string Stat(long simValue) => Written(simValue / 100m);
 
     /// <summary>
     /// A duration in ticks as time (decision 235): in minutes when it's a whole number of them,
@@ -153,6 +166,7 @@ public static partial class DesignUnits
             UnitKind.Percent => simValue / 100m,
             UnitKind.Tiles => simValue / 1000m,
             UnitKind.TilesPerSecond => simValue * (decimal)ticksPerSecond / 1000m,
+            UnitKind.Decimal => simValue / 100m,
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 

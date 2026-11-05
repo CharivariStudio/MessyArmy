@@ -8,11 +8,11 @@ using Messy.Game;
 
 namespace Messy.Cli;
 
-// One need of every unit that has it: the need's key is the fixed target (decision 46).
-[Read<Bounded>("need")]
-internal readonly partial struct NeedQuery;
+// One stat of every unit that has it: the stat's key is the fixed target (decision 46).
+[Read<Bounded>("stat")]
+internal readonly partial struct StatQuery;
 
-// Every unit's zone in one gauge: the gauge's entity is the fixed target (decisions 159 and 174).
+// Every unit's zone in one gauge: the gauge's entity is the fixed target (decisions 159 and 286).
 [Read<GaugeZone>("gauge")]
 internal readonly partial struct ZoneQuery;
 
@@ -26,7 +26,7 @@ internal readonly partial struct UnitsQuery;
 
 /// <summary>
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
-/// of each need's average every few ticks, read by a census system added with <c>sim.Add</c>.
+/// of each stat's average every few ticks, read by a census system added with <c>sim.Add</c>.
 /// </summary>
 internal static class RunCommand
 {
@@ -56,7 +56,7 @@ internal static class RunCommand
         var units = picks
             .AsValueEnumerable()
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
-        sim.Add(setup => census = new Census(setup, data, Needs(data), units, options, output));
+        sim.Add(setup => census = new Census(setup, data, Stats(data), units, options, output));
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Add ran the factory
         {
@@ -237,25 +237,25 @@ internal static class RunCommand
         return picks;
     }
 
-    // Every need some unit has, once each, in the order the data first gives them.
-    private static (string Name, WordKey<NeedData> Key)[] Needs(GameData data)
+    // Every stat some unit holds (its needs, decision 277), once each, in the order the data first gives them.
+    private static (string Name, WordKey<StatData> Key)[] Stats(GameData data)
     {
-        var needs = new List<(string, WordKey<NeedData>)>();
+        var stats = new List<(string, WordKey<StatData>)>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unit in data.Entries<UnitEntry>())
         {
-            foreach (var (need, _) in unit.Traits.Keyed<NeedData>())
+            foreach (var (stat, _) in unit.Traits.Keyed<StatData>())
             {
-                if (names.Add(data.Key(need)))
-                    needs.Add((data.Key(need), need));
+                if (names.Add(data.Key(stat)))
+                    stats.Add((data.Key(stat), stat));
             }
         }
 
-        return [.. needs];
+        return [.. stats];
     }
 
     /// <summary>
-    /// Writes a row of each need's average, in %, each gauge's units per zone, and each watched
+    /// Writes a row of each stat's average, each gauge's units per zone, and each watched
     /// template's average with its zone (decision 243), every few ticks and after the last; with
     /// <c>--events</c>, each zone change as it's read, units' and templates'.
     /// </summary>
@@ -263,10 +263,10 @@ internal static class RunCommand
     {
         private const int Width = 10;
 
-        // A need's sim unit: 10_000 is 100 % (NeedData's Bake).
-        private const long PerPercent = 100;
+        // A stat's sim unit: a hundredth (decision 284).
+        private const long PerUnit = 100;
 
-        private readonly (string Name, NeedQuery Query)[] _needs;
+        private readonly (string Name, StatQuery Query)[] _stats;
         private readonly (string Name, string[] Zones, int Width, ZoneQuery Query)[] _gauges;
         private readonly (string Name, string Gauge, string[] Zones, Entity Template, AverageQuery Query)[] _averages;
         private readonly Dictionary<Entity, string> _templates; // each companion's entry, `factions.skeleton`; looked up only
@@ -283,54 +283,47 @@ internal static class RunCommand
         public Census(
             SystemSetup setup,
             GameData data,
-            (string Name, WordKey<NeedData> Key)[] needs,
+            (string Name, WordKey<StatData> Key)[] stats,
             long units,
             Options options,
             TextWriter output
         )
         {
-            _needs = needs
+            _stats = stats
                 .AsValueEnumerable()
-                .Select(need => (need.Name, NeedQuery.Build(setup.World, need: setup.KeyOf(need.Key))))
+                .Select(stat => (stat.Name, StatQuery.Build(setup.World, stat: setup.KeyOf(stat.Key))))
                 .ToArray();
             // Each gauge's column as wide as its widest cell, every zone and "none" shown with the
             // most units, so no cell pushes the columns after it.
             var digits = units.ToString(CultureInfo.InvariantCulture).Length;
-            _gauges = data.Ids<GaugeEntry>()
+            _gauges = data
+                .Gauges.ToArray()
                 .AsValueEnumerable()
                 .Select(id =>
                 {
-                    var zones = data.Entry(id)
-                        .Zones.Items.ToArray()
-                        .AsValueEnumerable()
-                        .Select(static z => z.Name)
-                        .ToArray();
+                    var zones = Zones(data, id);
                     var widest =
                         zones.AsValueEnumerable().Sum(static z => z.Length)
                         + "none".Length
                         + ((zones.Length + 1) * (digits + 1))
                         + (zones.Length * " · ".Length);
-                    var name = data.Key(id); // its stat's path, `needs.hunger` (decision 174)
+                    var name = data.Key(id); // its trait's, `hunger` (decision 286)
                     return (
                         name,
                         zones,
-                        Math.Max(widest, name.Length),
-                        ZoneQuery.Build(setup.World, gauge: setup.EntityOf(id))
+                        Math.Max(widest, ZonesTitle(name).Length),
+                        ZoneQuery.Build(setup.World, gauge: setup.GaugeOf(id))
                     );
                 })
                 .ToArray();
             // Decision 243: a column per watched average, those the sim keeps on a companion, by name.
             _templates = [];
             var averages = new List<(string Entry, string Path, string[] Zones, Entity Template, AverageQuery Query)>();
-            foreach (var id in data.Ids<GaugeEntry>())
+            foreach (var id in data.Gauges)
             {
-                var query = AverageQuery.Build(setup.World, gauge: setup.EntityOf(id));
-                var path = data.Key(id); // `needs.happiness`
-                var zones = data.Entry(id)
-                    .Zones.Items.ToArray()
-                    .AsValueEnumerable()
-                    .Select(static z => z.Name)
-                    .ToArray();
+                var query = AverageQuery.Build(setup.World, gauge: setup.GaugeOf(id));
+                var path = data.Key(id); // `happiness`
+                var zones = Zones(data, id);
                 foreach (var chunk in query)
                 {
                     foreach (var template in chunk.Entities)
@@ -368,6 +361,13 @@ internal static class RunCommand
             _output = output;
         }
 
+        // A gauge's column title, apart from its stat's average: `hunger zones`.
+        private static string ZonesTitle(string gauge) => gauge + " zones";
+
+        // A gauge's zones' names, in their order.
+        private static string[] Zones(GameData data, Id<TraitEntry> gauge) =>
+            [.. data.Entry(gauge).Zones!.Items.ToArray().AsValueEnumerable().Select(static z => z.Name)]; // !: a gauge's trait has zones
+
         /// <summary>
         /// Each watched average's column name (decision 243), by place: the entry's key and the
         /// stat's last part, <c>skeleton happiness</c>; with the entry's section,
@@ -397,10 +397,10 @@ internal static class RunCommand
             _output.WriteLine(
                 "tick".PadLeft(Width)
                     + "units".PadLeft(Width)
-                    + _needs.AsValueEnumerable().Select(need => need.Name.PadLeft(Width)).JoinToString("")
+                    + _stats.AsValueEnumerable().Select(stat => stat.Name.PadLeft(Width)).JoinToString("")
                     + _gauges
                         .AsValueEnumerable()
-                        .Select(gauge => "  " + gauge.Name.PadRight(gauge.Width))
+                        .Select(gauge => "  " + ZonesTitle(gauge.Name).PadRight(gauge.Width))
                         .JoinToString("")
                     + _averages
                         .AsValueEnumerable()
@@ -414,7 +414,7 @@ internal static class RunCommand
         ) =>
             Math.Max(
                 average.Name.Length,
-                "100.0 % ".Length
+                "100.0 ".Length
                     + Math.Max("no units".Length, average.Zones.AsValueEnumerable().Max(static z => z.Length))
             );
 
@@ -461,7 +461,7 @@ internal static class RunCommand
             var row = new StringBuilder()
                 .Append(elapsed.ToString(CultureInfo.InvariantCulture).PadLeft(Width))
                 .Append(units.ToString(CultureInfo.InvariantCulture).PadLeft(Width));
-            foreach (var (_, query) in _needs)
+            foreach (var (_, query) in _stats)
                 row.Append(Average(query).PadLeft(Width));
             foreach (var (_, zones, width, query) in _gauges)
                 row.Append("  ").Append(Counts(zones, query).PadRight(width));
@@ -473,7 +473,7 @@ internal static class RunCommand
             _output.WriteLine(row.ToString());
         }
 
-        // A template's average in % with one decimal and its zone, `8.5 % furious`; `no units` with none (decision 239).
+        // A template's average with one decimal and its zone, `8.5 furious`; `no units` with none (decision 239).
         private static string Cell(string[] zones, Entity template, AverageQuery query)
         {
             foreach (var chunk in query)
@@ -486,19 +486,15 @@ internal static class RunCommand
                     var average = chunk.TemplateAverage[i];
                     if (average.Zone < 0)
                         return "no units";
-                    var tenths = average.Value * 10L / PerPercent;
-                    return string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"{tenths / 10}.{tenths % 10} % {zones[average.Zone]}"
-                    );
+                    return $"{Tenths(average.Value)} {zones[average.Zone]}";
                 }
             }
             return "-";
         }
 
-        // The need's average over the units that have it, in % with one decimal, in integers; "-"
-        // when none has it.
-        private static string Average(NeedQuery query)
+        // The stat's average over the units that have it, with one decimal, in integers; "-" when
+        // none has it.
+        private static string Average(StatQuery query)
         {
             long sum = 0,
                 count = 0;
@@ -510,9 +506,12 @@ internal static class RunCommand
             }
             if (count == 0)
                 return "-";
-            var tenths = sum * 10 / PerPercent / count; // truncated, as the sim's integers are
-            return string.Create(CultureInfo.InvariantCulture, $"{tenths / 10}.{tenths % 10} %");
+            return Tenths(sum / count);
         }
+
+        // A stat's value with one decimal, truncated toward zero as the sim's integers are: `-0.5` (decision 284: no unit).
+        private static string Tenths(long value) =>
+            (value * 10 / PerUnit / 10m).ToString("0.0", CultureInfo.InvariantCulture);
 
         // The gauge's units per zone, in the zones' order, the empty ones left out: "fed 3 · hungry 3";
         // units not placed yet (their first tick to come, decision 161) as "none"; "-" when no unit has its stat.

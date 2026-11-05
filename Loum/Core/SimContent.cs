@@ -62,12 +62,12 @@ internal sealed class SimContent
         return keys;
     }
 
-    // A threshold leaf's key; null for any other operation, or a stat of a word not implemented yet.
+    // A threshold leaf's key; null for any other operation. A loaded threshold's stat is resolved.
     private static ThresholdKey? Key(ConditionOp op) =>
-        op.Code is ConditionCode.AtLeast or ConditionCode.Below && op.Threshold.Stat?.Shape is { } word
+        op.Code is ConditionCode.AtLeast or ConditionCode.Below && op.Threshold.Stat is { } stat
             ? new ThresholdKey(
-                word,
-                op.Threshold.Stat.Index,
+                stat.Shape!, // !: an unresolved stat is an error at load
+                stat.Index,
                 op.Code == ConditionCode.AtLeast,
                 op.Threshold.Bound,
                 op.Threshold.Margin
@@ -112,10 +112,8 @@ internal sealed class SimContent
     // block of settings: neither has prefabs.
     private static bool HasPrefabs(SectionTable table) => !table.Shape.Single && table.Shape.Type != typeof(TraitEntry);
 
-    // Decision 244: every entry a unit can spawn from or inherit has a companion; a gauge's prefab
-    // holds its zones for units, no template's state.
-    private static bool HasCompanions(SectionTable table) =>
-        HasPrefabs(table) && table.Shape.Type != typeof(GaugeEntry);
+    // Decision 244: every entry a unit can spawn from or inherit has a companion.
+    private static bool HasCompanions(SectionTable table) => HasPrefabs(table);
 
     /// <summary>
     /// Registers the templates' companions' components and makes the relationships to them
@@ -251,7 +249,7 @@ internal sealed class SimContent
         }
 
         var bake = new WordBake(world);
-        content._gauges = content.Gauges(world, bake);
+        content._gauges = content.Gauges(world);
         content.Thresholds =
         [
             .. content
@@ -261,7 +259,7 @@ internal sealed class SimContent
                         new ThresholdInfo(
                             content._keys[k.Key.Word.Type][k.Key.Key],
                             k.Key.AtLeast,
-                            (int)k.Key.Bound, // a % stat's basis points: within an int
+                            (int)k.Key.Bound, // a stat's hundredths, within ±Limits.Bound: an int
                             (int)k.Key.Margin,
                             bits.NamedCount + i,
                             k.Path
@@ -291,17 +289,6 @@ internal sealed class SimContent
         }
 
         content.StatKeys = bake.StatKeys;
-        // A gauge's stat that no Bake gave with SetStat would never have a unit: said now, not as an empty gauge.
-        for (var i = 0; i < content.GaugeInfos.Count; i++)
-        {
-            var stat = content.GaugeInfos[i].Stat;
-            if (!stat.IsNone && !bake.StatKeys.AsValueEnumerable().Contains(stat))
-            {
-                throw new InvalidOperationException(
-                    $"`{data.Entry(data.Ids<GaugeEntry>()[i]).Stat}` is a stat, but no Bake gives it with SetStat: its gauge would never have a unit."
-                );
-            }
-        }
         content.CheckThresholdStats(world);
         content.WatchAverages(world);
         content.Views = content.BuildViews(world);
@@ -628,9 +615,8 @@ internal sealed class SimContent
     }
 
     /// <summary>
-    /// What a gauge is in the sim (decisions 159 and 174): its entity, the target of its
-    /// <see cref="GaugeZone"/> pairs; its stat's key entity (None for a stat of a word not
-    /// implemented yet: the gauge is left out, decision 169); each zone's lower bound and the
+    /// What a gauge is in the sim (decisions 159 and 286): its entity, the target of its
+    /// <see cref="GaugeZone"/> pairs; its stat's key entity, its trait's own; each zone's lower bound and the
     /// margin, in sim units: its ordered thresholds (decision 198); the number in
     /// <see cref="Whiles"/> of the <c>while</c> each zone is lowered into, which holds its grants;
     /// and each zone's trait's bit in <see cref="TraitBits.Own"/> (decision 209), none in a bare
@@ -650,8 +636,7 @@ internal sealed class SimContent
 
     /// <summary>
     /// Every <c>while</c> of the data, numbered (decision 199): each gauge's zones first, their
-    /// grants its trait's modifiers summed per stat, includes expanded, those on a word not
-    /// implemented yet left out (decision 169); then every <c>while</c> the data writes, in the
+    /// grants its trait's modifiers summed per stat, includes expanded; then every <c>while</c> the data writes, in the
     /// blocks' order (decision 216).
     /// </summary>
     public WhileRegistry Whiles { get; } = new();
@@ -668,39 +653,41 @@ internal sealed class SimContent
         return sum;
     }
 
-    /// <summary>The data's gauges, in its order: what Loum's threshold pass runs (decisions 159 and 174).</summary>
+    /// <summary>The data's gauges, in its order: what Loum's threshold pass runs (decisions 159 and 286).</summary>
     public IReadOnlyList<GaugeInfo> GaugeInfos => _gauges ?? [];
 
     // Every gauge's entity first, before any prefab with a stat is baked: a prefab's per-unit
     // components are fixed once one derives from it (decision 45), so its zones go on as it's baked.
-    private GaugeInfo[] Gauges(World world, WordBake bake)
+    // A gauge is a named trait's stat with zones (decision 286): its entity is a plain one, the
+    // target of its zone pairs, its stat its trait's own key (decision 297).
+    private GaugeInfo[] Gauges(World world)
     {
-        var ids = _data.Ids<GaugeEntry>();
+        var ids = _data.Gauges;
         var gauges = new GaugeInfo[ids.Length];
         for (var i = 0; i < ids.Length; i++)
         {
-            ref readonly var entry = ref _data.Entry(ids[i]);
-            var stat = entry.Stat;
-            var bounds = new int[entry.Zones.Count];
+            var zones = _data.Entry(ids[i]).Zones!.Items; // !: a gauge's trait has zones
+            var stat = _data.GaugeStat(i);
+            var bounds = new int[zones.Length];
             for (var zone = 0; zone < bounds.Length; zone++)
-                bounds[zone] = (int)entry.Zones.Items[zone].Value; // a % stat's basis points: within an int
+                bounds[zone] = (int)zones[zone].Value; // a stat's number ×100, within ±Limits.Bound: an int
             // Each zone lowered into the `while` holding its trait (decision 198).
             var whiles = new int[bounds.Length];
             var traits = new int[bounds.Length];
             var masks = new ulong[bounds.Length][];
             for (var zone = 0; zone < bounds.Length; zone++)
             {
-                var trait = _data.ZoneTrait(ids[i], zone).Index;
+                var trait = _data.ZoneTrait(i, zone).Index;
                 whiles[zone] = Whiles.AddZone(i, zone);
                 traits[zone] = trait;
                 masks[zone] = new ulong[Bits.Own.Words];
                 Reach(trait, masks[zone]); // its trait and what it includes (decision 209)
             }
             gauges[i] = new GaugeInfo(
-                Prefab(world, bake, typeof(GaugeEntry), i),
-                stat.Shape is { } word ? _keys[word.Type][stat.Index] : Entity.None, // None: a word not implemented yet (decision 169)
+                world.CreateEntity(),
+                _keys[typeof(StatData)][stat!.Index], // !: a gauge with no stat is an error at load
                 bounds,
-                (int)(entry.Margin ?? 0),
+                (int)(_data.Entry(ids[i]).Margin ?? 0),
                 whiles
             )
             {
@@ -710,6 +697,20 @@ internal sealed class SimContent
         }
 
         return gauges;
+    }
+
+    /// <summary>A gauge's entity (decision 286), the target of its <see cref="GaugeZone"/> pairs, by its trait.</summary>
+    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
+    /// <exception cref="ArgumentException">The trait's stat has no zones: it's no gauge.</exception>
+    public Entity GaugeOf(Id<TraitEntry> trait)
+    {
+        var gauge = _data.GaugeOf(trait);
+        return gauge >= 0
+            ? GaugeInfos[gauge].Gauge
+            : throw new ArgumentException(
+                $"`{_data.Key(trait)}`'s stat has no zones: it's no gauge; pass one of the data's Gauges.",
+                nameof(trait)
+            );
     }
 
     /// <summary>
@@ -766,7 +767,7 @@ internal sealed class SimContent
         {
             var gauge = GaugeInfos[g];
             if (!world.Has<GaugeZone>(entity, gauge.Gauge))
-                continue; // a gauge on a word not implemented yet included: no unit has its zone (decision 169)
+                continue; // a unit without the gauge's stat has no zone of it
             var zone = world.Get<GaugeZone>(entity, gauge.Gauge).Index;
             if (zone < 0)
                 continue; // none before its first tick (decision 161)
@@ -818,9 +819,7 @@ internal sealed class SimContent
 
     private void Add(List<(Entity Stat, StatMods Mods)> sums, Modifier modifier)
     {
-        if (modifier.Stat.Shape is not { } word)
-            return; // a word not implemented yet: new, left out (decision 169)
-        var stat = _keys[word.Type][modifier.Stat.Index];
+        var stat = _keys[typeof(StatData)][modifier.Stat.Index]; // a loaded modifier's stat is resolved
         var at = sums.FindIndex(s => s.Stat == stat);
         if (at < 0)
             sums.Add((stat, default(StatMods).With(modifier)));
@@ -1012,19 +1011,17 @@ internal sealed class SimContent
             var held = _data.HeldOf(section, index) ?? traits;
             foreach (var word in _data.Words)
                 word.Bake(held, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : [], only: traits);
-            // This prefab's own modifiers (decision 153); those on a word not implemented yet are new, left out (decision 169).
+            // This prefab's own modifiers (decision 153).
             foreach (var modifier in traits.Modifiers)
             {
-                if (modifier.Stat.Shape is not { } word)
-                    continue;
-                var stat = _keys[word.Type][modifier.Stat.Index];
+                var stat = _keys[typeof(StatData)][modifier.Stat.Index];
                 _ownMods[(prefab, stat)] = _ownMods.GetValueOrDefault((prefab, stat)).With(modifier);
             }
         }
         // Decision 161: a prefab with a gauge's stat, its own or inherited, starts each unit at no zone.
         foreach (var gauge in _gauges ?? [])
         {
-            if (!gauge.Stat.IsNone && world.Has<StatValue>(prefab, gauge.Stat))
+            if (world.Has<StatValue>(prefab, gauge.Stat))
                 world.Set(prefab, gauge.Gauge, GaugeZone.None);
         }
         SetBits(world, prefab, @base, section, index);
@@ -1204,8 +1201,7 @@ internal sealed class SimContent
     // anonymous otherwise, so an unusual id never fails a build, in any configuration.
     internal static string Name(string section, string key)
     {
-        // A gauge's key, `needs.hunger`, is one name too (decision 174): `gauges::needs::hunger`.
-        var path = $"{section}::{key.Replace(".", "::", StringComparison.Ordinal)}";
+        var path = $"{section}::{key}";
         return path.Split("::").AsValueEnumerable().All(IsPlainSegment) ? path : "";
     }
 

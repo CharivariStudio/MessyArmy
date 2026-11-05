@@ -77,7 +77,6 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool Single,
         bool Spawns,
         string? KeyedBy,
-        bool Stats,
         string? Scope,
         EquatableArray<string> On,
         EquatableArray<string> Fields,
@@ -130,8 +129,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         var attribute = attributed.Attributes[0];
         var key = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
         bool single = false,
-            spawns = false,
-            stats = false;
+            spawns = false;
         string? keyedBy = null;
         string? scope = null;
         var on = new List<INamedTypeSymbol>();
@@ -145,8 +143,6 @@ public sealed class DataGenerator : IIncrementalGenerator
                 keyedBy = named.Value.Value as string;
             else if (named.Key == "Scope")
                 scope = named.Value.Value as string;
-            else if (named.Key == "Stats" && named.Value.Value is bool stating)
-                stats = stating;
             else if (named.Key == "On" && !named.Value.IsNull)
                 on.AddRange(named.Value.Values.Select(v => v.Value).OfType<INamedTypeSymbol>());
         }
@@ -195,9 +191,7 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         if (isWord && on.Count == 0)
             Report(Diagnostics.NoSections, place, display);
-        if (stats && keyedBy is null)
-            Report(Diagnostics.StatsUnkeyed, place, display);
-        if (isWord && key is "include" or "look" or "modifiers" or "while")
+        if (isWord && key is "include" or "look" or "modifiers" or "while" or "stat" or "margin" or "zones")
             Report(Diagnostics.ReservedWord, place, display, key);
         foreach (var section in on)
         {
@@ -277,7 +271,6 @@ public sealed class DataGenerator : IIncrementalGenerator
             single,
             spawns,
             keyedBy,
-            stats,
             scope,
             new EquatableArray<string>([
                 .. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
@@ -358,7 +351,11 @@ public sealed class DataGenerator : IIncrementalGenerator
             .GetAttributes()
             .Where(a =>
                 a.AttributeClass?.ContainingNamespace?.ToDisplayString() == "Loum.Authoring"
-                && a.AttributeClass.Name is "CountAttribute" or "PercentAttribute" or "RateAttribute"
+                && a.AttributeClass.Name
+                    is "CountAttribute"
+                        or "PercentAttribute"
+                        or "DecimalAttribute"
+                        or "RateAttribute"
             )
             .ToList();
         if (units.Count > 1)
@@ -391,6 +388,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             {
                 "CountAttribute" => "Integer",
                 "PercentAttribute" => "Percent",
+                "DecimalAttribute" => "Decimal",
                 _ => null,
             };
             if (kind is null)
@@ -454,9 +452,17 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
         if (IsAuthoring(type, "Words"))
             return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}Words")}, {Get()})" : null;
-        if (IsAuthoring(type, "Stat")) // decision 160
+        if (type.SpecialType == SpecialType.System_Boolean) // `true` or `false`, as `fixed: false` (decision 284)
         {
             return unit is null
+                ? $"{Ns}Field.Bool<{owner}>(\"{name}\", \"{member}\", {req}, {Set("bool")}, {Get()})"
+                : null;
+        }
+        // Decisions 276 and 297: a stat by its name, optional (a stat a word declares is new until
+        // the word comes, and leaves the field unset).
+        if (IsAuthoring(type, "Stat"))
+        {
+            return unit is null && !required
                 ? $"{Ns}Field.Stat<{owner}>(\"{name}\", \"{member}\", {req}, {Set($"{Ns}Stat")}, {Get()})"
                 : null;
         }
@@ -471,6 +477,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             {
                 "CountAttribute" => "Integer",
                 "PercentAttribute" => "Percent",
+                "DecimalAttribute" => "Decimal",
                 _ => null,
             };
             return kind is null
@@ -594,7 +601,6 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.BakeSignature,
         Diagnostics.SpawnsByHand,
         Diagnostics.BakedKey,
-        Diagnostics.StatsUnkeyed,
         Diagnostics.ReservedWord,
         Diagnostics.BadScope,
         Diagnostics.TooManyFields,
@@ -688,7 +694,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Stats ? ", stats: true" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
+            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

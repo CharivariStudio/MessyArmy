@@ -31,7 +31,7 @@ namespace Loum.Core;
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
     private readonly World _world;
-    private readonly (SimContent.GaugeInfo Info, Query? Query)[] _gauges; // one query each: fixed targets keep it cached
+    private readonly (SimContent.GaugeInfo Info, Query Query)[] _gauges; // one query each: fixed targets keep it cached
     private readonly Events<ZoneChanged> _changes;
     private readonly StatMarks _marks;
     private readonly bool _placing;
@@ -119,7 +119,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _changed = new long[workers.Count];
         _reads = new int[workers.Count][];
         _reads.AsSpan().Fill([]);
-        _gauges = new (SimContent.GaugeInfo, Query?)[gauges.Count];
+        _gauges = new (SimContent.GaugeInfo, Query)[gauges.Count];
         for (var i = 0; i < gauges.Count; i++)
             _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits, type));
         _changes = changes;
@@ -163,16 +163,14 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         }
     }
 
-    // A gauge's query; none for a stat of a word not implemented yet: no unit has it (decision 169).
+    // A gauge's query, its stat its trait's own (decision 286).
     // Grouped by unit type when the content has types (decision 258): a part's group is its type,
     // whose slot an average sums into. Grouped whatever is watched, so the order units are visited
     // in, and their changes published in, never hinges on what a far-away `while` reads: Flecs'
     // group order, the same on every run.
-    private static Query? Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits, Relationship? type)
+    private static Query Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits, Relationship? type)
     {
         var stat = gauge.Stat;
-        if (stat.IsNone)
-            return null;
         var builder = world
             .Query()
             .With<StatValue>(stat, Access.Read) // 0
@@ -202,8 +200,6 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         for (var gauge = 0; gauge < _gauges.Length; gauge++)
         {
             var query = _gauges[gauge].Query;
-            if (query is null)
-                continue;
             ClearSums(gauge); // what a pass that threw left can't count twice
             _workers.Run(query, gauge, _set, this);
             _changes.Merge(); // the other workers' changes after the sim thread's: rows in order

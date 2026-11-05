@@ -13,14 +13,14 @@ namespace Loum.Authoring;
 /// <code>
 /// units.goblin:
 /// units.goblin.is: factions.goblin
-/// units.goblin.traits.needs.hunger:
-/// units.goblin.traits.needs.hunger.decay: 50 every 100
+/// units.goblin.traits.stats.hunger:
+/// units.goblin.traits.stats.hunger.decay: 50 every 100
 /// units.goblin.look.name: text "Goblin"
 /// </code>
 /// </example>
 /// <remarks>
 /// In design mode (decision 226), numbers, rates, conditions and modifiers are printed in their
-/// design units instead, <c>needs.hunger.decay: 0.5 % every 5 s (0.1 %/s)</c>: the trait list's
+/// design units instead, <c>hunger.stat.decay: 0.5 every 5 s (0.1/s)</c>: the trait list's
 /// lines, never the bake's comparison.
 /// </remarks>
 internal sealed class DataDump(GameData data, bool design)
@@ -76,11 +76,7 @@ internal sealed class DataDump(GameData data, bool design)
                     .JoinToString(", ")
             );
         }
-        var modifiers = traits
-            .Modifiers.AsValueEnumerable()
-            .Where(static m => m.Stat.Shape is not null) // a word not implemented yet: new, not data (decision 169)
-            .Select(m => m.Text(Design))
-            .JoinToString("; ");
+        var modifiers = traits.Modifiers.AsValueEnumerable().Select(m => m.Text(Design)).JoinToString("; ");
         if (modifiers.Length > 0)
             Line($"{path}.modifiers", modifiers);
         // Decision 196: each `while` in one line, as the data writes it, then each grants block with its scope (decision 212).

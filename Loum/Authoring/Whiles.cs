@@ -163,10 +163,10 @@ public sealed class ConditionOp
     private static IReadOnlyList<string> TraitKeys(GameData data) =>
         [.. ValueEnumerable.Range(0, data.Ids<TraitEntry>().Length).Select(i => data.KeyAt(typeof(TraitEntry), i))];
 
-    // A leaf's own key and value: `has: furious`, `is: factions.goblin`, `stat: needs.joy, at_least: 8000`.
+    // A leaf's own key and value: `has: furious`, `is: factions.goblin`, `stat: joy, at_least: 8000`.
     private string Leaf(GameData data, bool design)
     {
-        string Bound(long value) => design ? DesignUnits.Percent(value) : DataDump.Number(value);
+        string Bound(long value) => design ? DesignUnits.Stat(value) : DataDump.Number(value);
         var traits = TraitKeys(data);
         return Code switch
         {

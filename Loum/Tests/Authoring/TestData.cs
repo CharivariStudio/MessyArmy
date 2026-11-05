@@ -55,6 +55,9 @@ public partial struct TemplateEntry
     // Names with numbers, empty or not (decision 160's NameMap beyond gauges).
     [Count]
     public NameMap? Tiers;
+
+    // A stat named in a section's field, as a modifier names one (decision 297).
+    public Stat? Watched;
 }
 
 [Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
@@ -118,8 +121,10 @@ public partial struct FaultData
     }
 }
 
-// Stats in %, as gauges read them (decisions 158 to 160): each unit its own value from 0 to 100 %.
-[Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)], Stats = true)]
+// A keyed word baking a stat through Loum's own SetStat, as vitals does: each unit its own value
+// from 0 to 100, for what reads a word's values (merges, trees, the bake). A stat named in the
+// data is a named trait's own (decision 297): `calm: { stat: {...} }`, as the tests write it.
+[Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)])]
 public partial struct MoodData
 {
     [Percent(Min = 0, Max = 100)]
@@ -130,25 +135,6 @@ public partial struct MoodData
 
     private static void Bake(in MoodData mood, WordBake bake) =>
         bake.SetStat(mood.Start, new Limits(0, 10_000, mood.Decay ?? Rate.Never));
-}
-
-// A word of stats whose Bake gives limits past 100 %, which SetStat refuses (decision 160).
-[Word("sparks", KeyedBy = "spark", On = [typeof(UnitEntry)], Stats = true)]
-public partial struct SparkData
-{
-    [Count(Min = 0)]
-    public long Max;
-
-    private static void Bake(in SparkData spark, WordBake bake) =>
-        bake.SetStat(0, new Limits(0, spark.Max, Rate.Never));
-}
-
-// A word of stats with no Bake: a gauge over it would never have a unit.
-[Word("silences", KeyedBy = "silence", On = [typeof(UnitEntry)], Stats = true)]
-public partial struct SilenceData
-{
-    [Count]
-    public long Depth;
 }
 
 // A stat (decision 150), for the stat systems: each unit its own value from 0 to `max`, decaying

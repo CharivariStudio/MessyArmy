@@ -2,8 +2,8 @@ namespace Loum.Authoring;
 
 /// <summary>
 /// The names written in the data, for the language server's completion (decision 81): each
-/// section's entry ids, each keyed word's keys (<c>needs</c>' <c>hunger</c>), the gauges' zones and
-/// each section's <c>look_schema</c> fields. Read from the files as parsed, not from a
+/// section's entry ids, each keyed word's keys (<c>needs</c>' <c>hunger</c>), the named traits with
+/// a stat of their own, their zones and each section's <c>look_schema</c> fields. Read from the files as parsed, not from a
 /// <see cref="GameData"/>, so data with errors, the usual state while typing, still offers its names.
 /// </summary>
 internal sealed class DataIndex
@@ -15,6 +15,7 @@ internal sealed class DataIndex
     private readonly SortedDictionary<string, SortedSet<string>> _wordKeys = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, SortedSet<string>> _lookFields = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _zones = new(StringComparer.Ordinal);
+    private readonly SortedSet<string> _stats = new(StringComparer.Ordinal);
 
     /// <summary>The names of every file's root map, read with <paramref name="shapes"/>.</summary>
     public static DataIndex Of(IEnumerable<DataMap> roots, DataShapes shapes)
@@ -24,7 +25,7 @@ internal sealed class DataIndex
         var keyed = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var word in shapes.Words)
         {
-            if (word.KeyedBy is not null)
+            if (word.KeyedBy is not null && word.Type != typeof(StatData)) // `stats` is a trait's `stat:` for now (decision 296)
                 keyed.Add(word.Key);
         }
         var index = new DataIndex();
@@ -44,8 +45,11 @@ internal sealed class DataIndex
     public IReadOnlyCollection<string> LookFields(string section) =>
         _lookFields.TryGetValue(section, out var keys) ? keys : [];
 
-    /// <summary>Every gauge's zones, each a trait (decision 180), in ordinal order.</summary>
+    /// <summary>Every named trait's stat's zones, each a trait (decision 180), in ordinal order.</summary>
     public IReadOnlyCollection<string> Zones => _zones;
+
+    /// <summary>The named traits with a stat of their own, its name theirs (decision 297), in ordinal order.</summary>
+    public IReadOnlySet<string> Stats => _stats;
 
     private void Add(DataMap root, DataShapes shapes, HashSet<string> keyed)
     {
@@ -53,12 +57,7 @@ internal sealed class DataIndex
         {
             var section = shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Key == key.Text);
             if (section is { Single: false } && value is DataMap entries)
-            {
-                if (section.Grouped)
-                    AddGauges(entries);
-                else
-                    AddEntries(section.Key, entries);
-            }
+                AddEntries(section.Key, entries);
             AddWordKeys(value, keyed, 0);
         }
     }
@@ -75,29 +74,25 @@ internal sealed class DataIndex
             }
             if (key.Text == DataSet.Types && value is DataMap entries)
             {
-                foreach (var (id, _) in entries.Pairs)
+                foreach (var (id, fields) in entries.Pairs)
+                {
                     Set(_entries, section).Add(id.Text);
+                    if (section == TraitEntry.Section.Key && fields is DataMap trait)
+                        AddTrait(id.Text, trait);
+                }
             }
         }
     }
 
-    // `gauges: { needs: { hunger: { zones: { starving: {...} } } } }`: the stat's key and its zones.
-    private void AddGauges(DataMap words)
+    // `hunger: { stat: {...}, zones: { starving: {...} } }`: a stat of its own, and its zones.
+    private void AddTrait(string name, DataMap trait)
     {
-        var zonesKey = GaugeEntry.FieldName(nameof(GaugeEntry.Zones));
-        foreach (var (word, keys) in words.Pairs)
+        if (trait.Get(TraitEntry.StatKey) is not null)
+            _stats.Add(name);
+        if (trait.Get(TraitEntry.FieldName(nameof(TraitEntry.Zones))) is DataMap zones)
         {
-            if (keys is not DataMap stats)
-                continue;
-            foreach (var (stat, gauge) in stats.Pairs)
-            {
-                Set(_wordKeys, word.Text).Add(stat.Text);
-                if (gauge is DataMap fields && fields.Get(zonesKey) is DataMap zones)
-                {
-                    foreach (var (zone, _) in zones.Pairs)
-                        _zones.Add(zone.Text);
-                }
-            }
+            foreach (var (zone, _) in zones.Pairs)
+                _zones.Add(zone.Text);
         }
     }
 

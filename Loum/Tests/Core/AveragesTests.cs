@@ -14,7 +14,7 @@ namespace Loum.Tests.Core;
 public sealed class AveragesTests
 {
     // orc's units feed its average of calm, read by its `while`; elf's isn't watched. sage loses 5
-    // basis points a tick from START; rock and low don't move; boosted reads 10 % over its 50 %.
+    // hundredths a tick from START; rock and low don't move; boosted reads 10 over its 50.
     private const string Text = """
         sim: { ticks_per_second: 20 }
         families:
@@ -26,18 +26,17 @@ public sealed class AveragesTests
             elf: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { moods: { calm: { start: START, decay: { amount: 1, every: 1s } } } } }
-            rock: { is: orc, traits: { moods: { calm: { start: 70 } } } }
-            low: { is: orc, traits: { moods: { calm: { start: 20 } } } }
-            boosted: { is: orc, traits: { moods: { calm: { start: 50 } }, modifiers: [ { stat: moods.calm, flat: 10 } ] } }
-            scout: { is: elf, traits: { moods: { calm: { start: 70 } } } }
+            sage: { is: orc, traits: { include: [ calm ], calm: { stat: { start: START, decay: { amount: 1, every: 1s } } } } }
+            rock: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 70 } } } }
+            low: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 20 } } } }
+            boosted: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 50 } }, modifiers: [ { stat: calm, flat: 10 } ] } }
+            scout: { is: elf, traits: { include: [ calm ], calm: { stat: { start: 70 } } } }
         traits:
           types:
             focus: {}
             other: {}
-        gauges:
-          moods:
             calm:
+              stat: { start: 0, max: 100 }
               margin: 2
               zones:
                 raging: { from: 0 }
@@ -61,7 +60,7 @@ public sealed class AveragesTests
         return new Sim(1, Loaded, start, threads, rowsPerWorker);
     }
 
-    private static Entity Gauge(Sim sim) => sim.Content.PrefabOf(Loaded.Find<GaugeEntry>("moods.calm"));
+    private static Entity Gauge(Sim sim) => sim.Content.GaugeOf(Loaded.Find<TraitEntry>("calm"));
 
     private static Entity Orc(Sim sim) => sim.Content.CompanionOf(Loaded.Find<FactionEntry>("orc"));
 
@@ -113,14 +112,13 @@ public sealed class AveragesTests
                     orc: { is: brute, traits: { while: [ { when: {{when}}, grants: { include: [focus] } } ] } }
                 units:
                   types:
-                    first: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
-                    second: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                    first: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                    second: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 61, decay: { amount: 1, every: 1s } } } } }
                 traits:
                   types:
                     focus: {}
-                gauges:
-                  moods:
                     calm:
+                      stat: { start: 0, max: 100 }
                       margin: 2
                       zones:
                         raging: { from: 0 }
@@ -182,7 +180,7 @@ public sealed class AveragesTests
             .Spawn(data.Find<UnitEntry>("low"), 3)
             .Spawn(data.Find<UnitEntry>("scout"), 2);
         using var sim = new Sim(1, data, start);
-        var gauge = sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm"));
+        var gauge = sim.Content.GaugeOf(data.Find<TraitEntry>("calm"));
         TemplateAverage Of(Entity companion) => sim.World.Get<TemplateAverage>(companion, gauge);
 
         sim.Step();
@@ -230,7 +228,7 @@ public sealed class AveragesTests
     [Fact]
     public void A_template_keeps_its_zone_within_the_margin_then_leaves_it()
     {
-        // sage alone: 61 %, then 5 basis points less a tick; serene holds down to 58 %.
+        // sage alone: 61, then 5 hundredths less a tick; serene holds down to 58.
         using var sim = New(("sage", 1));
         var changes = Watch(sim);
         var left = false;
@@ -312,7 +310,7 @@ public sealed class AveragesTests
             watched,
             sim.World.Has<TemplateAverage>(
                 sim.Content.CompanionOf(data.Find<FactionEntry>("elf")),
-                sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm"))
+                sim.Content.GaugeOf(data.Find<TraitEntry>("calm"))
             )
         );
     }

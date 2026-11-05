@@ -7,8 +7,8 @@
 # - A section of entries writes them under `types:` (decision 285). Beside it, `look_schema:`
 #   (what each entry shows) and `traits:`, the section's own words, which every entry of the
 #   section holds, just above the entry in its chain.
-# - What a level writes itself wins, field by field (decisions 278 and 292 to 294): a unit writing
-#   only a need's `decay` keeps the `start` its section's block or its chain gives. A rate is one
+# - What a level writes itself wins, field by field (decisions 278 and 292 to 294): a unit tuning
+#   only a need's `decay` keeps the `start` the need itself gives. A rate is one
 #   value, written whole; a map keyed by ids or names merges key by key. Every entry's words end up
 #   whole: a required field no level of its chain writes is an error. Modifiers add up.
 #     units:
@@ -17,14 +17,17 @@
 #       types:
 #         goblin: { look: { ... }, is: goblin, traits: { ... } }
 #   Named traits (`traits:`) have entries under `types:` too, and no section block (decision 291).
-#   `gauges:` keeps its shape: a gauge per stat, under its word.
 #
 # Hosts and traits
 # - Keys are snake_case ids, unique within their section across all files. The loader numbers
 #   them in ordinal order.
 # - `traits` is a map keyed by word, so a host has each word at most once.
-# - Each word says which sections it may appear in (`needs` on units); written anywhere else, it's
+# - Each word says which sections it may appear in (`mobile` on units); written anywhere else, it's
 #   listed as not implemented yet there.
+# - `include: [hunger]` brings a named trait; a key with a named trait's name tunes one the level
+#   has, through its own `include` or a level above's: `hunger: { stat: { decay: ... } }`,
+#   merged field by field (decision 283). A tune of a trait the level doesn't have is left out,
+#   with a warning (decision 281). A named trait isn't named like a word.
 # - `is: id` is inheritance: a unit is a faction, a faction is a family, a resource is a
 #   category, a request is a template.
 #   Families, factions, units, categories and resources are linked at runtime (Parent chain): a
@@ -56,7 +59,7 @@
 #   storages. The load's total weight (sum of resource `weight` x amount) stays <= carrier.weight.
 #   No carrier: the unit can't pick anything up. Every resource needs a weight >= 1.
 # - `edible: { nutrition }` lets a unit eat the resource: it adds `nutrition` (%) to the eater's
-#   needs.hunger, then `on_eaten` fires (subject: the eater) for anything extra. The `food`
+#   hunger, then `on_eaten` fires (subject: the eater) for anything extra. The `food`
 #   category carries the default; a resource's own `edible` replaces it (found first in the chain).
 #   Raw food (`ingredient`) isn't edible: it has to be cooked by a producer first.
 #   Edible food lives on the ground, never in storage: a producer drops it next to itself, no unit
@@ -97,9 +100,9 @@
 #   gauge leaves its work, walks to the nearest free building that restores it, and stays until
 #   the need is full (100). Hunger works the same way with food on the ground (see `edible`).
 #   It first finishes its current action (a carry, a work cycle). With several needs low, it
-#   takes the lowest first (tie: the order in its `needs`), then checks again when that one is
+#   takes the lowest first (tie: the order of its includes), then checks again when that one is
 #   full.
-#   A need missing from a unit's `needs` doesn't exist for it: no decay, no gauge, no requests
+#   A need a unit doesn't include doesn't exist for it: no decay, no zones, no requests
 #   (skeletons have no hunger, so they never eat, starve or ask to be fed).
 # - `drain: [{ stat, amount, every }]` takes `amount` from a stat with a current value every
 #   `every` (a Rate); usually granted by `while` (a starving unit loses health).
@@ -136,14 +139,15 @@
 #   Amount      10  or  { min: 3, max: 6 }            a number, or random in range (inclusive)
 #   Duration    500ms, 30s, 5m                        converted to ticks
 #   Rate        { amount: 1, every: 10s }             `amount` once per `every`
-#   Stat        a path on the host: trait.field (combatant.attack, builder.rate, needs.hunger)
+#   Stat        a named trait's own stat, by its name (hunger; decisions 276 and 297); a word's
+#               stat, word.field (combatant.attack, builder.rate), comes with its first user
 #   Modifier    { stat, flat } or { stat, percent }   + optional scope
 #   Condition   { has: happy }                        the subject has the trait: from its
 #                                                     chain, an include, or a zone it's in
 #               { min: satisfied, max: happy }        a range of one gauge's zones; each bound
 #                                                     optional
-#               { stat: needs.hunger, below: 20 }     a stat's value as read against a bound:
-#               { stat: needs.joy, at_least: 80 }     `below` excludes it, `at_least` includes
+#               { stat: hunger, below: 20 }           a stat's value as read against a bound:
+#               { stat: joy, at_least: 80 }           `below` excludes it, `at_least` includes
 #                                                     it; optional `margin` (decisions 202, 207)
 #               { recruited: orc }                    the faction is in the camp
 #               { is: factions.goblin }               it is in the subject's chain (its
@@ -166,14 +170,14 @@
 #
 # Design units vs sim units
 # - Values are written in design units and converted once, at load time, to integer sim units:
-#     percent, 0-100 (needs)            basis points, 0-10000       x 100
+#     a stat, two decimals (needs)      hundredths                  x 100
 #     Duration                          ticks                       x sim.ticks_per_second
 #     tiles, tiles per second           milli-tiles per tick        x 1000 / ticks_per_second
 #     counts, health, attack, points    same integer                x 1
 # - Numbers are parsed as decimal. A value that doesn't convert to a whole number of sim units is
 #   a load error, never rounded (0.33s at 20 ticks/s is rejected).
 # - Rates applied every tick are a plain number per second (mobile.speed, builder.rate,
-#   harvester.rate); a Rate (needs decay) is spread evenly over its `every`: `amount` in total,
+#   harvester.rate); a Rate (a stat's decay) is spread evenly over its `every`: `amount` in total,
 #   a little each tick, so values move continuously.
 #
 # Modifiers
@@ -182,19 +186,22 @@
 #   Flats and percents are each summed first, so order never matters. The percent sum is clamped
 #   to >= -100; the division truncates toward zero (C# integer division).
 #
-# Gauges
-# - A gauge splits a stat into zones. It is written under the stat's word and key
-#   (`gauges: { needs: { hunger: {...} } }` is needs.hunger's gauge), so no `stat:`, and a stat
-#   has at most one gauge. Each zone gives its lower bound, `from`, and runs to the next one, so a
-#   host is always in exactly one zone; the first must be the stat's minimum.
+# Stats and zones
+# - A named trait may declare a stat of its own (decisions 277, 284 and 297): `stat: { start, min,
+#   max, decay, fixed }`, a number with at most two decimals, from `min` (0 unless written) to
+#   `max` (no top unless written), starting at `start`, losing `decay`. Its bounds are fixed:
+#   modifiers move its limits within them, unless `fixed: false`. A unit holding the trait holds
+#   the stat; it's named by the trait's name (`hunger`, `hunger.decay` for a modifier).
+# - Its `zones` split it (decision 286). Each zone gives its lower bound, `from`, and runs to the
+#   next one, so a unit is always in exactly one zone; the first is the stat's minimum.
 # - `margin` stops flickering: up a zone at the bound, back down only `margin` below it.
 # - Each zone is a trait, written in the zone beside its `from`: its `look` (by `traits`'
-#   look_schema) and its words, as a named trait's (`include` too). A host in the zone has the
+#   look_schema) and its words, as a named trait's (`include` too). A unit in the zone has the
 #   trait, and loses it on leaving: this is how needs move happiness (a starving unit gets -20
 #   while it starves). Request outcomes add on top. A zone's trait can't be included elsewhere,
-#   and holds only what a host can gain in play (`modifiers` for now).
+#   and holds only what a unit can gain in play (`modifiers` for now).
 # - Zone names and trait ids are unique together. Faction happiness is not authored: it is the
-#   average of its living units' needs.happiness (modifiers included).
+#   average of its living units' happiness (modifiers included).
 #
 # Events and effects
 # - `on_<event>:` is a list of effects, run once, in order, when the event happens. It sits next
@@ -209,7 +216,7 @@
 #   or to `scope`. Any effect also takes `chance` (%): it only happens that often.
 #     add: { stat | resource | relation, amount: Amount }   one-shot change of the current
 #                                    value; it then moves on its own (decay, ...). Stats with a
-#                                    current value only (needs, health). Resources go to or from
+#                                    current value only (a trait's stat, health). Resources go to or from
 #                                    camp storage; relation: a faction id or `chosen` (the issuer
 #                                    of the option picked instead)
 #     add: Modifier                  { stat, flat } or { stat, percent }: a permanent modifier,
@@ -274,87 +281,6 @@ start:
   factions: 2                     # how many factions the player picks; each brings its recruits
   resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value
 
-gauges:
-  # Each zone is a trait (decision 180): a unit in it has the trait's words, and its `look` is
-  # what the player sees. TODO: names, descriptions and all values.
-  needs:
-    happiness:
-      margin: 2                   # %; TODO: value
-      zones:                      # `from`: each zone's lower bound, in %
-        furious: { from: 0, look: { name: Furious, description: "" } }             # 0 to 10
-        dissatisfied: { from: 10, look: { name: Dissatisfied, description: "" } }  # 10 to 40
-        neutral: { from: 40, look: { name: Neutral, description: "" } }           # 40 to 60
-        satisfied: { from: 60, look: { name: Satisfied, description: "" } }       # 60 to 90
-        happy: { from: 90, look: { name: Happy, description: "" } }               # 90 to 100
-
-    hunger:
-      margin: 2                   # %; TODO: value
-      zones:                      # TODO: thresholds
-        starving:                 # 0 to 20
-          from: 0
-          look: { name: Starving, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -20 } ]
-          drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
-        hungry:                   # 20 to 50
-          from: 20
-          look: { name: Hungry, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -5 } ]
-        fed: { from: 50, look: { name: Fed, description: "" } }            # 50 to 100
-
-    # Each zone of a need's gauge below may grant mood. TODO: all values.
-
-    sleep:
-      margin: 2
-      zones:
-        exhausted:
-          from: 0
-          look: { name: Exhausted, description: "" }
-          modifiers:
-            - { stat: needs.happiness, flat: -10 }
-            - { stat: builder.rate, percent: -50 }      # works at half speed
-        tired: { from: 20, look: { name: Tired, description: "" } }
-        rested:
-          from: 50
-          look: { name: Rested, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: 5 } ]
-
-    heat:
-      margin: 2
-      zones:
-        freezing:
-          from: 0
-          look: { name: Freezing, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -15 } ]
-          drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
-        cold:
-          from: 20
-          look: { name: Cold, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -5 } ]
-        warm: { from: 50, look: { name: Warm, description: "" } }
-
-    hygiene:
-      margin: 2
-      zones:
-        filthy:
-          from: 0
-          look: { name: Filthy, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -10 } ]
-        dirty: { from: 20, look: { name: Dirty, description: "" } }
-        clean: { from: 50, look: { name: Clean, description: "" } }
-
-    joy:
-      margin: 2
-      zones:
-        miserable:
-          from: 0
-          look: { name: Miserable, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: -10 } ]
-        bored: { from: 20, look: { name: Bored, description: "" } }
-        content:
-          from: 50
-          look: { name: Content, description: "" }
-          modifiers: [ { stat: needs.happiness, flat: 5 } ]
-
 traits:                           # named traits (decisions 165 to 167); a zone's trait follows this schema too
   look_schema:
     name: text
@@ -362,17 +288,111 @@ traits:                           # named traits (decisions 165 to 167); a zone'
     icon: texture
 
   types:
+    # Needs (decision 277): each a named trait with a stat of its own (decision 297), from 0 to
+    # 100, split into zones (decision 286). Each zone is a trait (decision 180): a unit in it has
+    # the trait's words, and its `look` is what the player sees. A level that has a need tunes its
+    # stat by the need's name, `hunger: { stat: { decay: ... } }` (decision 283). TODO: names,
+    # descriptions and all values.
+    happiness:
+      look: { name: Happiness, description: "" }
+      stat: { start: 50, max: 100 }
+      margin: 2                     # TODO: value
+      zones:                        # `from`: each zone's lower bound
+        furious: { from: 0, look: { name: Furious, description: "" } }             # 0 to 10
+        dissatisfied: { from: 10, look: { name: Dissatisfied, description: "" } }  # 10 to 40
+        neutral: { from: 40, look: { name: Neutral, description: "" } }           # 40 to 60
+        satisfied: { from: 60, look: { name: Satisfied, description: "" } }       # 60 to 90
+        happy: { from: 90, look: { name: Happy, description: "" } }               # 90 to 100
+
+    # Each zone of a need below may grant mood. TODO: all values.
+
+    hunger:
+      look: { name: Hunger, description: "" }
+      stat: { start: 100, max: 100 }
+      margin: 2                     # TODO: value
+      zones:                        # TODO: thresholds
+        starving:                   # 0 to 20
+          from: 0
+          look: { name: Starving, description: "" }
+          modifiers: [ { stat: happiness, flat: -20 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
+        hungry:                     # 20 to 50
+          from: 20
+          look: { name: Hungry, description: "" }
+          modifiers: [ { stat: happiness, flat: -5 } ]
+        fed: { from: 50, look: { name: Fed, description: "" } }            # 50 to 100
+
+    sleep:
+      look: { name: Sleep, description: "" }
+      stat: { start: 100, max: 100 }
+      margin: 2
+      zones:
+        exhausted:
+          from: 0
+          look: { name: Exhausted, description: "" }
+          modifiers:
+            - { stat: happiness, flat: -10 }
+            - { stat: builder.rate, percent: -50 }      # works at half speed
+        tired: { from: 20, look: { name: Tired, description: "" } }
+        rested:
+          from: 50
+          look: { name: Rested, description: "" }
+          modifiers: [ { stat: happiness, flat: 5 } ]
+
+    heat:
+      look: { name: Heat, description: "" }
+      stat: { start: 50, max: 100 }   # TODO: weather?
+      margin: 2
+      zones:
+        freezing:
+          from: 0
+          look: { name: Freezing, description: "" }
+          modifiers: [ { stat: happiness, flat: -15 } ]
+          drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
+        cold:
+          from: 20
+          look: { name: Cold, description: "" }
+          modifiers: [ { stat: happiness, flat: -5 } ]
+        warm: { from: 50, look: { name: Warm, description: "" } }
+
+    hygiene:
+      look: { name: Hygiene, description: "" }
+      stat: { start: 100, max: 100, decay: { amount: 1, every: 10s } }   # TODO: rate
+      margin: 2
+      zones:
+        filthy:
+          from: 0
+          look: { name: Filthy, description: "" }
+          modifiers: [ { stat: happiness, flat: -10 } ]
+        dirty: { from: 20, look: { name: Dirty, description: "" } }
+        clean: { from: 50, look: { name: Clean, description: "" } }
+
+    joy:
+      look: { name: Joy, description: "" }
+      stat: { start: 100, max: 100 }  # each unit its own decay
+      margin: 2
+      zones:
+        miserable:
+          from: 0
+          look: { name: Miserable, description: "" }
+          modifiers: [ { stat: happiness, flat: -10 } ]
+        bored: { from: 20, look: { name: Bored, description: "" } }
+        content:
+          from: 50
+          look: { name: Content, description: "" }
+          modifiers: [ { stat: happiness, flat: 5 } ]
+
     berserk:                        # granted to brutes while furious (families.brute)
       look: { name: Berserk, description: "" }
       modifiers: [ { stat: combatant.attack, percent: 20 } ]   # TODO: value
 
     cheerful:                       # granted to each goblin while its joy is at least 90 % (factions.goblin)
       look: { name: Cheerful, description: "" }
-      modifiers: [ { stat: needs.happiness, flat: 5 } ]          # TODO: value
+      modifiers: [ { stat: happiness, flat: 5 } ]          # TODO: value
 
     fear:                           # granted to skeletons while their faction is furious (factions.skeleton)
       look: { name: Afraid, description: "" }
-      modifiers: [ { stat: needs.joy.decay, percent: 50 } ]     # TODO: value; joy drains faster
+      modifiers: [ { stat: joy.decay, percent: 50 } ]           # TODO: value; joy drains faster
 
 families:                         # keys match Messy.Core.Enums.FamilyType
   look_schema:                    # what each entry shows (decision 97)
@@ -391,7 +411,7 @@ families:                         # keys match Messy.Core.Enums.FamilyType
         modifiers:
           - { stat: combatant.attack, percent: 10 }          # TODO: value
         while:
-          - when: { has: furious }        # an existing zone (needs.happiness): brutes rage when furious
+          - when: { has: furious }        # an existing zone (happiness): brutes rage when furious
             grants: { include: [berserk] }
 
     worker:
@@ -419,7 +439,7 @@ families:                         # keys match Messy.Core.Enums.FamilyType
         color: "#64A064"            # TODO: placeholder
       traits:
         modifiers:
-          - { stat: awareness, flat: 1 }   # TODO: no trait has `awareness` yet; maybe explorer.reveal_radius
+          - { stat: explorer.reveal_radius, flat: 1 }   # TODO: no word has it yet; awareness?
         lucky_expedition: { percent: 25 }
         lucky_loot: { source: expedition, percent: 25 }
         on_enter_happy: []           # TODO: effects; unit's own zone, or on_faction_enter_happy?
@@ -458,11 +478,11 @@ factions:
       recruits: { goblin: 3 }            # TODO: value (decision 74)
       traits:
         on_shit:                     # goblins enjoy it
-          - add: { stat: needs.happiness, amount: 5 }
+          - add: { stat: happiness, amount: 5 }
         on_faction_enter_furious:    # TODO: which faction does what
           - kill: { building: any, count: 2, scope: camp }   # they break stuff
         while:
-          - when: { stat: needs.joy, at_least: 90, margin: 2 }   # a threshold (decision 213), each goblin its own
+          - when: { stat: joy, at_least: 90, margin: 2 }   # a threshold (decision 213), each goblin its own
             grants: { include: [cheerful] }
 
     orc:
@@ -499,10 +519,7 @@ units:
     builder: { rate: 20 }                       # construction points per second
     slots: { equipment: 3 }
     harvester: { rate: 20 }                     # harvest points per second; TODO: value
-    needs:                                      # all in %, 0-100; a unit writes only what differs, field by field (decision 292)
-      happiness: { start: 50 }
-      hygiene: { start: 100, decay: { amount: 1, every: 10s } }      # TODO: rate
-      joy: { start: 100 }                       # each unit its own decay
+    include: [happiness, hygiene, joy]          # every unit's needs; a unit tunes only what differs, field by field (decision 292)
 
   types:
     skeleton:
@@ -515,9 +532,8 @@ units:
         combatant: { attack: 10 }
         mobile: { speed: 2.5 }                      # tiles per second; TODO: value
         respawn: { max_deaths: 3 }
-        needs:
-          happiness: { start: 100 }
-          joy: { decay: { amount: 1, every: 5s } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
+        happiness: { stat: { start: 100 } }
+        joy: { stat: { decay: { amount: 1, every: 5s } } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
         carrier: { weight: 20 }                     # max load; TODO: value
 
     goblin:
@@ -529,11 +545,11 @@ units:
         destructible: { health: 100, defense: 10 }
         combatant: { attack: 10 }
         mobile: { speed: 2.5 }
-        needs:
-          hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
-          sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { decay: { amount: 0.5, every: 10s } }       # TODO: rate
-          heat: { start: 50, decay: { amount: 0.5, every: 10s } }       # TODO: rate; weather?
+        include: [hunger, sleep, heat]
+        hunger: { stat: { decay: { amount: 0.5, every: 5s } } }
+        sleep: { stat: { decay: { amount: 0.5, every: 5s } } }
+        joy: { stat: { decay: { amount: 0.5, every: 10s } } }      # TODO: rate
+        heat: { stat: { decay: { amount: 0.5, every: 10s } } }     # TODO: rate
         carrier: { weight: 20 }
         digests: { after: 1m, waste: poop }         # TODO: value
 
@@ -546,11 +562,11 @@ units:
         destructible: { health: 200, defense: 20 }
         combatant: { attack: 15 }
         mobile: { speed: 1.5 }
-        needs:
-          hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
-          sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { decay: { amount: 0.5, every: 10s } }
-          heat: { start: 50, decay: { amount: 0.5, every: 10s } }
+        include: [hunger, sleep, heat]
+        hunger: { stat: { decay: { amount: 1, every: 5s } } }      # eats twice as fast
+        sleep: { stat: { decay: { amount: 0.5, every: 5s } } }
+        joy: { stat: { decay: { amount: 0.5, every: 10s } } }
+        heat: { stat: { decay: { amount: 0.5, every: 10s } } }
         carrier: { weight: 40 }
         digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
 
@@ -563,11 +579,11 @@ units:
         destructible: { health: 200, defense: 20 }
         combatant: { attack: 15 }
         mobile: { speed: 1.5 }
-        needs:
-          hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
-          sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { decay: { amount: 0.5, every: 10s } }
-          heat: { start: 50, decay: { amount: 0.5, every: 10s } }
+        include: [hunger, sleep, heat]
+        hunger: { stat: { decay: { amount: 1, every: 5s } } }      # eats twice as fast
+        sleep: { stat: { decay: { amount: 0.5, every: 5s } } }
+        joy: { stat: { decay: { amount: 0.5, every: 10s } } }
+        heat: { stat: { decay: { amount: 0.5, every: 10s } } }
         carrier: { weight: 40 }
         digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
 
@@ -789,7 +805,7 @@ map_objects:                      # placed by the level, the map generator or a 
           radius: 2                                 # TODO: value
           only_if: { not: { is: factions.goblin } } # goblins don't mind
           grants:
-            drain: [ { stat: needs.hygiene, amount: 1, every: 5s } ]   # TODO: rate
+            drain: [ { stat: hygiene, amount: 1, every: 5s } ]   # TODO: rate
         on_empty:
           - kill: {}
 
@@ -826,7 +842,7 @@ director:
   prefer_competing: 70                          # % chance to offer requests that compete together
 #  forget_after: 2m                              # a proposed request never offered is dropped
 #  on_ignore:
-#    - add: { stat: needs.happiness, amount: -5, scope: camp }
+#    - add: { stat: happiness, amount: -5, scope: camp }
 
 resources:
   types:
@@ -943,7 +959,7 @@ resources:
       weight: 1                     # TODO
       rarity: 0                     # TODO
       traits:
-        edible: { nutrition: 20 }   # % of needs.hunger restored when eaten
+        edible: { nutrition: 20 }   # hunger restored when eaten, out of 100
 
     iron_sword:
       name: ""
@@ -972,24 +988,24 @@ resources:
             grants:
               scope: factions.goblin  # every goblin gets it, whoever owns the building
               modifiers:
-                - { stat: needs.happiness, flat: 10 }
+                - { stat: happiness, flat: 10 }
 
 templates:
   types:
     need:                                         # a unit asks for something it needs
       tone: malus
       deadline: 2m
-      on_success: [ add: { stat: needs.happiness, amount: 10 } ]
-      on_fail: [ add: { stat: needs.happiness, amount: -20 } ]
-      on_decline: [ add: { stat: needs.happiness, amount: -10 } ]
+      on_success: [ add: { stat: happiness, amount: 10 } ]
+      on_fail: [ add: { stat: happiness, amount: -20 } ]
+      on_decline: [ add: { stat: happiness, amount: -10 } ]
 
     faction_wish:                                 # a whole faction asks for something
       tone: malus
       deadline: 3m
-      on_success: [ add: { stat: needs.happiness, amount: 15 } ]
-      on_fail: [ add: { stat: needs.happiness, amount: -15 } ]
+      on_success: [ add: { stat: happiness, amount: 15 } ]
+      on_fail: [ add: { stat: happiness, amount: -15 } ]
       on_decline:
-        - add: { stat: needs.happiness, amount: -5 }
+        - add: { stat: happiness, amount: -5 }
         - add: { relation: chosen, amount: -10 }   # jealous of who you picked
 
     opportunity:                                  # a chance offered to the camp; declining just loses it
@@ -1010,7 +1026,7 @@ requests:
       goal: { reach: { min: fed } }               # the unit found food on the ground and ate
       competes_for: [food]
       on_decline:                                  # replaces need's on_decline
-        - add: { stat: needs.happiness, amount: -10 }
+        - add: { stat: happiness, amount: -10 }
         - offer: { request: feed_me_desperate, after: 1m }   # comes back worse
 
     feed_me_desperate:
@@ -1020,7 +1036,7 @@ requests:
       goal: { reach: { min: fed } }
       deadline: 1m
       competes_for: [food]
-      on_success: [ add: { stat: needs.happiness, amount: 5 } ]
+      on_success: [ add: { stat: happiness, amount: 5 } ]
       on_fail: [ leave: {} ]
       on_decline: [ leave: {} ]
 
@@ -1042,7 +1058,7 @@ requests:
       goal: { deliver: { food: 5 } }              # supplies for the trip
       competes_for: [food]
       on_success: [ add: { resource: iron, amount: 15 } ]
-      on_fail: [ add: { stat: needs.happiness, amount: -5 } ]
+      on_fail: [ add: { stat: happiness, amount: -5 } ]
 
     more_storage:
       name: ""
@@ -1053,7 +1069,7 @@ requests:
       goal: { build: { warehouse: 1 } }
       deadline: 10m
       competes_for: [wood]
-      on_success: [ add: { stat: needs.happiness, amount: 5, scope: camp } ]
+      on_success: [ add: { stat: happiness, amount: 5, scope: camp } ]
       on_fail: []                                  # TODO
 
     recruit_orcs:
@@ -1115,4 +1131,4 @@ requests:
       description: ""
       on_success:
         - kill: { unit: goblin, count: 1, pick: weakest }
-        - add: { stat: needs.happiness, amount: -20 }
+        - add: { stat: happiness, amount: -20 }

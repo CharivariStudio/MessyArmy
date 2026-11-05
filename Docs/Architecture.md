@@ -2432,7 +2432,7 @@ back into C# everywhere.
   decision 276's form (`berserk.rage`); `start`, `min`, `max` and `decay` are a stat's fields,
   never a stat's name. A type has a need by holding its trait: a skeleton without `hunger` has no
   hunger. A block may write a named trait with values as it writes a word, `orc: { traits: {
-  hunger: { decay: { amount: 1, every: 5s } } } }`, what it doesn't write coming from above
+  hunger: { stat: { decay: { amount: 1, every: 5s } } } } }` (decision 297), what it doesn't write coming from above
   (decision 278): named traits and words are written the same way, and decision 167's "no
   parameters at first" goes. `include` still brings a named trait, and a key tunes one the level
   has (decision 283). Set aside: modifiers on the trait's stat (no way to set where a value starts, and the
@@ -2700,6 +2700,67 @@ back into C# everywhere.
   replaced fields marked inside its text (a mark no presenter can style, a line replaced only when
   all its fields are) and a line per word or key showing what the entry holds, each field's source
   beside it (the replaced values gone from view, lines no longer what each level wrote).
+- **Needs become traits first, on Loum's own stats; the rest of the stat model waits for its
+  users** (decided 2026-11-05, decision 296; d1-3's first question; reorders decision 292's plan).
+  d1-3 builds what needs as traits use: a named trait declaring its own stat and its zones
+  (decisions 277, 284 and 286) and a key tuning a named trait (decision 283); `gauges:` and the
+  keyed stat words (`Stats = true`, Messy's `needs` among them) retire, `GD.yaml`'s needs and the
+  test game's stat words moving into traits, once. The rest of decisions 276 and 284 comes with
+  its first user: stats a word declares (`[Stat]`, `combatant.attack`, when combat is ported), an
+  entry's or a trait's other `stats:` (`mana`, `berserk.rage`), and d1-6's linked stats in play.
+  Set aside: the stat model first, needs as traits after (its forms with no user in `GD.yaml`, or
+  needs and gauges migrated twice) and both in one step (the largest step, one review for all).
+  Built in d1-3 as: Loum's own keyed word `stats` (`StatData`: `start`, `min`, `max`, `decay`,
+  `fixed`, a new `UnitKind.Decimal` and `bool` field kind), keyed by the stat's name and on any
+  section, never written by its key yet (`stats:` is new, decision 296); `TraitEntry` gains
+  `margin` and `zones`, its zones checked against its stat (the first at its `min`). A gauge is a
+  named trait with zones (`GameData.Gauges`, in the traits' order), its entity a plain one
+  (`SystemSetup.GaugeOf`; `EntityOf`, which served the gauge prefabs, goes), its stat the trait's own key; `GaugeEntry`, grouped sections and
+  their handles are gone. A stat is named by its trait, `hunger`, `hunger.decay`; `x.y` naming a
+  word with code is an error, one with none new, and a name no trait gives a stat an error with
+  the closest. A tune is bound at load (`GameData.BindTunes`): the level, a level above or its
+  section's block includes the trait (a block: itself, or above every entry holding it; a named
+  trait: its own includes), else it's a warning and left out before the includes are expanded; a
+  tune of a trait with no stat, or writing `zones` or `margin`, is an error, and its other keys
+  are new. A named trait isn't named like a word or a reserved key (`stat`, `margin` and `zones`
+  join LOUM1219). Each entry's held stats are checked (`min` not above `max`, `start` within
+  them). `Limits.Fixed` clamps the computed limits to the bounds written unless `fixed: false`.
+  `Stats = true`, `WordShape.Stats`, LOUM1218 and Messy's `NeedData` retire; `WordBake.SetStat`
+  becomes Loum's own. The trait tree and messages show a stat as written, `hunger.stat.start: 100`,
+  with no unit; `run`'s columns are each stat's average and each gauge's zones, `hunger zones`.
+  The test game keeps `moods` as a plain keyed word; its stats in conditions and zones moved to
+  named traits.
+- **A trait's own stat is written under `stat:`, in its definition and in a tune** (decided
+  2026-11-05, decision 297; d1-3's second question; amends decision 277's tune example). `hunger:
+  { look: {...}, stat: { start: 100, max: 100, decay: {...} }, margin: 2, zones: {...} }`, and a
+  level tunes it the same way, `hunger: { stat: { decay: { amount: 1, every: 5s } } }`, merged
+  field by field (decision 278). So a stat has one shape wherever it's declared (a trait's
+  `stat:`, later an entry's `stats: { mana: {...} }` or a word's stat field), `stat` is one
+  reserved key, and a stat's fields stay apart from the trait's words. Its paths stay the
+  stat's: `hunger`, `hunger.decay`. Set aside: the stat's fields at the trait's top level
+  (`start`, `min`, `max`, `decay`, `fixed` reserved from words, a trait's stat mixed with its words,
+  and written otherwise than a stat in `stats:`) and `stat:` in the definition but flat in a tune
+  (a tune no longer the definition's shape, the merge needing a mapping). Built in d1-3: the
+  reader reads a named trait's `stat:` and a tune's as the value of `stats` under the trait's
+  name, so the definition and its tunes merge as any keyed word's values do (decision 292).
+- **A trait that tunes another wins over it in a level's includes** (decided 2026-11-05,
+  decision 298; d1-3's third question, from its review; amends decision 165's collision). A level
+  writing `include: [ calm, soothing ]`, `soothing` including `calm` and tuning its `start`, gets
+  `soothing`'s value: of two values for one field, the one from a trait reaching the other's
+  through its includes is the more specific, and wins, as a level's own fields win over its
+  includes (decision 278). It's decided by where each value comes from, so `calm` carried in a
+  bundle (`include: [ needs, soothing ]`, `needs` including `calm`) or a tune deeper in a trait
+  (`soothing` included by `deep`) follows the same rule. Two included values for one field stay
+  an error when neither comes from a trait reaching the other's (`soothing` and `angry` both
+  tuning `calm`), and so do two includes each winning a field of the other's (each tuning what
+  the other brings), since a level's includes merge in one order: write it in the level. So
+  `include: [ hunger, glutton ]` works as "have hunger" twice should, the tune `glutton` carries
+  applying (decision 283). Built in d1-3: a level's includes merge in an order where, for each
+  field two of them write, the one holding the more specific value comes first, each placed
+  just before the first that waits for it, otherwise in the order written; each field is kept
+  from the first, and the trait tree lists them in that order. Set
+  aside: keeping the error (the designer dropping `calm` from the list, or writing the field in the
+  level: an error for what reads as one intent).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

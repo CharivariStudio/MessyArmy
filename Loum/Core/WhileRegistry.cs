@@ -38,7 +38,7 @@ internal sealed class WhileRegistry
         /// <summary>The traits it grants the subject, as bits of <see cref="TraitBits.Own"/>; empty for a zone's.</summary>
         public ulong[] Granted { get; init; } = [];
 
-        /// <summary>The block writing it, by section and index; a zone's has none.</summary>
+        /// <summary>The block writing it, by section and index, a section's own block at index -1 (decision 285); a zone's has none.</summary>
         public (Type? Section, int Index) Writer { get; init; } = (null, -1);
 
         /// <summary>A written one's rule, for the inspector's line; null for a zone's.</summary>

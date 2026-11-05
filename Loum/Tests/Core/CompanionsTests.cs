@@ -18,18 +18,23 @@ public sealed class CompanionsTests
     private const string Data = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
-          elf: { traits: {} }
+          types:
+            brute: { traits: {} }
+            elf: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          grunt: { is: orc, traits: { moods: { calm: { start: 50 } } } }
+          types:
+            grunt: { is: orc, traits: { moods: { calm: { start: 50 } } } }
         templates:
-          a: { is: b }
-          b: { is: c }
-          c: {}
+          types:
+            a: { is: b }
+            b: { is: c }
+            c: {}
         traits:
-          focus: {}
+          types:
+            focus: {}
         gauges:
           moods:
             calm: { zones: { low: { from: 0 } } }

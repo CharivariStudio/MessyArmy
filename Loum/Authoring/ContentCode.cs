@@ -134,6 +134,14 @@ internal sealed partial class ContentCode
                     );
                 }
             }
+            // Decision 285: the section's own block, which the builder folds into each entry as the load does.
+            if (data.BlockOf(table.Shape.Type) is { } block)
+            {
+                text.Append(
+                    CultureInfo.InvariantCulture,
+                    $"            {Builder}.Block<{TypeName(table.Shape.Type)}>({code.Traits(block)});\n"
+                );
+            }
         }
         text.Append(CultureInfo.InvariantCulture, $"            return {Builder}.Build();\n");
         text.Append("        }\n    }\n");

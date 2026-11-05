@@ -119,10 +119,17 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             Gauge(rest, valueOf, items);
             return;
         }
+        // Decision 285: the section's entries under `types:`, beside its own block and look schema.
+        var block = shape.HoldsBlock;
         if (rest.Length == 0)
         {
             if (valueOf is null)
+            {
+                items.Add(Keyword(DataSet.Types, "the section's entries, each keyed by its id (decision 285)"));
                 items.Add(Keyword(DataIndex.LookSchema, "the fields each entry's `look` has (decision 97)"));
+                if (block)
+                    items.Add(Keyword(DataSet.Block, "the words every entry of the section holds (decision 285)"));
+            }
             return;
         }
         if (rest[0] == DataIndex.LookSchema)
@@ -131,13 +138,21 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 items.AddRange(Looks.Types.AsValueEnumerable().Select(t => Name(t, "a look field's type")).ToArray());
             return;
         }
+        if (rest[0] == DataSet.Block)
+        {
+            if (block)
+                Block(rest[1..], valueOf, shape.Type, [], items);
+            return;
+        }
+        if (rest[0] != DataSet.Types || rest.Length < 2)
+            return;
         if (shape.Type == typeof(TraitEntry))
         {
             // A named trait is written flat (decision 167): its words beside its `look`, any word.
-            Block(rest[1..], valueOf, null, [DataReader.Look], items);
+            Block(rest[2..], valueOf, null, [DataReader.Look], items);
             return;
         }
-        Entry(shape, rest[1..], valueOf, items);
+        Entry(shape, rest[2..], valueOf, items);
     }
 
     // The fields of a section's entry, its `look` and its `traits:`.

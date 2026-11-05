@@ -10,7 +10,9 @@ namespace Loum.Core;
 /// <see cref="Seen"/>, those bits with its template's traits as the service last evaluated
 /// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per <c>while</c> of the data that isn't a zone's, set while it
 /// holds. On each prefab, shared by its units: <see cref="Template"/>, the traits its chain's
-/// entries include, then one bit per entry of the chain, which <c>is</c> reads. A named trait's
+/// entries include, then one bit per entry of the chain, which <c>is</c> reads, then one bit per
+/// section whose own block its chain holds (decision 285), carrying that block's <c>while</c>s.
+/// A named trait's
 /// bit is its index among the data's named traits; a threshold's hidden trait (decision 217)
 /// follows them, from <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its
 /// number. Made before the world's components are sealed.
@@ -23,21 +25,28 @@ internal sealed class TraitBits
     /// <param name="entries">How many entries have a prefab.</param>
     /// <param name="whiles">How many <c>while</c>s the data has that aren't a zone's.</param>
     /// <param name="thresholds">How many distinct thresholds the data's <c>while</c>s read: hidden traits after the named ones.</param>
-    public TraitBits(World world, int traits, int entries, int whiles, int thresholds = 0)
+    /// <param name="sections">How many sections have prefabs: one bit each after the entries' (decision 285).</param>
+    public TraitBits(World world, int traits, int entries, int whiles, int thresholds = 0, int sections = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
         ArgumentOutOfRangeException.ThrowIfNegative(entries);
         ArgumentOutOfRangeException.ThrowIfNegative(whiles);
         ArgumentOutOfRangeException.ThrowIfNegative(thresholds);
+        ArgumentOutOfRangeException.ThrowIfNegative(sections);
         NamedCount = traits;
         traits += thresholds;
         TraitCount = traits;
         EntryCount = entries;
+        SectionCount = sections;
         WhileCount = whiles;
         Own = world.RegisterWords("Loum::Traits", WordsFor(traits), ComponentKind.State);
         Seen = world.RegisterWords("Loum::SeenTraits", WordsFor(traits + 1), ComponentKind.State);
         Holds = world.RegisterWords("Loum::WhileHolds", WordsFor(whiles), ComponentKind.State);
-        Template = world.RegisterWords("Loum::TemplateTraits", WordsFor(traits + entries), ComponentKind.SharedState);
+        Template = world.RegisterWords(
+            "Loum::TemplateTraits",
+            WordsFor(traits + entries + sections),
+            ComponentKind.SharedState
+        );
     }
 
     /// <summary>How many named traits the data has: the first bits of <see cref="Own"/>.</summary>
@@ -51,6 +60,9 @@ internal sealed class TraitBits
 
     /// <summary>How many entries have a prefab: the bits of <see cref="Template"/> after its traits'.</summary>
     public int EntryCount { get; }
+
+    /// <summary>How many sections have prefabs: the last bits of <see cref="Template"/>.</summary>
+    public int SectionCount { get; }
 
     /// <summary>How many <c>while</c>s aren't a zone's: the bits of <see cref="Holds"/>.</summary>
     public int WhileCount { get; }
@@ -67,11 +79,14 @@ internal sealed class TraitBits
     /// <summary>One bit per <c>while</c> that isn't a zone's, set while it holds.</summary>
     public WordsComponent Holds { get; }
 
-    /// <summary>On a prefab: the traits its chain includes, then its chain's entries.</summary>
+    /// <summary>On a prefab: the traits its chain includes, then its chain's entries, then the sections whose blocks it holds.</summary>
     public WordsComponent Template { get; }
 
     /// <summary>The bit of an entry, by its number: after every trait's.</summary>
     public int EntryBit(int entry) => TraitCount + entry;
+
+    /// <summary>The bit of a section's own block (decision 285), by the section's number: after every entry's.</summary>
+    public int SectionBit(int section) => TraitCount + EntryCount + section;
 
     /// <summary>How many 64-bit words hold <paramref name="bits"/> bits: at least one.</summary>
     public static int WordsFor(int bits) => Math.Max(1, (bits + 63) / 64);

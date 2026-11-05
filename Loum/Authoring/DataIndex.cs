@@ -63,20 +63,21 @@ internal sealed class DataIndex
         }
     }
 
-    private void AddEntries(string section, DataMap entries)
+    // Decision 285: a section's entries under `types:`, beside its look schema and its own block.
+    private void AddEntries(string section, DataMap map)
     {
-        foreach (var (id, fields) in entries.Pairs)
+        foreach (var (key, value) in map.Pairs)
         {
-            if (id.Text == LookSchema)
+            if (key.Text == LookSchema && value is DataMap schema)
             {
-                if (fields is DataMap schema)
-                {
-                    foreach (var (field, _) in schema.Pairs)
-                        Set(_lookFields, section).Add(field.Text);
-                }
-                continue;
+                foreach (var (field, _) in schema.Pairs)
+                    Set(_lookFields, section).Add(field.Text);
             }
-            Set(_entries, section).Add(id.Text);
+            if (key.Text == DataSet.Types && value is DataMap entries)
+            {
+                foreach (var (id, _) in entries.Pairs)
+                    Set(_entries, section).Add(id.Text);
+            }
         }
     }
 

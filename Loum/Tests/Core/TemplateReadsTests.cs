@@ -19,21 +19,26 @@ public sealed class TemplateReadsTests
     private const string Text = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: { BRUTE } }
+          types:
+            brute: { traits: { BRUTE } }
         factions:
-          orc: { is: brute, traits: { ORC } }
-          elf: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: { ORC } }
+            elf: { is: brute, traits: {} }
         units:
-          sage: { is: orc, traits: { include: [ SAGE ], moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
-          scout: { is: elf, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
-          rock: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+          types:
+            sage: { is: orc, traits: { include: [ SAGE ], moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+            scout: { is: elf, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+            rock: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
         templates:
-          a: { traits: { include: [ watch ] } }
+          types:
+            a: { traits: { include: [ watch ] } }
         traits:
-          fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
-          mark: {}
-          chief: { include: [mark] }
-          watch: { WATCH }
+          types:
+            fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+            mark: {}
+            chief: { include: [mark] }
+            watch: { WATCH }
         gauges:
           moods:
             calm:
@@ -137,7 +142,7 @@ public sealed class TemplateReadsTests
         // A rock at 70 % stays serene; with a sage, orc's average (70 + sage) / 2 leaves serene when
         // the sage drops below 46 % (tick 301), a tick the sage, tense since tick 61, doesn't move
         // either: only the faction's flip can reach them (decision 246).
-        var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"  f{i}: {{}}\n").ToArray());
+        var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"    f{i}: {{}}\n").ToArray());
         var data = TestSims.Load(
             // `fear` once the faction is tense: the rock holds nothing before, so its last look is
             // whole and nothing of its own differs on the flip's tick: only the flip can find it.
@@ -227,6 +232,48 @@ public sealed class TemplateReadsTests
 
         Assert.Equal(a, Has(sim, data, template, "mark"));
         Assert.Equal(sage, Has(sim, data, Units(sim, data, "sage")[0], "mark"));
+    }
+
+    // The text with a `while` in the templates' own block (decision 285): template `a` holds it, no unit does.
+    private static GameData WithTemplatesWhile(string item) =>
+        TestSims.Load(
+            Text.Replace("BRUTE", "", StringComparison.Ordinal)
+                .Replace("ORC", "", StringComparison.Ordinal)
+                .Replace("WATCH", "", StringComparison.Ordinal)
+                .Replace("SAGE", "mark", StringComparison.Ordinal)
+                .Replace(
+                    "templates:\n  types:",
+                    $"templates:\n  traits: {{ while: [ {item} ] }}\n  types:",
+                    StringComparison.Ordinal
+                )
+        );
+
+    [Fact]
+    public void A_scope_no_holder_of_a_sections_block_reaches_is_an_error_naming_the_block()
+    {
+        var data = WithTemplatesWhile("{ when: { has: serene, scope: faction }, grants: { include: [fear] } }");
+
+        var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
+
+        Assert.EndsWith(
+            "no unit below `all templates` has a `faction` (decision 241): this condition can never be true.",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_threshold_no_holder_of_a_sections_block_has_is_an_error_naming_the_block()
+    {
+        var data = WithTemplatesWhile("{ when: { stat: moods.calm, at_least: 50 }, grants: { include: [fear] } }");
+
+        var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
+
+        Assert.EndsWith(
+            "`moods.calm` is on no unit below `all templates`: this threshold can never be true (decision 220).",
+            error.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

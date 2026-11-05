@@ -22,7 +22,7 @@ public sealed class DataCommandsTests : IDisposable
     public void Check_prints_errors_with_their_place_then_the_to_dos_by_subject_then_the_counts()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: { fly: {} } }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { fly: {} } }\nfactions:\n  types:\n    orc: { is: brut, traits: { fly: {} } }\n"
         );
 
         var (code, output) = Run("check", _folder.FullName);
@@ -31,10 +31,10 @@ public sealed class DataCommandsTests : IDisposable
         var place = Path.Combine(_folder.FullName, "data.yaml").Replace('\\', '/');
         Assert.Equal(
             $"""
-            {place}:5:14: error: `brut` isn't in `families`: did you mean `brute`?
+            {place}:7:16: error: `brut` isn't in `families`: did you mean `brute`?
 
             Not implemented yet (1), the developer's to-do:
-              fly: data.yaml:3, data.yaml:5
+              fly: data.yaml:4, data.yaml:7
 
             1 error(s), 0 warning(s), 1 not implemented yet
 
@@ -46,12 +46,12 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Check_reports_a_list_left_open_instead_of_crashing()
     {
-        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: [fur,\n  orc: {}\n");
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: [fur,\n    orc: {}\n");
 
         var (code, output) = Run("check", _folder.FullName);
 
         Assert.Equal(1, code);
-        Assert.Contains("data.yaml:3:24: error: This YAML can't be read past here", output, StringComparison.Ordinal);
+        Assert.Contains("data.yaml:4:26: error: This YAML can't be read past here", output, StringComparison.Ordinal);
         Assert.DoesNotContain("No file writes", output, StringComparison.Ordinal); // `sim:` may be in it
         Assert.Contains("1 error(s)", output, StringComparison.Ordinal);
     }
@@ -81,7 +81,7 @@ public sealed class DataCommandsTests : IDisposable
     public void Load_prints_each_error_and_their_count_and_gives_no_data()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brut, traits: {} }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\nfactions:\n  types:\n    orc: { is: brut, traits: {} }\n"
         );
         var output = new StringWriter();
 
@@ -90,7 +90,7 @@ public sealed class DataCommandsTests : IDisposable
         Assert.Null(data);
         var place = Path.Combine(_folder.FullName, "data.yaml").Replace('\\', '/');
         Assert.Equal(
-            $"{place}:5:14: error: `brut` isn't in `families`: did you mean `brute`?\n1 error(s): `check` lists them all.\n",
+            $"{place}:7:16: error: `brut` isn't in `families`: did you mean `brute`?\n1 error(s): `check` lists them all.\n",
             output.ToString().Replace("\r\n", "\n")
         );
     }
@@ -130,9 +130,9 @@ public sealed class DataCommandsTests : IDisposable
     public void Traits_prints_an_entrys_tree_with_each_lines_source()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { mobile: { speed: 2 } } }\nfactions:\n  orc: { is: brute, traits: {} }\n"
-                + "units:\n  grunt: { is: orc, traits: { include: [ quick ] } }\n"
-                + "traits:\n  look_schema: { name: text }\n  quick: { look: { name: Quick }, mobile: { speed: 5 } }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { mobile: { speed: 2 } } }\nfactions:\n  types:\n    orc: { is: brute, traits: {} }\n"
+                + "units:\n  types:\n    grunt: { is: orc, traits: { include: [ quick ] } }\n"
+                + "traits:\n  look_schema: { name: text }\n  types:\n    quick: { look: { name: Quick }, mobile: { speed: 5 } }\n"
         );
 
         var (code, output) = Run("traits", _folder.FullName, "units.grunt");
@@ -153,8 +153,8 @@ public sealed class DataCommandsTests : IDisposable
     public void Traits_moves_the_sources_past_a_line_longer_than_their_column()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n"
-                + "units:\n  grunt: { is: orc, traits: { mobile: { speed: 2 }, moods: { calm: { start: 50, decay: { amount: 0.25, every: 10s } } } } }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\nfactions:\n  types:\n    orc: { is: brute, traits: {} }\n"
+                + "units:\n  types:\n    grunt: { is: orc, traits: { mobile: { speed: 2 }, moods: { calm: { start: 50, decay: { amount: 0.25, every: 10s } } } } }\n"
         );
 
         var (code, output) = Run("traits", _folder.FullName, "units.grunt");
@@ -205,7 +205,7 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Bake_writes_the_content_as_csharp_and_rewrites_it_only_when_it_changes()
     {
-        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\n");
+        Write("sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\n");
         var file = Path.Combine(_folder.FullName, "out", "Content.g.cs");
 
         var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
@@ -249,7 +249,7 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Bake_refuses_data_with_errors_and_writes_nothing()
     {
-        Write("sim: { ticks_per_second: 20 }\nfactions:\n  orc: { is: brut, traits: {} }\n");
+        Write("sim: { ticks_per_second: 20 }\nfactions:\n  types:\n    orc: { is: brut, traits: {} }\n");
         var file = Path.Combine(_folder.FullName, "Content.g.cs");
 
         var (code, output) = Run("bake", _folder.FullName, file, "Game.Baked");
@@ -263,7 +263,7 @@ public sealed class DataCommandsTests : IDisposable
     public void Bake_prints_each_error_for_MSBuild_and_only_counts_the_to_dos()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: { fly: {} } }\nfactions:\n  orc: { is: brut, traits: {} }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: { fly: {} } }\nfactions:\n  types:\n    orc: { is: brut, traits: {} }\n"
         );
 
         var (code, output) = Run(
@@ -277,7 +277,7 @@ public sealed class DataCommandsTests : IDisposable
         var path = Path.Combine(_folder.FullName, "data.yaml");
         Assert.Equal(
             $"""
-            {path}(5,14,5,18): error LOUMDATA: `brut` isn't in `families`: did you mean `brute`?
+            {path}(7,16,7,20): error LOUMDATA: `brut` isn't in `families`: did you mean `brute`?
             1 not implemented yet: `check` lists them.
             Not baked: the data has 1 error(s).
 
@@ -290,7 +290,7 @@ public sealed class DataCommandsTests : IDisposable
     public void Bake_refuses_an_entry_whose_handle_cant_be_named_at_its_key_and_writes_nothing()
     {
         Write(
-            "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n  factions: { is: brute, traits: {} }\n"
+            "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\nfactions:\n  types:\n    orc: { is: brute, traits: {} }\n    factions: { is: brute, traits: {} }\n"
         );
         var file = Path.Combine(_folder.FullName, "Content.g.cs");
 
@@ -300,7 +300,7 @@ public sealed class DataCommandsTests : IDisposable
         var path = Path.Combine(_folder.FullName, "data.yaml");
         Assert.Equal(
             $"""
-            {path}(6,3,6,11): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
+            {path}(8,5,8,13): error LOUMDATA: `factions.factions` can't have a handle: it would be named `Factions.Factions`, its own class's name. Rename the entry.
             Not baked: the data has 1 error(s).
 
             """.Replace("\r\n", "\n"),
@@ -312,7 +312,9 @@ public sealed class DataCommandsTests : IDisposable
     [Fact]
     public void Bake_keeps_each_message_on_one_line()
     {
-        Write("sim: { ticks_per_second: 20 }\nfactions:\n  orc: { is: \"no\\nwarning: here\", traits: {} }\n");
+        Write(
+            "sim: { ticks_per_second: 20 }\nfactions:\n  types:\n    orc: { is: \"no\\nwarning: here\", traits: {} }\n"
+        );
 
         var (_, output) = Run("bake", _folder.FullName, Path.Combine(_folder.FullName, "Content.g.cs"), "Game.Baked");
 

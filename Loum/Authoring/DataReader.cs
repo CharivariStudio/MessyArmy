@@ -40,6 +40,14 @@ internal abstract class SectionTable
 
     /// <summary>One entry (or the one block) as the bake's C# struct literal.</summary>
     public abstract string Code(int index, ContentCode code);
+
+    /// <summary>
+    /// The words the entry at <paramref name="index"/> writes under <c>traits:</c>, given an empty
+    /// block when it writes none: an entry of a section with its own block holds that block
+    /// (decision 285), unless an entry of its own section up its chain holds it. Null when the
+    /// section's entries hold no words.
+    /// </summary>
+    public abstract TraitsData? WordsOf(int index);
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -133,6 +141,21 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     }
 
     public override string Code(int index, ContentCode code) => code.Struct(in Entries[index], shape.TypedFields);
+
+    public override TraitsData? WordsOf(int index)
+    {
+        foreach (var field in shape.TypedFields)
+        {
+            if (!field.HoldsWords)
+                continue;
+            if (field.TraitsOf(in Entries[index]) is { } written)
+                return written;
+            var traits = new TraitsData();
+            field.SetTraits(ref Entries[index], traits);
+            return traits;
+        }
+        return null;
+    }
 
     /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link and its words, as the reader records them.</summary>
     public ((Type Section, int Index)? Link, TraitsData? Traits) Set(int index, in T entry)
@@ -307,7 +330,8 @@ internal sealed class DataReader
             return;
         }
         var section = Table(_entry.Section).Shape;
-        EntryTraits[_entry] = traits;
+        if (_entry.Index >= 0) // a section's own block (decision 285) is no entry's
+            EntryTraits[_entry] = traits;
         foreach (var pair in map.Pairs)
         {
             if (pair.Key.Text == Include)
@@ -378,6 +402,20 @@ internal sealed class DataReader
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
                 all.Add(traits);
         }
+    }
+
+    /// <summary>
+    /// Reads a section's own block of words (decision 285): its words as an entry of the section
+    /// writes them (decision 95: each only where it's declared), recorded as no entry's.
+    /// </summary>
+    /// <param name="shown">Where the block is written, as messages name it: <c>units.traits</c>.</param>
+    public TraitsData ReadBlock(Type section, DataNode node, string shown)
+    {
+        BeginEntry(section, -1, shown);
+        var traits = new TraitsData();
+        ReadTraits(node, traits);
+        BeginEntry(typeof(void), -1);
+        return traits;
     }
 
     /// <summary>The key that lists the named traits a block of words includes (decision 165): never a word's.</summary>

@@ -21,6 +21,7 @@ internal sealed class SimContent
     private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
     private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; looked up only
     private readonly Dictionary<Type, int> _firstEntry; // each section's first entry number (decision 216's entry bits)
+    private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
     private readonly List<(ThresholdKey Key, Stat Path)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
 
@@ -31,6 +32,7 @@ internal sealed class SimContent
         Companions = companions;
         _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _firstEntry = FirstEntries(data);
+        _sectionNumber = SectionNumbers(data);
         _thresholdKeys = ThresholdKeys(data);
     }
 
@@ -96,7 +98,14 @@ internal sealed class SimContent
         var whiles = 0;
         foreach (var (_, _, own) in data.WrittenBlocks())
             whiles += own.Whiles.Count;
-        return new TraitBits(world, data.Ids<TraitEntry>().Length, entries, whiles, ThresholdKeys(data).Count);
+        return new TraitBits(
+            world,
+            data.Ids<TraitEntry>().Length,
+            entries,
+            whiles,
+            ThresholdKeys(data).Count,
+            SectionNumbers(data).Count
+        );
     }
 
     // A named trait is a bundle of words its includers bake (decision 165), a one-block section a
@@ -143,6 +152,33 @@ internal sealed class SimContent
         }
         return chain;
     }
+
+    // Each section with prefabs, numbered in the sections' order: its own block's bit (decision 285).
+    private static Dictionary<Type, int> SectionNumbers(GameData data)
+    {
+        var numbers = new Dictionary<Type, int>();
+        foreach (var table in data.Tables)
+        {
+            if (HasPrefabs(table))
+                numbers.Add(table.Shape.Type, numbers.Count);
+        }
+        return numbers;
+    }
+
+    // What carries a `while` written in a block (decision 216): a named trait's own bit, an entry's,
+    // a section's own block's (decision 285, at index -1); -1 for a block with no prefab.
+    private int Carrier(Type? section, int index) =>
+        section == typeof(TraitEntry) ? index
+        : section is null || !_firstEntry.TryGetValue(section, out var first) ? -1
+        : index < 0 ? Bits.SectionBit(_sectionNumber[section])
+        : Bits.EntryBit(first + index);
+
+    // Who can hold a `while` written in a block, as a message names them: those with a named
+    // trait, those below a section's own block (decision 285, at index -1), those below an entry.
+    private string HoldersOf(Type? section, int index) =>
+        section == typeof(TraitEntry) ? $"with `{_data.KeyAt(section, index)}`"
+        : index < 0 ? $"below `{_data.AllOf(section!)}`" // !: a written one has its section
+        : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
 
     // Each entry with a prefab numbered, sections in the data's order then entries (D2).
     private static Dictionary<Type, int> FirstEntries(GameData data)
@@ -364,10 +400,7 @@ internal sealed class SimContent
             if (info.Rule is not { } rule || info.Steps is null)
                 continue;
             var (section, index) = info.Writer;
-            var carrier =
-                section == typeof(TraitEntry) ? index
-                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
-                : -1;
+            var carrier = Carrier(section, index);
             var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
             foreach (var op in rule.When)
             {
@@ -378,12 +411,8 @@ internal sealed class SimContent
                 {
                     continue;
                 }
-                var holders =
-                    section == typeof(TraitEntry)
-                        ? $"with `{_data.KeyAt(section, index)}`"
-                        : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
                 throw new InvalidOperationException(
-                    $"{rule.At}: `{rule.Text(_data, design: true)}`: no unit {holders} has a `{scope.Text(_data)}` (decision 241): this condition can never be true."
+                    $"{rule.At}: `{rule.Text(_data, design: true)}`: no unit {HoldersOf(section, index)} has a `{scope.Text(_data)}` (decision 241): this condition can never be true."
                 );
             }
         }
@@ -445,10 +474,7 @@ internal sealed class SimContent
             if (info.Rule is not { } rule)
                 continue;
             var (section, index) = info.Writer;
-            var carrier =
-                section == typeof(TraitEntry) ? index
-                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
-                : -1;
+            var carrier = Carrier(section, index);
             var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
             foreach (var op in rule.When)
             {
@@ -572,10 +598,7 @@ internal sealed class SimContent
         foreach (var info in Whiles.Written)
         {
             var (section, index) = info.Writer;
-            var carrier =
-                section == typeof(TraitEntry) ? index
-                : section is not null && _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
-                : -1;
+            var carrier = Carrier(section, index);
             var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
             foreach (var step in info.Steps ?? [])
             {
@@ -596,12 +619,8 @@ internal sealed class SimContent
                 }
                 if (!held)
                 {
-                    var holders =
-                        section == typeof(TraitEntry)
-                            ? $"with `{_data.KeyAt(section, index)}`"
-                            : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
                     throw new InvalidOperationException(
-                        $"{info.Rule!.At}: `{info.Rule.Text(_data, design: true)}`: `{threshold.Path}` is on no unit {holders}: this threshold can never be true (decision 220)."
+                        $"{info.Rule!.At}: `{info.Rule.Text(_data, design: true)}`: `{threshold.Path}` is on no unit {HoldersOf(section, index)}: this threshold can never be true (decision 220)."
                     );
                 }
             }
@@ -816,11 +835,7 @@ internal sealed class SimContent
     {
         foreach (var (section, index, own) in _data.WrittenBlocks())
         {
-            // What carries it: a named trait's own bit, an entry's bit; a block with no prefab, nothing.
-            var carrier =
-                section == typeof(TraitEntry) ? index
-                : _firstEntry.TryGetValue(section, out var first) ? Bits.EntryBit(first + index)
-                : -1;
+            var carrier = Carrier(section, index);
             foreach (var rule in own.Whiles)
             {
                 var self = rule
@@ -1052,7 +1067,8 @@ internal sealed class SimContent
             );
 
     // Decisions 209, 210 and 216: the prefab's template bits, its base's with the traits its own
-    // block includes and its own entry's bit, shared by its units; each unit's own bits copied
+    // block and its section's (decision 285) include, its own entry's bit and its section block's,
+    // shared by its units; each unit's own bits copied
     // from it at spawn, empty: no zone, no grant, nothing seen, nothing holding.
     private void SetBits(World world, Entity prefab, Entity @base, Type section, int index)
     {
@@ -1062,6 +1078,13 @@ internal sealed class SimContent
         foreach (var (trait, _) in _data.OwnTraitsOf(section, index)?.Includes ?? [])
             Reach(trait, template);
         TraitBits.Set(template, Bits.EntryBit(_firstEntry[section] + index));
+        // Decision 285: its section's own block, what it includes and the bit carrying its `while`s.
+        if (_data.BlockOf(section) is { } block)
+        {
+            foreach (var (trait, _) in block.Includes)
+                Reach(trait, template);
+            TraitBits.Set(template, Bits.SectionBit(_sectionNumber[section]));
+        }
         _templates[prefab] = template;
         world.SetWords(prefab, Bits.Template, template);
         world.SetWords(prefab, Bits.Own, new ulong[Bits.Own.Words]);

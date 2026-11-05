@@ -25,27 +25,43 @@ internal sealed record DataEntry(string Section, string Id, DataValue Key, DataM
 
 /// <summary>
 /// The game data: every <c>*.yaml</c> of a folder, merged (decision 70). Any file may hold any
-/// sections, and a section of entries may spread over several files. An id is unique within its
-/// section across all files, and entries come in ordinal order of their ids, so which file
-/// holds an entry changes nothing. A section the code doesn't declare is reported as new.
+/// sections, and a section of entries may spread over several files. A section of entries writes
+/// them under <c>types:</c>, beside its own block of words, <c>traits:</c>, and its
+/// <c>look_schema:</c> (decision 285): <c>units: { traits: {...}, types: { grunt: {...} } }</c>;
+/// <c>gauges:</c> keeps its entries under their word until d1-4 (decision 291).
+/// An id is unique within its section across all files, and entries come in ordinal order of
+/// their ids, so which file holds an entry changes nothing. A section the code doesn't declare is
+/// reported as new.
 /// </summary>
 internal sealed class DataSet
 {
+    /// <summary>The key a section's entries are written under (decision 285).</summary>
+    public const string Types = "types";
+
+    /// <summary>The key of a section's own block of words, which each of its entries holds (decision 285).</summary>
+    public const string Block = "traits";
+
+    /// <summary>The key of a type's shared block (decision 271): new until e1-0 reads it.</summary>
+    public const string Shared = "shared";
+
     private readonly Dictionary<string, List<DataEntry>> _entries;
     private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
     private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
+    private readonly Dictionary<string, (DataValue Key, DataNode Words)> _blocks;
     private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(
         Dictionary<string, List<DataEntry>> entries,
         Dictionary<string, (DataValue Key, DataMap Fields)> singles,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
+        Dictionary<string, (DataValue Key, DataNode Words)> blocks,
         Dictionary<string, SectionLayout> shapes
     )
     {
         _entries = entries;
         _singles = singles;
         _lookSchemas = lookSchemas;
+        _blocks = blocks;
         _shapes = shapes;
     }
 
@@ -137,6 +153,7 @@ internal sealed class DataSet
 
         var firstAt = new Dictionary<(string Section, string Id), DataValue>();
         var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
+        var blocks = new Dictionary<string, (DataValue Key, DataNode Words)>(StringComparer.Ordinal);
 
         foreach (var (file, text) in ordered)
         {
@@ -155,8 +172,10 @@ internal sealed class DataSet
                 }
                 if (shape.Single)
                     AddSingle(key, value, singles, diagnostics);
+                else if (shape.Grouped)
+                    AddGrouped(key, value, entries[shape.Name], firstAt, lookSchemas, diagnostics);
                 else
-                    AddEntries(key, value, shape.Grouped, entries[shape.Name], firstAt, lookSchemas, diagnostics);
+                    AddSection(key, value, entries[shape.Name], firstAt, lookSchemas, blocks, diagnostics);
             }
         }
 
@@ -174,7 +193,7 @@ internal sealed class DataSet
                 entries[shape.Name].Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
         }
 
-        return new DataSet(entries, singles, lookSchemas, shapes)
+        return new DataSet(entries, singles, lookSchemas, blocks, shapes)
         {
             FirstFile = ordered.Count > 0 ? ordered[0].File : "",
             Unreadable = unreadable,
@@ -196,6 +215,10 @@ internal sealed class DataSet
     /// <summary>A section's <c>look_schema</c> (decision 97), or null if no file writes one.</summary>
     public DataNode? LookSchema(string section) =>
         _lookSchemas.TryGetValue(section, out var schema) ? schema.Schema : null;
+
+    /// <summary>A section's own block of words (decision 285) and its key, or null if no file writes one.</summary>
+    public (DataValue Key, DataNode Words)? SectionBlock(string section) =>
+        _blocks.TryGetValue(section, out var block) ? block : null;
 
     private ArgumentException Undeclared(string section, bool single) =>
         new(
@@ -234,10 +257,112 @@ internal sealed class DataSet
         }
     }
 
-    private static void AddEntries(
+    // A section of entries (decision 285): its entries under `types:`, its own block of words under
+    // `traits:`, its `look_schema:`; `shared:` is new until e1-0. Anything else is an error saying
+    // where entries go, so a file written before decision 285 says how to fix it.
+    private static void AddSection(
         DataValue section,
         DataNode value,
-        bool grouped,
+        List<DataEntry> into,
+        Dictionary<(string, string), DataValue> firstAt,
+        Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
+        Dictionary<string, (DataValue Key, DataNode Words)> blocks,
+        Diagnostics diagnostics
+    )
+    {
+        if (value is DataValue { IsNull: true })
+            return;
+        if (value is not DataMap map)
+        {
+            diagnostics.Error(
+                value.Range,
+                $"`{section.Text}` is a map: its entries under `{Types}:`, `{section.Text}: {{ {Types}: {{ an_id: {{...}} }} }}` (decision 285)."
+            );
+            return;
+        }
+        foreach (var (key, fields) in map.Pairs)
+        {
+            switch (key.Text)
+            {
+                case DataReader.LookSchema:
+                    AddOnce(section, key, fields, lookSchemas, diagnostics);
+                    break;
+                case Block:
+                    AddOnce(section, key, fields, blocks, diagnostics);
+                    break;
+                case Shared:
+                    diagnostics.NotImplemented(
+                        key.Range,
+                        $"{Shared} (a type's shared block, decision 271)",
+                        $"`{Shared}` isn't implemented yet: a type's shared block comes with e1-0 (decision 271)"
+                    );
+                    break;
+                case Types:
+                    AddTypes(section, fields, into, firstAt, diagnostics);
+                    break;
+                default:
+                    // Decision 291: named traits have no block, so only their look schema goes beside.
+                    var beside =
+                        section.Text == TraitEntry.Section.Key
+                            ? $"`{DataReader.LookSchema}`"
+                            : $"`{Block}`, `{Shared}` and `{DataReader.LookSchema}`";
+                    diagnostics.Error(
+                        key.Range,
+                        $"`{section.Text}.{key.Text}`: a section's entries go under `{Types}:` (decision 285), `{section.Text}: {{ {Types}: {{ {key.Text}: {{...}} }} }}`; beside it, only {beside}."
+                    );
+                    break;
+            }
+        }
+    }
+
+    // Decision 97's look schema and decision 285's block: one each per section, across all files.
+    private static void AddOnce(
+        DataValue section,
+        DataValue key,
+        DataNode value,
+        Dictionary<string, (DataValue Key, DataNode Value)> into,
+        Diagnostics diagnostics
+    )
+    {
+        if (into.TryGetValue(section.Text, out var first))
+        {
+            diagnostics.Error(
+                key.Range,
+                $"`{section.Text}.{key.Text}` is already written at {first.Key.Range.Place}: it's one block across all files."
+            );
+            return;
+        }
+        into.Add(section.Text, (key, value));
+    }
+
+    // `types: { grunt: {...}, ... }`: each key an entry of the section.
+    private static void AddTypes(
+        DataValue section,
+        DataNode value,
+        List<DataEntry> into,
+        Dictionary<(string, string), DataValue> firstAt,
+        Diagnostics diagnostics
+    )
+    {
+        if (value is DataValue { IsNull: true })
+            return;
+        if (value is not DataMap types)
+        {
+            diagnostics.Error(value.Range, $"`{section.Text}.{Types}` is a map of entries keyed by id.");
+            return;
+        }
+        foreach (var (id, fields) in types.Pairs)
+        {
+            DataKeys.Check(id, diagnostics); // decision 131: still read, so what names it isn't also an error
+            AddEntry(section, id, fields, into, firstAt, diagnostics);
+        }
+    }
+
+    // `gauges: { needs: { hunger: {...} } }` (decision 174): each key of a word an entry keyed
+    // `needs.hunger`; and its `look_schema`. It keeps this shape until d1-4 removes it (decision 291).
+    private static void AddGrouped(
+        DataValue section,
+        DataNode value,
         List<DataEntry> into,
         Dictionary<(string, string), DataValue> firstAt,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
@@ -250,9 +375,7 @@ internal sealed class DataSet
         {
             diagnostics.Error(
                 value.Range,
-                grouped
-                    ? $"`{section.Text}` is a map of words, each a map of entries keyed by its keys: `{section.Text}: {{ needs: {{ hunger: {{...}} }} }}`."
-                    : $"`{section.Text}` is a map of entries keyed by id."
+                $"`{section.Text}` is a map of words, each a map of entries keyed by its keys: `{section.Text}: {{ needs: {{ hunger: {{...}} }} }}`."
             );
             return;
         }
@@ -261,27 +384,10 @@ internal sealed class DataSet
             // Decision 97: what the section's entries show, never an id; one block across all files.
             if (id.Text == DataReader.LookSchema)
             {
-                if (lookSchemas.TryGetValue(section.Text, out var first))
-                {
-                    diagnostics.Error(
-                        id.Range,
-                        $"`{section.Text}.{id.Text}` is already written at {first.Key.Range.Place}: it's one block across all files."
-                    );
-                }
-                else
-                {
-                    lookSchemas.Add(section.Text, (id, fields));
-                }
-
+                AddOnce(section, id, fields, lookSchemas, diagnostics);
                 continue;
             }
             DataKeys.Check(id, diagnostics); // decision 131: still read, so what names it isn't also an error
-            if (!grouped)
-            {
-                AddEntry(section, id, fields, into, firstAt, diagnostics);
-                continue;
-            }
-            // Decision 174: `needs: { hunger: {...} }`, each key an entry keyed `needs.hunger`.
             if (fields is DataValue { IsNull: true })
                 continue;
             if (fields is not DataMap group)

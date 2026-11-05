@@ -2548,7 +2548,8 @@ back into C# everywhere.
   and every bound open as before (nothing saying a need stays within 0 to 100, every stat 32
   bits).
 - **A section's block sits beside its entries, which go under `types:`** (decided 2026-11-05,
-  decision 285; d1's ninth question, from the user's draft). A section may write `traits` and
+  decision 285; d1's ninth question, from the user's draft; built in d1-1, `shared:` reported as
+  new until e1-0). A section may write `traits` and
   `shared` beside `types:`, which holds its entries. Every entry of the section holds that block
   as if it sat just above the section's entries in the chain, so under decision 278 orc's values
   come from orc's own block, then the factions' block, then brute's, then the families' block.
@@ -2559,7 +2560,19 @@ back into C# everywhere.
   of `GD.yaml` moves under `types:`; the entries' keys don't change, so neither do the generated
   handles (`Factions.Goblin`). Set aside: entries in place with the block under a reserved name
   (`every`: a block that looks like an entry) and no section blocks (six factions each writing
-  their average, every building its `destructible`).
+  their average, every building its `destructible`). Built in d1-1 as: the load folds the block
+  into each entry's expanded words, the entry's level (its words, then its includes') filling
+  first, so the bake, the game's reads (`Words`) and the checks see it with nothing new to learn;
+  an entry of the section that writes no `traits:` is given an empty block of its own to hold it.
+  The block sits once in a chain, above the section's topmost entry of it: an entry whose `is`
+  names an entry of its own section (a template may) holds it through that one, so the nearer
+  entry's words still win over it and its modifiers count once.
+  The block's `while`s are numbered once (written blocks, at index -1), carried by one template
+  bit per section with prefabs (after the entries' bits), set on the section's prefabs and copied
+  down the chain with what the block includes; `while` sources read `from all units`. The dump
+  writes it as `units[traits]`, a path no entry's key can take, and the bake gives it with
+  `GameDataBuilder.Block<T>`. A section whose entries hold no words, and named traits (decision
+  291), are refused a block at its key.
 - **Only a named trait's own stat has zones** (decided 2026-11-05, decision 286; d1's tenth
   question). A stat with states is a trait: its zones sit beside its `stat:` (decision 277), and a
   designer who wants zones on `mana` makes `mana` a named trait. An entity's own `stats:` and a
@@ -2611,6 +2624,26 @@ back into C# everywhere.
   every word allowed in `shared` (unit systems running on a faction entity with no warning), no
   game words in `shared` (against decision 274) and a yes-or-no flag (a use not yet supported
   read as refused, no request reaching the developer).
+- **The legacy checker retires with d1-1** (decided 2026-11-05, decision 290; d1-1's first
+  question; done in d1-1). d1 rewrites `GD.yaml` step by step (sections under `types:`, stat paths, needs as
+  traits, `gauges:` going), and the legacy checker reads the old shape: with families under
+  `types:` it takes `types` for a family, and every reference to one breaks. So from d1-1 the new
+  loader is the one check: it checks what it declares (families, factions, units, named traits,
+  gauges), and lists the sections it doesn't declare yet (buildings, resources, map objects,
+  requests, templates, categories, director) as new, with every place they're used. `GD.yaml`
+  moves to d1's shape whole, those sections too, so the file stays one language; `CLAUDE.md`
+  drops the second checker. Until those sections are ported, nothing checks their ids and fields.
+  Set aside: declaring every remaining section and word first (a large step before d1, in the old
+  vocabulary, declared again as d1 changes stats) and teaching the legacy checker each d1 change
+  (work at every step on code being deleted).
+- **Named traits go under `types:` too, with no section block** (decided 2026-11-05, decision 291;
+  d1-1's second question; built in d1-1). Every section of entries writes them under `types:`, so a designer
+  learns one rule: `traits: { look_schema: {...}, types: { berserk: {...} } }`. A named trait is a
+  type of trait, each holder holding an instance of it, as the backend has it. A `traits:` block
+  at that section's level is an error: a named trait has no section block, its words written in
+  each, or in a common trait it includes. `gauges:` keeps its shape until d1-4 removes it. Set
+  aside: named traits flat (`traits: { berserk: ... }`: two section shapes, named traits the one
+  exception).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

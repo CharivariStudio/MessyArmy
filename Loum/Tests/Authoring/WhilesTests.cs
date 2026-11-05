@@ -15,15 +15,19 @@ public sealed class WhilesTests
     private const string Base = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          grunt: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
+          types:
+            grunt: { is: orc, traits: { moods: { calm: { start: 70 }, grit: { start: 20 } } } }
         traits:
-          berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
-          calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
-          fury: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
+          types:
+            berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+            calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
+            fury: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
         gauges:
           moods:
             calm:
@@ -249,7 +253,7 @@ public sealed class WhilesTests
     public void A_while_grants_neither_a_zone_nor_a_trait_holding_a_word()
     {
         var text = Family("{ when: { has: berserk }, grants: { include: [serene, strider] } }")
-            .Replace("  calm_down:", "  strider: { mobile: { speed: 9 } }\n  calm_down:", StringComparison.Ordinal);
+            .Replace("  calm_down:", "  strider: { mobile: { speed: 9 } }\n    calm_down:", StringComparison.Ordinal);
 
         var errors = Errors(text);
 
@@ -268,7 +272,7 @@ public sealed class WhilesTests
     {
         var text = Base.Replace(
             "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
-            "  berserk: { while: [ { when: { has: berserk }, grants: { include: [rage] } } ] }\n  rage: { while: [ { when: { has: rage }, grants: { include: [berserk] } } ] }",
+            "  berserk: { while: [ { when: { has: berserk }, grants: { include: [rage] } } ] }\n    rage: { while: [ { when: { has: rage }, grants: { include: [berserk] } } ] }",
             StringComparison.Ordinal
         );
 
@@ -462,7 +466,7 @@ public sealed class WhilesTests
     {
         var text = Base.Replace(
                 "  calm_down: { modifiers: [ { stat: moods.calm, percent: 5 } ] }",
-                "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }\n  left: { include: [calm_down] }\n  right: { include: [calm_down] }",
+                "  calm_down: { while: [ { when: { min: serene }, grants: { include: [berserk] } } ] }\n    left: { include: [calm_down] }\n    right: { include: [calm_down] }",
                 StringComparison.Ordinal
             )
             .Replace(
@@ -516,11 +520,11 @@ public sealed class WhilesTests
         {
             traits.Append(
                 System.Globalization.CultureInfo.InvariantCulture,
-                $"  c{i}: {{ while: [ {{ when: {{ has: c{i} }}, grants: {{ include: [c{i + 1}] }} }} ] }}\n"
+                $"    c{i}: {{ while: [ {{ when: {{ has: c{i} }}, grants: {{ include: [c{i + 1}] }} }} ] }}\n"
             );
         }
-        traits.Append(System.Globalization.CultureInfo.InvariantCulture, $"  c{steps}: {{}}\n");
-        var text = Base.Replace("  fury: {", traits + "  fury: {", StringComparison.Ordinal);
+        traits.Append(System.Globalization.CultureInfo.InvariantCulture, $"    c{steps}: {{}}\n");
+        var text = Base.Replace("    fury: {", traits + "    fury: {", StringComparison.Ordinal);
 
         var errors = Errors(text)
             .AsValueEnumerable()
@@ -579,6 +583,30 @@ public sealed class WhilesTests
     )] // `not any` is an `all` of `not`s: the threshold decides
     public void A_while_that_would_flicker_through_its_own_stat_is_refused(string item, string message) =>
         Assert.Contains(message, Errors(Family(item)));
+
+    [Fact]
+    public void A_grant_of_a_trait_a_sections_block_already_gives_doesnt_flicker()
+    {
+        // calm_down lifts calm by 5 %, past no margin: granted below 60 % by a `while` reading calm, it would
+        // flicker, but every unit has it already through its section's block (decision 285), so
+        // the grant adds nothing (decision 219).
+        const string item = "{ when: { stat: moods.calm, below: 60 }, grants: { include: [calm_down] } }";
+        var text = Family(item)
+            .Replace(
+                "units:\n  types:",
+                "units:\n  traits: { include: [calm_down] }\n  types:",
+                StringComparison.Ordinal
+            );
+
+        Assert.DoesNotContain(
+            Errors(text),
+            static e => e.Contains("would switch every tick", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            Errors(Family(item)),
+            static e => e.Contains("would switch every tick", StringComparison.Ordinal)
+        ); // without the block, it does
+    }
 
     [Theory]
     [InlineData(
@@ -641,7 +669,7 @@ public sealed class WhilesTests
         // berserk's `while` grants rage, which includes berserk: berserk comes back through rage.
         var text = Base.Replace(
             "  berserk: { modifiers: [ { stat: moods.grit, flat: 10 } ] }",
-            "  berserk: { while: [ { when: { has: serene }, grants: { include: [rage] } } ] }\n  rage: { include: [berserk] }",
+            "  berserk: { while: [ { when: { has: serene }, grants: { include: [rage] } } ] }\n    rage: { include: [berserk] }",
             StringComparison.Ordinal
         );
 

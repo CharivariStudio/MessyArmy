@@ -16,20 +16,24 @@ public sealed class TraitsTests
     private const string Base = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: { mobile: { speed: 2 } } }
+          types:
+            brute: { traits: { mobile: { speed: 2 } } }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          grunt: { is: orc, traits: { include: [ glutton ], mobile: { speed: 3 }, moods: { calm: { start: 50 } } } }
+          types:
+            grunt: { is: orc, traits: { include: [ glutton ], mobile: { speed: 3 }, moods: { calm: { start: 50 } } } }
         traits:
           look_schema: { name: text }
-          big_appetite:
-            look: { name: Big appetite }
-            moods: { calm: { start: 70 }, grit: { start: 20 } }
-          glutton:
-            look: { name: Glutton }
-            include: [ big_appetite ]
-            mobile: { speed: 9 }
+          types:
+            big_appetite:
+              look: { name: Big appetite }
+              moods: { calm: { start: 70 }, grit: { start: 20 } }
+            glutton:
+              look: { name: Glutton }
+              include: [ big_appetite ]
+              mobile: { speed: 9 }
         """;
 
     private static GameData Loaded { get; } = TestSims.Load(Base);
@@ -84,7 +88,7 @@ public sealed class TraitsTests
     {
         var text =
             Base.Replace("include: [ glutton ]", "include: [ glutton, calmer ]", StringComparison.Ordinal)
-            + "\n  calmer: { look: { name: Calmer }, moods: { grit: { start: 40 } } }\n";
+            + "\n    calmer: { look: { name: Calmer }, moods: { grit: { start: 40 } } }\n";
 
         Assert.Contains(
             "`glutton` and `calmer` both write `moods.grit`: write it in the entry itself, which wins over its includes.",
@@ -98,7 +102,7 @@ public sealed class TraitsTests
         // glutton and quick both write mobile; grunt writes it too, so its own speed is used.
         var data = TestSims.Load(
             Base.Replace("include: [ glutton ]", "include: [ glutton, quick ]", StringComparison.Ordinal)
-                + "\n  quick: { look: { name: Quick }, mobile: { speed: 5 } }\n"
+                + "\n    quick: { look: { name: Quick }, mobile: { speed: 5 } }\n"
         );
 
         Assert.True(data.Entry(data.Find<UnitEntry>("grunt")).Traits.TryGet<MobileData>(out var mobile));
@@ -111,7 +115,7 @@ public sealed class TraitsTests
         // glutton and hungry both include big_appetite: its moods reach grunt twice, from one place.
         var data = TestSims.Load(
             Base.Replace("include: [ glutton ]", "include: [ glutton, hungry ]", StringComparison.Ordinal)
-                + "\n  hungry: { look: { name: Hungry }, include: [ big_appetite ] }\n"
+                + "\n    hungry: { look: { name: Hungry }, include: [ big_appetite ] }\n"
         );
 
         Assert.Equal(2_000, Moods(data, "grunt")["grit"]);
@@ -182,7 +186,7 @@ public sealed class TraitsTests
     public void A_trait_written_nested_is_an_error_not_an_empty_trait(string key) =>
         Assert.Contains(
             $"A named trait is written flat (decision 167): put its words directly under `traits.quick`, without `{key}`.",
-            Errors(Base + $"\n  quick: {{ look: {{ name: Quick }}, {key}: {{}} }}\n")
+            Errors(Base + $"\n    quick: {{ look: {{ name: Quick }}, {key}: {{}} }}\n")
         );
 
     [Fact]

@@ -21,21 +21,24 @@ public sealed class SplitTests
         """
         sim: { ticks_per_second: 20 }
         families:
-          brute:
-            traits:
-              while:
-                - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
-                - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
-                - { when: [ { stat: moods.calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
-                - { when: { stat: moods.grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
+          types:
+            brute:
+              traits:
+                while:
+                  - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
+                  - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
+                  - { when: [ { stat: moods.calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
+                  - { when: { stat: moods.grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
         traits:
-          restless: { modifiers: [ { stat: moods.grit, flat: -4 } ] }
-          steady: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
-        factions: { orc: { is: brute, traits: {} } }
+          types:
+            restless: { modifiers: [ { stat: moods.grit, flat: -4 } ] }
+            steady: { modifiers: [ { stat: moods.calm, percent: 5 } ] }
+        factions: { types: { orc: { is: brute, traits: {} } } }
         units:
-          sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 7, every: 3s } }, grit: { start: 30, decay: { amount: 1, every: 2s } } } } }
-          hermit: { is: orc, traits: { moods: { calm: { start: 62, decay: { amount: 1, every: 1s } }, grit: { start: 80, decay: { amount: 3, every: 1s } } } } }
-          pup: { is: orc, traits: { moods: { calm: { start: 45 } } } }
+          types:
+            sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 7, every: 3s } }, grit: { start: 30, decay: { amount: 1, every: 2s } } } } }
+            hermit: { is: orc, traits: { moods: { calm: { start: 62, decay: { amount: 1, every: 1s } }, grit: { start: 80, decay: { amount: 3, every: 1s } } } } }
+            pup: { is: orc, traits: { moods: { calm: { start: 45 } } } }
         gauges:
           moods:
             calm:

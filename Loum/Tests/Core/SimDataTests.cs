@@ -15,17 +15,20 @@ public sealed class SimDataTests
     internal const string Units = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: { mobile: { speed: 2 } } }
+          types:
+            brute: { traits: { mobile: { speed: 2 } } }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          grunt:
-            is: orc
-            traits:
-              needs:
-                hunger: { start: 80 }
-                thirst: { start: 100 }
-          shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
+          types:
+            grunt:
+              is: orc
+              traits:
+                needs:
+                  hunger: { start: 80 }
+                  thirst: { start: 100 }
+            shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
         """;
 
     private readonly GameData _data = TestSims.Load(Units);
@@ -240,7 +243,7 @@ public sealed class SimDataTests
     [Fact]
     public void A_word_without_Bake_is_reported_as_new()
     {
-        var load = LoadWith("  drafter: { is: orc, traits: { drafts: { lines: 3 } } }\n");
+        var load = LoadWith("    drafter: { is: orc, traits: { drafts: { lines: 3 } } }\n");
 
         var item = Assert.Single(load.Diagnostics);
         Assert.Equal(Severity.New, item.Severity);
@@ -251,7 +254,7 @@ public sealed class SimDataTests
     [Fact]
     public void A_word_without_Bake_is_still_checked()
     {
-        var load = LoadWith("  drafter: { is: orc, traits: { drafts: { lines: -1 } } }\n");
+        var load = LoadWith("    drafter: { is: orc, traits: { drafts: { lines: -1 } } }\n");
 
         Assert.Contains(
             load.Diagnostics,
@@ -266,7 +269,7 @@ public sealed class SimDataTests
         // `a` comes first but derives from `b`: building in plain order would derive from a prefab
         // not yet made, and baking `b` after `a` derived would be refused (decision 45).
         var data = TestSims.Load(
-            "sim: { ticks_per_second: 20 }\ntemplates:\n  a: { is: b }\n  b: { traits: { mobile: { speed: 3 } } }\n"
+            "sim: { ticks_per_second: 20 }\ntemplates:\n  types:\n    a: { is: b }\n    b: { traits: { mobile: { speed: 3 } } }\n"
         );
         using var sim = new Sim(1, data, SimStart.Empty);
 
@@ -277,7 +280,7 @@ public sealed class SimDataTests
     public void An_entry_keyed_as_Flecs_this_still_builds()
     {
         // snake_case (decision 131), and still no plain Flecs name: `this` is Flecs' own.
-        var data = TestSims.Load(Units + "\n  this: { is: orc, traits: {} }\n");
+        var data = TestSims.Load(Units + "\n    this: { is: orc, traits: {} }\n");
 
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("this"), 1));
 
@@ -299,7 +302,7 @@ public sealed class SimDataTests
     [Fact]
     public void A_Bake_cant_set_a_tag()
     {
-        var data = TestSims.Load(Units + "\n  sleeper: { is: orc, traits: { faults: { code: 0 } } }\n");
+        var data = TestSims.Load(Units + "\n    sleeper: { is: orc, traits: { faults: { code: 0 } } }\n");
 
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
 
@@ -335,16 +338,19 @@ public sealed class SimDataTests
     private const string Forwards = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: { mobile: { speed: 2 } } }
-          worker: { traits: { mobile: { speed: 1 } } }
+          types:
+            brute: { traits: { mobile: { speed: 2 } } }
+            worker: { traits: { mobile: { speed: 1 } } }
         factions:
-          goblin: { is: worker, traits: {}, recruits: { picker: 1, scout: 2 } }
-          orc: { is: brute, traits: {}, recruits: { grunt: 2, shaman: 1 } }
+          types:
+            goblin: { is: worker, traits: {}, recruits: { picker: 1, scout: 2 } }
+            orc: { is: brute, traits: {}, recruits: { grunt: 2, shaman: 1 } }
         units:
-          grunt: { is: orc, traits: { needs: { hunger: { start: 80 }, thirst: { start: 100 } } } }
-          picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
-          scout: { is: goblin, traits: { needs: { thirst: { start: 40 } } } }
-          shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
+          types:
+            grunt: { is: orc, traits: { needs: { hunger: { start: 80 }, thirst: { start: 100 } } } }
+            picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
+            scout: { is: goblin, traits: { needs: { thirst: { start: 40 } } } }
+            shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
         """;
 
     private static readonly (string File, string Text)[] Backwards =
@@ -353,28 +359,33 @@ public sealed class SimDataTests
             "b.yaml",
             """
             units:
-              shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
-              grunt: { is: orc, traits: { needs: { thirst: { start: 100 }, hunger: { start: 80 } } } }
+              types:
+                shaman: { is: orc, traits: { needs: { hunger: { start: 50 } } } }
+                grunt: { is: orc, traits: { needs: { thirst: { start: 100 }, hunger: { start: 80 } } } }
             factions:
-              goblin: { is: worker, traits: {}, recruits: { scout: 2, picker: 1 } }
+              types:
+                goblin: { is: worker, traits: {}, recruits: { scout: 2, picker: 1 } }
             """
         ),
         (
             "a.yaml",
             """
             units:
-              scout: { traits: { needs: { thirst: { start: 40 } } }, is: goblin }
-              picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
+              types:
+                scout: { traits: { needs: { thirst: { start: 40 } } }, is: goblin }
+                picker: { is: goblin, traits: { needs: { hunger: { start: 30 } } } }
             factions:
-              orc: { recruits: { shaman: 1, grunt: 2 }, traits: {}, is: brute }
+              types:
+                orc: { recruits: { shaman: 1, grunt: 2 }, traits: {}, is: brute }
             """
         ),
         (
             "z/c.yaml",
             """
             families:
-              worker: { traits: { mobile: { speed: 1 } } }
-              brute: { traits: { mobile: { speed: 2 } } }
+              types:
+                worker: { traits: { mobile: { speed: 1 } } }
+                brute: { traits: { mobile: { speed: 2 } } }
             sim: { ticks_per_second: 20 }
             """
         ),
@@ -444,7 +455,7 @@ public sealed class SimCleanupTests
         // More failures than the native side has world slots (1024): a leaked world would run them out.
         // With no GC meanwhile: a leaked World's finalizer would free its slot and hide the leak, so
         // a GC during the loop fails the test (EndNoGCRegion throws) rather than passing it.
-        var data = TestSims.Load(SimDataTests.Units + "\n  broken: { is: orc, traits: { faults: { code: 1 } } }\n");
+        var data = TestSims.Load(SimDataTests.Units + "\n    broken: { is: orc, traits: { faults: { code: 1 } } }\n");
         Assert.True(GC.TryStartNoGCRegion(200_000_000));
         try
         {

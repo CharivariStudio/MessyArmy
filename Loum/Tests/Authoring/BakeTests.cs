@@ -20,22 +20,30 @@ public sealed class BakeTests
     // no entry. Keys are snake_case (decision 131), `finalize` among them (no member a handle would
     // hide); a look field's name may be anything.
     private static readonly string Content =
-        SimDataTests.Units.Replace(
-            "orc: { is: brute, traits: {} }",
-            "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
-            StringComparison.Ordinal
-        )
+        SimDataTests
+            .Units.Replace(
+                "orc: { is: brute, traits: {} }",
+                "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
+                StringComparison.Ordinal
+            )
+            // Decision 285: a section's own block, with a word, an include, a modifier and a `while`.
+            .Replace(
+                "units:\n  types:",
+                "units:\n  traits: { mobile: { speed: 7 }, include: [ hardy ], modifiers: [ { stat: moods.calm, flat: 2 } ], while: [ { when: { has: hardy }, grants: { modifiers: [ { stat: moods.grit, flat: 1 } ] } } ] }\n  types:",
+                StringComparison.Ordinal
+            )
         + """
 
-              drafter: { is: orc, traits: { needs: { hunger: { start: 10, decay: { amount: 1, every: 2s } } } } }
-              unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
-              emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
-              finalize: { is: orc, traits: {} }
-              sparky: { is: orc, traits: { sparks: { hot: { max: 10000 } } } }
-              sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } }, modifiers: [ { stat: moods.calm.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
+                drafter: { is: orc, traits: { needs: { hunger: { start: 10, decay: { amount: 1, every: 2s } } } } }
+                unnamed: { look_schema: { "odd \"field\"\nwith: a, line": text }, look: { "odd \"field\"\nwith: a, line": x }, is: orc, traits: { needs: {} } }
+                emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
+                finalize: { is: orc, traits: {} }
+                sparky: { is: orc, traits: { sparks: { hot: { max: 10000 } } } }
+                sage: { is: orc, traits: { include: [ hardy ], moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } }, modifiers: [ { stat: moods.calm.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
             templates:
-              a: { is: b, tiers: {} }
-              b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
+              types:
+                a: { is: b, tiers: {} }
+                b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 } }
             rules: { leader: grunt, garrison: {} }
             gauges:
               moods:
@@ -45,8 +53,9 @@ public sealed class BakeTests
                 hot: { zones: { cool: { from: 0, look: { name: Cool } }, glowing: { from: 50, look: { name: Glowing } } } }
             traits:
               look_schema: { name: text }
-              hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } }, modifiers: [ { stat: moods.grit.max, flat: -5 } ] }
-              steady: { look: { name: Steady } }
+              types:
+                hardy: { look: { name: Hardy }, include: [ steady ], moods: { grit: { start: 30 } }, modifiers: [ { stat: moods.grit.max, flat: -5 } ] }
+                steady: { look: { name: Steady } }
             """;
 
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
@@ -192,7 +201,8 @@ public sealed class BakeTests
     public void A_handles_summary_is_where_its_entry_is_written()
     {
         var line =
-            Array.FindIndex(Content.Split('\n'), static l => l.StartsWith("  drafter:", StringComparison.Ordinal)) + 1;
+            Array.FindIndex(Content.Split('\n'), static l => l.StartsWith("    drafter:", StringComparison.Ordinal))
+            + 1;
 
         var code = ContentCode.Write(TestSims.Load(Content), "Game.Baked", "Our <Data>");
 
@@ -251,7 +261,7 @@ public sealed class BakeTests
                 )
                 .Replace(
                     "  grunt:\n",
-                    "  grunt:\n    look: { name: \"Grunt \\\"the\\\" \u00e9lan\", color: \"#A05A3C\" }\n",
+                    "  grunt:\n      look: { name: \"Grunt \\\"the\\\" \u00e9lan\", color: \"#A05A3C\" }\n",
                     StringComparison.Ordinal
                 )
                 .Replace(
@@ -579,6 +589,42 @@ public sealed class BakeTests
         Assert.Throws<ArgumentException>(() => builder.Traits([], Started().Section<TraitEntry>(["hardy"])));
     }
 
+    [Fact]
+    public void A_sections_block_is_given_once_with_the_builders_words_on_a_section_whose_entries_hold_words()
+    {
+        // Decision 285: a section of entries holding words, once; decision 291: never named traits'.
+        var builder = Started();
+        builder.Block<UnitEntry>(builder.Traits([]));
+
+        Assert.Throws<ArgumentException>(() => builder.Block<UnitEntry>(builder.Traits([])));
+        Assert.Throws<ArgumentException>(() => builder.Block<FamilyEntry>(Started().Traits([])));
+        Assert.Throws<ArgumentException>(() => builder.Block<FamilyEntry>(default));
+        Assert.Throws<InvalidOperationException>(() => builder.Block<RuleSettings>(builder.Traits([])));
+        Assert.Throws<InvalidOperationException>(() => builder.Block<TraitEntry>(builder.Traits([])));
+        Assert.Throws<InvalidOperationException>(() => builder.Block<ProbeEntry>(builder.Traits([])));
+        Assert.Contains(
+            "isn't among the game's sections",
+            Assert
+                .Throws<InvalidOperationException>(() => builder.Block<BakedContentEntry>(builder.Traits([])))
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_built_sections_block_is_held_by_each_of_its_entries()
+    {
+        var builder = Started();
+        var families = builder.Section<FamilyEntry>(["brute"]);
+        builder.Entry(families[0], new FamilyEntry { Traits = builder.Traits([]) });
+        builder.Block<FamilyEntry>(builder.Traits([builder.Word(new MobileData { Speed = 6 })]));
+
+        var data = builder.Build();
+
+        Assert.True(data.Entry(data.Find<FamilyEntry>("brute")).Traits.TryGet<MobileData>(out var mobile));
+        Assert.Equal(6, mobile.Speed);
+    }
+
     [Theory]
     [InlineData("Low", "fine")]
     [InlineData("same", "same")]
@@ -653,7 +699,7 @@ public sealed class BakeTests
                             "units:\n  look_schema: { name: text, color: color }\n",
                             StringComparison.Ordinal
                         )
-                        .Replace("  grunt:\n", $"  grunt:\n    look: {look}\n", StringComparison.Ordinal)
+                        .Replace("  grunt:\n", $"  grunt:\n      look: {look}\n", StringComparison.Ordinal)
                         .Replace(
                             "  shaman: { is: orc,",
                             "  shaman: { look: { name: S, color: \"#000000\" }, is: orc,",

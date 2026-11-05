@@ -10,6 +10,8 @@ public class DataSetTests
         new("units", Single: false),
         new("factions", Single: false),
         new("sim", Single: true),
+        new("gauges", Single: false, Grouped: true),
+        new("traits", Single: false),
     ];
 
     private static (DataSet Data, Diagnostics Diagnostics) Load(params (string File, string Text)[] files)
@@ -25,8 +27,8 @@ public class DataSetTests
     public void A_section_spreads_over_several_files()
     {
         var (data, diagnostics) = Load(
-            ("units.yaml", "units:\n  goblin: {}\n"),
-            ("food.yaml", "units:\n  cook: {}\nfactions:\n  orc: {}\n")
+            ("units.yaml", "units:\n  types:\n    goblin: {}\n"),
+            ("food.yaml", "units:\n  types:\n    cook: {}\nfactions:\n  types:\n    orc: {}\n")
         );
 
         Assert.Empty(diagnostics.Items);
@@ -37,8 +39,11 @@ public class DataSetTests
     [Fact]
     public void Which_file_holds_an_entry_changes_nothing()
     {
-        var (together, _) = Load(("a.yaml", "units:\n  orc: {}\n  goblin: {}\n  troll: {}\n"));
-        var (apart, _) = Load(("z.yaml", "units:\n  goblin: {}\n"), ("b.yaml", "units:\n  troll: {}\n  orc: {}\n"));
+        var (together, _) = Load(("a.yaml", "units:\n  types:\n    orc: {}\n    goblin: {}\n    troll: {}\n"));
+        var (apart, _) = Load(
+            ("z.yaml", "units:\n  types:\n    goblin: {}\n"),
+            ("b.yaml", "units:\n  types:\n    troll: {}\n    orc: {}\n")
+        );
 
         Assert.Equal(["goblin", "orc", "troll"], Ids(together, "units"));
         Assert.Equal(Ids(together, "units"), Ids(apart, "units"));
@@ -47,18 +52,23 @@ public class DataSetTests
     [Fact]
     public void An_id_twice_across_files_is_reported_at_the_later_file()
     {
-        var (data, diagnostics) = Load(("b.yaml", "units:\n  goblin: {}\n"), ("a.yaml", "units:\n  goblin: {}\n"));
+        var (data, diagnostics) = Load(
+            ("b.yaml", "units:\n  types:\n    goblin: {}\n"),
+            ("a.yaml", "units:\n  types:\n    goblin: {}\n")
+        );
 
         var error = Assert.Single(diagnostics.Errors);
         Assert.Equal("b.yaml", error.Range.File);
-        Assert.Contains("already in `units` at a.yaml:2", error.Message);
+        Assert.Contains("already in `units` at a.yaml:3", error.Message);
         Assert.Equal(["goblin"], Ids(data, "units"));
     }
 
     [Fact]
     public void The_same_id_in_two_sections_is_fine()
     {
-        var (_, diagnostics) = Load(("a.yaml", "units:\n  goblin: {}\nfactions:\n  goblin: {}\n"));
+        var (_, diagnostics) = Load(
+            ("a.yaml", "units:\n  types:\n    goblin: {}\nfactions:\n  types:\n    goblin: {}\n")
+        );
 
         Assert.Empty(diagnostics.Items);
     }
@@ -149,15 +159,42 @@ public class DataSetTests
     [Fact]
     public void An_entry_with_nothing_under_it_is_an_empty_entry()
     {
-        var (data, diagnostics) = Load(("a.yaml", "units:\n  goblin:\n"));
+        var (data, diagnostics) = Load(("a.yaml", "units:\n  types:\n    goblin:\n"));
 
         Assert.Empty(diagnostics.Items);
         Assert.Empty(Assert.Single(data.Entries("units")).Fields.Pairs);
     }
 
     [Theory]
-    [InlineData("units: [goblin]\n", "map of entries")]
-    [InlineData("units:\n  goblin: 5\n", "map of fields")]
+    [InlineData("units:\n")] // a section written with nothing under it
+    [InlineData("units:\n  types:\n")] // its entries, none
+    [InlineData("gauges:\n")] // a grouped section, nothing under it
+    public void A_section_written_with_nothing_under_it_has_no_entries(string text)
+    {
+        var (data, diagnostics) = Load(("a.yaml", text));
+
+        Assert.Empty(diagnostics.Items);
+        Assert.Empty(data.Entries(text[..text.IndexOf(':', StringComparison.Ordinal)]));
+    }
+
+    [Fact]
+    public void A_grouped_sections_look_schema_is_its_own_not_an_entry()
+    {
+        var (data, diagnostics) = Load(
+            ("a.yaml", "gauges:\n  look_schema: { name: text }\n  needs:\n    hunger: {}\n")
+        );
+
+        Assert.Empty(diagnostics.Items);
+        Assert.NotNull(data.LookSchema("gauges"));
+        Assert.Equal(["needs.hunger"], Ids(data, "gauges"));
+    }
+
+    [Theory]
+    [InlineData("units: [goblin]\n", "its entries under `types:`")]
+    [InlineData("units:\n  types: [goblin]\n", "map of entries keyed by id")]
+    [InlineData("units:\n  goblin: {}\n", "a section's entries go under `types:` (decision 285)")] // the shape before it
+    [InlineData("traits:\n  calm: {}\n", "beside it, only `look_schema`.")] // named traits: no block (decision 291)
+    [InlineData("units:\n  types:\n    goblin: 5\n", "map of fields")]
     [InlineData("sim: 20\n", "map of fields")]
     public void A_section_or_an_entry_of_the_wrong_shape_is_an_error(string text, string expected)
     {
@@ -169,12 +206,12 @@ public class DataSetTests
     [Fact]
     public void A_file_that_cant_be_read_doesnt_stop_the_others()
     {
-        var (data, diagnostics) = Load(("a.yaml", "units: [\n"), ("b.yaml", "units:\n  goblin: {}\n"));
+        var (data, diagnostics) = Load(("a.yaml", "units: [\n"), ("b.yaml", "units:\n  types:\n    goblin: {}\n"));
 
         Assert.Single(diagnostics.Errors);
         Assert.Equal(["goblin"], Ids(data, "units"));
         Assert.True(data.Unreadable);
-        Assert.False(Load(("b.yaml", "units:\n  goblin: {}\n")).Data.Unreadable);
+        Assert.False(Load(("b.yaml", "units:\n  types:\n    goblin: {}\n")).Data.Unreadable);
     }
 
     [Fact]
@@ -183,7 +220,7 @@ public class DataSetTests
         var folder = Directory.CreateTempSubdirectory("loum-data-");
         try
         {
-            File.WriteAllText(Path.Combine(folder.FullName, "units.yaml"), "units:\n  goblin: {}\n");
+            File.WriteAllText(Path.Combine(folder.FullName, "units.yaml"), "units:\n  types:\n    goblin: {}\n");
             var broken = Path.Combine(folder.FullName, "broken.yaml");
             // Unreadable on each OS: Windows enforces a file held open with no sharing, Linux and
             // macOS don't, but fail on a link to nothing (Windows needs a privilege to make one).
@@ -216,8 +253,11 @@ public class DataSetTests
         try
         {
             Directory.CreateDirectory(Path.Combine(folder.FullName, "food"));
-            File.WriteAllText(Path.Combine(folder.FullName, "units.yaml"), "units:\n  goblin: {}\n");
-            File.WriteAllText(Path.Combine(folder.FullName, "food", "cooks.yaml"), "units:\n  goblin: {}\n");
+            File.WriteAllText(Path.Combine(folder.FullName, "units.yaml"), "units:\n  types:\n    goblin: {}\n");
+            File.WriteAllText(
+                Path.Combine(folder.FullName, "food", "cooks.yaml"),
+                "units:\n  types:\n    goblin: {}\n"
+            );
             File.WriteAllText(Path.Combine(folder.FullName, "notes.md"), "not data");
             var diagnostics = new Diagnostics();
 
@@ -225,7 +265,7 @@ public class DataSetTests
 
             var error = Assert.Single(diagnostics.Errors);
             Assert.Equal("units.yaml", error.Range.File); // "food/cooks.yaml" sorts first
-            Assert.Contains("at food/cooks.yaml:2", error.Message);
+            Assert.Contains("at food/cooks.yaml:3", error.Message);
         }
         finally
         {

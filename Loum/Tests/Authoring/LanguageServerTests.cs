@@ -8,7 +8,7 @@ namespace Loum.Tests.Authoring;
 public sealed class LanguageServerTests : IDisposable
 {
     private const string Valid =
-        "sim: { ticks_per_second: 20 }\nfamilies:\n  brute: { traits: {} }\nfactions:\n  orc: { is: brute, traits: {} }\n";
+        "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\nfactions:\n  types:\n    orc: { is: brute, traits: {} }\n";
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("loum-lsp-");
     private readonly MemoryStream _output = new();
@@ -215,14 +215,14 @@ public sealed class LanguageServerTests : IDisposable
 
         var diagnostic = Assert.Single(Published());
 
-        // `check` says data.yaml:5:14: LSP counts lines and columns from 0, the end exclusive.
+        // `check` says data.yaml:7:16: LSP counts lines and columns from 0, the end exclusive.
         Assert.Equal(1, (int?)diagnostic!["severity"]);
         Assert.Equal("`brut` isn't in `families`: did you mean `brute`?", (string?)diagnostic["message"]);
         var range = diagnostic["range"]!;
-        Assert.Equal(4, (int?)range["start"]!["line"]);
-        Assert.Equal(13, (int?)range["start"]!["character"]);
-        Assert.Equal(4, (int?)range["end"]!["line"]);
-        Assert.Equal(17, (int?)range["end"]!["character"]);
+        Assert.Equal(6, (int?)range["start"]!["line"]);
+        Assert.Equal(15, (int?)range["start"]!["character"]);
+        Assert.Equal(6, (int?)range["end"]!["line"]);
+        Assert.Equal(19, (int?)range["end"]!["character"]);
     }
 
     [Fact]
@@ -235,8 +235,8 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Equal(3, (int?)diagnostic!["severity"]); // decision 81's blue
         Assert.Equal("`fly` isn't implemented yet", (string?)diagnostic["message"]);
         Assert.Equal("fly", (string?)diagnostic["code"]);
-        Assert.Equal(2, (int?)diagnostic["range"]!["start"]!["line"]);
-        Assert.Equal(21, (int?)diagnostic["range"]!["start"]!["character"]);
+        Assert.Equal(3, (int?)diagnostic["range"]!["start"]!["line"]);
+        Assert.Equal(23, (int?)diagnostic["range"]!["start"]!["character"]);
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void An_entrys_fields_are_completed()
     {
-        var labels = Complete("units:\n  grunt:\n    r|\n");
+        var labels = Complete("units:\n  types:\n    grunt:\n      r|\n");
 
         Assert.Equal(["look", "is", "traits", "rival", "cost"], labels);
     }
@@ -316,8 +316,8 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void Only_the_words_declared_on_the_section_are_completed_under_traits()
     {
-        var onUnits = Complete("units:\n  grunt:\n    traits:\n      |\n");
-        var onFactions = Complete("factions:\n  orc:\n    traits: { m| }\n");
+        var onUnits = Complete("units:\n  types:\n    grunt:\n      traits:\n        |\n");
+        var onFactions = Complete("factions:\n  types:\n    orc:\n      traits: { m| }\n");
 
         Assert.Contains("needs", onUnits);
         Assert.Contains("mobile", onUnits);
@@ -332,11 +332,13 @@ public sealed class LanguageServerTests : IDisposable
     {
         Assert.Equal(
             ["start", "decay"],
-            Complete("units:\n  grunt:\n    traits:\n      needs:\n        hunger: { | }\n")
+            Complete("units:\n  types:\n    grunt:\n      traits:\n        needs:\n          hunger: { | }\n")
         );
         Assert.Equal(
             ["amount", "every"],
-            Complete("units:\n  grunt:\n    traits:\n      needs:\n        hunger: { decay: { a| } }\n")
+            Complete(
+                "units:\n  types:\n    grunt:\n      traits:\n        needs:\n          hunger: { decay: { a| } }\n"
+            )
         );
     }
 
@@ -344,7 +346,7 @@ public sealed class LanguageServerTests : IDisposable
     public void A_keyed_words_keys_come_from_the_data()
     {
         var labels = Complete(
-            "units:\n  a:\n    traits:\n      needs: { hunger: { start: 1 }, sleep: { start: 1 } }\n  b:\n    traits:\n      needs:\n        |\n"
+            "units:\n  types:\n    a:\n      traits:\n        needs: { hunger: { start: 1 }, sleep: { start: 1 } }\n    b:\n      traits:\n        needs:\n          |\n"
         );
 
         Assert.Equal(["hunger", "sleep"], labels);
@@ -353,7 +355,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void An_is_offers_the_ids_of_its_section()
     {
-        var labels = Complete(Valid + "units:\n  grunt:\n    is: o|\n");
+        var labels = Complete(Valid + "units:\n  types:\n    grunt:\n      is: o|\n");
 
         Assert.Equal(["orc"], labels);
     }
@@ -363,16 +365,18 @@ public sealed class LanguageServerTests : IDisposable
     {
         const string Data = """
             traits:
-              calm: {}
+              types:
+                calm: {}
             gauges:
               moods:
                 joy:
                   zones: { sad: { from: 0 }, glad: { from: 50 } }
             families:
-              brute:
-                traits:
-                  while:
-                    - when: { has: | }
+              types:
+                brute:
+                  traits:
+                    while:
+                      - when: { has: | }
             """;
 
         Assert.Equal(["calm", "glad", "sad"], Complete(Data.Replace("\r\n", "\n", StringComparison.Ordinal)));
@@ -403,7 +407,7 @@ public sealed class LanguageServerTests : IDisposable
     public void Include_offers_the_named_traits_in_a_list()
     {
         var labels = Complete(
-            "traits:\n  calm: {}\n  brave: {}\nunits:\n  grunt:\n    traits: { include: [calm, b|] }\n"
+            "traits:\n  types:\n    calm: {}\n    brave: {}\nunits:\n  types:\n    grunt:\n      traits: { include: [calm, b|] }\n"
         );
 
         Assert.Equal(["brave", "calm"], labels);
@@ -413,18 +417,18 @@ public sealed class LanguageServerTests : IDisposable
     public void A_completion_replaces_what_was_typed_dots_included()
     {
         Open(
-            "families:\n  brute: {}\nfactions:\n  orc:\n    traits:\n      while: [ { when: { is: families.br } } ]\n"
+            "families:\n  types:\n    brute: {}\nfactions:\n  types:\n    orc:\n      traits:\n        while: [ { when: { is: families.br } } ]\n"
         );
 
-        _server.Handle(Request(3, "textDocument/completion", Position(5, 40)));
+        _server.Handle(Request(3, "textDocument/completion", Position(7, 42)));
 
         var item = Assert.Single(
             Assert.Single(Sent())["result"]!["items"]!.AsArray(),
             item => (string?)item!["label"] == "families.brute"
         )!;
         Assert.Equal("families.brute", (string?)item["textEdit"]!["newText"]);
-        Assert.Equal(29, (int?)item["textEdit"]!["range"]!["start"]!["character"]);
-        Assert.Equal(40, (int?)item["textEdit"]!["range"]!["end"]!["character"]);
+        Assert.Equal(31, (int?)item["textEdit"]!["range"]!["start"]!["character"]);
+        Assert.Equal(42, (int?)item["textEdit"]!["range"]!["end"]!["character"]);
     }
 
     [Theory]
@@ -433,54 +437,66 @@ public sealed class LanguageServerTests : IDisposable
     // Gauges (decision 174): the words of stats, their keys from the data, a gauge's fields
     // without its stat, then a zone's bound, look and words.
     [InlineData("gauges:\n  |\n", "moods")]
-    [InlineData("units:\n  a: { traits: { moods: { joy: {} } } }\ngauges:\n  moods:\n    |\n", "joy")]
+    [InlineData("units:\n  types:\n    a: { traits: { moods: { joy: {} } } }\ngauges:\n  moods:\n    |\n", "joy")]
     [InlineData("gauges:\n  moods:\n    joy:\n      |\n", "margin,zones")]
     [InlineData("gauges:\n  moods:\n    joy:\n      zones:\n        sad:\n          |\n", "from,look,include,mobile")]
     // A named trait: written flat, any word, its look.
-    [InlineData("traits:\n  calm:\n    |\n", "look,include,needs,moods")]
+    [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods")]
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
     [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
-    [InlineData("units:\n  look_schema: { name: text }\n  grunt:\n    look:\n      |\n", "name")]
-    [InlineData("units:\n  |\n", "look_schema")]
+    [InlineData("units:\n  look_schema: { name: text }\n  types:\n    grunt:\n      look:\n        |\n", "name")]
+    // A section's keys (decision 285): its entries, its look schema, its own block of words.
+    [InlineData("units:\n  |\n", "types,look_schema,traits")]
+    [InlineData("units:\n  traits:\n    |\n", "needs,include,modifiers,while")]
+    [InlineData("traits:\n  |\n", "types,look_schema")]
     // A while's keys, a grant's keys and receivers, a modifier's keys and stats.
-    [InlineData("units:\n  a:\n    traits:\n      while:\n        - |\n", "when,grants")]
-    [InlineData("units:\n  a:\n    traits:\n      while:\n        - grants: { | }\n", "scope,include,modifiers,stacks")]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        while:\n          - |\n", "when,grants")]
     [InlineData(
-        "units:\n  a:\n    traits:\n      while:\n        - grants: { scope: | }\n",
+        "units:\n  types:\n    a:\n      traits:\n        while:\n          - grants: { | }\n",
+        "scope,include,modifiers,stacks"
+    )]
+    [InlineData(
+        "units:\n  types:\n    a:\n      traits:\n        while:\n          - grants: { scope: | }\n",
         "self,type,faction,family"
     )]
     [InlineData(
-        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - grants: { include: | }\n",
+        "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        while:\n          - grants: { include: | }\n",
         "calm"
     )]
     [InlineData(
-        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - grants:\n            include: [|]\n",
+        "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        while:\n          - grants:\n              include: [|]\n",
         "calm"
     )]
     [InlineData(
-        "units:\n  a: { traits: { moods: { joy: {} } } }\n  b:\n    traits:\n      while:\n        - grants:\n            modifiers: [ { stat: | } ]\n",
+        "units:\n  types:\n    a: { traits: { moods: { joy: {} } } }\n    b:\n      traits:\n        while:\n          - grants:\n              modifiers: [ { stat: | } ]\n",
         "moods.joy,moods.joy.decay"
     )]
-    [InlineData("units:\n  a:\n    traits:\n      modifiers: [ { | } ]\n", "stat,flat,percent")]
-    [InlineData("units:\n  a:\n    traits:\n      include: |\n", "")]
-    [InlineData("traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      include:\n        - |\n", "calm")]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        modifiers: [ { | } ]\n", "stat,flat,percent")]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        include: |\n", "")]
+    [InlineData(
+        "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        include:\n          - |\n",
+        "calm"
+    )]
     // Conditions nested in `not` and `any`, and a block list of ids.
     [InlineData(
-        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - when: { not: { has: | } }\n",
+        "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        while:\n          - when: { not: { has: | } }\n",
         "calm"
     )]
     [InlineData(
-        "traits:\n  calm: {}\nunits:\n  a:\n    traits:\n      while:\n        - when:\n            has:\n              - |\n",
+        "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        while:\n          - when:\n              has:\n                - |\n",
         "calm"
     )]
-    [InlineData("units:\n  a:\n    traits:\n      while:\n        - when: { scope: | }\n", "self,faction")]
+    [InlineData(
+        "units:\n  types:\n    a:\n      traits:\n        while:\n          - when: { scope: | }\n",
+        "self,faction"
+    )]
     // A field naming an id; a one-block section's ids.
-    [InlineData("factions:\n  orc: {}\nunits:\n  a:\n    rival: |\n", "orc")]
-    [InlineData("units:\n  grunt: {}\nrules:\n  leader: |\n", "grunt")]
-    [InlineData("units:\n  grunt: {}\nrules:\n  garrison: { | }\n", "grunt")]
+    [InlineData("factions:\n  types:\n    orc: {}\nunits:\n  types:\n    a:\n      rival: |\n", "orc")]
+    [InlineData("units:\n  types:\n    grunt: {}\nrules:\n  leader: |\n", "grunt")]
+    [InlineData("units:\n  types:\n    grunt: {}\nrules:\n  garrison: { | }\n", "grunt")]
     // Nothing known: a section nobody declares, a word that isn't there.
     [InlineData("buildings:\n  a:\n    |\n", "")]
-    [InlineData("units:\n  a:\n    traits:\n      flying:\n        |\n", "")]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        flying:\n          |\n", "")]
     public void Completion_follows_the_declarations_and_the_data(string text, string expected)
     {
         var labels = Complete(text);
@@ -492,11 +508,42 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("units:\n  a:\n    traits:\n      needs: {}\n", 3, 7, "**needs**: a word, one entry per need")]
-    [InlineData("units:\n  a:\n    traits:\n      drafts: {}\n", 3, 7, "No `Bake` yet")]
-    [InlineData("units:\n  a:\n    traits:\n      needs: { hunger: { decay: {} } }\n", 3, 27, "**decay**: a rate")]
+    [InlineData("traits:\n  |\n")] // named traits (decision 291)
+    [InlineData("probes:\n  |\n")] // entries holding no words
+    public void A_section_whose_entries_cant_hold_a_block_isnt_offered_one(string text)
+    {
+        var labels = Complete(text);
+
+        Assert.Contains("types", labels);
+        Assert.DoesNotContain("traits", labels);
+    }
+
+    [Fact]
+    public void A_block_where_none_can_be_offers_no_words()
+    {
+        Assert.Empty(
+            Complete("traits:\n  traits:\n    |\n").AsValueEnumerable().Where(static l => l != "include").ToArray()
+        );
+    }
+
+    [Theory]
+    [InlineData(
+        "units:\n  types:\n    a:\n      traits:\n        needs: {}\n",
+        4,
+        9,
+        "**needs**: a word, one entry per need"
+    )]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        drafts: {}\n", 4, 9, "No `Bake` yet")]
+    [InlineData(
+        "units:\n  types:\n    a:\n      traits:\n        needs: { hunger: { decay: {} } }\n",
+        4,
+        29,
+        "**decay**: a rate"
+    )]
+    [InlineData("units:\n  traits:\n    needs: {}\n", 2, 5, "**needs**: a word, one entry per need")]
+    [InlineData("units:\n  types: {}\n", 1, 3, "**types**: the section's entries")]
     [InlineData("gauges:\n  moods:\n    joy:\n      zones: {}\n", 3, 7, "**zones**: names, each with a %")]
-    [InlineData("templates:\n  a:\n    tiers: {}\n", 2, 5, "(optional)")]
+    [InlineData("templates:\n  types:\n    a:\n      tiers: {}\n", 3, 7, "(optional)")]
     public void Hover_shows_a_words_or_a_fields_kind(string text, int line, int character, string expected)
     {
         Open(text);
@@ -508,9 +555,10 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("units:\n  a:\n    is: orc\n", 2, 9)] // a value, not a key
-    [InlineData("units:\n  a:\n    flying: 1\n", 2, 6)] // a key nobody declares
-    [InlineData("units:\n  a:\n\n", 2, 0)] // nothing under the cursor
+    [InlineData("units:\n  types:\n    a:\n      is: orc\n", 3, 11)] // a value, not a key
+    [InlineData("units:\n  types:\n    a:\n      flying: 1\n", 3, 8)] // a key nobody declares
+    [InlineData("units:\n  types:\n    a:\n\n", 3, 0)] // nothing under the cursor
+    [InlineData("traits:\n  traits: {}\n", 1, 3)] // named traits have no section block (decision 291)
     public void Hover_on_anything_else_shows_nothing(string text, int line, int character)
     {
         Open(text);
@@ -580,15 +628,15 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void Nothing_is_completed_in_a_comment()
     {
-        Assert.Empty(Complete("units:\n  grunt: # a |\n"));
+        Assert.Empty(Complete("units:\n  types:\n    grunt: # a |\n"));
     }
 
     [Fact]
     public void Hover_on_a_field_shows_its_kind()
     {
-        Open("units:\n  grunt:\n    is: orc\n");
+        Open("units:\n  types:\n    grunt:\n      is: orc\n");
 
-        _server.Handle(Request(4, "textDocument/hover", Position(2, 5)));
+        _server.Handle(Request(4, "textDocument/hover", Position(3, 7)));
 
         var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
         Assert.StartsWith("**is**: the entry it is, in `factions`", contents, StringComparison.Ordinal);
@@ -646,7 +694,7 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void A_list_left_open_while_typing_is_an_error_not_a_crash()
     {
-        Open(Valid + "units:\n  grunt: { is: [orc,\n  goblin: {}\n");
+        Open(Valid + "units:\n  types:\n    grunt: { is: [orc,\n    goblin: {}\n");
 
         var error = Assert.Single(Published()); // no "no file writes" beside it: the file can't be read
 

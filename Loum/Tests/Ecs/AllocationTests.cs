@@ -98,15 +98,16 @@ public class AllocationTests
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
-            families: { brute: { traits: {} } }
-            factions: { orc: { is: brute, traits: {} } }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
             units:
-              walker:
-                is: orc
-                traits:
-                  vitals:
-                    stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
-                    calm: { start: 50, max: 100 }
+              types:
+                walker:
+                  is: orc
+                  traits:
+                    vitals:
+                      stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+                      calm: { start: 50, max: 100 }
             """
         );
         using var sim = new Loum.Core.Sim(
@@ -126,10 +127,11 @@ public class AllocationTests
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
-            families: { brute: { traits: {} } }
-            factions: { orc: { is: brute, traits: {} } }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             gauges:
               moods:
                 calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
@@ -164,24 +166,27 @@ public class AllocationTests
         // holding, its grant's trait goes, and the `while` reading that trait follows in a second
         // pass of the same tick (decisions 216 and 223): every unit's bits compared and evaluated,
         // twice. Calm drops below 60 % minus 2 % that tick too: its threshold's bit flips (decision 217).
-        var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"  f{i}: {{}}\n").ToArray());
+        var filler = string.Concat(ValueEnumerable.Range(0, fillers).Select(static i => $"    f{i}: {{}}\n").ToArray());
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
             families:
-              brute:
-                traits:
-                  while:
-                    - { when: { has: serene }, grants: { include: [proud] } }
-                    - { when: [ { has: proud }, { not: { has: raging } } ], grants: { include: [bold] } }
-                    - { when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { include: [bold] } }
+              types:
+                brute:
+                  traits:
+                    while:
+                      - { when: { has: serene }, grants: { include: [proud] } }
+                      - { when: [ { has: proud }, { not: { has: raging } } ], grants: { include: [bold] } }
+                      - { when: { stat: moods.calm, at_least: 60, margin: 2 }, grants: { include: [bold] } }
             traits:
-              proud: { modifiers: [ { stat: moods.grit, flat: 2 } ] }
-              bold: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
+              types:
+                proud: { modifiers: [ { stat: moods.grit, flat: 2 } ] }
+                bold: { modifiers: [ { stat: moods.grit, flat: 1 } ] }
             FILLER
-            factions: { orc: { is: brute, traits: {} } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
             gauges:
               moods:
                 calm:
@@ -217,13 +222,16 @@ public class AllocationTests
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
-            families: { brute: { traits: {} } }
+            families: { types: { brute: { traits: {} } } }
             factions:
-              orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
+              types:
+                orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
             traits:
-              focus: {}
+              types:
+                focus: {}
             gauges:
               moods:
                 calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
@@ -259,12 +267,15 @@ public class AllocationTests
             """
             sim: { ticks_per_second: 20 }
             families:
-              brute: { traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [fear] } } ] } }
-            factions: { orc: { is: brute, traits: {} } }
+              types:
+                brute: { traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [fear] } } ] } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
             traits:
-              fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
+              types:
+                fear: { modifiers: [ { stat: moods.grit, flat: 10 } ] }
             gauges:
               moods:
                 calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
@@ -308,10 +319,11 @@ public class AllocationTests
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
-            families: { brute: { traits: {} } }
-            factions: { orc: { is: brute, traits: { modifiers: [ { stat: moods.calm, flat: 5 } ] } } }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: { modifiers: [ { stat: moods.calm, flat: 5 } ] } } } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } } } } }
             gauges:
               moods:
                 calm: { margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }

@@ -33,18 +33,21 @@ public sealed class StatsTests
     private const string Data = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          walker:
-            is: orc
-            traits:
-              vitals:
-                stamina: { start: 1000, max: 1000, decay: { amount: 6, every: 2s } }
-                calm: { start: 50, max: 100 }
-                grit: { start: 12, max: 100, floor: 10, decay: { amount: 20, every: 1s } }
-          giant: { is: orc, traits: { vitals: { stamina: { start: 5000, max: 1000 } } } }
+          types:
+            walker:
+              is: orc
+              traits:
+                vitals:
+                  stamina: { start: 1000, max: 1000, decay: { amount: 6, every: 2s } }
+                  calm: { start: 50, max: 100 }
+                  grit: { start: 12, max: 100, floor: 10, decay: { amount: 20, every: 1s } }
+            giant: { is: orc, traits: { vitals: { stamina: { start: 5000, max: 1000 } } } }
         """;
 
     private static readonly GameData Loaded = TestSims.Load(Data);
@@ -397,7 +400,7 @@ public sealed class StatsTests
     [InlineData(3, "Limits are a stat's base: set the stat with SetStat")]
     public void A_Bake_sets_a_stat_only_whole_and_only_on_a_keyed_word(long code, string message)
     {
-        var data = TestSims.Load(Data + $"\n  odd: {{ is: orc, traits: {{ faults: {{ code: {code} }} }} }}\n");
+        var data = TestSims.Load(Data + $"\n    odd: {{ is: orc, traits: {{ faults: {{ code: {code} }} }} }}\n");
 
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
 
@@ -424,7 +427,7 @@ public sealed class StatsTests
                 (
                     "data.yaml",
                     Data
-                        + $"\n  odd: {{ is: orc, traits: {{ vitals: {{ calm: {{ start: 1, max: 9, decay: {rate} }} }} }} }}\n"
+                        + $"\n    odd: {{ is: orc, traits: {{ vitals: {{ calm: {{ start: 1, max: 9, decay: {rate} }} }} }} }}\n"
                 ),
             ],
             LoumGame.Definition,
@@ -441,7 +444,7 @@ public sealed class StatsTests
     public void A_Bake_refuses_limits_that_cross()
     {
         var data = TestSims.Load(
-            Data + "\n  odd: { is: orc, traits: { vitals: { calm: { start: 5, max: 3, floor: 4 } } } }\n"
+            Data + "\n    odd: { is: orc, traits: { vitals: { calm: { start: 5, max: 3, floor: 4 } } } }\n"
         );
 
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));

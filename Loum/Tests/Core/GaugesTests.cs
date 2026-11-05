@@ -17,12 +17,15 @@ public sealed class GaugesTests
     private const string Units = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
-          rock: { is: orc, traits: {} }
+          types:
+            sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 } } } }
+            rock: { is: orc, traits: {} }
         """;
 
     private const string Gauges = """
@@ -174,7 +177,7 @@ public sealed class GaugesTests
 
         Assert.Null(data);
         Assert.Equal(
-            ["`moods.calm` is already in `gauges` at a.yaml:11: an id is unique in its section across all files."],
+            ["`moods.calm` is already in `gauges` at a.yaml:14: an id is unique in its section across all files."],
             errors
         );
     }
@@ -210,7 +213,7 @@ public sealed class GaugesTests
     )]
     [InlineData(
         "    calm: { zones: { a: { from: 0 } } }\n    grit: { zones: { a: { from: 0 } } }",
-        "`a` is already in `traits` at data.yaml:11: a zone is a trait (decision 180), so zone names and trait ids are unique together."
+        "`a` is already in `traits` at data.yaml:14: a zone is a trait (decision 180), so zone names and trait ids are unique together."
     )]
     [InlineData(
         "    calm: { margin: 20, zones: { a: { from: 0 }, b: { from: 20 }, c: { from: 60 } } }",
@@ -293,8 +296,8 @@ public sealed class GaugesTests
     [Fact]
     public void A_zone_and_a_named_trait_cant_share_a_name() =>
         Assert.Contains(
-            Load(("data.yaml", Units + Gauges + "\ntraits:\n  serene: {}\n")).Errors,
-            static e => e.StartsWith("`serene` is already in `traits` at data.yaml:13", StringComparison.Ordinal)
+            Load(("data.yaml", Units + Gauges + "\ntraits:\n  types:\n    serene: {}\n")).Errors,
+            static e => e.StartsWith("`serene` is already in `traits` at data.yaml:17", StringComparison.Ordinal)
         );
 
     [Fact]
@@ -320,7 +323,7 @@ public sealed class GaugesTests
                 "serene: { from: 60 }",
                 "serene: { from: 60, include: [ quick ] }",
                 StringComparison.Ordinal
-            ) + "\ntraits:\n  quick: { mobile: { speed: 3 } }\n";
+            ) + "\ntraits:\n  types:\n    quick: { mobile: { speed: 3 } }\n";
 
         Assert.Contains(
             "`serene` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now.",
@@ -633,7 +636,7 @@ public sealed class GaugesTests
     [Fact]
     public void A_word_of_stats_giving_limits_past_100_percent_is_refused()
     {
-        var data = TestSims.Load(Units + "\n  spark: { is: orc, traits: { sparks: { hot: { max: 20000 } } } }\n");
+        var data = TestSims.Load(Units + "\n    spark: { is: orc, traits: { sparks: { hot: { max: 20000 } } } }\n");
 
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));
 
@@ -645,7 +648,7 @@ public sealed class GaugesTests
     {
         var data = TestSims.Load(
             Units
-                + "\n  hushed: { is: orc, traits: { silences: { deep: { depth: 1 } } } }\ngauges:\n  silences:\n    deep: { zones: { low: { from: 0 } } }\n"
+                + "\n    hushed: { is: orc, traits: { silences: { deep: { depth: 1 } } } }\ngauges:\n  silences:\n    deep: { zones: { low: { from: 0 } } }\n"
         );
 
         var error = Assert.Throws<InvalidOperationException>(() => new Sim(1, data, SimStart.Empty));

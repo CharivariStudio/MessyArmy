@@ -12,9 +12,11 @@ public sealed class EntryKeyTests
     private const string Base = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         """;
 
     private static readonly string Assets = Path.Combine(Path.GetTempPath(), "loum-no-assets"); // never written: no test here has assets
@@ -69,19 +71,19 @@ public sealed class EntryKeyTests
     [Fact]
     public void An_entry_key_that_isnt_snake_case_is_an_error_at_its_line_with_the_fix()
     {
-        var error = Assert.Single(Errors("units:\n  Berry-Bush: { is: orc, traits: {} }\n"));
+        var error = Assert.Single(Errors("units:\n  types:\n    Berry-Bush: { is: orc, traits: {} }\n"));
 
         Assert.Equal(
             "`Berry-Bush` isn't snake_case: write `berry_bush` (lowercase letters, digits and single `_`, starting with a letter).",
             error.Message
         );
-        Assert.Equal(new SourceRange("data.yaml", 7, 3, 7, 13), error.Range);
+        Assert.Equal(new SourceRange("data.yaml", 10, 5, 10, 15), error.Range);
     }
 
     [Fact]
     public void A_key_with_no_plain_fix_says_so()
     {
-        var error = Assert.Single(Errors("units:\n  2nd_wave: { is: orc, traits: {} }\n"));
+        var error = Assert.Single(Errors("units:\n  types:\n    2nd_wave: { is: orc, traits: {} }\n"));
 
         Assert.StartsWith("`2nd_wave` isn't snake_case: write it (", error.Message);
     }
@@ -90,7 +92,7 @@ public sealed class EntryKeyTests
     public void A_keyed_words_key_that_isnt_snake_case_is_an_error()
     {
         var error = Assert.Single(
-            Errors("units:\n  grunt: { is: orc, traits: { needs: { HungerLevel: { start: 10 } } } }\n")
+            Errors("units:\n  types:\n    grunt: { is: orc, traits: { needs: { HungerLevel: { start: 10 } } } }\n")
         );
 
         Assert.StartsWith("`HungerLevel` isn't snake_case: write `hunger_level` ", error.Message);
@@ -114,7 +116,9 @@ public sealed class EntryKeyTests
     public void An_entry_named_by_a_key_that_isnt_snake_case_isnt_also_an_error()
     {
         var error = Assert.Single(
-            Errors("units:\n  Berry-Bush: { is: orc, traits: {} }\nrules: { leader: Berry-Bush, garrison: {} }\n")
+            Errors(
+                "units:\n  types:\n    Berry-Bush: { is: orc, traits: {} }\nrules: { leader: Berry-Bush, garrison: {} }\n"
+            )
         );
 
         Assert.StartsWith("`Berry-Bush` isn't snake_case", error.Message);
@@ -130,7 +134,7 @@ public sealed class EntryKeyTests
     public void An_entry_whose_handle_cant_be_named_is_an_error_at_its_key()
     {
         var errors = Errors(
-            "units:\n  units: { is: orc, traits: {} }\n  equals: { is: orc, traits: {} }\n  to_string: { is: orc, traits: {} }\n  finalize: { is: orc, traits: {} }\n"
+            "units:\n  types:\n    units: { is: orc, traits: {} }\n    equals: { is: orc, traits: {} }\n    to_string: { is: orc, traits: {} }\n    finalize: { is: orc, traits: {} }\n"
         );
 
         Assert.Equal(
@@ -141,7 +145,7 @@ public sealed class EntryKeyTests
             ],
             errors.AsValueEnumerable().Select(static d => d.Message).ToArray()
         );
-        Assert.Equal([7, 8, 9], errors.AsValueEnumerable().Select(static d => d.Range.Line).ToArray());
+        Assert.Equal([10, 11, 12], errors.AsValueEnumerable().Select(static d => d.Range.Line).ToArray());
     }
 
     [Fact]

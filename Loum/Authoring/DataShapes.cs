@@ -112,6 +112,17 @@ public abstract class SectionShape
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 
+    /// <summary>
+    /// True for a section that may have its own block of words (decision 285): entries keyed by
+    /// id, written under <c>types:</c>, holding words; never named traits (decision 291) nor a
+    /// one-block section.
+    /// </summary>
+    internal bool HoldsBlock =>
+        !Single
+        && !Grouped
+        && Type != typeof(TraitEntry)
+        && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsWords);
+
     internal abstract SectionTable CreateTable(IReadOnlyList<string> keys);
 }
 

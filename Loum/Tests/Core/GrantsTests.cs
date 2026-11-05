@@ -17,13 +17,16 @@ public sealed class GrantsTests
     private const string Units = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: {} }
         units:
-          sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 }, ease: { start: 80 } } } }
-          rock: { is: orc, traits: {} }
-          stone: { is: orc, traits: { moods: { grit: { start: 20 } } } }
+          types:
+            sage: { is: orc, traits: { moods: { calm: { start: 70, decay: { amount: 1, every: 1s } }, grit: { start: 20 }, ease: { start: 80 } } } }
+            rock: { is: orc, traits: {} }
+            stone: { is: orc, traits: { moods: { grit: { start: 20 } } } }
         """;
 
     private const string Gauges = """
@@ -262,7 +265,7 @@ public sealed class GrantsTests
                     "include: [ steeled ]",
                     StringComparison.Ordinal
                 )
-                + "\ntraits:\n  steeled: { modifiers: [ { stat: moods.grit, flat: 7 } ] }\n"
+                + "\ntraits:\n  types:\n    steeled: { modifiers: [ { stat: moods.grit, flat: 7 } ] }\n"
         );
         using var sim = Sages(data, 1);
         sim.Step();
@@ -358,8 +361,8 @@ public sealed class GrantsTests
             .Select(static i => $"    m{i}:\n      zones: {{ z{i}: {{ from: 0 }} }}\n")
             .JoinToString("");
         var data = TestSims.Load(
-            "sim: { ticks_per_second: 20 }\nfamilies: { brute: { traits: {} } }\nfactions: { orc: { is: brute, traits: {} } }\n"
-                + $"units:\n  sage: {{ is: orc, traits: {{ moods: {{ {moods} }} }} }}\ngauges:\n  moods:\n{gauges}"
+            "sim: { ticks_per_second: 20 }\nfamilies: { types: { brute: { traits: {} } } }\nfactions: { types: { orc: { is: brute, traits: {} } } }\n"
+                + $"units:\n  types:\n    sage: {{ is: orc, traits: {{ moods: {{ {moods} }} }} }}\ngauges:\n  moods:\n{gauges}"
         );
 
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));

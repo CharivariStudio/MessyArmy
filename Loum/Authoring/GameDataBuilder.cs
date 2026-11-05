@@ -24,6 +24,7 @@ public sealed class GameDataBuilder
     private readonly HashSet<WhileGrant> _grants = new(ReferenceEqualityComparer.Instance); // the blocks Grant made
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
+    private readonly Dictionary<Type, TraitsData> _blocks = [];
     private readonly HashSet<(Type Section, int Index)> _given = [];
     private readonly HashSet<(Type Section, int Index)> _looked = [];
     private readonly Looks _looks = Looks.Baked();
@@ -122,6 +123,32 @@ public sealed class GameDataBuilder
             _links[(typeof(T), id.Index)] = (at.Section, at.Index, default);
         if (traits is not null)
             _traits[(typeof(T), id.Index)] = traits;
+    }
+
+    /// <summary>A section's own block of words (decision 285), which each of its entries holds.</summary>
+    /// <exception cref="ArgumentException">The words aren't this builder's, or the section's block is given twice.</exception>
+    /// <exception cref="InvalidOperationException">The section isn't the game's, or has no block: one block, named traits, or entries holding no words.</exception>
+    public void Block<T>(Words words)
+        where T : struct, ISectionData<T>
+    {
+        Open();
+        if (!_shapes.Sections.AsValueEnumerable().Contains(T.Shape))
+            throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's sections.");
+        if (!T.Shape.HoldsBlock)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` has no section block (decisions 285 and 291): only a section whose entries hold words has one, named traits' aside."
+            );
+        }
+        if (words.Data is not { } traits || !ReferenceEquals(traits.Owner, this))
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}`'s block isn't this builder's: make it with its Traits.",
+                nameof(words)
+            );
+        }
+        if (!_blocks.TryAdd(typeof(T), traits))
+            throw new ArgumentException($"`{T.Shape.Key}`'s block is given twice.", nameof(words));
     }
 
     /// <summary>An entry's look values (decision 100): each field, its type's name (<c>text</c>), its value.</summary>
@@ -631,7 +658,17 @@ public sealed class GameDataBuilder
         var sim = (
             (SectionTable<SimSettings>)tables.AsValueEnumerable().First(static t => t.Shape.Type == typeof(SimSettings))
         ).Entries[0];
-        var data = new GameData(_game, _shapes, tables, keys, _links, _traits, _looks, (int)sim.TicksPerSecond);
+        var data = new GameData(
+            _game,
+            _shapes,
+            tables,
+            keys,
+            _links,
+            _traits,
+            _blocks,
+            _looks,
+            (int)sim.TicksPerSecond
+        );
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
         return data;
     }

@@ -71,6 +71,12 @@ public abstract class FieldShape<T> : FieldShape
     internal virtual TraitsData? TraitsOf(in T source) => null;
 
     /// <summary>
+    /// Gives a <c>traits</c> field <paramref name="traits"/>: an entry that writes none still holds
+    /// its section's block (decision 285). Nothing for other fields.
+    /// </summary>
+    internal virtual void SetTraits(ref T target, TraitsData traits) { }
+
+    /// <summary>
     /// For the bake's builder: true when every id the field holds is one <paramref name="owns"/>
     /// accepts (section, index, the id object), so data built from literals never names another load.
     /// </summary>
@@ -537,6 +543,8 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter
         TraitsOf(in source) is { } traits ? code.Traits(traits) : null;
 
     internal override TraitsData? TraitsOf(in T source) => get(in source)?.Data;
+
+    internal override void SetTraits(ref T target, TraitsData traits) => set(ref target, new Words(traits));
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {

@@ -14,6 +14,7 @@ public sealed class GameData
     private readonly Dictionary<Type, WordKeys> _wordKeys;
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
+    private readonly Dictionary<Type, TraitsData> _blocks; // each section's own block of words (decision 285); looked up only (D2)
     private int[][] _zoneTraits = []; // each gauge's zones' traits, by index in `traits` (decision 180)
     private readonly Dictionary<int, (int Gauge, int Zone)> _zoneOf = []; // each zone's trait's zone; looked up only (D2)
 
@@ -25,6 +26,7 @@ public sealed class GameData
         Dictionary<Type, WordKeys> wordKeys,
         Dictionary<(Type, int), (Type, int, SourceRange)> links,
         Dictionary<(Type, int), TraitsData> traits,
+        Dictionary<Type, TraitsData> blocks,
         Looks looks,
         int ticksPerSecond
     )
@@ -36,6 +38,7 @@ public sealed class GameData
         _wordKeys = wordKeys;
         _links = links;
         _traits = traits;
+        _blocks = blocks;
         Looks = looks;
         TicksPerSecond = ticksPerSecond;
     }
@@ -111,6 +114,7 @@ public sealed class GameData
 
         var reader = new DataReader(diagnostics, tables, shapes.Words);
         var looks = new Looks(diagnostics, assets);
+        var blocks = new Dictionary<Type, TraitsData>();
 
         // `sim:` first: every duration and rate converts through it (decision 80).
         var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
@@ -137,6 +141,8 @@ public sealed class GameData
                 looks.ReadEntry(table.Shape.Key, i, entries[i].Shown, entries[i].Key, entries[i].Fields);
                 table.Read(i, entries[i].Key, entries[i].Fields, entries[i].Shown, reader);
             }
+            if (set.SectionBlock(table.Shape.Key) is { } block)
+                ReadBlock(table.Shape, block.Key, block.Words, reader, blocks);
         }
         reader.BeginEntry(typeof(void), -1);
 
@@ -153,6 +159,7 @@ public sealed class GameData
             wordKeys,
             reader.Links,
             reader.EntryTraits,
+            blocks,
             looks,
             reader.TicksPerSecond ?? 0
         )
@@ -256,6 +263,29 @@ public sealed class GameData
             at,
             $"`{stat}` isn't a {word.KeyedBy}{(suggestion is null ? $": no entry writes `{stat.Key}` under `{word.Key}`." : $": did you mean `{suggestion}`?")}"
         );
+    }
+
+    // Decision 285: a section's own block, read as its entries' words are. Decision 291: named traits
+    // have none; nor has a section whose entries hold no words, which nothing could hold.
+    private static void ReadBlock(
+        SectionShape section,
+        DataValue key,
+        DataNode words,
+        DataReader reader,
+        Dictionary<Type, TraitsData> blocks
+    )
+    {
+        if (!section.HoldsBlock)
+        {
+            reader.Diagnostics.Error(
+                key.Range,
+                section.Type == typeof(TraitEntry)
+                    ? "A named trait has no section block (decision 291): write its words in each one, or in a trait they include."
+                    : $"`{section.Key}`'s entries hold no words, so `{section.Key}.{key.Text}` has nothing to give them (decision 285)."
+            );
+            return;
+        }
+        blocks.Add(section.Type, reader.ReadBlock(section.Type, words, $"{section.Key}.{key.Text}"));
     }
 
     private static void ReadSingle(SectionTable table, DataSet set, DataReader reader)
@@ -406,6 +436,13 @@ public sealed class GameData
                     );
                 }
             }
+            // Decision 285: the section's own block, marked so no entry's key can be it.
+            if (BlockOf(table.Shape.Type) is { } block)
+            {
+                var path = $"{table.Shape.Key}[{DataSet.Block}]";
+                dump.Entry(path);
+                dump.Traits(block, path);
+            }
         }
 
         return dump.ToString();
@@ -495,11 +532,37 @@ public sealed class GameData
     /// <summary>The key of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
     internal string KeyAt(Type section, int index) => _tables[section].Keys[index];
 
-    /// <summary>The words an entry writes under <c>traits:</c>, or null when it has none.</summary>
+    /// <summary>
+    /// The words an entry holds, as the bake reads them: what it writes under <c>traits:</c> with
+    /// what it includes, then its section's block (decision 285) unless an entry of its own section
+    /// up its chain holds it; null when it holds none.
+    /// </summary>
     internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index))?.Baked;
 
     /// <summary>The words an entry writes itself, its includes not expanded: what its trait tree shows (decision 166).</summary>
     internal TraitsData? OwnTraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
+
+    /// <summary>
+    /// A section's own block of words as written (decision 285), its includes not expanded; null
+    /// when it has none. Every entry of the section holds it, just above the entry in its chain,
+    /// unless an entry of its own section up its chain holds it.
+    /// </summary>
+    internal TraitsData? BlockOf(Type section) => _blocks.GetValueOrDefault(section);
+
+    // Decision 285: the block sits once in a chain, just above the section's last entry up it; an
+    // entry with another entry of its own section up its chain (a template may) holds it through
+    // that one. The walk ends: an `is` cycle is an error, reported first.
+    private bool HoldsBlockItself(Type section, int index)
+    {
+        var at = (section, index);
+        for (var steps = 0; steps <= _links.Count && _links.TryGetValue(at, out var link); steps++)
+        {
+            if (link.Section == section)
+                return false;
+            at = (link.Section, link.Index);
+        }
+        return true;
+    }
 
     /// <summary>The trait of a gauge's zone (decision 180), the zone by its place among the gauge's zones.</summary>
     /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
@@ -557,7 +620,9 @@ public sealed class GameData
     /// its zone. A <c>while</c> on a stat of a word not implemented yet is left out first (decision
     /// 169: reported new when its stat was resolved); each <c>while</c>'s grants are expanded as a
     /// block, and <see cref="CheckWhiles"/> checks ranges of zones, grants and cycles through
-    /// <c>while</c>s. Once every word's keys are numbered.
+    /// <c>while</c>s. A section's own block (decision 285) is expanded as an entry's, then folded
+    /// into each entry of the section below the entry's own level, once in a chain. Once every
+    /// word's keys are numbered.
     /// </summary>
     internal void ExpandIncludes(Action<SourceRange, string> error)
     {
@@ -571,19 +636,16 @@ public sealed class GameData
         }
         var traitTable = _tables[typeof(TraitEntry)];
         // A zone's trait is held only through its zone: included, a unit would have it in any zone.
-        foreach (var table in _ordered)
+        foreach (var (_, _, own) in WrittenBlocks())
         {
-            for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+            foreach (var (trait, at) in own.Includes)
             {
-                foreach (var (trait, at) in _traits.GetValueOrDefault((table.Shape.Type, i))?.Includes ?? [])
+                if (ZoneOf(trait, out var zone))
                 {
-                    if (ZoneOf(trait, out var zone))
-                    {
-                        error(
-                            at,
-                            $"`{traitTable.Keys[trait]}` is a zone of `{Key(Ids<GaugeEntry>()[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so it can't be included."
-                        );
-                    }
+                    error(
+                        at,
+                        $"`{traitTable.Keys[trait]}` is a zone of `{Key(Ids<GaugeEntry>()[zone.Gauge])}`: a unit has its trait only while in that zone (decision 180), so it can't be included."
+                    );
                 }
             }
         }
@@ -628,7 +690,12 @@ public sealed class GameData
         }
 
         // Own words first, then each include's: what the block writes itself settles any collision.
-        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Expand(TraitsData own, int origin)
+        // `writer` names what settles a collision by writing the key itself: the entry, or a section's block.
+        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Expand(
+            TraitsData own,
+            int origin,
+            string writer = "the entry"
+        )
         {
             var origins = new Dictionary<(WordShape, int), int>();
             foreach (var word in Words)
@@ -665,7 +732,7 @@ public sealed class GameData
                             .First(p => p.Expanded.Origins.GetValueOrDefault((word, key), -2) == kept);
                         error(
                             parts[b].include.At,
-                            $"`{traitTable.Keys[earlier.include.Trait]}` and `{traitTable.Keys[parts[b].include.Trait]}` both write `{Written(word, key)}`: write it in the entry itself, which wins over its includes."
+                            $"`{traitTable.Keys[earlier.include.Trait]}` and `{traitTable.Keys[parts[b].include.Trait]}` both write `{Written(word, key)}`: write it in {writer} itself, which wins over its includes."
                         );
                     }
                 }
@@ -697,30 +764,64 @@ public sealed class GameData
                     Trait(i, default);
                     continue;
                 }
-                if (_traits.GetValueOrDefault((table.Shape.Type, i)) is not { } own || own.Includes.Count == 0)
+                if (_traits.GetValueOrDefault((table.Shape.Type, i)) is { Includes.Count: > 0 } own)
+                    ExpandOn(table.Shape, own);
+            }
+        }
+
+        // Decision 95 through includes: only what they bring; the block's own words were checked as read.
+        TraitsData ExpandOn(SectionShape section, TraitsData own, string writer = "the entry")
+        {
+            var expanded = Expand(own, -1, writer).Words;
+            foreach (var word in Words)
+            {
+                if (
+                    word.On.AsValueEnumerable().Contains(section.Type)
+                    || word.Writes(own).AsValueEnumerable().Any()
+                    || !word.Writes(expanded).AsValueEnumerable().Any()
+                )
+                {
                     continue;
-                var expanded = Expand(own, -1).Words;
-                // Decision 95 through includes: only what they bring; the entry's own words were checked as read.
+                }
+                var from = own
+                    .Includes.AsValueEnumerable()
+                    .FirstOrDefault(include =>
+                        word.Writes(Trait(include.Trait, include.At).Words).AsValueEnumerable().Any()
+                    );
+                error(from.At, $"`{traitTable.Keys[from.Trait]}` gives `{word.Key}`, which isn't on `{section.Key}`.");
+            }
+            return expanded;
+        }
+
+        // Decision 285: each entry of a section with its own block holds it, a level just above the
+        // entry, unless an entry of its own section up its chain holds it: what the entry's level
+        // writes (its own words, then its includes') wins, and the block's modifiers stack with the
+        // entry's. An entry writing no words gets an empty block of its own, so what reads its words
+        // (the bake, the game's code) reads the section's too.
+        foreach (var table in _ordered)
+        {
+            if (table.Shape.Single || BlockOf(table.Shape.Type) is not { } block)
+                continue;
+            var level =
+                block.Includes.Count > 0 ? ExpandOn(table.Shape, block, $"`{table.Shape.Key}.{DataSet.Block}`") : block;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (!HoldsBlockItself(table.Shape.Type, i))
+                    continue; // it holds the block through its `is`, the block once in its chain
+                var own = table.WordsOf(i)!; // !: a block is read, and built, only for a section whose entries hold words
+                _traits[(table.Shape.Type, i)] = own;
+                var entry = own.Baked;
+                var held = new TraitsData();
                 foreach (var word in Words)
                 {
-                    if (
-                        word.On.AsValueEnumerable().Contains(table.Shape.Type)
-                        || word.Writes(own).AsValueEnumerable().Any()
-                        || !word.Writes(expanded).AsValueEnumerable().Any()
-                    )
-                    {
-                        continue;
-                    }
-                    var from = own
-                        .Includes.AsValueEnumerable()
-                        .FirstOrDefault(include =>
-                            word.Writes(Trait(include.Trait, include.At).Words).AsValueEnumerable().Any()
-                        );
-                    error(
-                        from.At,
-                        $"`{traitTable.Keys[from.Trait]}` gives `{word.Key}`, which isn't on `{table.Shape.Key}`."
-                    );
+                    word.Fill(held, entry);
+                    word.Fill(held, level);
                 }
+                held.Modifiers.AddRange(entry.Modifiers);
+                held.Modifiers.AddRange(level.Modifiers);
+                held.Whiles.AddRange(entry.Whiles);
+                held.Whiles.AddRange(level.Whiles);
+                own.Expanded = held;
             }
         }
 
@@ -759,15 +860,17 @@ public sealed class GameData
         }
     }
 
-    // Every entry's own block of words, in the sections' order, then the entries' (D2: never a
-    // dictionary's order, so what's reported comes the same way every time).
+    // Every written block of words, entries', named traits' and sections' (decision 285), as
+    // WrittenBlocks orders them (D2: never a dictionary's order, so what's reported comes the same
+    // way every time).
     private List<TraitsData> OrderedBlocks() =>
         [.. WrittenBlocks().AsValueEnumerable().Select(static block => block.Own)];
 
     /// <summary>
     /// Every block of words an entry or a named trait writes itself, its includes not expanded,
-    /// with its section and index: in the sections' order, then the entries' (D2). Where the sim
-    /// numbers the data's <c>while</c>s (decision 199).
+    /// with its section and index; a section's own block (decision 285) at index -1, after its
+    /// entries'. In the sections' order, then the entries' (D2). Where the sim numbers the data's
+    /// <c>while</c>s (decision 199).
     /// </summary>
     internal List<(Type Section, int Index, TraitsData Own)> WrittenBlocks()
     {
@@ -779,6 +882,8 @@ public sealed class GameData
                 if (_traits.GetValueOrDefault((table.Shape.Type, i)) is { } own)
                     blocks.Add((table.Shape.Type, i, own));
             }
+            if (BlockOf(table.Shape.Type) is { } block)
+                blocks.Add((table.Shape.Type, -1, block));
         }
         return blocks;
     }
@@ -1086,7 +1191,8 @@ public sealed class GameData
 
     // The entries that can hold a `while` written in the block of `section`'s `index`, of the
     // sections whose entries are things in the world (a template is never one): those below that
-    // entry, or whose chain includes that named trait (every one, when a unit can gain it in play).
+    // entry (any of the section's, for its own block at -1), or whose chain includes that named
+    // trait (every one, when a unit can gain it in play).
     private List<Holder> Holders(Type section, int index, SortedSet<int> anywhere)
     {
         var holders = new List<Holder>();
@@ -1101,8 +1207,10 @@ public sealed class GameData
                 (Type Section, int Index)? at = (table.Shape.Type, i);
                 while (at is { } level)
                 {
-                    below |= level == (section, index);
+                    below |= level == (section, index) || (index < 0 && level.Section == section);
                     foreach (var (trait, _) in OwnTraitsOf(level.Section, level.Index)?.Includes ?? [])
+                        Reach(trait, traits);
+                    foreach (var (trait, _) in BlockOf(level.Section)?.Includes ?? [])
                         Reach(trait, traits);
                     at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
                 }
@@ -1367,7 +1475,12 @@ public sealed class GameData
     /// block writing it, <c>when { has: furious }, from brute (families)</c>.
     /// </summary>
     internal string WhileSource(WhileRule rule, Type section, int index) =>
-        $"{rule.Text(this, design: true)}, from {KeyAt(section, index)} ({Shape(section).Key})";
+        index < 0
+            ? $"{rule.Text(this, design: true)}, from {AllOf(section)}"
+            : $"{rule.Text(this, design: true)}, from {KeyAt(section, index)} ({Shape(section).Key})";
+
+    /// <summary>Where a section's own block's lines come from (decision 285): <c>all units</c>.</summary>
+    internal string AllOf(Type section) => $"all {Shape(section).Key}";
 
     /// <summary>
     /// The modifiers a holding <c>while</c>'s grants to the unit write themselves, one line each,
@@ -1411,9 +1524,11 @@ public sealed class GameData
 
     /// <summary>
     /// The traits of the entry <paramref name="key"/> of the section <paramref name="section"/>
-    /// (decision 166): its own words, each named trait it includes as a tree, then the same up its
-    /// <c>is</c> chain, each line with its source, a word or key written nearer the entry marked as
-    /// replaced (decision 165); null when there's no such entry.
+    /// (decision 166): its own words, each named trait it includes as a tree, then its section's own
+    /// block (decision 285) unless an entry of its own section up its chain holds it, then the same
+    /// up its <c>is</c> chain, each line with its source, a word
+    /// or key written nearer the entry marked as replaced (decision 165); null when there's no such
+    /// entry.
     /// </summary>
     internal IReadOnlyList<TraitLine>? TraitTree(string section, string key)
     {
@@ -1434,6 +1549,14 @@ public sealed class GameData
                 var here = new HashSet<string>(StringComparer.Ordinal);
                 lines.AddRange(Block(own, source, first ? null : source, written, here, [], repeat: false));
                 written.UnionWith(here); // D2: a set union, the same whatever the order
+            }
+            // Decision 285: the section's own block, just above the section's topmost entry of the chain.
+            if (BlockOf(level.Section) is { } block && HoldsBlockItself(level.Section, level.Index))
+            {
+                var all = AllOf(level.Section);
+                var here = new HashSet<string>(StringComparer.Ordinal);
+                lines.AddRange(Block(block, all, all, written, here, [], repeat: false));
+                written.UnionWith(here);
             }
             first = false;
             at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;

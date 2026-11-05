@@ -32,21 +32,26 @@ called `goblin`, though: they're in different sections.
 
 ## 2. The shape of an entry
 
-Every entry lives in a section and has an id (its key). Here's a real faction:
+Every entry lives in a section, under its `types:`, and has an id (its key). Here's a real
+faction:
 
 ```yaml
 factions:
-  orc:                                 # the id
-    look:                              # what the player sees
-      name: Orc
-      description: ""
-      color: "#8C3C3C"
-    is: brute                          # orcs are brutes (a family)
-    recruits: { orc: 3 }               # recruiting this faction brings 3 orc units
-    traits:                            # what it does in the game
-      on_die:
-        - add: { stat: combatant.attack, flat: 1, scope: faction }
+  types:                                 # the section's entries
+    orc:                                 # the id
+      look:                              # what the player sees
+        name: Orc
+        description: ""
+        color: "#8C3C3C"
+      is: brute                          # orcs are brutes (a family)
+      recruits: { orc: 3 }               # recruiting this faction brings 3 orc units
+      traits:                            # what it does in the game
+        on_die:
+          - add: { stat: combatant.attack, flat: 1, scope: faction }
 ```
+
+Beside `types:`, a section may write its `look_schema:` (section 4) and its own `traits:`, the
+words every one of its entries holds (below).
 
 The four parts you'll see everywhere:
 
@@ -73,14 +78,47 @@ A unit sees its faction's traits, and the faction sees its family's. So the brut
 
 ```yaml
 families:
-  brute:
-    look: { name: Brute, description: "", color: "#A05A3C" }
-    traits:
-      modifiers:
-        - { stat: combatant.attack, percent: 10 }
+  types:
+    brute:
+      look: { name: Brute, description: "", color: "#A05A3C" }
+      traits:
+        modifiers:
+          - { stat: combatant.attack, percent: 10 }
 ```
 
 A chain that loops back on itself (`a is b`, `b is a`) is an error.
+
+### A section's own `traits`: words for every entry
+
+A `traits:` written beside a section's `types:` gives its words to **every entry of the
+section**, as if it sat just above each one in its chain:
+
+```yaml
+units:
+  traits:                              # every unit
+    builder: { rate: 20 }
+    needs:
+      hygiene: { start: 100, decay: { amount: 1, every: 10s } }
+  types:
+    goblin:
+      is: goblin
+      traits:
+        needs:
+          hunger: { start: 100 }       # the goblin has hunger and, from above, hygiene
+        builder: { rate: 30 }          # its own: replaces the section's 20
+```
+
+- What an entry writes itself wins: a word, or one key of a word with keys (`needs.hygiene`).
+- The section's words win over what the entry's `is` chain gives: a unit's section block comes
+  before its faction's words.
+- Modifiers add up, as everywhere; a `while` written there holds on every entry of the section,
+  and what it `include`s reaches every one of them.
+- Its words are checked where the section's entries are: a word not allowed on factions isn't
+  allowed in `factions: { traits: ... }` either.
+- Named traits (`traits: { types: ... }`) have no such block: write the words in each trait, or
+  in a trait they include.
+
+The `traits` command shows these lines with their source, `all units`.
 
 **`is` is the only way to share data.** YAML's own sharing tricks (anchors `&name`, aliases
 `*name`, merges `<<:`) and tags (`!!str`) are refused, with an error pointing you to `is:`. That
@@ -110,23 +148,25 @@ section, its words directly under its name, with a `look` like any entry:
 ```yaml
 traits:
   look_schema: { name: text }
-  big_appetite:
-    look: { name: Big appetite }
-    needs: { hunger: { start: 80, decay: { amount: 1, every: 2s } } }
-  glutton:
-    look: { name: Glutton }
-    include: [ big_appetite ]          # a trait can be made of other traits
+  types:
+    big_appetite:
+      look: { name: Big appetite }
+      needs: { hunger: { start: 80, decay: { amount: 1, every: 2s } } }
+    glutton:
+      look: { name: Glutton }
+      include: [ big_appetite ]          # a trait can be made of other traits
 ```
 
 Any `traits:` block, or a trait, lists the named traits it takes with `include`:
 
 ```yaml
 units:
-  grunt:
-    is: orc
-    traits:
-      include: [ glutton ]
-      needs: { hunger: { start: 50 } } # its own words win: this hunger replaces big_appetite's
+  types:
+    grunt:
+      is: orc
+      traits:
+        include: [ glutton ]
+        needs: { hunger: { start: 50 } } # its own words win: this hunger replaces big_appetite's
 ```
 
 The rules, all checked by `check` at their line:
@@ -140,7 +180,7 @@ The rules, all checked by `check` at their line:
 
 To see what an entry ends up with, and where each word comes from:
 `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each line says its source (its
-own, a named trait, or an entry up its `is` chain), and what something nearer the unit replaces
+own, a named trait, its section's block, or an entry up its `is` chain), and what something nearer the unit replaces
 is marked `replaced`. Values read as you write them, with their units: `start 50 %`, a threshold
 `at_least: 90 %`, a modifier `flat 5 %`. A rate shows what you wrote, then the same per second so
 two rates compare at a glance: `decay 0.5 % every 5 s (0.1 %/s)`. Its time reads in minutes when
@@ -219,24 +259,26 @@ entry's `traits` or in a named trait:
 
 ```yaml
 families:
-  brute:
-    traits:
-      while:
-        - when: { has: furious }              # the condition
-          grants: { include: [berserk] }      # what's held while it's true
+  types:
+    brute:
+      traits:
+        while:
+          - when: { has: furious }              # the condition
+            grants: { include: [berserk] }      # what's held while it's true
 factions:
-  skeleton:
-    traits:
-      while:
-        - when: { has: furious, scope: faction }   # read on the unit's faction (its average)
-          grants: { include: [fear] }              # held by the unit itself (scope: self, the default)
-  goblin_market_like:
-    traits:
-      while:
-        - when: { has: happy, scope: faction }
-          grants:                                  # several blocks, each with its receiver
-            - { scope: faction, modifiers: [ { stat: builder.rate, percent: 10 } ] }
-            - { include: [busy] }
+  types:
+    skeleton:
+      traits:
+        while:
+          - when: { has: furious, scope: faction }   # read on the unit's faction (its average)
+            grants: { include: [fear] }              # held by the unit itself (scope: self, the default)
+    goblin_market_like:
+      traits:
+        while:
+          - when: { has: happy, scope: faction }
+            grants:                                  # several blocks, each with its receiver
+              - { scope: faction, modifiers: [ { stat: builder.rate, percent: 10 } ] }
+              - { include: [busy] }
 ```
 
 - **The condition** (`when`) is one of:
@@ -295,32 +337,35 @@ factions:
 
 Say you want a goblin shaman, a new kind of goblin.
 
-1. Put it under `units:`. Give it a fresh id: `goblin_shaman`.
+1. Put it under `units:`, in its `types:`. Give it a fresh id: `goblin_shaman`.
 2. Its `look`: a value for each `text`, `color` and `number` field of the section's
    `look_schema` (here `name` and `description`). Asset fields like `icon` can stay out: the
    artist sets them in the engine (section 4).
 3. Its `is`: the faction it belongs to, `goblin`.
-4. Its `traits`: start from the goblin unit's and change what differs.
+4. Its `traits`: start from the goblin unit's and change what differs. What every unit has
+   (the `traits:` beside `types:`) comes on its own.
 5. If recruiting the goblins should bring shamans too, list it in the faction's `recruits`.
 
 ```yaml
 units:
-  goblin_shaman:
-    look:
-      name: Goblin shaman
-      description: ""
-    is: goblin
-    traits:
-      destructible: { health: 80, defense: 5 }
-      mobile: { speed: 2.5 }
-      needs:
-        happiness: { start: 50 }
-        hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
+  types:
+    goblin_shaman:
+      look:
+        name: Goblin shaman
+        description: ""
+      is: goblin
+      traits:
+        destructible: { health: 80, defense: 5 }
+        mobile: { speed: 2.5 }
+        needs:
+          happiness: { start: 50 }
+          hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
 
 factions:
-  goblin:
-    # ...
-    recruits: { goblin: 4, goblin_shaman: 1 }
+  types:
+    goblin:
+      # ...
+      recruits: { goblin: 4, goblin_shaman: 1 }
 ```
 
 Each unit in `recruits` must exist, its chain must reach that faction, and each count is a whole
@@ -394,11 +439,12 @@ units:
     description: text
     icon: texture
 
-  goblin:
-    look:
-      name: Goblin
-      description: ""
-    is: goblin
+  types:
+    goblin:
+      look:
+        name: Goblin
+        description: ""
+      is: goblin
 ```
 
 In a `look_schema` you always write a **type**; in a `look` you always write a **value**.
@@ -427,10 +473,10 @@ entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing o
 **One entry can show more.** An entry may add fields with its own `look_schema`:
 
 ```yaml
-  goblin_shaman:
-    look_schema: { aura: animation, title: text }   # added for this entry only
-    look: { name: Goblin shaman, description: "", title: Elder of the swamp }
-    is: goblin
+    goblin_shaman:
+      look_schema: { aura: animation, title: text }   # added for this entry only
+      look: { name: Goblin shaman, description: "", title: Elder of the swamp }
+      is: goblin
 ```
 
 It can only **add** fields, never change one: `icon: sound` when the section says
@@ -491,24 +537,17 @@ Errors are things like a missing required field, a wrong type, a value that does
 
 ```
 dotnet run --project Messy/Cli -- check Messy/Data
-dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml
 ```
 
-The first is the new checker. It reads the whole `Messy/Data/` folder and prints every error and
-warning with its file, line and column. Then it lists what isn't implemented yet, grouped by
-word, with every place each one is used. Today it reads `sim`, `families`, `factions`, `units`
-and the `needs` word; every other section and word is on that list.
+It reads the whole `Messy/Data/` folder and prints every error and warning with its file, line
+and column. Then it lists what isn't implemented yet, grouped by word, with every place each one
+is used. Today it reads `sim`, `start`, `families`, `factions`, `units`, `traits`, `gauges` and
+the `needs` word; every other section and word is on that list, and isn't checked until its code
+comes (the old checker, which read them, retired when sections moved under `types:`).
 
 **The build checks it too.** Building the game (`dotnet build`, or Build in Rider) runs the same
 checks before it compiles: an error *or a warning* in the data fails the build, with a link to
 its line, so data with a warning never ships. A new word doesn't: it only shows in the build log.
-
-The second is the old checker. It still covers the sections the new one doesn't read yet, so run
-both until it retires. It differs in a few ways:
-
-- it reads only `GD.yaml`, one file;
-- it calls an unknown word an **error**, not new;
-- it skips `look_schema`, `look` and `recruits`, which only the new checker checks.
 
 > **Coming soon**
 >

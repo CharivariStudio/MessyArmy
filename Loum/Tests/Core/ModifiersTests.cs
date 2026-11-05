@@ -19,12 +19,15 @@ public sealed class ModifiersTests
         $$"""
             sim: { ticks_per_second: 20 }
             families:
-              brute: { traits: {} }
+              types:
+                brute: { traits: {} }
             factions:
-              orc: { is: brute, traits: { {{orc}} } }
+              types:
+                orc: { is: brute, traits: { {{orc}} } }
             units:
-              sage: { is: orc, traits: { moods: { calm: { start: 50, decay: { amount: 1, every: 1s } } }{{(
-                sage.Length > 0 ? ", " + sage : ""
+              types:
+                sage: { is: orc, traits: { moods: { calm: { start: 50, decay: { amount: 1, every: 1s } } }{{(
+                  sage.Length > 0 ? ", " + sage : ""
             )}} } }
             """;
 
@@ -124,9 +127,10 @@ public sealed class ModifiersTests
 
             traits:
               look_schema: { name: text }
-              a: { look: { name: A }, include: [ c ] }
-              b: { look: { name: B }, include: [ c ] }
-              c: { look: { name: C }, modifiers: [ { stat: moods.calm, flat: 4 } ] }
+              types:
+                a: { look: { name: A }, include: [ c ] }
+                b: { look: { name: B }, include: [ c ] }
+                c: { look: { name: C }, modifiers: [ { stat: moods.calm, flat: 4 } ] }
             """
         );
 
@@ -142,9 +146,10 @@ public sealed class ModifiersTests
 
             traits:
               look_schema: { name: text }
-              a: { look: { name: A }, include: [ c ] }
-              b: { look: { name: B }, include: [ c ] }
-              c: { look: { name: C }, modifiers: [ { stat: moods.calm, flat: 4 } ] }
+              types:
+                a: { look: { name: A }, include: [ c ] }
+                b: { look: { name: B }, include: [ c ] }
+                c: { look: { name: C }, modifiers: [ { stat: moods.calm, flat: 4 } ] }
             """
         );
         var tree = data.TraitTree("units", "sage")!; // !: sage is there

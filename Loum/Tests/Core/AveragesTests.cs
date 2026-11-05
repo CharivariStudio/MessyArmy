@@ -18,19 +18,23 @@ public sealed class AveragesTests
     private const string Text = """
         sim: { ticks_per_second: 20 }
         families:
-          brute: { traits: {} }
+          types:
+            brute: { traits: {} }
         factions:
-          orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
-          elf: { is: brute, traits: {} }
+          types:
+            orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
+            elf: { is: brute, traits: {} }
         units:
-          sage: { is: orc, traits: { moods: { calm: { start: START, decay: { amount: 1, every: 1s } } } } }
-          rock: { is: orc, traits: { moods: { calm: { start: 70 } } } }
-          low: { is: orc, traits: { moods: { calm: { start: 20 } } } }
-          boosted: { is: orc, traits: { moods: { calm: { start: 50 } }, modifiers: [ { stat: moods.calm, flat: 10 } ] } }
-          scout: { is: elf, traits: { moods: { calm: { start: 70 } } } }
+          types:
+            sage: { is: orc, traits: { moods: { calm: { start: START, decay: { amount: 1, every: 1s } } } } }
+            rock: { is: orc, traits: { moods: { calm: { start: 70 } } } }
+            low: { is: orc, traits: { moods: { calm: { start: 20 } } } }
+            boosted: { is: orc, traits: { moods: { calm: { start: 50 } }, modifiers: [ { stat: moods.calm, flat: 10 } ] } }
+            scout: { is: elf, traits: { moods: { calm: { start: 70 } } } }
         traits:
-          focus: {}
-          other: {}
+          types:
+            focus: {}
+            other: {}
         gauges:
           moods:
             calm:
@@ -102,14 +106,18 @@ public sealed class AveragesTests
                 $$"""
                 sim: { ticks_per_second: 20 }
                 families:
-                  brute: { traits: {} }
+                  types:
+                    brute: { traits: {} }
                 factions:
-                  orc: { is: brute, traits: { while: [ { when: {{when}}, grants: { include: [focus] } } ] } }
+                  types:
+                    orc: { is: brute, traits: { while: [ { when: {{when}}, grants: { include: [focus] } } ] } }
                 units:
-                  first: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
-                  second: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                  types:
+                    first: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                    second: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
                 traits:
-                  focus: {}
+                  types:
+                    focus: {}
                 gauges:
                   moods:
                     calm:
@@ -338,7 +346,7 @@ public sealed class AveragesTests
                 "serene: { from: 60, include: [calmness, watcher] }",
                 StringComparison.Ordinal
             )
-            .Replace("other: {}", "other: {}\n  calmness: {}\n  watcher: {}", StringComparison.Ordinal);
+            .Replace("other: {}", "other: {}\n    calmness: {}\n    watcher: {}", StringComparison.Ordinal);
         text = writer switch
         {
             "brute" => text.Replace(

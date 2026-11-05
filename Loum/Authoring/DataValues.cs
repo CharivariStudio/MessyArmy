@@ -159,7 +159,8 @@ public sealed class WordKey<T>
 
 /// <summary>
 /// An entry's <c>traits:</c>: the words written under it that have code (decision 76), with those of the
-/// named traits it includes, its own winning (decision 165).
+/// named traits it includes, its own winning (decision 165), then its section's own block (decision 285)
+/// unless an entry of its own section up its chain holds it.
 /// </summary>
 public readonly struct Words
 {
@@ -170,7 +171,10 @@ public readonly struct Words
     /// <summary>The words, or null for a <c>default</c> value that was never read.</summary>
     internal TraitsData? Data => _data;
 
-    /// <summary>True when the entry writes the word, itself or through what it includes.</summary>
+    /// <summary>
+    /// True when the entry holds the word: itself, through what it includes, or through its
+    /// section's block (decision 285) unless an entry of its own section up its chain holds it.
+    /// </summary>
     public bool Has<T>()
         where T : struct, IWordData<T> => _data?.Baked.Find<T>() is not null;
 
@@ -228,7 +232,9 @@ internal sealed class TraitsData
 
     /// <summary>
     /// Its words with every included trait's, once the load expands them: its own winning, as the
-    /// bake reads them. Null until then, and for words that include nothing.
+    /// bake reads them; for an entry, its section's block below them (decision 285) unless an entry
+    /// of its own section up its chain holds it. Null until
+    /// then, and for words that include nothing and hold no block.
     /// </summary>
     public TraitsData? Expanded { get; set; }
 

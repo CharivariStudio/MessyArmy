@@ -17,7 +17,8 @@ use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs
 on Linux with 95 % floors for each, decision 126). `Loum/Authoring/` holds
 the loader (one reader over the generated field lists of `[Section]` and `[Word]` structs,
 decisions 88 to 103); Messy's words are ported into `Messy/Game/` one at a time as the Flecs
-sim implements them, so `Legacy/Authoring` still checks `GD.yaml` until then. The game
+sim implements them; the sections it doesn't read yet are listed as new, unchecked (the legacy
+checker retired with d1-1, decision 290). The game
 data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
 `Core/GD.yaml` below as that. Until the new code replaces it, the old code lives under `Legacy/`
 with its relative paths unchanged: every other `Core/`, `Authoring/`, `Runner/` and `Tests/` path
@@ -61,10 +62,9 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs` (CI runs it).
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
-  error and warning with its place, then what has no code yet, grouped, with every place it's used)
-  and, until it retires, `dotnet run --project Legacy/Runner -- check Messy/Data/GD.yaml` (the old
-  checker, which still covers the sections the new one doesn't read yet). Run both after any
-  `GD.yaml` edit. Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
+  error and warning with its place, then what has no code yet, grouped, with every place it's used).
+  Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
+  `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
   goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4]` (decisions 157, 163, 178 and 182:
   the start spawned, each need's average, each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,

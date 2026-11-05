@@ -9,7 +9,7 @@ namespace Loum.Benchmarks;
 /// A faction's flip reaching its units (decisions 238, 246 and 247): every unit's <c>while</c>
 /// reads <c>{ has: starving, scope: faction }</c>, its faction's average zone; the zone goes on and
 /// off on alternate runs, so each run the views are refreshed on the sim's thread, every chunk
-/// linking the faction is visited for that <c>while</c>, every unit's grant and sums change and the
+/// reaching the faction up its type is visited for that <c>while</c>, every unit's grant and sums change and the
 /// stat they grant is computed again: <see cref="WhileBenchmarks"/>'s famine, from the template.
 /// <see cref="Quiet"/> is a tick where nothing flips: the views' refresh alone. Must report 0 bytes
 /// allocated. At 1 and 4 threads (decision 182).
@@ -46,15 +46,16 @@ public class ScopedWhileBenchmarks
         LoumComponents.Register(_world);
         Loum.LoumComponents.Register(_world);
         var bits = new TraitBits(_world, traits: 4, entries: 1, whiles: 1);
-        var companions = new Companions(_world, bits.TraitCount, depth: 1, scopes: []);
+        var companions = new Companions(_world, bits.TraitCount, bits.Template.Words, scopes: []);
         var happiness = _world.CreateEntity();
         _gauge = _world.CreateEntity();
         _faction = _world.CreateEntity(); // the units' template's companion
         _world.SetWords(_faction, companions.Live, new ulong[companions.Live.Words]);
+        _world.SetWords(_faction, companions.View, new ulong[companions.View.Words]);
         _world.Set(_faction, _gauge, TemplateAverage.Empty);
         var goblin = _world.CreatePrefab("units::goblin");
         _world.Set(goblin, new OwnPrefab(goblin));
-        _world.SetWords(goblin, companions.Links, [_faction.Id]); // its chain: its own entry's companion, as `type` reads
+        _world.Add(goblin, companions.Type, _faction); // its type: the companion `type` reads up (decision 255)
         StatColumns.Set(_world, goblin, happiness, 5_000, new Limits(0, 10_000, new Rate(1, 200)));
         var template = new ulong[bits.Template.Words];
         TraitBits.Set(template, bits.EntryBit(0));
@@ -104,9 +105,8 @@ public class ScopedWhileBenchmarks
                     [4UL],
                     [8UL],
                 ],
-                [(0, -1)], // the view's companion: the link's first word
-                new Dictionary<Entity, int> { [_faction] = 0 },
-                companions.Links,
+                [new TemplateViews.Source(companions.Type, -1)], // the view's companion: up the units' type
+                companions.View,
                 companions.Live
             )
         );

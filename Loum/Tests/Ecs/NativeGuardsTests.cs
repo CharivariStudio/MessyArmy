@@ -143,7 +143,7 @@ public unsafe class NativeGuardsTests
         var bytes = Encoding.UTF8.GetBytes(name);
         ulong relationship;
         fixed (byte* text = bytes)
-            return RawNative.loum_ecs_relationship_new(world.Handle, text, bytes.Length, &relationship);
+            return RawNative.loum_ecs_relationship_new(world.Handle, text, bytes.Length, 0, &relationship);
     }
 
     [Fact]

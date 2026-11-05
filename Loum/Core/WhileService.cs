@@ -19,10 +19,11 @@ namespace Loum.Core;
 /// visits the marked units, every unit on a tick something spawned; then again the units whose
 /// grants flipped, until nothing flips, so a chain settles within the tick (decision 223).
 /// A condition at a template's scope reads that template's view (decisions 238 and 247), refreshed
-/// on the sim's thread before the evaluation; a chunk whose prefab links a template whose view
-/// flipped is visited for the <c>while</c>s reading the flipped bits there (decision 246). The
-/// threshold pass has settled the averages first, so a template's flip reaches its units within
-/// the tick (decision 237).
+/// on the sim's thread before the evaluation and read up the scope's relationship (decision 255),
+/// a named scope's from the sim's array (decision 267);
+/// a chunk reaching a template whose view flipped is visited for the <c>while</c>s reading the
+/// flipped bits there (decision 246). The threshold pass has settled the averages first, so a
+/// template's flip reaches its units within the tick (decision 237).
 /// </para>
 /// <para>
 /// A unit's sums on a stat are its traits' (decision 219): each trait it holds in play gives its
@@ -46,7 +47,8 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly ulong[][] _writing; // by stat, Holds.Words each: the written `while`s whose blocks change it
     private readonly Evaluation _evaluation;
     private readonly Workers _workers;
-    private readonly TemplateViews? _views; // null in a bare world, or when no condition reads a scope
+    private readonly TemplateViews? _views; // the evaluation's: null in a bare world, or when no condition reads a scope
+    private readonly TemplateViews? _refresh; // every companion's View kept for any reader (decision 267): null in a bare world
     private readonly ChunkSet _set = new();
 
     // S1: a mask per worker, reused by every pass; no sim state.
@@ -64,7 +66,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// <param name="marks">The units marked this tick, counted (decision 181).</param>
     /// <param name="workers">The pool the passes split over.</param>
     /// <param name="bits">The components holding the traits and <c>while</c>s as bits.</param>
-    /// <param name="views">What conditions read at a template's scope; null when none does.</param>
+    /// <param name="views">Every companion's view, refreshed each tick for any reader (decision 267), and what conditions read at a template's scope; null in a bare world.</param>
     public WhileService(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
@@ -76,6 +78,7 @@ internal sealed class WhileService : ISystem, IPartJob
         TemplateViews? views = null
     )
     {
+        _refresh = views;
         _views = views is { Count: > 0 } ? views : null;
         ArgumentOutOfRangeException.ThrowIfNotEqual(traits.Count, bits.TraitCount);
         _world = world;
@@ -184,7 +187,7 @@ internal sealed class WhileService : ISystem, IPartJob
     public void Run(in Tick tick)
     {
         var spawned = _world.Spawned != _seen;
-        _views?.Refresh(_world); // decision 246: the templates' views, and what flipped since the units last read them
+        _refresh?.Refresh(_world); // decision 246: the templates' views, and what flipped since the units last read them
         if (_evaluation.Needed && (spawned || _marks.Count > 0 || _views is { Any: true }))
         {
             _seen = _world.Spawned;
@@ -209,7 +212,7 @@ internal sealed class WhileService : ISystem, IPartJob
             }
             _evaluation.Scoped = true;
         }
-        _views?.Settled();
+        _refresh?.Settled(_world);
         if (_marks.Count == 0)
             return; // no unit changed zone, no `while` flipped: most ticks
         _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
@@ -300,6 +303,7 @@ internal sealed class WhileService : ISystem, IPartJob
         private readonly ulong[][] _scratch;
         private readonly ulong[][] _chunkViews; // a chunk's views, read by its units' conditions
         private readonly ulong[][] _extra; // the slots a chunk's templates' flips select
+        private readonly int[] _terms; // by view: the query's term reading it up its relationship, -1 for a named scope
 
         public Evaluation(
             World world,
@@ -390,8 +394,20 @@ internal sealed class WhileService : ISystem, IPartJob
                 .With(bits.Holds, Access.ReadWrite) // 2
                 .With(bits.Template, Access.Read) // 3: on the prefab
                 .Optional<StatsDirty>(Access.ReadWrite); // 4: on every unit with a stat
-            if (views is not null)
-                query.Optional(views.Links, Access.Read); // 5: shared, the prefab's link to its templates (decision 238)
+            // 5 on: each view a relationship reaches, read up it on the companion (decisions 255 and
+            // 268); optional, for a unit whose chain lacks the level (decision 241).
+            _terms = new int[views?.Count ?? 0];
+            var term = 5;
+            for (var v = 0; v < _terms.Length; v++)
+            {
+                if (views!.SourceOf(v).Up is not { } up) // !: a view to read comes with the views
+                {
+                    _terms[v] = -1;
+                    continue;
+                }
+                query.Optional(views.View, up);
+                _terms[v] = term++;
+            }
             Query = query.Build();
         }
 
@@ -485,37 +501,46 @@ internal sealed class WhileService : ISystem, IPartJob
             }
         }
 
-        // The chunk's templates' views, one per scope the data's conditions read, from its prefab's
-        // companions (none where its chain lacks the level, decision 241); and in the extra slots
-        // what their flips select (decision 246), scoped when there's one.
+        // The chunk's templates' views, one per scope the data's conditions read: up the scope's
+        // relationship to its companion (none where its chain lacks the level, decision 241), or a
+        // named scope's from the array (decision 267); and in the extra slots what their flips
+        // select (decision 246), scoped when there's one.
         private ReadOnlySpan<ulong> ChunkViews(Query.Chunk part, int worker, out bool scoped)
         {
             var extra = _extra[worker];
             extra.AsSpan().Clear();
             scoped = false;
             var views = _chunkViews[worker];
-            if (_views is null || !part.IsSet(5))
-            {
-                views.AsSpan().Clear(); // no link: every level lacking (decision 241), nothing of another chunk's
-                return views;
-            }
-            var link = part.SharedWords(5, _views.Links);
+            if (_views is null)
+                return views; // no view: none read
             var words = _views.Words;
             var holds = extra.Length;
             var viewBits = words * 64;
             for (var v = 0; v < _views.Count; v++)
             {
                 var into = views.AsSpan(v * words, words);
-                var c = _views.Place(v, link);
-                if (c < 0)
+                ReadOnlySpan<ulong> view,
+                    flipped;
+                var term = _terms[v];
+                if (term >= 0 && part.IsSet(term))
                 {
-                    into.Clear();
+                    var both = part.SharedWords(term, _views.View); // the companion's: its view, then its flips
+                    view = both[..words];
+                    flipped = both[words..];
+                }
+                else if (term < 0 && _views.SourceOf(v).Named is var c and >= 0)
+                {
+                    view = _views.Current.AsSpan(c * words, words);
+                    flipped = _views.Flipped.AsSpan(c * words, words);
+                }
+                else
+                {
+                    into.Clear(); // the level lacking (decision 241): nothing of another chunk's
                     continue;
                 }
-                _views.Current.AsSpan(c * words, words).CopyTo(into);
+                view.CopyTo(into);
                 if (!Scoped || !_views.Any)
                     continue;
-                var flipped = _views.Flipped.AsSpan(c * words, words);
                 for (var b = TraitBits.Next(flipped, 0); b >= 0 && b < viewBits; b = TraitBits.Next(flipped, b + 1))
                 {
                     var readers = _scoped.AsSpan(((v * viewBits) + b) * holds, holds);

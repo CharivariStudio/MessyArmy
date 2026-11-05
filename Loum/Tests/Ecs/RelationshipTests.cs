@@ -146,6 +146,95 @@ public sealed unsafe class RelationshipTests
     }
 
     [Fact]
+    public void An_optional_term_up_a_relationship_matches_entities_without_the_pair_too()
+    {
+        using var f = new Fixture();
+        using var query = f.World.Query().With<Health>(Access.Read).Optional(f.Live, f.Faction).Build();
+        var seen = new Dictionary<Entity, ulong[]?>();
+
+        foreach (var chunk in query)
+        {
+            var live = chunk.IsSet(1) ? chunk.SharedWords(1, f.Live).ToArray() : null;
+            foreach (var unit in chunk.Entities)
+                seen[unit] = live;
+        }
+
+        Assert.Equal(6, seen.Count); // the wolf too
+        Assert.Null(seen[f.Wolf]);
+        Assert.Equal([1UL, 2], seen[f.Grunts[0]]);
+        Assert.Equal([3UL, 4], seen[f.Scouts[0]]);
+    }
+
+    [Fact]
+    public void An_exclusive_relationship_keeps_one_target_an_entity()
+    {
+        using var world = new World();
+        var faction = world.CreateRelationship("Tests::Faction", RelationshipTraits.Exclusive);
+        var friends = world.CreateRelationship("Tests::Friends");
+        Entity unit = world.CreateEntity(),
+            orc = world.CreateEntity(),
+            elf = world.CreateEntity();
+
+        world.Add(unit, faction, orc);
+        world.Add(unit, faction, elf); // replaces orc
+        world.Add(unit, friends, orc);
+        world.Add(unit, friends, elf); // beside orc
+
+        Assert.False(world.Has(unit, faction, orc));
+        Assert.True(world.Has(unit, faction, elf));
+        Assert.True(world.Has(unit, friends, orc));
+        Assert.True(world.Has(unit, friends, elf));
+    }
+
+    [Fact]
+    public void A_derived_prefabs_own_pair_replaces_its_bases_when_exclusive()
+    {
+        // Decision 266: a derived prefab gets its base's pair; its own replaces it, and its units
+        // copy its own only.
+        using var world = new World();
+        var type = world.CreateRelationship("Tests::Type", RelationshipTraits.Exclusive);
+        var kind = world.CreateRelationship("Tests::Kind");
+        Entity orc = world.CreateEntity(),
+            grunt = world.CreateEntity();
+        var @base = world.CreatePrefab("units::orc");
+        world.Add(@base, type, orc);
+        world.Add(@base, kind, orc);
+        var derived = world.CreatePrefab("units::grunt", @base);
+        Assert.True(world.Has(derived, type, orc)); // copied from its base
+
+        world.Add(derived, type, grunt);
+        world.Add(derived, kind, grunt);
+        var unit = world.Spawn(derived);
+
+        Assert.False(world.Has(derived, type, orc));
+        Assert.True(world.Has(derived, type, grunt));
+        Assert.False(world.Has(unit, type, orc));
+        Assert.True(world.Has(unit, type, grunt));
+        Assert.True(world.Has(unit, kind, orc)); // not exclusive: both
+        Assert.True(world.Has(unit, kind, grunt));
+    }
+
+    [Fact]
+    public void An_exclusive_retarget_that_would_loop_back_is_refused_keeping_the_old_target()
+    {
+        using var world = new World();
+        var follows = world.CreateRelationship("Tests::Follows", RelationshipTraits.Exclusive);
+        var chain = Chain(world, follows, 2); // chain[2] → chain[1] → chain[0]
+
+        Assert.Equal(LoumStatus.BadArgument, AddLink(world, chain[1], follows, chain[2]));
+        Assert.True(world.Has(chain[1], follows, chain[0])); // not removed for the refused one
+        Assert.False(world.Has(chain[1], follows, chain[2]));
+    }
+
+    [Fact]
+    public void A_trait_loum_doesnt_know_is_refused()
+    {
+        using var world = new World();
+
+        Assert.Throws<ArgumentException>(() => world.CreateRelationship("Tests::Odd", (RelationshipTraits)2));
+    }
+
+    [Fact]
     public void A_grouped_querys_chunks_say_their_group()
     {
         using var f = new Fixture();

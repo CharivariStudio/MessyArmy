@@ -81,6 +81,64 @@ public sealed class AveragesTests
         public void Run(in Tick tick) => Seen.AddRange(_reader.Read());
     }
 
+    // Each tick's units' zone changes, read as a system does.
+    private sealed class UnitChanges(SystemSetup setup) : ISystem
+    {
+        private readonly EventReader<ZoneChanged> _reader = setup.Events<ZoneChanged>();
+
+        public List<ZoneChanged> Seen { get; } = [];
+
+        public void Run(in Tick tick) => Seen.AddRange(_reader.Read());
+    }
+
+    [Fact]
+    public void Units_change_zone_in_one_order_whether_an_average_is_watched_or_not()
+    {
+        // Every gauge pass is grouped by unit type either way (decision 258): what a far-away
+        // `while` reads never reorders the units' events, which effects consume in order.
+        static List<(SimId Unit, int To)> Run(string when)
+        {
+            var data = TestSims.Load(
+                $$"""
+                sim: { ticks_per_second: 20 }
+                families:
+                  brute: { traits: {} }
+                factions:
+                  orc: { is: brute, traits: { while: [ { when: {{when}}, grants: { include: [focus] } } ] } }
+                units:
+                  first: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                  second: { is: orc, traits: { moods: { calm: { start: 61, decay: { amount: 1, every: 1s } } } } }
+                traits:
+                  focus: {}
+                gauges:
+                  moods:
+                    calm:
+                      margin: 2
+                      zones:
+                        raging: { from: 0 }
+                        tense: { from: 40 }
+                        serene: { from: 60 }
+                """
+            );
+            var start = SimStart
+                .Empty.Spawn(data.Find<UnitEntry>("first"), 2)
+                .Spawn(data.Find<UnitEntry>("second"), 2)
+                .Spawn(data.Find<UnitEntry>("first"), 1);
+            using var sim = new Sim(1, data, start);
+            UnitChanges? changes = null;
+            sim.Add(setup => changes = new UnitChanges(setup));
+            for (var tick = 0; tick < 100; tick++)
+                sim.Step();
+            return [.. changes!.Seen.AsValueEnumerable().Select(static c => (c.Unit, c.To))]; // !: Add ran the factory
+        }
+
+        var unwatched = Run("{ has: serene }"); // the unit's own zone
+        var watched = Run("{ has: serene, scope: faction }"); // orc's average
+
+        Assert.Equal(10, unwatched.Count); // five units placed in serene, then each leaving it in one tick
+        Assert.Equal(unwatched, watched);
+    }
+
     private static Changes Watch(Sim sim)
     {
         Changes? changes = null;
@@ -97,6 +155,57 @@ public sealed class AveragesTests
 
         Assert.Equal((Tense, 4_500, 4), (Average(sim).Zone, Average(sim).Value, Average(sim).Count)); // (70 + 70 + 20 + 20) / 4
         AssertNoLiveTrait(sim);
+    }
+
+    [Fact]
+    public void Each_watched_template_adds_up_the_unit_types_below_it()
+    {
+        // Decision 258: summed by unit type, each type added up into every watched template its
+        // chain holds: brute's average holds orc's types and elf's, orc's its own only.
+        var text = Text.Replace("START", "61", StringComparison.Ordinal)
+            .Replace(
+                "brute: { traits: {} }",
+                "brute: { traits: { while: [ { when: { has: serene, scope: family }, grants: { include: [other] } } ] } }",
+                StringComparison.Ordinal
+            );
+        var data = TestSims.Load(text);
+        var start = SimStart
+            .Empty.Spawn(data.Find<UnitEntry>("rock"), 1)
+            .Spawn(data.Find<UnitEntry>("low"), 3)
+            .Spawn(data.Find<UnitEntry>("scout"), 2);
+        using var sim = new Sim(1, data, start);
+        var gauge = sim.Content.PrefabOf(data.Find<GaugeEntry>("moods.calm"));
+        TemplateAverage Of(Entity companion) => sim.World.Get<TemplateAverage>(companion, gauge);
+
+        sim.Step();
+
+        var orc = Of(sim.Content.CompanionOf(data.Find<FactionEntry>("orc")));
+        var brute = Of(sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")));
+        Assert.Equal((3_250, 4), (orc.Value, orc.Count)); // (70 + 3 × 20) / 4
+        Assert.Equal((4_500, 6), (brute.Value, brute.Count)); // (70 + 3 × 20 + 2 × 70) / 6
+        Assert.Equal(Tense, brute.Zone);
+    }
+
+    [Fact]
+    public void A_companions_view_holds_its_template_and_zone_and_no_flip_once_its_units_read_it()
+    {
+        // Decision 268: written by the sim's thread, read up the units' relationships.
+        using var sim = New(("rock", 2), ("low", 2));
+        var companions = sim.Content.Companions;
+        var words = companions.View.Words / 2;
+        var expected = new ulong[words];
+        sim.World.GetWords(sim.Content.PrefabOf(Loaded.Find<FactionEntry>("orc")), sim.Content.Bits.Template, expected);
+        var zone = sim.Content.GaugeInfos[0].ZoneMasks[Tense];
+        for (var w = 0; w < words && w < zone.Length; w++)
+            expected[w] |= zone[w];
+        var view = new ulong[companions.View.Words];
+
+        sim.Step();
+        sim.World.GetWords(Orc(sim), companions.View, view);
+
+        Assert.Equal(Tense, Average(sim).Zone);
+        Assert.Equal(expected, view[..words]);
+        Assert.All(view[words..], static word => Assert.Equal(0UL, word)); // settled: what its units were evaluated against
     }
 
     [Fact]

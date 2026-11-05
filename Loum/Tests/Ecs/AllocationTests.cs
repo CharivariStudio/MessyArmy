@@ -253,7 +253,8 @@ public class AllocationTests
     {
         // Decisions 238 and 246: every sage holds `fear` while orc's average is serene, read at its
         // scope; on tick 61 the average leaves serene, the views refreshed on the sim's thread, the
-        // chunks linking orc evaluated again, a thousand grants and sums gone in the same tick.
+        // chunks reaching orc up their faction evaluated again, a thousand grants and sums gone in
+        // the same tick.
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }

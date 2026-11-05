@@ -6,10 +6,11 @@ using Loum.Values;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// The threshold pass with a template's watched average (decision 197): every unit's zone in one
-/// gauge, on a tick with no change, with or without its faction's average of the gauge's stat taken
-/// too (each part's values summed into its worker's slot, added after the barrier, the template's
-/// zone checked). The difference is what watching costs. Must report 0 bytes allocated. At 1 and 4
+/// The threshold pass with a template's watched average (decisions 197 and 258): every unit's zone
+/// in one gauge, on a tick with no change, with or without its faction's average of the gauge's
+/// stat taken too (each part's values summed into its worker's slot for its type, added up after
+/// the barrier, the template's zone checked). Grouped by unit type either way, as a sim's gauge
+/// queries are: the difference is what watching costs. Must report 0 bytes allocated. At 1 and 4
 /// threads (decision 182).
 /// </summary>
 [MemoryDiagnoser]
@@ -42,7 +43,7 @@ public class AverageBenchmarks
         LoumComponents.Register(_world);
         Loum.LoumComponents.Register(_world);
         var bits = new TraitBits(_world, traits: 3, entries: 1, whiles: 0); // the gauge's zones' traits
-        var companions = new Companions(_world, bits.TraitCount, depth: 1, scopes: []);
+        var companions = new Companions(_world, bits.TraitCount, bits.Template.Words, scopes: []);
         var happiness = _world.CreateEntity();
         var gauge = _world.CreateEntity();
         var faction = _world.CreateEntity(); // the template's companion
@@ -50,6 +51,7 @@ public class AverageBenchmarks
         _world.Set(faction, gauge, TemplateAverage.Empty);
         var goblin = _world.CreatePrefab("units::goblin");
         _world.Set(goblin, new OwnPrefab(goblin));
+        _world.Add(goblin, companions.Type, faction); // its type, the template watched (decision 258)
         StatColumns.Set(_world, goblin, happiness, 7_000, new Limits(0, 10_000, Rate.Never));
         _world.Set(goblin, gauge, GaugeZone.None);
         _world.SetWords(goblin, bits.Own, new ulong[bits.Own.Words]);
@@ -65,11 +67,26 @@ public class AverageBenchmarks
             _workers,
             bits,
             averages: averages,
-            feeds: new Dictionary<(Entity, int), int[]> { [(goblin, 0)] = [0] },
-            averageChanges: _events.Add<AverageZoneChanged>()
+            types: new SimContent.AverageTypes(
+                new Dictionary<Entity, int> { [faction] = 0 },
+                [
+                    [Watched],
+                ],
+                [
+                    [0],
+                ]
+            ),
+            averageChanges: _events.Add<AverageZoneChanged>(),
+            type: companions.Type
         );
         _thresholds.Run(default); // every unit placed, the average's zone entered: the ticks measured change nothing
         _events.NextTick();
+        if (Watched && _world.Get<TemplateAverage>(faction, gauge).Count != Count)
+        {
+            throw new InvalidOperationException(
+                "The watched average doesn't count every unit: the run would measure less than it says."
+            );
+        }
     }
 
     [GlobalCleanup]

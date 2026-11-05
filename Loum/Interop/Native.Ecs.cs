@@ -58,14 +58,19 @@ internal static partial class Native
     );
 
     /// <summary>A relationship named <paramref name="name"/> (UTF-8, empty for none): its pairs are read up and grouped by (decision 255).</summary>
-    internal static LoumStatus RelationshipNew(ulong world, ReadOnlySpan<byte> name, out ulong relationship) =>
-        loum_ecs_relationship_new(world, name, name.Length, out relationship);
+    internal static LoumStatus RelationshipNew(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int flags,
+        out ulong relationship
+    ) => loum_ecs_relationship_new(world, name, name.Length, flags, out relationship);
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_ecs_relationship_new(
         ulong world,
         ReadOnlySpan<byte> name,
         int nameLength,
+        int flags,
         out ulong relationship
     );
 

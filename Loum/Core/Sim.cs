@@ -115,7 +115,8 @@ public sealed class Sim : IDisposable
                     _workers,
                     bits,
                     placing: true,
-                    _content.Thresholds
+                    _content.Thresholds,
+                    type: _content.Companions.Type
                 ), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys, _workers),
                 new ThresholdsSystem(
@@ -127,8 +128,9 @@ public sealed class Sim : IDisposable
                     bits,
                     thresholds: _content.Thresholds,
                     averages: _content.Averages,
-                    feeds: _content.Feeds,
-                    averageChanges: averageChanges
+                    types: _content.Types,
+                    averageChanges: averageChanges,
+                    type: _content.Companions.Type
                 ), // and the watched averages (decision 197)
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change

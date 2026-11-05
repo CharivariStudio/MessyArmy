@@ -1,4 +1,20 @@
+using Loum.Interop;
+
 namespace Loum.Ecs;
+
+/// <summary>A relationship's Flecs traits (decision 269), given when it's made.</summary>
+[Flags]
+internal enum RelationshipTraits
+{
+    /// <summary>Any number of targets an entity.</summary>
+    None = 0,
+
+    /// <summary>
+    /// One target an entity (decision 266): adding a pair replaces the one it had, such as the
+    /// pair a derived prefab got from its base.
+    /// </summary>
+    Exclusive = Native.RelationshipExclusive,
+}
 
 /// <summary>
 /// A relationship (decisions 255 and 256): an entity whose pairs <c>(relationship, target)</c> a

@@ -104,6 +104,7 @@ internal static unsafe partial class RawNative
         ulong world,
         byte* name,
         int nameLength,
+        int flags,
         ulong* relationship
     );
 

@@ -1946,7 +1946,8 @@ back into C# everywhere.
   (two rules, a chain going up then down taking several ticks) and templates at the end of the
   tick (a faction and its units disagreeing for a tick at each flip).
 - **Units read their templates' live traits through a link to the companions** (decided
-  2026-11-04, decision 238; settles decisions 224 and 228 together, built in c1d). Each prefab
+  2026-11-04, decision 238; settles decisions 224 and 228 together, built in c1d; its link
+  replaced by Flecs relationships in r2, decision 255). Each prefab
   holds, in a shared component set when the sim is built, the companion of each entry up its
   chain (unit type, faction, family). Once per chunk the `while` service reads those few
   companions' live bits and ORs them with the prefab's static `Template`; a condition with a
@@ -2050,7 +2051,8 @@ back into C# everywhere.
   differs from it, the units of every prefab whose link reaches that companion at a scope, and
   whose `while`s read a flipped trait there, are re-evaluated, through the dependency index keyed
   by scope and trait, within decision 237's loop; then the snapshot takes the new views. A chunk
-  finds its companions in its prefab's link (decision 238), read shared. A few words a companion,
+  finds its companions in its prefab's link (decision 238), read shared; since r2, up its scopes'
+  relationships, each companion's flips beside its view in its `View` (decisions 255 and 268). A few words a companion,
   a few dozen companions. Set aside: each unit's `Seen` widened to every scoped
   level (four times the bits a million times over, for what a prefab's units all share) and every
   unit below a template re-evaluated on any change of its companion (decision 200's set-aside:
@@ -2160,7 +2162,8 @@ back into C# everywhere.
   storage per trait: a million unique invented traits over 6 GB). The comparison, its schemas and
   every measurement: the "Unbounded Trait Storage" page.
 - **Units read their templates through Flecs traversal, not a link of our own** (decided
-  2026-11-05, decision 255; the Flecs audit's first question; amends decision 238). Each scope a
+  2026-11-05, decision 255; the Flecs audit's first question; amends decision 238; built in r2).
+  Each scope a
   condition reads (`type`, and each section declaring a scope word: `faction`, `family`) becomes a
   traversable Flecs relationship from a prefab to the companion of its nearest entry at that
   level, inherited by its units; a template's composed view (its static traits, the live ones up
@@ -2202,11 +2205,14 @@ back into C# everywhere.
   place of the marks (coarser, and saving the stat passes nothing since every table is written
   every tick) and exposing it now with no user (decision 147's set-aside).
 - **Averages are summed by a threshold pass grouped by unit type, rolled up on the sim's thread**
-  (decided 2026-11-05, decision 258; amends decisions 197 and 256 after measuring). The zone pass
+  (decided 2026-11-05, decision 258; amends decisions 197 and 256 after measuring; built in r2).
+  The zone pass
   iterates its query grouped by the `type` relationship (decisions 255 and 256): each table comes
   with its unit type as its group, the workers add its units' values as read into that type's
   slot, and after the barrier the sim's thread adds the types' sums up to each watched template,
-  faction and family, a few dozen additions. This replaces c1d-2's feed table per prefab and its
+  faction and family, a few dozen additions. Every gauge query is grouped so, watched or not (r2's
+  review): the order units are visited in, and their zone changes published in, is Flecs' group
+  order, the same on every run, and never hinges on what a far-away `while` reads. This replaces c1d-2's feed table per prefab and its
   lookup per chunk with what Flecs gives. Measured in raw Flecs at 1M units: the zone pass 0.831
   ms, +0.043 ms with c1d-2's feeds, +0.044 ms grouped and rolled up, the sums identical. Also
   measured and set aside: Flecs `CanToggle` bits as the `StatsDirty` marks (turning one on or off
@@ -2288,6 +2294,45 @@ back into C# everywhere.
   its traits, decision 215, beside zones and grants that `Own` is rebuilt from). Set aside: listing
   the hooks that can give the trait (vague when several do, no count per source) and remembering
   the last effect only (stacks from different hooks misattributed).
+- **The scopes' relationships are `Exclusive`: a unit has one type, one faction, one family**
+  (decided 2026-11-05, decision 266; r2's first question; decision 260's `Exclusive` with its
+  first user). The `type` relationship and each scope section's (decision 255) take one target an
+  entity. Adding a prefab's own pair replaces the one it copied from its base (`units.grunt` gets
+  `(type, goblin)` from `factions.goblin` when it's derived), and a unit can never hold a second
+  faction by mistake, which up reads would resolve to the lower id and `group_by` to the first
+  target. A relationship is exclusive only when created so: r1's default stays any number of
+  targets an entity. Set aside: non-exclusive relationships with the copied pair removed before
+  the prefab's own is added (each base's targets kept in C#, and nothing stopping two targets).
+- **A named scope's view is read from the sim's array, relative scopes' through Flecs** (decided
+  2026-11-05, decision 267; r2's second question; refines decision 255). A scope relative to the
+  unit (`type`, `faction`, `family`) is a query term reading its companion's view up the scope's
+  relationship: a different companion per chunk, which is what Flecs hands out. A named scope
+  (`scope: factions.goblin`) is one companion for every chunk: the `while` service reads its view
+  from the array the sim's thread composes each refresh, at a place fixed when the sim is built,
+  and spends no term on it. The `while` query's terms then grow with the engine's scope sections,
+  never with how many templates the data names; every companion's view is also in its `View`
+  component for any other reader, from the sim's build on and kept whether or not a condition
+  reads a scope. Set aside: a fixed-source term per named scope (one way to
+  read views, but a term per template the data names, against the binding's 16, so a data edit
+  could stop the sim building; and a constant handed again to every chunk).
+- **A companion's `View` holds its view, then its flipped bits** (decided 2026-11-05, decision
+  268; r2's third question; carries decision 246 onto decision 255's terms). One words component
+  on each companion, twice a view's words: the composed view (decision 238), then the bits that
+  differ from what its units were last evaluated against. One up term per scope hands a chunk
+  both halves from one companion; the sim's thread writes both at each refresh and clears the
+  flipped half once the evaluation settled, a few dozen companions. Another reader (the presenter)
+  reads the first half. Set aside: two components (two up terms per scope, Flecs walking the
+  relationship twice for one companion) and the flipped bits kept in C# (the component carrying
+  the companion's place for the array lookup r2 removes).
+- **A relationship's Flecs traits are flags given when it's made** (decided 2026-11-05, decision
+  269; r2's fourth question). `loum_ecs_relationship_new` takes a flags argument
+  (`LOUM_RELATIONSHIP_EXCLUSIVE`, decision 266), refusing any flag it doesn't know, and C#'s
+  `World.CreateRelationship(name, RelationshipTraits.Exclusive)` a `[Flags]` enum, `None` by
+  default. Each further trait Flecs offers a relationship (symmetric, transitive, one of a set)
+  becomes one more flag with its first user (decision 260), the signature never changing again.
+  Set aside: a `bool exclusive` argument (a new argument and signature per later trait, calls of
+  bare `true` and `false`) and a function per kind (one per combination once a second trait
+  comes).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

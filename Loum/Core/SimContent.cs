@@ -109,34 +109,27 @@ internal sealed class SimContent
         HasPrefabs(table) && table.Shape.Type != typeof(GaugeEntry);
 
     /// <summary>
-    /// Registers the templates' companions and their link (decisions 228, 238 and 244), sized by
-    /// the data's longest <c>is</c> chain and its scope words, into <paramref name="world"/>
-    /// before its components are sealed.
+    /// Registers the templates' companions' components and makes the relationships to them
+    /// (decisions 228, 238, 244 and 255), one per scope word the data declares, into
+    /// <paramref name="world"/> before its components are sealed.
     /// </summary>
     public static Companions RegisterCompanions(World world, GameData data, TraitBits bits)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(bits);
-        var (depth, scopes) = CompanionShape(data);
-        return new Companions(world, bits.TraitCount, depth, scopes);
+        return new Companions(world, bits.TraitCount, bits.Template.Words, ScopeSections(data));
     }
 
-    // The link's size from the data: the longest `is` chain of an entry with a companion, and the
-    // sections declaring a scope word, in the data's order.
-    private static (int Depth, List<Type> Scopes) CompanionShape(GameData data)
+    // The sections declaring a scope word, in the data's order: a relationship each.
+    private static List<Type> ScopeSections(GameData data)
     {
-        var depth = 0;
         var scopes = new List<Type>();
         foreach (var table in data.Tables)
         {
-            if (!HasCompanions(table))
-                continue;
-            if (table.Shape.Scope is not null)
+            if (HasCompanions(table) && table.Shape.Scope is not null)
                 scopes.Add(table.Shape.Type);
-            for (var i = 0; i < table.Keys.Count; i++)
-                depth = Math.Max(depth, Chain(data, table.Shape.Type, i).Count);
         }
-        return (depth, scopes);
+        return scopes;
     }
 
     // An entry and the entries up its `is` chain, its own first; the data has no `is` cycle (an error at load).
@@ -169,7 +162,7 @@ internal sealed class SimContent
     /// <summary>The components holding the traits and <c>while</c>s as bits (decision 216).</summary>
     public TraitBits Bits { get; }
 
-    /// <summary>The templates' companions and the prefabs' link to them (decisions 228 and 238).</summary>
+    /// <summary>The templates' companions and the prefabs' relationships to them (decisions 228 and 255).</summary>
     public Companions Companions { get; }
 
     /// <summary>
@@ -179,8 +172,10 @@ internal sealed class SimContent
     /// </summary>
     public static SimContent Build(World world, GameData data, TraitBits bits, Companions companions)
     {
-        var (depth, scopes) = CompanionShape(data);
-        if (companions.Depth != depth || !companions.Scopes.AsValueEnumerable().SequenceEqual(scopes))
+        if (
+            companions.View.Words != 2 * bits.Template.Words
+            || !companions.Scopes.AsValueEnumerable().SequenceEqual(ScopeSections(data))
+        )
         {
             throw new ArgumentException(
                 "These companions were registered for other data: register them with RegisterCompanions on this data.",
@@ -202,8 +197,9 @@ internal sealed class SimContent
             if (HasPrefabs(table))
                 content._prefabs.Add(table.Shape.Type, new Entity[table.Keys.Count]);
         }
-        // Decision 244: the companions before any prefab, so each prefab links to them when it's
-        // made; in the data's order, so the same data gives the same entities on every run.
+        // Decision 244: the companions before any prefab, so each prefab's pairs reach them when
+        // it's made; in the data's order, so the same data gives the same entities on every run.
+        // Each gets its view once its prefab is baked (BuildViews).
         var live = new ulong[companions.Live.Words];
         foreach (var table in data.Tables)
         {
@@ -272,7 +268,7 @@ internal sealed class SimContent
         }
         content.CheckThresholdStats(world);
         content.WatchAverages(world);
-        content.Views = content.BuildViews();
+        content.Views = content.BuildViews(world);
         content.CheckScopes();
 
         return content;
@@ -281,9 +277,10 @@ internal sealed class SimContent
     /// <summary>The static part of what conditions read at a template's scope (decision 238).</summary>
     public TemplateViews.Data Views { get; private set; } = null!; // set by Build, before anything reads it
 
-    // Decision 238: each companion's static view, its chain and averages, and each prefab's
-    // companion per view the data's conditions read.
-    private TemplateViews.Data BuildViews()
+    // Decisions 238, 255 and 268: each companion's static view, its chain and averages, and where a
+    // chunk finds each view the data's conditions read; each companion's View written with its
+    // static view, no flip.
+    private TemplateViews.Data BuildViews(World world)
     {
         var words = Bits.Template.Words;
         var companions = new List<Entity>();
@@ -301,10 +298,15 @@ internal sealed class SimContent
         var statics = new ulong[companions.Count * words];
         var chains = new int[companions.Count][];
         var averages = new (Entity, ulong[][])[companions.Count][];
+        var initial = new ulong[Companions.View.Words]; // a companion's View at build: its static view, no flip
         for (var c = 0; c < companions.Count; c++)
         {
             var (section, index) = entries[c];
             _templates[_prefabs[section][index]].AsSpan().CopyTo(statics.AsSpan(c * words, words));
+            // Decision 268: the view it starts with, for any reader before the first tick: no live
+            // trait yet, no average's zone (decision 239).
+            statics.AsSpan(c * words, words).CopyTo(initial);
+            world.SetWords(companions[c], Companions.View, initial);
             chains[c] = [.. Chain(_data, section, index).AsValueEnumerable().Select(e => entries.IndexOf(e))];
             averages[c] =
             [
@@ -320,27 +322,24 @@ internal sealed class SimContent
             reach[t] = new ulong[words];
             Reach(t, reach[t]);
         }
-        // Decision 238: a chunk finds its companions in its prefab's link, `type` at its chain's
-        // first word, a relative scope at its section's word; a named scope is one companion for all.
+        // Decision 255: a chunk reads `type`'s view and a relative scope's up their relationship;
+        // a named scope is one companion for every chunk, read at its place (decision 267).
         var sources = _views
             .AsValueEnumerable()
             .Select(view =>
                 view.Kind switch
                 {
-                    WhileScope.ScopeKind.Type => (Word: 0, Named: -1),
-                    WhileScope.ScopeKind.Named => (
-                        Word: -1,
-                        Named: _companions.ContainsKey(view.Section!) // !: a named scope names its section
+                    WhileScope.ScopeKind.Type => new TemplateViews.Source(Companions.Type, -1),
+                    WhileScope.ScopeKind.Named => new TemplateViews.Source(
+                        null,
+                        _companions.ContainsKey(view.Section!) // !: a named scope names its section
                             ? entries.IndexOf((view.Section!, view.Index))
                             : -1
                     ),
-                    _ => (Word: Companions.ScopeWord(view.Section!), Named: -1), // !: a relative scope names its section
+                    _ => new TemplateViews.Source(Companions.Scope(view.Section!), -1), // !: a relative scope names its section
                 }
             )
             .ToArray();
-        var places = new Dictionary<Entity, int>();
-        for (var c = 0; c < companions.Count; c++)
-            places.Add(companions[c], c);
         return new TemplateViews.Data(
             _views.Count,
             words,
@@ -350,8 +349,7 @@ internal sealed class SimContent
             averages,
             reach,
             sources,
-            places,
-            Companions.Links,
+            Companions.View,
             Companions.Live
         );
     }
@@ -401,12 +399,18 @@ internal sealed class SimContent
     public IReadOnlyList<AverageInfo> Averages { get; private set; } = [];
 
     /// <summary>
-    /// The averages a prefab's units feed in a gauge, by their place in <see cref="Averages"/>:
-    /// those of the entries up its chain, when it has the gauge's stat. A prefab feeding none isn't
-    /// in it. Built with the sim, no state: the threshold pass looks a chunk's prefab up.
+    /// How the threshold pass sums the watched averages by unit type (decision 258): its gauge
+    /// queries grouped by <see cref="Companions.Type"/>, a chunk's group its units' type's
+    /// companion, whose slot its values are added into; after the gauge's barrier, each average
+    /// adds up the slots of the types below its template. Built with the sim, no state.
     /// </summary>
-    public IReadOnlyDictionary<(Entity Prefab, int Gauge), int[]> Feeds { get; private set; } =
-        new Dictionary<(Entity, int), int[]>();
+    /// <param name="Slots">Each companion's slot, as a unit type: every companion, in the data's order.</param>
+    /// <param name="Feeding">By gauge and slot: the type's units count in an average of the gauge.</param>
+    /// <param name="Rollup">By place in <see cref="Averages"/>: the slots of the types whose chain holds its template.</param>
+    internal sealed record AverageTypes(IReadOnlyDictionary<Entity, int> Slots, bool[][] Feeding, int[][] Rollup);
+
+    /// <summary>How the threshold pass sums the watched averages; null when none is watched.</summary>
+    public AverageTypes? Types { get; private set; }
 
     // The traits a unit can gain in play, so held on any prefab: grants' and zones', with what they include.
     private ulong[] Grantable()
@@ -471,32 +475,40 @@ internal sealed class SimContent
                 }
             }
         }
-        var feeds = new Dictionary<(Entity, int), int[]>();
+        foreach (var average in averages)
+            world.Set(average.Companion, GaugeInfos[average.Gauge].Gauge, TemplateAverage.Empty);
+        Averages = averages;
+        Types = averages.Count == 0 ? null : TypesOf(averages);
+    }
+
+    // Decision 258: a slot per companion, each a unit type; an average rolls up the types whose
+    // chain holds its template, and a type feeds a gauge when one of the gauge's averages rolls it up.
+    private AverageTypes TypesOf(List<AverageInfo> averages)
+    {
+        var slots = new Dictionary<Entity, int>();
+        var chains = new List<List<(Type Section, int Index)>>();
         foreach (var table in _data.Tables) // D2: the data's order
         {
             if (!HasCompanions(table))
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {
-                var prefab = _prefabs[table.Shape.Type][i];
-                var chain = Chain(_data, table.Shape.Type, i);
-                for (var g = 0; g < GaugeInfos.Count; g++)
-                {
-                    if (GaugeInfos[g].Stat.IsNone || !world.Has<StatValue>(prefab, GaugeInfos[g].Stat))
-                        continue;
-                    var fed = ValueEnumerable
-                        .Range(0, averages.Count)
-                        .Where(a => averages[a].Gauge == g && chain.Contains((averages[a].Section, averages[a].Index)))
-                        .ToArray();
-                    if (fed.Length > 0)
-                        feeds.Add((prefab, g), fed);
-                }
+                slots.Add(_companions[table.Shape.Type][i], chains.Count);
+                chains.Add(Chain(_data, table.Shape.Type, i));
             }
         }
-        foreach (var average in averages)
-            world.Set(average.Companion, GaugeInfos[average.Gauge].Gauge, TemplateAverage.Empty);
-        Averages = averages;
-        Feeds = feeds;
+        var rollup = new int[averages.Count][];
+        var feeding = new bool[GaugeInfos.Count][];
+        for (var g = 0; g < feeding.Length; g++)
+            feeding[g] = new bool[chains.Count];
+        for (var a = 0; a < averages.Count; a++)
+        {
+            var template = (averages[a].Section, averages[a].Index);
+            rollup[a] = [.. ValueEnumerable.Range(0, chains.Count).Where(t => chains[t].Contains(template))];
+            foreach (var slot in rollup[a])
+                feeding[averages[a].Gauge][slot] = true;
+        }
+        return new AverageTypes(slots, feeding, rollup);
     }
 
     // The gauge one of whose zones holds this trait, its own or one it includes (a unit in serene
@@ -998,31 +1010,30 @@ internal sealed class SimContent
         }
         SetBits(world, prefab, @base, section, index);
         if (_companions.ContainsKey(section))
-            SetLinks(world, prefab, section, index);
+            SetPairs(world, prefab, section, index);
         return prefabs[index] = prefab;
     }
 
-    // Decision 238: the prefab's link, shared by its units: the companions up its chain, then the
-    // nearest of each scope's section, none where the chain has none (decision 241).
-    private void SetLinks(World world, Entity prefab, Type section, int index)
+    // Decision 255: the prefab's pairs, copied to its units at spawn: its own entry's companion as
+    // its type, the nearest of each scope's section, none where the chain has none (decision 241).
+    // Before anything derives from it or spawns; each replaces what it copied from its base
+    // (decision 266).
+    private void SetPairs(World world, Entity prefab, Type section, int index)
     {
-        var links = new ulong[Companions.Links.Words];
         var chain = Chain(_data, section, index);
-        for (var level = 0; level < chain.Count; level++)
-            links[level] = Companion(chain[level].Section, chain[level].Index).Id;
+        world.Add(prefab, Companions.Type, Companion(section, index));
         foreach (var scope in Companions.Scopes)
         {
             var nearest = chain.FindIndex(at => at.Section == scope);
             if (nearest >= 0)
-                links[Companions.ScopeWord(scope)] = links[nearest];
+                world.Add(prefab, Companions.Scope(scope), Companion(scope, chain[nearest].Index));
         }
-        world.SetWords(prefab, Companions.Links, links);
     }
 
     /// <summary>The entry a companion is of, as the data names it: <c>factions.skeleton</c>; null for another entity.</summary>
     public string? CompanionName(Entity entity)
     {
-        foreach (var (section, companions) in _companions)
+        foreach (var (section, companions) in _companions) // D2: one section holds it, whatever the order
         {
             var index = Array.IndexOf(companions, entity);
             if (index >= 0)

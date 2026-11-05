@@ -154,6 +154,9 @@ template <class Fn>
     return is_ours(world, entity) && ecs_has_id(&world, entity, EcsPrefab);
 }
 
+// The relationship traits loum_ecs_relationship_new knows (decision 269): each new one is a flag here.
+constexpr std::int32_t known_relationship_flags = LOUM_RELATIONSHIP_EXCLUSIVE;
+
 // A relationship of ours (loum_ecs_relationship_new): the only traversable entities C# may name;
 // Flecs' own (IsA, ChildOf) aren't ours.
 [[nodiscard]] auto is_relationship(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
@@ -438,10 +441,11 @@ auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> lo
     });
 }
 
-auto loum_ecs_relationship_new(loum_world handle, const char* name, std::int32_t name_length, std::uint64_t* out)
-    -> loum_status {
+auto loum_ecs_relationship_new(loum_world handle, const char* name, std::int32_t name_length, std::int32_t flags,
+                               std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
+        if ((flags & ~known_relationship_flags) != 0) { return Status::bad_argument; }   // a trait we don't know
         if (state.loops.any()) { return Status::iterating; }
 
         ecs_entity_t relationship = 0;
@@ -452,6 +456,9 @@ auto loum_ecs_relationship_new(loum_world handle, const char* name, std::int32_t
         // Its pairs hold no data, not even their target's (Flecs' rule for a pair whose first isn't a
         // component): set and spawn's column refuse them, so loum_ecs_add, checked, makes every link.
         ecs_add_id(&world, relationship, EcsPairIsTag);
+        if ((flags & LOUM_RELATIONSHIP_EXCLUSIVE) != 0) {
+            ecs_add_id(&world, relationship, EcsExclusive);   // decision 266: a new pair replaces the old
+        }
         // Copied to each instance at spawn: Flecs' traversal reads only a pair the entity owns.
         ecs_add_pair(&world, relationship, EcsOnInstantiate, EcsOverride);
         *out = relationship;

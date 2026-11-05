@@ -129,6 +129,26 @@ public sealed class QueryBuilder
     }
 
     /// <summary>
+    /// As <see cref="With(WordsComponent, Relationship)"/>, matching an entity without the pair, or
+    /// whose chain holds no <paramref name="component"/>, too: <see cref="Query.Chunk.IsSet"/> says
+    /// which (decision 255: a unit whose chain lacks a scope's level, decision 241).
+    /// </summary>
+    internal QueryBuilder Optional(WordsComponent component, Relationship up)
+    {
+        _world.CheckWords(component);
+        return Add(
+            component.Id,
+            0,
+            Native.NoVar,
+            Access.Read,
+            Oper.Optional,
+            TermSource.Up,
+            component.Words,
+            Checked(up)
+        );
+    }
+
+    /// <summary>
     /// Groups the matched tables by the target of the entities' (<paramref name="relationship"/>,
     /// target) pair (decision 256): each chunk says its group (<see cref="Query.Chunk.Group"/>), and
     /// <see cref="Query.InGroup"/> visits one group alone.

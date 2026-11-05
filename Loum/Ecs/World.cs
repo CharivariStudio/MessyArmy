@@ -155,14 +155,22 @@ public sealed class World : IDisposable
 
     /// <summary>
     /// A relationship (decision 255): its pairs are read up by a query's term and grouped by. The
-    /// name is a "::" path, kept in dev builds only.
+    /// name is a "::" path, kept in dev builds only; <paramref name="traits"/> are its Flecs traits
+    /// (decision 269), none by default.
     /// </summary>
-    /// <exception cref="ArgumentException">The name isn't a "::" path, or "" for none.</exception>
-    internal Relationship CreateRelationship(string name)
+    /// <exception cref="ArgumentException">The name isn't a "::" path, or "" for none; or a trait isn't one of <see cref="RelationshipTraits"/>.</exception>
+    internal Relationship CreateRelationship(string name, RelationshipTraits traits = RelationshipTraits.None)
     {
         CheckName(name, "a relationship's");
+        if ((traits & ~RelationshipTraits.Exclusive) != 0)
+        {
+            throw new ArgumentException(
+                $"{traits} holds a trait Loum doesn't know: give RelationshipTraits.None or Exclusive (decision 269).",
+                nameof(traits)
+            );
+        }
         Status.Check(
-            Native.RelationshipNew(Handle, NameBytes(name), out var relationship),
+            Native.RelationshipNew(Handle, NameBytes(name), (int)traits, out var relationship),
             $"Creating relationship {name}"
         );
         return new Relationship(new Entity(relationship));
@@ -180,7 +188,8 @@ public sealed class World : IDisposable
 
     /// <summary>
     /// Adds the pair (<paramref name="relationship"/>, <paramref name="target"/>) to <paramref name="entity"/>:
-    /// on a prefab before it spawns, each instance gets its own copy.
+    /// on a prefab before it spawns, each instance gets its own copy. An exclusive relationship's
+    /// replaces the pair the entity had (decision 266).
     /// </summary>
     /// <exception cref="LoumNativeException">
     /// The pair would loop back to <paramref name="entity"/>, or make a chain longer than

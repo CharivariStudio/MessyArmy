@@ -75,7 +75,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_prefab_new(loum_world world, const 
 
 /* Spawns `count` instances of `prefab` in one call, writing their ids to `out` (`out_length`
  * entries, at least `count`). Each instance gets its own copy of the chain's override components
- * and reads the inherited ones from the prefabs. With `component` not 0, each instance also gets
+ * (for an exclusive relationship, the nearest prefab's pair only) and reads the inherited ones
+ * from the prefabs. With `component` not 0, each instance also gets
  * its own value of it, read from `values`: `count` values of `size` bytes, the first for the first
  * instance (an entity's SimId, decision 140), within the buffer's `values_length` bytes. It's a
  * per-unit component or pair, checked as loum_ecs_set checks one; a shared one, which lives on
@@ -154,16 +155,22 @@ typedef struct loum_term {
 
 /* A relationship (decision 255): an entity whose pairs (relationship, target) a query can read
  * up (LOUM_SOURCE_UP) and group by. A prefab's pair is copied to each instance at spawn, so an
- * instance owns it, which Flecs' traversal needs. `name` as for prefabs. While a loop runs,
- * LOUM_ITERATING.
+ * instance owns it, which Flecs' traversal needs; a prefab derived from another gets its base's
+ * too. `name` as for prefabs. `flags` are its Flecs traits (decision 269): 0, or LOUM_RELATIONSHIP_*
+ * values combined with `|`; any other bit is LOUM_BAD_ARGUMENT. While a loop runs, LOUM_ITERATING.
+ *
+ * Exclusive: an entity has at most one target; adding a pair replaces the one it had, such as
+ * the pair a derived prefab got from its base (decision 266).
  *
  * Its pairs make chains, each link from an entity to its target, which Flecs walks up and down;
  * prefabs' bases are links of every chain too. A chain never loops, and C# makes none longer
  * than LOUM_MAX_CHAIN links (loum_ecs_add, loum_ecs_prefab_new); deriving prefabs and spawning
  * add at most LOUM_MAX_CHAIN + 1 below, within Flecs' limit. */
 #define LOUM_MAX_CHAIN 63
+#define LOUM_RELATIONSHIP_EXCLUSIVE 1   /* one target an entity */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_relationship_new(loum_world world, const char* name,
-                                                              int32_t name_length, uint64_t* out);
+                                                              int32_t name_length, int32_t flags,
+                                                              uint64_t* out);
 
 /* At least one term is LOUM_OPER_AND: a query of only Not and Optional terms would match every
  * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). `group_by`, 0 or a

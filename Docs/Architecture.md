@@ -1003,7 +1003,8 @@ back into C# everywhere.
     (`glutton: { include: [big_appetite], modifiers: [...] }`); an entry, a grant or an effect
     (`add: { trait: glutton }`) uses them like any word, and the inspector shows the tree. The
     loader refuses cycles at their line, as `is` cycles; the same trait reached twice from one
-    source counts once. No parameters at first (`glutton` and `strong_glutton` are two traits).
+    source counts once. No parameters at first (`glutton` and `strong_glutton` are two traits;
+    named traits take values since decision 277).
   - Static traits come from the data through the `is` chain, baked on prefabs: shared data read
     through `IsA`, per-unit data copied at spawn, modifiers summed up the chain (decision 153).
     Other words override down the chain, the nearest winning (a unit type's `mobile` over its
@@ -1159,7 +1160,8 @@ back into C# everywhere.
   data or randomness at spawn, as RimWorld randomizes starting needs; and a stat starting at a
   bound would still be placed below it after the first decay).
 - **An entry's own words win over what it includes; two included traits writing the same key are
-  an error** (decided 2026-11-02, decision 165). With `include: [big_eater]` and its own
+  an error** (decided 2026-11-02, decision 165; its whole replacement became field by field in
+  decision 278). With `include: [big_eater]` and its own
   `needs: { hunger: {...} }`, the entry's hunger replaces the included one whole, as a unit type's
   word replaces its family's down the `is` chain. Two included traits both writing `needs.hunger`
   are refused at the `include` line ("`big_eater` and `glutton` both write `needs.hunger`"), so
@@ -1204,7 +1206,8 @@ back into C# everywhere.
   it's used, and the writer sees it at the line (the language server's "new" marker, decision 81),
   with a suggestion when the name is close to an implemented word (`neds.hunger`: "did you mean
   `needs`?"), since a typo and a planned word look alike. A path to an implemented word that
-  names no stat stays an error (`needs.hungr`, a word whose keys aren't stats). Once the word is
+  names no stat stays an error (`needs.hungr`, a word whose keys aren't stats; removed with a
+  warning since decision 281). Once the word is
   ported with the stat, the modifiers work with no data change. Set aside: always an error (the
   data stops loading until combat and building exist, against how planned words are treated) and
   read and ignored with no report (a misspelt word's name never reported).
@@ -1898,7 +1901,8 @@ back into C# everywhere.
   sim's thread, and a part of the save only procedural play exercises; it can come later behind
   the same component) and a fixed reserve of bits on every entity (decision 199's set-aside).
 - **The trait list and the inspector show design units; the dump keeps sim units** (decided
-  2026-11-04, decision 226; built in c1c-3). Each value is printed in its field's design unit,
+  2026-11-04, decision 226; built in c1c-3; a stat has no unit since decision 284, so it prints
+  as a number until its `look` says more). Each value is printed in its field's design unit,
   which its declaration already says (`[Percent]`, `[Rate]`, `[Count]`): a threshold `at_least:
   90 %, margin: 2 %`, a need `start 50 %, decay 0.5 % every 1 s`, so the trait tree (decision
   166), the `while` lines (decision 214) and `run --unit` read like the YAML, as decision 204 asks
@@ -2333,6 +2337,280 @@ back into C# everywhere.
   Set aside: a `bool exclusive` argument (a new argument and signature per later trait, calls of
   bare `true` and `false`) and a function per kind (one per combination once a second trait
   comes).
+- **An event fires the hooks of every trait its subject holds** (decided 2026-11-05, decision 270;
+  e1-1's first question). An event's hooks (`on_enter_starving: [ ... ]`) are words of a traits
+  block, an entry's or a named trait's, and an event on a subject runs those of every trait it
+  holds at that moment: its chain's entries, the named traits they include, and what it holds in
+  play (a zone's includes, a `while`'s grant, what an effect gave), decision 194's rule that
+  everything is a trait. So `famine_scar: { on_exit_starving: [...] }` makes the scarred react on
+  their own, and a riot can end itself. In the pass it's one mask a subject: its bits, and the
+  traits carrying a hook for the event, run in bit order, the data's. A template's events
+  (`on_faction_enter_furious`) consult the template's own traits, never its units'. Set aside: its
+  data's hooks only (a trait gained in play could never react) and its own entry's block only
+  (nothing inherited, against `is` everywhere else).
+- **A type's block says what is instanced and what is shared: `traits` and `shared`** (decided
+  2026-11-05, decision 271; from e1-1's second question; amends decisions 197, 248 and 270). What
+  an entry writes in `traits` is instanced: each unit of the type gets its own (its stats and
+  their zones, its hooks), as Flecs' `Override` copies to each instance. A `shared` block beside
+  it is the type's own, one for all, which every instance points to, as the companion holds a
+  template's state in play (decision 228) and Flecs' `Inherit` a prefab's static data. A hook
+  fires on whoever owns the block it's in: in `traits` on each instance (`on_enter_furious` when a
+  goblin's own happiness enters furious), in `shared` once on the type (when the faction's
+  happiness does). So event names are only `on_enter_<zone>` and `on_exit_<zone>`, decision
+  248's `on_faction_enter_<zone>` going, with no `scope` on a hook. An average is a shared stat
+  the type declares, no longer inferred from the `while`s reading it (decision 197); its form,
+  and what a `shared` block may hold, are e1-0's questions. `scope: faction` means the faction's
+  shared side wherever it's written: a condition reads it, an effect writes it. Set aside: the
+  template in the event's name (`on_faction_enter_furious`, a name pattern per level), a hook's
+  `scope` with an `effects` list (a map form and a word for the list), and distinct zone names
+  for averages (a second gauge per averaged stat, and the same question left for everything else
+  a type shares).
+- **A type shares its traits with its units; its stats' zones stay its own** (decided 2026-11-05,
+  decision 272; e1-0's first question; states decisions 238, 247 and 250 in decision 271's terms).
+  Every instance holds its type's shared traits: those its `shared` block includes and those
+  effects add there, so a riot on the faction is every goblin's, calm ones included, with its
+  modifiers on their own stats. A shared stat's zones are that stat's state, the type's alone: the
+  faction's average entering `furious` is the group's mood, which starts the riot; a goblin's own
+  `furious` is its own, and alone it starts nothing. Neither is the other: an average can be
+  furious with a few calm goblins. A unit reads its faction's zone with `scope: faction`. Set
+  aside: nothing passing down (a decree reaching no unit, the riot added to each goblin or read
+  through a scope) and everything passing down (calm goblins counted furious with their faction,
+  their own hooks fired by the group's mood).
+- **A shared average is written under its stat's own path** (decided 2026-11-05, decision 273;
+  e1-0's second question). `shared: { needs: { happiness: average } }` gives the type a
+  `needs.happiness` of its own, its instances' values averaged (decisions 197 and 239's rules: the
+  values as read, truncated, none with no unit), zoned by the stat's gauge with its margin. The
+  type's stat has the path its units' has, so `has: furious, scope: faction` and a `shared`
+  `on_enter_furious` read it with no new name, and `shared` mirrors `traits`: the same words, one
+  for the type. A shared stat with a value of its own (a faction's reputation, `start` and
+  `decay`) will be written the same way. Set aside: a list of averaged stats (`average:
+  [needs.happiness]`, a key with its own shape, and a second form for shared stats with values)
+  and a map per average (`average: { stat: ... }`, the same second form).
+- **A `shared` block holds everything `traits` does, each with its meaning for the type** (decided
+  2026-11-05, decision 274; e1-0's third question). So the two blocks stay one language: averages
+  and shared stats with values of their own, hooks, `include`, `modifiers`, `while` and the other
+  words, each settled now rather than with its first user (e1-0's next questions), so nothing a
+  designer writes in `traits` is refused or left unexplained in `shared`. Set aside: only what e1
+  uses, the rest listed as not implemented (two blocks of one language with different
+  vocabularies meanwhile) and only averages and hooks (decision 250's removal of a template's own
+  data trait with nothing to remove).
+- **A block's words act on its owner; a shared block reaches only the type's shared stats**
+  (decided 2026-11-05, decision 275; e1-0's fourth question). As decision 271 has it for hooks, a
+  block's modifiers act on the stats of whoever owns the block: in `traits` each instance's, in
+  `shared` the type's own (an average's value as read included: a monument lifting the faction's
+  mood moves its zone, no goblin's happiness changing). A named trait acts on each holder, so a
+  shared trait (decision 272) reaches every goblin's stats. And a `shared` block refers only to the
+  stats in its scope, those the type declares there: a shared modifier, condition or effect naming
+  a stat the type doesn't share (each goblin's `joy`) is an error at its line. Set aside: shared
+  modifiers acting on every unit too (the same as `traits`' for the units, and no way to touch the
+  type's own mood alone) and on the units only (a block acting on someone other than its owner).
+- **A stat lives as long as what declares it, and a trait's stat is named with its trait** (decided
+  2026-11-05, decision 276; d1's first question, Loum's data model; amends decisions 251 and 273's
+  paths). A stat is Loum's, as it already is in the backend. An entry's `stats:` block declares the
+  entity's own stats, named alone (`happiness`) and living as long as the entity: a need is a
+  stat, so Messy's `needs` word goes and `needs.happiness` becomes `happiness`. A stat a word or a
+  named trait declares comes and goes with it, and is named with it: `combatant.attack`,
+  `builder.rate`, `berserk.rage` (from `berserk: { stats: { rage: ... } }`). So a stat's name says
+  where it comes from and how long it lives, `builder.rate` and `harvester.rate` stay two stats,
+  and no name has to be unique across the game. A word's C# says which of its fields are stats
+  (what modifiers, effects and conditions may name); its other values are its configuration
+  (`workplace`'s `workers` and `radius`, `producer`'s recipes). A stat's own fields follow its
+  name: `happiness.max`, `combatant.attack.decay`. Decision 273's average is written `shared: {
+  stats: { happiness: average } }`. What a linked stat does when its trait goes and comes back,
+  and what reads one that's gone, are d1's next questions. Set aside: names standing alone
+  everywhere (`build_rate`, `harvest_rate`: unique across the game, and nothing saying where a stat
+  comes from), every stat in the entity's `stats:` (a combatant written in two places, and a link
+  needing a word of its own) and stats in game words only (any game declaring a word before its
+  first stat).
+- **A need is a named trait carrying its stat; a block writes a named trait with values, as a
+  word** (decided 2026-11-05, decision 277; d1's third question, from the user's proposal; amends
+  decisions 167 and 276). A named trait may declare a stat of its own with `stat:` (its `start`,
+  `decay` and limits), named like the trait (`hunger`: `{ stat: hunger, below: 20 }`,
+  `hunger.decay`), and that stat's zones beside it with their `margin`, each zone still a trait
+  (decision 180). So everything about a need is written in one place, its look, its value and its
+  zones with their words, and the `gauges:` section goes. Other stats a trait declares keep
+  decision 276's form (`berserk.rage`); `start`, `min`, `max` and `decay` are a stat's fields,
+  never a stat's name. A type has a need by holding its trait: a skeleton without `hunger` has no
+  hunger. A block may write a named trait with values as it writes a word, `orc: { traits: {
+  hunger: { decay: { amount: 1, every: 5s } } } }`, what it doesn't write coming from above
+  (decision 278): named traits and words are written the same way, and decision 167's "no
+  parameters at first" goes. `include` still brings a named trait, and a key tunes one the level
+  has (decision 283). Set aside: modifiers on the trait's stat (no way to set where a value starts, and the
+  intent written indirectly) and a trait per variant (`orc_hunger: { is: hunger }`: `is` on
+  traits, and what names `hunger` not reaching the variant).
+- **A value written lower wins field by field; what happens adds up** (decided 2026-11-05,
+  decision 278; d1's override question; reverses the whole replacement of decision 165, keeping
+  its collision rule). Down the chain (a trait's definition, then the family, the faction, the
+  unit type) and from an included trait to the entry including it, the nearest level's value wins
+  for each field: a map (a stat's settings, a `look`, a word's values) merges key by key, a number
+  or a plain list (`gathers: [tree, stump]`) is replaced. What happens still adds up: `modifiers`
+  stack (decision 153), every trait's hooks fire (decision 270), `include`s join and `while`s each
+  hold; overriding them would let one modifier written on a unit type drop its family's. Effects
+  add traits by name, never values, so every override is known at bake and written on the
+  prefabs, as Flecs' prefabs already shadow a base's component: nothing in play. `remove`
+  (decision 250) uncovers the level above's values. Two traits included at one level writing the
+  same field stay an error unless the level writes it (decision 165). A trait's zones can't be
+  overridden yet, a load error: a type with bounds of its own would need the threshold pass's
+  bounds per type (possible since r2 groups by type) and a faction would average stats zoned
+  differently; they open when a type needs them. The `traits` command and the inspector show each
+  field's source. Set aside: whole replacement as decision 165 had it (a type rewriting a trait's
+  start, zones and look to change one rate) and field by field for stats only (two rules to know).
+- **A linked stat starts over when its trait comes back** (decided 2026-11-05, decision 279; d1's
+  second question). A stat a trait declares (decision 276) is that trait's state: its value goes
+  with the trait, and gaining the trait again writes its `start` (with decision 278's overrides),
+  as a new unit's stats start, a new berserk a new rage. A value meant to outlast its trait is
+  declared in the entity's own `stats:`, which lives as long as the entity. Only traits gained in
+  play are concerned: decision 250 never removes a unit's data traits. A save holds only the
+  stats that exist, and the decay and the stats pass need no test per unit for a stat that's gone,
+  its value written again when the trait comes back; how a gone stat is stored is settled with the
+  build. Set aside: picking up where it was (a frozen value tested per unit in the decay's loop,
+  kept in saves, "gone" meaning two things) and a choice per stat (`keep: true`, a word and both
+  costs).
+- **A linked stat is read where its trait is proven held; one play takes away is absent** (decided
+  2026-11-05, decision 280; d1's fourth question). A condition or an effect may name a linked stat
+  (decision 276) only where the loader proves its trait held: in the trait's own block (its zones,
+  `while`s and hooks), under `has: <trait>` in the same condition, or in a block whose owner holds
+  the trait from its data with no `remove` line of the data able to take it there (`units.goblin`
+  reading `combatant.attack`). Anywhere else it doesn't bind, reported at its line (what the
+  loader does with it is d1's next question). Conditions generated in play meet the same rule in
+  the condition compiler (decision 254), which refuses an unguarded one, a check saying so
+  beforehand, as for a generated grant's cycle (decisions 218 and 223): the generator's C# adds
+  the guard, and its tests catch a miss. Invented traits carry modifiers on existing stats but
+  never declare one (a stat's columns are registered before the world is sealed), so every
+  linked stat's trait is known at load. What play takes away anyway (a generated rule removing a
+  family's data trait, decision 250) is absent, as a trait not held is for `has:`: a condition on
+  it is false and `not` of it true, an `add` to it does nothing, and a modifier on it applies
+  again once it's back; a modifier needs no guard. Set aside: guarded and kept true in play (a
+  generated `remove` refused when a proven read relies on its trait: procedural rules losing
+  freedom, and the bake listing what each level relies on) and absent only, with no check
+  (nothing ever warning).
+- **What doesn't bind is removed, with a warning that fails only Release** (decided 2026-11-05,
+  decision 281; d1's fifth question, the user's proposal; amends decisions 116 and 169). A
+  reference that leads nowhere or that the loader can't prove (a named trait, entry, zone or
+  trait's stat the data doesn't declare, while an unknown word stays new, the developer's to-do
+  of decision 76; an unguarded
+  linked stat as decision 280 has it, a hook on a zone its owner can never be in, a modifier on a
+  stat its owner can never hold) is removed whole, the `while`, the effect line, the modifier or
+  the `include` entry, never a piece of a condition (dropping one from an `all` makes it true more
+  often, under `not` turns it around), and reported as a warning at its line. Every data warning
+  follows the rule, each one meaning the loader set something aside. MSBuild's
+  `MSBuildWarningsNotAsErrors` exempts `LOUMDATA` in Debug only (checked on our SDK when built): a
+  Debug build lists the warning and passes, a dev game loading the YAML (decision 117) prints it
+  and runs without the item, and a Release build fails, so CI, which tests both, goes red and
+  nothing unbound reaches master; C# warnings fail every build as before. `check` and the
+  language server show it as you type, `run` prints the count at start, and a shipped game
+  loading a mod (decision 83) logs it. What the loader can't read stays an error in every build (a
+  wrong shape, a value that doesn't convert exactly, a cycle, two included traits writing one
+  field as decision 165 has it), and "new" stays a message (decision 169). Set aside: an info in
+  Debug and a warning in Release (easier to miss in Debug) and a warning failing every build, as
+  decision 116 had it (no Debug build until every warning is fixed).
+- **A linked stat's zone is left when its trait goes, and its exit hook fires** (decided
+  2026-11-05, decision 282; d1's sixth question). When a trait carrying a stat with zones goes, the
+  unit leaves the zone it was in: the zone's trait goes with its modifiers, and `on_exit_<zone>`
+  fires, published by the next tick's threshold pass, which finds the stat gone (decision 252's
+  order). It mirrors the return: the stat starts over (decision 279), and the pass places it from
+  no zone, firing `on_enter_<zone>` as at spawn. So a hook undoing what its `on_enter` did always
+  runs; a cure that should differ from drinking writes its own effects on the cure. Set aside:
+  leaving silently (an `on_enter`'s riot never ending when its trait goes) and silent both ways
+  (the same, and a returning trait's hooks waiting for its value to change zone).
+- **`include` brings a named trait; a key tunes one the level has** (decided 2026-11-05, decision
+  283; d1's seventh question, the user's proposal; settles what decision 277 left open). A level
+  has a named trait through `include`, its own or a level above's; a key with the trait's name
+  writes values over it, field by field (decision 278), whether the level includes it or holds it
+  from above: `orc: { is: brute, traits: { include: [hunger], hunger: { decay: ... }, happiness:
+  { start: 70 } } }`, `happiness` coming from `brute`. A key naming a named trait the level
+  doesn't have doesn't bind (decision 281): removed with a warning, so a tune never silently adds a
+  trait. Adding a trait and tuning it are two intents, each with its form. A word stays a key that
+  brings it and sets its values at once: it has no definition in the data to include, its values
+  existing only where it's written. `include` stays reserved (decision 167), and the data's
+  `include`s and `grants: { include: [...] }` keep their form. Set aside: keys only (a tune of a
+  trait not held adding it silently, and every `include` rewritten), `include` and a key as two
+  forms of one meaning (a rule for both at one level, a trait leaving its list once tuned) and a
+  `tune` block (one more word, and a trait's values away from it).
+- **A stat is a number with two decimals; its bounds are fixed unless `fixed: false`** (decided
+  2026-11-05, decision 284; d1's eighth question, with the user's spelling; amends decision 226
+  for stats). Every stat, the data's and the words' (`combatant.attack`), is a number with at
+  most two decimals, stored ×100 in its 32-bit columns, the math integer as before: a word's C#
+  marks a field `[Stat]`, with no unit, and a word's configuration keeps its units (`5s`, counts).
+  How a stat is shown ("50 %", a bar) is presentation, for its `look` later; until then the
+  inspector prints the number. A stat's `min` (0 unless written) and `max` (none unless written:
+  about ±10 million at most, `Limits.Bound` over 100) are fixed: nothing in play crosses them, so
+  a need stays within 0 to 100 forever. Modifiers on `.min` and `.max` move the effective limits
+  inside them, clamped (decision 251's famine scar lowering happiness's max), and `fixed: false`
+  lets them move freely: `mana: { start: 50, max: 100, fixed: false }`, raised by items. With
+  fixed bounds the bake knows each stat's whole range, so it could store its value columns
+  narrower (16 bits for 0 to 100); they stay 32 bits until a benchmark shows mixed widths pay in
+  the passes' SIMD loops. Set aside: a unit per stat (`unit: percent`: precision and display,
+  neither the stat's business), the unit in each value (a flat `-20%` beside `percent: 20`), whole
+  numbers (no half point, values moving in steps of 1), two decimals for the data's stats only
+  (two rules), a moving bound written with a `start` (`max: { start: 200 }`: no word, but a
+  reading to learn), fixed bounds that can't move at all (decision 251's scar needing them open)
+  and every bound open as before (nothing saying a need stays within 0 to 100, every stat 32
+  bits).
+- **A section's block sits beside its entries, which go under `types:`** (decided 2026-11-05,
+  decision 285; d1's ninth question, from the user's draft). A section may write `traits` and
+  `shared` beside `types:`, which holds its entries. Every entry of the section holds that block
+  as if it sat just above the section's entries in the chain, so under decision 278 orc's values
+  come from orc's own block, then the factions' block, then brute's, then the families' block.
+  One line gives each faction its own average (`factions: { shared: { stats: { happiness: average
+  } } }`), and `buildings: { traits: { destructible: { ... } } }` makes every building
+  destructible, each one tuning it (`dungeon: { traits: { destructible: { health: 1000 } } }`).
+  No entry name is reserved: `types`, `traits` and `shared` are the section's keys. Every section
+  of `GD.yaml` moves under `types:`; the entries' keys don't change, so neither do the generated
+  handles (`Factions.Goblin`). Set aside: entries in place with the block under a reserved name
+  (`every`: a block that looks like an entry) and no section blocks (six factions each writing
+  their average, every building its `destructible`).
+- **Only a named trait's own stat has zones** (decided 2026-11-05, decision 286; d1's tenth
+  question). A stat with states is a trait: its zones sit beside its `stat:` (decision 277), and a
+  designer who wants zones on `mana` makes `mana` a named trait. An entity's own `stats:` and a
+  word's stats stay plain numbers; a state on them is a `while` threshold (decision 213), `{ when:
+  { stat: destructible.health, below: 30 }, grants: { include: [wounded] } }`. So zones are
+  written in one place, and every need keeps decision 277's form. Set aside: zones on any stat,
+  inside its map (decision 277's zones moving into `stat:`, a word's stat field taking two shapes,
+  zones in three kinds of places) and zones on an entity's own stats too (two places, and a longer
+  rule for which stats have them).
+- **A shared `while` is evaluated on the type and grants to it** (decided 2026-11-05, decision 287;
+  e1-0's fifth question, under decision 274). A `while` in `shared` reads the type's shared side
+  only (decision 275) and grants into the type's traits, which its units hold (decision 272):
+  `goblin: { shared: { while: [ { when: { has: furious }, grants: { include: [riot] } } ] } }`
+  keeps `riot` on the faction while its average is furious, so every goblin, calm ones included,
+  has it: one `while` where hooks need an `on_enter` and an `on_exit` kept in step. The
+  companions' `while`s, a few dozen, are evaluated on the sim's thread when the views refresh
+  (decision 246), after the averages settle and before the units' evaluation, so units see a grant
+  on the tick it's made (decision 237); a shared `while` reading another's grant settles in the
+  same refresh, bounded as `while` chains are (decision 223). Decision 251 keeps its hooks for
+  e1's sake. A `while` in `traits` with `scope: faction` stays what it is: each unit's own grant,
+  read from the faction. Set aside: refused in `shared` (against decision 274, and a riot needing
+  two hooks kept in step).
+- **A trait with its own stat in `shared` gives the type that stat; its units hold the trait
+  without it** (decided 2026-11-05, decision 288; e1-0's sixth question). `orc: { shared: {
+  include: [morale] } }` gives the orc faction one `morale` on its companion, with its decay,
+  limits and zones, which stay the type's as a shared stat's do (decision 272): the faction
+  `broken` is the group's state, no orc's. The trait passes down to every orc (decision 272), its
+  own words acting on each holder (decision 275); a zone's words act on the faction and reach the
+  orcs through a shared `while` (decision 287: `{ when: { has: broken }, grants: { include:
+  [demoralized] } }`). A unit reads the value with `scope: faction`; its own `{ stat: morale }`
+  doesn't bind (decision 281), since it holds the trait but not the stat, so decision 280's
+  "proven held" means held where the stat lives. The inspector shows the trait on a unit as the
+  faction's. A shared stat with a value of its own (`shared: { stats: { reputation: { start: 0 }
+  } }`) is likewise a real stat on the companion, as decisions 273 to 275 have it: its columns,
+  decay and limits, `shared` modifiers acting on it, effects with `scope: faction` writing it,
+  saved with the companion. Set aside: each holder's (`shared` including a trait meaning nearly
+  what `traits` does, the faction and each orc with a morale) and refused in `shared` (no zones
+  ever on a type's own stat, decision 286).
+- **A word says whether it can be shared; until it does, a use in `shared` is the developer's
+  to-do** (decided 2026-11-05, decision 289; e1-0's seventh question, kept data-driven at the
+  user's request). `[Word]` gains a sharing setting beside `On`, with three states. Not set, the
+  default: a use in `shared` is new, as an unknown word is (decisions 76 and 108), read and
+  checked, listed in `check`'s developer to-do with every place it's used ("`storage` in
+  `shared`: not implemented"), so a designer writes what they want and asks for it by writing it.
+  Yes: the word's system handles the companion, its linked stats living on the type (decision
+  288), and the data works with no change. Never, the developer's answer when sharing means
+  nothing (`mobile`: a faction doesn't walk): a use in `shared` doesn't bind (decision 281),
+  removed with a warning saying the word acts on each unit and belongs in `traits`. Set aside:
+  every word allowed in `shared` (unit systems running on a faction entity with no warning), no
+  game words in `shared` (against decision 274) and a yes-or-no flag (a use not yet supported
+  read as refused, no request reaching the developer).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -3075,7 +3353,8 @@ back into C# everywhere.
   Files committed under `Messy/Content/Baked/` with a CI freshness check (a forgotten bake fails
   CI, every content change twice the size) and committed files the build rewrites (builds
   dirtying the tree, two people's builds fighting over them) were set aside.
-- **The bake reports each severity as its MSBuild kind** (decided 2026-11-01, decision 116). The
+- **The bake reports each severity as its MSBuild kind** (decided 2026-11-01, decision 116; a data
+  warning fails only a Release build since decision 281). The
   bake runs the real loader in `dotnet build`, so the build hears what `check` says, each item at
   its YAML line in MSBuild's format, so Rider jumps to it: an error is a build error
   (`Messy/Data/GD.yaml(460,9): error LOUMDATA: ...`); a warning is a build warning, which

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 
 #include "flecs.h"
@@ -33,8 +34,10 @@ public:
     [[nodiscard]] auto any() const noexcept -> bool { return loops_.any(); }
 
     // Starts `query`'s loop and defers the world. Status::query_busy if it already runs,
-    // Status::too_many_loops if every slot is in use.
-    [[nodiscard]] auto begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query) noexcept -> Status;
+    // Status::too_many_loops if every slot is in use. A grouped query's chunks say their group;
+    // `only` narrows its loop to one group (`grouped` must be true then).
+    [[nodiscard]] auto begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query, bool grouped,
+                             std::optional<std::uint64_t> only) noexcept -> Status;
 
     // Fills `out` with the loop's next chunk; `more` is false once every chunk was given.
     // Status::not_iterating if the query's loop doesn't run.
@@ -52,6 +55,7 @@ private:
         ecs_iter_t it{};
         std::array<std::int32_t, LOUM_MAX_VARS> vars{};   // Flecs' index of v0..v7, -1 when unused
         bool done = false;                                // ecs_query_next said no more, and freed `it`
+        bool grouped = false;                             // its query has group_by: chunks say their group
     };
     static_assert(std::tuple_size_v<decltype(Loop::vars)> == var_names.size(), "one slot per variable name");
 

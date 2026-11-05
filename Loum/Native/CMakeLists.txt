@@ -21,6 +21,7 @@ add_library(loum_sources OBJECT
   src/allocations.cpp
   src/ecs/world_registry.cpp
   src/ecs/iterations.cpp
+  src/ecs/links.cpp
   src/ecs/world_state.cpp
   src/ecs/loum_ecs.cpp)
 

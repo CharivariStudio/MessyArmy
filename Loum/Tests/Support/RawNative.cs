@@ -91,7 +91,24 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_query_new(ulong world, LoumTerm* terms, int count, ulong* query);
+    internal static partial LoumStatus loum_ecs_query_new(
+        ulong world,
+        LoumTerm* terms,
+        int count,
+        ulong groupBy,
+        ulong* query
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_relationship_new(
+        ulong world,
+        byte* name,
+        int nameLength,
+        ulong* relationship
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_iter_begin_group(ulong world, ulong query, ulong group);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_query_free(ulong world, ulong query);

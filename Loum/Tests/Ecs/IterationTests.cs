@@ -318,6 +318,7 @@ public class IterationTests
         {
             AssertIterating(() => world.Spawn(prefab));
             AssertIterating(() => world.CreatePrefab("units::troll"));
+            AssertIterating(() => world.CreateRelationship("Tests::Owner"));
             AssertIterating(() => world.Query().With<NeedValue>().Build());
             AssertIterating(() => world.Register<long>(ComponentKind.State));
         }
@@ -519,7 +520,7 @@ public class IterationTests
         byte more;
         var handle = world.Handle;
 
-        Assert.Equal(216, sizeof(LoumChunk));
+        Assert.Equal(224, sizeof(LoumChunk));
         Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_next(handle, query.Id, &chunk, &more));
         Assert.Equal(LoumStatus.NotIterating, RawNative.loum_ecs_iter_end(handle, query.Id));
         Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_iter_begin(handle, hunger.Id));

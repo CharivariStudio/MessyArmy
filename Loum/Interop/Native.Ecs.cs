@@ -57,6 +57,18 @@ internal static partial class Native
         [MarshalAs(UnmanagedType.U1)] out bool alive
     );
 
+    /// <summary>A relationship named <paramref name="name"/> (UTF-8, empty for none): its pairs are read up and grouped by (decision 255).</summary>
+    internal static LoumStatus RelationshipNew(ulong world, ReadOnlySpan<byte> name, out ulong relationship) =>
+        loum_ecs_relationship_new(world, name, name.Length, out relationship);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_relationship_new(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        out ulong relationship
+    );
+
     /// <summary>A prefab named <paramref name="name"/> (UTF-8, empty for none).</summary>
     internal static LoumStatus PrefabNew(ulong world, ReadOnlySpan<byte> name, ulong @base, out ulong prefab) =>
         loum_ecs_prefab_new(world, name, name.Length, @base, out prefab);
@@ -138,15 +150,16 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
 
-    /// <summary>A query of <paramref name="terms"/>.</summary>
-    internal static LoumStatus QueryNew(ulong world, ReadOnlySpan<LoumTerm> terms, out ulong query) =>
-        loum_ecs_query_new(world, terms, terms.Length, out query);
+    /// <summary>A query of <paramref name="terms"/>, grouped by the relationship <paramref name="groupBy"/> (0 for none, decision 256).</summary>
+    internal static LoumStatus QueryNew(ulong world, ReadOnlySpan<LoumTerm> terms, ulong groupBy, out ulong query) =>
+        loum_ecs_query_new(world, terms, terms.Length, groupBy, out query);
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_ecs_query_new(
         ulong world,
         ReadOnlySpan<LoumTerm> terms,
         int count,
+        ulong groupBy,
         out ulong query
     );
 
@@ -176,6 +189,9 @@ internal static partial class Native
     internal static partial LoumStatus loum_ecs_iter_begin(ulong world, ulong query);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_iter_begin_group(ulong world, ulong query, ulong group);
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_next(
         ulong world,
         ulong query,
@@ -187,7 +203,7 @@ internal static partial class Native
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
 }
 
-/// <summary><c>loum_term</c>: one term of a query, 32 bytes.</summary>
+/// <summary><c>loum_term</c>: one term of a query, 40 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct LoumTerm
 {
@@ -197,10 +213,11 @@ internal struct LoumTerm
     public int InOut; // LOUM_INOUT_*: Access's values
     public int Oper; // LOUM_OPER_*
     public int Source; // LOUM_SOURCE_*
+    public ulong Trav; // the relationship a LOUM_SOURCE_UP term reads up, 0 otherwise
 }
 
 /// <summary>
-/// <c>loum_chunk</c>: one chunk of a running query, 216 bytes. Its addresses are Flecs' memory,
+/// <c>loum_chunk</c>: one chunk of a running query, 224 bytes. Its addresses are Flecs' memory,
 /// kept as numbers: only ChunkMemory turns them into spans, after the chunk's checks.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -213,6 +230,7 @@ internal struct LoumChunk
     public nint Entities; // `Count` entity ids
     public ChunkFields Fields;
     public ChunkVars Vars;
+    public ulong Group; // a grouped query's: its tables' target of the relationship, 0 for none
 }
 
 [InlineArray(Native.MaxTerms)]

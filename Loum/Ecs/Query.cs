@@ -57,6 +57,16 @@ public sealed class QueryBuilder
     private readonly List<LoumTerm> _terms = [];
     private readonly List<int> _words = []; // each term's size in words, 0 for a typed one
     private int _vars;
+    private Relationship? _groupBy; // decision 256: the relationship the tables are grouped by
+
+    // Where a term's value comes from: a caller names Default or Self (Source); a term read up a
+    // relationship gets Up from its own overload, which carries the relationship.
+    private enum TermSource
+    {
+        Default = Native.SourceDefault,
+        Self = Native.SourceSelf,
+        Up = Native.SourceUp,
+    }
 
     internal QueryBuilder(World world) => _world = world;
 
@@ -70,34 +80,76 @@ public sealed class QueryBuilder
 
     /// <summary>The component <typeparamref name="T"/>.</summary>
     public QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, (TermSource)source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.And, source);
+        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.And, (TermSource)source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="var"/>): one match per value.</summary>
     public QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.And, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.And, (TermSource)source);
 
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
     public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, (TermSource)source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Optional<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.Optional, source);
+        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.Optional, (TermSource)source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Optional<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, (TermSource)source);
 
     /// <summary>The component of words <paramref name="component"/> (decision 203).</summary>
     internal QueryBuilder With(WordsComponent component, Access access = Access.Default, Source source = Source.Default)
     {
         _world.CheckWords(component);
-        return Add(component.Id, 0, Native.NoVar, access, Oper.And, source, component.Words);
+        return Add(component.Id, 0, Native.NoVar, access, Oper.And, (TermSource)source, component.Words);
     }
+
+    /// <summary>
+    /// The component <typeparamref name="T"/> on the target of each entity's
+    /// (<paramref name="up"/>, target) pair (decision 255), read: one value for the chunk, read with
+    /// <see cref="Query.Chunk.Shared{T}"/>, following the target's changes.
+    /// </summary>
+    internal QueryBuilder With<T>(Relationship up)
+        where T : unmanaged =>
+        Add(_world.Id<T>(), 0, Native.NoVar, Access.Read, Oper.And, TermSource.Up, words: 0, Checked(up));
+
+    /// <summary>
+    /// The component of words <paramref name="component"/> on the target of each entity's
+    /// (<paramref name="up"/>, target) pair (decision 255), read with <see cref="Query.Chunk.SharedWords"/>.
+    /// </summary>
+    internal QueryBuilder With(WordsComponent component, Relationship up)
+    {
+        _world.CheckWords(component);
+        return Add(component.Id, 0, Native.NoVar, Access.Read, Oper.And, TermSource.Up, component.Words, Checked(up));
+    }
+
+    /// <summary>
+    /// Groups the matched tables by the target of the entities' (<paramref name="relationship"/>,
+    /// target) pair (decision 256): each chunk says its group (<see cref="Query.Chunk.Group"/>), and
+    /// <see cref="Query.InGroup"/> visits one group alone.
+    /// </summary>
+    internal QueryBuilder GroupBy(Relationship relationship)
+    {
+        if (_groupBy is not null)
+            throw new InvalidOperationException("A query is grouped by one relationship.");
+        _ = Checked(relationship);
+        _groupBy = relationship;
+        return this;
+    }
+
+    // A relationship's id, refusing a default one: it would read up nothing, or leave the query ungrouped.
+    private static ulong Checked(Relationship relationship) =>
+        relationship.Entity.IsNone
+            ? throw new ArgumentException(
+                "A relationship comes from World.CreateRelationship, never from default.",
+                nameof(relationship)
+            )
+            : relationship.Entity.Id;
 
     /// <summary>Matches with or without the component of words <paramref name="component"/>.</summary>
     internal QueryBuilder Optional(
@@ -107,20 +159,21 @@ public sealed class QueryBuilder
     )
     {
         _world.CheckWords(component);
-        return Add(component.Id, 0, Native.NoVar, access, Oper.Optional, source, component.Words);
+        return Add(component.Id, 0, Native.NoVar, access, Oper.Optional, (TermSource)source, component.Words);
     }
 
     /// <summary>Matches only entities without <typeparamref name="T"/>.</summary>
     public QueryBuilder Without<T>(Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Without<T>(Entity target, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, source);
+        where T : unmanaged =>
+        Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, source);
+        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>
     /// The stat (decision 150) paired with <paramref name="var"/>, as five terms: its value, read
@@ -158,14 +211,32 @@ public sealed class QueryBuilder
     }
 
     /// <summary>Creates the query in the world.</summary>
+    /// <exception cref="InvalidOperationException">The query is grouped and has a variable.</exception>
     public Query Build()
     {
+        if (_groupBy is not null && _terms.AsValueEnumerable().Any(static term => term.SecondVar != Native.NoVar))
+        {
+            throw new InvalidOperationException(
+                "A grouped query has no variable: Flecs can't group the tables of one (decision 256). "
+                    + "Pair the term with an entity, or don't group the query."
+            );
+        }
         var terms = _terms.ToArray();
-        Status.Check(Native.QueryNew(_world.Handle, terms, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words]);
+        var groupBy = _groupBy?.Entity.Id ?? 0;
+        Status.Check(Native.QueryNew(_world.Handle, terms, groupBy, out var query), "Creating a query");
+        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0);
     }
 
-    private QueryBuilder Add(ulong first, ulong second, int var, Access access, Oper oper, Source source, int words = 0)
+    private QueryBuilder Add(
+        ulong first,
+        ulong second,
+        int var,
+        Access access,
+        Oper oper,
+        TermSource source,
+        int words = 0,
+        ulong trav = 0
+    )
     {
         if (_terms.Count == Native.MaxTerms)
             throw new InvalidOperationException($"A query has at most {Native.MaxTerms} terms.");
@@ -178,6 +249,7 @@ public sealed class QueryBuilder
                 InOut = (int)access,
                 Oper = (int)oper,
                 Source = (int)source,
+                Trav = trav,
             }
         );
         _words.Add(words);
@@ -203,6 +275,8 @@ public sealed class QueryBuilder
 ///     ref readonly NeedLimits limits = ref chunk.Shared&lt;NeedLimits&gt;(1);
 /// }
 /// </code>
+/// A grouped query (<see cref="QueryBuilder.GroupBy"/>) also visits one group alone with
+/// <see cref="InGroup"/>, its chunks saying their group.
 /// One loop per query at a time. While a loop of the world runs, values already on entities are
 /// written at once, while adds, removes and deletes apply when the last loop ends; spawning and
 /// creating components, prefabs or queries throw.
@@ -227,16 +301,51 @@ public sealed class Query : IDisposable
     /// <summary>The running loop's number, 0 when none runs: for tests that rebuild its chunk.</summary>
     internal int RunningLoop => _looping ? _loop : 0;
 
-    internal Query(World world, ulong id, ulong[] components, int[] words)
+    internal Query(World world, ulong id, ulong[] components, int[] words, bool grouped)
     {
         _words = words;
         _world = world;
         Id = id;
         _components = components;
+        Grouped = grouped;
     }
+
+    /// <summary>Whether the query was built with <see cref="QueryBuilder.GroupBy"/>.</summary>
+    internal bool Grouped { get; }
 
     /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
     public Enumerator GetEnumerator() => new(this);
+
+    /// <summary>
+    /// A loop over one group's tables only (decision 256): those whose entities' pair of the
+    /// query's group relationship targets <paramref name="group"/>; <see cref="Entity.None"/> for
+    /// entities without one. A group no table is in gives no chunk.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The query wasn't built with <see cref="QueryBuilder.GroupBy"/>.</exception>
+    internal GroupLoop InGroup(Entity group) =>
+        Grouped
+            ? new GroupLoop(this, group)
+            : throw new InvalidOperationException("Only a query built with GroupBy has groups to visit.");
+
+    /// <summary>One group's loop, for <c>foreach</c>: <see cref="InGroup"/>'s result.</summary>
+    internal readonly ref struct GroupLoop
+    {
+        private readonly Query? _query; // null only in a default value, never from InGroup
+        private readonly Entity _group;
+
+        internal GroupLoop(Query query, Entity group)
+        {
+            _query = query;
+            _group = group;
+        }
+
+        /// <summary>The loop over the group's tables.</summary>
+        public Enumerator GetEnumerator() =>
+            new(
+                _query ?? throw new InvalidOperationException("A group's loop comes from InGroup, never from default."),
+                _group
+            );
+    }
 
     /// <summary>The running loop's current chunk, as the native side filled it: for <see cref="ChunkSet"/> to keep.</summary>
     internal ref readonly LoumChunk Current => ref _chunk;
@@ -280,9 +389,17 @@ public sealed class Query : IDisposable
     // Starts a loop and returns its number. An enumerator is a ref struct and can be copied: the
     // number lets a stale copy's MoveNext or Dispose find that its loop has ended, instead of
     // acting on a later loop of the same query.
-    internal int Begin()
+    internal int Begin() => Begin(null);
+
+    // Starts a loop, over one group's tables when `group` is given.
+    private int Begin(Entity? group)
     {
-        Status.Check(Native.loum_ecs_iter_begin(_world.Handle, Id), "Iterating a query");
+        Status.Check(
+            group is { } only
+                ? Native.loum_ecs_iter_begin_group(_world.Handle, Id, only.Id)
+                : Native.loum_ecs_iter_begin(_world.Handle, Id),
+            "Iterating a query"
+        );
         _looping = true;
         _world.LoopStarted();
         _loop = _loop == int.MaxValue ? 1 : _loop + 1; // never 0, which means "not started"
@@ -321,9 +438,16 @@ public sealed class Query : IDisposable
     public ref struct Enumerator
     {
         private readonly Query? _query; // null only in a default value, never from GetEnumerator
+        private readonly Entity? _group; // the one group it visits, or null for every table
         private int _loop; // the loop it runs, once started; 0 before
 
         internal Enumerator(Query query) => _query = query;
+
+        internal Enumerator(Query query, Entity group)
+        {
+            _query = query;
+            _group = group;
+        }
 
         private readonly Query Owner =>
             _query
@@ -339,7 +463,7 @@ public sealed class Query : IDisposable
         public bool MoveNext()
         {
             if (_loop == 0)
-                _loop = Owner.Begin();
+                _loop = Owner.Begin(_group);
             return Owner.Next(_loop);
         }
 
@@ -426,6 +550,12 @@ public sealed class Query : IDisposable
 
         /// <summary>Each row's entity.</summary>
         public ReadOnlySpan<Entity> Entities => Rows<Entity>(Data.Entities); // an Entity is exactly its id
+
+        /// <summary>
+        /// A grouped query's chunk: the target of its rows' pair of the group relationship
+        /// (decision 256), <see cref="Entity.None"/> for rows without one or an ungrouped query.
+        /// </summary>
+        internal Entity Group => new(Data.Group);
 
         /// <summary>Whether term <paramref name="term"/> matched (an optional term may not).</summary>
         public bool IsSet(int term)
@@ -518,7 +648,8 @@ public sealed class Query : IDisposable
         }
 
         /// <summary>
-        /// Term <paramref name="term"/>'s one value of words for every row, read from a prefab.
+        /// Term <paramref name="term"/>'s one value of words for every row, read from a prefab or
+        /// from the target of a relationship it reads up.
         /// Throws when the term is per-unit in this chunk (read it with <see cref="Words"/>) or didn't match.
         /// </summary>
         internal ReadOnlySpan<ulong> SharedWords(int term, WordsComponent component)
@@ -544,7 +675,8 @@ public sealed class Query : IDisposable
         }
 
         /// <summary>
-        /// Term <paramref name="term"/>'s one value for every row, read from a prefab. Throws when
+        /// Term <paramref name="term"/>'s one value for every row, read from a prefab or from the
+        /// target of a relationship it reads up. Throws when
         /// the term is per-unit in this chunk (read it with Field) or didn't match.
         /// </summary>
         public ref readonly T Shared<T>(int term)

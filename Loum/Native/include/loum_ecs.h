@@ -56,18 +56,19 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, con
                                                            uint64_t* out);
 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_new(loum_world world, uint64_t* out);
-/* LOUM_IN_USE while a live query uses the entity (a term's component or target): free the query
- * first. Deleting a query's entity frees the query. While a loop runs the delete waits for the
- * last loop to end (the entity stays alive until then), and the entity can't be used as a
- * component id or pair target meanwhile (LOUM_DEAD_ENTITY); past the world's max_pending_deletes,
- * LOUM_ITERATING: delete after the loop. */
+/* LOUM_IN_USE while a live query uses the entity (a term's component or target, or a
+ * relationship it reads up or groups by): free the query first. Deleting a query's entity frees
+ * the query. While a loop runs the delete waits for the last loop to end (the entity stays alive
+ * until then), and the entity can't be used as a component id or pair target meanwhile
+ * (LOUM_DEAD_ENTITY); past the world's max_pending_deletes, LOUM_ITERATING: delete after the loop. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uint64_t entity);
 /* `out` is false for a dead entity, and for Flecs' own entities, which every function refuses;
  * only a bad world is an error. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_alive(loum_world world, uint64_t entity, bool* out);
 
 /* A prefab: a template that queries skip and spawns copy. `base` is the prefab it inherits from
- * (its `is` in GD.yaml), or 0. `name` as for components. */
+ * (its `is` in GD.yaml), or 0: a base with LOUM_MAX_CHAIN bases above it already is
+ * LOUM_BAD_ARGUMENT. `name` as for components. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_prefab_new(loum_world world, const char* name,
                                                         int32_t name_length, uint64_t base,
                                                         uint64_t* out);
@@ -96,7 +97,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_pair(loum_world world, uint64_t fir
                                                   uint64_t* out);
 
 /* `id` is a component or a pair; `size` must be its size. A pair's type is its first's, or its
- * second's when the first is a tag (no data). A component inherited from prefabs
+ * second's when the first is a tag (no data); a relationship's pair holds none
+ * (LOUM_UNKNOWN_COMPONENT: loum_ecs_add adds it). A component inherited from prefabs
  * (LOUM_INSTANTIATE_INHERIT; for a pair, its first's rule) is set on prefabs only, else
  * LOUM_NOT_A_PREFAB. A query's own entity holds nothing (LOUM_BAD_ARGUMENT). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_set(loum_world world, uint64_t entity, uint64_t id,
@@ -108,7 +110,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_has(loum_world world, uint64_t enti
                                                  bool* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_remove(loum_world world, uint64_t entity, uint64_t id);
 /* Adds `id`, a tag or a pair whose first is a tag: an id that holds data is LOUM_BAD_ARGUMENT (set
- * it, with its value). */
+ * it, with its value). A pair (relationship, target) is a link of a chain Flecs walks: one that
+ * would loop back to `entity`, or make a chain longer than LOUM_MAX_CHAIN, is LOUM_BAD_ARGUMENT;
+ * while a loop runs it's LOUM_ITERATING, since the links added meanwhile wait unseen. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_add(loum_world world, uint64_t entity, uint64_t id);
 
 /* Queries. A query is an entity of its world (a plain 64-bit id, checked on every call, deleted
@@ -128,10 +132,16 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_add(loum_world world, uint64_t enti
 
 #define LOUM_SOURCE_DEFAULT 0  /* the entity, or up its `is` chain for shared components */
 #define LOUM_SOURCE_SELF 1     /* the entity itself only */
+/* LOUM_SOURCE_UP reads up the entity's `trav` chain, from its target to the first entity holding
+ * the component: one value a chunk. With several targets, Flecs tries them by id, each one's
+ * chain before the next. */
+#define LOUM_SOURCE_UP 2       /* up the entity's `trav` chain: one value a chunk */
 
 /* One term: the component `first`, alone or paired with `second` (an entity) or with the
  * variable `second_var` (0 to LOUM_MAX_VARS - 1, the same index meaning the same value in every
- * term: `$need`). `second` is 0 when `second_var` is set or the term isn't a pair. */
+ * term: `$need`). `second` is 0 when `second_var` is set or the term isn't a pair. `trav` is the
+ * relationship a LOUM_SOURCE_UP term reads up (loum_ecs_relationship_new), 0 for any other
+ * source. */
 typedef struct loum_term {
     uint64_t first;
     uint64_t second;
@@ -139,12 +149,31 @@ typedef struct loum_term {
     int32_t inout;
     int32_t oper;
     int32_t source;
+    uint64_t trav;
 } loum_term;
 
+/* A relationship (decision 255): an entity whose pairs (relationship, target) a query can read
+ * up (LOUM_SOURCE_UP) and group by. A prefab's pair is copied to each instance at spawn, so an
+ * instance owns it, which Flecs' traversal needs. `name` as for prefabs. While a loop runs,
+ * LOUM_ITERATING.
+ *
+ * Its pairs make chains, each link from an entity to its target, which Flecs walks up and down;
+ * prefabs' bases are links of every chain too. A chain never loops, and C# makes none longer
+ * than LOUM_MAX_CHAIN links (loum_ecs_add, loum_ecs_prefab_new); deriving prefabs and spawning
+ * add at most LOUM_MAX_CHAIN + 1 below, within Flecs' limit. */
+#define LOUM_MAX_CHAIN 63
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_relationship_new(loum_world world, const char* name,
+                                                              int32_t name_length, uint64_t* out);
+
 /* At least one term is LOUM_OPER_AND: a query of only Not and Optional terms would match every
- * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). */
+ * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). `group_by`, 0 or a
+ * relationship (decision 256), groups the matched tables by the target of the entities'
+ * (group_by, target) pair, in no promised order: each chunk then says its group, and
+ * loum_ecs_iter_begin_group visits one group alone. An entity with several targets is in the
+ * group of the first, by id, only. A grouped query has no variable
+ * (LOUM_BAD_ARGUMENT): Flecs can't group the tables of one. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_new(loum_world world, const loum_term* terms,
-                                                       int32_t count, uint64_t* out);
+                                                       int32_t count, uint64_t group_by, uint64_t* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_free(loum_world world, uint64_t query);
 /* How many entities the query matches now; an entity counts once per value of its variables. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_count(loum_world world, uint64_t query, int32_t* out);
@@ -161,10 +190,11 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_str(loum_world world, uint64_
  *   loum_ecs_iter_end(world, query);                (always, also after leaving early)
  *
  * A world runs at most the `max_loops` it was made with at once, else LOUM_TOO_MANY_LOOPS;
- * looping never allocates. While any loop of the world runs, values the entities already have are written at once, while
- * adds, removes and deletes wait and apply in order when the last loop ends; spawning, and
- * creating components, prefabs or queries, are LOUM_ITERATING. Freeing the query or its world
- * ends its loop first. */
+ * looping never allocates. While any loop of the world runs, values the entities already have
+ * are written at once, while adds, removes and deletes wait and apply in order when the last
+ * loop ends; spawning, adding a relationship's pair, and creating components, prefabs,
+ * relationships or queries, are LOUM_ITERATING. Freeing the query or its world ends its loop
+ * first. */
 typedef struct loum_chunk {
     int32_t count;              /* rows */
     uint32_t set_mask;          /* bit i: term i matched (an Optional term may not, a Not never) */
@@ -175,9 +205,16 @@ typedef struct loum_chunk {
      * prefab). NULL when not set or for a component without data. */
     void* fields[LOUM_MAX_TERMS];
     uint64_t vars[LOUM_MAX_VARS];   /* each variable's value in this chunk, 0 when unused */
+    uint64_t group;                 /* a grouped query's: the rows' target of its relationship, 0 for rows
+                                       without one; always 0 for an ungrouped query */
 } loum_chunk;
 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin(loum_world world, uint64_t query);
+/* As loum_ecs_iter_begin, visiting only the tables of `group` (a target of the query's group_by
+ * relationship, or 0 for entities without one); a group no table is in gives no chunk. A query
+ * made without group_by is LOUM_BAD_ARGUMENT; otherwise the same statuses as loum_ecs_iter_begin. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin_group(loum_world world, uint64_t query,
+                                                               uint64_t group);
 /* Fills `out` with the next chunk and sets `more`; `more` false once every chunk was given. The
  * pointers in `out` point into the matched tables, which no call moves while any loop of the
  * world runs: they stay valid until this loop ends (iter_end, or its query or world freed), also

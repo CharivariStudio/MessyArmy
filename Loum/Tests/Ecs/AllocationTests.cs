@@ -352,6 +352,43 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_grouped_loop_reading_up_a_relationship_allocates_nothing()
+    {
+        // Decisions 255 and 256: units grouped by their faction, each reading its faction's value up
+        // the relationship, every group visited alone, then the whole query with each chunk's group.
+        using var world = new World();
+        Loum.Tests.LoumComponents.Register(world);
+        var faction = world.CreateRelationship("Tests::Faction");
+        var factions = new Entity[4];
+        for (var f = 0; f < factions.Length; f++)
+        {
+            factions[f] = world.CreateEntity();
+            world.Set(factions[f], new Speed { MilliTilesPerTick = f });
+            var prefab = world.CreatePrefab($"units::u{f}");
+            world.Set(prefab, new Hunger { Value = 1 });
+            world.Add(prefab, faction, factions[f]);
+            world.Spawn(prefab, new Entity[250]);
+        }
+        using var query = world.Query().With<Hunger>(Access.Read).With<Speed>(faction).GroupBy(faction).Build();
+
+        AllocationGuard.AssertNone(() =>
+        {
+            var sum = 0L;
+            foreach (var group in factions)
+            {
+                foreach (var chunk in query.InGroup(group))
+                    sum += chunk.Shared<Speed>(1).MilliTilesPerTick * chunk.Count;
+            }
+            foreach (var chunk in query)
+                sum += chunk.Group.IsNone ? 0 : chunk.Field<Hunger>(0)[0].Value;
+            _sink = sum; // kept, unboxed: the loops aren't optimised away
+        });
+        Assert.Equal((250 * (0 + 1 + 2 + 3)) + 4, _sink); // each faction's speed per unit, then one hunger a chunk
+    }
+
+    private static long _sink;
+
+    [Fact]
     public void Reading_and_writing_existing_values_allocates_nothing()
     {
         using var world = NewWorld(out var hunger, out var units);

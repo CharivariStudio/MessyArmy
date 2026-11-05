@@ -12,6 +12,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,14 +20,15 @@
 
 #include "allocations.hpp"
 #include "iterations.hpp"
+#include "links.hpp"
 #include "loum_native.h"
 #include "status.hpp"
 #include "world_registry.hpp"
 #include "world_state.hpp"
 
 // The sizes C# expects (Loum/Interop/Native.Ecs.cs), each tested there too (B6).
-constexpr std::size_t csharp_term_size = 32;
-constexpr std::size_t csharp_chunk_size = 216;
+constexpr std::size_t csharp_term_size = 40;
+constexpr std::size_t csharp_chunk_size = 224;
 static_assert(sizeof(bool) == 1, "C# reads a bool out-parameter as one byte");
 static_assert(sizeof(loum_world) == sizeof(std::uint64_t));
 static_assert(sizeof(loum_term) == csharp_term_size, "C#'s LoumTerm has the same layout");
@@ -41,6 +43,8 @@ namespace {
 
 using loum::boundary;
 using loum::Status;
+using loum::ecs::may_derive;
+using loum::ecs::may_link;
 using loum::ecs::registry;
 using loum::ecs::var_names;
 using loum::ecs::WorldState;
@@ -150,6 +154,12 @@ template <class Fn>
     return is_ours(world, entity) && ecs_has_id(&world, entity, EcsPrefab);
 }
 
+// A relationship of ours (loum_ecs_relationship_new): the only traversable entities C# may name;
+// Flecs' own (IsA, ChildOf) aren't ours.
+[[nodiscard]] auto is_relationship(const ecs_world_t& world, std::uint64_t entity) noexcept -> bool {
+    return is_ours(world, entity) && ecs_has_id(&world, entity, EcsTraversable);
+}
+
 // A live query of this world: made by query_new and not freed yet (a freed query's entity may
 // linger until the loops end).
 [[nodiscard]] auto is_query(const ecs_world_t& world, const WorldState& state, std::uint64_t query) noexcept -> bool {
@@ -173,11 +183,13 @@ template <class Fn>
 [[nodiscard]] auto to_flecs(const ecs_world_t& world, const loum_term& term, ecs_term_t& out) noexcept -> Status {
     if (!in_range(term.inout, LOUM_INOUT_DEFAULT, LOUM_INOUT_INOUT) ||
         !in_range(term.oper, LOUM_OPER_AND, LOUM_OPER_NOT) ||
-        !in_range(term.source, LOUM_SOURCE_DEFAULT, LOUM_SOURCE_SELF) ||
+        !in_range(term.source, LOUM_SOURCE_DEFAULT, LOUM_SOURCE_UP) ||
         !in_range(term.second_var, LOUM_NO_VAR, LOUM_MAX_VARS - 1) ||
-        (term.second_var != LOUM_NO_VAR && term.second != 0)) {
+        (term.second_var != LOUM_NO_VAR && term.second != 0) ||
+        ((term.source == LOUM_SOURCE_UP) != (term.trav != 0))) {   // a relationship exactly when read up
         return Status::bad_argument;
     }
+    if (term.trav != 0 && !is_relationship(world, term.trav)) { return Status::bad_argument; }
     if (!is_ours(world, term.first) || (term.second != 0 && !is_ours(world, term.second))) {
         return Status::dead_entity;
     }
@@ -202,6 +214,10 @@ template <class Fn>
         out.second.id = term.second;
     }
     if (term.source == LOUM_SOURCE_SELF) { out.src.id = EcsThis | EcsSelf; }
+    if (term.source == LOUM_SOURCE_UP) {   // the value on the target of the entity's (trav, target) pair
+        out.src.id = EcsUp;
+        out.trav = term.trav;
+    }
     out.inout = static_cast<std::int16_t>(inouts[static_cast<std::size_t>(term.inout)]);
     out.oper = static_cast<std::int16_t>(opers[static_cast<std::size_t>(term.oper)]);
     return Status::ok;
@@ -296,6 +312,20 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
 [[nodiscard]] auto may_add_or_remove(const ecs_world_t& world, const WorldState& state, std::uint64_t entity,
                                      std::uint64_t component_id) noexcept -> bool {
     return !ecs_has_id(&world, entity, state.spawned) || is_inherited(world, component_id);
+}
+
+// A relationship's pair is a link of a chain Flecs walks (links.hpp), checked before it's added:
+// Status::bad_argument for a loop or too long a chain. Set and spawn's column can't make one: a
+// relationship's pairs hold no data (EcsPairIsTag, loum_ecs_relationship_new). Checked against the
+// links there are, so Status::iterating during a loop, when one added would wait unseen. Called
+// after check_id, so a pair's halves are alive. Throws std::bad_alloc: only called inside `boundary`.
+[[nodiscard]] auto check_link(const ecs_world_t& world, const WorldState& state, std::uint64_t entity,
+                              std::uint64_t component_id) -> Status {
+    const std::uint64_t first = first_of(world, component_id);
+    if (component_id == first || !is_relationship(world, first)) { return Status::ok; }
+    if (state.loops.any()) { return Status::iterating; }
+    const std::uint64_t target = ecs_get_alive(&world, ECS_PAIR_SECOND(component_id));
+    return may_link(world, first, entity, target) ? Status::ok : Status::bad_argument;
 }
 
 // A spawn's value column (decision 140): none (`component` 0, nothing else given), or a per-unit
@@ -408,14 +438,36 @@ auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> lo
     });
 }
 
+auto loum_ecs_relationship_new(loum_world handle, const char* name, std::int32_t name_length, std::uint64_t* out)
+    -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
+        if (state.loops.any()) { return Status::iterating; }
+
+        ecs_entity_t relationship = 0;
+        if (const Status status = new_entity(world, to_path(name, name_length), relationship); status != Status::ok) {
+            return status;
+        }
+        ecs_add_id(&world, relationship, EcsTraversable);
+        // Its pairs hold no data, not even their target's (Flecs' rule for a pair whose first isn't a
+        // component): set and spawn's column refuse them, so loum_ecs_add, checked, makes every link.
+        ecs_add_id(&world, relationship, EcsPairIsTag);
+        // Copied to each instance at spawn: Flecs' traversal reads only a pair the entity owns.
+        ecs_add_pair(&world, relationship, EcsOnInstantiate, EcsOverride);
+        *out = relationship;
+        return Status::ok;
+    });
+}
+
 auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_length, std::uint64_t base,
                          std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr || !is_valid_name(name, name_length)) { return Status::bad_argument; }
         if (base != 0 && !is_prefab(world, base)) { return Status::not_a_prefab; }
+        if (base != 0 && !may_derive(world, base)) { return Status::bad_argument; }
         if (state.loops.any()) { return Status::iterating; }
 
-        ecs_entity_t prefab = 0;   // always a new entity, so `base` can't make a cycle
+        ecs_entity_t prefab = 0;   // always a new entity, so `base` can't make a loop
         if (const Status status = new_entity(world, to_path(name, name_length), prefab); status != Status::ok) {
             return status;
         }
@@ -547,15 +599,19 @@ auto loum_ecs_add(loum_world handle, std::uint64_t entity, std::uint64_t compone
             return Status::already_spawned;   // re-adding what it has changes nothing
         }
         if (is_inherited(world, component_id) && !is_prefab(world, entity)) { return Status::not_a_prefab; }
+        if (const Status status = check_link(world, state, entity, component_id); status != Status::ok) {
+            return status;
+        }
         ecs_add_id(&world, entity, component_id);
         return Status::ok;
     });
 }
 
-auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t count, std::uint64_t* out)
-    -> loum_status {
+auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t count, std::uint64_t group_by,
+                        std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (terms == nullptr || out == nullptr || !in_range(count, 1, LOUM_MAX_TERMS)) { return Status::bad_argument; }
+        if (group_by != 0 && !is_relationship(world, group_by)) { return Status::bad_argument; }
         if (state.loops.any()) { return Status::iterating; }
 
         ecs_query_desc_t desc{};
@@ -566,15 +622,23 @@ auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t 
         if (std::ranges::none_of(input, [](const loum_term& term) -> bool { return term.oper == LOUM_OPER_AND; })) {
             return Status::bad_argument;
         }
+        // Flecs can't group the tables of a query with variables: its init would fail, unexplained.
+        if (group_by != 0 &&
+            std::ranges::any_of(input, [](const loum_term& term) -> bool { return term.second_var != LOUM_NO_VAR; })) {
+            return Status::bad_argument;
+        }
         for (std::size_t i = 0; i < input.size(); ++i) {
             if (const Status status = to_flecs(world, input[i], desc.terms[i]); status != Status::ok) { return status; }
         }
-        desc.cache_kind = EcsQueryCacheAuto;   // systems run the same queries every tick
+        // Systems run the same queries every tick; a grouped one always keeps its cache, which
+        // holds its groups (Flecs fails to give a chunk's group otherwise).
+        desc.cache_kind = group_by != 0 ? EcsQueryCacheAll : EcsQueryCacheAuto;
+        desc.group_by = group_by;
         desc.entity = ecs_new(&world);
 
         // Its uses first, so no query ever exists uncounted; a bad_alloc there leaves no entity.
         try {
-            state.uses.add(desc.entity, input);
+            state.uses.add(desc.entity, input, group_by);
         } catch (...) {
             ecs_delete(&world, desc.entity);
             throw;
@@ -598,9 +662,12 @@ auto loum_ecs_query_free(loum_world handle, std::uint64_t query) -> loum_status 
 }
 
 auto loum_ecs_query_count(loum_world handle, std::uint64_t query, std::int32_t* out) -> loum_status {
-    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
         return with_query(world, state, query, [&](const ecs_query_t& found) -> Status {
+            // A query reading up a relationship rematches its tables when a target gains or loses
+            // the component; iter_begin does it first (ecs_query_iter), counting must too.
+            ecs_run_aperiodic(&world, EcsAperiodicComponentMonitors);
             *out = ecs_query_count(&found).entities;
             return Status::ok;
         });
@@ -630,8 +697,18 @@ auto loum_ecs_query_str(loum_world handle, std::uint64_t query, char* out, std::
 
 auto loum_ecs_iter_begin(loum_world handle, std::uint64_t query) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
-        return with_query(world, state, query,
-                          [&](const ecs_query_t& found) -> Status { return state.loops.begin(world, query, found); });
+        return with_query(world, state, query, [&](const ecs_query_t& found) -> Status {
+            return state.loops.begin(world, query, found, state.uses.group_by(query) != 0, std::nullopt);
+        });
+    });
+}
+
+auto loum_ecs_iter_begin_group(loum_world handle, std::uint64_t query, std::uint64_t group) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        return with_query(world, state, query, [&](const ecs_query_t& found) -> Status {
+            if (state.uses.group_by(query) == 0) { return Status::bad_argument; }   // made without group_by
+            return state.loops.begin(world, query, found, true, group);
+        });
     });
 }
 

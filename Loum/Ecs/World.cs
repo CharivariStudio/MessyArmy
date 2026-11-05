@@ -134,10 +134,80 @@ public sealed class World : IDisposable
     /// is the prefab it inherits from (its <c>is</c>), or <see cref="Entity.None"/>. The name is a
     /// "::" path, kept in dev builds only.
     /// </summary>
+    /// <exception cref="ArgumentException">The name isn't a "::" path, or "" for none.</exception>
+    /// <exception cref="LoumNativeException">
+    /// <paramref name="base"/> has <see cref="Native.MaxChain"/> bases above it already.
+    /// </exception>
     internal Entity CreatePrefab(string name, Entity @base = default)
     {
-        Status.Check(Native.PrefabNew(Handle, NameBytes(name), @base.Id, out var prefab), $"Creating prefab {name}");
+        CheckName(name, "a prefab's");
+        var status = Native.PrefabNew(Handle, NameBytes(name), @base.Id, out var prefab);
+        if (status == LoumStatus.BadArgument)
+        {
+            throw new LoumNativeException(
+                $"Creating prefab {name}: its base has {Native.MaxChain} bases above it already (decision 255): "
+                    + "derive from a prefab higher up."
+            );
+        }
+        Status.Check(status, $"Creating prefab {name}");
         return new Entity(prefab);
+    }
+
+    /// <summary>
+    /// A relationship (decision 255): its pairs are read up by a query's term and grouped by. The
+    /// name is a "::" path, kept in dev builds only.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name isn't a "::" path, or "" for none.</exception>
+    internal Relationship CreateRelationship(string name)
+    {
+        CheckName(name, "a relationship's");
+        Status.Check(
+            Native.RelationshipNew(Handle, NameBytes(name), out var relationship),
+            $"Creating relationship {name}"
+        );
+        return new Relationship(new Entity(relationship));
+    }
+
+    /// <summary>The pair (<paramref name="relationship"/>, <paramref name="target"/>)'s id.</summary>
+    internal ulong Pair(Relationship relationship, Entity target)
+    {
+        Status.Check(
+            Native.loum_ecs_pair(Handle, relationship.Entity.Id, target.Id, out var pair),
+            "Pairing a relationship"
+        );
+        return pair;
+    }
+
+    /// <summary>
+    /// Adds the pair (<paramref name="relationship"/>, <paramref name="target"/>) to <paramref name="entity"/>:
+    /// on a prefab before it spawns, each instance gets its own copy.
+    /// </summary>
+    /// <exception cref="LoumNativeException">
+    /// The pair would loop back to <paramref name="entity"/>, or make a chain longer than
+    /// <see cref="Native.MaxChain"/> links; or <paramref name="entity"/> is a query's, or a prefab
+    /// that has spawned; or a loop is running.
+    /// </exception>
+    internal void Add(Entity entity, Relationship relationship, Entity target)
+    {
+        var status = Native.loum_ecs_add(Handle, entity.Id, Pair(relationship, target));
+        if (status == LoumStatus.BadArgument)
+        {
+            throw new LoumNativeException(
+                "Adding a relationship's pair: it would loop back to the entity, or make a chain longer than "
+                    + $"{Native.MaxChain} links, prefabs' bases counted (decision 255); or the entity is a query's."
+            );
+        }
+        Status.Check(status, "Adding a relationship's pair");
+    }
+
+    /// <summary>Whether <paramref name="entity"/> has the pair (<paramref name="relationship"/>, <paramref name="target"/>).</summary>
+    internal bool Has(Entity entity, Relationship relationship, Entity target)
+    {
+        Status.Check(
+            Native.loum_ecs_has(Handle, entity.Id, Pair(relationship, target), out var has),
+            "Checking a relationship's pair"
+        );
+        return has;
     }
 
     /// <summary>
@@ -350,6 +420,21 @@ public sealed class World : IDisposable
             throw new ArgumentException(
                 "That component of words isn't this world's, as registered: take it from RegisterWords.",
                 nameof(component)
+            );
+        }
+    }
+
+    // Checked here, not only by Flecs: names are dropped in release builds, where a bad one would
+    // pass silently. "" is no name.
+    private static void CheckName(string name, string whose)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length > 0 && !IsPlainName(name))
+        {
+            throw new ArgumentException(
+                $"`{name}` isn't {whose} name: `::`-separated segments of ASCII letters, digits, `_` and `-`, "
+                    + "none empty, `_` or `this`; or \"\" for none.",
+                nameof(name)
             );
         }
     }

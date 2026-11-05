@@ -2168,8 +2168,15 @@ back into C# everywhere.
   `while` service's query reads it with a term traversing up that relationship, Flecs giving each
   table its template's view. This replaces the `Loum::Companions` link component, the companion
   lookup and `SetLinks`; the views' composition and the flip snapshot (decision 246) stay. Loum's
-  binding gains traversal terms over a relationship (the C ABI and `Source.Up(relationship)` in
-  C#), open to game code later (a unit reading its building's or owner's components). Measured at
+  binding gains traversal terms over a relationship (the C ABI's `LOUM_SOURCE_UP` and `trav`, and
+  `QueryBuilder.With<T>(relationship)` in C#, always read), open to game code later (a unit
+  reading its building's or owner's components). Flecs assumes a relationship's chains never loop
+  and stay shallow, aborting or recursing without end otherwise, so the binding checks every link
+  C# adds: a pair closing a loop, or making a chain longer than `LOUM_MAX_CHAIN` links (63,
+  prefabs' bases counted, as Flecs walks them too), is refused, and so is a prefab derived past
+  that many bases; a pair added during a loop is refused, since the check couldn't see it. A
+  relationship keeps any number of targets an entity (Flecs' `Exclusive`, one target, which would
+  make the check one walk up a single chain, is set aside until a relationship needs it). Measured at
   1M units: 0.25 ms for both, traversal and link: the gain is less code and a Flecs capability
   exposed, not speed. Set aside: keeping c1d-3's link (custom code doing what Flecs does) and
   traversal exposed for game code while Loum keeps its link (two ways to one thing). The audit:

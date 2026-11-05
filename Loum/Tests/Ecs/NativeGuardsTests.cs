@@ -77,6 +77,7 @@ public unsafe class NativeGuardsTests
 
         world.Register<NeedValue>(ComponentKind.State); // and the world still works
         var unit = world.CreateEntity();
+        var value = world.Id<NeedValue>();
         for (ulong id = 1; id < Builtins; id++)
         {
             // Ours (the component and the unit) may get low ids too; everything else is Flecs'.
@@ -84,6 +85,9 @@ public unsafe class NativeGuardsTests
             if (alive != 0)
                 continue;
             Assert.Equal(LoumStatus.UnknownComponent, RawNative.loum_ecs_remove(world.Handle, unit.Id, id));
+            // Flecs' own traversable relationships (IsA, ChildOf, DependsOn) are never read up nor grouped by.
+            Assert.Equal(LoumStatus.BadArgument, NewUpQuery(world, value, id, 0));
+            Assert.Equal(LoumStatus.BadArgument, NewUpQuery(world, value, 0, id));
         }
         world.Set(unit, new NeedValue { Value = 3 });
         Assert.Equal(3, world.Get<NeedValue>(unit).Value);
@@ -114,6 +118,32 @@ public unsafe class NativeGuardsTests
 
         Assert.Equal(LoumStatus.BadArgument, NewPrefab(world, name, 0, out _));
         Assert.Equal(LoumStatus.BadArgument, NewComponent(world, name, out _));
+        Assert.Equal(LoumStatus.BadArgument, NewRelationship(world, name));
+        // and by C# first, in every build: release builds drop names before the native call
+        Assert.Throws<ArgumentException>(() => world.CreatePrefab(name));
+        Assert.Throws<ArgumentException>(() => world.CreateRelationship(name));
+    }
+
+    // A term read up `trav` (when not 0), the query grouped by `groupBy`: the raw call, unchecked by C#.
+    private static LoumStatus NewUpQuery(World world, ulong component, ulong trav, ulong groupBy)
+    {
+        var term = new LoumTerm
+        {
+            First = component,
+            SecondVar = Native.NoVar,
+            Source = trav == 0 ? Native.SourceDefault : Native.SourceUp,
+            Trav = trav,
+        };
+        ulong query;
+        return RawNative.loum_ecs_query_new(world.Handle, &term, 1, groupBy, &query);
+    }
+
+    private static LoumStatus NewRelationship(World world, string name)
+    {
+        var bytes = Encoding.UTF8.GetBytes(name);
+        ulong relationship;
+        fixed (byte* text = bytes)
+            return RawNative.loum_ecs_relationship_new(world.Handle, text, bytes.Length, &relationship);
     }
 
     [Fact]
@@ -124,6 +154,7 @@ public unsafe class NativeGuardsTests
 
         Assert.Equal(LoumStatus.AlreadyExists, NewPrefab(world, "units::goblin", goblin, out _)); // no IsA cycle
         Assert.Equal(LoumStatus.AlreadyExists, NewComponent(world, "units::goblin", out _)); // not made a component
+        Assert.Equal(LoumStatus.AlreadyExists, NewRelationship(world, "units::goblin")); // nor a relationship
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units", 0, out _)); // no scope was made (decision 44)
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "units::orc", goblin, out _));
         Assert.Equal(LoumStatus.Ok, NewPrefab(world, "", 0, out _)); // no name: always new
@@ -211,9 +242,9 @@ public unsafe class NativeGuardsTests
 
         // Either would match every entity with no component, Flecs' own included, in the table
         // entity_new grows at once, even during a loop.
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &without, 1, &query));
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &optional, 1, &query));
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, both, 2, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &without, 1, 0, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &optional, 1, 0, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, both, 2, 0, &query));
         world.Register<NeedValue>(ComponentKind.State);
         Assert.Throws<LoumNativeException>(() => world.Query().Without<NeedValue>().Build());
     }
@@ -228,7 +259,7 @@ public unsafe class NativeGuardsTests
         ulong query;
 
         // Flecs locks a queried id, and the next spawn of the prefab would abort (debug builds).
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &term, 1, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &term, 1, 0, &query));
         using var byTarget = world.Query().With<NeedValue>(goblin).Build();
         world.Spawn(goblin);
         world.CreatePrefab("units::goblin_chief", goblin);
@@ -268,8 +299,8 @@ public unsafe class NativeGuardsTests
         };
         ulong query;
 
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &term, 1, &query));
-        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &paired, 1, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &term, 1, 0, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new(world.Handle, &paired, 1, 0, &query));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_query_free(world.Handle, first));
     }
 
@@ -332,7 +363,7 @@ public unsafe class NativeGuardsTests
     {
         var term = new LoumTerm { First = component, SecondVar = Native.NoVar };
         ulong query;
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_query_new(world.Handle, &term, 1, &query));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_query_new(world.Handle, &term, 1, 0, &query));
         return query;
     }
 
@@ -531,8 +562,8 @@ public unsafe class NativeGuardsTests
     [Fact]
     public void Term_and_chunk_have_the_layout_the_native_side_asserts()
     {
-        Assert.Equal(32, sizeof(LoumTerm));
-        Assert.Equal(216, sizeof(LoumChunk));
+        Assert.Equal(40, sizeof(LoumTerm));
+        Assert.Equal(224, sizeof(LoumChunk));
         Assert.Equal(8, Unsafe.SizeOf<Entity>());
     }
 

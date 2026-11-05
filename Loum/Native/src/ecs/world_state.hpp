@@ -20,14 +20,15 @@
 
 namespace loum::ecs {
 
-// The live queries, and how many of them use each entity: a term's component or fixed target.
+// The live queries, and how many of them use each entity: a term's component, fixed target or
+// relationship read up, and the relationship it's grouped by.
 // Names are flat (decision 44), so no entity of ours has a parent and a delete never cascades: a
 // delete is one lookup.
 class QueryUses {
 public:
-    // Records `query` and what it uses. All or nothing: throws std::bad_alloc before counting
-    // anything, so it's only called inside `boundary`.
-    void add(std::uint64_t query, std::span<const loum_term> terms);
+    // Records `query`, what it uses and the relationship it's grouped by (0 for none). All or
+    // nothing: throws std::bad_alloc before counting anything, so it's only called inside `boundary`.
+    void add(std::uint64_t query, std::span<const loum_term> terms, std::uint64_t group_by);
 
     // Forgets `query`. A query already forgotten (freed while a loop defers its delete, then freed
     // again) has nothing left, so nothing is uncounted twice.
@@ -40,8 +41,16 @@ public:
     // Whether a live query uses `entity`.
     [[nodiscard]] auto is_used(std::uint64_t entity) const noexcept -> bool;
 
+    // The relationship a live query is grouped by, 0 when it isn't (or isn't a live query).
+    [[nodiscard]] auto group_by(std::uint64_t query) const noexcept -> std::uint64_t;
+
 private:
-    std::map<std::uint64_t, std::vector<std::uint64_t>> by_query_;   // ordered: never a hash in the sim (D2)
+    struct Entry {
+        std::vector<std::uint64_t> used;
+        std::uint64_t group_by = 0;
+    };
+
+    std::map<std::uint64_t, Entry> by_query_;   // ordered: never a hash in the sim (D2)
     std::map<std::uint64_t, std::int32_t> counts_;
 };
 

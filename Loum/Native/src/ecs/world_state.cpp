@@ -18,25 +18,28 @@
 
 namespace loum::ecs {
 
-void QueryUses::add(std::uint64_t query, std::span<const loum_term> terms) {
+void QueryUses::add(std::uint64_t query, std::span<const loum_term> terms, std::uint64_t group_by) {
+    constexpr std::size_t ids_per_term = 3;   // its component, its fixed target, the relationship it reads up
     std::vector<std::uint64_t> used;
-    used.reserve(terms.size() * 2);
+    used.reserve((terms.size() * ids_per_term) + 1);
     for (const loum_term& term : terms) {
         used.push_back(term.first);
         if (term.second != 0) { used.push_back(term.second); }
+        if (term.trav != 0) { used.push_back(term.trav); }
     }
+    if (group_by != 0) { used.push_back(group_by); }
     // Every allocation first (a zero count left behind by a throw is harmless), then the counting,
     // which can't fail.
     for (const std::uint64_t entity : used) { counts_.try_emplace(entity, 0); }
-    const auto [entry, added] = by_query_.emplace(query, std::move(used));
+    const auto [entry, added] = by_query_.emplace(query, Entry{.used = std::move(used), .group_by = group_by});
     if (!added) { return; }   // already recorded: a query id is only ever added once
-    for (const std::uint64_t entity : entry->second) { ++counts_.find(entity)->second; }
+    for (const std::uint64_t entity : entry->second.used) { ++counts_.find(entity)->second; }
 }
 
 void QueryUses::release(std::uint64_t query) noexcept {
     const auto entry = by_query_.find(query);
     if (entry == by_query_.end()) { return; }
-    for (const std::uint64_t entity : entry->second) {
+    for (const std::uint64_t entity : entry->second.used) {
         const auto count = counts_.find(entity);
         if (count != counts_.end() && --count->second == 0) { counts_.erase(count); }
     }
@@ -45,6 +48,11 @@ void QueryUses::release(std::uint64_t query) noexcept {
 
 auto QueryUses::contains(std::uint64_t query) const noexcept -> bool {
     return by_query_.contains(query);
+}
+
+auto QueryUses::group_by(std::uint64_t query) const noexcept -> std::uint64_t {
+    const auto entry = by_query_.find(query);
+    return entry == by_query_.end() ? 0 : entry->second.group_by;
 }
 
 auto QueryUses::is_used(std::uint64_t entity) const noexcept -> bool {

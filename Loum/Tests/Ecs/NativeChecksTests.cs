@@ -124,6 +124,9 @@ public unsafe class NativeChecksTests
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 0, 8, 0, &id));
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 8, 3, 0, &id));
         Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_component_new(world.Handle, null, 0, 8, 8, 2, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_relationship_new(world.Handle, &name, 1, null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_relationship_new(world.Handle, null, 3, &id));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_relationship_new(world.Handle, &name, -1, &id));
     }
 
     [Fact]

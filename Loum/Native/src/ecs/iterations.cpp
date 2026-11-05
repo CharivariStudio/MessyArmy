@@ -5,18 +5,25 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "loum_ecs.h"
 #include "status.hpp"
 
 namespace loum::ecs {
 
-auto Iterations::begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query) noexcept -> Status {
+auto Iterations::begin(ecs_world_t& world, std::uint64_t query_id, const ecs_query_t& query, bool grouped,
+                       std::optional<std::uint64_t> only) noexcept -> Status {
     if (loops_.contains(query_id)) { return Status::query_busy; }
+    if (only.has_value() && !grouped) { return Status::bad_argument; }   // Flecs would fail on an ungrouped query
     return loops_.add(query_id, Status::too_many_loops, [&](Loop& loop) -> loum::Status {
         for (std::size_t i = 0; i < loop.vars.size(); ++i) { loop.vars[i] = ecs_query_find_var(&query, var_names[i]); }
         ecs_defer_begin(&world);
         loop.it = ecs_query_iter(&world, &query);
+        loop.grouped = grouped;
+        if (only.has_value()) {
+            ecs_iter_set_group(&loop.it, *only);   // a group no table is in: no chunk (Flecs gives an empty result)
+        }
         return Status::ok;
     });
 }
@@ -76,6 +83,7 @@ void Iterations::to_chunk(Loop& loop, loum_chunk& out) noexcept {
     for (std::size_t var = 0; var < loop.vars.size(); ++var) {
         if (loop.vars[var] >= 0) { out.vars[var] = ecs_iter_get_var(&iter, loop.vars[var]); }
     }
+    if (loop.grouped) { out.group = ecs_iter_get_group(&iter); }   // only a cached, grouped query has one
 }
 
 }   // namespace loum::ecs

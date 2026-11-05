@@ -1885,7 +1885,8 @@ back into C# everywhere.
   nothing more. Set aside: a separate path evaluating the template's readers directly (a second
   way to notice a change, `Seen` no longer what the unit was evaluated against) and copying the
   template's traits into each unit (decision 210's set-aside: a million writes when a family flips).
-- **An entity's overflow list has a fixed capacity, set per game** (decided 2026-11-04, decision
+- **An entity's overflow list has a fixed capacity, set per game** (superseded by decision 254:
+  invented traits have no limit) (decided 2026-11-04, decision
   225; settles what decision 199 left to c1's implementation; built with effects). The overflow
   component holds N entries of (number, held) inline, sized like the other components of words,
   N in the sim settings, 8 by default. Grants are written by the workers during the evaluation,
@@ -2065,6 +2066,221 @@ back into C# everywhere.
   everything live flowing down (a unit's `has: furious` meaning its faction's mood too, against
   the data) and nothing live flowing down (a decree on a faction seen only through a scope in
   every unit's condition, static and live traits under two rules).
+- **e1, the first effects step: zone events running `add` effects** (decided 2026-11-04, decision
+  248; starts decision 215's effects). The sim fires the hooks of the events it already raises: a
+  unit entering or leaving a zone (`on_enter_<zone>`, `on_exit_<zone>`) and a template's average
+  doing so (`on_faction_enter_<zone>`, `on_faction_exit_<zone>`, decisions 197 and 239). Their
+  effects run on the subject or at a scope: a one-shot change of a stat's current value (`add: {
+  stat, amount }`); a permanent modifier (`add: Modifier`), a trait generated in play (decision
+  199, its overflow list, decision 225, its stat joining the sums, decision 222); and adding or
+  removing a named trait, the decree of decision 194. `leave`, `kill`, `drop`, `unlock` and
+  `offer`, and the other events (die, shit, eaten, requests), stay read and reported as new until
+  their systems exist. Its user in `GD.yaml` is written with it (the next questions). Set aside:
+  requests first (the director, offers and choices before any effect runs, a far larger step) and
+  death first (health and something that kills, combat or `kill` itself, before its users run).
+- **An effect gives or takes named traits with `add` and `remove`, several at once** (decided
+  2026-11-04, decision 249; e1's vocabulary). `add: { traits: [decree_of_iron, proud] }` gives the
+  subject (or its `scope`) each named trait, until an effect takes it: `remove: { traits:
+  [proud] }`. `traits` is always a list, as `include` is, so one event adds or removes several at
+  once and one trait is `[proud]`. `add` stays the verb of everything an effect gives (a stat's
+  value, a resource, a relation, a modifier); `remove` is the one new word, its mirror, taking
+  `scope` and `chance` as every effect does. Set aside: `include` and `exclude` as effects (one
+  word for static composition and for "gain it now, until removed") and `grant` and `revoke` (two
+  new words, and `grant` already the name of what a `while` gives while its condition holds).
+- **`remove` takes a level's own traits, never inherited ones and never a condition's** (decided
+  2026-11-04, decision 250; with decision 249, the user's rule). Each level of a chain (family,
+  faction, unit type, unit) has its own traits, its data's plus what effects added there less what
+  they removed there; what its conditions hold (zones, `while` grants); and what it inherits, the
+  level above's effective traits. Its effective traits are the union of the three, so `is` stays a
+  plain union from top to bottom. `remove` at a level touches only its own: `remove: { traits:
+  [proud], scope: faction }` changes nothing when `proud` comes from the family, while `scope:
+  family` strips the family's own `proud`, data included, and every level below loses it unless it
+  has `proud` itself. A removal never beats a condition: to stop a `while`'s grant, remove the named
+  trait carrying the `while` (a `while` written straight in an entry's block has no name: a
+  designer who wants it removable writes it in a named trait). At one level the latest effect wins
+  between adding and removing the same trait. A unit's own data is its unit type's, so on a unit
+  `remove` only takes back what effects gave it: only companions keep a "removed from its own" set.
+  A template's effective traits change in play, so a unit's inherited part is its unit type's
+  effective traits, computed on the sim's thread from the companions as decision 238's views are.
+  Set aside: `remove` taking back only what effects gave (a template's data trait never removable
+  at its level) and `remove` beating whatever source (a suppressed set every check honours,
+  conditions overridden, precedence between levels to settle).
+- **e1's user in `GD.yaml`: a goblin's famine scar and the goblin faction's riot** (decided
+  2026-11-04, decision 251). `units.goblin` gets `on_enter_starving: [ add: { stat:
+  needs.happiness, amount: -10 }, add: { stat: needs.happiness.max, flat: -1 } ]`, a one-shot
+  change and a permanent modifier stacking at each famine; `factions.goblin` gets
+  `on_faction_enter_furious: [ add: { traits: [riot], scope: faction } ]` beside its `kill`
+  (still reported as not in the sim) and `on_faction_exit_furious: [ remove: { traits: [riot],
+  scope: faction } ]`; a named trait `riot` drains joy faster (`needs.joy.decay` +50 %). Values
+  are placeholders (TODO). Each of e1's three effects shows in `run`. Set aside: a one-shot `add`
+  alone (the permanent modifier and the decree seen in tests only, against decision 147).
+- **Effects run in the tick, after the threshold pass and before the `while` service** (decided
+  2026-11-05, decision 252; e1). The threshold pass publishes the tick's zone events, units' and
+  templates'; the effects pass then runs each event's hooks on the sim's thread, in the events'
+  order (already deterministic), a few events a tick, not a pass over every unit. A trait an
+  effect adds or removes is seen by the `while` service in the same tick, so a faction's riot
+  reaches every goblin on the tick it turns furious, as decision 237 does for averages. A stat an
+  effect changes is checked against its zones in the next tick's threshold pass: an effect never
+  fires another event within its tick, so each tick runs effects once and no loop of events can
+  form within it. Set aside: effects as a system at the start of the next tick (a riot a tick late,
+  units and faction disagreeing at each flip, against decision 237) and events and effects settled
+  in a loop within the tick (a threshold pass per turn, a limit, and a loader check for loops
+  between events and effects).
+- **A permanent modifier is a data trait per effect line, its repeats a count on its holders**
+  (decided 2026-11-05, decision 253; e1, under decision 254). The bake knows every `add: Modifier`
+  line of the data, so each is a hidden data trait, numbered at load as thresholds are (decision
+  217): its bit says the entity has it. Applied again, it counts: a `DontFragment` pair `(Stacks,
+  line)` on the entities holding it (decision 259), memory only where it's held, about 50 ns per
+  application; the sums take the modifier times the count, and the inspector shows `famine scar ×5`
+  with its source. Saved as any Flecs component. Set aside: a dense count column sized by the bake
+  (every unit paying for every line, held or not: about 400 MB for 100 lines at 1M units) and each
+  application its own invented trait (sets churning at every famine, nine scars listed as nine
+  traits).
+- **Traits have no limit: the data's in a bitmap sized by the bake, invented ones in shared sets**
+  (decided 2026-11-05, decision 254; replaces decision 225; reviewed after the Flecs audit and
+  confirmed, decision 262). Every trait the data declares (named, zones', thresholds', and each
+  effect line's) keeps its bit in each entity's bitmaps, sized by the bake, so the data may
+  declare any number and every entity may hold all of them at today's speed. Traits invented in
+  play, the only unbounded kind, live in shared, interned sets: each entity holds the number of
+  its set of invented traits and the number it last evaluated against (0, no invented trait, for
+  most), 8 bytes; a set row holds its sorted invented trait ids and its modifier sums; a new
+  combination is made on the sim's thread after the workers' barrier, in row order, and a set no
+  entity uses any more is reclaimed. The condition compiler knows whether a step reads a data or
+  an invented trait, so each test stays one test. A save names an entity's invented traits by key;
+  set numbers are rebuilt at load. Measured on a prototype at 1M units with 300 data traits (one
+  thread): the data's paths cost what today's do (famine 10 to 34 ms, the set id adding 2 to 3 ms),
+  mass changes of shared invented traits 15 to 40 ms, a unique invented trait for every unit about
+  0.4 s once and 252 MB. Set aside: one bitmap that grows (every entity paying for every invented
+  trait alive, a migration to widen), a per-entity list of invented ids (two storage paths per
+  entity and a spill store), interned sets for every trait (twice the memory and no faster once
+  combinations are individual, and 0.5 µs a new combination on mass changes), per-trait holders
+  (a unit's traits scattered, incremental sums that drift), Flecs tags (a famine moving every row,
+  0.4 to 2 s; about 10 tables made per unit, 6 KB each, so individual combinations would need tens
+  of GB) and Flecs `DontFragment` tags (no fragmentation, but 3 to 9 times a bit per flip, and a
+  storage per trait: a million unique invented traits over 6 GB). The comparison, its schemas and
+  every measurement: the "Unbounded Trait Storage" page.
+- **Units read their templates through Flecs traversal, not a link of our own** (decided
+  2026-11-05, decision 255; the Flecs audit's first question; amends decision 238). Each scope a
+  condition reads (`type`, and each section declaring a scope word: `faction`, `family`) becomes a
+  traversable Flecs relationship from a prefab to the companion of its nearest entry at that
+  level, inherited by its units; a template's composed view (its static traits, the live ones up
+  its chain, its averages' zones: decisions 238 and 247) is a component on its companion; and the
+  `while` service's query reads it with a term traversing up that relationship, Flecs giving each
+  table its template's view. This replaces the `Loum::Companions` link component, the companion
+  lookup and `SetLinks`; the views' composition and the flip snapshot (decision 246) stay. Loum's
+  binding gains traversal terms over a relationship (the C ABI and `Source.Up(relationship)` in
+  C#), open to game code later (a unit reading its building's or owner's components). Measured at
+  1M units: 0.25 ms for both, traversal and link: the gain is less code and a Flecs capability
+  exposed, not speed. Set aside: keeping c1d-3's link (custom code doing what Flecs does) and
+  traversal exposed for game code while Loum keeps its link (two ways to one thing). The audit:
+  the "Flecs Feature Audit" page.
+- **Queries over one template's units group by unit type with Flecs' `group_by`** (decided
+  2026-11-05, decision 256; the audit's second question). A pass that targets one template's units
+  (an effect at a scope, `add: { stat, amount, scope: faction }` applying to each of its units; a
+  presenter's or a command's selection) uses a query grouped by the `type` relationship of decision
+  255, the finest level: a template's units are the groups of the unit types below it. Loum's
+  binding gains `group_by` and visiting one group. Averages keep their sums in the threshold pass
+  (decision 197): they ride on the read that pass already does, +0.18 ms at 1M units whatever is
+  watched, where a pass per watched template would read each unit again per level (about +0.3 to
+  0.5 ms per level per million units on one thread, levels overlapping); decision 258 then sums
+  them through that same pass grouped by type. Set aside: a separate pass per watched template (a
+  cost for no gain) and `group_by` later (e1's effects at a scope scanning every unit meanwhile).
+- **Flecs change detection serves readers of rarely written data, starting with the presenter's
+  snapshot** (decided 2026-11-05, decision 257; the audit's third question). A reader of what
+  changes seldom (zones at a crossing, traits at an event, positions when units move) skips the
+  tables nothing wrote since it last read: the presenter's view snapshot first, built with it in
+  the movement slice (decision 215), then the inspector and maybe save diffs. Loum's per-tick
+  passes keep their per-unit `StatsDirty` marks: the decay writes every stat table every tick, and
+  the marks skip by unit where change detection skips by table. Set aside: change detection in
+  place of the marks (coarser, and saving the stat passes nothing since every table is written
+  every tick) and exposing it now with no user (decision 147's set-aside).
+- **Averages are summed by a threshold pass grouped by unit type, rolled up on the sim's thread**
+  (decided 2026-11-05, decision 258; amends decisions 197 and 256 after measuring). The zone pass
+  iterates its query grouped by the `type` relationship (decisions 255 and 256): each table comes
+  with its unit type as its group, the workers add its units' values as read into that type's
+  slot, and after the barrier the sim's thread adds the types' sums up to each watched template,
+  faction and family, a few dozen additions. This replaces c1d-2's feed table per prefab and its
+  lookup per chunk with what Flecs gives. Measured in raw Flecs at 1M units: the zone pass 0.831
+  ms, +0.043 ms with c1d-2's feeds, +0.044 ms grouped and rolled up, the sums identical. Also
+  measured and set aside: Flecs `CanToggle` bits as the `StatsDirty` marks (turning one on or off
+  is a world call from the sim's thread, about 14 ns a unit: 29 ms for a famine's million marks
+  set, visited and cleared, against 0.38 ms for the bytes a pass stores in the row it's in; ahead
+  only for a few marks, 0.09 ms against 0.19 ms at 0.1 %). Set aside: keeping c1d-2's feeds (the
+  same speed, custom code doing what Flecs provides).
+- **Data few units hold at a time is a Flecs `DontFragment` component** (decided 2026-11-05,
+  decision 259; the audit's fifth question). A carried item, an equipped one, a relic on display,
+  a current target or workplace: per-unit data most units lack at any moment is stored apart from
+  the tables, in Flecs' sparse set per component, so taking or dropping it moves no row and no
+  combination of rare data becomes a table of its own. It stays in Flecs (decision 72), saved like
+  the rest, and queries can still filter on it ("units carrying wood"). Loum's binding exposes it
+  with its first user (hauling in the movement slice, or slots). Measured in raw Flecs: about 50
+  ns a change and 3 to 6 ns a `has`, against a row move per change and a table per combination
+  for ordinary components (0.4 to 2 s for a million moves). Set aside: ordinary components (rows
+  moving at every pickup, tables multiplying) and choosing per feature (the same question reopened
+  by each system).
+- **`Exclusive`, `CanToggle`, wildcards and hierarchies are Loum's tools for their gameplay,
+  exposed with their first user** (decided 2026-11-05, decision 260; the audit's sixth question,
+  decision 259's rule for the rest). An `Exclusive` relationship for what an entity has one of at a
+  time (a unit's job, home, owner, the building it works at; a new target replaces the old);
+  `CanToggle` for switching a component off for one entity without moving it (a stunned or
+  sleeping unit's behaviour; not as marks, decision 258); wildcard queries for any pair of a
+  relationship (`(Owner, *)`, every stat of a unit at once); hierarchies (`ChildOf`) for what
+  contains what (camp, buildings, slots, items: deleting a building drops its slots' items). When
+  that gameplay comes, the binding exposes the feature with its tests, sized by a real use, and no
+  ad-hoc mechanism is built where Flecs has one. Set aside: exposing them all now (work and tests
+  with no user, decision 147's set-aside) and deciding each when it comes (the question reopened by
+  every system).
+- **Debug builds serve the Flecs Explorer, with reflection** (decided 2026-11-05, decision 261;
+  the audit's seventh question). Debug builds enable Flecs' REST, statistics and `meta` addons:
+  the Explorer, Flecs' web inspector, shows every entity, table and query with their timings, and
+  each component's values field by field. The REST server answers between two ticks, on the sim's
+  thread, since Loum never runs Flecs' own loop: nothing reads the world while a pass writes it.
+  It listens on localhost only, and Release builds compile it out, so the game opens no port.
+  Loum's component generator emits each component's field names and types for `meta`, with its
+  snapshot tests. Built right after e1, before the movement slice. Set aside: the Explorer
+  without reflection (values as raw bytes) and no live inspector until Godot's (`run --unit` and
+  `--template` only).
+- **The Flecs audit confirms decision 254's trait storage** (decided 2026-11-05, decision 262). For
+  data traits, which flip by the million in a famine, no Flecs feature beats a bit: plain tags cost
+  10 to 100 times more, `DontFragment` 3 to 9 times, `CanToggle` was slow even as marks. Traits
+  flowing down from templates are now reached through traversal (decision 255), which changes how
+  units reach their templates' views, not how a trait is stored. Traits invented in play keep
+  E's interned sets: the only storage measured to hold a unique invented trait per unit at scale
+  (0.4 s once and 252 MB for a million), with conditions reading arrays and no world call inside
+  the passes. Set aside: invented traits as `DontFragment` tags (over 6 GB for a million unique
+  ones, a sparse lookup per test) and both by spread (two paths for one kind of trait, and a rule
+  for moving a trait between them).
+- **Build order after the audit: its rework, then e1, then the Explorer** (decided 2026-11-05,
+  decision 263). r1: Loum's binding gains traversal over a relationship and `group_by`
+  (decisions 255 and 256). r2: c1d moves onto them: units reach their templates' views through
+  traversal instead of c1d-3's link, and the averages are summed by the grouped zone pass instead
+  of c1d-2's feeds (decision 258), the same behaviour behind c1d's tests. Then e1 in its own steps
+  (decisions 248 to 253), its live traits flowing down through the views r2 moved; then the
+  Explorer with reflection (decision 261). E's interned sets for invented traits (decision 254)
+  wait for their first user, procedural content: e1 invents no trait. Each step reviewed and
+  committed on its own. Set aside: e1 first on the current code (its flow-down written against the
+  link, then rewritten) and the binding first with c1d's rework after e1 (the link and traversal
+  side by side meanwhile).
+- **A named trait effects add again counts a stack** (decided 2026-11-05, decision 264; amends
+  decision 249's "once"). `add: { traits: [famine_scar] }` on an entity whose effects already gave
+  it adds one stack: the trait's modifiers apply once per stack, and the trait list shows "Famine
+  scar ×5" with its look. The count lives in decision 253's sparse pairs on the holders only, kept
+  per effect line (decision 265). A trait may cap its stacks with `stacks: 5`, as a grants block can (decision 211);
+  without it, stacks are unbounded. `remove` takes every stack. Only what effects gave stacks: a
+  trait an entity has from its data or a `while` doesn't start counting when an effect adds it.
+  Anonymous `add: Modifier` lines stay as decision 253 has them, for effects nobody needs to name.
+  Set aside: named traits given once (nothing that stacks with a name or a look) and named traits
+  only (a one-off permanent modifier needing a trait declared for it, against few words).
+- **Stacks are kept per effect line, so the trait list names every source** (decided 2026-11-05,
+  decision 265; refines decisions 253 and 264). Each `add` effect line of the data is numbered at
+  load (decision 253); an entity's stacks are kept as `(Stacks, line)` sparse pairs, one per line
+  that gave it something, usually one. A trait's count is the sum over its lines, a `stacks: 5`
+  cap bounds that sum, and `remove` clears every line of the trait. The trait list shows exact
+  sources: `Famine scar ×5  on_enter_starving ×3, on_die ×2`. A save holds `(line key, count)`.
+  `Loum::EffectTraits` keeps the entity's bit per trait effects gave (the source effects add to
+  its traits, decision 215, beside zones and grants that `Own` is rebuilt from). Set aside: listing
+  the hooks that can give the trait (vague when several do, no count per source) and remembering
+  the last effect only (stacks from different hooks misattributed).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

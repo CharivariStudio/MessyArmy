@@ -26,10 +26,11 @@ public sealed class BakeTests
                 "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
                 StringComparison.Ordinal
             )
-            // Decision 285: a section's own block, with a word, an include, a modifier and a `while`.
+            // Decision 285: a section's own block, with a word, an include, a modifier and a `while`;
+            // decision 292: a value a unit writes in part, the block giving the rest.
             .Replace(
                 "units:\n  types:",
-                "units:\n  traits: { mobile: { speed: 7 }, include: [ hardy ], modifiers: [ { stat: moods.calm, flat: 2 } ], while: [ { when: { has: hardy }, grants: { modifiers: [ { stat: moods.grit, flat: 1 } ] } } ] }\n  types:",
+                "units:\n  traits: { mobile: { speed: 7 }, vitals: { stamina: { start: 5, max: 9 } }, stocks: { size: 4 }, include: [ hardy ], modifiers: [ { stat: moods.calm, flat: 2 } ], while: [ { when: { has: hardy }, grants: { modifiers: [ { stat: moods.grit, flat: 1 } ] } } ] }\n  types:\n    partial: { is: orc, traits: { vitals: { stamina: { max: 20 } }, stocks: { kept: { grunt: 1 } } } }",
                 StringComparison.Ordinal
             )
         + """
@@ -147,8 +148,18 @@ public sealed class BakeTests
     public void Baked_content_builds_the_same_data_as_the_YAML()
     {
         var loaded = TestSims.Load(Content);
+        var baked = Baked(loaded);
 
-        Assert.Equal(loaded.Dump(), Baked(loaded).Dump());
+        Assert.Equal(loaded.Dump(), baked.Dump());
+        // Decision 292: what each value writes is baked with it, so the builder merges as the load does.
+        foreach (var data in new[] { loaded, baked })
+        {
+            var partial = data.Entry(data.Find<UnitEntry>("partial")).Traits;
+            var (_, stamina) = Assert.Single(partial.Keyed<VitalData>().ToArray());
+            Assert.Equal((5, 20), (stamina.Start, stamina.Max));
+            Assert.True(partial.TryGet<StockData>(out var stocks));
+            Assert.Equal(4, stocks.Size); // the block's: one value of one word, written in part
+        }
     }
 
     [Fact]
@@ -177,7 +188,7 @@ public sealed class BakeTests
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
         Assert.Equal(
-            ["Drafter", "Emile", "Finalize", "Grunt", "Sage", "Shaman", "Sparky", "Unnamed"],
+            ["Drafter", "Emile", "Finalize", "Grunt", "Partial", "Sage", "Shaman", "Sparky", "Unnamed"],
             units.GetProperties().AsValueEnumerable().Select(static p => p.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
@@ -540,7 +551,7 @@ public sealed class BakeTests
         var keys = builder.Keys<NeedData>(["hunger"]);
 
         Assert.Throws<ArgumentException>(() =>
-            builder.Keyed<NeedData>([(keys[0], new NeedData()), (keys[0], new NeedData())])
+            builder.Keyed<NeedData>([(keys[0], new NeedData(), 0x1UL), (keys[0], new NeedData(), 0x1UL)])
         );
     }
 
@@ -551,7 +562,7 @@ public sealed class BakeTests
         builder.Keys<NeedData>(["hunger"]);
 
         Assert.Throws<ArgumentException>(() =>
-            builder.Keyed<NeedData>([(Started().Keys<NeedData>(["hunger"])[0], new NeedData())])
+            builder.Keyed<NeedData>([(Started().Keys<NeedData>(["hunger"])[0], new NeedData(), 0x1UL)])
         );
     }
 

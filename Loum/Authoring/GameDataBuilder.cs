@@ -25,6 +25,7 @@ public sealed class GameDataBuilder
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
     private readonly Dictionary<Type, TraitsData> _blocks = [];
+    private readonly HashSet<TraitsData> _words = new(ReferenceEqualityComparer.Instance); // words given an entry or a block: each to one (decision 294's Held is its own)
     private readonly HashSet<(Type Section, int Index)> _given = [];
     private readonly HashSet<(Type Section, int Index)> _looked = [];
     private readonly Looks _looks = Looks.Baked();
@@ -88,24 +89,29 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>One entry, whole: its fields, its <c>is</c> and its words, as the reader would have read them.</summary>
-    /// <exception cref="ArgumentException">The id, or one the entry names, isn't this builder's; or the entry is given twice.</exception>
+    /// <exception cref="ArgumentException">The id, or one the entry names, isn't this builder's; the entry is given twice; or its words were given another entry or a block.</exception>
     public void Entry<T>(Id<T> id, T entry)
         where T : struct, ISectionData<T>
     {
         Open();
         var table = Own(id);
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
-        if (
-            T
-                .Shape.TypedFields.AsValueEnumerable()
-                .Select(field => field.TraitsOf(in entry))
-                .FirstOrDefault(static t => t is not null)
-                is { } words
-            && !ReferenceEquals(words.Owner, this)
-        )
+        var given = T
+            .Shape.TypedFields.AsValueEnumerable()
+            .Select(field => field.TraitsOf(in entry))
+            .FirstOrDefault(static t => t is not null);
+        if (given is not null && !ReferenceEquals(given.Owner, this))
         {
             throw new ArgumentException(
                 $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s words aren't this builder's: make them with its Traits.",
+                nameof(entry)
+            );
+        }
+        // Decision 294: an entry's words hold what it holds, its chain merged: never another's too.
+        if (given is not null && _words.Contains(given))
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s words are given already: make each entry's with its own Traits.",
                 nameof(entry)
             );
         }
@@ -117,6 +123,8 @@ public sealed class GameDataBuilder
                 nameof(id)
             );
         }
+        if (given is not null)
+            _words.Add(given);
 
         var (link, traits) = table.Set(id.Index, in entry);
         if (link is { } at)
@@ -126,7 +134,7 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A section's own block of words (decision 285), which each of its entries holds.</summary>
-    /// <exception cref="ArgumentException">The words aren't this builder's, or the section's block is given twice.</exception>
+    /// <exception cref="ArgumentException">The words aren't this builder's or were given an entry already, or the section's block is given twice.</exception>
     /// <exception cref="InvalidOperationException">The section isn't the game's, or has no block: one block, named traits, or entries holding no words.</exception>
     public void Block<T>(Words words)
         where T : struct, ISectionData<T>
@@ -147,8 +155,16 @@ public sealed class GameDataBuilder
                 nameof(words)
             );
         }
+        if (_words.Contains(traits))
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}`'s block's words are given already: make them with their own Traits.",
+                nameof(words)
+            );
+        }
         if (!_blocks.TryAdd(typeof(T), traits))
             throw new ArgumentException($"`{T.Shape.Key}`'s block is given twice.", nameof(words));
+        _words.Add(traits);
     }
 
     /// <summary>An entry's look values (decision 100): each field, its type's name (<c>text</c>), its value.</summary>
@@ -564,9 +580,17 @@ public sealed class GameDataBuilder
         return new Words(traits);
     }
 
-    /// <summary>A word holding one value.</summary>
+    /// <summary>A word holding one value, written whole: every field it holds counts as written.</summary>
     /// <exception cref="ArgumentException">A field names an id that isn't this builder's.</exception>
     public BakedWord Word<T>(T value)
+        where T : struct, IWordData<T> => Word(value, T.Shape.SetFields(in value));
+
+    /// <summary>
+    /// A word holding one value, with the fields it writes, a bit each in the word's order (decision
+    /// 292): those it doesn't come from further up its chain.
+    /// </summary>
+    /// <exception cref="ArgumentException">A field names an id that isn't this builder's, or a bit names no field.</exception>
+    public BakedWord Word<T>(T value, ulong written)
         where T : struct, IWordData<T>
     {
         Open();
@@ -574,12 +598,17 @@ public sealed class GameDataBuilder
         if (T.Shape.KeyedBy is not null)
             throw new InvalidOperationException($"`{T.Shape.Key}` is keyed: give it with Keyed.");
         OwnsIds(in value, T.Shape.TypedFields, T.Shape.Key);
-        return new BakedWord(this, typeof(T), traits => traits.Add(new WordValues<T>(keyed: false) { Value = value }));
+        Fields<T>(written, nameof(written));
+        return new BakedWord(
+            this,
+            typeof(T),
+            traits => traits.Add(new WordValues<T>(keyed: false) { Value = value, Written = written })
+        );
     }
 
-    /// <summary>A keyed word's values, one per key of this builder.</summary>
-    /// <exception cref="ArgumentException">A key isn't this builder's or is there twice, or a field names an id that isn't this builder's.</exception>
-    public BakedWord Keyed<T>((WordKey<T> Key, T Data)[] values)
+    /// <summary>A keyed word's values, one per key of this builder, each with the fields it writes (decision 292).</summary>
+    /// <exception cref="ArgumentException">A key isn't this builder's or is there twice, a field names an id that isn't this builder's, or a bit names no field.</exception>
+    public BakedWord Keyed<T>((WordKey<T> Key, T Data, ulong Written)[] values)
         where T : struct, IWordData<T>
     {
         ArgumentNullException.ThrowIfNull(values);
@@ -589,7 +618,7 @@ public sealed class GameDataBuilder
             ? (WordKey<T>[])given.Objects
             : throw new InvalidOperationException($"Give the keys of `{T.Shape.Key}` with Keys first.");
         var seen = new HashSet<int>();
-        foreach (var (key, data) in values)
+        foreach (var (key, data, written) in values)
         {
             ArgumentNullException.ThrowIfNull(key, nameof(values));
             if (key.Index >= keys.Length || !ReferenceEquals(keys[key.Index], key))
@@ -603,8 +632,12 @@ public sealed class GameDataBuilder
             }
 
             OwnsIds(in data, T.Shape.TypedFields, $"{T.Shape.Key}.{given.Names[key.Index]}");
+            Fields<T>(written, nameof(values));
         }
-        (WordKey<T> Key, T Data)[] items = [.. values];
+        (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] items =
+        [
+            .. values.AsValueEnumerable().Select(static v => (v.Key, v.Data, v.Written, default(SourceRange))),
+        ];
         return new BakedWord(
             this,
             typeof(T),
@@ -617,10 +650,20 @@ public sealed class GameDataBuilder
         );
     }
 
+    // A value's written fields name fields of its word: a bit past them would be a field that isn't there.
+    private static void Fields<T>(ulong written, string parameter)
+        where T : struct, IWordData<T>
+    {
+        var count = T.Shape.TypedFields.Count;
+        if (count < SectionShape.MaxFields && written >> count != 0)
+            throw new ArgumentException($"`{T.Shape.Key}` has {count} field(s): a written bit names none.", parameter);
+    }
+
     /// <summary>The data, once: every section the game declares, those given no entries empty.</summary>
     /// <exception cref="InvalidOperationException">
-    /// Built twice, an entry not given, or includes the loader would refuse (decision 165): two
-    /// writing the same key, one coming back to its trait, or a word brought where it isn't allowed.
+    /// Built twice, an entry not given, includes the loader would refuse (decision 165): two
+    /// writing the same field, one coming back to its trait, or a word brought where it isn't
+    /// allowed; or a value no level of an entry's chain gives a required field (decision 292).
     /// </exception>
     public GameData Build()
     {

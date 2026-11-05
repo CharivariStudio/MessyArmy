@@ -1003,11 +1003,15 @@ internal sealed class SimContent
         _bases[prefab] = @base;
         _entries[prefab] = (section, index);
         world.Set(prefab, new OwnPrefab(prefab));
+        // Decision 294: the words, and keys, its own level gives, each whole, its chain's fields
+        // merged in; those it doesn't give stay its base's through IsA, so a shared state set on
+        // the base still reaches it (decision 42). Then its own modifiers (decision 153).
         if (_data.TraitsOf(section, index) is { } traits)
         {
             bake.Target(prefab);
+            var held = _data.HeldOf(section, index) ?? traits;
             foreach (var word in _data.Words)
-                word.Bake(traits, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : []);
+                word.Bake(held, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : [], only: traits);
             // This prefab's own modifiers (decision 153); those on a word not implemented yet are new, left out (decision 169).
             foreach (var modifier in traits.Modifiers)
             {

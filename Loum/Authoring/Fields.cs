@@ -70,6 +70,16 @@ public abstract class FieldShape<T> : FieldShape
     /// <summary>The words a <c>traits</c> field holds; null for other fields, or when it isn't set.</summary>
     internal virtual TraitsData? TraitsOf(in T source) => null;
 
+    /// <summary>True when the field holds a value: one written, or a required one given by the bake.</summary>
+    internal abstract bool IsSet(in T source);
+
+    /// <summary>
+    /// Takes the field from <paramref name="source"/>, written further up, into <paramref name="target"/>
+    /// (decisions 278 and 293): whole when <paramref name="target"/> doesn't write it; when both
+    /// do, nothing, but a map keyed by ids or names, which takes the keys it doesn't have.
+    /// </summary>
+    internal abstract void Merge(ref T target, in T source, bool targetWrote);
+
     /// <summary>
     /// Gives a <c>traits</c> field <paramref name="traits"/>: an entry that writes none still holds
     /// its section's block (decision 285). Nothing for other fields.
@@ -218,6 +228,14 @@ internal sealed class NumberField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
     internal override string Kind => Bounded(DesignUnits.Describe(kind), bounds);
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
@@ -248,6 +266,14 @@ internal sealed class RateField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
     internal override string Kind =>
         Bounded($"a rate, `{{ amount, every }}`: `amount` {DesignUnits.Describe(kind)}", bounds);
 
@@ -312,6 +338,14 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
     internal override string Kind => "a stat's path, `word.key`, as `needs.hunger`";
 
     internal override bool IsStat => true;
@@ -364,6 +398,37 @@ internal sealed class NameMapField<T>(
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    // Decision 293: keyed by names, merged name by name, in the order written further up (a name
+    // map's order is the data's: a gauge's zones rise), each name the nearer writes again taking its
+    // value in place, its new names after.
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (get(in source) is not { } above)
+            return;
+        if (!targetWrote || get(in target) is not { } near)
+        {
+            set(ref target, above);
+            return;
+        }
+        var nearer = near.Items.ToArray();
+        var further = above.Items.ToArray();
+        set(
+            ref target,
+            new NameMap([
+                .. further
+                    .AsValueEnumerable()
+                    .Select(item =>
+                        nearer.AsValueEnumerable().Any(n => n.Name == item.Name)
+                            ? nearer.AsValueEnumerable().First(n => n.Name == item.Name)
+                            : item
+                    ),
+                .. nearer.AsValueEnumerable().Where(item => !further.AsValueEnumerable().Any(f => f.Name == item.Name)),
+            ])
+        );
+    }
+
     internal override string Kind => Bounded($"names, each with {DesignUnits.Describe(kind)}", bounds);
 
     internal override void Dump(in T source, string path, DataDump dump)
@@ -424,6 +489,14 @@ internal sealed class IdField<T, TTarget>(
     where T : struct
     where TTarget : struct, ISectionData<TTarget>
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
     internal override string Kind =>
         chain ? $"the entry it is, in `{TTarget.Shape.Key}`" : $"an id in `{TTarget.Shape.Key}`";
 
@@ -465,6 +538,31 @@ internal sealed class IdMapField<T, TTarget>(
     where T : struct
     where TTarget : struct, ISectionData<TTarget>
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    // Decision 293: keyed by ids, merged id by id, the nearer's value winning, in the ids' order.
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (get(in source) is not { } above)
+            return;
+        if (!targetWrote || get(in target) is not { } near)
+        {
+            set(ref target, above);
+            return;
+        }
+        var nearItems = near.Items.ToArray();
+        (Id<TTarget> Id, long Value)[] merged =
+        [
+            .. nearItems,
+            .. above
+                .Items.ToArray()
+                .AsValueEnumerable()
+                .Where(item => !nearItems.AsValueEnumerable().Any(n => n.Id.Index == item.Id.Index)),
+        ];
+        Array.Sort(merged, static (a, b) => a.Id.Index.CompareTo(b.Id.Index));
+        set(ref target, new IdMap<TTarget, long>(merged));
+    }
+
     internal override string Kind => Bounded($"ids in `{TTarget.Shape.Key}`, each with a whole number", bounds);
 
     internal override Type Target => typeof(TTarget);
@@ -529,6 +627,14 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter
     : FieldShape<T>("traits", "Traits", required)
     where T : struct
 {
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
     internal override string Kind => "the entry's words: `traits: { word: { ... } }`";
 
     internal override bool HoldsWords => true;

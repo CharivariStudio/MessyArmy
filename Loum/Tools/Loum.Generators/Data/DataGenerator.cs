@@ -263,6 +263,9 @@ public sealed class DataGenerator : IIncrementalGenerator
             else
                 Report(problem!, at, display, field.Name); // !: set whenever there's no code
         }
+        // Decision 292: the reader marks a value's written fields in one 64-bit word (SectionShape.MaxFields).
+        if (keys.Count > 64)
+            Report(Diagnostics.TooManyFields, place, display, keys.Count.ToString(CultureInfo.InvariantCulture));
 
         return new Declaration(
             full,
@@ -594,6 +597,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.StatsUnkeyed,
         Diagnostics.ReservedWord,
         Diagnostics.BadScope,
+        Diagnostics.TooManyFields,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)

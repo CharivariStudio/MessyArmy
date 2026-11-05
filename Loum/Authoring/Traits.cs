@@ -19,12 +19,12 @@ public partial struct TraitEntry
 }
 
 /// <summary>
-/// A line of an entry's trait tree (decision 166): a word as written, or a named trait it includes
-/// with its own lines below, each with where it comes from; replaced when an entry nearer the
-/// unit writes the same (decision 165).
+/// A line of an entry's trait tree (decision 166): a field a level writes (decision 295), or a
+/// named trait it includes with its own lines below, each with where it comes from; replaced when
+/// a level nearer the unit writes the same field (decisions 165 and 292).
 /// </summary>
-/// <param name="Text">The word and its values (<c>mobile: speed 3</c>), or the included trait's key.</param>
+/// <param name="Text">The field and its value (<c>mobile.speed: 3</c>, <c>needs.hunger.start: 80 %</c>), a value written with no field (<c>needs.joy</c>), or the included trait's key.</param>
 /// <param name="Source">Where it comes from: <c>own</c>, <c>included</c>, or an entry up the chain (<c>goblinoid (families)</c>).</param>
 /// <param name="Children">An included trait's own lines and includes; empty for a word.</param>
-/// <param name="Replaced">True when something nearer the unit writes the same word or key, so this one isn't used.</param>
+/// <param name="Replaced">True when something nearer the unit writes the same field, so this one isn't used.</param>
 public sealed record TraitLine(string Text, string Source, IReadOnlyList<TraitLine> Children, bool Replaced);

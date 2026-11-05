@@ -172,6 +172,39 @@ public partial struct VitalData
         bake.SetStat(vital.Start, new Limits(vital.Floor ?? 0, vital.Max, vital.Decay ?? Rate.Never));
 }
 
+// Maps inside a word (decision 293): keyed by ids and by names, merged key by key down a chain.
+// No Bake: read, checked and merged, not in the sim.
+[Word("stocks", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct StockData
+{
+    // Required: a value written in part takes it from further up its chain (decision 292).
+    [Count(Min = 0)]
+    public long Size;
+
+    [Count(Min = 0)]
+    public IdMap<UnitEntry, long>? Kept;
+
+    [Count]
+    public NameMap? Grades;
+}
+
+// A shared state a word bakes (decision 42): one value on the prefab, which play may change for
+// every unit below at once (decision 294: a prefab bakes only the words its level gives).
+[SharedState]
+public struct Banner
+{
+    public long Color;
+}
+
+[Word("banner", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct BannerData
+{
+    [Count]
+    public long Color;
+
+    private static void Bake(in BannerData banner, WordBake bake) => bake.Set(new Banner { Color = banner.Color });
+}
+
 // A one-block section naming entries: what the bake writes after every id it names.
 [Section("rules", Single = true)]
 public partial struct RuleSettings

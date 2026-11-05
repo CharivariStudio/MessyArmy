@@ -181,6 +181,15 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor TooManyFields = new(
+        "LOUM1221",
+        "A section or a word declares at most 64 fields",
+        "{0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor StatsUnkeyed = new(
         "LOUM1218",
         "A word of stats is keyed",

@@ -131,9 +131,21 @@ public sealed class DataGeneratorTests
                 [Section("tribes", Scope = "self")] public partial struct TribeEntry { }   // Loum's own scope word
                 [Section("clans", Scope = "Clan")] public partial struct ClanEntry { }   // not snake_case
                 [Section("camp", Single = true, Scope = "camp_level")] public partial struct CampSettings { }   // one block: not a level of a chain
-                """
+                """ + Wide
             )
         );
+
+    // A section of 65 fields, one past what a value's mark of written fields holds (decision 292).
+    private static string Wide
+    {
+        get
+        {
+            var fields = new System.Text.StringBuilder();
+            for (var f = 0; f < 65; f++)
+                fields.Append(System.Globalization.CultureInfo.InvariantCulture, $" public Id<OrcEntry>? F{f};");
+            return $"\n[Section(\"wides\")] public partial struct WideEntry {{{fields} }}\n";
+        }
+    }
 
     [Fact]
     public Task Each_broken_rule_of_a_field_is_an_error_on_it_and_its_declaration_is_left_out() =>

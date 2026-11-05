@@ -96,7 +96,7 @@ public sealed class SectionBlockTests
         var words = Assert.NotNull(data.Entry(a).Traits);
         Assert.True(words.TryGet<MobileData>(out var mobile));
         Assert.Equal(5, mobile.Speed);
-        Assert.NotNull(data.TraitsOf(typeof(TemplateEntry), a.Index)); // what its prefab bakes
+        Assert.NotNull(data.HeldOf(typeof(TemplateEntry), a.Index)?.Find<MobileData>()); // what its prefab bakes
     }
 
     [Fact]
@@ -112,14 +112,14 @@ public sealed class SectionBlockTests
         var tree = data.TraitTree(a);
 
         Assert.Equal(
-            [("mobile: speed 3", "b (templates)", false), ("mobile: speed 5", "all templates", true)],
+            [("mobile.speed: 3", "b (templates)", false), ("mobile.speed: 5", "all templates", true)],
             tree.AsValueEnumerable()
                 .Where(static l => l.Text.StartsWith("mobile", StringComparison.Ordinal))
                 .Select(static l => (l.Text, l.Source, l.Replaced))
                 .ToArray()
         );
         Assert.Single(tree, static l => l.Text == "modifier: moods.calm flat 1 %");
-        Assert.Null(data.TraitsOf(typeof(TemplateEntry), a.Index)); // nothing of its own: the block is `b`'s
+        Assert.Empty(data.TraitsOf(typeof(TemplateEntry), a.Index)!.Modifiers); // !: every entry holds words; the block is `b`'s
         Assert.Single(data.TraitsOf(typeof(TemplateEntry), data.Find<TemplateEntry>("b").Index)!.Modifiers); // !: written
     }
 
@@ -169,7 +169,7 @@ public sealed class SectionBlockTests
             );
 
         Assert.Equal(
-            "`quick` and `swift` both write `mobile`: write it in `units.traits` itself, which wins over its includes.",
+            "`quick` and `swift` both write `mobile.speed`: write it in `units.traits` itself, which wins over its includes.",
             Assert.Single(Errors(Load(("data.yaml", text)))).Message
         );
     }
@@ -261,9 +261,9 @@ public sealed class SectionBlockTests
         // The grunt's own speed replaces the block's, which replaces the family's.
         Assert.Equal(
             [
-                ("mobile: speed 3", "own", false),
-                ("mobile: speed 4", "all units", true),
-                ("mobile: speed 2", "brute (families)", true),
+                ("mobile.speed: 3", "own", false),
+                ("mobile.speed: 4", "all units", true),
+                ("mobile.speed: 2", "brute (families)", true),
             ],
             grunt
                 .AsValueEnumerable()
@@ -271,11 +271,11 @@ public sealed class SectionBlockTests
                 .Select(static l => (l.Text, l.Source, l.Replaced))
                 .ToArray()
         );
-        Assert.Contains(new TraitLine("moods.grit: start 20 %", "all units", [], false), grunt);
-        Assert.Contains(new TraitLine("moods.calm: start 10 %", "all units", [], true), grunt);
+        Assert.Contains(new TraitLine("moods.grit.start: 20 %", "all units", [], false), grunt);
+        Assert.Contains(new TraitLine("moods.calm.start: 10 %", "all units", [], true), grunt);
         Assert.Contains(new TraitLine("modifier: moods.calm flat 1 %", "all units", [], false), shaman);
-        Assert.Contains(new TraitLine("mobile: speed 4", "all units", [], false), shaman);
-        Assert.Contains(new TraitLine("mobile: speed 2", "brute (families)", [], true), shaman); // the block replaces it
+        Assert.Contains(new TraitLine("mobile.speed: 4", "all units", [], false), shaman);
+        Assert.Contains(new TraitLine("mobile.speed: 2", "brute (families)", [], true), shaman); // the block replaces it
     }
 
     [Fact]

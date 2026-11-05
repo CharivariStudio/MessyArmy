@@ -142,8 +142,8 @@ public sealed class DataCommandsTests : IDisposable
             [
                 "units.grunt",
                 "  quick                                                  included",
-                "    mobile: speed 5                                      quick",
-                "  mobile: speed 2                                        brute (families), replaced",
+                "    mobile.speed: 5                                      quick",
+                "  mobile.speed: 2                                        brute (families), replaced",
             ],
             output.TrimEnd().Split('\n')
         );
@@ -154,18 +154,18 @@ public sealed class DataCommandsTests : IDisposable
     {
         Write(
             "sim: { ticks_per_second: 20 }\nfamilies:\n  types:\n    brute: { traits: {} }\nfactions:\n  types:\n    orc: { is: brute, traits: {} }\n"
-                + "units:\n  types:\n    grunt: { is: orc, traits: { mobile: { speed: 2 }, moods: { calm: { start: 50, decay: { amount: 0.25, every: 10s } } } } }\n"
+                + "units:\n  types:\n    grunt: { is: orc, traits: { mobile: { speed: 2 }, moods: { calm_beyond_measure: { start: 50, decay: { amount: 0.25, every: 10s } } } } }\n"
         );
 
         var (code, output) = Run("traits", _folder.FullName, "units.grunt");
 
         Assert.Equal(0, code);
         var lines = output.TrimEnd().Split('\n');
-        Assert.Equal("  moods.calm: start 50 %, decay 0.25 % every 10 s (0.025 %/s) own", lines[2]);
+        Assert.Equal("  moods.calm_beyond_measure.decay: 0.25 % every 10 s (0.025 %/s) own", lines[3]);
         Assert.Equal(
             lines[2].LastIndexOf(" own", StringComparison.Ordinal),
             lines[1].LastIndexOf(" own", StringComparison.Ordinal)
-        ); // lined up
+        ); // the others lined up
     }
 
     [Theory]

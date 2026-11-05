@@ -91,7 +91,7 @@ public sealed class TraitsTests
             + "\n    calmer: { look: { name: Calmer }, moods: { grit: { start: 40 } } }\n";
 
         Assert.Contains(
-            "`glutton` and `calmer` both write `moods.grit`: write it in the entry itself, which wins over its includes.",
+            "`glutton` and `calmer` both write `moods.grit.start`: write it in the entry itself, which wins over its includes.",
             Errors(text)
         );
     }
@@ -239,19 +239,19 @@ public sealed class TraitsTests
 
         Assert.Equal(
             [
-                ("mobile: speed 3", "own", false, 0),
-                ("moods.calm: start 50 %", "own", false, 0),
+                ("mobile.speed: 3", "own", false, 0),
+                ("moods.calm.start: 50 %", "own", false, 0),
                 ("glutton", "included", false, 2),
-                ("mobile: speed 2", "brute (families)", true, 0),
+                ("mobile.speed: 2", "brute (families)", true, 0),
             ],
             tree.AsValueEnumerable().Select(static l => (l.Text, l.Source, l.Replaced, l.Children.Count)).ToArray()
         );
         var glutton = tree[2].Children;
-        Assert.Equal(("mobile: speed 9", "glutton", true), (glutton[0].Text, glutton[0].Source, glutton[0].Replaced));
+        Assert.Equal(("mobile.speed: 9", "glutton", true), (glutton[0].Text, glutton[0].Source, glutton[0].Replaced));
         var bigAppetite = glutton[1];
         Assert.Equal(("big_appetite", "included by glutton"), (bigAppetite.Text, bigAppetite.Source));
         Assert.Equal(
-            [("moods.calm: start 70 %", true), ("moods.grit: start 20 %", false)],
+            [("moods.calm.start: 70 %", true), ("moods.grit.start: 20 %", false)],
             bigAppetite.Children.AsValueEnumerable().Select(static l => (l.Text, l.Replaced)).ToArray()
         );
     }
@@ -278,9 +278,11 @@ public sealed class TraitsTests
 
         Assert.Equal(
             [
-                "mobile: speed 3",
-                "moods.calm: start 50 %, decay 0.5 % every 5 s (0.1 %/s)",
-                "moods.grit: start 2.5 %, decay 1 % every 10 m (0.0017 %/s)",
+                "mobile.speed: 3",
+                "moods.calm.start: 50 %",
+                "moods.calm.decay: 0.5 % every 5 s (0.1 %/s)",
+                "moods.grit.start: 2.5 %",
+                "moods.grit.decay: 1 % every 10 m (0.0017 %/s)",
                 "while: when { stat: moods.calm, at_least: 90 %, margin: 2 % }",
             ],
             own.AsValueEnumerable().Select(static l => l.Text).ToArray()

@@ -2644,6 +2644,62 @@ back into C# everywhere.
   each, or in a common trait it includes. `gauges:` keeps its shape until d1-4 removes it. Set
   aside: named traits flat (`traits: { berserk: ... }`: two section shapes, named traits the one
   exception).
+- **d1-2 merges words field by field; tuning a named trait comes with needs as traits, d1-4**
+  (decided 2026-11-05, decision 292; d1-2's first question; orders decisions 278 and 283; built
+  in d1-2). d1-2
+  records which fields each word value writes and merges values field by field wherever words
+  meet: an entry's own words over its includes, over its section's block (decision 285), down its
+  `is` chain; each entry's words come out whole, and its prefab bakes them so. A required field may
+  be written at any level of the chain, an error only when none writes it. `GD.yaml`'s first user:
+  starting values shared in the units' block, each unit writing its own decay. Tuning a named trait
+  by key (decision 283) waits for d1-4, where needs become traits with a stat of their own, its
+  first user and what it mostly tunes. Set aside: both in d1-2 (tuning built on the test game's
+  words alone, with no user in `GD.yaml` for two steps, against decision 147, and its rules for a
+  trait's stat settled in d1-4 anyway). Built in d1-2 as: each word value keeps a mark of the
+  fields it writes (one bit each, so a section or a word declares at most 64 fields, the
+  generator's LOUM1221) and where it's written; `Fill` takes from further up only the fields a nearer value doesn't write, each
+  field kind merging its own way (`FieldShape.Merge`); decision 165's collision is per field
+  (`moods.calm.decay`); a word's required field is checked on each entry's held words, never
+  where it's read, a field missing at one place said once; the dump writes only the fields written; the bake gives each value with its
+  mark (`builder.Word(value, 0x1UL)`), so baked data merges as loaded data does.
+- **A value with parts is replaced whole; a map keyed by ids or names merges key by key** (decided
+  2026-11-05, decision 293; d1-2's second question; refines decision 278's "a map merges key by
+  key"). A rate (`decay: { amount, every }`) and a range (`{ min, max }`) are one value each,
+  written lower whole: `decay: { amount: 2 }` keeping an `every` from above would be a rate nobody
+  wrote. A map keyed by ids or names (`slots: { relic: 1 }`, `workers: { worker: 1, brute: 1 }`)
+  merges key by key, so a unit adds a slot to its section's without repeating them; a key written
+  lower replaces that key's value, and taking one away is writing it 0. A map keyed by ids keeps
+  the ids' order; one keyed by names, whose order is the data's (a gauge's zones rise), keeps the
+  order written further up, a name written lower again taking its value in place, its new names
+  after (built in d1-2). A keyed word's keys
+  (`needs: { joy: {...} }`) merge so already (decision 165), each key's value field by field
+  (decision 278). Set aside: every map key by key, rates included (a rate nobody wrote, silently)
+  and every map replaced whole (a unit repeating its section's slots to add one, the section's
+  value no longer counting once a unit writes its own).
+- **The game's code reads what an entry holds, whole: its chain merged** (decided 2026-11-05,
+  decision 294; d1-2's third question; built in d1-2: `TraitsData.Held` on every entry of a
+  section whose entries hold words, read by `Words`; the prefab bakes, whole, the words and keys
+  its own level gives, the rest staying its base's through IsA, so a shared state set on a base
+  in play still reaches every prefab below it, decision 42). `Words`, what a game's code and checks read
+  (`unit.Traits.Keyed<NeedData>()`), gives the entry's words merged field by field over its whole
+  chain: its own level (its words, its includes', its section's block), then up its `is` chain.
+  A grunt writing no `mobile` reads its family's; a unit writing only a need's `decay` reads the
+  whole need. The code never sees half a value, the same words its prefab bakes, and "`is`
+  inherits" holds in code as in the sim. What each level writes itself stays Loum's, for the
+  trait tree. Set aside: the entry's own level (a field it doesn't write read as its default,
+  `start: 0`, the code walking the chain itself) and both (more API, the second view with no
+  reader).
+- **The trait tree shows one line per field** (decided 2026-11-05, decision 295; d1-2's fourth
+  question; amends decisions 166 and 168's lines; built in d1-2). Each field a level writes is a line of its own,
+  with its source and its own replaced mark: `needs.joy.decay: 0.5 % every 5 s (0.1 %/s)  own`,
+  `needs.joy.start: 100 %  all units`, `needs.joy.decay: 1 % every 10 s (0.1 %/s)  all units,
+  replaced`. So each field's source shows, as decision 278 asks, a designer finds the very field
+  they wrote, and a presenter gets one item per field to style. A word with one field reads
+  `mobile.speed: 3`; a word or key written with no field keeps its name alone. The `traits`
+  command, `run --unit` and their tests change with it. Set aside: a line per word or key with its
+  replaced fields marked inside its text (a mark no presenter can style, a line replaced only when
+  all its fields are) and a line per word or key showing what the entry holds, each field's source
+  beside it (the replaced values gone from view, lines no longer what each level wrote).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

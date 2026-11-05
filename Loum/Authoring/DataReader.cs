@@ -252,9 +252,37 @@ internal sealed class DataReader
         string shown,
         bool entry = false
     )
+        where T : struct => Read(key, node, fields, subject, shown, entry, required: true, out _);
+
+    /// <summary>
+    /// A word's value: its fields and the ones it writes, a bit each in <paramref name="fields"/>'
+    /// order. A required field isn't checked here: a value written lower takes the fields it
+    /// doesn't write from above (decision 292), checked once each entry's words are merged.
+    /// </summary>
+    public T ReadWordFields<T>(
+        DataValue key,
+        DataNode node,
+        IReadOnlyList<FieldShape<T>> fields,
+        string subject,
+        string shown,
+        out ulong written
+    )
+        where T : struct => Read(key, node, fields, subject, shown, entry: false, required: false, out written);
+
+    private T Read<T>(
+        DataValue key,
+        DataNode node,
+        IReadOnlyList<FieldShape<T>> fields,
+        string subject,
+        string shown,
+        bool entry,
+        bool required,
+        out ulong written
+    )
         where T : struct
     {
         var target = default(T);
+        written = 0;
         if (node is DataValue { IsNull: true })
             node = new DataMap(node.Range, []);
         if (node is not DataMap map)
@@ -267,8 +295,8 @@ internal sealed class DataReader
         {
             if (entry && name.Text is Look or LookSchema)
                 continue;
-            var field = Find(fields, name.Text);
-            if (field is null)
+            var at = Find(fields, name.Text);
+            if (at < 0)
             {
                 Diagnostics.NotImplemented(
                     name.Range,
@@ -281,32 +309,35 @@ internal sealed class DataReader
             }
             if (value is DataValue { IsNull: true })
                 continue; // written with nothing: not written, one rule for every kind
+            var field = fields[at];
             _atEntry = entry;
             if (entry)
                 Record(field.Member, -1, name.Range);
             Subject = $"{subject}.{name.Text}";
             field.Read(name, value, ref target, this);
+            written |= 1UL << at;
             _atEntry = outer;
         }
-        foreach (var field in fields)
+        for (var f = 0; f < fields.Count && required; f++)
         {
-            if (field.Required && map.Get(field.Name) is null or DataValue { IsNull: true })
-                Diagnostics.Error(key.Range, $"`{shown}` needs `{field.Name}`.");
+            if (fields[f].Required && (written & (1UL << f)) == 0)
+                Diagnostics.Error(key.Range, $"`{shown}` needs `{fields[f].Name}`.");
         }
 
         return target;
     }
 
-    private static FieldShape<T>? Find<T>(IReadOnlyList<FieldShape<T>> fields, string name)
+    // The field named `name`'s place in `fields`, or -1.
+    private static int Find<T>(IReadOnlyList<FieldShape<T>> fields, string name)
         where T : struct
     {
-        foreach (var field in fields)
+        for (var f = 0; f < fields.Count; f++)
         {
-            if (field.Name == name)
-                return field;
+            if (fields[f].Name == name)
+                return f;
         }
 
-        return null;
+        return -1;
     }
 
     /// <summary>Reports each key of <paramref name="map"/> not in <paramref name="known"/> as new, under <paramref name="subject"/>.</summary>

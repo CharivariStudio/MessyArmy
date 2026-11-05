@@ -533,11 +533,18 @@ public sealed class GameData
     internal string KeyAt(Type section, int index) => _tables[section].Keys[index];
 
     /// <summary>
-    /// The words an entry holds, as the bake reads them: what it writes under <c>traits:</c> with
-    /// what it includes, then its section's block (decision 285) unless an entry of its own section
-    /// up its chain holds it; null when it holds none.
+    /// What an entry's own level gives (its words, its modifiers, its <c>while</c>s): what it
+    /// writes under <c>traits:</c> with what it includes, then its section's block (decision 285)
+    /// unless an entry of its own section up its chain holds it, merged field by field; null when
+    /// it gives none. The prefab bakes these modifiers, and these words whole (<see cref="HeldOf"/>).
     /// </summary>
     internal TraitsData? TraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index))?.Baked;
+
+    /// <summary>
+    /// What an entry holds (decision 294): its level's words over its chain's, merged field by
+    /// field, every value whole; null for an entry of a section whose entries hold no words.
+    /// </summary>
+    internal TraitsData? HeldOf(Type section, int index) => _traits.GetValueOrDefault((section, index))?.Held;
 
     /// <summary>The words an entry writes itself, its includes not expanded: what its trait tree shows (decision 166).</summary>
     internal TraitsData? OwnTraitsOf(Type section, int index) => _traits.GetValueOrDefault((section, index));
@@ -613,16 +620,17 @@ public sealed class GameData
 
     /// <summary>
     /// Links each zone to its trait (decision 180), then expands every block of words with the
-    /// named traits it includes (decision 165): its own words win; two included traits writing the
-    /// same key, an include coming back to its trait, a word an include brings onto a section it
+    /// named traits it includes (decision 165): its own fields win (decision 292); two included
+    /// traits writing the same field, an include coming back to its trait, a word an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
     /// include; a zone's trait holding a word a unit can't gain in play (decision 154) is one at
     /// its zone. A <c>while</c> on a stat of a word not implemented yet is left out first (decision
     /// 169: reported new when its stat was resolved); each <c>while</c>'s grants are expanded as a
     /// block, and <see cref="CheckWhiles"/> checks ranges of zones, grants and cycles through
     /// <c>while</c>s. A section's own block (decision 285) is expanded as an entry's, then folded
-    /// into each entry of the section below the entry's own level, once in a chain. Once every
-    /// word's keys are numbered.
+    /// into each entry of the section below the entry's own level, once in a chain. Then each
+    /// entry's held words are merged over its chain (decision 294), a required field no level
+    /// writes being an error once at its place. Once every word's keys are numbered.
     /// </summary>
     internal void ExpandIncludes(Action<SourceRange, string> error)
     {
@@ -650,13 +658,13 @@ public sealed class GameData
             }
         }
 
-        var done = new (TraitsData Words, Dictionary<(WordShape, int), int> Origins)?[traitTable.Keys.Count];
+        var done = new (TraitsData Words, Dictionary<(WordShape, int, int), int> Origins)?[traitTable.Keys.Count];
         var path = new List<int>(); // the traits being expanded, outermost first: a cycle's path
         var reached = new SortedSet<int>?[traitTable.Keys.Count]; // each trait's includes, all the way down
 
-        // A trait's words expanded, with the trait whose own words wrote each key (its origin), so
-        // two includes sharing a base trait aren't a collision: the same key from the same place.
-        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Trait(int index, SourceRange at)
+        // A trait's words expanded, with the trait whose own words wrote each field (its origin), so
+        // two includes sharing a base trait aren't a collision: the same field from the same place.
+        (TraitsData Words, Dictionary<(WordShape, int, int), int> Origins) Trait(int index, SourceRange at)
         {
             if (done[index] is { } expanded)
                 return expanded;
@@ -691,17 +699,21 @@ public sealed class GameData
 
         // Own words first, then each include's: what the block writes itself settles any collision.
         // `writer` names what settles a collision by writing the key itself: the entry, or a section's block.
-        (TraitsData Words, Dictionary<(WordShape, int), int> Origins) Expand(
+        (TraitsData Words, Dictionary<(WordShape, int, int), int> Origins) Expand(
             TraitsData own,
             int origin,
             string writer = "the entry"
         )
         {
-            var origins = new Dictionary<(WordShape, int), int>();
+            // Decision 292: by field, a value's mere presence (field -1) settling nothing.
+            var origins = new Dictionary<(WordShape, int, int), int>();
             foreach (var word in Words)
             {
-                foreach (var key in word.Writes(own))
-                    origins[(word, key)] = origin;
+                foreach (var (key, field) in word.Writes(own))
+                {
+                    if (field >= 0)
+                        origins[(word, key, field)] = origin;
+                }
             }
             if (own.Includes.Count == 0)
                 return (own, origins);
@@ -716,23 +728,25 @@ public sealed class GameData
             {
                 foreach (var word in Words)
                 {
-                    foreach (var key in word.Writes(parts[b].Expanded.Words))
+                    foreach (var (key, field) in word.Writes(parts[b].Expanded.Words))
                     {
-                        var from = parts[b].Expanded.Origins[(word, key)];
-                        if (!origins.TryGetValue((word, key), out var kept))
+                        if (field < 0)
+                            continue;
+                        var from = parts[b].Expanded.Origins[(word, key, field)];
+                        if (!origins.TryGetValue((word, key, field), out var kept))
                         {
-                            origins[(word, key)] = from;
+                            origins[(word, key, field)] = from;
                             continue;
                         }
-                        // The block's own key, or the same key from the same trait through two paths: no collision.
+                        // The block's own field, or the same field from the same trait through two paths: no collision.
                         if (kept == origin || kept == from)
                             continue;
                         var earlier = parts[..b]
                             .AsValueEnumerable()
-                            .First(p => p.Expanded.Origins.GetValueOrDefault((word, key), -2) == kept);
+                            .First(p => p.Expanded.Origins.GetValueOrDefault((word, key, field), -2) == kept);
                         error(
                             parts[b].include.At,
-                            $"`{traitTable.Keys[earlier.include.Trait]}` and `{traitTable.Keys[parts[b].include.Trait]}` both write `{Written(word, key)}`: write it in {writer} itself, which wins over its includes."
+                            $"`{traitTable.Keys[earlier.include.Trait]}` and `{traitTable.Keys[parts[b].include.Trait]}` both write `{Written(word, key, field)}`: write it in {writer} itself, which wins over its includes."
                         );
                     }
                 }
@@ -823,6 +837,80 @@ public sealed class GameData
                 held.Whiles.AddRange(level.Whiles);
                 own.Expanded = held;
             }
+        }
+
+        // Decision 294: what each entry holds, its level's words over its `is` chain's, field by
+        // field, every value whole: a required field no level writes is an error at the nearest
+        // place writing the value (decision 292). Words only: modifiers stay each level's own.
+        var holds = new Dictionary<(Type, int), TraitsData>(); // looked up only (D2)
+        var holding = new HashSet<(Type, int)>(); // the chain being walked: an `is` cycle, reported, ends it
+        TraitsData HeldBy(Type section, int index)
+        {
+            if (holds.TryGetValue((section, index), out var done))
+                return done;
+            var result = new TraitsData();
+            if (_traits.GetValueOrDefault((section, index)) is { } own)
+            {
+                foreach (var word in Words)
+                    word.Fill(result, own.Baked);
+            }
+            if (_links.TryGetValue((section, index), out var link) && holding.Add((section, index)))
+            {
+                var above = HeldBy(link.Section, link.Index);
+                foreach (var word in Words)
+                    word.Fill(result, above);
+                holding.Remove((section, index));
+            }
+            holds[(section, index)] = result;
+            return result;
+        }
+        foreach (var table in _ordered)
+        {
+            if (!table.Shape.HoldsBlock)
+                continue; // no prefab entries writing words: one block, gauges, named traits (bundles their holders hold)
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var own = table.WordsOf(i)!; // !: its entries hold words
+                _traits[(table.Shape.Type, i)] = own;
+                own.Held = HeldBy(table.Shape.Type, i);
+            }
+        }
+        // A field missing at one place, said once, by the topmost entry holding it: each entry is
+        // checked after those up its chain, so it's the one that wrote the value (or the topmost
+        // holding a named trait's or a block's), whatever the sections' order or the entries below.
+        var said = new HashSet<(SourceRange, string, string)>(); // looked up only (D2)
+        var checkedEntries = new HashSet<(Type, int)>(); // looked up only (D2); also ends an `is` cycle, reported
+        void CheckDown(Type section, int index)
+        {
+            if (!checkedEntries.Add((section, index)))
+                return;
+            if (_links.TryGetValue((section, index), out var link))
+                CheckDown(link.Section, link.Index);
+            if (_traits.GetValueOrDefault((section, index))?.Held is not { } held)
+                return; // an entry of a section holding no words: those up its chain checked all the same
+            var shown = $"{Shape(section).Key}.{KeyAt(section, index)}";
+            foreach (var word in Words)
+            {
+                word.CheckWhole(
+                    held,
+                    KeyNames(word),
+                    (at, path, field) =>
+                    {
+                        if (said.Add((at, path, field)))
+                        {
+                            error(
+                                at,
+                                $"`{shown}`'s `{path}` needs `{field}`: no level of its chain writes it (decision 292)."
+                            );
+                        }
+                    }
+                );
+            }
+        }
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count && table.Shape.HoldsBlock; i++)
+                CheckDown(table.Shape.Type, i);
         }
 
         // A `while`'s grants are a block of their own: expanded as one, so its includes' modifiers count.
@@ -1526,9 +1614,9 @@ public sealed class GameData
     /// The traits of the entry <paramref name="key"/> of the section <paramref name="section"/>
     /// (decision 166): its own words, each named trait it includes as a tree, then its section's own
     /// block (decision 285) unless an entry of its own section up its chain holds it, then the same
-    /// up its <c>is</c> chain, each line with its source, a word
-    /// or key written nearer the entry marked as replaced (decision 165); null when there's no such
-    /// entry.
+    /// up its <c>is</c> chain: one line per field written (decision 295), each with its source, a
+    /// field written nearer the entry marking it replaced (decisions 165 and 292); null when there's
+    /// no such entry.
     /// </summary>
     internal IReadOnlyList<TraitLine>? TraitTree(string section, string key)
     {
@@ -1565,8 +1653,8 @@ public sealed class GameData
         return lines;
     }
 
-    // A block's own words, then its includes as trees: a word or key in `before` (nearer the entry)
-    // or written earlier in the block is replaced; what this block writes goes into `here`. Its
+    // A block's own words, then its includes as trees: a field (decision 295) in `before` (nearer
+    // the entry) or written earlier in the block is replaced; what this block writes goes into `here`. Its
     // words come from `source`; its includes are included by `includer`, or by the entry itself.
     // A trait reached again within the same level (a diamond) is counted once by the sim (decision
     // 165): `shown` holds those already listed, and a `repeat`'s modifiers are marked as not counted.
@@ -1631,7 +1719,8 @@ public sealed class GameData
         return union;
     }
 
-    // Each word's values in design units, one line per word or key: (`needs.hunger`, `needs.hunger: start 80 %, decay 1 % every 10 s (0.1 %/s)`).
+    // Each field a block writes, in design units, one line each (decision 295): (`needs.hunger.start`,
+    // `needs.hunger.start: 80 %`); a word or key written with no field, its name alone.
     private List<(string Label, string Text)> WordLines(TraitsData traits)
     {
         var lines = new List<(string, string)>();
@@ -1639,30 +1728,37 @@ public sealed class GameData
         {
             var dump = new DataDump(this, design: true); // decision 226: what people read
             word.Dump(traits, word.Key, dump);
-            var fields = new List<(string Label, List<string> Values)>();
+            var items = new List<(string Path, string Value)>();
             foreach (var line in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var colon = line.IndexOf(':', StringComparison.Ordinal);
-                var path = line[..colon].Split('.');
-                var depth = word.KeyedBy is null ? 1 : 2;
-                if (path.Length < depth)
-                    continue;
-                var label = string.Join('.', path[..depth]);
-                if (fields.Count == 0 || fields[^1].Label != label)
-                    fields.Add((label, []));
-                var value = line[(colon + 1)..].Trim();
-                if (value.Length > 0)
-                    fields[^1].Values.Add($"{string.Join('.', path[depth..])} {value}".Trim());
+                items.Add((line[..colon], line[(colon + 1)..].Trim()));
             }
-            foreach (var (label, values) in fields)
-                lines.Add((label, values.Count == 0 ? label : $"{label}: {string.Join(", ", values)}"));
+            var depth = word.KeyedBy is null ? 1 : 2; // `mobile`, or `needs.hunger`: a value
+            for (var i = 0; i < items.Count; i++)
+            {
+                var (path, value) = items[i];
+                if (value.Length > 0)
+                {
+                    lines.Add((path, $"{path}: {value}"));
+                    continue;
+                }
+                // A value's own line, kept only when it writes no field.
+                var written = items
+                    .AsValueEnumerable()
+                    .Skip(i + 1)
+                    .Any(item => item.Path.StartsWith(path + ".", StringComparison.Ordinal));
+                if (!written && path.Split('.').Length >= depth)
+                    lines.Add((path, path));
+            }
         }
 
         return lines;
     }
 
-    // `needs.hunger`, or `mobile` for a word holding one value.
-    private string Written(WordShape word, int key) => key < 0 ? word.Key : $"{word.Key}.{KeyNames(word)[key]}";
+    // `needs.hunger.start`, or `mobile.speed` for a word holding one value.
+    private string Written(WordShape word, int key, int field) =>
+        key < 0 ? $"{word.Key}.{word.FieldName(field)}" : $"{word.Key}.{KeyNames(word)[key]}.{word.FieldName(field)}";
 
     /// <summary>True when <paramref name="id"/> is this load's id of the entry at <paramref name="index"/> in <paramref name="section"/>.</summary>
     internal bool Owns(Type section, int index, object id) =>

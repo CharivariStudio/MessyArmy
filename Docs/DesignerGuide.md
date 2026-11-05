@@ -105,10 +105,11 @@ units:
       traits:
         needs:
           hunger: { start: 100 }       # the goblin has hunger and, from above, hygiene
-        builder: { rate: 30 }          # its own: replaces the section's 20
+        builder: { rate: 30 }          # its own rate: replaces the section's 20
 ```
 
-- What an entry writes itself wins: a word, or one key of a word with keys (`needs.hygiene`).
+- What an entry writes itself wins, field by field: writing only a need's `decay` keeps the
+  section's `start` (the rules are under "Named traits and `include`" below).
 - The section's words win over what the entry's `is` chain gives: a unit's section block comes
   before its faction's words.
 - Modifiers add up, as everywhere; a `while` written there holds on every entry of the section,
@@ -166,24 +167,35 @@ units:
       is: orc
       traits:
         include: [ glutton ]
-        needs: { hunger: { start: 50 } } # its own words win: this hunger replaces big_appetite's
+        needs: { hunger: { start: 50 } } # its own start wins; big_appetite's decay still counts
 ```
 
 The rules, all checked by `check` at their line:
-- The entry's own words win over what it includes, a word or a key replaced whole, as a unit type
-  replaces its family's.
-- Two included traits writing the same key (`needs.hunger`) is an error: write that key in the
-  entry itself.
+- **Field by field.** What the entry writes itself wins over what it includes, one field at a time:
+  writing hunger's `start` keeps the `decay` big_appetite gives. The same goes down the `is`
+  chain and from the section's block: a unit writing only a need's `decay` keeps its faction's
+  `start`.
+- **A rate is one value.** `decay: { amount, every }` is written whole: a rate written lower
+  replaces the rate above, never just its `amount`.
+- **A map keyed by ids or names adds up.** `slots: { relic: 1 }` above and `slots: { equipment: 3 }`
+  below hold both; a key written lower replaces that key's number (write `0` to take one away).
+- **Every value ends up whole.** A required field (a need's `start`) can come from any level, but
+  if no level of an entry's chain writes it, that's an error at the nearest place writing the
+  value, said once. It's checked on each entry holding the value: a named trait nothing includes
+  isn't checked until something does.
+- Two included traits writing the same field (`needs.hunger.start`) is an error: write that field
+  in the entry itself. One writing `start` and the other `decay` is fine: they add up.
 - An include can't come back to its own trait, and a word a trait brings must be allowed where it
   lands (`mobile` can't reach a faction through a trait).
 - No word is named `include` or `look`.
 
 To see what an entry ends up with, and where each word comes from:
-`dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each line says its source (its
-own, a named trait, its section's block, or an entry up its `is` chain), and what something nearer the unit replaces
-is marked `replaced`. Values read as you write them, with their units: `start 50 %`, a threshold
-`at_least: 90 %`, a modifier `flat 5 %`. A rate shows what you wrote, then the same per second so
-two rates compare at a glance: `decay 0.5 % every 5 s (0.1 %/s)`. Its time reads in minutes when
+`dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each field is a line of its
+own, with its source (its own, a named trait, its section's block, or an entry up its `is`
+chain), and a field something nearer the unit writes again is marked `replaced`. Values read as
+you write them, with their units: `needs.hunger.start: 50 %`, a threshold `at_least: 90 %`, a
+modifier `flat 5 %`. A rate shows what you wrote, then the same per second so two rates compare at
+a glance: `needs.hunger.decay: 0.5 % every 5 s (0.1 %/s)`. Its time reads in minutes when
 it's a whole number of them, so `every: 60s` shows as `every 1 m`.
 
 ### `modifiers`: changing a stat

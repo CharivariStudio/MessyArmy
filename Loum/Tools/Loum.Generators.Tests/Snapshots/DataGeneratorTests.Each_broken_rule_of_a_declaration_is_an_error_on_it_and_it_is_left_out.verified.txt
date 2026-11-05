@@ -365,6 +365,19 @@
       }
     },
     {
+      Location: File0.cs: (29,41)-(29,50),
+      Message: WideEntry declares 65 fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1221,
+        Title: A section or a word declares at most 64 fields,
+        MessageFormat: {0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (15,72)-(15,85),
       Message: WorldSettings is a one-block section: Spawns is for a section of entries that are things in the world (decision 109),
       Severity: Error,

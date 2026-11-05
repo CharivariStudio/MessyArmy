@@ -158,9 +158,10 @@ public sealed class WordKey<T>
 }
 
 /// <summary>
-/// An entry's <c>traits:</c>: the words written under it that have code (decision 76), with those of the
-/// named traits it includes, its own winning (decision 165), then its section's own block (decision 285)
-/// unless an entry of its own section up its chain holds it.
+/// An entry's words, as it holds them (decision 294): those written under its <c>traits:</c> that
+/// have code (decision 76), with those of the named traits it includes, its own winning (decision
+/// 165), then its section's own block (decision 285), then what its <c>is</c> chain holds, merged
+/// field by field (decision 292), every value whole.
 /// </summary>
 public readonly struct Words
 {
@@ -172,19 +173,19 @@ public readonly struct Words
     internal TraitsData? Data => _data;
 
     /// <summary>
-    /// True when the entry holds the word: itself, through what it includes, or through its
-    /// section's block (decision 285) unless an entry of its own section up its chain holds it.
+    /// True when the entry holds the word: itself, through what it includes, its section's block
+    /// (decision 285) or its <c>is</c> chain (decision 294).
     /// </summary>
     public bool Has<T>()
-        where T : struct, IWordData<T> => _data?.Baked.Find<T>() is not null;
+        where T : struct, IWordData<T> => _data?.Holds.Find<T>() is not null;
 
-    /// <summary>The value of a word holding one value; false when the entry doesn't write it.</summary>
+    /// <summary>The value of a word holding one value, whole; false when the entry doesn't hold it.</summary>
     /// <exception cref="InvalidOperationException">The word is keyed: read it with <see cref="Keyed{T}"/>.</exception>
     public bool TryGet<T>(out T value)
         where T : struct, IWordData<T>
     {
         value = default;
-        if (_data?.Baked.Find<T>() is not { } word)
+        if (_data?.Holds.Find<T>() is not { } word)
             return false;
         if (word.Keyed)
         {
@@ -197,7 +198,7 @@ public readonly struct Words
         return true;
     }
 
-    /// <summary>The values of a keyed word, in the order of its keys; empty when the entry doesn't write it.</summary>
+    /// <summary>The values of a keyed word, in the order of its keys, each whole; empty when the entry doesn't hold it.</summary>
     /// <exception cref="InvalidOperationException">The word holds one value: read it with <see cref="TryGet{T}"/>.</exception>
     public ReadOnlySpan<(WordKey<T> Key, T Data)> Keyed<T>()
         where T : struct, IWordData<T>
@@ -209,7 +210,7 @@ public readonly struct Words
             );
         }
 
-        return _data?.Baked.Find<T>() is { } word ? word.Items : default;
+        return _data?.Holds.Find<T>() is { } word ? word.Items : default;
     }
 }
 
@@ -231,15 +232,25 @@ internal sealed class TraitsData
     public List<(int Trait, SourceRange At)> Includes { get; } = [];
 
     /// <summary>
-    /// Its words with every included trait's, once the load expands them: its own winning, as the
-    /// bake reads them; for an entry, its section's block below them (decision 285) unless an entry
-    /// of its own section up its chain holds it. Null until
-    /// then, and for words that include nothing and hold no block.
+    /// Its level's words with every included trait's, once the load expands them, its own fields
+    /// winning (decision 292); for an entry, its section's block below them (decision 285) unless
+    /// an entry of its own section up its chain holds it; with the level's modifiers and
+    /// <c>while</c>s. Null until then, and for words that include nothing and hold no block.
     /// </summary>
     public TraitsData? Expanded { get; set; }
 
-    /// <summary>What the bake and every reader of the words read: the expanded words, or these.</summary>
+    /// <summary>What a level gives, its modifiers and `while`s among them: the expanded words, or these.</summary>
     public TraitsData Baked => Expanded ?? this;
+
+    /// <summary>
+    /// For an entry: what it holds, its own level's words over its `is` chain's, merged field by
+    /// field (decision 294), every value whole; null for a named trait's or a grant's words.
+    /// Words only: modifiers stay each level's own, stacking up the chain (decision 153).
+    /// </summary>
+    public TraitsData? Held { get; set; }
+
+    /// <summary>What a reader of an entry's words reads: what it holds, or what its level gives.</summary>
+    public TraitsData Holds => Held ?? Baked;
 
     /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
     public WordValues<T>? Find<T>()
@@ -250,12 +261,16 @@ internal sealed class TraitsData
         where T : struct, IWordData<T> => _words.Add(typeof(T), word);
 }
 
-/// <summary>A word's value on one entry: one value, or one per key once the keys are numbered.</summary>
+/// <summary>
+/// A word's value on one entry: one value, or one per key once the keys are numbered; each with
+/// the fields it writes (decision 292: a value written lower wins field by field) and where.
+/// </summary>
 internal sealed class WordValues<T>
     where T : struct, IWordData<T>
 {
-    private readonly List<(string Key, T Data)> _pending = [];
+    private readonly List<(string Key, T Data, ulong Written, SourceRange At)> _pending = [];
     private (WordKey<T> Key, T Data)[] _items = [];
+    private (ulong Written, SourceRange At)[] _itemsWritten = [];
 
     /// <param name="keyed">True for a word with one value per key.</param>
     public WordValues(bool keyed) => Keyed = keyed;
@@ -266,27 +281,44 @@ internal sealed class WordValues<T>
     /// <summary>The value of a word holding one.</summary>
     public T Value { get; set; }
 
+    /// <summary>The fields <see cref="Value"/> writes, a bit per field in the word's order.</summary>
+    public ulong Written { get; set; }
+
+    /// <summary>Where <see cref="Value"/> is written: its word's key; nowhere for the bake's.</summary>
+    public SourceRange At { get; set; }
+
     /// <summary>The values of a keyed word, once its keys are numbered.</summary>
     public (WordKey<T> Key, T Data)[] Items => _items;
 
+    /// <summary>The fields each of <see cref="Items"/> writes and where, in the same order.</summary>
+    public ReadOnlySpan<(ulong Written, SourceRange At)> ItemsWritten => _itemsWritten;
+
     /// <summary>The values of a keyed word as read, by the keys as written.</summary>
-    public IReadOnlyList<(string Key, T Data)> Pending => _pending;
+    public IReadOnlyList<(string Key, T Data, ulong Written, SourceRange At)> Pending => _pending;
 
-    /// <summary>Adds a key's value as read.</summary>
-    public void AddPending(string key, T data) => _pending.Add((key, data));
+    /// <summary>Adds a key's value as read, with the fields it writes and where its key is.</summary>
+    public void AddPending(string key, T data, ulong written, SourceRange at) => _pending.Add((key, data, written, at));
 
-    /// <summary>The values of a keyed word given whole, keys already made: the bake's (decision 114).</summary>
-    public void SetItems((WordKey<T> Key, T Data)[] items)
+    /// <summary>The values of a keyed word given whole, keys already made: the bake's (decision 114), or a merge's.</summary>
+    public void SetItems((WordKey<T> Key, T Data, ulong Written, SourceRange At)[] items)
     {
-        _items = items;
-        Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
+        (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] sorted = [.. items];
+        Array.Sort(sorted, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
+        _items = [.. sorted.AsValueEnumerable().Select(static i => (i.Key, i.Data))];
+        _itemsWritten = [.. sorted.AsValueEnumerable().Select(static i => (i.Written, i.At))];
+    }
+
+    /// <summary>The values of a keyed word with what they write, in the order of the keys.</summary>
+    public (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] All()
+    {
+        var all = new (WordKey<T>, T, ulong, SourceRange)[_items.Length];
+        for (var i = 0; i < all.Length; i++)
+            all[i] = (_items[i].Key, _items[i].Data, _itemsWritten[i].Written, _itemsWritten[i].At);
+        return all;
     }
 
     /// <summary>Gives each value its key once every entry is read, in the order of the keys.</summary>
     /// <param name="keys">The load's one key object per key, by its text.</param>
-    public void Number(IReadOnlyDictionary<string, WordKey<T>> keys)
-    {
-        _items = [.. _pending.AsValueEnumerable().Select(item => (keys[item.Key], item.Data))];
-        Array.Sort(_items, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
-    }
+    public void Number(IReadOnlyDictionary<string, WordKey<T>> keys) =>
+        SetItems([.. _pending.AsValueEnumerable().Select(item => (keys[item.Key], item.Data, item.Written, item.At))]);
 }

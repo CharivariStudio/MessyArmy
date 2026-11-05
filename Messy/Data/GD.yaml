@@ -6,8 +6,11 @@
 # Sections
 # - A section of entries writes them under `types:` (decision 285). Beside it, `look_schema:`
 #   (what each entry shows) and `traits:`, the section's own words, which every entry of the
-#   section holds, just above the entry in its chain: an entry writing the same word replaces it,
-#   and modifiers add up.
+#   section holds, just above the entry in its chain.
+# - What a level writes itself wins, field by field (decisions 278 and 292 to 294): a unit writing
+#   only a need's `decay` keeps the `start` its section's block or its chain gives. A rate is one
+#   value, written whole; a map keyed by ids or names merges key by key. Every entry's words end up
+#   whole: a required field no level of its chain writes is an error. Modifiers add up.
 #     units:
 #       look_schema: { ... }
 #       traits: { builder: { rate: 20 } }     # every unit
@@ -492,12 +495,14 @@ units:
     description: text
     icon: texture
 
-  traits:                         # every unit's (decision 285); a unit writing one of these again replaces it
+  traits:                         # every unit's (decision 285); what a unit writes itself wins, field by field (decision 292)
     builder: { rate: 20 }                       # construction points per second
     slots: { equipment: 3 }
     harvester: { rate: 20 }                     # harvest points per second; TODO: value
-    needs:                                      # all in %, 0-100
+    needs:                                      # all in %, 0-100; a unit writes only what differs, field by field (decision 292)
+      happiness: { start: 50 }
       hygiene: { start: 100, decay: { amount: 1, every: 10s } }      # TODO: rate
+      joy: { start: 100 }                       # each unit its own decay
 
   types:
     skeleton:
@@ -512,7 +517,7 @@ units:
         respawn: { max_deaths: 3 }
         needs:
           happiness: { start: 100 }
-          joy: { start: 100, decay: { amount: 1, every: 5s } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
+          joy: { decay: { amount: 1, every: 5s } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
         carrier: { weight: 20 }                     # max load; TODO: value
 
     goblin:
@@ -525,10 +530,9 @@ units:
         combatant: { attack: 10 }
         mobile: { speed: 2.5 }
         needs:
-          happiness: { start: 50 }
           hunger: { start: 100, decay: { amount: 0.5, every: 5s } }
           sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { start: 100, decay: { amount: 0.5, every: 10s } }       # TODO: rate
+          joy: { decay: { amount: 0.5, every: 10s } }       # TODO: rate
           heat: { start: 50, decay: { amount: 0.5, every: 10s } }       # TODO: rate; weather?
         carrier: { weight: 20 }
         digests: { after: 1m, waste: poop }         # TODO: value
@@ -543,10 +547,9 @@ units:
         combatant: { attack: 15 }
         mobile: { speed: 1.5 }
         needs:
-          happiness: { start: 50 }
           hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
           sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { start: 100, decay: { amount: 0.5, every: 10s } }
+          joy: { decay: { amount: 0.5, every: 10s } }
           heat: { start: 50, decay: { amount: 0.5, every: 10s } }
         carrier: { weight: 40 }
         digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
@@ -561,10 +564,9 @@ units:
         combatant: { attack: 15 }
         mobile: { speed: 1.5 }
         needs:
-          happiness: { start: 50 }
           hunger: { start: 100, decay: { amount: 1, every: 5s } }       # eats twice as fast
           sleep: { start: 100, decay: { amount: 0.5, every: 5s } }
-          joy: { start: 100, decay: { amount: 0.5, every: 10s } }
+          joy: { decay: { amount: 0.5, every: 10s } }
           heat: { start: 50, decay: { amount: 0.5, every: 10s } }
         carrier: { weight: 40 }
         digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?

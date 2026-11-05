@@ -61,14 +61,23 @@ public delegate void WordBaker<T>(in T data, WordBake bake)
 public abstract class SectionShape
 {
     /// <exception cref="ArgumentException">
-    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or
-    /// <paramref name="scope"/> isn't a word a scope can be (decision 208; LOUM1220).
+    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204),
+    /// <paramref name="scope"/> isn't a word a scope can be (decision 208; LOUM1220), or there are
+    /// more than <see cref="MaxFields"/> fields (LOUM1221).
     /// </exception>
     private protected SectionShape(string key, bool single, Type type, IReadOnlyList<FieldShape> fields, string? scope)
     {
         ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(fields);
         if (!DataKeys.IsSnakeCase(key))
             throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (fields.Count > MaxFields)
+        {
+            throw new ArgumentException(
+                $"`{key}` declares {fields.Count} fields: at most {MaxFields}.",
+                nameof(fields)
+            );
+        }
         if (scope is not null && (single || !DataKeys.IsSnakeCase(scope) || IsLoumScope(scope)))
         {
             throw new ArgumentException(
@@ -82,6 +91,9 @@ public abstract class SectionShape
         Fields = fields;
         Scope = scope;
     }
+
+    /// <summary>The most fields a section or a word declares: the reader marks those written in one 64-bit word (decision 292).</summary>
+    internal const int MaxFields = 64;
 
     /// <summary>The scopes Loum names itself (decision 205): no section takes them.</summary>
     internal static bool IsLoumScope(string word) => word is "self" or "type" or "camp";
@@ -164,8 +176,9 @@ public sealed class SectionShape<T> : SectionShape
 public abstract class WordShape
 {
     /// <exception cref="ArgumentException">
-    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), or is
-    /// `include`, `look`, `modifiers` or `while` (decisions 152, 167 and 196; LOUM1219).
+    /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), is
+    /// `include`, `look`, `modifiers` or `while` (decisions 152, 167 and 196; LOUM1219), or there
+    /// are more than <see cref="SectionShape.MaxFields"/> fields (LOUM1221).
     /// </exception>
     private protected WordShape(
         string key,
@@ -177,8 +190,16 @@ public abstract class WordShape
     )
     {
         ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(fields);
         if (!DataKeys.IsSnakeCase(key))
             throw new ArgumentException(DataKeys.Refusal(key), nameof(key));
+        if (fields.Count > SectionShape.MaxFields)
+        {
+            throw new ArgumentException(
+                $"`{key}` declares {fields.Count} fields: at most {SectionShape.MaxFields}.",
+                nameof(fields)
+            );
+        }
         Key = key;
         KeyedBy = keyedBy;
         On = on;
@@ -232,9 +253,15 @@ public abstract class WordShape
 
     /// <summary>
     /// Bakes the word's values on one entry, if it writes the word, through <paramref name="bake"/>:
-    /// once, or once per key with that key's entity from <paramref name="keyEntities"/>.
+    /// once, or once per key with that key's entity from <paramref name="keyEntities"/>; only the
+    /// word, or the keys, <paramref name="only"/> writes, when given.
     /// </summary>
-    internal abstract void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities);
+    internal abstract void Bake(
+        TraitsData traits,
+        WordBake bake,
+        IReadOnlyList<Ecs.Entity> keyEntities,
+        TraitsData? only = null
+    );
 
     /// <summary>Writes the word's values on one entry, if it writes the word, as lines of the dump under <paramref name="path"/>.</summary>
     internal abstract void Dump(TraitsData traits, string path, DataDump dump);
@@ -242,10 +269,33 @@ public abstract class WordShape
     /// <summary>The word's values on one entry as the bake's C# (<c>builder.Word(...)</c>), or null when it doesn't write the word.</summary>
     internal abstract string? Code(TraitsData traits, ContentCode code);
 
-    /// <summary>What the word writes on these words: each key's place, or -1 for a word holding one value; nothing when it isn't there.</summary>
-    internal abstract IEnumerable<int> Writes(TraitsData traits);
+    /// <summary>
+    /// What the word writes on these words: each value, by its key's place (-1 for a word holding
+    /// one value) with field -1, then each field it writes, by its place (decision 292); nothing
+    /// when it isn't there.
+    /// </summary>
+    internal abstract IEnumerable<(int Key, int Field)> Writes(TraitsData traits);
 
-    /// <summary>Adds to <paramref name="into"/> what <paramref name="from"/> writes of the word and it doesn't yet: the earlier wins (decision 165).</summary>
+    /// <summary>
+    /// Gives each value of what an entry holds (<paramref name="held"/>, its chain merged) that no
+    /// level writes a required field of (decision 292): the nearest place writing the value, its
+    /// path (<c>needs.hunger</c>) and the field's name.
+    /// </summary>
+    /// <param name="keyNames">The word's keys, by their place: the load's.</param>
+    internal abstract void CheckWhole(
+        TraitsData held,
+        IReadOnlyList<string> keyNames,
+        Action<SourceRange, string, string> missing
+    );
+
+    /// <summary>A field's name, by its place: <c>start</c>.</summary>
+    internal string FieldName(int field) => Fields[field].Name;
+
+    /// <summary>
+    /// Merges what <paramref name="from"/>, written further up, writes of the word into
+    /// <paramref name="into"/>, field by field: each field <paramref name="into"/> writes wins
+    /// (decisions 165 and 292), a map keyed by ids or names merging key by key (decision 293).
+    /// </summary>
     internal abstract void Fill(TraitsData into, TraitsData from);
 }
 
@@ -286,17 +336,19 @@ public sealed class WordShape<T> : WordShape
 
     internal override void Read(DataPair word, TraitsData traits, DataReader reader)
     {
-        var values = new WordValues<T>(KeyedBy is not null);
+        var values = new WordValues<T>(KeyedBy is not null) { At = word.Key.Range };
         if (KeyedBy is null)
         {
-            values.Value = reader.ReadFields(word.Key, word.Value, TypedFields, Key, Key);
+            values.Value = reader.ReadWordFields(word.Key, word.Value, TypedFields, Key, Key, out var written);
+            values.Written = written;
         }
         else if (word.Value is DataMap keys)
         {
             foreach (var (key, fields) in keys.Pairs)
             {
                 DataKeys.Check(key, reader.Diagnostics); // decision 131
-                values.AddPending(key.Text, reader.ReadFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}"));
+                var data = reader.ReadWordFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}", out var written);
+                values.AddPending(key.Text, data, written, key.Range);
             }
         }
         else if (word.Value is not DataValue { IsNull: true })
@@ -309,11 +361,45 @@ public sealed class WordShape<T> : WordShape
         traits.Add(values);
     }
 
-    internal override IEnumerable<int> Writes(TraitsData traits)
+    internal override IEnumerable<(int Key, int Field)> Writes(TraitsData traits)
     {
         if (traits.Find<T>() is not { } word)
             return [];
-        return word.Keyed ? word.Items.AsValueEnumerable().Select(static item => item.Key.Index).ToArray() : [-1];
+        var writes = new List<(int, int)>();
+        if (!word.Keyed)
+        {
+            Each(-1, word.Written);
+            return writes;
+        }
+        var items = word.Items;
+        for (var i = 0; i < items.Length; i++)
+            Each(items[i].Key.Index, word.ItemsWritten[i].Written);
+        return writes;
+
+        void Each(int key, ulong written)
+        {
+            writes.Add((key, -1));
+            for (var f = 0; f < TypedFields.Count; f++)
+            {
+                if ((written & (1UL << f)) != 0)
+                    writes.Add((key, f));
+            }
+        }
+    }
+
+    // Decision 292: `near` keeps every field it writes and takes the others `above` writes (a map
+    // keyed by ids or names merging key by key, decision 293); where `near` is written stays.
+    private ulong Merge(ref T near, ulong nearWritten, in T above, ulong aboveWritten)
+    {
+        for (var f = 0; f < TypedFields.Count; f++)
+        {
+            var bit = 1UL << f;
+            if ((aboveWritten & bit) == 0)
+                continue;
+            TypedFields[f].Merge(ref near, in above, (nearWritten & bit) != 0);
+            nearWritten |= bit;
+        }
+        return nearWritten;
     }
 
     internal override void Fill(TraitsData into, TraitsData from)
@@ -324,20 +410,70 @@ public sealed class WordShape<T> : WordShape
         if (!word.Keyed)
         {
             if (have is null)
-                into.Add(new WordValues<T>(keyed: false) { Value = word.Value });
+            {
+                into.Add(
+                    new WordValues<T>(keyed: false)
+                    {
+                        Value = word.Value,
+                        Written = word.Written,
+                        At = word.At,
+                    }
+                );
+                return;
+            }
+            var value = have.Value;
+            var above = word.Value;
+            have.Written = Merge(ref value, have.Written, in above, word.Written);
+            have.Value = value;
             return;
         }
-        var items = have?.Items ?? [];
-        var added = word
-            .Items.AsValueEnumerable()
-            .Where(item => !items.AsValueEnumerable().Any(kept => kept.Key.Index == item.Key.Index))
-            .ToArray();
+        List<(WordKey<T> Key, T Data, ulong Written, SourceRange At)> merged = [.. have?.All() ?? []];
+        foreach (var (key, data, written, at) in word.All())
+        {
+            var kept = merged.FindIndex(item => item.Key.Index == key.Index);
+            if (kept < 0)
+            {
+                merged.Add((key, data, written, at));
+                continue;
+            }
+            var near = merged[kept];
+            var value = near.Data;
+            var nearWritten = Merge(ref value, near.Written, in data, written);
+            merged[kept] = (near.Key, value, nearWritten, near.At);
+        }
         if (have is null)
         {
-            have = new WordValues<T>(keyed: true);
+            have = new WordValues<T>(keyed: true) { At = word.At };
             into.Add(have);
         }
-        have.SetItems([.. items, .. added]);
+        have.SetItems([.. merged]);
+    }
+
+    internal override void CheckWhole(
+        TraitsData held,
+        IReadOnlyList<string> keyNames,
+        Action<SourceRange, string, string> missing
+    )
+    {
+        if (held.Find<T>() is not { } word)
+            return;
+        if (!word.Keyed)
+        {
+            Check(Key, word.Written, word.At);
+            return;
+        }
+        var items = word.Items;
+        for (var i = 0; i < items.Length; i++)
+            Check($"{Key}.{keyNames[items[i].Key.Index]}", word.ItemsWritten[i].Written, word.ItemsWritten[i].At);
+
+        void Check(string path, ulong written, SourceRange at)
+        {
+            for (var f = 0; f < TypedFields.Count; f++)
+            {
+                if (TypedFields[f].Required && (written & (1UL << f)) == 0)
+                    missing(at, path, TypedFields[f].Name);
+            }
+        }
     }
 
     internal override WordKeys NumberKeys(IReadOnlyList<TraitsData> all)
@@ -349,7 +485,7 @@ public sealed class WordShape<T> : WordShape
         {
             if (traits.Find<T>() is { } word)
             {
-                foreach (var (key, _) in word.Pending)
+                foreach (var (key, _, _, _) in word.Pending)
                     names.Add(key);
             }
         }
@@ -364,9 +500,17 @@ public sealed class WordShape<T> : WordShape
         return new WordKeys(ordered, objects);
     }
 
-    internal override void Bake(TraitsData traits, WordBake bake, IReadOnlyList<Ecs.Entity> keyEntities)
+    internal override void Bake(
+        TraitsData traits,
+        WordBake bake,
+        IReadOnlyList<Ecs.Entity> keyEntities,
+        TraitsData? only = null
+    )
     {
         if (Baker is null || traits.Find<T>() is not { } word)
+            return;
+        var given = only is null ? word : only.Find<T>();
+        if (given is null)
             return;
         if (!word.Keyed)
         {
@@ -375,9 +519,14 @@ public sealed class WordShape<T> : WordShape
             return;
         }
         foreach (ref readonly var item in word.Items.AsSpan())
-            bake.Run(Baker, in item.Data, keyEntities[item.Key.Index]);
+        {
+            var key = item.Key.Index;
+            if (given.Items.AsValueEnumerable().Any(g => g.Key.Index == key))
+                bake.Run(Baker, in item.Data, keyEntities[key]);
+        }
     }
 
+    // Decision 292: the fields a value writes, as written; none it doesn't, whatever its default.
     internal override void Dump(TraitsData traits, string path, DataDump dump)
     {
         if (traits.Find<T>() is not { } word)
@@ -386,20 +535,29 @@ public sealed class WordShape<T> : WordShape
         {
             dump.Entry(path);
             var value = word.Value;
-            foreach (var field in TypedFields)
-                field.Dump(in value, path, dump);
+            DumpWritten(in value, word.Written, path, dump);
             return;
         }
         dump.Entry(path); // written with no key at all is still written
-        foreach (ref readonly var item in word.Items.AsSpan())
+        var items = word.Items;
+        for (var i = 0; i < items.Length; i++)
         {
-            var at = $"{path}.{DataDump.Key(dump.Data.Key(item.Key))}";
+            var at = $"{path}.{DataDump.Key(dump.Data.Key(items[i].Key))}";
             dump.Entry(at);
-            foreach (var field in TypedFields)
-                field.Dump(in item.Data, at, dump);
+            DumpWritten(in items[i].Data, word.ItemsWritten[i].Written, at, dump);
         }
     }
 
+    private void DumpWritten(in T value, ulong written, string path, DataDump dump)
+    {
+        for (var f = 0; f < TypedFields.Count; f++)
+        {
+            if ((written & (1UL << f)) != 0)
+                TypedFields[f].Dump(in value, path, dump);
+        }
+    }
+
+    // The bake gives each value with the fields it writes (decision 292), so the builder merges as the load does.
     internal override string? Code(TraitsData traits, ContentCode code)
     {
         if (traits.Find<T>() is not { } word)
@@ -407,12 +565,28 @@ public sealed class WordShape<T> : WordShape
         if (!word.Keyed)
         {
             var value = word.Value;
-            return $"{ContentCode.Builder}.Word({code.Struct(in value, TypedFields)})";
+            return $"{ContentCode.Builder}.Word({code.Struct(in value, TypedFields)}, {Mask(word.Written)})";
         }
         var items = new List<string>();
-        foreach (ref readonly var item in word.Items.AsSpan())
-            items.Add($"({code.Key(item.Key)}, {code.Struct(in item.Data, TypedFields)})");
+        var all = word.All();
+        foreach (var (key, data, written, _) in all)
+            items.Add($"({code.Key(key)}, {code.Struct(in data, TypedFields)}, {Mask(written)})");
         return $"{ContentCode.Builder}.Keyed<{ContentCode.TypeName(typeof(T))}>([{string.Join(", ", items)}])";
+    }
+
+    private static string Mask(ulong written) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"0x{written:X}UL");
+
+    /// <summary>The fields <paramref name="value"/> holds, as the bake's builder takes a value given whole.</summary>
+    internal ulong SetFields(in T value)
+    {
+        ulong written = 0;
+        for (var f = 0; f < TypedFields.Count; f++)
+        {
+            if (TypedFields[f].IsSet(in value))
+                written |= 1UL << f;
+        }
+        return written;
     }
 }
 

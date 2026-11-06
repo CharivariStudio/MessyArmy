@@ -24,6 +24,8 @@ public sealed class GameDataBuilder
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
     private readonly Dictionary<Type, TraitsData> _blocks = [];
+    private readonly Dictionary<(Type Section, int Index), TraitsData> _shared = [];
+    private readonly Dictionary<Type, TraitsData> _sharedBlocks = [];
     private readonly HashSet<TraitsData> _placed = new(ReferenceEqualityComparer.Instance); // traits given an entry or a block: each to one (decision 294's Held is its own)
     private readonly HashSet<(Type Section, int Index)> _given = [];
     private readonly HashSet<(Type Section, int Index)> _looked = [];
@@ -98,24 +100,38 @@ public sealed class GameDataBuilder
         Open();
         var table = Own(id);
         OwnsIds(in entry, T.Shape.TypedFields, $"{T.Shape.Key}.{table.Keys[id.Index]}");
-        var given = T
-            .Shape.TypedFields.AsValueEnumerable()
-            .Select(field => field.TraitsOf(in entry))
-            .FirstOrDefault(static t => t is not null);
-        if (given is not null && !ReferenceEquals(given.Owner, this))
+        // Its traits and its shared block (decision 327), each this builder's and given to it alone.
+        TraitsData[] given =
+        [
+            .. T
+                .Shape.TypedFields.AsValueEnumerable()
+                .Where(static field => field.HoldsTraits || field.HoldsShared)
+                .Select(field => field.TraitsOf(in entry))
+                .Where(static t => t is not null)
+                .Select(static t => t!), // !: the nulls are left out above
+        ];
+        foreach (var block in given)
         {
-            throw new ArgumentException(
-                $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s traits aren't this builder's: make them with its Traits.",
-                nameof(entry)
-            );
+            if (!ReferenceEquals(block.Owner, this))
+            {
+                throw new ArgumentException(
+                    $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s traits aren't this builder's: make them with its Traits.",
+                    nameof(entry)
+                );
+            }
+            // Decision 294: an entry's traits hold what it holds, its chain merged: never another's too.
+            if (_placed.Contains(block) || given.AsValueEnumerable().Count(b => ReferenceEquals(b, block)) > 1)
+            {
+                throw new ArgumentException(
+                    $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s traits are given already: make each block with its own Traits.",
+                    nameof(entry)
+                );
+            }
         }
-        // Decision 294: an entry's traits hold what it holds, its chain merged: never another's too.
-        if (given is not null && _placed.Contains(given))
+        foreach (var field in T.Shape.TypedFields)
         {
-            throw new ArgumentException(
-                $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s traits are given already: make each entry's with its own Traits.",
-                nameof(entry)
-            );
+            if (field.HoldsShared && field.TraitsOf(in entry) is { } sharedBlock)
+                HoldsShareable(sharedBlock, $"`{T.Shape.Key}.{table.Keys[id.Index]}`'s shared block", nameof(entry));
         }
         // Recorded only once every check passed: a refused entry is still not given.
         if (!_given.Add((typeof(T), id.Index)))
@@ -125,14 +141,16 @@ public sealed class GameDataBuilder
                 nameof(id)
             );
         }
-        if (given is not null)
-            _placed.Add(given);
+        foreach (var block in given)
+            _placed.Add(block);
 
-        var (link, traits) = table.Set(id.Index, in entry);
+        var (link, traits, shared) = table.Set(id.Index, in entry);
         if (link is { } at)
             _links[(typeof(T), id.Index)] = (at.Section, at.Index, default);
         if (traits is not null)
             _traits[(typeof(T), id.Index)] = traits;
+        if (shared is not null)
+            _shared[(typeof(T), id.Index)] = shared;
     }
 
     /// <summary>A section's own block of traits (decision 285), which each of its entries holds.</summary>
@@ -167,6 +185,64 @@ public sealed class GameDataBuilder
         if (!_blocks.TryAdd(typeof(T), data))
             throw new ArgumentException($"`{T.Shape.Key}`'s block is given twice.", nameof(traits));
         _placed.Add(data);
+    }
+
+    /// <summary>A section's own shared block (decisions 285 and 327), which each of its entries' types holds as its own.</summary>
+    /// <exception cref="ArgumentException">The traits aren't this builder's or were given elsewhere already, or the section's shared block is given twice.</exception>
+    /// <exception cref="InvalidOperationException">The section isn't the game's, or its entries have no shared side (no <c>Shared</c> field).</exception>
+    public void SharedBlock<T>(TraitBlock traits)
+        where T : struct, ISectionData<T>
+    {
+        Open();
+        if (!_shapes.Sections.AsValueEnumerable().Contains(T.Shape))
+            throw new InvalidOperationException($"{typeof(T).Name} isn't among the game's sections.");
+        if (!T.Shape.HoldsShared)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` has no shared side: its entries declare no `Shared` field (decision 327)."
+            );
+        }
+        if (traits.Data is not { } data || !ReferenceEquals(data.Owner, this))
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}`'s shared block isn't this builder's: make it with its Traits.",
+                nameof(traits)
+            );
+        }
+        if (_placed.Contains(data))
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}`'s shared block's traits are given already: make them with their own Traits.",
+                nameof(traits)
+            );
+        }
+        HoldsShareable(data, $"`{T.Shape.Key}`'s shared block", nameof(traits));
+        if (!_sharedBlocks.TryAdd(typeof(T), data))
+            throw new ArgumentException($"`{T.Shape.Key}`'s shared block is given twice.", nameof(traits));
+        _placed.Add(data);
+    }
+
+    // Decisions 316 and 327: a shared block holds what the reader reads there, averages for now;
+    // a type's own `include`s and `while`s come with e1-0c, its other traits with e1-0d.
+    private void HoldsShareable(TraitsData shared, string what, string parameter)
+    {
+        if (shared.Includes.Count > 0 || shared.Whiles.Count > 0)
+        {
+            throw new ArgumentException(
+                $"{what} holds an `include` or a `while`: a type's own come with e1-0c (decisions 272 and 287).",
+                parameter
+            );
+        }
+        foreach (var shape in _shapes.TraitShapes)
+        {
+            if (!shape.ReadInShared && shape.Has(shared))
+            {
+                throw new ArgumentException(
+                    $"{what} holds `{shape.Key}`: a shared block holds averages only, for now (decision 316).",
+                    parameter
+                );
+            }
+        }
     }
 
     /// <summary>An entry's look values (decision 100): each field, its type's name (<c>text</c>), its value.</summary>
@@ -721,6 +797,8 @@ public sealed class GameDataBuilder
             _links,
             _traits,
             _blocks,
+            _shared,
+            _sharedBlocks,
             _looks,
             (int)sim.TicksPerSecond
         );

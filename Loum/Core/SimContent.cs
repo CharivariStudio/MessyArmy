@@ -305,7 +305,7 @@ internal sealed class SimContent
         }
 
         content.StatKeys = bake.StatKeys;
-        content.WatchAverages(world);
+        content.DeclareAverages(world);
         content.Views = content.BuildViews(world);
 
         return content;
@@ -392,12 +392,16 @@ internal sealed class SimContent
     }
 
     /// <summary>
-    /// A template's average watched in a gauge (decision 197): the companion holding it, the
-    /// gauge's place among <see cref="GaugeInfos"/>, and the entry it's of.
+    /// A template's average of a gauge's stat (decisions 310 and 313 to 315): the companion holding
+    /// it, the gauge's place among <see cref="GaugeInfos"/>, the entry it's of, and how it counts:
+    /// every unit below it once, or each template directly below it once (the default).
     /// </summary>
-    internal sealed record AverageInfo(Entity Companion, int Gauge, Type Section, int Index);
+    internal sealed record AverageInfo(Entity Companion, int Gauge, Type Section, int Index, bool ByUnits = false);
 
-    /// <summary>Every watched average, in the order the data's <c>while</c>s first read them.</summary>
+    /// <summary>
+    /// Every template's average, deepest templates first so each is taken after those it's made
+    /// of, then in the data's order (D2).
+    /// </summary>
     public IReadOnlyList<AverageInfo> Averages { get; private set; } = [];
 
     /// <summary>
@@ -408,8 +412,16 @@ internal sealed class SimContent
     /// </summary>
     /// <param name="Slots">Each companion's slot, as a unit type: every companion, in the data's order.</param>
     /// <param name="Feeding">By gauge and slot: the type's units count in an average of the gauge.</param>
-    /// <param name="Rollup">By place in <see cref="Averages"/>: the slots of the types whose chain holds its template.</param>
-    internal sealed record AverageTypes(IReadOnlyDictionary<Entity, int> Slots, bool[][] Feeding, int[][] Rollup);
+    /// <param name="Rollup">By place in <see cref="Averages"/>: the slots of the types whose chain holds its template, for one counting every unit.</param>
+    /// <param name="Own">By place in <see cref="Averages"/>: its template's own slot, its own units (a unit type's), one of what it averages.</param>
+    /// <param name="Children">By place in <see cref="Averages"/>: the averages of the same gauge of the templates directly below it, taken before it (decision 313).</param>
+    internal sealed record AverageTypes(
+        IReadOnlyDictionary<Entity, int> Slots,
+        bool[][] Feeding,
+        int[][] Rollup,
+        int[] Own,
+        int[][] Children
+    );
 
     /// <summary>How the threshold pass sums the watched averages; null when none is watched.</summary>
     public AverageTypes? Types { get; private set; }
@@ -434,55 +446,52 @@ internal sealed class SimContent
         return grantable;
     }
 
-    // Decision 197: an average is watched when a `while` reads its zones at a template's scope, a
-    // zone's trait (`has: furious, scope: faction`) or a range of them (`min: tense, scope:
-    // faction`): on each template the `while`'s holders reach there, or the one a named scope
-    // names. Each starts with no zone on its companion (decision 239).
-    private void WatchAverages(World world)
+    // Decisions 310 and 313 to 315: each template's averages as the data declares them, of a stat
+    // with zones (decision 330), deepest templates first; each starts with no zone on its
+    // companion (decision 239).
+    private void DeclareAverages(World world)
     {
-        var averages = new List<AverageInfo>();
-        var grantable = Grantable();
-        foreach (var info in Whiles.Written)
+        var averages = new List<(AverageInfo Info, int Depth, int Order)>();
+        var gauges = _data.Gauges;
+        foreach (var table in _data.Tables) // D2: the data's order
         {
-            if (info.Rule is not { } rule)
+            if (!HasCompanions(table))
                 continue;
-            var (section, index) = info.Writer;
-            var carrier = Carrier(section, index);
-            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
-            foreach (var op in rule.When)
+            for (var i = 0; i < table.Keys.Count; i++)
             {
-                // A threshold at a template's scope (`stat: ..., below: 20, scope: faction`) has no user
-                // in the data yet (decision 242's c1d): the loader reports it as not in the sim, unwatched.
-                var trait = op.Code switch
+                foreach (var (stat, by) in _data.AveragesOf(table.Shape.Type, i))
                 {
-                    ConditionCode.Has => op.Trait,
-                    ConditionCode.Zones => Math.Max(op.Range.Min, op.Range.Max), // either bound's zone: one gauge
-                    _ => -1,
-                };
-                if (op.Scope is not { } scope || ZoneOf(trait) is not { } gauge)
-                    continue;
-                foreach (var entry in Reached(scope, carrier, anywhere))
-                {
-                    var average = new AverageInfo(
-                        Companion(entry.Section, entry.Index),
+                    var gauge = -1;
+                    for (var g = 0; g < gauges.Length && gauge < 0; g++)
+                    {
+                        if (gauges[g].Index == stat)
+                            gauge = g;
+                    }
+                    if (gauge < 0)
+                        continue; // a stat with no zones: left out at load (decision 330)
+                    var info = new AverageInfo(
+                        Companion(table.Shape.Type, i),
                         gauge,
-                        entry.Section,
-                        entry.Index
+                        table.Shape.Type,
+                        i,
+                        by == AverageBy.Units
                     );
-                    if (!averages.Contains(average))
-                        averages.Add(average);
+                    averages.Add((info, Chain(_data, table.Shape.Type, i).Count, averages.Count));
                 }
             }
         }
-        foreach (var average in averages)
+        // D5: deepest first, then the data's order among templates as deep.
+        averages.Sort(static (a, b) => a.Depth != b.Depth ? b.Depth.CompareTo(a.Depth) : a.Order.CompareTo(b.Order));
+        var ordered = averages.AsValueEnumerable().Select(static a => a.Info).ToArray();
+        foreach (var average in ordered)
             world.Set(average.Companion, GaugeInfos[average.Gauge].Gauge, TemplateAverage.Empty);
-        Averages = averages;
-        Types = averages.Count == 0 ? null : TypesOf(averages);
+        Averages = ordered;
+        Types = ordered.Length == 0 ? null : TypesOf(ordered);
     }
 
     // Decision 258: a slot per companion, each a unit type; an average rolls up the types whose
     // chain holds its template, and a type feeds a gauge when one of the gauge's averages rolls it up.
-    private AverageTypes TypesOf(List<AverageInfo> averages)
+    private AverageTypes TypesOf(AverageInfo[] averages)
     {
         var slots = new Dictionary<Entity, int>();
         var chains = new List<List<(Type Section, int Index)>>();
@@ -496,70 +505,36 @@ internal sealed class SimContent
                 chains.Add(Chain(_data, table.Shape.Type, i));
             }
         }
-        var rollup = new int[averages.Count][];
+        var rollup = new int[averages.Length][];
+        var own = new int[averages.Length];
+        var children = new int[averages.Length][];
         var feeding = new bool[GaugeInfos.Count][];
         for (var g = 0; g < feeding.Length; g++)
             feeding[g] = new bool[chains.Count];
-        for (var a = 0; a < averages.Count; a++)
+        for (var a = 0; a < averages.Length; a++)
         {
             var template = (averages[a].Section, averages[a].Index);
             rollup[a] = [.. ValueEnumerable.Range(0, chains.Count).Where(t => chains[t].Contains(template))];
             foreach (var slot in rollup[a])
                 feeding[averages[a].Gauge][slot] = true;
         }
-        return new AverageTypes(slots, feeding, rollup);
-    }
-
-    // The gauge one of whose zones holds this trait, its own or one it includes (a unit in serene
-    // holds `calmness` when serene includes it), or null for a trait no zone holds.
-    private int? ZoneOf(int trait)
-    {
-        if (trait < 0)
-            return null;
-        for (var g = 0; g < GaugeInfos.Count; g++)
+        // Decision 313: what each average is made of, its own units and the templates directly below.
+        for (var a = 0; a < averages.Length; a++)
         {
-            if (GaugeInfos[g].ZoneTraits.AsSpan().Contains(trait))
-                return g;
-            foreach (var mask in GaugeInfos[g].ZoneMasks)
-            {
-                if (TraitBits.Test(mask, trait))
-                    return g;
-            }
+            var (gauge, section, index) = (averages[a].Gauge, averages[a].Section, averages[a].Index);
+            own[a] = slots[averages[a].Companion];
+            children[a] =
+            [
+                .. ValueEnumerable
+                    .Range(0, averages.Length)
+                    .Where(c =>
+                        averages[c].Gauge == gauge
+                        && _data.TryBase(averages[c].Section, averages[c].Index, out var above)
+                        && above == (section, index)
+                    ),
+            ];
         }
-        return null;
-    }
-
-    // The entries a scope reaches from the holders of a `while` carried by `carrier` (decision
-    // 220's holders: prefabs below the entry writing it, or including the trait carrying it, every
-    // prefab when that trait can be granted in play), in the data's order; a named scope, its
-    // entry alone. A holder whose chain lacks the scope's section reaches none (decision 241).
-    private List<(Type Section, int Index)> Reached(WhileScope scope, int carrier, bool anywhere)
-    {
-        var reached = new List<(Type Section, int Index)>();
-        if (scope.Kind == WhileScope.ScopeKind.Named)
-        {
-            if (_companions.ContainsKey(scope.Section!)) // !: a named scope names its section
-                reached.Add((scope.Section!, scope.Index));
-            return reached;
-        }
-        if (scope.Kind is not (WhileScope.ScopeKind.Relative or WhileScope.ScopeKind.Type))
-            return reached;
-        foreach (var table in _data.Tables)
-        {
-            if (!HasCompanions(table))
-                continue;
-            for (var i = 0; i < table.Keys.Count; i++)
-            {
-                var prefab = _prefabs[table.Shape.Type][i];
-                if (!anywhere && (carrier < 0 || !TraitBits.Test(_templates[prefab], carrier)))
-                    continue;
-                var chain = Chain(_data, table.Shape.Type, i);
-                var at = scope.Kind == WhileScope.ScopeKind.Type ? 0 : chain.FindIndex(e => e.Section == scope.Section);
-                if (at >= 0 && !reached.Contains(chain[at]))
-                    reached.Add(chain[at]);
-            }
-        }
-        return reached;
+        return new AverageTypes(slots, feeding, rollup, own, children);
     }
 
     /// <summary>

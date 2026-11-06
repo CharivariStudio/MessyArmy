@@ -25,6 +25,7 @@ public sealed class WhileEvaluationTests
           types:
             brute: { traits: { while: [ WHILE ] } }
         factions:
+          shared: { average: [ calm.value ] } # each faction's average of calm, read at `scope: faction` (decision 310)
           types:
             orc: { is: brute, traits: {} }
             elf: { is: brute, traits: {} }
@@ -237,7 +238,7 @@ public sealed class WhileEvaluationTests
     [InlineData("{ min: tense }", true)]
     [InlineData("{ max: tense }", false)]
     [InlineData("[ { is: factions.orc }, { any: [ { has: raging }, { min: serene } ] } ]", true)]
-    [InlineData("{ has: serene, scope: faction }", true)] // orc's average of calm, 70: serene (decisions 197 and 238)
+    [InlineData("{ has: serene, scope: faction }", true)] // orc's average of calm, 70: serene (decisions 238 and 310)
     [InlineData("{ has: raging, scope: faction }", false)]
     [InlineData("{ stat: calm.value, at_least: 10 }", true)] // a threshold (decision 217)
     [InlineData("{ stat: calm.value, below: 60 }", false)]
@@ -963,8 +964,7 @@ public sealed class WhileEvaluationTests
         string whiles = "{ when: { has: raging }, grants: { include: [b] } }"
     ) =>
         TestSims.Load(
-            Build(whiles)
-                .Replace($"{section}:\n  types:", $"{section}:\n  traits: {block}\n  types:", StringComparison.Ordinal)
+            Build(whiles).Replace($"\n{section}:\n", $"\n{section}:\n  traits: {block}\n", StringComparison.Ordinal)
         );
 
     private static Sim Both(GameData data) =>

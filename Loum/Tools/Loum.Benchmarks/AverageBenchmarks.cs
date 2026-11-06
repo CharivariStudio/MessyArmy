@@ -74,7 +74,11 @@ public class AverageBenchmarks
                 ],
                 [
                     [0],
-                ]
+                ],
+                [0], // its own units
+                [
+                    [],
+                ] // nothing below it
             ),
             averageChanges: _events.Add<AverageZoneChanged>(),
             type: companions.Type

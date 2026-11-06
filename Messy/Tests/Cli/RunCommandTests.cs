@@ -333,7 +333,8 @@ public sealed class RunCommandTests
     [Fact]
     public void A_watched_average_shows_its_value_and_zone_or_no_units()
     {
-        // factions.skeleton's `while` reads `furious` at its faction: its happiness is watched (decision 243).
+        // Every family averages happiness, its factions with it (decision 310): the picked factions'
+        // and their families' averages are shown, and a template asked for with --template.
         var (code, lines) = Run(
             GameDataFileTests.Folder,
             "--factions",
@@ -350,6 +351,17 @@ public sealed class RunCommandTests
             "--ticks",
             "200",
             "--every",
+            "200",
+            "--template",
+            "factions.skeleton"
+        );
+        var (_, unasked) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,orc",
+            "--ticks",
+            "200",
+            "--every",
             "200"
         );
 
@@ -357,6 +369,8 @@ public sealed class RunCommandTests
         Assert.Equal("no units", Row(lines, 0)["skeleton happiness.value"]); // before its first tick
         Assert.Equal("100.0 happy", Row(lines, 200)["skeleton happiness.value"]);
         Assert.Equal("no units", Row(unpicked, 200)["skeleton happiness.value"]); // decision 239: no skeleton spawned
+        Assert.False(Row(unasked, 200).ContainsKey("skeleton happiness.value")); // neither picked nor asked for
+        Assert.True(Row(unasked, 200).ContainsKey("orc happiness.value"));
     }
 
     [Fact]
@@ -424,10 +438,11 @@ public sealed class RunCommandTests
 
         Assert.Equal(0, code);
         Assert.Contains("  tick 1  unit 1  hunger.value  none → fed", lines);
+        Assert.Contains("  tick 1  factions.orc  happiness.value  none → neutral", lines);
         Assert.Equal(
-            6 * 6,
+            6 * 6 + 4,
             lines.AsValueEnumerable().Count(static l => l.StartsWith("  tick 1  ", StringComparison.Ordinal))
-        ); // 6 units, 6 gauges
+        ); // 6 units, 6 gauges; goblin's, orc's and their families' happiness
     }
 
     [Fact]

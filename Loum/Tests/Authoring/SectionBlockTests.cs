@@ -249,19 +249,6 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void A_shared_block_is_new_until_e1_0()
-    {
-        var item = Assert.Single(
-            Load(
-                ("data.yaml", Base.Replace("factions:\n", "factions:\n  shared: {}\n", StringComparison.Ordinal))
-            ).Diagnostics
-        );
-
-        Assert.Equal(Severity.New, item.Severity);
-        Assert.Equal("shared (a type's shared block, decision 271)", item.Subject);
-    }
-
-    [Fact]
     public void The_trait_tree_shows_the_sections_block_just_above_the_entry()
     {
         var grunt = Loaded.TraitTree(Loaded.Find<UnitEntry>("grunt"));

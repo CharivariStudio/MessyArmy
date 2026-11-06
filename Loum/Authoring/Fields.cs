@@ -52,6 +52,12 @@ public abstract class FieldShape
     /// <summary>True for an entry's <c>traits:</c>, a block of traits.</summary>
     internal virtual bool HoldsTraits => false;
 
+    /// <summary>True for an entry's <c>shared:</c>, its type's own block (decisions 271 and 327).</summary>
+    internal virtual bool HoldsShared => false;
+
+    /// <summary>The words the field takes as its value, an enum's: empty for any other field.</summary>
+    internal virtual IReadOnlyList<string> Values => [];
+
     /// <summary><paramref name="kind"/>, then its bounds when it has any: "a whole number, at least 1".</summary>
     private protected static string Bounded(string kind, Bounds bounds) =>
         bounds.None ? kind : $"{kind}, {bounds.Describe()}";
@@ -241,7 +247,23 @@ public static class Field
 
     /// <summary>The entry's <c>traits:</c>, the traits under it (decision 96).</summary>
     public static FieldShape<T> Traits<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
-        where T : struct => new TraitsField<T>(required, set, get);
+        where T : struct => new TraitsField<T>(required, shared: false, set, get);
+
+    /// <summary>The entry's <c>shared:</c>, its type's own block, one for the type (decisions 271 and 327).</summary>
+    public static FieldShape<T> Shared<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
+        where T : struct => new TraitsField<T>(required, shared: true, set, get);
+
+    /// <summary>One of <typeparamref name="TEnum"/>'s members, written by its name in snake_case: <c>by: units</c>.</summary>
+    public static FieldShape<T> Enum<T, TEnum>(
+        string name,
+        string member,
+        bool required,
+        (string Key, TEnum Value)[] values,
+        Setter<T, TEnum> set,
+        Getter<T, TEnum?> get
+    )
+        where T : struct
+        where TEnum : struct, System.Enum => new EnumField<T, TEnum>(name, member, required, values, set, get);
 }
 
 /// <summary>A field's bounds, in design units; <see cref="long.MinValue"/> and <see cref="long.MaxValue"/> mean none.</summary>
@@ -724,8 +746,8 @@ internal sealed class IdMapField<T, TTarget>(
 }
 
 /// <summary>An entry's <c>traits:</c>: the traits under it.</summary>
-internal sealed class TraitsField<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
-    : FieldShape<T>("traits", "Traits", required)
+internal sealed class TraitsField<T>(bool required, bool shared, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
+    : FieldShape<T>(shared ? "shared" : "traits", shared ? "Shared" : "Traits", required)
     where T : struct
 {
     internal override bool IsSet(in T source) => get(in source) is not null;
@@ -736,9 +758,14 @@ internal sealed class TraitsField<T>(bool required, Setter<T, TraitBlock> set, G
             set(ref target, value);
     }
 
-    internal override string Kind => "the entry's traits: `traits: { trait: { ... } }`";
+    internal override string Kind =>
+        shared
+            ? "the type's own block, one for the type: `shared: { average: [ happiness.value ] }`"
+            : "the entry's traits: `traits: { trait: { ... } }`";
 
-    internal override bool HoldsTraits => true;
+    internal override bool HoldsTraits => !shared;
+
+    internal override bool HoldsShared => shared;
 
     internal override void Dump(in T source, string path, DataDump dump)
     {
@@ -756,9 +783,84 @@ internal sealed class TraitsField<T>(bool required, Setter<T, TraitBlock> set, G
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         var traits = new TraitsData();
-        reader.ReadTraits(value, traits);
+        if (shared)
+            reader.ReadShared(value, traits);
+        else
+            reader.ReadTraits(value, traits);
         set(ref target, new TraitBlock(traits));
     }
+}
+
+/// <summary>One of an enum's members, by its name in snake_case (decision 315): <c>by: units</c>.</summary>
+internal sealed class EnumField<T, TEnum>(
+    string name,
+    string member,
+    bool required,
+    (string Key, TEnum Value)[] values,
+    Setter<T, TEnum> set,
+    Getter<T, TEnum?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+    where TEnum : struct, System.Enum
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind => $"one of {Keys()}";
+
+    internal override IReadOnlyList<string> Values => [.. values.AsValueEnumerable().Select(static v => v.Key)];
+
+    // `templates` or `units`, as a message writes them.
+    private string Keys() =>
+        values.Length == 1
+            ? $"`{values[0].Key}`"
+            : $"{string.Join(", ", values.AsValueEnumerable().Take(values.Length - 1).Select(static v => $"`{v.Key}`").ToArray())} or `{values[^1].Key}`";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is DataValue { IsNull: false, Quoted: false } text)
+        {
+            foreach (var (written, member) in values)
+            {
+                if (written == text.Text)
+                {
+                    set(ref target, member);
+                    return;
+                }
+            }
+        }
+        var keys = values.AsValueEnumerable().Select(static v => v.Key).ToArray();
+        var closest = value is DataValue { Quoted: false } other ? Suggestions.Closest(other.Text, keys) : null;
+        reader.Diagnostics.Error(
+            value.Range,
+            closest is null ? $"`{Name}` is {Keys()}." : $"`{Name}` is {Keys()}: did you mean `{closest}`?"
+        );
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } value)
+            dump.Line($"{path}.{Name}", KeyOf(value));
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } value ? $"{ContentCode.TypeName(typeof(TEnum))}.{value}" : null;
+
+    // Decision 151: what the builder is given is one of the members the reader would take.
+    internal override string? Refusal(in T source) =>
+        get(in source) is { } value
+        && !values.AsValueEnumerable().Any(v => EqualityComparer<TEnum>.Default.Equals(v.Value, value))
+            ? $"`{Name}` holds {value}, which isn't one of its members: {Keys()}."
+            : null;
+
+    // The member's key: one outside the enum is refused by the builder (Refusal).
+    private string KeyOf(TEnum value) =>
+        values.AsValueEnumerable().First(v => EqualityComparer<TEnum>.Default.Equals(v.Value, value)).Key;
 }
 
 /// <summary>

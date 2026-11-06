@@ -23,7 +23,13 @@ public sealed class BakeTests
         SimDataTests
             .Units.Replace(
                 "orc: { is: brute, traits: {} }",
-                "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
+                "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 }, shared: { average: [ { stat: calm.value, by: units } ] } }",
+                StringComparison.Ordinal
+            )
+            // Decision 327: a section's shared block and an entry's, each an average of a stat with zones.
+            .Replace(
+                "factions:\n  types:",
+                "factions:\n  shared: { average: [ grit.value ] }\n  types:",
                 StringComparison.Ordinal
             )
             // Decision 285: a section's own block, with a trait, an include, a modifier and a `while`;
@@ -129,6 +135,8 @@ public sealed class BakeTests
         Assert.Contains("factions.orc.recruits.grunt: 1\nfactions.orc.recruits.shaman: 2\n", dump); // in the order of the ids
         Assert.Contains("rules.garrison: {}\n", dump);
         Assert.Contains("rules.leader: units.grunt\n", dump);
+        Assert.Contains("factions[shared]:\nfactions[shared].average", dump); // decision 327, marked as the block is
+        Assert.Contains("factions.orc.shared.average", dump);
     }
 
     [Fact]
@@ -622,6 +630,83 @@ public sealed class BakeTests
             "isn't among the game's sections",
             Assert
                 .Throws<InvalidOperationException>(() => builder.Block<BakedContentEntry>(builder.Traits([])))
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_sections_shared_block_is_given_once_with_the_builders_traits_where_its_entries_declare_shared()
+    {
+        // Decision 327: beside the section's block, where the entries' struct declares a Shared field.
+        var builder = Started();
+        var block = builder.Traits([]);
+        builder.SharedBlock<FactionEntry>(block);
+
+        Assert.Throws<ArgumentException>(() => builder.SharedBlock<FactionEntry>(builder.Traits([])));
+        Assert.Throws<ArgumentException>(() => builder.SharedBlock<UnitEntry>(block)); // given already
+        Assert.Throws<ArgumentException>(() => builder.SharedBlock<FamilyEntry>(Started().Traits([])));
+        Assert.Throws<ArgumentException>(() => builder.SharedBlock<FamilyEntry>(default));
+        Assert.Contains(
+            "declare no `Shared` field (decision 327)",
+            Assert
+                .Throws<InvalidOperationException>(() => builder.SharedBlock<TemplateEntry>(builder.Traits([])))
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Throws<InvalidOperationException>(() => builder.SharedBlock<RuleSettings>(builder.Traits([])));
+        Assert.Contains(
+            "isn't among the game's sections",
+            Assert
+                .Throws<InvalidOperationException>(() => builder.SharedBlock<BakedContentEntry>(builder.Traits([])))
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_built_shared_block_holds_only_what_a_shared_block_reads()
+    {
+        // Decision 316: averages for now; a type's own include and while come with e1-0c, its traits with e1-0d.
+        var builder = Started();
+        var traits = builder.Section<TraitEntry>(["hardy"]);
+        var factions = builder.Section<FactionEntry>(["orc"]);
+
+        Assert.Contains(
+            "holds `mobile`: a shared block holds averages only",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    builder.SharedBlock<FactionEntry>(builder.Traits([builder.Trait(new MobileData { Speed = 2 })]))
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "holds an `include` or a `while`",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    builder.Entry(
+                        factions[0],
+                        new FactionEntry { Traits = builder.Traits([]), Shared = builder.Traits([], [traits[0]]) }
+                    )
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void An_enum_field_built_outside_its_members_is_refused()
+    {
+        var builder = Started();
+        var calm = builder.Stat(builder.Keys<StatData>(["calm.value"])[0]);
+
+        Assert.Contains(
+            "`by` holds 5, which isn't one of its members: `templates` or `units`.",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    builder.Lines([(new AverageData { Stat = calm, By = (AverageBy)5 }, 0b11UL)])
+                )
                 .Message,
             StringComparison.Ordinal
         );

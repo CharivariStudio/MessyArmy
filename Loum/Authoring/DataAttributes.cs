@@ -71,6 +71,28 @@ public sealed class TraitDataAttribute(string key) : Attribute
     /// field by field, <c>modifiers: [ { stat: happiness.value, flat: -20 } ]</c>. Never keyed.
     /// </summary>
     public bool Lines { get; set; }
+
+    /// <summary>
+    /// Whether the trait can be written in a type's <c>shared</c> block (decisions 289 and 316):
+    /// not said yet (the default, the developer's to-do there), yes, or never.
+    /// </summary>
+    public Sharing Sharing { get; set; }
+}
+
+/// <summary>
+/// Whether a trait declared in C# can be written in a type's <c>shared</c> block, one for the type
+/// (decisions 271, 289 and 316).
+/// </summary>
+public enum Sharing
+{
+    /// <summary>Not said yet: in <c>shared</c> it's listed as not implemented yet, the developer's to-do.</summary>
+    NotYet,
+
+    /// <summary>Its system handles the type's own side: written in <c>shared</c>, it's the type's.</summary>
+    Yes,
+
+    /// <summary>It acts on each unit (<c>mobile</c>): in <c>shared</c> it doesn't bind, a warning saying it belongs in <c>traits</c>.</summary>
+    Never,
 }
 
 /// <summary>A whole number written as is (counts, health, points): <c>x 1</c>.</summary>

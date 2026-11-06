@@ -128,6 +128,13 @@ public abstract class SectionShape
         && Type != typeof(TraitEntry)
         && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsTraits);
 
+    /// <summary>
+    /// True for a section whose entries have a shared side (decision 327): it declares a
+    /// <c>Shared</c> field, so its own <c>shared:</c> block beside <c>types:</c> is allowed too.
+    /// </summary>
+    internal bool HoldsShared =>
+        HoldsBlock && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsShared);
+
     internal abstract SectionTable CreateTable(IReadOnlyList<string> keys);
 }
 
@@ -179,7 +186,8 @@ public abstract class TraitShape
         IReadOnlyList<Type> on,
         Type type,
         IReadOnlyList<FieldShape> fields,
-        bool lines
+        bool lines,
+        Sharing sharing
     )
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -206,6 +214,7 @@ public abstract class TraitShape
         Type = type;
         Fields = fields;
         Lines = lines;
+        Sharing = sharing;
         if (Reserved(key))
         {
             throw new ArgumentException(
@@ -233,6 +242,21 @@ public abstract class TraitShape
 
     /// <summary>True for a line trait (decision 318): a list of values that add up, <c>modifiers</c>.</summary>
     public bool Lines { get; }
+
+    /// <summary>Whether it can be written in a type's <c>shared</c> block (decision 316).</summary>
+    public Sharing Sharing { get; }
+
+    /// <summary>
+    /// True when a <c>shared</c> block reads it now (decision 327): an average. A type's other own
+    /// traits are new there until its companion holds them (e1-0d, decision 288).
+    /// </summary>
+    internal bool ReadInShared => Sharing == Sharing.Yes && Type == typeof(AverageData);
+
+    /// <summary>
+    /// True for a trait meaningful only in a <c>shared</c> block (decision 328): an average, which a
+    /// block units hold has nothing below to average.
+    /// </summary>
+    internal bool SharedOnly => Type == typeof(AverageData);
 
     /// <summary>
     /// True when the trait may be on <paramref name="section"/>'s entries (decision 95):
@@ -309,10 +333,11 @@ public abstract class TraitShape
     internal abstract bool Has(TraitsData traits);
 
     /// <summary>
-    /// The traits Loum's sim reads itself, with no <c>Bake</c> (decisions 152 and 318): modifiers,
-    /// summed per trait and applied through its bit, so their lines come and go with what holds them.
+    /// The traits Loum's sim reads itself, with no <c>Bake</c> (decisions 152, 318 and 326):
+    /// modifiers, summed per trait and applied through its bit, so their lines come and go with
+    /// what holds them; averages, taken by the threshold pass (decision 313).
     /// </summary>
-    internal static bool ReadBySim(Type type) => type == typeof(ModifierData);
+    internal static bool ReadBySim(Type type) => type == typeof(ModifierData) || type == typeof(AverageData);
 
     /// <summary>Adds the lines <paramref name="from"/> writes after those of <paramref name="into"/> (decisions 153 and 318); nothing for another trait.</summary>
     internal abstract void AddLines(TraitsData into, TraitsData from);
@@ -379,9 +404,10 @@ public sealed class TraitShape<T> : TraitShape
         IReadOnlyList<Type> on,
         IReadOnlyList<FieldShape<T>> fields,
         TraitBaker<T>? bake = null,
-        bool lines = false
+        bool lines = false,
+        Sharing sharing = Sharing.NotYet
     )
-        : base(key, keyedBy, on, typeof(T), fields, lines)
+        : base(key, keyedBy, on, typeof(T), fields, lines, sharing)
     {
         if (lines && bake is not null)
         {

@@ -28,7 +28,7 @@ LOUM1205 | Loum.Data | Error | A data key is declared once
 LOUM1206 | Loum.Data | Error | A data field has a type the reader knows
 LOUM1207 | Loum.Data | Error | A data number says its unit
 LOUM1208 | Loum.Data | Error | An id points to a section of entries
-LOUM1209 | Loum.Data | Error | Is and Traits are an entry's chain and traits
+LOUM1209 | Loum.Data | Error | Is, Traits and Shared are an entry's chain and blocks
 LOUM1210 | Loum.Data | Error | A trait names its sections
 LOUM1211 | Loum.Data | Error | A data check has the generator's signature
 LOUM1212 | Loum.Data | Error | Data is held in public fields
@@ -45,3 +45,4 @@ LOUM1223 | Loum.Data | Error | A line trait's first field takes the short form
 LOUM1224 | Loum.Data | Error | Each key of a choice has its unit
 LOUM1225 | Loum.Data | Error | A choice has a key at least
 LOUM1226 | Loum.Data | Error | A line trait has no Bake
+LOUM1227 | Loum.Data | Error | An enum field has a member at least

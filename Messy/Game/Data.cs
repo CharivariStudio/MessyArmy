@@ -8,6 +8,9 @@ public partial struct FamilyEntry
 {
     /// <summary>The traits that apply to every faction of the family and their units.</summary>
     public TraitBlock Traits;
+
+    /// <summary>The family's own side, one for the whole family (decisions 271 and 327): its averages.</summary>
+    public TraitBlock? Shared;
 }
 
 /// <summary>A faction (<c>factions:</c>): a family's member, the player recruits whole factions.</summary>
@@ -19,6 +22,9 @@ public partial struct FactionEntry
 
     /// <summary>The traits every unit of the faction gets.</summary>
     public TraitBlock Traits;
+
+    /// <summary>The faction's own side, one for the whole faction (decisions 271 and 327): its averages.</summary>
+    public TraitBlock? Shared;
 
     /// <summary>The units recruiting it brings, each a whole number of at least 1 (decision 74), at most what one spawn holds.</summary>
     [Count(Min = 1, Max = int.MaxValue)]

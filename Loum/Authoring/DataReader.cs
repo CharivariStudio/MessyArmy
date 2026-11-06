@@ -51,6 +51,9 @@ internal abstract class SectionTable
     /// section's entries hold no traits.
     /// </summary>
     public abstract TraitsData? TraitsOf(int index);
+
+    /// <summary>The type's own block the entry at <paramref name="index"/> writes under <c>shared:</c> (decision 327); null when it writes none, or its section has no shared side.</summary>
+    public abstract TraitsData? SharedOf(int index);
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -127,18 +130,32 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         return null;
     }
 
-    /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link and its traits, as the reader records them.</summary>
-    public ((Type Section, int Index)? Link, TraitsData? Traits) Set(int index, in T entry)
+    public override TraitsData? SharedOf(int index)
+    {
+        foreach (var field in shape.TypedFields)
+        {
+            if (field.HoldsShared)
+                return field.TraitsOf(in Entries[index]);
+        }
+        return null;
+    }
+
+    /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link, its traits and its shared block, as the reader records them.</summary>
+    public ((Type Section, int Index)? Link, TraitsData? Traits, TraitsData? Shared) Set(int index, in T entry)
     {
         Entries[index] = entry;
         (Type, int)? link = null;
-        TraitsData? traits = null;
+        TraitsData? traits = null,
+            shared = null;
         foreach (var field in shape.TypedFields)
         {
             link ??= field.LinkOf(in entry);
-            traits ??= field.TraitsOf(in entry);
+            if (field.HoldsTraits)
+                traits ??= field.TraitsOf(in entry);
+            if (field.HoldsShared)
+                shared ??= field.TraitsOf(in entry);
         }
-        return (link, traits);
+        return (link, traits, shared);
     }
 }
 
@@ -157,6 +174,7 @@ internal sealed class DataReader
     private readonly IReadOnlyList<SectionTable> _ordered; // the tables in the shapes' order: what's walked (D2)
     private readonly Dictionary<string, TraitShape> _traitShapes;
     private readonly List<string> _traitKeys;
+    private readonly List<string> _sharedKeys;
     private readonly Dictionary<TraitShape, List<TraitsData>> _traits = [];
     private (Type Section, int Index) _entry = (typeof(void), -1);
     private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
@@ -173,6 +191,14 @@ internal sealed class DataReader
         _traitKeys =
         [
             .. traits.AsValueEnumerable().Where(static w => w.Type != typeof(StatData)).Select(static w => w.Key),
+        ];
+        // What a `shared` block may name (decision 316), in the shapes' order (D2).
+        _sharedKeys =
+        [
+            .. traits
+                .AsValueEnumerable()
+                .Where(static w => w.Type != typeof(StatData) && w.Sharing != Sharing.Never)
+                .Select(static w => w.Key),
         ];
     }
 
@@ -196,6 +222,9 @@ internal sealed class DataReader
 
     /// <summary>The traits each entry writes under <c>traits:</c>, by its section and index: what a sim bakes (decision 104).</summary>
     public Dictionary<(Type Section, int Index), TraitsData> EntryTraits { get; } = [];
+
+    /// <summary>The block each entry writes under <c>shared:</c>, its type's own (decisions 271 and 327), by its section and index.</summary>
+    public Dictionary<(Type Section, int Index), TraitsData> EntryShared { get; } = [];
 
     /// <summary>Where each field of an entry is written, and each id in an id map (<see cref="DataCheck"/>).</summary>
     public Dictionary<(Type Section, int Index, string Member, int Key), SourceRange> Ranges { get; } = [];
@@ -307,6 +336,15 @@ internal sealed class DataReader
             if (entry && name.Text is Look or LookSchema)
                 continue;
             var at = Find(fields, name.Text);
+            if (at < 0 && entry && name.Text == DataSet.Shared)
+            {
+                // Decision 327: a type's shared side is its struct's to declare.
+                Diagnostics.Error(
+                    name.Range,
+                    $"`{shown}.{name.Text}`: its section's entries have no shared side, their struct declares no `Shared` field (decision 327)."
+                );
+                continue;
+            }
             if (at < 0)
             {
                 Diagnostics.NotImplemented(
@@ -498,6 +536,78 @@ internal sealed class DataReader
                 _traits.Add(trait, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
                 all.Add(traits);
+        }
+    }
+
+    /// <summary>
+    /// Reads a type's own block (decisions 271 and 327), an entry's or its section's <c>shared:</c>.
+    /// e1-0b reads its averages (decision 328); the rest of what decision 274 lets it hold is the
+    /// developer's to-do until its step, and a trait acting on each unit doesn't bind there
+    /// (decisions 289 and 316).
+    /// </summary>
+    public void ReadShared(DataNode node, TraitsData traits)
+    {
+        if (node is DataValue { IsNull: true })
+            return;
+        if (node is not DataMap map)
+        {
+            Diagnostics.Error(node.Range, "`shared` is a map of traits: `shared: { average: [ happiness.value ] }`.");
+            return;
+        }
+        if (_entry.Index >= 0) // a section's own shared block is no entry's
+            EntryShared[_entry] = traits;
+        foreach (var pair in map.Pairs)
+        {
+            var key = pair.Key;
+            if (key.Text is Include or While)
+            {
+                Diagnostics.NotImplemented(
+                    key.Range,
+                    $"{key.Text} in shared (e1-0c, decisions 272 and 287)",
+                    $"`{key.Text}` in `shared` isn't implemented yet: a type's shared {(key.Text == Include ? "traits" : "`while`s")} come with e1-0c (decision {(key.Text == Include ? 272 : 287)})"
+                );
+                continue;
+            }
+            if (key.Text.StartsWith("on_", StringComparison.Ordinal))
+            {
+                Diagnostics.NotImplemented(
+                    key.Range,
+                    $"{key.Text} in shared (hooks, e1-1, decision 271)",
+                    $"`{key.Text}` in `shared` isn't implemented yet: a type's own hooks come with e1-1 (decision 271)"
+                );
+                continue;
+            }
+            if (!_traitShapes.TryGetValue(key.Text, out var trait))
+            {
+                Diagnostics.NotImplemented(key.Range, $"{key.Text} in shared", key.Text, _sharedKeys);
+                continue;
+            }
+            switch (trait.Sharing)
+            {
+                case Sharing.Never:
+                    Diagnostics.Warning(
+                        key.Range,
+                        $"`{key.Text}` acts on each unit, never on a type as one (decision 289): write it in `traits`. It's left out (decision 281)."
+                    );
+                    break;
+                case Sharing.Yes when trait.ReadInShared:
+                    trait.Read(pair, traits, this);
+                    break;
+                case Sharing.Yes:
+                    Diagnostics.NotImplemented(
+                        key.Range,
+                        $"{trait.Key} in shared (a type's own traits, e1-0d, decision 288)",
+                        $"`{trait.Key}` in `shared` isn't implemented yet: a type's own traits are held by its companion from e1-0d (decision 288)"
+                    );
+                    break;
+                default:
+                    Diagnostics.NotImplemented(
+                        key.Range,
+                        $"{trait.Key} in shared",
+                        $"`{trait.Key}` in `shared` isn't implemented yet: its trait doesn't say yet whether a type can hold it as one (decision 289)"
+                    );
+                    break;
+            }
         }
     }
 

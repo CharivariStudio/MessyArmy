@@ -324,16 +324,16 @@ public class AllocationTests
     [InlineData(4, 50)] // the averages' sums taken over 4 workers and added (decision 197)
     public void A_tick_where_a_templates_average_changes_zone_allocates_nothing(int threads, int rowsPerWorker)
     {
-        // orc's average of calm is watched: every tick its units' values are summed, added on the
-        // sim's thread and written to its companion; on tick 61 it leaves serene, its trait and
-        // event with it, read by a system.
+        // orc averages calm (decision 310), and its unit type with it: every tick its units' values
+        // are summed, added on the sim's thread, averaged level by level and written to their
+        // companions; on tick 61 it leaves serene, its trait and event with it, read by a system.
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
             families: { types: { brute: { traits: {} } } }
             factions:
               types:
-                orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] } }
+                orc: { is: brute, traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [focus] } } ] }, shared: { average: [ calm.value ] } }
             units:
               types:
                 sage: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } } } }
@@ -356,7 +356,7 @@ public class AllocationTests
             sim.Step(); // the first tick places every unit, growing the events and buffers once
 
         AllocationGuard.AssertNone(sim.Step, times: 10);
-        Assert.Equal(1, reader!.Seen); // !: Add ran the factory; the change left serene, read (none to serene before)
+        Assert.Equal(2, reader!.Seen); // !: Add ran the factory; orc's and sage's averages left serene, read (none to serene before)
         AllocationGuard.AssertNone(sim.Step); // then a thousand ticks of averages taken, through tense to raging
     }
 
@@ -375,7 +375,7 @@ public class AllocationTests
             families:
               types:
                 brute: { traits: { while: [ { when: { has: serene, scope: faction }, grants: { include: [fear] } } ] } }
-            factions: { types: { orc: { is: brute, traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {}, shared: { average: [ calm.value ] } } } }
             units:
               types:
                 sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } } } }

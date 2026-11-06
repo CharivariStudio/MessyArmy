@@ -148,6 +148,14 @@ internal sealed partial class ContentCode
                     $"            {Builder}.Block<{TypeName(table.Shape.Type)}>({code.Traits(block)});\n"
                 );
             }
+            // Decision 327: its own shared block, as given.
+            if (data.SharedBlockOf(table.Shape.Type) is { } shared)
+            {
+                text.Append(
+                    CultureInfo.InvariantCulture,
+                    $"            {Builder}.SharedBlock<{TypeName(table.Shape.Type)}>({code.Traits(shared)});\n"
+                );
+            }
         }
         text.Append(CultureInfo.InvariantCulture, $"            return {Builder}.Build();\n");
         text.Append("        }\n    }\n");

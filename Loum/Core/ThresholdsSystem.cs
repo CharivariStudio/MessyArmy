@@ -50,6 +50,11 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // zeroed before each gauge's pass and added after its barrier.
     private readonly long[][] _sums;
 
+    // S1: scratch, no sim state: each average's value and units counted, by its place, as Settle
+    // takes them, deepest first, so a template's are read once those it's made of are taken.
+    private readonly int[] _values;
+    private readonly long[] _counts;
+
     // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
     // side, the value it turns on at (its bound) and the one it stays on past (the bound and margin).
     private readonly record struct Threshold(int Word, ulong Mask, bool AtLeast, int Enter, int Stay)
@@ -109,6 +114,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _sums = new long[workers.Count][];
         for (var w = 0; w < _sums.Length; w++)
             _sums[w] = new long[(_types?.Slots.Count ?? 0) * 2];
+        _values = new int[_averages.Length];
+        _counts = new long[_averages.Length];
         _marks = marks;
         _placing = placing;
         _workers = workers;
@@ -361,36 +368,72 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         }
     }
 
-    // Decisions 197, 239 and 258, on the sim's thread after the gauge's barrier: each of its
-    // averages' types' sums added over the workers, the average truncated, and the template's zone
+    // Decisions 239, 258 and 313, on the sim's thread after the gauge's barrier, each of its
+    // averages deepest first: one counting every unit adds up the slots of the types below it; one
+    // counting templates averages what it's made of, its own units and each template directly
+    // below it, once each, those with no living unit skipped. Truncated, and the template's zone
     // moved as a unit's, with the gauge's margin; to none with no unit. Each change is an event,
     // after the units' of the gauge.
     private void Settle(int gauge)
     {
         var info = _gauges[gauge].Info;
+        var types = _types!; // !: averages come with their types
         for (var a = 0; a < _averages.Length; a++)
         {
             var average = _averages[a];
             if (average.Gauge != gauge)
                 continue;
-            long sum = 0,
-                count = 0;
-            foreach (var slot in _types!.Rollup[a]) // !: averages come with their types
+            long count = 0;
+            int value;
+            if (average.ByUnits)
             {
-                foreach (var sums in _sums)
-                {
-                    sum += sums[slot * 2];
-                    count += sums[(slot * 2) + 1];
-                }
+                long sum = 0;
+                foreach (var slot in types.Rollup[a])
+                    (sum, count) = Add(slot, sum, count);
+                value = count == 0 ? 0 : (int)(sum / count); // within the stat's limits: an int
             }
+            else
+            {
+                // Each part once: the template's own units, then each template directly below.
+                var (ownSum, ownCount) = Add(types.Own[a], 0, 0);
+                long values = 0,
+                    parts = 0;
+                if (ownCount > 0)
+                {
+                    values += ownSum / ownCount;
+                    parts++;
+                    count += ownCount;
+                }
+                foreach (var child in types.Children[a])
+                {
+                    if (_counts[child] == 0)
+                        continue; // no living unit below it: no average to count (decision 239)
+                    values += _values[child];
+                    parts++;
+                    count += _counts[child];
+                }
+                value = parts == 0 ? 0 : (int)(values / parts);
+            }
+            _values[a] = value;
+            _counts[a] = count;
             var from = _world.Get<TemplateAverage>(average.Companion, info.Gauge).Zone;
-            var value = count == 0 ? 0 : (int)(sum / count); // within the stat's limits: an int
             var to = count == 0 ? -1 : Zone(info.Bounds, info.Margin, from, value);
             _world.Set(average.Companion, info.Gauge, new TemplateAverage(to, value, (int)count));
             if (to == from)
                 continue;
             _averageChanges!.Publish(new AverageZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
         }
+    }
+
+    // A unit type's slot added over the workers to a sum and a count.
+    private (long Sum, long Count) Add(int slot, long sum, long count)
+    {
+        foreach (var sums in _sums)
+        {
+            sum += sums[slot * 2];
+            count += sums[(slot * 2) + 1];
+        }
+        return (sum, count);
     }
 
     // A part's columns, as Move reads and writes them.

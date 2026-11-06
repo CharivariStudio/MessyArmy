@@ -53,6 +53,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         "scope",
     ];
     private static readonly string[] StatParts = ["decay", "min", "max"];
+    private const string SharedDetail =
+        "the traits the section's types share, read for what's below them (decision 327)";
 
     /// <summary>What may be written at the cursor; empty in a comment, a string, or where nothing is known.</summary>
     public IReadOnlyList<CompletionItem> Complete(CursorPlace place)
@@ -123,6 +125,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 items.Add(Keyword(DataIndex.LookSchema, "the fields each entry's `look` has (decision 97)"));
                 if (block)
                     items.Add(Keyword(DataSet.Block, "the traits every entry of the section holds (decision 285)"));
+                if (shape.HoldsShared)
+                    items.Add(Keyword(DataSet.Shared, SharedDetail));
             }
             return;
         }
@@ -136,6 +140,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         {
             if (block)
                 Block(rest[1..], valueOf, shape.Type, [], items);
+            return;
+        }
+        if (rest[0] == DataSet.Shared)
+        {
+            if (shape.HoldsShared)
+                Shared(rest[1..], valueOf, items);
             return;
         }
         if (rest[0] != DataSet.Types || rest.Length < 2)
@@ -167,7 +177,31 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             Block(rest[1..], valueOf, shape.Type, [], items);
             return;
         }
+        if (rest.Length > 0 && shape.Fields.AsValueEnumerable().Any(f => f.Name == rest[0] && f.HoldsShared))
+        {
+            Shared(rest[1..], valueOf, items);
+            return;
+        }
         Fields(shape.Type, shape.Fields, rest, valueOf, items);
+    }
+
+    // A `shared:` block (decision 327): the traits read there, each with its fields.
+    private void Shared(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var trait in shapes.TraitShapes)
+                {
+                    if (trait.ReadInShared)
+                        items.Add(TraitItem(trait));
+                }
+            }
+            return;
+        }
+        if (Trait(rest[0]) is { ReadInShared: true } shape)
+            TraitFields(shape, rest[1..], valueOf, items);
     }
 
     // A struct's fields at `rest` below it: their names, a field's value, a rate's own keys.
@@ -217,6 +251,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             items.AddRange(Ids(target));
         else if (field.IsStat)
             items.AddRange(Stats(parts: field.TakesParts));
+        foreach (var value in field.Values)
+            items.Add(Name(value, $"a value of `{field.Name}`"));
     }
 
     // A named trait is written flat (decision 167): its traits beside its `look`, any trait, and its
@@ -259,8 +295,9 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             {
                 foreach (var trait in shapes.TraitShapes)
                 {
-                    // `stats` is a named trait's for now (decisions 296 and 304): offered as its own key.
-                    if (trait.Type != typeof(StatData) && (on is null || trait.IsOn(on)))
+                    // `stats` is a named trait's for now (decisions 296 and 304): offered as its own key;
+                    // an average is held by a type, never by the units holding a block (decision 328).
+                    if (trait.Type != typeof(StatData) && !trait.SharedOnly && (on is null || trait.IsOn(on)))
                         items.Add(TraitItem(trait));
                 }
                 foreach (var key in BlockKeys)
@@ -323,7 +360,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         }
         if (Trait(rest[0]) is not { } shape || shape.Type == typeof(StatData))
             return;
-        var fields = rest[1..];
+        TraitFields(shape, rest[1..], valueOf, items);
+    }
+
+    // A trait's fields at `fields` below its key, past its own keys when it's keyed.
+    private void TraitFields(TraitShape shape, string[] fields, string? valueOf, List<CompletionItem> items)
+    {
         if (shape.KeyedBy is not null)
         {
             if (fields.Length == 0)
@@ -361,10 +403,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             {
                 foreach (var key in GrantKeys)
                     items.Add(Keyword(key, key == "scope" ? "who gets it (decision 212)" : BlockKeyDetail(key)));
-                // Decisions 154 and 318: what a grant gains in play, a line trait's lines.
+                // Decisions 154 and 318: what a grant gains in play, a line trait's lines; never an
+                // average, a type's (decision 328).
                 foreach (var trait in shapes.TraitShapes)
                 {
-                    if (trait.Lines)
+                    if (trait.Lines && !trait.SharedOnly)
                         items.Add(TraitItem(trait));
                 }
             }
@@ -531,7 +574,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             trait.KeyedBy is { } by ? $"a trait, one entry per {by}"
             : trait.Lines ? $"a trait, a list of {trait.LineNoun}s that add up (decision 318)"
             : "a trait";
-        var notes = new List<string> { trait.On.Count == 0 ? "In any block." : $"On {on}." };
+        var notes = new List<string>
+        {
+            trait.SharedOnly ? "Only in a type's `shared` block (decision 328)."
+            : trait.On.Count == 0 ? "In any block."
+            : $"On {on}.",
+        };
         if (!trait.Bakes)
             notes.Add("No `Bake` yet: read and checked, not in the sim (decision 108).");
         if (docs.Of(trait.Type) is { Length: > 0 } doc)

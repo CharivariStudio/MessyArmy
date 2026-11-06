@@ -15,13 +15,15 @@ public sealed class TemplateReadsTests
 {
     // orc's units lose 5 hundredths of calm a tick from 61: orc's average leaves serene on tick
     // 61 (below 58). `fear` adds 10 to grit, which starts at 20. elf's scouts stay at 70.
-    // Template `a` has no faction up its chain; it includes `watch`, as sage does.
+    // Template `a` has no faction up its chain; it includes `watch`, as sage does. Each faction
+    // averages calm counting every unit.
     private const string Text = """
         sim: { ticks_per_second: 20 }
         families:
           types:
             brute: { traits: { BRUTE } }
         factions:
+          shared: { average: [ { stat: calm.value, by: units } ] } # each faction's average of its units (decisions 310 and 313)
           types:
             orc: { is: brute, traits: { ORC } }
             elf: { is: brute, traits: {} }

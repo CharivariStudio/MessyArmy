@@ -1562,7 +1562,12 @@ back into C# everywhere.
   an entity is inspected, for display only. Set aside: every N ticks in a pass of its own (a
   lagging, stepping average and one more pass over every unit), a running sum updated on each
   change (as costly, since the decay moves every value every tick, with drift to guard), and
-  every template stat watched (work for averages nothing reads).
+  every template stat watched (work for averages nothing reads). Changed in e1-0b: what's
+  watched is declared, no longer inferred from what reads it: a template averages what an
+  `average` line in a `shared` block gives it (decisions 310 and 314), only for a stat with zones
+  (decision 330), and a read with no average there is left out with a warning (decision 329). The
+  sums and the pass are this decision's; `ThresholdsSystem.Settle` then averages level by level
+  (decision 313).
 - **An entity holds its `while`s as bits, the data's in a fixed array and generated ones in an
   overflow list** (decided 2026-11-03, decision 199; widens decision 194 to traits and
   conditions generated in play, and replaces decision 154's child entity per source for
@@ -2019,7 +2024,11 @@ back into C# everywhere.
   zones and the `while`s it holds, each with its source; `--unit` already shows a granted `fear`
   with its. Set aside: `--template` alone (when the faction turned furious, or whether it
   flickered, unseen without rerunning) and the events alone (no value between changes, and the
-  template's traits not shown).
+  template's traits not shown). Changed in e1-0b: every average is declared (decision 314),
+  `GD.yaml`'s happiness line giving one to every family, faction and unit type, so the table shows
+  the averages of the factions the run plays and their families, in the data's order, and of
+  `--template`'s template, and `--events` their zone changes only; a template asked for with
+  `--template` and not played shows `no units`.
 - **Every entry with a prefab gets a companion, made when the sim is built** (decided 2026-11-04,
   decision 244; settles which templates decision 228 means). Every unit type, faction and family
   gets its companion, read or not, so the link (decision 238) is whole: each level up a chain has
@@ -2967,6 +2976,12 @@ back into C# everywhere.
   a trait, not one of its stats), `include` with a tune setting the stat to `average` (two lines,
   and `include` alone, forgotten its tune, a valid stat of the type's own with no warning) and the
   tune alone bringing the trait (a key adding a trait, against decision 283, in `shared` only).
+  Built in e1-0b: `AverageData` in `Loum/Authoring/Averages.cs`, Loum's `[TraitData("average", Lines
+  = true, Sharing = Sharing.Yes)]`, its `Stat` required, a path alone its short form. A line whose
+  stat no unit below its level can hold, counting what a unit can gain in play, is left out with a
+  warning (`` `average: fury.value`: `fury.value` is on no unit below `all factions`: there's
+  nothing to average (decision 310). ``, `GameData.CheckAverageStats`), judged again with the
+  `while`s until nothing more goes.
 - **e1-0 builds the whole `shared` block** (decided 2026-11-06, decision 311; e1-0's scope). Every
   form decisions 272 to 275 and 287 to 289 settled, with decision 310's `average`: averages
   declared, a `shared` `while` evaluated on the type and granting to it, what `shared` includes or
@@ -2988,7 +3003,10 @@ back into C# everywhere.
   as decision 275 has them, since no unit holds it. What an effect writing an averaged stat at a
   type's scope does is e1-1's. Set aside: what passes down counting through the units with the
   block's own modifiers on the average (a value that is neither its units' nor the type's own)
-  and every holder, the type included (a passed-down modifier counted twice in the average).
+  and every holder, the type included (a passed-down modifier counted twice in the average). Built
+  in e1-0b: an average is read through its zones only, a `has:` or a zone range at a template's
+  scope; `modifiers` in `shared` are new (`ModifierData` says `Sharing.NotYet`), so this decision's
+  warning on one naming an averaged stat comes with e1-0d's `shared` modifiers.
 - **A template's average is the average of the averages just below it; weighting by units is
   asked for by name** (decided 2026-11-06, decision 313; e1-0's question on how averages combine,
   the user's: every level's average readable, "a family's is the average of its factions'
@@ -3002,6 +3020,13 @@ back into C# everywhere.
   them with that example. Computed after the zone pass, a few dozen templates, each level from
   the one below, truncated as decision 197 has it. Set aside: weighted only, as decision 258 sums
   (a large faction drowning a small one's mood in its family, with no way to give each a voice).
+  Built in e1-0b: `ThresholdsSystem.Settle`, after the zone pass's sums, takes the templates deepest
+  first (`SimContent.DeclareAverages` orders them by chain depth). By templates, each template
+  directly below with a living unit counts once, and so do the template's own units when it has some
+  (a unit type's are all its units), the parts' sum divided by their number, truncated; by units,
+  every template below adds its units' sum and count, one division. A template's count is every
+  living unit below it either way, so `no units` (decision 239) means none below. `AveragesTests`
+  checks both on one family.
 - **An average written on a level gives every template below it theirs** (decided 2026-11-06,
   decision 314; e1-0's question on declaring averages). `families: { shared: { average:
   [happiness.value] } }` gives every family, faction and unit type its average and zones, each
@@ -3010,7 +3035,12 @@ back into C# everywhere.
   faction`, a faction's `shared` `on_enter_furious`), and nothing above. A level below may write
   its own line, to weight it differently. Set aside: each level writing its own (three lines
   depending on each other, the family's alone an error) and the levels below computed for the
-  one above but readable only where written (a line to read what the sim already computes).
+  one above but readable only where written (a line to read what the sim already computes). Built in
+  e1-0b: `GameData.AveragesOf(section, index)`, fixed at load (decision 328): a template's own
+  level's lines (its entry's `shared`, then its section's, the entry's winning a stat both name),
+  then each level's up its chain; each template with one gets a `TemplateAverage` slot on its
+  companion, unit types included. `GD.yaml` writes `families: { shared: { average: [ happiness.value
+  ] } }`, and the averages inferred from the `while`s reading them (decision 197's watched ones) go.
 - **An average line is a stat path, or a map with its stat and its mode: `{ stat: hunger.value,
   by: units }`** (decided 2026-11-06, decision 315; e1-0's question on decision 313's keyword, the
   user's idea of a keyword taking the stat and its mode). `average: [ happiness.value, { stat:
@@ -3020,7 +3050,12 @@ back into C# everywhere.
   (decision 314) take the default unless they write their own line, so a family weighted by
   units leaves its factions averaging their unit types. Set aside: a second key (`weighted:
   [hunger.value]`, one more reserved word and a key per later mode) and a map keyed by path (the
-  mode written on every line, decision 310's list turned into a map).
+  mode written on every line, decision 310's list turned into a map). Built in e1-0b: `AverageData {
+  Stat Stat; AverageBy? By; }` with `enum AverageBy { Templates, Units }`, read by a new field kind,
+  an enum (`EnumField`: its members in snake_case, a wrong value an error with the closest one; the
+  generator maps it, LOUM1206 listing it and LOUM1227 refusing an enum with no member; the builder
+  refuses a value outside its members); `by` counts on the line's own level only, the levels it
+  reaches below taking `templates`.
 - **A word's sharing is an enum on `[Word]`: `Sharing = Sharing.Never`** (decided 2026-11-06,
   decision 316; e1-0's question on decision 289's form). `enum Sharing { NotYet, Yes, Never }`
   beside `On` and `KeyedBy`, `NotYet` its zero and the default: a use in `shared` is new (the
@@ -3028,7 +3063,12 @@ back into C# everywhere.
   there as on any entity; `Never`, a use in `shared` doesn't bind, a warning saying the word acts
   on each unit. Messy has no game word yet: the test game covers it (`mobile` is `Never`). Set
   aside: two attributes on the struct (`[Shared]`, `[NeverShared]`: both at once needing a
-  generator error) and two bools (both true a load error, a bool per later state).
+  generator error) and two bools (both true a load error, a bool per later state). Built in e1-0b:
+  `Sharing` on `[TraitData]`, the generator passing it to `TraitShape.Sharing`. A `shared` block
+  reads only `average` for now (`TraitShape.ReadInShared`): another `Yes` trait is new there until
+  e1-0d, a `NotYet` one new, a `Never` one a warning, left out; `include` and `while` there are new
+  until e1-0c, an `on_` key until e1-1, an unknown key new with the closest trait as a hint
+  (`DataReader.ReadShared`). The test game's `needs` is `Never` and its `moods` `Yes`.
 - **A list key is sugar for one anonymous trait per line; `average` is a trait kind any block may
   carry** (decided 2026-11-06, decision 317; e1-0's ninth question, the user's model: "a modifier
   is just a trait, with its own system to apply it"; amends decision 310's "a reserved key of a
@@ -3195,6 +3235,62 @@ back into C# everywhere.
   checked and listed as not in the sim. Set aside: a `Bake` per line (the three silent failures),
   a list baked per level with the chain folded in (zones and grants lost, two kinds of line
   trait) and building the mechanism now (its read API guessed before a combining rule is known).
+- **An entry's `shared` is a field its section declares, `public TraitBlock Shared;`** (decided
+  2026-11-06, decision 327; e1-0b's first question). Beside `Traits`, as an entry's two blocks are
+  written and read the same way: `faction.Shared.Lines<AverageData>()`. The game says which
+  sections give their types a shared side (Messy: families and factions); a section's own
+  `shared:` block beside `types:` (decision 285) is allowed only where the field is, and a
+  `shared:` key elsewhere is an error naming the missing field. The generator's LOUM1209 checks
+  it: a field named `Shared` of type `TraitBlock`, only in a section of entries, beside `Traits`.
+  Set aside: a key Loum reserves on every entry holding traits (read through `data.SharedOf(id)`,
+  a second way to reach an entry's blocks, and a block with no field, unlike `traits`). Built in
+  e1-0b: Messy's `FamilyEntry` and `FactionEntry` declare `public TraitBlock? Shared;`, optional as
+  a block nobody writes is. `DataReader.ReadShared` reads an entry's and a section's
+  (`GameData.SharedOf`, `SharedBlockOf`); `shared:` beside `types:` or in an entry where the
+  entries declare no `Shared` is an error naming the field. The bake writes
+  `builder.SharedBlock<T>(...)` and each entry's `Shared`, the builder refusing a section without
+  the field and a shared block holding what the reader wouldn't read there (an `include`, a
+  `while`, a trait other than an average, `GameDataBuilder.HoldsShareable`); the dump marks the
+  section's `factions[shared]`; completion offers `shared` and, inside it, what a `shared` block
+  reads. The generator accepts an optional `TraitBlock? Traits` beside `Shared`.
+- **e1-0b's averages are fixed at load; those gained in play come with e1-0c** (decided 2026-11-06,
+  decision 328; e1-0b's second question; amends decision 319's e1-0b). In e1-0b an average comes
+  from a `shared` block, an entry's or its section's, known at load: declared, averaged level by
+  level (decisions 313 to 315), readable at every level below. What a type gains in play (a
+  named trait carrying `average` included in `shared`, a `shared` `while`'s grant) is e1-0c's,
+  with the holding bit per template, placed from no zone with `on_enter` and left with `on_exit`
+  (decision 317); an effect adding one is e1-1's. Until then an `average` in a named trait is
+  held by units only, which have nothing below, and left out with decision 307's warning. Set
+  aside: the in-play part in e1-0b too (a start and end path nothing in the data reaches yet). Built
+  in e1-0b: `GameData.CheckAverageLines` leaves out an `average` in every block only units hold (an
+  entry's or a section's `traits:`, a named trait's, a `while`'s grant to the unit itself), with a
+  warning: `` `average: calm.value`: only units hold this block, and a unit has nothing below it to
+  average (decision 328): write it in a type's `shared`. `` Completion offers `average` only in a
+  `shared` block (`TraitShape.SharedOnly`), its hover saying so.
+- **A read of a template's zone no level averages doesn't bind** (decided 2026-11-06, decision 329;
+  e1-0b's third question; extends decision 307 to averages, now declared, decision 310). `has:
+  furious, scope: faction` where no level gives the holders' faction an average of `furious`'s
+  stat (`happiness.value`) can never be true: its `while` is left out with a warning saying no
+  level averages it, as a threshold on a stat no unit holds is. In e1-0b averages are fixed at
+  load, so it's proven there; from e1-0c the check counts what a template can gain in play, as
+  linked stats' gains are counted. Set aside: kept and false while there's no average (a read that
+  silently stops working when an `average` line goes). Built in e1-0b: `GameData.UnaveragedZone`,
+  judged with the other unbound reads in `CheckHolders`: a `has:` or a zone range at `type`,
+  `faction` or `family` where no holder's template there averages the zone's stat, or at a named
+  template (`factions.goblin`) that doesn't, leaves its `while` out with a warning (`` `serene` is a zone of
+  `calm.value`, which no level averages for the `faction` of any unit below `brute (families)`
+  (decision 329) ``). `TestSims.Load` refuses any warning, so a test can't pass on a `while`
+  silently left out.
+- **An average of a stat with no zones waits for its reader** (decided 2026-11-06, decision 330;
+  e1-0b's fifth question). What reads an average is its zones (`has: furious, scope: faction`, a
+  `shared` `on_enter_furious`); a stat with none (`combatant.attack`) would be read only by a
+  threshold at a template's scope, still new (decision 242), and the threshold pass takes
+  averages walking the zoned stats only. So `average: [ combatant.attack ]` is listed as not
+  implemented yet, the developer's to-do, until template thresholds come, as decision 296 built
+  stats with their users. Set aside: its value computed now (a second summing pass, about 0.2 ms
+  a tick per stat at 1M units, read only by debugging tools). Built in e1-0b:
+  `GameData.CheckAverageLines` lists such a line as new (`average of a stat with no zones (decision
+  330)`) and leaves it out, and `SimContent.DeclareAverages` takes the zoned stats only.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

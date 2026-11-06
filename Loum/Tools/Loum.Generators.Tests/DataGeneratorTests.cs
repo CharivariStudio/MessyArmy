@@ -110,6 +110,64 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decisions 315, 316 and 327: an entry's shared block beside its traits, each sharing a trait
+    // can say, an enum field read by its members' names, a line's required stat.
+    private const string SharedShapes = """
+        using Loum.Authoring;
+        namespace Game.Rules;
+        [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; public TraitBlock? Shared; }
+        [SectionData("camps")] public partial struct CampEntry { public TraitBlock? Traits; public TraitBlock? Shared; }   // optional traits, a Shared beside them
+        public enum Reach { Near, FarAway }
+        [TraitData("tallies", Lines = true, On = [typeof(MapObjectEntry)], Sharing = Sharing.Yes)]
+        public partial struct TallyData { public Stat Stat; public Reach? By; }
+        [TraitData("auras", On = [typeof(MapObjectEntry)], Sharing = Sharing.Never)]
+        public partial struct AuraData { public Reach Reach; }
+        [TraitData("hums", On = [typeof(MapObjectEntry)], Sharing = Sharing.NotYet)]
+        public partial struct HumData { public bool? Loud; }
+        """;
+
+    [Fact]
+    public Task A_shared_block_a_traits_sharing_and_an_enum_field_are_generated() =>
+        Verify(Generate.Run(new DataGenerator(), SharedShapes));
+
+    [Fact]
+    public void A_shared_block_a_traits_sharing_and_an_enum_field_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            SharedShapes
+        );
+
+        Assert.Equal(8, files); // five declarations, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task Each_broken_rule_of_a_shared_block_or_an_enum_field_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                namespace Game.Rules;
+                [SectionData("map_objects")] public partial struct MapObjectEntry { public TraitBlock Traits; }
+                [SectionData("loners")] public partial struct LonerEntry { public TraitBlock? Shared; }   // no Traits beside it
+                [SectionData("oddities")] public partial struct OddityEntry { public TraitBlock Traits; public long Shared; }   // not a TraitBlock
+                [SectionData("rules", Single = true)] public partial struct RuleSettings { public TraitBlock Traits; public TraitBlock? Shared; }   // one block
+                [TraitData("wraps", On = [typeof(MapObjectEntry)])]
+                public partial struct WrapData { public TraitBlock Traits; public TraitBlock? Shared; }   // a trait has no chain
+                public enum Reach { Near, Far }
+                [TraitData("pulls", On = [typeof(MapObjectEntry)])]
+                public partial struct PullData { [Count] public Reach Reach; }   // an enum has no unit
+                public enum Empty { }
+                [TraitData("voids", On = [typeof(MapObjectEntry)])]
+                public partial struct VoidData { public Empty Kind; }   // an enum with no member
+                [TraitData("gauges", On = [typeof(MapObjectEntry)])]
+                public partial struct GaugeData { public Stat Stat; }   // required outside a line
+                """
+            )
+        );
+
     [Fact]
     public Task Each_broken_rule_of_a_line_trait_or_a_choice_is_an_error_on_it() =>
         Verify(

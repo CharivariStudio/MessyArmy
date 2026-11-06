@@ -310,7 +310,7 @@ public sealed class LanguageServerTests : IDisposable
     {
         var labels = Complete("units:\n  types:\n    grunt:\n      r|\n");
 
-        Assert.Equal(["look", "is", "traits", "rival", "cost"], labels);
+        Assert.Equal(["look", "is", "traits", "shared", "rival", "cost"], labels);
     }
 
     [Fact]
@@ -489,8 +489,16 @@ public sealed class LanguageServerTests : IDisposable
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
     [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
     [InlineData("units:\n  look_schema: { name: text }\n  types:\n    grunt:\n      look:\n        |\n", "name")]
-    // A section's keys (decision 285): its entries, its look schema, its own block of traits.
-    [InlineData("units:\n  |\n", "types,look_schema,traits")]
+    // A section's keys (decisions 285 and 327): its entries, its look schema, its own block of
+    // traits, the block its types share.
+    [InlineData("units:\n  |\n", "types,look_schema,traits,shared")]
+    // A shared block's traits, those read there (decision 327), their fields and an enum's values.
+    [InlineData("factions:\n  shared:\n    average: [ { | } ]\n", "stat,by")]
+    [InlineData("factions:\n  types:\n    orc:\n      shared: { average: [ { by: | } ] }\n", "templates,units")]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nfactions:\n  shared:\n    average: [ { stat: | } ]\n",
+        "joy.value"
+    )]
     [InlineData("units:\n  traits:\n    |\n", "needs,include,modifiers,while")]
     [InlineData("traits:\n  |\n", "types,look_schema")]
     // A while's keys, a grant's keys and receivers, a modifier's keys and stats.
@@ -618,6 +626,14 @@ public sealed class LanguageServerTests : IDisposable
         5,
         "**marks**: a trait, a list of marks that add up (decision 318)"
     )]
+    [InlineData("factions:\n  shared:\n    average: []\n", 1, 3, "**shared**: the traits the section's types share")]
+    [InlineData("factions:\n  shared:\n    average: []\n", 2, 5, "Only in a type's `shared` block (decision 328).")]
+    [InlineData(
+        "factions:\n  shared:\n    average: [ { by: units } ]\n",
+        2,
+        17,
+        "**by**: one of `templates` or `units` (optional)"
+    )]
     public void Hover_shows_a_traits_or_a_fields_kind(string text, int line, int character, string expected)
     {
         Open(text);
@@ -697,6 +713,23 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Equal(7, (int?)replies[1]["id"]);
         Assert.False(_server.Handle(Notification("exit", new JsonObject())));
         Assert.Equal(0, _server.ExitCode);
+    }
+
+    [Fact]
+    public void A_shared_block_completes_only_the_traits_read_there()
+    {
+        // Decision 327: an average is read there; any other trait is new there or never shared.
+        Assert.Equal(["average"], Complete("factions:\n  shared:\n    |\n"));
+        Assert.Equal(["average"], Complete("factions:\n  types:\n    orc:\n      shared:\n        |\n"));
+        Assert.Empty(Complete("factions:\n  shared:\n    needs: { | }\n"));
+        Assert.DoesNotContain("average", Complete("factions:\n  types:\n    orc:\n      traits:\n        |\n")); // decision 328
+        Assert.DoesNotContain("average", Complete("units:\n  traits:\n    |\n"));
+        Assert.DoesNotContain(
+            "average",
+            Complete("units:\n  types:\n    a:\n      traits:\n        while:\n          - grants: { | }\n")
+        );
+        Assert.DoesNotContain("shared", Complete("templates:\n  |\n")); // its struct declares no Shared
+        Assert.Empty(Complete("templates:\n  shared:\n    |\n"));
     }
 
     [Fact]

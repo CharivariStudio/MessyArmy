@@ -282,12 +282,16 @@ public sealed class LinkedStatsTests
         return text.Replace(old, with, StringComparison.Ordinal);
     }
 
-    // brute's units' average rage is watched (a `while` reads its zone at the faction, decision
-    // 197); berserk's own `while` grants weary below 60 of rage, a threshold on its own stat.
+    // orc averages its units' rage (decision 310), read at the faction by brute's `while`;
+    // berserk's own `while` grants weary below 60 of rage, a threshold on its own stat.
     private static readonly GameData Watched = TestSims.Load(
         Replaced(
             Replaced(
-                Text,
+                Replaced(
+                    Text,
+                    "    orc: { is: brute, traits: {} }",
+                    "    orc: { is: brute, traits: {}, shared: { average: [ { stat: berserk.rage, by: units } ] } }"
+                ),
                 "          - { when: { has: tense }, grants: { include: [ berserk ] } }",
                 "          - { when: { has: tense }, grants: { include: [ berserk ] } }\n"
                     + "          - { when: { has: frenzy, scope: faction }, grants: { include: [ calmed ] } }"

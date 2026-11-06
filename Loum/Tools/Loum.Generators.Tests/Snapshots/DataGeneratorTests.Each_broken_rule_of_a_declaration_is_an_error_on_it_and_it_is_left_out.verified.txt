@@ -236,12 +236,12 @@
     },
     {
       Location: File0.cs: (11,90)-(11,96),
-      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96),
+      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, a type's own block a field named Shared of type TraitBlock beside Traits, all only in a section of entries (decisions 96 and 327),
       Severity: Error,
       Descriptor: {
         Id: LOUM1209,
-        Title: Is and Traits are an entry's chain and traits,
-        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96),
+        Title: Is, Traits and Shared are an entry's chain and blocks,
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, a type's own block a field named Shared of type TraitBlock beside Traits, all only in a section of entries (decisions 96 and 327),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

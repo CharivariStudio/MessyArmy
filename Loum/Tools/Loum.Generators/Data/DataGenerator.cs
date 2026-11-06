@@ -78,6 +78,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool Spawns,
         string? KeyedBy,
         bool Lines,
+        string? Sharing,
         string? Scope,
         EquatableArray<string> On,
         EquatableArray<string> Fields,
@@ -134,6 +135,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             lines = false;
         string? keyedBy = null;
         string? scope = null;
+        string? sharing = null;
         var on = new List<INamedTypeSymbol>();
         foreach (var named in attribute.NamedArguments)
         {
@@ -145,6 +147,8 @@ public sealed class DataGenerator : IIncrementalGenerator
                 keyedBy = named.Value.Value as string;
             else if (named.Key == "Lines" && named.Value.Value is bool listed)
                 lines = listed;
+            else if (named.Key == "Sharing")
+                sharing = EnumMember(named.Value);
             else if (named.Key == "Scope")
                 scope = named.Value.Value as string;
             else if (named.Key == "On" && !named.Value.IsNull)
@@ -272,7 +276,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             // Decision 318: a scalar line is the short form of the first field, so that field takes one.
             if (lines && fields.Count == 0 && !ShortForm(field.Type))
                 Report(Diagnostics.LineFirstField, at, display, field.Name);
-            if (FieldCode(field, full, isTrait, single, out var problem, out var target) is { } code)
+            if (FieldCode(field, full, isTrait, single, lines, out var problem, out var target) is { } code)
                 fields.Add(code);
             else if (target is not null)
                 Report(problem!, at, $"{display}.{field.Name}", target); // !: set whenever there's no code
@@ -294,6 +298,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             spawns,
             keyedBy,
             lines,
+            sharing is null or "NotYet" ? null : sharing,
             scope,
             new EquatableArray<string>([
                 .. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
@@ -352,6 +357,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         string owner,
         bool isTrait,
         bool single,
+        bool lines,
         out DiagnosticDescriptor? problem,
         out string? target
     )
@@ -392,8 +398,9 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         if (
             field.Name == "Is" && !(type is INamedTypeSymbol { Name: "Id" } && !isTrait && !single)
-            || field.Name == "Traits" && !(IsAuthoring(type, "TraitBlock") && !isTrait && !single)
-            || field.Name != "Traits" && IsAuthoring(type, "TraitBlock")
+            || field.Name is "Traits" or "Shared" && !(IsAuthoring(type, "TraitBlock") && !isTrait && !single)
+            || field.Name is not ("Traits" or "Shared") && IsAuthoring(type, "TraitBlock")
+            || field.Name == "Shared" && !HasTraits(field.ContainingType)
         )
         {
             problem = Diagnostics.ChainOrTraits;
@@ -474,7 +481,10 @@ public sealed class DataGenerator : IIncrementalGenerator
             return $"{Ns}Field.IdMap<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Bounds(unit)}, {Set($"{Ns}IdMap<{targetName}, long>")}, {Get()})";
         }
         if (IsAuthoring(type, "TraitBlock"))
-            return unit is null ? $"{Ns}Field.Traits<{owner}>({req}, {Set($"{Ns}TraitBlock")}, {Get()})" : null;
+        {
+            var block = field.Name == "Shared" ? "Shared" : "Traits"; // decision 327: a type's own block beside its traits
+            return unit is null ? $"{Ns}Field.{block}<{owner}>({req}, {Set($"{Ns}TraitBlock")}, {Get()})" : null;
+        }
         if (type.SpecialType == SpecialType.System_Boolean) // `true` or `false`, as `fixed: false` (decision 284)
         {
             return unit is null
@@ -525,11 +535,28 @@ public sealed class DataGenerator : IIncrementalGenerator
             }
             return $"{Ns}Field.Choice<{owner}, {kindName}>(\"{name}\", \"{member}\", {req}, [{string.Join(", ", choiceKeys)}], {Set($"{Ns}Choice<{kindName}, long>")}, {Get()})";
         }
+        // Decision 315: one of an enum's members, by its name in snake_case (`by: units`).
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum } values)
+        {
+            var valueName = values.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var members = values.GetMembers().OfType<IFieldSymbol>().Where(static f => f.HasConstantValue).ToList();
+            if (unit is not null)
+                return null;
+            if (members.Count == 0)
+            {
+                problem = Diagnostics.EnumEmpty; // no word to write it with
+                target = values.Name;
+                return null;
+            }
+            var pairs = string.Join(", ", members.Select(m => $"(\"{Snake(m.Name)}\", {valueName}.{m.Name})"));
+            return $"{Ns}Field.Enum<{owner}, {valueName}>(\"{name}\", \"{member}\", {req}, [{pairs}], {Set(valueName)}, {Get()})";
+        }
         // Decisions 276 and 297: a stat by its name, optional (a stat a trait declares is new until
-        // the trait comes, and leaves the field unset).
+        // the trait comes, and leaves the field unset); required in a line, which goes whole when its
+        // stat names nothing (decision 318).
         if (IsAuthoring(type, "Stat"))
         {
-            return unit is null && !required
+            return unit is null && (!required || lines)
                 ? $"{Ns}Field.Stat<{owner}>(\"{name}\", \"{member}\", {req}, {Set($"{Ns}Stat")}, {Get()})"
                 : null;
         }
@@ -557,12 +584,21 @@ public sealed class DataGenerator : IIncrementalGenerator
     private static bool IsAuthoring(ITypeSymbol type, string name) =>
         type.Name == name && type.ContainingNamespace?.ToDisplayString() == "Loum.Authoring";
 
+    // A struct with a field named Traits of type TraitBlock: where a Shared field may be (decision 327).
+    private static bool HasTraits(INamedTypeSymbol type) =>
+        type.GetMembers("Traits").OfType<IFieldSymbol>().Any(static f => IsAuthoring(Unwrapped(f.Type), "TraitBlock"));
+
+    // A nullable's own type: an optional struct field, `TraitBlock?`, is a Nullable<TraitBlock>.
+    private static ITypeSymbol Unwrapped(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : type;
+
     // A choice's keys (decision 324): its enum's members in snake_case, an optional choice's too;
     // null for any other type, and for an enum with no member (refused by FieldCode).
     private static string[]? ChoiceKeys(ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-            type = nullable.TypeArguments[0];
+        type = Unwrapped(type);
         if (
             type is not INamedTypeSymbol { Name: "Choice", TypeArguments.Length: 2 } choice
             || !IsAuthoring(choice, "Choice")
@@ -585,8 +621,7 @@ public sealed class DataGenerator : IIncrementalGenerator
     // A field a scalar fills, the short form of a line (decision 318): a number, a yes or no, an id, a stat.
     private static bool ShortForm(ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-            type = nullable.TypeArguments[0];
+        type = Unwrapped(type);
         return type.SpecialType is SpecialType.System_Int64 or SpecialType.System_Boolean
             || type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } && IsAuthoring(type, "Id")
             || IsAuthoring(type, "Stat")
@@ -730,6 +765,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.LineFirstField,
         Diagnostics.ChoiceUnit,
         Diagnostics.ChoiceEmpty,
+        Diagnostics.EnumEmpty,
         Diagnostics.LineBake,
     }.ToDictionary(descriptor => descriptor.Id);
 
@@ -821,7 +857,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
+            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Sharing is null ? "" : $", sharing: {Ns}Sharing.{d.Sharing}")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

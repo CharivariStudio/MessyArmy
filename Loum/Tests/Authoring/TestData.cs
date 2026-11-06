@@ -12,6 +12,9 @@ namespace Loum.Tests.Authoring;
 public partial struct FamilyEntry
 {
     public TraitBlock Traits;
+
+    // A type's own side, one for the type (decision 327).
+    public TraitBlock? Shared;
 }
 
 [SectionData("factions", Scope = "faction")]
@@ -19,6 +22,7 @@ public partial struct FactionEntry
 {
     public Id<FamilyEntry> Is;
     public TraitBlock Traits;
+    public TraitBlock? Shared;
 
     [Count(Min = 1)]
     public IdMap<UnitEntry, long>? Recruits;
@@ -40,6 +44,7 @@ public partial struct UnitEntry
 {
     public Id<FactionEntry> Is;
     public TraitBlock Traits;
+    public TraitBlock? Shared;
     public Id<FactionEntry>? Rival;
 
     [Count(Min = 0)]
@@ -60,7 +65,8 @@ public partial struct TemplateEntry
     public Stat? Watched;
 }
 
-[TraitData("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
+// Each unit's own: never a type's as one (decision 289).
+[TraitData("needs", KeyedBy = "need", On = [typeof(UnitEntry)], Sharing = Sharing.Never)]
 public partial struct NeedData
 {
     [Percent(Min = 0, Max = 100)]
@@ -124,7 +130,8 @@ public partial struct FaultData
 // A keyed trait baking a stat through Loum's own SetStat, as vitals does: each unit its own value
 // from 0 to 100, for what reads a trait's values (merges, trees, the bake). A stat named in the
 // data is a named trait's (decision 304): `calm: { stats: { value: { ... } } }`, as the tests write it.
-[TraitData("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)])]
+// A type may hold its own (decision 288), new in `shared` until e1-0d.
+[TraitData("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)], Sharing = Sharing.Yes)]
 public partial struct MoodData
 {
     [Percent(Min = 0, Max = 100)]

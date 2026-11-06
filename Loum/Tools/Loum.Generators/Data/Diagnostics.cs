@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -84,8 +84,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ChainOrTraits = new(
         "LOUM1209",
-        "Is and Traits are an entry's chain and traits",
-        "{0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96)",
+        "Is, Traits and Shared are an entry's chain and blocks",
+        "{0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, a type's own block a field named Shared of type TraitBlock beside Traits, all only in a section of entries (decisions 96 and 327)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -221,6 +221,15 @@ internal static class Diagnostics
         "LOUM1225",
         "A choice has a key at least",
         "{0}: the choice's enum {1} has no member, so no key to write it with: give it one at least, each with its unit (decision 324)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor EnumEmpty = new(
+        "LOUM1227",
+        "An enum field has a member at least",
+        "{0}: the enum {1} has no member, so no word to write it with: give it one at least (decision 315)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

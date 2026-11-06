@@ -36,13 +36,14 @@ internal sealed class DataSet
     /// <summary>The key of a section's own block of traits, which each of its entries holds (decision 285).</summary>
     public const string Block = "traits";
 
-    /// <summary>The key of a type's shared block (decision 271): new until e1-0 reads it.</summary>
+    /// <summary>The key of a type's shared block (decisions 271 and 327): a section's beside `types:`, an entry's beside `traits:`.</summary>
     public const string Shared = "shared";
 
     private readonly Dictionary<string, List<DataEntry>> _entries;
     private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
     private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
     private readonly Dictionary<string, (DataValue Key, DataNode Traits)> _blocks;
+    private readonly Dictionary<string, (DataValue Key, DataNode Traits)> _sharedBlocks;
     private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(
@@ -50,6 +51,7 @@ internal sealed class DataSet
         Dictionary<string, (DataValue Key, DataMap Fields)> singles,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
         Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
+        Dictionary<string, (DataValue Key, DataNode Traits)> sharedBlocks,
         Dictionary<string, SectionLayout> shapes
     )
     {
@@ -57,6 +59,7 @@ internal sealed class DataSet
         _singles = singles;
         _lookSchemas = lookSchemas;
         _blocks = blocks;
+        _sharedBlocks = sharedBlocks;
         _shapes = shapes;
     }
 
@@ -149,6 +152,7 @@ internal sealed class DataSet
         var firstAt = new Dictionary<(string Section, string Id), DataValue>();
         var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
         var blocks = new Dictionary<string, (DataValue Key, DataNode Traits)>(StringComparer.Ordinal);
+        var sharedBlocks = new Dictionary<string, (DataValue Key, DataNode Traits)>(StringComparer.Ordinal);
 
         foreach (var (file, text) in ordered)
         {
@@ -166,9 +170,22 @@ internal sealed class DataSet
                     continue;
                 }
                 if (shape.Single)
+                {
                     AddSingle(key, value, singles, diagnostics);
+                }
                 else
-                    AddSection(key, value, entries[shape.Name], firstAt, lookSchemas, blocks, diagnostics);
+                {
+                    AddSection(
+                        key,
+                        value,
+                        entries[shape.Name],
+                        firstAt,
+                        lookSchemas,
+                        blocks,
+                        sharedBlocks,
+                        diagnostics
+                    );
+                }
             }
         }
 
@@ -181,7 +198,7 @@ internal sealed class DataSet
                 entries[shape.Name].Sort(static (a, b) => string.CompareOrdinal(a.Id, b.Id));
         }
 
-        return new DataSet(entries, singles, lookSchemas, blocks, shapes)
+        return new DataSet(entries, singles, lookSchemas, blocks, sharedBlocks, shapes)
         {
             FirstFile = ordered.Count > 0 ? ordered[0].File : "",
             Unreadable = unreadable,
@@ -207,6 +224,10 @@ internal sealed class DataSet
     /// <summary>A section's own block of traits (decision 285) and its key, or null if no file writes one.</summary>
     public (DataValue Key, DataNode Traits)? SectionBlock(string section) =>
         _blocks.TryGetValue(section, out var block) ? block : null;
+
+    /// <summary>A section's own shared block (decisions 285 and 327) and its key, or null if no file writes one.</summary>
+    public (DataValue Key, DataNode Traits)? SectionShared(string section) =>
+        _sharedBlocks.TryGetValue(section, out var block) ? block : null;
 
     private ArgumentException Undeclared(string section, bool single) =>
         new(
@@ -255,6 +276,7 @@ internal sealed class DataSet
         Dictionary<(string, string), DataValue> firstAt,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
         Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
+        Dictionary<string, (DataValue Key, DataNode Traits)> sharedBlocks,
         Diagnostics diagnostics
     )
     {
@@ -279,11 +301,7 @@ internal sealed class DataSet
                     AddOnce(section, key, fields, blocks, diagnostics);
                     break;
                 case Shared:
-                    diagnostics.NotImplemented(
-                        key.Range,
-                        $"{Shared} (a type's shared block, decision 271)",
-                        $"`{Shared}` isn't implemented yet: a type's shared block comes with e1-0 (decision 271)"
-                    );
+                    AddOnce(section, key, fields, sharedBlocks, diagnostics);
                     break;
                 case Types:
                     AddTypes(section, fields, into, firstAt, diagnostics);

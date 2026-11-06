@@ -36,6 +36,21 @@ internal static class RunCommand
 
     internal const string Usage = "usage: " + Command;
 
+    // The templates whose averages the table shows: the picked factions and their families, and the
+    // one `--template` names; the others are taken by the sim all the same.
+    private static HashSet<string> Shown(GameData data, HashSet<Id<FactionEntry>> picks, string? template)
+    {
+        var shown = new HashSet<string>(StringComparer.Ordinal); // looked up only
+        foreach (var faction in data.Ids<FactionEntry>().AsValueEnumerable().Where(picks.Contains).ToArray()) // D2: the data's order
+        {
+            shown.Add($"factions.{data.Key(faction)}");
+            shown.Add($"families.{data.Key(data.Entry(faction).Is)}");
+        }
+        if (template is not null)
+            shown.Add(template);
+        return shown;
+    }
+
     /// <summary>Runs <c>run</c> with <paramref name="args"/>, the words after it, writing to <paramref name="output"/>.</summary>
     /// <returns>The exit code: 0 when the sim ran.</returns>
     public static int Run(IReadOnlyList<string> args, string assets, TextWriter output)
@@ -56,7 +71,8 @@ internal static class RunCommand
         var units = picks
             .AsValueEnumerable()
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
-        sim.Add(setup => census = new Census(setup, data, Stats(data), units, options, output));
+        var shown = Shown(data, picks, options.Template);
+        sim.Add(setup => census = new Census(setup, data, Stats(data), units, shown, options, output));
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Add ran the factory
         {
@@ -285,6 +301,7 @@ internal static class RunCommand
             GameData data,
             (string Name, TraitKey<StatData> Key)[] stats,
             long units,
+            IReadOnlySet<string> shown,
             Options options,
             TextWriter output
         )
@@ -322,7 +339,8 @@ internal static class RunCommand
                     );
                 })
                 .ToArray();
-            // Decision 243: a column per watched average, those the sim keeps on a companion, by name.
+            // Decision 243: a column per average shown, those the sim keeps on the picked factions'
+            // companions and their families', and `--template`'s, by name.
             _templates = [];
             var averages = new List<(string Entry, string Path, string[] Zones, Entity Template, AverageQuery Query)>();
             foreach (var id in data.Gauges)
@@ -335,6 +353,8 @@ internal static class RunCommand
                     foreach (var template in chunk.Entities)
                     {
                         var entry = setup.CompanionName(template)!; // !: a TemplateAverage is only on a companion
+                        if (!shown.Contains(entry))
+                            continue;
                         _templates[template] = entry;
                         averages.Add((entry, path, zones, template, query));
                     }
@@ -448,13 +468,15 @@ internal static class RunCommand
             {
                 foreach (var change in averageChanges)
                 {
+                    if (!_templates.TryGetValue(change.Template, out var template))
+                        continue; // a template whose averages aren't shown
                     var (name, zones, _, _) = _gauges[change.Gauge];
                     var from = change.From < 0 ? "none" : zones[change.From];
                     var to = change.To < 0 ? "no units" : zones[change.To]; // decision 239
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"  tick {elapsed}  {_templates[change.Template]}  {name}  {from} → {to}"
+                            $"  tick {elapsed}  {template}  {name}  {from} → {to}"
                         )
                     );
                 }

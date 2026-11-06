@@ -15,9 +15,15 @@ public sealed class GameData
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links;
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits;
     private readonly Dictionary<Type, TraitsData> _blocks; // each section's own block of traits (decision 285); looked up only (D2)
+    private readonly Dictionary<(Type Section, int Index), TraitsData> _shared; // each entry's own shared block (decision 327); looked up only (D2)
+    private readonly Dictionary<Type, TraitsData> _sharedBlocks; // each section's own shared block (decisions 285 and 327); looked up only (D2)
     private GaugeDef[] _gauges = []; // each stat split into zones, in the stats' order (decisions 286 and 304)
     private TraitKey<StatData>[] _gaugeKeys = []; // the same, as keys
     private readonly Dictionary<int, (int Gauge, int Zone)> _zoneOf = []; // each zone's trait's zone; looked up only (D2)
+
+    // Decisions 310, 313 to 315 and 328: each template's averages, by its stat's key, with how it
+    // counts; looked up only (D2). Taken at load, once the lines are checked.
+    private readonly Dictionary<(Type Section, int Index), List<(int Stat, AverageBy By)>> _averages = [];
 
     /// <summary>Loaded or baked data, whole: for the loader and <see cref="GameDataBuilder"/>.</summary>
     internal GameData(
@@ -28,6 +34,8 @@ public sealed class GameData
         Dictionary<(Type, int), (Type, int, SourceRange)> links,
         Dictionary<(Type, int), TraitsData> traits,
         Dictionary<Type, TraitsData> blocks,
+        Dictionary<(Type, int), TraitsData> shared,
+        Dictionary<Type, TraitsData> sharedBlocks,
         Looks looks,
         int ticksPerSecond
     )
@@ -40,6 +48,8 @@ public sealed class GameData
         _links = links;
         _traits = traits;
         _blocks = blocks;
+        _shared = shared;
+        _sharedBlocks = sharedBlocks;
         Looks = looks;
         TicksPerSecond = ticksPerSecond;
     }
@@ -116,6 +126,7 @@ public sealed class GameData
         var reader = new DataReader(diagnostics, tables, shapes.TraitShapes);
         var looks = new Looks(diagnostics, assets);
         var blocks = new Dictionary<Type, TraitsData>();
+        var sharedBlocks = new Dictionary<Type, TraitsData>();
 
         // `sim:` first: every duration and rate converts through it (decision 80).
         var sim = (SectionTable<SimSettings>)reader.Table(typeof(SimSettings));
@@ -144,6 +155,8 @@ public sealed class GameData
             }
             if (set.SectionBlock(table.Shape.Key) is { } block)
                 ReadBlock(table.Shape, block.Key, block.Traits, reader, blocks);
+            if (set.SectionShared(table.Shape.Key) is { } shared)
+                ReadSharedBlock(table.Shape, shared.Key, shared.Traits, reader, sharedBlocks);
         }
         reader.BeginEntry(typeof(void), -1);
 
@@ -162,6 +175,8 @@ public sealed class GameData
             reader.Links,
             reader.EntryTraits,
             blocks,
+            reader.EntryShared,
+            sharedBlocks,
             looks,
             reader.TicksPerSecond ?? 0
         )
@@ -183,7 +198,7 @@ public sealed class GameData
         data.CheckTraitNames(diagnostics);
         data.BindTunes(diagnostics);
         data.GuardLinkedReads(diagnostics);
-        data.ExpandIncludes(diagnostics.Error, diagnostics.Warning);
+        data.ExpandIncludes(diagnostics.Error, diagnostics.Warning, diagnostics.NotImplemented);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
         {
@@ -313,6 +328,31 @@ public sealed class GameData
             return;
         }
         blocks.Add(section.Type, reader.ReadBlock(section.Type, traits, $"{section.Key}.{key.Text}"));
+    }
+
+    // Decisions 285 and 327: a section's own shared block, read as its entries' are, only where they
+    // have a shared side.
+    private static void ReadSharedBlock(
+        SectionShape section,
+        DataValue key,
+        DataNode traits,
+        DataReader reader,
+        Dictionary<Type, TraitsData> blocks
+    )
+    {
+        if (!section.HoldsShared)
+        {
+            reader.Diagnostics.Error(
+                key.Range,
+                $"`{section.Key}`'s entries have no shared side, so `{section.Key}.{key.Text}` has nothing to give them: their struct declares no `Shared` field (decision 327)."
+            );
+            return;
+        }
+        reader.BeginEntry(section.Type, -1, $"{section.Key}.{key.Text}");
+        var block = new TraitsData();
+        reader.ReadShared(traits, block);
+        reader.BeginEntry(typeof(void), -1);
+        blocks.Add(section.Type, block);
     }
 
     private static void ReadSingle(SectionTable table, DataSet set, DataReader reader)
@@ -639,6 +679,11 @@ public sealed class GameData
     {
         foreach (var table in _ordered)
             table.Unbind();
+        foreach (var (_, _, shared) in SharedBlocks())
+        {
+            foreach (var shape in TraitShapes)
+                shape.Unbind(shared);
+        }
         foreach (var (_, _, own) in WrittenBlocks())
         {
             foreach (var shape in TraitShapes)
@@ -841,6 +886,13 @@ public sealed class GameData
                 dump.Entry(path);
                 dump.Traits(block, path);
             }
+            // Decision 327: its own shared block, marked the same way.
+            if (SharedBlockOf(table.Shape.Type) is { } shared)
+            {
+                var path = $"{table.Shape.Key}[{DataSet.Shared}]";
+                dump.Entry(path);
+                dump.Traits(shared, path);
+            }
         }
 
         return dump.ToString();
@@ -953,6 +1005,12 @@ public sealed class GameData
     /// unless an entry of its own section up its chain holds it.
     /// </summary>
     internal TraitsData? BlockOf(Type section) => _blocks.GetValueOrDefault(section);
+
+    /// <summary>An entry's own shared block as written (decision 327); null when it writes none.</summary>
+    internal TraitsData? SharedOf(Type section, int index) => _shared.GetValueOrDefault((section, index));
+
+    /// <summary>A section's own shared block as written (decisions 285 and 327); null when it has none.</summary>
+    internal TraitsData? SharedBlockOf(Type section) => _sharedBlocks.GetValueOrDefault(section);
 
     // Decision 285: the block sits once in a chain, just above the section's last entry up it; an
     // entry with another entry of its own section up its chain (a template may) holds it through
@@ -1107,7 +1165,12 @@ public sealed class GameData
     /// </summary>
     /// <param name="error">Where an error goes: the loader's diagnostics, or the builder's throw.</param>
     /// <param name="unbound">Where what doesn't bind goes (decision 281): the loader's warnings; the error's when null.</param>
-    internal void ExpandIncludes(Action<SourceRange, string> error, Action<SourceRange, string>? unbound = null)
+    /// <param name="news">Where what has no code yet goes (decision 76): the loader's to-do; the error's when null.</param>
+    internal void ExpandIncludes(
+        Action<SourceRange, string> error,
+        Action<SourceRange, string>? unbound = null,
+        Action<SourceRange, string, string>? news = null
+    )
     {
         LinkZones(error);
         // A threshold whose stat names none was said and left out at load (Unbind); data with
@@ -1119,7 +1182,7 @@ public sealed class GameData
                 rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
             );
         }
-        CheckHolders(unbound ?? error);
+        CheckHolders(unbound ?? error, news ?? ((at, _, message) => error(at, message)));
         var traitTable = _tables[typeof(TraitEntry)];
         // A zone's trait is held only through its zone: included, a unit would have it in any zone.
         foreach (var (_, _, own) in WrittenBlocks())
@@ -1979,18 +2042,22 @@ public sealed class GameData
     // from its data or gaining its trait in play, nor have the level, the item doesn't bind, said
     // and left out (decision 281), the `while` whole, the modifier alone. A block no unit holds
     // isn't judged, as a named trait nothing includes isn't checked (decision 292).
-    private void CheckHolders(Action<SourceRange, string> unbound)
+    private void CheckHolders(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
     {
         // A `while` left out may be the only one granting a linked trait (decision 305): the
-        // `while`s again, with what can still be gained, until none goes; then the modifiers.
+        // `while`s again, with what can still be gained, until none goes; then the modifiers. An
+        // average with nothing to average goes too, and a read of a zone it gave with it
+        // (decisions 310 and 329): the averages are taken again each turn.
         SortedSet<int> anywhere;
         Dictionary<int, HashSet<(Type Section, int Index)>> gains;
         bool removed;
+        CheckAverageLines(unbound, news);
         do
         {
             anywhere = Gainable();
             gains = Gains(anywhere);
-            removed = false;
+            removed = CheckAverageStats(anywhere, gains, unbound);
+            TakeAverages();
             foreach (var (section, index, own) in WrittenBlocks())
             {
                 var holders = Holders(section, index, anywhere, prefabs: true);
@@ -2054,6 +2121,15 @@ public sealed class GameData
                 unbound(
                     rule.At,
                     $"`{text}`: no unit {who} has a `{scope.Text(this)}` (decision 241): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
+                );
+                return true;
+            }
+            if (UnaveragedZone(op, holders) is { } zone)
+            {
+                // !: a zone is judged only where it's read at a template's scope, never `self`
+                unbound(
+                    rule.At,
+                    $"`{text}`: `{zone.Name}` is a zone of `{zone.Stat}`, which no level averages for the `{op.Scope!.Text(this)}` of any unit {who} (decision 329): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
                 );
                 return true;
             }
@@ -2121,18 +2197,197 @@ public sealed class GameData
             || (gains.TryGetValue(trait, out var entries) && entries.Contains(holder.Entry));
     }
 
-    // The entry's chain has an entry of `section`: a unit of it has that level (decision 241).
-    private bool ChainHas((Type Section, int Index) entry, Type section)
+    /// <summary>
+    /// A template's averages (decisions 310 and 313 to 315): the stats its own level's lines and
+    /// its chain's give it, each by its key among the stats, with how it counts (its own line's
+    /// way, the default for what the levels above give it), in the stats' order; empty for none.
+    /// </summary>
+    internal IReadOnlyList<(int Stat, AverageBy By)> AveragesOf(Type section, int index) =>
+        _averages.TryGetValue((section, index), out var averages) ? averages : [];
+
+    // A level's own average lines: what its entry's `shared` writes, then its section's (decision
+    // 285: the section's block is each entry's own level, the entry's winning).
+    private IEnumerable<(AverageData Data, ulong Written, SourceRange At)> AverageLines(Type section, int index)
+    {
+        foreach (var line in SharedOf(section, index)?.LinesOf<AverageData>() ?? [])
+            yield return line;
+        foreach (var line in SharedBlockOf(section)?.LinesOf<AverageData>() ?? [])
+            yield return line;
+    }
+
+    // Decision 314: an average written on a level gives every template below it theirs.
+    private void TakeAverages()
+    {
+        _averages.Clear();
+        foreach (var table in _ordered)
+        {
+            if (!table.Shape.HoldsBlock)
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                var averages = new List<(int Stat, AverageBy By)>();
+                (Type Section, int Index)? at = (table.Shape.Type, i);
+                for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle, reported, ends
+                {
+                    foreach (var (line, _, _) in AverageLines(level.Section, level.Index))
+                    {
+                        if (line.Stat.Shape is null || averages.AsValueEnumerable().Any(a => a.Stat == line.Stat.Index))
+                            continue;
+                        // Decision 315: its own line counts its way, the levels a line gives an average the default.
+                        averages.Add(
+                            (line.Stat.Index, steps == 0 ? line.By ?? AverageBy.Templates : AverageBy.Templates)
+                        );
+                    }
+                    at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+                }
+                averages.Sort(static (a, b) => a.Stat.CompareTo(b.Stat));
+                if (averages.Count > 0)
+                    _averages[(table.Shape.Type, i)] = averages;
+            }
+        }
+    }
+
+    // Every shared block written, an entry's or a section's (at -1), in the data's order.
+    private List<(Type Section, int Index, TraitsData Shared)> SharedBlocks()
+    {
+        var blocks = new List<(Type, int, TraitsData)>();
+        foreach (var table in _ordered)
+        {
+            if (!table.Shape.HoldsShared)
+                continue;
+            if (SharedBlockOf(table.Shape.Type) is { } block)
+                blocks.Add((table.Shape.Type, -1, block));
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (SharedOf(table.Shape.Type, i) is { } shared)
+                    blocks.Add((table.Shape.Type, i, shared));
+            }
+        }
+        return blocks;
+    }
+
+    // An average line as the data writes it: `average: happiness.value`.
+    private string AverageText((AverageData Data, ulong Written, SourceRange At) line) =>
+        $"{AverageData.Trait.Key}: {AverageData.Trait.LineText(in line.Data, line.Written, this)}";
+
+    // Once: an average of a stat with no zones waits for its reader (decision 330), and one in a
+    // block only units hold has nothing below it (decision 328), each left out.
+    private void CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
+    {
+        foreach (var (_, _, shared) in SharedBlocks())
+        {
+            shared.RemoveLines<AverageData>(line =>
+            {
+                if (line.Data.Stat.Shape is null || IsGauge(line.Data.Stat))
+                    return false;
+                news(
+                    line.At,
+                    "average of a stat with no zones (decision 330)",
+                    $"`{AverageText(line)}` isn't implemented yet: `{line.Data.Stat}` has no zones, and an average of one has no reader yet (decision 330)"
+                );
+                return true;
+            });
+        }
+        foreach (var (_, _, own) in WrittenBlocks())
+        {
+            own.RemoveLines<AverageData>(line => UnitsOnly(line, unbound));
+            foreach (var rule in own.Whiles)
+            {
+                foreach (var grant in rule.Grants)
+                {
+                    if (grant.Receiver.Kind == WhileScope.ScopeKind.Self)
+                        grant.Traits.RemoveLines<AverageData>(line => UnitsOnly(line, unbound));
+                }
+            }
+        }
+    }
+
+    // Decision 328: an average in a block only units hold, gained in play or not, averages nothing.
+    private bool UnitsOnly((AverageData Data, ulong Written, SourceRange At) line, Action<SourceRange, string> unbound)
+    {
+        unbound(
+            line.At,
+            $"`{AverageText(line)}`: only units hold this block, and a unit has nothing below it to average (decision 328): write it in a type's `shared`. This average is left out (decision 281)."
+        );
+        return true;
+    }
+
+    // Decision 310: a line whose stat no unit below its level can hold has nothing to average.
+    private bool CheckAverageStats(
+        SortedSet<int> anywhere,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        Action<SourceRange, string> unbound
+    )
+    {
+        var removed = false;
+        foreach (var (section, index, shared) in SharedBlocks())
+        {
+            var units = Holders(section, index, anywhere);
+            var who = HoldersText(section, index);
+            removed |= shared.RemoveLines<AverageData>(line =>
+            {
+                var stat = line.Data.Stat;
+                if (stat.Shape is null || units.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
+                    return false;
+                unbound(
+                    line.At,
+                    $"`{AverageText(line)}`: `{stat}` is on no unit {who}: there's nothing to average (decision 310). This average is left out (decision 281)."
+                );
+                return true;
+            });
+        }
+        return removed;
+    }
+
+    // A stat split into zones: one an average of can be read (decision 330).
+    private bool IsGauge(Stat stat) => _gauges.AsValueEnumerable().Any(g => g.Key == stat.Index);
+
+    // Decision 329: a zone read at a template's scope that no holder's template there averages: the
+    // zone, by its name, and its stat; null for any other leaf.
+    private (string Name, Stat Stat)? UnaveragedZone(ConditionOp op, List<Holder> holders)
+    {
+        if (op.Scope is not { Kind: not WhileScope.ScopeKind.Self } scope)
+            return null;
+        var trait = op.Code switch
+        {
+            ConditionCode.Has => op.Trait,
+            ConditionCode.Zones => Math.Max(op.Range.Min, op.Range.Max), // either bound's zone: one gauge
+            _ => -1,
+        };
+        if (trait < 0 || !ZoneOf(trait, out var zone))
+            return null;
+        var stat = _gauges[zone.Gauge].Key;
+        var averaged = scope.Kind switch
+        {
+            WhileScope.ScopeKind.Named => Averages(scope.Section!, scope.Index), // !: a named scope names its template
+            WhileScope.ScopeKind.Type => holders.AsValueEnumerable().Any(h => Averages(h.Entry.Section, h.Entry.Index)), // the unit's own type
+            _ => holders
+                .AsValueEnumerable()
+                .Any(h =>
+                    ChainAt(h.Entry, scope.Section!) is { } template && Averages(template.Section, template.Index)
+                ), // !: a relative scope has its section
+        };
+        return averaged ? null : (_tables[typeof(TraitEntry)].Keys[trait], _gauges[zone.Gauge].Stat);
+
+        bool Averages(Type section, int index) =>
+            AveragesOf(section, index).AsValueEnumerable().Any(a => a.Stat == stat);
+    }
+
+    // The entry of `section` in an entry's chain; null when it has none.
+    private (Type Section, int Index)? ChainAt((Type Section, int Index) entry, Type section)
     {
         (Type Section, int Index)? at = entry;
         for (var steps = 0; at is { } level && steps <= _links.Count; steps++)
         {
             if (level.Section == section)
-                return true;
+                return level;
             at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
         }
-        return false;
+        return null;
     }
+
+    // The entry's chain has an entry of `section`: a unit of it has that level (decision 241).
+    private bool ChainHas((Type Section, int Index) entry, Type section) => ChainAt(entry, section) is not null;
 
     // Who can hold a block, as a message names them: those with a named trait, those below a
     // section's own block (decision 285), those below an entry.

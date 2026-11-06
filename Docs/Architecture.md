@@ -2761,6 +2761,152 @@ back into C# everywhere.
   from the first, and the trait tree lists them in that order. Set
   aside: keeping the error (the designer dropping `calm` from the list, or writing the field in the
   level: an error for what reads as one intent).
+- **Berserk's own stat is linked stats' first user** (decided 2026-11-06, decision 299; d1-4's
+  first question, the user asking for first users before the hardest part left). `berserk`, granted
+  to brutes while furious, declares its own stat, its rage (`stat: { start: 100, max: 100, decay:
+  ... }`), with two zones: `spent` and `raging`, the attack bonus moving from the trait to
+  `raging`, so berserk fades as its rage does. It's decision 279's own example ("a new berserk, a
+  new rage") on data `GD.yaml` already grants, and it uses every hard piece of linked stats in
+  play: a stat appearing and going with a trait granted by a `while` (its columns moving the
+  unit's table), its zones placed from none when it comes back (decision 279), and left when it
+  goes (decision 282). Set aside: a fever from filth (`while: { has: filthy }` granting `fever`,
+  the backlog's "can poop make units sick?": the same mechanics, plus a sickness to design first)
+  and both at once (the fever as a second user, its design not settled). Built in d1-4: `berserk:
+  { stats: { rage: { start: 100, max: 100, decay: { amount: 5, every: 1s }, zones: { spent,
+  raging } } } }`, `raging` carrying the +20 % attack.
+- **`combatant.attack` is the first stat that isn't a trait's own** (decided 2026-11-06, decision
+  300; d1-4's second question; how it's declared is decision 301). `attack` becomes a stat each
+  unit holds, `combatant.attack` its path, moved by the brutes' +10 % and by berserk's `raging`
+  zone (decision 299), so one flow runs both: a brute turning furious gains berserk, its rage
+  starts at 100, `raging` lifts its attack, and the bonus goes as the rage fades. Nothing reads
+  attack yet (no combat): `run --unit`, `traits` and tests show it. Set aside: `builder.rate`
+  (moved in play by sleep's `exhausted` already, but the berserk chain then ending on a stat with
+  no code) and both (two stats ported in one step). Built in d1-4: `combatant: { stats: { attack:
+  { start: 10 } } }`, included by every unit (`units.traits`), orcs and trolls tuning it to 15;
+  `run` shows its average, the brutes' +10 % in it.
+- **The data declares every stat; the code reads one by a baked handle** (decided 2026-11-06,
+  decision 301; d1-4's third question, the user's: "attack is just another stat on a trait";
+  amends decisions 276, 296 and 297's word stats). `combatant` is a named trait whose stats,
+  beside its own (decision 297), go under `stats:`, each named with the trait,
+  `combatant: { stats: { attack: { start: 10, min: 0 } } }` for `combatant.attack`; a level tunes
+  one as its own, `combatant: { stats: { attack: { start: 15 } } }`, field by field (decision 278).
+  So a stat is declared one way, in the data, by a designer: no `[Stat]` field, and a word keeps
+  configuration with a C# unit or meaning (`mobile.speed` in tiles/s, `digests.after`). Code
+  needing a stat reads it by a handle the bake writes, as for entries (decision 117): removing
+  the stat from the data fails the build where the code names it. Set aside: a word declaring a
+  stat in C# (`[Stat] public long Attack`, the data staying `combatant: { attack: 10 }`: a
+  second place stats are declared, and none a designer can add to a word).
+- **d1-4 builds a trait's other stats and linked stats in play together** (decided 2026-11-06,
+  decision 302; d1-4's fourth question). One step, one review, for the whole chain its first
+  users make (decisions 299 to 301): `combatant.attack` declared in the data with its handle, and
+  berserk's stat coming and going with its grant, its `raging` zone moving that attack. What
+  doesn't bind (decision 281) follows as d1-5, closing d1. Set aside: the trait's other stats
+  first (d1-4) and linked stats after (d1-5) (two smaller reviews, the chain whole only at the
+  second) and linked stats first (on the test game's stats, `GD.yaml`'s chain a step later).
+- **A linked stat's columns stay on every unit that can gain it, toggled by Flecs** (decided
+  2026-11-06, decision 303; d1-4's fifth question; settles what decision 279 left to the build).
+  A stat a trait declares, when the trait can be gained in play (a `while`'s grant), has its
+  columns on every prefab whose units can gain it, known at bake, each column toggleable (Flecs'
+  `CanToggle`): gaining the trait enables them on the unit, its value written from its `start`
+  (decision 279), and losing it disables them. No table move, so a mass event (a famine, a
+  thousand brutes turning furious in one tick) sets bits, as decisions 159 and 172 kept levels and
+  grants; every query skips a disabled unit by itself, so the decay, stats and threshold passes
+  keep their code, the binding's chunk iteration walking the enabled ranges Flecs yields. A save
+  holds the columns with their enabled bits. Its build first checks that Flecs toggles pair
+  components (`(StatValue, berserk)`) and measures the decay with toggles against today's
+  benchmark; if either fails, it comes back with our own bit instead. Set aside: table moves
+  (columns added and removed: rows copied in mass events, tables split by which linked stats a
+  unit holds) and our own bit (a test per unit in every stat pass, the SIMD decay's among them).
+- **A linked stat is held when its trait's bit is: the passes mask its loops** (decided
+  2026-11-06, decision 305; d1-4's fifth question again, after decision 303's measure failed;
+  replaces decision 303's storage). Flecs' toggles were measured as decision 303 required, its
+  numbers kept on the Linked Stat Storage page: making `StatValue` toggleable costs nothing for
+  stats that never toggle (1.02 ms for two stats at 1M units either way), but a linked stat on one
+  unit in two takes 58.0 ms at 1M (500,000 ranges: Flecs walking them 7.3 ms, the binding's crossing
+  per range 11.6 ms, the decay set up per range 39.1 ms), and play scatters them. So a linked
+  stat's columns stay on every unit a `while` can grant its trait, known at bake, as decision 303
+  had them, and the unit holds the stat while its trait's bit in its trait words is on, the bit the
+  while service already sets (decision 209): nothing new stores "held". The passes over a linked
+  stat read that bit as a mask, 8 units at a time: the decay blends the old value back where it's
+  off, zones place only holders and a unit whose bit went off leaves its zone that tick (decision
+  282), averages count only holders; stats that aren't linked keep today's loops. The trait coming
+  back writes the stat's `start` and marks the unit (decision 279). A save holds the columns and
+  the trait words, as today. Its build first prototyped the masked decay and measured it at 1M
+  (`MaskedDecayBenchmarks`): one stat's loop takes 0.25 ms today, and masked 0.47 ms with one unit
+  in two holding it, 0.25 ms with a contiguous half, 0.15 ms with none (a run of 8 with no holder
+  skipped). The mask is read with SIMD when a unit has one trait word (up to 64 traits: two vector
+  loads, a shift, a narrow to 8 lanes), lane by lane past that. So today's two stats with a
+  scattered linked stat come to about 1.5 ms at 1M. The toggle code written for decision 303 went.
+  Set aside: Flecs' toggles kept (fine at Messy's 800 units, 58 ms at Loum's 1M target, decision
+  49) and table moves (holders only iterated, but a mass event copying a row per unit, about
+  200 ms for 1M at once, which decisions 159 and 172 avoided). Built in d1-4: the linked stats are
+  those a trait reached by a `while`'s grant to its subject declares (`GameData.LinkedTraits`).
+  Their columns are baked, from the trait's definition, on each prefab whose template carries
+  such a `while` (any, when a trait that can be granted carries it) and doesn't hold the trait
+  from its data; a prefab holding it from its data holds the stat as any other, so a pass masks
+  a part only where its template lacks the trait's bit: the decay (`DecayHeld`), the zones (a unit
+  not holding the stat is in none, leaving the one it was in with a `ZoneChanged` to -1), the
+  thresholds (off) and the watched averages (holders counted). Starting needs an edge the bit
+  alone can't give, so each unit has one bit per linked stat, `TraitBits.Started` (registered
+  only with linked stats, 8 bytes a unit), set when the while service starts the stat on a marked
+  unit whose trait's bit came on (its value from the prefab's start, its remainder and period
+  cleared, the second stats pass computing it whole) and cleared when the bit goes; "held" stays
+  the trait's bit. A `while` grants a trait declaring stats to its subject only, a granted trait
+  tuning another's stat is an error, and a threshold on a linked stat outside decision 280's
+  proofs leaves its `while` out with a warning (decision 281).
+- **Every stat is named, under `stats:`; a stat's zones are its own; handles nest by trait**
+  (decided 2026-11-06, decision 304; d1-4's sixth question, the user's: "what if every stat has
+  to be named?", after choosing handles nested by trait; amends decisions 276, 286 and 297). A
+  named trait declares its stats under `stats:`, each with a name: `hunger: { stats: { value: {
+  start: 100, max: 100, margin: 2, zones: {...} } } }`, `combatant: { stats: { attack: {...} } }`.
+  No stat is unnamed: `stat:` goes, and with it the trait's own stat as a special case. A stat's
+  path is always `trait.stat`, `.decay`, `.min` or `.max` after it (`hunger.value.decay`), so the
+  reader never guesses whether `x.y` is a part or a stat. A stat's `margin` and `zones` are
+  written in the stat they split, any stat of a named trait (decision 286's "only the trait's
+  own" becoming "a named trait's stats, never an entry's"); a tune writes the stat's other fields,
+  its zones staying the definition's (decision 278). The bake's handles nest by trait,
+  `Stats.Hunger.Value`, `Stats.Combatant.Attack`, with no special member for a trait's own stat.
+  `GD.yaml`'s needs each name their stat `value` (`hunger.value`, `happiness.value`: a need is one
+  number, so its stat is its value, the user's choice in the build's plan). Set aside: a trait's own stat kept
+  (`stat:` beside `stats:`, its handle `Stats.Hunger.Stat`: two forms, paths read by guessing, a
+  special name in the handles). Built in d1-4: `StatData` gains `margin` and `zones`, decision
+  286's checks moving from `TraitEntry` to the load, on each stat a named trait declares, on data
+  with no other error; a stat's key is `trait.stat`, the reader keying a definition's `stats:` and
+  a tune's by the trait's name. `stat:`, or `margin` and `zones` among a trait's words, is an
+  error pointing to `stats:`, and no longer reserved from words (LOUM1219). A path is two or three
+  parts: `hunger` alone or `hunger.decay` is an error listing the trait's stats, a word with code
+  an error, an unknown trait new with the closest name. A gauge is a stat with zones
+  (`data.Gauges` of stat keys, `data.Zones(key)`, `GaugeOf(key)`), its zones' traits named where
+  written, `traits.hunger.stats.value.zones.starving`. The bake writes `Stats.Hunger.Value`, a
+  `StatKey`, read with `data.Stat(...)`; a stat named like its trait or a member every class has
+  is an error at load, and a section keyed `stats` is refused (LOUM1217). `run`'s columns are
+  named by the stat, `hunger.value zones`; `GD.yaml`'s needs write `stats: { value: {...} }`.
+- **A name that leads nowhere is dropped where it can be; `is` and required fields stay errors**
+  (decided 2026-11-06, decision 306; d1-5's first question; settles decision 281's reach over an
+  entry's own fields). Of the references naming nothing, what can be dropped without changing what
+  an entry is doesn't bind: removed, with a warning at its line (decision 281). Inside a block of
+  words, an `include` entry, a modifier, a `while` whose condition or grant names nothing (whole),
+  a tune; on an entry, an id map's key (`recruits: { gruntt: 3 }`, the key alone) and an optional
+  field (`watched: calm.vaule`, left unset). A stat path naming a trait the data doesn't have
+  (`awareness.value`) is a dangling reference, not new: since decision 301 a path starts with a
+  named trait, never a word, while an unknown key in a block (`hungr: {...}`) stays new, as it may
+  be a word with no code. `is` stays an error, since dropping it would change what the entry is (a
+  grunt of no faction, none of its family's needs), and so does a required field, with nothing to
+  fall back on. Set aside: block items only (decision 281's list as written: a typo in `recruits`
+  still blocking the whole dev game) and everything, `is` included (a dev game running with units
+  that lost their chain).
+- **What no unit a block reaches can ever hold doesn't bind, said at load** (decided 2026-11-06,
+  decision 307; d1-5's second question; moves decisions 220's and 241's checks from the sim's
+  start to the load, and builds decision 281's "a modifier on a stat its owner can never hold"). A
+  threshold on a stat, a scope's level and a modifier's stat are judged over every unit the block
+  holding them can reach: an entry's own units and those below it, a section block's entries, a
+  named trait's includers, any unit when a `while` can grant that trait. When none can ever hold
+  the stat or have the level, the item doesn't bind: the `while` is removed whole, the modifier
+  alone, with a warning at its line (decision 281). So a modifier on a stat that's never there no
+  longer does nothing in silence, and a threshold typo no longer stops a dev game from starting;
+  a baked build is checked at the bake. Set aside: modifiers at load and thresholds and scopes
+  left to the sim's start (two places and two outcomes for one kind of mistake) and leaving it
+  as it was (a modifier on a missing stat silent).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

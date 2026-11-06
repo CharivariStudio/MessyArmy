@@ -26,7 +26,7 @@ public sealed class CompanionsTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            grunt: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 50 } } } }
+            grunt: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 50 } } } } }
         templates:
           types:
             a: { is: b }
@@ -35,7 +35,7 @@ public sealed class CompanionsTests
         traits:
           types:
             focus: {}
-            calm: { stat: { start: 0, max: 100 }, zones: { low: { from: 0 } } }
+            calm: { stats: { value: { start: 0, max: 100, zones: { low: { from: 0 } } } } }
         """;
 
     private static readonly GameData Loaded = TestSims.Load(Data);

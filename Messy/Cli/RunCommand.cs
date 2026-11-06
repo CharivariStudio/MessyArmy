@@ -266,7 +266,7 @@ internal static class RunCommand
         // A stat's sim unit: a hundredth (decision 284).
         private const long PerUnit = 100;
 
-        private readonly (string Name, StatQuery Query)[] _stats;
+        private readonly (string Name, int Width, StatQuery Query)[] _stats;
         private readonly (string Name, string[] Zones, int Width, ZoneQuery Query)[] _gauges;
         private readonly (string Name, string Gauge, string[] Zones, Entity Template, AverageQuery Query)[] _averages;
         private readonly Dictionary<Entity, string> _templates; // each companion's entry, `factions.skeleton`; looked up only
@@ -291,7 +291,13 @@ internal static class RunCommand
         {
             _stats = stats
                 .AsValueEnumerable()
-                .Select(stat => (stat.Name, StatQuery.Build(setup.World, stat: setup.KeyOf(stat.Key))))
+                .Select(stat =>
+                    (
+                        stat.Name,
+                        Math.Max(Width, stat.Name.Length + 1), // a stat's name, `happiness.value`, may pass the width
+                        StatQuery.Build(setup.World, stat: setup.KeyOf(stat.Key))
+                    )
+                )
                 .ToArray();
             // Each gauge's column as wide as its widest cell, every zone and "none" shown with the
             // most units, so no cell pushes the columns after it.
@@ -307,7 +313,7 @@ internal static class RunCommand
                         + "none".Length
                         + ((zones.Length + 1) * (digits + 1))
                         + (zones.Length * " · ".Length);
-                    var name = data.Key(id); // its trait's, `hunger` (decision 286)
+                    var name = data.Key(id); // its stat's, `hunger.value` (decision 304)
                     return (
                         name,
                         zones,
@@ -322,7 +328,7 @@ internal static class RunCommand
             foreach (var id in data.Gauges)
             {
                 var query = AverageQuery.Build(setup.World, gauge: setup.GaugeOf(id));
-                var path = data.Key(id); // `happiness`
+                var path = data.Key(id); // `happiness.value`
                 var zones = Zones(data, id);
                 foreach (var chunk in query)
                 {
@@ -361,30 +367,29 @@ internal static class RunCommand
             _output = output;
         }
 
-        // A gauge's column title, apart from its stat's average: `hunger zones`.
+        // A gauge's column title, apart from its stat's average: `hunger.value zones`.
         private static string ZonesTitle(string gauge) => gauge + " zones";
 
         // A gauge's zones' names, in their order.
-        private static string[] Zones(GameData data, Id<TraitEntry> gauge) =>
-            [.. data.Entry(gauge).Zones!.Items.ToArray().AsValueEnumerable().Select(static z => z.Name)]; // !: a gauge's trait has zones
+        private static string[] Zones(GameData data, WordKey<StatData> gauge) =>
+            [.. data.Zones(gauge)!.Items.ToArray().AsValueEnumerable().Select(static z => z.Name)]; // !: a gauge's stat has zones
 
         /// <summary>
         /// Each watched average's column name (decision 243), by place: the entry's key and the
-        /// stat's last part, <c>skeleton happiness</c>; with the entry's section,
-        /// <c>factions.skeleton happiness</c>, when two would read the same.
+        /// stat, <c>skeleton happiness.value</c>; with the entry's section,
+        /// <c>factions.skeleton happiness.value</c>, when two would read the same.
         /// </summary>
         internal static string[] ColumnNames(IReadOnlyList<(string Entry, string Path)> averages)
         {
-            static string Stat(string path) => path[(path.LastIndexOf('.') + 1)..];
             static string Short(string entry, string path) =>
-                $"{entry[(entry.IndexOf('.', StringComparison.Ordinal) + 1)..]} {Stat(path)}";
+                $"{entry[(entry.IndexOf('.', StringComparison.Ordinal) + 1)..]} {path}";
             return
             [
                 .. averages
                     .AsValueEnumerable()
                     .Select(a =>
                         averages.AsValueEnumerable().Count(b => Short(b.Entry, b.Path) == Short(a.Entry, a.Path)) > 1
-                            ? $"{a.Entry} {Stat(a.Path)}"
+                            ? $"{a.Entry} {a.Path}"
                             : Short(a.Entry, a.Path)
                     ),
             ];
@@ -397,7 +402,7 @@ internal static class RunCommand
             _output.WriteLine(
                 "tick".PadLeft(Width)
                     + "units".PadLeft(Width)
-                    + _stats.AsValueEnumerable().Select(stat => stat.Name.PadLeft(Width)).JoinToString("")
+                    + _stats.AsValueEnumerable().Select(static stat => stat.Name.PadLeft(stat.Width)).JoinToString("")
                     + _gauges
                         .AsValueEnumerable()
                         .Select(gauge => "  " + ZonesTitle(gauge.Name).PadRight(gauge.Width))
@@ -429,10 +434,11 @@ internal static class RunCommand
                 {
                     var (name, zones, _, _) = _gauges[change.Gauge];
                     var from = change.From < 0 ? "none" : zones[change.From];
+                    var to = change.To < 0 ? "none" : zones[change.To]; // a linked stat gone (decision 282)
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"  tick {elapsed}  unit {change.Unit.Value}  {name}  {from} → {zones[change.To]}"
+                            $"  tick {elapsed}  unit {change.Unit.Value}  {name}  {from} → {to}"
                         )
                     );
                 }
@@ -461,8 +467,8 @@ internal static class RunCommand
             var row = new StringBuilder()
                 .Append(elapsed.ToString(CultureInfo.InvariantCulture).PadLeft(Width))
                 .Append(units.ToString(CultureInfo.InvariantCulture).PadLeft(Width));
-            foreach (var (_, query) in _stats)
-                row.Append(Average(query).PadLeft(Width));
+            foreach (var (_, width, query) in _stats)
+                row.Append(Average(query).PadLeft(width));
             foreach (var (_, zones, width, query) in _gauges)
                 row.Append("  ").Append(Counts(zones, query).PadRight(width));
             foreach (var average in _averages)

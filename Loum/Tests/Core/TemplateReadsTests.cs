@@ -27,26 +27,29 @@ public sealed class TemplateReadsTests
             elf: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { include: [ calm, grit SAGE ], calm: { stat: { start: 61, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } } } }
-            scout: { is: elf, traits: { include: [ calm, grit ], calm: { stat: { start: 70 } }, grit: { stat: { start: 20 } } } }
-            rock: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70 } }, grit: { stat: { start: 20 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit SAGE ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } } } }
+            scout: { is: elf, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70 } } }, grit: { stats: { value: { start: 20 } } } } }
+            rock: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70 } } }, grit: { stats: { value: { start: 20 } } } } }
         templates:
           types:
             a: { traits: { include: [ watch ] } }
         traits:
           types:
-            fear: { modifiers: [ { stat: grit, flat: 10 } ] }
+            fear: { modifiers: [ { stat: grit.value, flat: 10 } ] }
             mark: {}
             chief: { include: [mark] }
             watch: { WATCH }
-            grit: { stat: { start: 0, max: 100 } }
+            grit: { stats: { value: { start: 0, max: 100 } } }
             calm:
-              stat: { start: 0, max: 100 }
-              margin: 2
-              zones:
-                raging: { from: 0 }
-                tense: { from: 40 }
-                serene: { from: 60 }
+              stats:
+                value:
+                  start: 0
+                  max: 100
+                  margin: 2
+                  zones:
+                    raging: { from: 0 }
+                    tense: { from: 40 }
+                    serene: { from: 60 }
         """;
 
     private static GameData Load(string brute = "", string orc = "", string watch = "", string sage = ", watch") =>
@@ -92,7 +95,7 @@ public sealed class TemplateReadsTests
     {
         foreach (var (key, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {
-            if (data.Key(key) == "grit")
+            if (data.Key(key) == "grit.value")
                 return sim.World.GetStat(unit, sim.Content.KeyOf(key)).Value;
         }
         throw new InvalidOperationException("No grit.");
@@ -108,7 +111,7 @@ public sealed class TemplateReadsTests
     private static TemplateAverage Orc(Sim sim, GameData data) =>
         sim.World.Get<TemplateAverage>(
             sim.Content.CompanionOf(data.Find<FactionEntry>("orc")),
-            sim.Content.GaugeOf(data.Find<TraitEntry>("calm"))
+            sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")))
         );
 
     [Fact]
@@ -205,7 +208,7 @@ public sealed class TemplateReadsTests
     [InlineData("{ has: serene, scope: factions.orc }", true, true)] // a named scope: the same entry for all
     [InlineData("{ is: units.sage, scope: type }", true, false)] // its own entry
     [InlineData("{ not: { has: raging, scope: faction } }", true, true)]
-    [InlineData("{ not: { stat: calm, below: 20, scope: faction } }", false, false)] // a threshold there: not evaluated yet (decision 242)
+    [InlineData("{ not: { stat: calm.value, below: 20, scope: faction } }", false, false)] // a threshold there: not evaluated yet (decision 242)
     public void A_condition_reads_the_template_its_scope_reaches(string when, bool sage, bool scout)
     {
         var data = Load(brute: While(when));
@@ -265,12 +268,12 @@ public sealed class TemplateReadsTests
     [Fact]
     public void A_threshold_no_holder_of_a_sections_block_has_is_an_error_naming_the_block()
     {
-        var data = WithTemplatesWhile("{ when: { stat: calm, at_least: 50 }, grants: { include: [fear] } }");
+        var data = WithTemplatesWhile("{ when: { stat: calm.value, at_least: 50 }, grants: { include: [fear] } }");
 
         var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
 
         Assert.EndsWith(
-            "`calm` is on no unit below `all templates`: this threshold can never be true (decision 220).",
+            "`calm.value` is on no unit below `all templates`: this threshold can never be true (decision 220).",
             error.Message,
             StringComparison.Ordinal
         );

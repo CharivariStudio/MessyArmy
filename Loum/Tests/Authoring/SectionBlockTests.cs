@@ -26,18 +26,18 @@ public sealed class SectionBlockTests
           traits:
             mobile: { speed: 4 }
             include: [ calm, grit ]
-            calm: { stat: { start: 10 } }
-            grit: { stat: { start: 20 } }
-            modifiers: [ { stat: calm, flat: 1 } ]
+            calm: { stats: { value: { start: 10 } } }
+            grit: { stats: { value: { start: 20 } } }
+            modifiers: [ { stat: calm.value, flat: 1 } ]
           types:
-            grunt: { is: orc, traits: { mobile: { speed: 3 }, calm: { stat: { start: 50 } }, modifiers: [ { stat: grit, flat: 2 } ] } }
+            grunt: { is: orc, traits: { mobile: { speed: 3 }, calm: { stats: { value: { start: 50 } } }, modifiers: [ { stat: grit.value, flat: 2 } ] } }
             shaman: { is: orc, traits: {} }
         traits:
           types:
-            hardy: { include: [ grit ], grit: { stat: { start: 90 } } }
+            hardy: { include: [ grit ], grit: { stats: { value: { start: 90 } } } }
             quick: { mobile: { speed: 9 } }
-            calm: { stat: { start: 0, max: 100 } }
-            grit: { stat: { start: 0, max: 100 } }
+            calm: { stats: { value: { start: 0, max: 100 } } }
+            grit: { stats: { value: { start: 0, max: 100 } } }
         """;
 
     private static readonly GameData Loaded = TestSims.Load(Base);
@@ -77,8 +77,14 @@ public sealed class SectionBlockTests
     [Fact]
     public void A_keyed_word_takes_each_key_from_the_nearest_level()
     {
-        Assert.Equal(new Dictionary<string, long> { ["calm"] = 5_000, ["grit"] = 2_000 }, Moods(Loaded, "grunt"));
-        Assert.Equal(new Dictionary<string, long> { ["calm"] = 1_000, ["grit"] = 2_000 }, Moods(Loaded, "shaman"));
+        Assert.Equal(
+            new Dictionary<string, long> { ["calm.value"] = 5_000, ["grit.value"] = 2_000 },
+            Moods(Loaded, "grunt")
+        );
+        Assert.Equal(
+            new Dictionary<string, long> { ["calm.value"] = 1_000, ["grit.value"] = 2_000 },
+            Moods(Loaded, "shaman")
+        );
     }
 
     [Fact]
@@ -110,7 +116,7 @@ public sealed class SectionBlockTests
         // wins over it on `a` too and its modifier counts once.
         var data = TestSims.Load(
             Base
-                + "\ntemplates:\n  traits: { mobile: { speed: 5 }, modifiers: [ { stat: calm, flat: 1 } ] }\n  types:\n    a: { is: b }\n    b: { traits: { mobile: { speed: 3 } } }\n"
+                + "\ntemplates:\n  traits: { mobile: { speed: 5 }, modifiers: [ { stat: calm.value, flat: 1 } ] }\n  types:\n    a: { is: b }\n    b: { traits: { mobile: { speed: 3 } } }\n"
         );
         var a = data.Find<TemplateEntry>("a");
         var tree = data.TraitTree(a);
@@ -122,7 +128,7 @@ public sealed class SectionBlockTests
                 .Select(static l => (l.Text, l.Source, l.Replaced))
                 .ToArray()
         );
-        Assert.Single(tree, static l => l.Text == "modifier: calm flat 1");
+        Assert.Single(tree, static l => l.Text == "modifier: calm.value flat 1");
         Assert.Empty(data.TraitsOf(typeof(TemplateEntry), a.Index)!.Modifiers); // !: every entry holds words; the block is `b`'s
         Assert.Single(data.TraitsOf(typeof(TemplateEntry), data.Find<TemplateEntry>("b").Index)!.Modifiers); // !: written
     }
@@ -140,8 +146,8 @@ public sealed class SectionBlockTests
     [Fact]
     public void Modifiers_of_the_entry_and_its_sections_block_add_up()
     {
-        Assert.Equal(["grit flat 2", "calm flat 1"], Modifiers(Loaded, "grunt"));
-        Assert.Equal(["calm flat 1"], Modifiers(Loaded, "shaman"));
+        Assert.Equal(["grit.value flat 2", "calm.value flat 1"], Modifiers(Loaded, "grunt"));
+        Assert.Equal(["calm.value flat 1"], Modifiers(Loaded, "shaman"));
     }
 
     [Fact]
@@ -149,15 +155,15 @@ public sealed class SectionBlockTests
     {
         var data = TestSims.Load(
             Base.Replace(
-                    "    include: [ calm, grit ]\n    calm: { stat: { start: 10 } }\n    grit: { stat: { start: 20 } }\n",
-                    "    include: [ calm, hardy, quick ]\n    calm: { stat: { start: 10 } }\n",
+                    "    include: [ calm, grit ]\n    calm: { stats: { value: { start: 10 } } }\n    grit: { stats: { value: { start: 20 } } }\n",
+                    "    include: [ calm, hardy, quick ]\n    calm: { stats: { value: { start: 10 } } }\n",
                     StringComparison.Ordinal
                 )
                 .Replace("    mobile: { speed: 4 }\n", "", StringComparison.Ordinal)
         );
 
-        Assert.Equal(9_000, Moods(data, "shaman")["grit"]); // hardy's, through the block
-        Assert.Equal(1_000, Moods(data, "shaman")["calm"]); // the block's own
+        Assert.Equal(9_000, Moods(data, "shaman")["grit.value"]); // hardy's, through the block
+        Assert.Equal(1_000, Moods(data, "shaman")["calm.value"]); // the block's own
         Assert.Equal(9, Speed(data, "shaman")); // quick's, through the block, over the family's 2
         Assert.Equal(3, Speed(data, "grunt")); // its own
     }
@@ -276,9 +282,9 @@ public sealed class SectionBlockTests
                 .Select(static l => (l.Text, l.Source, l.Replaced))
                 .ToArray()
         );
-        Assert.Contains(new TraitLine("grit.stat.start: 20", "all units", [], false), grunt);
-        Assert.Contains(new TraitLine("calm.stat.start: 10", "all units", [], true), grunt);
-        Assert.Contains(new TraitLine("modifier: calm flat 1", "all units", [], false), shaman);
+        Assert.Contains(new TraitLine("grit.stats.value.start: 20", "all units", [], false), grunt);
+        Assert.Contains(new TraitLine("calm.stats.value.start: 10", "all units", [], true), grunt);
+        Assert.Contains(new TraitLine("modifier: calm.value flat 1", "all units", [], false), shaman);
         Assert.Contains(new TraitLine("mobile.speed: 4", "all units", [], false), shaman);
         Assert.Contains(new TraitLine("mobile.speed: 2", "brute (families)", [], true), shaman); // the block replaces it
     }
@@ -290,6 +296,6 @@ public sealed class SectionBlockTests
 
         Assert.Contains("units[traits]:\n", dump, StringComparison.Ordinal);
         Assert.Contains("units[traits].mobile.speed: 4\n", dump, StringComparison.Ordinal);
-        Assert.Contains("units[traits].modifiers: calm flat 100\n", dump, StringComparison.Ordinal);
+        Assert.Contains("units[traits].modifiers: calm.value flat 100\n", dump, StringComparison.Ordinal);
     }
 }

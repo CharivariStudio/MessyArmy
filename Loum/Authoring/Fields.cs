@@ -158,7 +158,7 @@ public static class Field
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
-    /// <summary>A stat, by its name, <c>hunger</c> (decision 297): a named trait's own, resolved once every key is known.</summary>
+    /// <summary>A stat, by its trait and its name, <c>hunger.value</c> (decision 304): resolved once every key is known.</summary>
     public static FieldShape<T> Stat<T>(
         string name,
         string member,
@@ -404,12 +404,12 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } stat ? ContentCode.Stat(stat) : null;
 
-    // Read as a modifier's stat is (decisions 276 and 296), its value only.
+    // Read as a modifier's stat is (decisions 276 and 304), its value only.
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         if (value is not DataValue { IsNull: false, Quoted: false } text)
         {
-            reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat, by its name: `hunger`.");
+            reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat, by its trait and its name: `hunger.value`.");
             return;
         }
         if (reader.StatPath(text) is not var (stat, part))
@@ -418,7 +418,7 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
         {
             reader.Diagnostics.Error(
                 text.Range,
-                $"`{Name}` reads a stat's value: write its name, as `hunger`, with no `.decay`, `.min` or `.max`."
+                $"`{Name}` reads a stat's value: write its trait and its name, as `hunger.value`, with no `.decay`, `.min` or `.max`."
             );
             return;
         }

@@ -24,6 +24,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
     private readonly List<(ThresholdKey Key, Stat Path)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
+    private readonly Dictionary<(Entity Prefab, Entity Stat), int> _starts = []; // each linked stat's start on a prefab whose units can gain it; looked up only (D2)
 
     private SimContent(GameData data, TraitBits bits, Companions companions)
     {
@@ -78,7 +79,11 @@ internal sealed class SimContent
     /// A threshold the threshold pass checks (decision 217): its stat's key entity, which side,
     /// its bound and margin in sim units, its hidden trait's bit, and its stat's path for messages.
     /// </summary>
-    internal sealed record ThresholdInfo(Entity Stat, bool AtLeast, int Bound, int Margin, int Bit, Stat Path);
+    internal sealed record ThresholdInfo(Entity Stat, bool AtLeast, int Bound, int Margin, int Bit, Stat Path)
+    {
+        /// <summary>The trait whose bit says a unit holds the stat, a linked one's (decision 305); -1 for a stat held as long as the unit.</summary>
+        public int Held { get; init; } = -1;
+    }
 
     /// <summary>Every threshold of the data, by its place: its bit is <see cref="TraitBits.NamedCount"/> plus it.</summary>
     public IReadOnlyList<ThresholdInfo> Thresholds { get; private set; } = [];
@@ -104,7 +109,8 @@ internal sealed class SimContent
             entries,
             whiles,
             ThresholdKeys(data).Count,
-            SectionNumbers(data).Count
+            SectionNumbers(data).Count,
+            LinkedOf(data).Count
         );
     }
 
@@ -249,6 +255,19 @@ internal sealed class SimContent
         }
 
         var bake = new WordBake(world);
+        content.Linked =
+        [
+            .. LinkedOf(data)
+                .AsValueEnumerable()
+                .Select((l, slot) => new LinkedStat(content._keys[typeof(StatData)][l.Key], l.Key, l.Trait, slot)),
+        ];
+        if (bits.LinkedCount != content.Linked.Count)
+        {
+            throw new ArgumentException(
+                $"The bits hold {bits.LinkedCount} linked stat(s), the data {content.Linked.Count}: register them with RegisterBits on this data.",
+                nameof(bits)
+            );
+        }
         content._gauges = content.Gauges(world);
         content.Thresholds =
         [
@@ -264,6 +283,9 @@ internal sealed class SimContent
                             bits.NamedCount + i,
                             k.Path
                         )
+                        {
+                            Held = content.HeldBy(content._keys[k.Key.Word.Type][k.Key.Key]),
+                        }
                 ),
         ];
         if (bits.TraitCount != bits.NamedCount + content._thresholdKeys.Count)
@@ -632,6 +654,48 @@ internal sealed class SimContent
         /// <see cref="TraitBits.Own"/>'s words; none in a bare world, where a zone is its trait alone.
         /// </summary>
         public ulong[][] ZoneMasks { get; init; } = [];
+
+        /// <summary>
+        /// The trait whose bit in <see cref="TraitBits.Own"/> says a unit holds the stat, a linked
+        /// one's (decision 305): a unit without it is in no zone. -1 for a stat held as long as the unit.
+        /// </summary>
+        public int Held { get; init; } = -1;
+    }
+
+    /// <summary>
+    /// A linked stat (decision 305): one a named trait gained in play declares, held while the
+    /// trait's bit is on. Its key's entity and place among the stats' keys, the trait, and its bit
+    /// in <see cref="TraitBits.Started"/>.
+    /// </summary>
+    internal sealed record LinkedStat(Entity Stat, int Key, int Trait, int Slot);
+
+    /// <summary>Every linked stat of the data (decision 305), by its bit in <see cref="TraitBits.Started"/>.</summary>
+    public IReadOnlyList<LinkedStat> Linked { get; private set; } = [];
+
+    /// <summary>The trait whose bit says a unit holds <paramref name="stat"/>, a linked stat's (decision 305); -1 for another stat.</summary>
+    internal int HeldBy(Entity stat)
+    {
+        foreach (var linked in Linked)
+        {
+            if (linked.Stat == stat)
+                return linked.Trait;
+        }
+        return -1;
+    }
+
+    /// <summary>Each linked stat's start on each prefab whose units can gain it (decision 279), for the <c>while</c> service.</summary>
+    internal IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> Starts => _starts;
+
+    // Decision 305: each stat a named trait a `while` grants declares, in the traits' order, then the keys'.
+    private static List<(int Trait, int Key)> LinkedOf(GameData data)
+    {
+        var linked = new List<(int, int)>();
+        foreach (var trait in data.LinkedTraits())
+        {
+            foreach (var key in data.DeclaredStats(trait))
+                linked.Add((trait, key));
+        }
+        return linked;
     }
 
     /// <summary>
@@ -658,15 +722,14 @@ internal sealed class SimContent
 
     // Every gauge's entity first, before any prefab with a stat is baked: a prefab's per-unit
     // components are fixed once one derives from it (decision 45), so its zones go on as it's baked.
-    // A gauge is a named trait's stat with zones (decision 286): its entity is a plain one, the
-    // target of its zone pairs, its stat its trait's own key (decision 297).
+    // A gauge is a named trait's stat with zones (decisions 286 and 304): its entity is a plain one,
+    // the target of its zone pairs.
     private GaugeInfo[] Gauges(World world)
     {
-        var ids = _data.Gauges;
-        var gauges = new GaugeInfo[ids.Length];
-        for (var i = 0; i < ids.Length; i++)
+        var gauges = new GaugeInfo[_data.Gauges.Length];
+        for (var i = 0; i < gauges.Length; i++)
         {
-            var zones = _data.Entry(ids[i]).Zones!.Items; // !: a gauge's trait has zones
+            var zones = _data.GaugeZones(i);
             var stat = _data.GaugeStat(i);
             var bounds = new int[zones.Length];
             for (var zone = 0; zone < bounds.Length; zone++)
@@ -685,31 +748,32 @@ internal sealed class SimContent
             }
             gauges[i] = new GaugeInfo(
                 world.CreateEntity(),
-                _keys[typeof(StatData)][stat!.Index], // !: a gauge with no stat is an error at load
+                _keys[typeof(StatData)][stat.Index],
                 bounds,
-                (int)(_data.Entry(ids[i]).Margin ?? 0),
+                (int)_data.GaugeMargin(i),
                 whiles
             )
             {
                 ZoneTraits = traits,
                 ZoneMasks = masks,
+                Held = HeldBy(_keys[typeof(StatData)][stat.Index]),
             };
         }
 
         return gauges;
     }
 
-    /// <summary>A gauge's entity (decision 286), the target of its <see cref="GaugeZone"/> pairs, by its trait.</summary>
-    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
-    /// <exception cref="ArgumentException">The trait's stat has no zones: it's no gauge.</exception>
-    public Entity GaugeOf(Id<TraitEntry> trait)
+    /// <summary>A gauge's entity (decisions 286 and 304), the target of its <see cref="GaugeZone"/> pairs, by its stat.</summary>
+    /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
+    /// <exception cref="ArgumentException">The stat has no zones: it's no gauge.</exception>
+    public Entity GaugeOf(WordKey<StatData> stat)
     {
-        var gauge = _data.GaugeOf(trait);
+        var gauge = _data.GaugeOf(stat);
         return gauge >= 0
             ? GaugeInfos[gauge].Gauge
             : throw new ArgumentException(
-                $"`{_data.Key(trait)}`'s stat has no zones: it's no gauge; pass one of the data's Gauges.",
-                nameof(trait)
+                $"`{_data.Key(stat)}` has no zones: it's no gauge; pass one of the data's Gauges.",
+                nameof(stat)
             );
     }
 
@@ -1018,16 +1082,61 @@ internal sealed class SimContent
                 _ownMods[(prefab, stat)] = _ownMods.GetValueOrDefault((prefab, stat)).With(modifier);
             }
         }
+        SetBits(world, prefab, @base, section, index);
+        BakeLinked(world, bake, prefab);
         // Decision 161: a prefab with a gauge's stat, its own or inherited, starts each unit at no zone.
         foreach (var gauge in _gauges ?? [])
         {
             if (world.Has<StatValue>(prefab, gauge.Stat))
                 world.Set(prefab, gauge.Gauge, GaugeZone.None);
         }
-        SetBits(world, prefab, @base, section, index);
         if (_companions.ContainsKey(section))
             SetPairs(world, prefab, section, index);
         return prefabs[index] = prefab;
+    }
+
+    // Decision 305: each linked stat on a prefab whose units can gain its trait and don't hold it
+    // from their data: its columns from the trait's definition, as any stat's, before anything
+    // derives from the prefab (decision 45); one its base has comes through IsA. Its start is
+    // remembered for each such prefab, for when the trait comes (decision 279).
+    private void BakeLinked(World world, WordBake bake, Entity prefab)
+    {
+        var template = _templates[prefab];
+        foreach (var linked in Linked)
+        {
+            if (TraitBits.Test(template, linked.Trait) || !CanGain(template, linked.Trait))
+                continue;
+            if (!world.Has<StatValue>(prefab, linked.Stat))
+            {
+                bake.Target(prefab);
+                StatData.Word.BakeKey(
+                    _data.TraitsOf(typeof(TraitEntry), linked.Trait)!, // !: a trait declaring stats writes words
+                    bake,
+                    linked.Stat,
+                    linked.Key
+                );
+            }
+            _starts[(prefab, linked.Stat)] = world.Get<StatValue>(prefab, linked.Stat).Value;
+        }
+    }
+
+    // Decision 220's holders: a prefab whose template carries a written `while` granting the trait
+    // its subject, or any prefab when that `while`'s named trait can itself be granted.
+    private bool CanGain(ulong[] template, int trait)
+    {
+        var grantable = Grantable();
+        foreach (var info in Whiles.Written)
+        {
+            if (!TraitBits.Test(info.Granted, trait))
+                continue;
+            var (section, index) = info.Writer;
+            if (section == typeof(TraitEntry) && TraitBits.Test(grantable, index))
+                return true;
+            var carrier = Carrier(section, index);
+            if (carrier >= 0 && TraitBits.Test(template, carrier))
+                return true;
+        }
+        return false;
     }
 
     // Decision 255: the prefab's pairs, copied to its units at spawn: its own entry's companion as
@@ -1091,6 +1200,8 @@ internal sealed class SimContent
         world.SetWords(prefab, Bits.Own, new ulong[Bits.Own.Words]);
         world.SetWords(prefab, Bits.Seen, new ulong[Bits.Seen.Words]);
         world.SetWords(prefab, Bits.Holds, new ulong[Bits.Holds.Words]);
+        if (Bits.Started is { } started)
+            world.SetWords(prefab, started, new ulong[started.Words]); // decision 305: no linked stat started yet
     }
 
     /// <summary>Checks that every spawn of <paramref name="start"/> names an entry of <paramref name="data"/>: before any world exists.</summary>

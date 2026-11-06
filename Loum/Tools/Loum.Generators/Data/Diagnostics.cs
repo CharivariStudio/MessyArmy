@@ -156,8 +156,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor BakedKey = new(
         "LOUM1217",
-        "A section leaves the bake its class's name",
-        "{0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key",
+        "A section leaves the bake its classes' names",
+        "{0} declares `{1}`: its handles would be a class {2}, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -165,8 +165,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ReservedWord = new(
         "LOUM1219",
-        "A word isn't named include, look, modifiers, while, stat, margin or zones",
-        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names",
+        "A word isn't named include, look, modifiers or while",
+        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

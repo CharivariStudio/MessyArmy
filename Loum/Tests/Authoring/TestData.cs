@@ -123,7 +123,7 @@ public partial struct FaultData
 
 // A keyed word baking a stat through Loum's own SetStat, as vitals does: each unit its own value
 // from 0 to 100, for what reads a word's values (merges, trees, the bake). A stat named in the
-// data is a named trait's own (decision 297): `calm: { stat: {...} }`, as the tests write it.
+// data is a named trait's (decision 304): `calm: { stats: { value: { ... } } }`, as the tests write it.
 [Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)])]
 public partial struct MoodData
 {

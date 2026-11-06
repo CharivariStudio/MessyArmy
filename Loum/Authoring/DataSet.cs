@@ -346,81 +346,114 @@ internal sealed class DataSet
         }
     }
 
-    // Decision 180: each zone of a trait's stat (decision 286) is written with its trait,
-    // `freezing: { from: 0, look: {...}, modifiers: [...] }`. The zone's trait becomes an entry of
-    // `traits`, named where it's written; the trait keeps the bound, `zones: { freezing: 0 }`, the
-    // value node as written.
+    // Decision 180: each zone of a named trait's stat (decisions 286 and 304) is written with its
+    // trait, `stats: { value: { zones: { freezing: { from: 0, look: {...}, modifiers: [...] } } } }`.
+    // The zone's trait becomes an entry of `traits`, named where it's written; the stat keeps the
+    // bound, `zones: { freezing: 0 }`, the value node as written. What isn't a map is the reader's to say.
     private static void ZoneTraits(
         List<DataEntry> traits,
         Dictionary<(string, string), DataValue> firstAt,
         Diagnostics diagnostics
     )
     {
-        var zonesKey = TraitEntry.FieldName(nameof(TraitEntry.Zones)); // `zones`
-        var written = traits.Count; // the traits written: a zone's own has no zones
+        var statsKey = StatData.Word.Key; // `stats`
+        var written = traits.Count; // the traits written: a zone's own declares no stat
         for (var g = 0; g < written; g++)
         {
-            var gauge = traits[g];
-            if (gauge.Fields.Get(zonesKey) is not DataMap zones)
+            var trait = traits[g];
+            if (trait.Fields.Get(statsKey) is not DataMap stats)
+                continue;
+            var changed = false;
+            var kept = new List<DataPair>();
+            foreach (var (name, value) in stats.Pairs)
             {
-                if (gauge.Fields.Get(zonesKey) is { } wrong and not DataValue { IsNull: true })
+                if (
+                    value is DataMap stat
+                    && Zoned(stat, $"{trait.Shown}.{statsKey}.{name.Text}", traits, firstAt, diagnostics) is { } zoned
+                )
                 {
-                    diagnostics.Error(
-                        wrong.Range,
-                        $"`{zonesKey}` is a map of zones, each with its bound and its trait (decision 180): `{zonesKey}: {{ starving: {{ {TraitEntry.From}: 0, look: {{ name: Starving }} }} }}`."
-                    );
-                    // Said once: read as no zone, so neither the reader nor a missing `zones` says it again.
-                    traits[g] = gauge with
-                    {
-                        Fields = Replaced(gauge.Fields, zonesKey, new DataMap(wrong.Range, [])),
-                    };
+                    kept.Add(new DataPair(name, zoned));
+                    changed = true;
                 }
-                continue; // a trait whose stat has no zones
+                else
+                {
+                    kept.Add(new DataPair(name, value));
+                }
             }
-            var bounds = new List<DataPair>();
-            foreach (var (name, zone) in zones.Pairs)
+            if (changed)
             {
-                var shown = $"{gauge.Shown}.{zonesKey}.{name.Text}";
-                if (name.Text == DataReader.LookSchema)
+                traits[g] = trait with
                 {
-                    diagnostics.Error(
-                        name.Range,
-                        $"`{shown}`: a zone is a trait, and `{DataReader.LookSchema}` names what a section's entries show, never a trait (decision 97); name the zone otherwise."
-                    );
-                    continue;
-                }
-                if (zone is not DataMap map)
-                {
-                    diagnostics.Error(
-                        zone.Range,
-                        $"A zone is a map, its bound and its trait (decision 180): `{name.Text}: {{ {TraitEntry.From}: 20, look: {{ name: ... }} }}`."
-                    );
-                    continue;
-                }
-                if (map.Get(TraitEntry.From) is not { } from)
-                {
-                    diagnostics.Error(name.Range, $"`{shown}` needs `{TraitEntry.From}`: where the zone starts.");
-                    continue;
-                }
-                var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != TraitEntry.From).ToArray();
-                var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, words))
-                {
-                    Shown = shown,
+                    Fields = Replaced(trait.Fields, statsKey, new DataMap(stats.Range, [.. kept])),
                 };
-                if (firstAt.TryGetValue((trait.Section, trait.Id), out var earlier))
-                {
-                    diagnostics.Error(
-                        name.Range,
-                        $"`{name.Text}` is already in `{trait.Section}` at {earlier.Range.Place}: a zone is a trait (decision 180), so zone names and trait ids are unique together."
-                    );
-                    continue;
-                }
-                traits.Add(trait);
-                firstAt.Add((trait.Section, trait.Id), name);
-                bounds.Add(new DataPair(name, from)); // only a zone with its trait: a refused one is said once
             }
-            traits[g] = gauge with { Fields = Replaced(gauge.Fields, zonesKey, new DataMap(zones.Range, bounds)) };
         }
+    }
+
+    // A stat with its zones' traits taken out, each an entry of `traits` (decision 180); null when it has no zones.
+    private static DataMap? Zoned(
+        DataMap stat,
+        string shownStat,
+        List<DataEntry> traits,
+        Dictionary<(string, string), DataValue> firstAt,
+        Diagnostics diagnostics
+    )
+    {
+        var zonesKey = StatData.FieldName(nameof(StatData.Zones)); // `zones`
+        if (stat.Get(zonesKey) is not DataMap zones)
+        {
+            if (stat.Get(zonesKey) is not { } wrong || wrong is DataValue { IsNull: true })
+                return null; // a stat with no zones
+            diagnostics.Error(
+                wrong.Range,
+                $"`{zonesKey}` is a map of zones, each with its bound and its trait (decision 180): `{zonesKey}: {{ starving: {{ {StatData.From}: 0, look: {{ name: Starving }} }} }}`."
+            );
+            // Said once: read as no zone, so neither the reader nor a missing `zones` says it again.
+            return Replaced(stat, zonesKey, new DataMap(wrong.Range, []));
+        }
+        var bounds = new List<DataPair>();
+        foreach (var (name, zone) in zones.Pairs)
+        {
+            var shown = $"{shownStat}.{zonesKey}.{name.Text}";
+            if (name.Text == DataReader.LookSchema)
+            {
+                diagnostics.Error(
+                    name.Range,
+                    $"`{shown}`: a zone is a trait, and `{DataReader.LookSchema}` names what a section's entries show, never a trait (decision 97); name the zone otherwise."
+                );
+                continue;
+            }
+            if (zone is not DataMap map)
+            {
+                diagnostics.Error(
+                    zone.Range,
+                    $"A zone is a map, its bound and its trait (decision 180): `{name.Text}: {{ {StatData.From}: 20, look: {{ name: ... }} }}`."
+                );
+                continue;
+            }
+            if (map.Get(StatData.From) is not { } from)
+            {
+                diagnostics.Error(name.Range, $"`{shown}` needs `{StatData.From}`: where the zone starts.");
+                continue;
+            }
+            var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != StatData.From).ToArray();
+            var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, words))
+            {
+                Shown = shown,
+            };
+            if (firstAt.TryGetValue((trait.Section, trait.Id), out var earlier))
+            {
+                diagnostics.Error(
+                    name.Range,
+                    $"`{name.Text}` is already in `{trait.Section}` at {earlier.Range.Place}: a zone is a trait (decision 180), so zone names and trait ids are unique together."
+                );
+                continue;
+            }
+            traits.Add(trait);
+            firstAt.Add((trait.Section, trait.Id), name);
+            bounds.Add(new DataPair(name, from)); // only a zone with its trait: a refused one is said once
+        }
+        return Replaced(stat, zonesKey, new DataMap(zones.Range, bounds));
     }
 
     private static DataMap Replaced(DataMap map, string key, DataNode value) =>

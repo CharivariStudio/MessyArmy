@@ -67,7 +67,7 @@ public sealed class WordBake
     /// <c>(hunger)</c>, starting at <paramref name="start"/>, within <paramref name="limits"/> and
     /// decaying by its rate. Each unit gets its own value; the stats system computes its effective
     /// limits and rate, modifiers included, before its first decay, whatever spawned it (decision
-    /// 146). Loum's own: <see cref="StatData"/> bakes a named trait's stat with it (decision 297);
+    /// 146). Loum's own: <see cref="StatData"/> bakes each stat a named trait declares with it (decision 304);
     /// a word's stats come with their first user (decision 296).
     /// </summary>
     /// <exception cref="InvalidOperationException">

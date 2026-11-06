@@ -34,6 +34,13 @@ namespace Loum.Core;
 /// a quiet tick. Split over the workers (decision 182): each stat's sums are its own columns, each
 /// unit's bits its own.
 /// </para>
+/// <para>
+/// A linked stat (decision 305) starts when its trait is gained: on each marked unit whose trait's
+/// bit is on and whose <see cref="TraitBits.Started"/> bit for it is off, its value is written from
+/// its start, its remainder cleared and its period set to 0, so the stats system's second pass
+/// computes it whole (decision 279); its bit cleared when the trait goes. A unit whose template
+/// holds the trait from its data holds the stat as any other.
+/// </para>
 /// </summary>
 internal sealed class WhileService : ISystem, IPartJob
 {
@@ -49,6 +56,7 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly Workers _workers;
     private readonly TemplateViews? _views; // the evaluation's: null in a bare world, or when no condition reads a scope
     private readonly TemplateViews? _refresh; // every companion's View kept for any reader (decision 267): null in a bare world
+    private readonly Starts? _starts; // decision 305: null with no linked stat
     private readonly ChunkSet _set = new();
 
     // S1: a mask per worker, reused by every pass; no sim state.
@@ -67,6 +75,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// <param name="workers">The pool the passes split over.</param>
     /// <param name="bits">The components holding the traits and <c>while</c>s as bits.</param>
     /// <param name="views">Every companion's view, refreshed each tick for any reader (decision 267), and what conditions read at a template's scope; null in a bare world.</param>
+    /// <param name="linked">The linked stats (decision 305) and each one's start by prefab; null with none.</param>
     public WhileService(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
@@ -75,7 +84,11 @@ internal sealed class WhileService : ISystem, IPartJob
         StatMarks marks,
         Workers workers,
         TraitBits bits,
-        TemplateViews? views = null
+        TemplateViews? views = null,
+        (
+            IReadOnlyList<SimContent.LinkedStat> Stats,
+            IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> Starts
+        )? linked = null
     )
     {
         _refresh = views;
@@ -101,7 +114,23 @@ internal sealed class WhileService : ISystem, IPartJob
             Collect(stats, traits[t]);
         foreach (var info in written)
             Collect(stats, info.Grants);
-        Stats = stats;
+        // Decision 305: a linked stat starting is computed whole by the second pass too.
+        List<Entity> computed = [.. stats];
+        foreach (var l in linked?.Stats ?? [])
+        {
+            if (!computed.Contains(l.Stat))
+                computed.Add(l.Stat);
+        }
+        Stats = computed;
+        if (bits.LinkedCount != (linked?.Stats.Count ?? 0))
+        {
+            throw new ArgumentException(
+                $"The bits hold {bits.LinkedCount} linked stat(s), {linked?.Stats.Count ?? 0} given: give the linked stats the bits were registered for.",
+                nameof(linked)
+            );
+        }
+        if (linked is { Stats.Count: > 0 } starting && bits.Started is { } started)
+            _starts = new Starts(world, bits, started, starting.Stats, starting.Starts);
 
         _traits = new StatMods[stats.Count][];
         _touching = new ulong[stats.Count][];
@@ -178,9 +207,9 @@ internal sealed class WhileService : ISystem, IPartJob
     }
 
     /// <summary>
-    /// Every stat a trait held in play or a grant block changes, in the order first met: the only
-    /// stats a unit's zones and <c>while</c>s can change, so the only ones the stats system's
-    /// second pass computes (decision 173).
+    /// Every stat a trait held in play or a grant block changes, in the order first met, then each
+    /// linked stat (decision 305): the only stats a unit's zones and <c>while</c>s can change or
+    /// start, so the only ones the stats system's second pass computes (decision 173).
     /// </summary>
     public IReadOnlyList<Entity> Stats { get; }
 
@@ -215,6 +244,13 @@ internal sealed class WhileService : ISystem, IPartJob
         _refresh?.Settled(_world);
         if (_marks.Count == 0)
             return; // no unit changed zone, no `while` flipped: most ticks
+        if (_starts is not null)
+        {
+            // Decision 305, before the second pass computes them; one linked stat a dispatch, so a
+            // unit's Started words are written by one worker at a time (decision 186).
+            for (var l = 0; l < _starts.Queries.Length; l++)
+                _workers.Run(_starts.Queries[l], l, _set, _starts);
+        }
         _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
     }
 
@@ -253,6 +289,88 @@ internal sealed class WhileService : ISystem, IPartJob
                     sum += written[(w << 6) + BitOperations.TrailingZeroCount(bits)];
             }
             own[i] = Own(sum);
+        }
+    }
+
+    /// <summary>
+    /// Starts each linked stat on the marked units that gained its trait, and forgets it on those
+    /// that lost it (decisions 279 and 305): one query a linked stat, a part whose template holds
+    /// the trait from its data skipped, a part with no mark skipped by one scan.
+    /// </summary>
+    private sealed class Starts : IPartJob
+    {
+        private readonly TraitBits _bits;
+        private readonly WordsComponent _started;
+        private readonly IReadOnlyList<SimContent.LinkedStat> _linked;
+        private readonly IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> _starts;
+
+        public Starts(
+            World world,
+            TraitBits bits,
+            WordsComponent started,
+            IReadOnlyList<SimContent.LinkedStat> linked,
+            IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> starts
+        )
+        {
+            _bits = bits;
+            _started = started;
+            _linked = linked;
+            _starts = starts;
+            Queries = new Query[linked.Count];
+            for (var l = 0; l < linked.Count; l++)
+            {
+                var stat = linked[l].Stat;
+                Queries[l] = world
+                    .Query()
+                    .With<StatValue>(stat, Access.ReadWrite) // 0
+                    .With<StatAcc>(stat, Access.ReadWrite) // 1
+                    .With<StatEvery>(stat, Access.ReadWrite) // 2
+                    .With<StatsDirty>(Access.Read) // 3
+                    .With(bits.Own, Access.Read) // 4
+                    .With(started, Access.ReadWrite) // 5
+                    .With(bits.Template, Access.Read) // 6: on the prefab
+                    .With<OwnPrefab>(Access.Read) // 7: on the prefab, the start's
+                    .Build();
+            }
+        }
+
+        /// <summary>One query a linked stat, by its bit in <see cref="TraitBits.Started"/>.</summary>
+        public Query[] Queries { get; }
+
+        public void Run(Query.Chunk part, int tag, int worker)
+        {
+            var linked = _linked[tag];
+            if (TraitBits.Test(part.SharedWords(6, _bits.Template), linked.Trait))
+                return; // held from the data: started with the unit
+            var marks = part.Field<StatsDirty>(3);
+            if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
+                return; // no unit marked here: no gain, no loss
+            var start = _starts[(part.Shared<OwnPrefab>(7).Prefab, linked.Stat)];
+            var value = part.Ints<StatValue>(0);
+            var acc = part.Ints<StatAcc>(1);
+            var every = part.Ints<StatEvery>(2);
+            var traits = part.Words(4, _bits.Own);
+            var started = part.Words(5, _started);
+            int words = _bits.Own.Words,
+                slots = _started.Words;
+            for (var i = 0; i < marks.Length; i++)
+            {
+                if (!marks[i].Value)
+                    continue;
+                var holds = TraitBits.Test(traits.Slice(i * words, words), linked.Trait);
+                var row = started.Slice(i * slots, slots);
+                if (holds == TraitBits.Test(row, linked.Slot))
+                    continue;
+                if (!holds)
+                {
+                    TraitBits.Clear(row, linked.Slot); // gone: asleep until the trait comes back
+                    continue;
+                }
+                TraitBits.Set(row, linked.Slot);
+                value[i] = start;
+                acc[i] = 0;
+                every[i] = 0; // "not computed yet": the second pass gives it its phase and limits (decision 146)
+            }
         }
     }
 

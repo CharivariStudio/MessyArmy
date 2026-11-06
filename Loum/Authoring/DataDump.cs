@@ -14,13 +14,13 @@ namespace Loum.Authoring;
 /// units.goblin:
 /// units.goblin.is: factions.goblin
 /// units.goblin.traits.stats.hunger:
-/// units.goblin.traits.stats.hunger.decay: 50 every 100
+/// units.goblin.traits.stats."hunger.value".decay: 50 every 100
 /// units.goblin.look.name: text "Goblin"
 /// </code>
 /// </example>
 /// <remarks>
 /// In design mode (decision 226), numbers, rates, conditions and modifiers are printed in their
-/// design units instead, <c>hunger.stat.decay: 0.5 every 5 s (0.1/s)</c>: the trait list's
+/// design units instead, <c>stats."hunger.value".decay: 0.5 every 5 s (0.1/s)</c>: the trait list's
 /// lines, never the bake's comparison.
 /// </remarks>
 internal sealed class DataDump(GameData data, bool design)

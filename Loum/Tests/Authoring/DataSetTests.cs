@@ -182,19 +182,20 @@ public class DataSetTests
         var (data, diagnostics) = Load(
             (
                 "a.yaml",
-                "traits:\n  types:\n    calm: { stat: { start: 0 }, zones: { low: { from: 0 }, high: { from: 50 } } }\n"
+                "traits:\n  types:\n    calm: { stats: { value: { start: 0, zones: { low: { from: 0 }, high: { from: 50 } } } } }\n"
             )
         );
 
         Assert.Empty(diagnostics.Items);
         Assert.Equal(["calm", "high", "low"], Ids(data, "traits"));
         Assert.Equal(
-            "traits.calm.zones.high",
+            "traits.calm.stats.value.zones.high",
             data.Entries("traits").AsValueEnumerable().First(e => e.Id == "high").Shown
         );
-        var zones = Assert.IsType<DataMap>(
-            data.Entries("traits").AsValueEnumerable().First(e => e.Id == "calm").Fields.Get("zones")
+        var stats = Assert.IsType<DataMap>(
+            data.Entries("traits").AsValueEnumerable().First(e => e.Id == "calm").Fields.Get("stats")
         );
+        var zones = Assert.IsType<DataMap>(Assert.IsType<DataMap>(stats.Get("value")).Get("zones"));
         Assert.Equal(["low", "high"], zones.Pairs.AsValueEnumerable().Select(static p => p.Key.Text).ToArray());
     }
 

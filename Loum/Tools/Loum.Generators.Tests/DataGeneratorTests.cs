@@ -128,8 +128,7 @@ public sealed class DataGeneratorTests
                 [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
                 [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
                 [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
-                [Word("stat", On = [typeof(OrcEntry)])] public partial struct StatData { }   // a named trait's own stat
-                [Word("zones", On = [typeof(OrcEntry)])] public partial struct ZoneData { }   // a stat's zones
+                [Section("stats")] public partial struct StatEntry { }   // its handles would be the stats' own class
                 [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
                 [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
                 [Word("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers

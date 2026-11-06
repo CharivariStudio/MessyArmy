@@ -16,15 +16,16 @@ public sealed class RunCommandTests
     }
 
     // A row of the table, its cells by the header's names: fixed widths, as the command writes them
-    // (10 for the tick, the units and each stat, right-aligned; then each gauge's, `hunger zones`, and
-    // each watched average's, left-aligned, 2 spaces before each, a name holding one space at most:
-    // `skeleton happiness`).
+    // (10 for the tick and the units, each stat as wide as its name and one space, right-aligned;
+    // then each gauge's, `hunger.value zones`, and each watched average's, left-aligned, 2 spaces
+    // before each, a name holding one space at most: `skeleton happiness.value`).
     private static Dictionary<string, string> Row(string[] lines, long tick)
     {
         var header = lines
             .AsValueEnumerable()
             .First(static l => l.TrimStart().StartsWith("tick", StringComparison.Ordinal));
-        // The narrow columns, 10 wide each, end where the first gauge's name starts.
+        // The right-aligned columns end where the first gauge's name starts: each ends with its name,
+        // and starts where the one before ends.
         var zones = header.IndexOf(" zones", StringComparison.Ordinal);
         if (zones < 0)
         {
@@ -33,19 +34,27 @@ public sealed class RunCommandTests
             );
         }
         var wide = header.LastIndexOf("  ", zones, StringComparison.Ordinal);
-        var narrow = wide / 10;
         var columns = new List<(string Name, int Start, int Width)>();
-        for (var i = 0; i < narrow; i++)
-            columns.Add((Cell(header, i * 10, 10), i * 10, 10));
+        var end = 0;
+        while (end < wide)
+        {
+            var start = end;
+            while (end < wide && header[end] == ' ')
+                end++;
+            while (end < wide && header[end] != ' ')
+                end++;
+            columns.Add((header[start..end].Trim(), start, end - start));
+        }
+        var narrow = end; // where the left-aligned columns start
         // Each wide column starts 2 after the one before ends, at its name: as wide as the next start allows.
-        var names = header[(narrow * 10)..]
+        var names = header[narrow..]
             .Split("  ", StringSplitOptions.RemoveEmptyEntries)
             .AsValueEnumerable()
             .Select(static n => n.Trim())
             .Where(static n => n.Length > 0)
             .ToArray();
         var starts = new int[names.Length + 1];
-        var from = narrow * 10;
+        var from = narrow;
         for (var i = 0; i < names.Length; i++)
             from = starts[i] = header.IndexOf("  " + names[i], from, StringComparison.Ordinal) + 2;
         starts[^1] = int.MaxValue / 2;
@@ -91,9 +100,9 @@ public sealed class RunCommandTests
                 .ToArray()
         );
         // Hygiene loses 1 every 10 s, exactly over each period whatever a unit's phase: 200 ticks.
-        Assert.Equal("100.0", Row(lines, 0)["hygiene"]);
-        Assert.Equal("99.0", Row(lines, 200)["hygiene"]);
-        Assert.Equal("98.0", Row(lines, 400)["hygiene"]);
+        Assert.Equal("100.0", Row(lines, 0)["hygiene.value"]);
+        Assert.Equal("99.0", Row(lines, 200)["hygiene.value"]);
+        Assert.Equal("98.0", Row(lines, 400)["hygiene.value"]);
         Assert.Equal("6", Row(lines, 0)["units"]);
     }
 
@@ -166,13 +175,13 @@ public sealed class RunCommandTests
                     StringComparison.Ordinal
                 )
                 .Replace(
-                    "heat: { stat: { decay: { amount: 0.5, every: 10s } } }     # TODO: rate",
-                    "chill: { stat: { start: 50 } }",
+                    "heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }     # TODO: rate",
+                    "chill: { stats: { value: { start: 50 } } }",
                     StringComparison.Ordinal
                 )
                 .Replace(
                     "    hunger:\n      look: { name: Hunger",
-                    "    chill: { look: { name: Chill, description: \"\" }, stat: { start: 0, max: 100 } }\n    hunger:\n      look: { name: Hunger",
+                    "    chill: { look: { name: Chill, description: \"\" }, stats: { value: { start: 0, max: 100 } } }\n    hunger:\n      look: { name: Hunger",
                     StringComparison.Ordinal
                 );
             File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
@@ -180,8 +189,36 @@ public sealed class RunCommandTests
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "0");
 
             Assert.Equal(0, code);
-            Assert.Equal("-", Row(lines, 0)["heat"]);
-            Assert.Equal("50.0", Row(lines, 0)["chill"]);
+            Assert.Equal("-", Row(lines, 0)["heat.value"]);
+            Assert.Equal("50.0", Row(lines, 0)["chill.value"]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Events_print_none_when_a_linked_stat_goes_with_its_trait()
+    {
+        // Orcs start furious, so brutes gain berserk and its rage (decisions 299 and 305); a tick
+        // later their other needs' zones lift their happiness out of furious, and berserk goes.
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"))
+                .Replace(
+                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n",
+                    "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 4 } } }\n",
+                    StringComparison.Ordinal
+                );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "5", "--events");
+
+            Assert.Equal(0, code);
+            Assert.Contains("  tick 2  unit 4  berserk.rage  none → raging", lines);
+            Assert.Contains("  tick 3  unit 4  berserk.rage  raging → none", lines); // decision 282
         }
         finally
         {
@@ -255,8 +292,8 @@ public sealed class RunCommandTests
         );
 
         Assert.Equal(0, code);
-        Assert.Equal("none 6", Row(lines, 0)["hunger zones"]); // no unit placed yet (decision 161)
-        Assert.Equal("fed 6", Row(lines, 200)["hunger zones"]); // every hunger still above 50
+        Assert.Equal("none 6", Row(lines, 0)["hunger.value zones"]); // no unit placed yet (decision 161)
+        Assert.Equal("fed 6", Row(lines, 200)["hunger.value zones"]); // every hunger still above 50
     }
 
     [Fact]
@@ -283,21 +320,24 @@ public sealed class RunCommandTests
         );
 
         Assert.Equal(0, code);
-        Assert.Equal("no units", Row(lines, 0)["skeleton happiness"]); // before its first tick
-        Assert.Equal("100.0 happy", Row(lines, 200)["skeleton happiness"]);
-        Assert.Equal("no units", Row(unpicked, 200)["skeleton happiness"]); // decision 239: no skeleton spawned
+        Assert.Equal("no units", Row(lines, 0)["skeleton happiness.value"]); // before its first tick
+        Assert.Equal("100.0 happy", Row(lines, 200)["skeleton happiness.value"]);
+        Assert.Equal("no units", Row(unpicked, 200)["skeleton happiness.value"]); // decision 239: no skeleton spawned
     }
 
     [Fact]
     public void An_averages_column_keeps_its_section_only_when_two_would_read_the_same()
     {
         var names = RunCommand.Census.ColumnNames([
-            ("factions.skeleton", "happiness"),
-            ("units.skeleton", "happiness"), // `scope: type` beside `scope: faction`
-            ("factions.goblin", "happiness"),
+            ("factions.skeleton", "happiness.value"),
+            ("units.skeleton", "happiness.value"), // `scope: type` beside `scope: faction`
+            ("factions.goblin", "happiness.value"),
         ]);
 
-        Assert.Equal(["factions.skeleton happiness", "units.skeleton happiness", "goblin happiness"], names);
+        Assert.Equal(
+            ["factions.skeleton happiness.value", "units.skeleton happiness.value", "goblin happiness.value"],
+            names
+        );
     }
 
     [Fact]
@@ -317,7 +357,7 @@ public sealed class RunCommandTests
         var at = Array.IndexOf(lines, "factions.skeleton, after tick 200:");
         Assert.True(at >= 0);
         Assert.StartsWith("  while: when { has: furious, scope: faction }", lines[at + 1], StringComparison.Ordinal);
-        Assert.Matches(@"^  happy +average of happiness, 100 over 3 unit\(s\)$", lines[^1]);
+        Assert.Matches(@"^  happy +average of happiness\.value, 100 over 3 unit\(s\)$", lines[^1]);
     }
 
     [Theory]
@@ -340,7 +380,7 @@ public sealed class RunCommandTests
         var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
 
         Assert.Equal(0, code);
-        Assert.Contains("  tick 1  factions.skeleton  happiness  none → happy", lines);
+        Assert.Contains("  tick 1  factions.skeleton  happiness.value  none → happy", lines);
     }
 
     [Fact]
@@ -349,7 +389,7 @@ public sealed class RunCommandTests
         var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "2", "--events");
 
         Assert.Equal(0, code);
-        Assert.Contains("  tick 1  unit 1  hunger  none → fed", lines);
+        Assert.Contains("  tick 1  unit 1  hunger.value  none → fed", lines);
         Assert.Equal(
             6 * 6,
             lines.AsValueEnumerable().Count(static l => l.StartsWith("  tick 1  ", StringComparison.Ordinal))
@@ -376,7 +416,7 @@ public sealed class RunCommandTests
             lines[at..],
             static l =>
                 l.TrimStart().StartsWith("fed ", StringComparison.Ordinal)
-                && l.EndsWith("zone of hunger", StringComparison.Ordinal)
+                && l.EndsWith("zone of hunger.value", StringComparison.Ordinal)
         );
     }
 
@@ -387,9 +427,9 @@ public sealed class RunCommandTests
         var (code, lines) = Run(GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "0", "--unit", "1");
 
         Assert.Equal(0, code);
-        Assert.Equal("none 6", Row(lines, 0)["hunger zones"]);
+        Assert.Equal("none 6", Row(lines, 0)["hunger.value zones"]);
         Assert.Contains("unit 1, after tick 0:", lines);
-        Assert.DoesNotContain(lines, static l => l.EndsWith("zone of hunger", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, static l => l.EndsWith("zone of hunger.value", StringComparison.Ordinal));
     }
 
     [Fact]

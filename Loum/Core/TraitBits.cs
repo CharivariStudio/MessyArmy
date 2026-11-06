@@ -15,7 +15,8 @@ namespace Loum.Core;
 /// A named trait's
 /// bit is its index among the data's named traits; a threshold's hidden trait (decision 217)
 /// follows them, from <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its
-/// number. Made before the world's components are sealed.
+/// number. With linked stats (decision 305), <see cref="Started"/> on each unit too, one bit per
+/// linked stat. Made before the world's components are sealed.
 /// </summary>
 internal sealed class TraitBits
 {
@@ -26,13 +27,23 @@ internal sealed class TraitBits
     /// <param name="whiles">How many <c>while</c>s the data has that aren't a zone's.</param>
     /// <param name="thresholds">How many distinct thresholds the data's <c>while</c>s read: hidden traits after the named ones.</param>
     /// <param name="sections">How many sections have prefabs: one bit each after the entries' (decision 285).</param>
-    public TraitBits(World world, int traits, int entries, int whiles, int thresholds = 0, int sections = 0)
+    /// <param name="linked">How many stats a trait gained in play declares (decision 305): one bit each in <see cref="Started"/>, none without.</param>
+    public TraitBits(
+        World world,
+        int traits,
+        int entries,
+        int whiles,
+        int thresholds = 0,
+        int sections = 0,
+        int linked = 0
+    )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
         ArgumentOutOfRangeException.ThrowIfNegative(entries);
         ArgumentOutOfRangeException.ThrowIfNegative(whiles);
         ArgumentOutOfRangeException.ThrowIfNegative(thresholds);
         ArgumentOutOfRangeException.ThrowIfNegative(sections);
+        ArgumentOutOfRangeException.ThrowIfNegative(linked);
         NamedCount = traits;
         traits += thresholds;
         TraitCount = traits;
@@ -47,7 +58,20 @@ internal sealed class TraitBits
             WordsFor(traits + entries + sections),
             ComponentKind.SharedState
         );
+        LinkedCount = linked;
+        Started = linked == 0 ? null : world.RegisterWords("Loum::StartedStats", WordsFor(linked), ComponentKind.State);
     }
+
+    /// <summary>How many stats a trait gained in play declares (decision 305): the bits of <see cref="Started"/>.</summary>
+    public int LinkedCount { get; }
+
+    /// <summary>
+    /// One bit per linked stat (decision 305), set once the stat has started since its trait was
+    /// last gained (decision 279) and cleared when the trait goes: the edge the while service
+    /// starts a stat on. Whether the unit holds the stat is its trait's bit in <see cref="Own"/>.
+    /// Null with no linked stat.
+    /// </summary>
+    public WordsComponent? Started { get; }
 
     /// <summary>How many named traits the data has: the first bits of <see cref="Own"/>.</summary>
     public int NamedCount { get; }

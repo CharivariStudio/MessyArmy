@@ -200,25 +200,18 @@ public abstract class WordShape
         if (Reserved(key))
         {
             throw new ArgumentException(
-                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297).",
+                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
                 nameof(key)
             );
         }
     }
 
     /// <summary>
-    /// The keys a block of words or a named trait gives a meaning of its own (decisions 152, 167,
-    /// 196 and 297): no word, and no named trait, takes one as its name.
+    /// The keys a block of words or a named trait gives a meaning of its own (decisions 152, 167
+    /// and 196): no word, and no named trait, takes one as its name.
     /// </summary>
     internal static bool Reserved(string key) =>
-        key
-            is DataReader.Include
-                or DataReader.Look
-                or DataReader.Modifiers
-                or DataReader.While
-                or TraitEntry.StatKey
-                or "margin"
-                or "zones";
+        key is DataReader.Include or DataReader.Look or DataReader.Modifiers or DataReader.While;
 
     /// <summary>The word's key in the data.</summary>
     public string Key { get; }
@@ -231,18 +224,21 @@ public abstract class WordShape
 
     /// <summary>
     /// True when the word may be on <paramref name="section"/>'s entries (decision 95):
-    /// <see cref="StatData"/>, a named trait's stat (decision 297), goes wherever the trait does.
+    /// <see cref="StatData"/>, a named trait's stats (decision 304), goes wherever the trait does.
     /// </summary>
     internal bool IsOn(Type section) => Type == typeof(StatData) || On.AsValueEnumerable().Contains(section);
 
     /// <summary>
-    /// A key's value as the designer writes it, <c>needs.hunger</c>; a named trait's stat under the
-    /// trait's name (decision 297), <c>hunger.stat</c>.
+    /// A key's value as the designer writes it, <c>needs.joy</c>; a named trait's stat under the
+    /// trait's name (decision 304), <c>hunger.stats.value</c> for the key <c>hunger.value</c>.
     /// </summary>
-    internal string KeyPath(string key) => Type == typeof(StatData) ? $"{key}.{TraitEntry.StatKey}" : $"{Key}.{key}";
-
-    /// <summary>The key a designer writes the word with: its own, or a named trait's `stat` (decision 297).</summary>
-    internal string WrittenKey => Type == typeof(StatData) ? TraitEntry.StatKey : Key;
+    internal string KeyPath(string key)
+    {
+        if (Type != typeof(StatData))
+            return $"{Key}.{key}";
+        var dot = key.IndexOf('.', StringComparison.Ordinal);
+        return dot < 0 ? $"{Key}.{key}" : $"{key[..dot]}.{Key}.{key[(dot + 1)..]}";
+    }
 
     /// <summary>The struct its value is read into.</summary>
     public Type Type { get; }
@@ -270,6 +266,12 @@ public abstract class WordShape
         IReadOnlyList<Ecs.Entity> keyEntities,
         TraitsData? only = null
     );
+
+    /// <summary>
+    /// Bakes one key's value of a keyed word, if <paramref name="traits"/> holds it, with that key's
+    /// entity: a linked stat on a prefab whose units can gain its trait (decision 305).
+    /// </summary>
+    internal abstract void BakeKey(TraitsData traits, WordBake bake, Ecs.Entity keyEntity, int key);
 
     /// <summary>Writes the word's values on one entry, if it writes the word, as lines of the dump under <paramref name="path"/>.</summary>
     internal abstract void Dump(TraitsData traits, string path, DataDump dump);
@@ -527,6 +529,17 @@ public sealed class WordShape<T> : WordShape
             var key = item.Key.Index;
             if (given.Items.AsValueEnumerable().Any(g => g.Key.Index == key))
                 bake.Run(Baker, in item.Data, keyEntities[key]);
+        }
+    }
+
+    internal override void BakeKey(TraitsData traits, WordBake bake, Ecs.Entity keyEntity, int key)
+    {
+        if (Baker is null || traits.Find<T>() is not { Keyed: true } word)
+            return;
+        foreach (ref readonly var item in word.Items.AsSpan())
+        {
+            if (item.Key.Index == key)
+                bake.Run(Baker, in item.Data, keyEntity);
         }
     }
 

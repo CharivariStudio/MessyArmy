@@ -68,7 +68,10 @@ public sealed class GameDataBuilder
     }
 
     /// <summary>A keyed word's keys, in ordinal order: one key object each (decision 106).</summary>
-    /// <exception cref="ArgumentException">The keys aren't in ordinal order, or one is there twice, or one isn't snake_case.</exception>
+    /// <exception cref="ArgumentException">
+    /// The keys aren't in ordinal order, or one is there twice, or one isn't snake_case; a stat's
+    /// key is its trait's and its own, two snake_case parts, <c>hunger.value</c> (decision 304).
+    /// </exception>
     public WordKey<T>[] Keys<T>(string[] names)
         where T : struct, IWordData<T>
     {
@@ -80,7 +83,7 @@ public sealed class GameDataBuilder
         if (_keys.ContainsKey(typeof(T)))
             throw new InvalidOperationException($"The keys of `{T.Shape.Key}` are given once.");
         string[] copy = [.. names];
-        Ordered(copy, T.Shape.Key, nameof(names));
+        Ordered(copy, T.Shape.Key, nameof(names), stats: typeof(T) == typeof(StatData));
         var objects = new WordKey<T>[copy.Length];
         for (var i = 0; i < objects.Length; i++)
             objects[i] = new WordKey<T>(i);
@@ -766,17 +769,29 @@ public sealed class GameDataBuilder
     }
 
     // In the loader's order and form (decisions 70 and 131): data built from literals has the keys a load would.
-    private static void Ordered(string[] keys, string of, string parameter)
+    // `stats`: a stat's key, `hunger.value`, is two snake_case parts (decision 304).
+    private static void Ordered(string[] keys, string of, string parameter, bool stats = false)
     {
         foreach (var key in keys)
         {
-            if (key is null || !DataKeys.IsSnakeCase(key))
+            if (key is null)
+                throw new ArgumentException($"A key of `{of}` is null.", parameter);
+            if (
+                stats
+                && (
+                    key.Split('.') is not [var trait, var stat]
+                    || !DataKeys.IsSnakeCase(trait)
+                    || !DataKeys.IsSnakeCase(stat)
+                )
+            )
             {
                 throw new ArgumentException(
-                    key is null ? $"A key of `{of}` is null." : $"A key of `{of}`: {DataKeys.Refusal(key)}",
+                    $"A key of `{of}`: `{key}` isn't a stat's: write its trait and its name, `hunger.value` (decision 304).",
                     parameter
                 );
             }
+            if (!stats && !DataKeys.IsSnakeCase(key))
+                throw new ArgumentException($"A key of `{of}`: {DataKeys.Refusal(key)}", parameter);
         }
 
         for (var i = 1; i < keys.Length; i++)

@@ -26,7 +26,10 @@ namespace Loum.Core;
 /// sim's thread adds each average's types up, and moves each template's zone in its companion's
 /// <see cref="TemplateAverage"/> as a unit's, with the gauge's margin, to none when it has no unit,
 /// each change an <see cref="AverageZoneChanged"/> event after the units'. The zone stays the
-/// template's own: no trait bit flows down to its units (decision 247).
+/// template's own: no trait bit flows down to its units (decision 247). A linked stat (decision 305),
+/// where the unit's template doesn't hold its trait from its data, counts only the units holding
+/// it, its trait's bit on: one without is in no zone, leaving the one it was in (decision 282), its
+/// thresholds off, and out of its type's average.
 /// </summary>
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
@@ -37,7 +40,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly bool _placing;
     private readonly Workers _workers;
     private readonly TraitBits? _bits; // null in a bare world: no trait bits to keep
-    private readonly (Query Query, Threshold[] Thresholds)[] _stats; // one per stat with thresholds (decision 217)
+    private readonly (Query Query, Threshold[] Thresholds, int Held)[] _stats; // one per stat with thresholds (decision 217); Held: a linked stat's trait, else -1
     private readonly ChunkSet _set = new();
     private readonly SimContent.AverageInfo[] _averages; // decision 197: empty in the placing pass and a bare world
     private readonly SimContent.AverageTypes? _types; // decision 258: with the averages; its slots looked up only (D2)
@@ -131,18 +134,18 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 nameof(thresholds)
             );
         }
-        var stats = new List<(Entity Stat, List<Threshold> Thresholds)>();
+        var stats = new List<(Entity Stat, List<Threshold> Thresholds, int Held)>();
         foreach (var info in thresholds ?? [])
         {
             var at = stats.FindIndex(s => s.Stat == info.Stat);
             if (at < 0)
             {
-                stats.Add((info.Stat, []));
+                stats.Add((info.Stat, [], info.Held));
                 at = stats.Count - 1;
             }
             stats[at].Thresholds.Add(Threshold.Of(info));
         }
-        _stats = new (Query, Threshold[])[stats.Count];
+        _stats = new (Query, Threshold[], int)[stats.Count];
         for (var s = 0; s < stats.Count; s++)
         {
             var stat = stats[s].Stat;
@@ -157,8 +160,10 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                     .With<StatPercent>(stat, Access.Read) // 5
                     .With<StatsDirty>(Access.ReadWrite) // 6
                     .With(bits.Seen, Access.Read) // 7: its evaluated bit says whether it was placed
+                    .Optional(bits.Template, Access.Read) // 8: on the prefab, a linked stat's trait held from the data (decision 305)
                     .Build(),
-                [.. stats[s].Thresholds]
+                [.. stats[s].Thresholds],
+                stats[s].Held
             );
         }
     }
@@ -182,7 +187,11 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             .With<StatPercent>(stat, Access.Read) // 6
             .With<StatsDirty>(Access.ReadWrite); // 7: on every unit with a stat (StatColumns.Set)
         if (bits is not null)
-            builder.Optional(bits.Own, Access.ReadWrite); // 8: on every unit of the data
+        {
+            builder
+                .Optional(bits.Own, Access.ReadWrite) // 8: on every unit of the data
+                .Optional(bits.Template, Access.Read); // 9: on the prefab, a linked stat's trait held from the data (decision 305)
+        }
         if (type is { } types)
             builder.GroupBy(types);
         return builder.Build();
@@ -230,16 +239,20 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     {
         if (tag >= _gauges.Length)
         {
+            var (_, thresholds, linked) = _stats[tag - _gauges.Length];
             _changed[worker] += Check(
                 part,
-                _stats[tag - _gauges.Length].Thresholds,
+                thresholds,
                 _bits!, // !: thresholds come with bits
                 _placing,
+                Masked(part, linked, 8),
                 ref _reads[worker]
             );
             return;
         }
         var info = _gauges[tag].Info;
+        var held = _bits is not null && part.IsSet(8) ? Masked(part, info.Held, 9) : -1;
+        var traits = _bits is not null && part.IsSet(8) ? part.Words(8, _bits.Own) : default;
         var flat = part.Ints<StatFlat>(5);
         var percent = part.Ints<StatPercent>(6);
         // Most parts have no value modifier: one SIMD scan each, then the stored values as they are
@@ -248,15 +261,17 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         if (_types is not null && _types.Slots.TryGetValue(part.Group, out var slot) && _types.Feeding[tag][slot])
         {
             var sums = _sums[worker];
-            sums[slot * 2] += Sum(
+            var (sum, count) = Sum(
                 part.Ints<StatValue>(0),
                 flat,
                 percent,
                 part.Ints<StatMin>(3),
                 part.Ints<StatMax>(4),
-                plain
+                plain,
+                new Holders(traits, _bits?.Own.Words ?? 0, held)
             );
-            sums[(slot * 2) + 1] += part.Count;
+            sums[slot * 2] += sum;
+            sums[(slot * 2) + 1] += count;
         }
         _changed[worker] += Move(
             new Rows(
@@ -272,33 +287,60 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             info.Margin,
             _placing,
             plain,
+            new Holders(traits, _bits?.Own.Words ?? 0, held),
             new Publisher(
                 _changes,
                 part.Entities,
                 part.Field<SimId>(2),
                 tag,
                 worker,
-                _bits is not null && part.IsSet(8) ? part.Words(8, _bits.Own) : default,
+                traits,
                 _bits?.Own.Words ?? 0,
                 info.ZoneTraits
             )
         );
     }
 
-    // The part's values as read (decision 152), added up: what its units give their type's slot.
-    private static long Sum(
+    // Decision 305: the trait whose bit says which of the part's units hold a linked stat, where
+    // the part's template doesn't hold it from its data (term `template`); -1 when every unit does.
+    private int Masked(Query.Chunk part, int trait, int template) =>
+        trait >= 0 && part.IsSet(template) && !TraitBits.Test(part.SharedWords(template, _bits!.Template), trait) // !: a linked stat comes with bits
+            ? trait
+            : -1;
+
+    // Which of a part's rows hold a linked stat (decision 305): each row's trait words, and the
+    // trait's bit, -1 when every row does.
+    private readonly ref struct Holders(ReadOnlySpan<ulong> traits, int words, int trait)
+    {
+        private readonly ReadOnlySpan<ulong> _traits = traits;
+        private readonly int _words = words;
+        private readonly int _trait = trait;
+
+        public bool Holds(int row) => _trait < 0 || TraitBits.Test(_traits.Slice(row * _words, _words), _trait);
+    }
+
+    // The part's values as read (decision 152), added up, and how many: what its units holding the
+    // stat give their type's slot.
+    private static (long Sum, int Count) Sum(
         ReadOnlySpan<int> values,
         ReadOnlySpan<int> flat,
         ReadOnlySpan<int> percent,
         ReadOnlySpan<int> min,
         ReadOnlySpan<int> max,
-        bool plain
+        bool plain,
+        scoped Holders holders
     )
     {
         long sum = 0;
+        var count = 0;
         for (var i = 0; i < values.Length; i++)
+        {
+            if (!holders.Holds(i))
+                continue;
             sum += plain ? values[i] : Bounded.Read(values[i], flat[i], percent[i], min[i], max[i]);
-        return sum;
+            count++;
+        }
+        return (sum, count);
     }
 
     // The workers' slots of the types feeding a gauge's averages, zeroed.
@@ -400,7 +442,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 var bits = _traits.Slice(row * _words, _words);
                 if (from >= 0)
                     TraitBits.Clear(bits, _zoneTraits[from]);
-                TraitBits.Set(bits, _zoneTraits[to]);
+                if (to >= 0) // none: a linked stat gone (decision 282)
+                    TraitBits.Set(bits, _zoneTraits[to]);
             }
             _changes.Publish(
                 _worker,
@@ -417,6 +460,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         int margin,
         bool placing,
         bool plain,
+        scoped Holders holders,
         scoped Publisher publisher
     )
     {
@@ -427,11 +471,12 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             var from = zones[i].Index;
             if (placing && from >= 0)
                 continue; // placed already: the pass after the decay moves it
-            // The value as read, its modifiers applied (decision 152): what a gauge splits.
+            // The value as read, its modifiers applied (decision 152): what a gauge splits. A linked
+            // stat the unit doesn't hold is in no zone, leaving the one it was in (decision 282).
             var value = plain
                 ? rows.Values[i]
                 : Bounded.Read(rows.Values[i], rows.Flat[i], rows.Percent[i], rows.Min[i], rows.Max[i]);
-            var to = Zone(bounds, margin, from, value);
+            var to = holders.Holds(i) ? Zone(bounds, margin, from, value) : -1;
             if (to == from)
                 continue;
             zones[i] = new GaugeZone(to);
@@ -449,7 +494,14 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // for the while service and the stats system; returns how many were. Placing, only the units
     // the while service never evaluated: those spawned since. One tight loop a threshold over the
     // part's rows, the values as read computed once.
-    private static int Check(Query.Chunk part, Threshold[] thresholds, TraitBits bits, bool placing, ref int[] reads)
+    private static int Check(
+        Query.Chunk part,
+        Threshold[] thresholds,
+        TraitBits bits,
+        bool placing,
+        int held,
+        ref int[] reads
+    )
     {
         var values = part.Ints<StatValue>(0);
         var flat = part.Ints<StatFlat>(4);
@@ -481,7 +533,10 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 ref var word = ref traits[(i * words) + threshold.Word];
                 var on = (word & threshold.Mask) != 0;
                 var limit = on ? threshold.Stay : threshold.Enter;
-                var now = threshold.AtLeast ? values[i] >= limit : values[i] < limit;
+                // Decision 305: off on a unit that doesn't hold the linked stat (decision 280's absent).
+                var now =
+                    (held < 0 || TraitBits.Test(traits.Slice(i * words, words), held))
+                    && (threshold.AtLeast ? values[i] >= limit : values[i] < limit);
                 if (now == on)
                     continue;
                 word ^= threshold.Mask;

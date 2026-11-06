@@ -15,19 +15,19 @@
     },
     {
       Location: File0.cs: (20,49)-(20,66),
-      Message: BakedContentEntry declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key,
+      Message: BakedContentEntry declares `baked_content`: its handles would be a class BakedContent, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
       Severity: Error,
       Descriptor: {
         Id: LOUM1217,
-        Title: A section leaves the bake its class's name,
-        MessageFormat: {0} declares `baked_content`: its handles would be a class BakedContent, the bake's own (decision 129); pick another key,
+        Title: A section leaves the bake its classes' names,
+        MessageFormat: {0} declares `{1}`: its handles would be a class {2}, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (29,77)-(29,89),
+      Location: File0.cs: (28,77)-(28,89),
       Message: CampSettings names its scope `camp_level`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -40,7 +40,7 @@
       }
     },
     {
-      Location: File0.cs: (28,57)-(28,66),
+      Location: File0.cs: (27,57)-(27,66),
       Message: ClanEntry names its scope `Clan`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -92,13 +92,13 @@
       }
     },
     {
-      Location: File0.cs: (23,65)-(23,76),
-      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+      Location: File0.cs: (22,65)-(22,76),
+      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -118,20 +118,20 @@
       }
     },
     {
-      Location: File0.cs: (24,62)-(24,70),
-      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+      Location: File0.cs: (23,62)-(23,70),
+      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (25,67)-(25,80),
+      Location: File0.cs: (24,67)-(24,80),
       Message: ModifiersData declares `modifiers`: name it ModifierData, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
       Severity: Error,
       Descriptor: {
@@ -144,13 +144,13 @@
       }
     },
     {
-      Location: File0.cs: (25,67)-(25,80),
-      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+      Location: File0.cs: (24,67)-(24,80),
+      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -261,13 +261,13 @@
       }
     },
     {
-      Location: File0.cs: (21,62)-(21,70),
-      Message: StatData declares the word `stat`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+      Location: File0.cs: (21,41)-(21,50),
+      Message: StatEntry declares `stats`: its handles would be a class Stats, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
       Severity: Error,
       Descriptor: {
-        Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+        Id: LOUM1217,
+        Title: A section leaves the bake its classes' names,
+        MessageFormat: {0} declares `{1}`: its handles would be a class {2}, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -287,7 +287,7 @@
       }
     },
     {
-      Location: File0.cs: (27,58)-(27,68),
+      Location: File0.cs: (26,58)-(26,68),
       Message: TribeEntry names its scope `self`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -352,20 +352,20 @@
       }
     },
     {
-      Location: File0.cs: (26,63)-(26,72),
-      Message: WhileData declares the word `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+      Location: File0.cs: (25,63)-(25,72),
+      Message: WhileData declares the word `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
+        Title: A word isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (30,41)-(30,50),
+      Location: File0.cs: (29,41)-(29,50),
       Message: WideEntry declares 65 fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
       Severity: Error,
       Descriptor: {
@@ -385,19 +385,6 @@
         Id: LOUM1214,
         Title: Only a section of entries spawns,
         MessageFormat: {0} is a one-block section: Spawns is for a section of entries that are things in the world (decision 109),
-        Category: Loum.Data,
-        DefaultSeverity: Error,
-        IsEnabledByDefault: true
-      }
-    },
-    {
-      Location: File0.cs: (22,63)-(22,71),
-      Message: ZoneData declares the word `zones`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
-      Severity: Error,
-      Descriptor: {
-        Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers, while, stat, margin or zones,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits, `look` is an entry's, and `stat`, `margin` and `zones` a named trait's own stat (decisions 152, 167, 196 and 297), so no word takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

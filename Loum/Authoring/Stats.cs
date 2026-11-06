@@ -4,13 +4,15 @@ using Loum.Values;
 namespace Loum.Authoring;
 
 /// <summary>
-/// A stat (decisions 276, 284, 296 and 297): a number with at most two decimals, starting at
+/// A stat (decisions 276, 284, 296 and 304): a number with at most two decimals, starting at
 /// <c>start</c>, kept within <c>min</c> (0 unless written) and <c>max</c> (no top unless written),
 /// losing <c>decay</c>. Its bounds are fixed unless <c>fixed: false</c>: modifiers move its limits
-/// within them only. Loum's own word, keyed by the stat's name: a named trait's <c>stat:</c> is its
-/// value under the trait's key, <c>hunger</c>, and a level tuning the trait writes the same,
-/// merged field by field (decision 278). Not written by its own key yet: an entry's <c>stats:</c>
-/// comes with its first user (decision 296).
+/// within them only. Every stat is named, declared by a named trait under <c>stats:</c>, <c>hunger:
+/// { stats: { value: { start: 100, max: 100 } } }</c>, keyed <c>hunger.value</c> (decision 304); a
+/// level tuning the trait writes the same, <c>hunger: { stats: { value: { decay: ... } } }</c>,
+/// merged field by field (decision 278). Its <c>margin</c> and <c>zones</c> split it (decision 286),
+/// written in its definition only. An entry's own <c>stats:</c> comes with its first user
+/// (decision 296).
 /// </summary>
 [Word("stats", KeyedBy = "stat", On = [typeof(TraitEntry)])]
 public partial struct StatData
@@ -37,6 +39,24 @@ public partial struct StatData
     /// </summary>
     public bool? Fixed;
 
+    /// <summary>
+    /// How far below a zone's bound a unit goes back down: up a zone at the bound, down only this
+    /// much below it, so a value at a bound doesn't flicker. None without it; written with its zones.
+    /// </summary>
+    [Decimal(Min = 0, Max = BoundWritten)]
+    public long? Margin;
+
+    /// <summary>
+    /// Each zone's lower bound, the first at the stat's minimum, each above the one before
+    /// (decision 286): what the data set leaves of <c>zones</c> once each zone's trait is an entry
+    /// of its own (decision 180). Written in the stat's definition, never in a tune (decision 304).
+    /// </summary>
+    [Decimal(Min = -BoundWritten, Max = BoundWritten)]
+    public NameMap? Zones;
+
+    /// <summary>A zone's bound, beside its trait's words (decision 180): <c>starving: { from: 0, ... }</c>.</summary>
+    internal const string From = "from";
+
     /// <summary>The farthest a stat's number goes either way, as written: <see cref="Limits.Bound"/> over 100.</summary>
     internal const long BoundWritten = Limits.Bound / 100;
 
@@ -54,6 +74,10 @@ public partial struct StatData
         }
         throw new ArgumentException($"StatData has no field {member}.", nameof(member));
     }
+
+    /// <summary>A field's key in the data, by its member: <c>FieldName(nameof(Zones))</c> is <c>zones</c>.</summary>
+    internal static string FieldName(string member) =>
+        Word.Fields.AsValueEnumerable().First(field => field.Member == member).Name;
 
     private static WordShape<T> Of<T>()
         where T : struct, IWordData<T> => T.Shape;

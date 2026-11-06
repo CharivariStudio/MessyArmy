@@ -368,8 +368,10 @@ public sealed class LanguageServerTests : IDisposable
               types:
                 calm: {}
                 joy:
-                  stat: { start: 0 }
-                  zones: { sad: { from: 0 }, glad: { from: 50 } }
+                  stats:
+                    value:
+                      start: 0
+                      zones: { sad: { from: 0 }, glad: { from: 50 } }
             families:
               types:
                 brute:
@@ -394,7 +396,7 @@ public sealed class LanguageServerTests : IDisposable
             )
         );
         Assert.Equal(
-            ["joy"],
+            ["joy.value"],
             Complete(
                 Data.Replace("{ has: | }", "{ stat: | }", StringComparison.Ordinal)
                     .Replace("\r\n", "\n", StringComparison.Ordinal)
@@ -405,12 +407,12 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void A_trait_is_offered_no_tune_of_itself_nor_a_zone_any_tune()
     {
-        // Decision 297: a trait writes its own stat under `stat:`; a zone holds no stat.
+        // Decision 304: a trait writes its own stats under `stats:`; a zone holds no stat.
         var own = Complete(
-            "traits:\n  types:\n    calm: { stat: { start: 0 } }\n    joy:\n      stat: { start: 0 }\n      |\n"
+            "traits:\n  types:\n    calm: { stats: { value: { start: 0 } } }\n    joy:\n      stats: { value: { start: 0 } }\n      |\n"
         );
         var zone = Complete(
-            "traits:\n  types:\n    calm: { stat: { start: 0 } }\n    joy:\n      stat: { start: 0 }\n      zones:\n        sad:\n          |\n"
+            "traits:\n  types:\n    calm: { stats: { value: { start: 0 } } }\n    joy:\n      stats:\n        value:\n          start: 0\n          zones:\n            sad:\n              |\n"
         );
 
         Assert.Contains("calm", own);
@@ -450,24 +452,38 @@ public sealed class LanguageServerTests : IDisposable
     [Theory]
     // A one-block section's fields.
     [InlineData("sim:\n  t|\n", "ticks_per_second")]
-    // A named trait: written flat, any word but `stats` (decision 296), its look, its own stat
-    // with its margin and zones (decisions 286 and 297); its stat's fields; a zone's bound, look
-    // and words; a stat tuned by its trait's name (decision 283).
-    [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods,stat,margin,zones")]
-    [InlineData("traits:\n  types:\n    calm:\n      stat: { | }\n", "start,min,max,decay,fixed")]
-    [InlineData("traits:\n  types:\n    joy:\n      zones:\n        sad:\n          |\n", "from,look,include,mobile")]
+    // A named trait: written flat, any word, its look, its stats (decision 304); a stat's fields,
+    // its margin and zones among them (decision 286); a zone's bound, look and words; a trait's
+    // stats tuned by its name (decision 283).
+    [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods,stats")]
     [InlineData(
-        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        |\n",
+        "traits:\n  types:\n    calm:\n      stats: { value: { | } }\n",
+        "start,min,max,decay,fixed,margin,zones"
+    )]
+    [InlineData(
+        "traits:\n  types:\n    calm:\n      stats:\n        value:\n          |\n",
+        "start,decay,margin,zones"
+    )]
+    [InlineData(
+        "traits:\n  types:\n    joy:\n      stats:\n        value:\n          zones:\n            sad:\n              |\n",
+        "from,look,include,mobile"
+    )]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nunits:\n  types:\n    a:\n      traits:\n        |\n",
         "joy,needs,include"
     )]
     [InlineData(
-        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { | }\n",
-        "stat"
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { | }\n",
+        "stats"
     )]
-    // Neither a trait's own name, which writes its stat, nor in a zone, which holds none (decision 297).
-    [InlineData("traits:\n  types:\n    joy: { stat: { start: 0 } }\n    calm:\n      |\n", "joy")]
     [InlineData(
-        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { stat: { d| } }\n",
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 }, mood: { start: 0 } } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { stats: { | } }\n",
+        "mood,value"
+    )]
+    // Neither a trait's own name, which writes its stats, nor in a zone, which holds none (decision 304).
+    [InlineData("traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\n    calm:\n      |\n", "joy")]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nunits:\n  types:\n    a:\n      traits:\n        joy: { stats: { value: { d| } } }\n",
         "decay"
     )]
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
@@ -496,8 +512,8 @@ public sealed class LanguageServerTests : IDisposable
         "calm"
     )]
     [InlineData(
-        "traits:\n  types:\n    joy: { stat: { start: 0 } }\nunits:\n  types:\n    b:\n      traits:\n        while:\n          - grants:\n              modifiers: [ { stat: | } ]\n",
-        "joy,joy.decay,joy.min,joy.max"
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nunits:\n  types:\n    b:\n      traits:\n        while:\n          - grants:\n              modifiers: [ { stat: | } ]\n",
+        "joy.value,joy.value.decay,joy.value.min,joy.value.max"
     )]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        modifiers: [ { | } ]\n", "stat,flat,percent")]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        include: |\n", "")]
@@ -571,12 +587,17 @@ public sealed class LanguageServerTests : IDisposable
     [InlineData("units:\n  traits:\n    needs: {}\n", 2, 5, "**needs**: a word, one entry per need")]
     [InlineData("units:\n  types: {}\n", 1, 3, "**types**: the section's entries")]
     [InlineData(
-        "traits:\n  types:\n    joy:\n      zones: {}\n",
-        3,
-        7,
+        "traits:\n  types:\n    joy:\n      stats:\n        value:\n          zones: {}\n",
+        5,
+        11,
         "**zones**: names, each with a number with at most two decimals"
     )]
-    [InlineData("traits:\n  types:\n    joy:\n      stat: { fixed: true }\n", 3, 16, "**fixed**: `true` or `false`")]
+    [InlineData(
+        "traits:\n  types:\n    joy:\n      stats: { value: { fixed: true } }\n",
+        3,
+        26,
+        "**fixed**: `true` or `false`"
+    )]
     [InlineData("templates:\n  types:\n    a:\n      tiers: {}\n", 3, 7, "(optional)")]
     public void Hover_shows_a_words_or_a_fields_kind(string text, int line, int character, string expected)
     {

@@ -36,7 +36,7 @@ LOUM1213 | Loum.Data | Error | A data field has a key of its own
 LOUM1214 | Loum.Data | Error | Only a section of entries spawns
 LOUM1215 | Loum.Data | Error | A word's Bake has the generator's signature
 LOUM1216 | Loum.Data | Error | A section spawns through its attribute
-LOUM1217 | Loum.Data | Error | A section leaves the bake its class's name
-LOUM1219 | Loum.Data | Error | A word isn't named include, look, modifiers, while, stat, margin or zones
+LOUM1217 | Loum.Data | Error | A section leaves the bake its classes' names
+LOUM1219 | Loum.Data | Error | A word isn't named include, look, modifiers or while
 LOUM1220 | Loum.Data | Error | A section's scope word is a snake_case word of its own
 LOUM1221 | Loum.Data | Error | A section or a word declares at most 64 fields

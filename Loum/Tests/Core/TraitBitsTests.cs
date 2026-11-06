@@ -31,4 +31,61 @@ public sealed class TraitBitsTests
             new TraitBits(world, traits: 1, entries: 1, whiles: 0, sections: -1)
         );
     }
+
+    [Theory]
+    [InlineData(0, null)] // no linked stat: no Started component
+    [InlineData(1, 1)]
+    [InlineData(64, 1)]
+    [InlineData(65, 2)]
+    public void Linked_stats_get_a_started_bit_each_and_none_without(int linked, int? words)
+    {
+        using var world = new World();
+        var bits = new TraitBits(world, traits: 2, entries: 1, whiles: 1, linked: linked);
+
+        Assert.Equal((linked, words), (bits.LinkedCount, bits.Started?.Words));
+    }
+
+    [Fact]
+    public void A_negative_count_of_linked_stats_is_refused()
+    {
+        using var world = new World();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new TraitBits(world, traits: 1, entries: 1, whiles: 0, linked: -1)
+        );
+    }
+
+    [Fact]
+    public void A_pass_refuses_the_bits_of_linked_stats_it_isnt_given()
+    {
+        using var world = new World();
+        Loum.LoumComponents.Register(world);
+        var bits = new TraitBits(world, traits: 1, entries: 1, whiles: 0, linked: 1);
+        world.SealComponents();
+        using var workers = new Workers(1);
+
+        // Decision 305: never unmasked, never started, by mistake.
+        Assert.Equal(
+            "linked",
+            Assert.Throws<ArgumentException>(() => new DecaySystem(world, [], workers, bits)).ParamName
+        );
+        Assert.Equal(
+            "linked",
+            Assert
+                .Throws<ArgumentException>(() =>
+                    new WhileService(
+                        world,
+                        [],
+                        new WhileRegistry(),
+                        [
+                            [],
+                        ],
+                        new StatMarks(),
+                        workers,
+                        bits
+                    )
+                )
+                .ParamName
+        );
+    }
 }

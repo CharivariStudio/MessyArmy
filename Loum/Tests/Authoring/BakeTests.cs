@@ -30,7 +30,7 @@ public sealed class BakeTests
             // decision 292: a value a unit writes in part, the block giving the rest.
             .Replace(
                 "units:\n  types:",
-                "units:\n  traits: { mobile: { speed: 7 }, vitals: { stamina: { start: 5, max: 9 } }, stocks: { size: 4 }, include: [ hardy ], modifiers: [ { stat: calm, flat: 2 } ], while: [ { when: { has: hardy }, grants: { modifiers: [ { stat: grit, flat: 1 } ] } } ] }\n  types:\n    partial: { is: orc, traits: { vitals: { stamina: { max: 20 } }, stocks: { kept: { grunt: 1 } } } }",
+                "units:\n  traits: { mobile: { speed: 7 }, vitals: { stamina: { start: 5, max: 9 } }, stocks: { size: 4 }, include: [ hardy ], modifiers: [ { stat: calm.value, flat: 2 } ], while: [ { when: { has: hardy }, grants: { modifiers: [ { stat: grit.value, flat: 1 } ] } } ] }\n  types:\n    partial: { is: orc, traits: { vitals: { stamina: { max: 20 } }, stocks: { kept: { grunt: 1 } } } }",
                 StringComparison.Ordinal
             )
         + """
@@ -40,20 +40,20 @@ public sealed class BakeTests
                 emile: { is: orc, traits: { faults: { code: -9223372036854775808 } } }
                 finalize: { is: orc, traits: {} }
                 sparky: { is: orc, traits: { include: [ hot ] } }
-                sage: { is: orc, traits: { include: [ hardy, calm ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, modifiers: [ { stat: calm.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
+                sage: { is: orc, traits: { include: [ hardy, calm ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, modifiers: [ { stat: calm.value.decay, percent: 20 }, { stat: combatant.attack, flat: 1 } ] } }
             templates:
               types:
                 a: { is: b, tiers: {} }
-                b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 }, watched: calm }
+                b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 }, watched: calm.value }
             rules: { leader: grunt, garrison: {} }
             traits:
               look_schema: { name: text }
               types:
-                hardy: { look: { name: Hardy }, include: [ steady, grit ], grit: { stat: { start: 30 } }, modifiers: [ { stat: grit.max, flat: -5 } ] }
+                hardy: { look: { name: Hardy }, include: [ steady, grit ], grit: { stats: { value: { start: 30 } } }, modifiers: [ { stat: grit.value.max, flat: -5 } ] }
                 steady: { look: { name: Steady } }
-                calm: { look: { name: Calm }, stat: { start: 0, max: 100 }, margin: 2, zones: { raging: { from: 0, look: { name: Raging } }, placid: { from: 40, look: { name: Placid } } } }
-                grit: { look: { name: Grit }, stat: { start: 0, max: 100, fixed: false }, zones: { blunt: { from: 0, look: { name: Blunt } } } }
-                hot: { look: { name: Hot }, stat: { start: 0, min: -20.5, max: 100 }, zones: { cool: { from: -20.5, look: { name: Cool } }, glowing: { from: 50, look: { name: Glowing } } } }
+                calm: { look: { name: Calm }, stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0, look: { name: Raging } }, placid: { from: 40, look: { name: Placid } } } } } }
+                grit: { look: { name: Grit }, stats: { value: { start: 0, max: 100, fixed: false, zones: { blunt: { from: 0, look: { name: Blunt } } } } } }
+                hot: { look: { name: Hot }, stats: { value: { start: 0, min: -20.5, max: 100, zones: { cool: { from: -20.5, look: { name: Cool } }, glowing: { from: 50, look: { name: Glowing } } } } } }
             """;
 
     // The baked code compiles against Loum, this assembly and the runtime: named, not whatever is loaded.
@@ -166,9 +166,22 @@ public sealed class BakeTests
         var compiled = Compiled(loaded);
         var baked = Data(compiled);
 
-        // One class per section of entries, that of `probes` empty; none for a one-block section.
+        // One class per section of entries, that of `probes` empty; none for a one-block section;
+        // `Stats`, a class per trait declaring stats inside it (decision 304).
         Assert.Equal(
-            ["BakedContent", "Factions", "Families", "Probes", "Templates", "Traits", "Units"],
+            [
+                "BakedContent",
+                "Calm",
+                "Factions",
+                "Families",
+                "Grit",
+                "Hot",
+                "Probes",
+                "Stats",
+                "Templates",
+                "Traits",
+                "Units",
+            ],
             compiled.GetTypes().AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal).ToArray()
         );
         var units = compiled.GetType("Game.Baked.Units", throwOnError: true)!; // !: throwOnError
@@ -179,12 +192,19 @@ public sealed class BakeTests
         var drafter = (EntryKey<UnitEntry>)units.GetProperty("Drafter")!.GetValue(null)!; // !: listed just above
         Assert.Same(loaded.Find<UnitEntry>("drafter"), loaded.Id(drafter));
         Assert.Same(baked.Find<UnitEntry>("drafter"), baked.Id(drafter));
-        // A gauge is a named trait (decision 286): its handle is the trait's, and so are its zones'.
+        // A gauge is a stat with zones (decision 304): its handle nests by its trait, its zones' are traits'.
         var traits = compiled.GetType("Game.Baked.Traits", throwOnError: true)!; // !: throwOnError
         var grit = (EntryKey<TraitEntry>)traits.GetProperty("Grit")!.GetValue(null)!; // !: written in the data
         Assert.Same(loaded.Find<TraitEntry>("grit"), loaded.Id(grit));
         Assert.Same(baked.Find<TraitEntry>("grit"), baked.Id(grit));
-        Assert.Equal(loaded.Gauges.Length, baked.Gauges.Length);
+        var gritStats = compiled.GetType("Game.Baked.Stats+Grit", throwOnError: true)!; // !: throwOnError
+        var gritValue = (StatKey)gritStats.GetProperty("Value")!.GetValue(null)!; // !: grit declares `value`
+        Assert.Equal("grit.value", loaded.Key(loaded.Stat(gritValue)));
+        Assert.Equal("grit.value", baked.Key(baked.Stat(gritValue)));
+        Assert.Equal(
+            loaded.Gauges.ToArray().AsValueEnumerable().Select(loaded.Key).ToArray(),
+            baked.Gauges.ToArray().AsValueEnumerable().Select(baked.Key).ToArray()
+        );
         var cool = (EntryKey<TraitEntry>)traits.GetProperty("Cool")!.GetValue(null)!; // !: a zone's trait
         Assert.Same(baked.Find<TraitEntry>("cool"), baked.Id(cool));
     }
@@ -463,15 +483,24 @@ public sealed class BakeTests
         );
     }
 
+    // A named trait's words declaring its stat with one zone, as the bake writes them (decision 304).
+    private static Words Zoned(GameDataBuilder builder, WordKey<StatData> stat, string zone) =>
+        builder.Traits([
+            builder.Keyed([
+                (stat, new StatData { Zones = builder.NameMap([(zone, 0)]) }, StatData.Bit(nameof(StatData.Zones))),
+            ]),
+        ]);
+
     [Fact]
     public void A_builders_zone_without_its_trait_is_refused()
     {
         var builder = Started();
         var traits = builder.Section<TraitEntry>(["calm"]);
-        builder.Entry(traits[0], new TraitEntry { Zones = builder.NameMap([("tense", 0)]) });
+        var stats = builder.Keys<StatData>(["calm.value"]);
+        builder.Entry(traits[0], new TraitEntry { Traits = Zoned(builder, stats[0], "tense") });
 
         Assert.Equal(
-            "`traits.calm`'s zone `tense` has no trait: a zone is written with its trait (decision 180).",
+            "`calm.value`'s zone `tense` has no trait: a zone is written with its trait (decision 180).",
             Assert.Throws<InvalidOperationException>(builder.Build).Message
         );
     }
@@ -481,8 +510,9 @@ public sealed class BakeTests
     {
         var builder = Started();
         var traits = builder.Section<TraitEntry>(["calm", "grit", "tense"]);
-        builder.Entry(traits[0], new TraitEntry { Zones = builder.NameMap([("tense", 0)]) });
-        builder.Entry(traits[1], new TraitEntry { Zones = builder.NameMap([("tense", 0)]) });
+        var stats = builder.Keys<StatData>(["calm.value", "grit.value"]);
+        builder.Entry(traits[0], new TraitEntry { Traits = Zoned(builder, stats[0], "tense") });
+        builder.Entry(traits[1], new TraitEntry { Traits = Zoned(builder, stats[1], "tense") });
         builder.Entry(traits[2], new TraitEntry());
 
         Assert.Equal(
@@ -547,21 +577,21 @@ public sealed class BakeTests
     {
         var builder = Started();
 
-        Assert.Equal("calm", builder.Stat(builder.Keys<StatData>(["calm"])[0]).ToString());
+        Assert.Equal("calm.value", builder.Stat(builder.Keys<StatData>(["calm.value"])[0]).ToString());
     }
 
     [Fact]
     public void A_stat_from_another_builders_key_is_refused()
     {
         var builder = Started();
-        builder.Keys<StatData>(["calm"]);
+        builder.Keys<StatData>(["calm.value"]);
 
-        Assert.Throws<ArgumentException>(() => builder.Stat(Started().Keys<StatData>(["calm"])[0]));
+        Assert.Throws<ArgumentException>(() => builder.Stat(Started().Keys<StatData>(["calm.value"])[0]));
     }
 
     [Fact]
     public void A_stat_before_its_keys_is_refused() =>
-        Assert.Throws<ArgumentException>(() => Started().Stat(Started().Keys<StatData>(["calm"])[0]));
+        Assert.Throws<ArgumentException>(() => Started().Stat(Started().Keys<StatData>(["calm.value"])[0]));
 
     [Fact]
     public void Words_include_only_the_builders_traits()
@@ -619,6 +649,43 @@ public sealed class BakeTests
     {
         Assert.Throws<InvalidOperationException>(() => Started().Word(new NeedData()));
         Assert.Throws<InvalidOperationException>(() => Started().Keys<MobileData>(["fast"]));
+    }
+
+    [Fact]
+    public void A_stat_whose_handle_cant_be_named_isnt_baked()
+    {
+        // Decision 304: the load says it at the stat; data built by hand meets it at the bake.
+        var builder = Started();
+        builder.Keys<StatData>(["calm.calm"]);
+        var data = builder.Build();
+
+        Assert.Equal(
+            "`stats.calm.calm` can't have a handle: it would be named `Stats.Calm.Calm`, its own class's name. Rename the stat.",
+            Assert.Throws<InvalidOperationException>(() => ContentCode.Write(data, "Game.Baked", "test")).Message
+        );
+    }
+
+    [Fact]
+    public void A_builders_tune_with_zones_is_no_gauge_of_the_trait_writing_it()
+    {
+        // Decision 304: a gauge is a stat with zones where its trait declares it; a tune read from
+        // the YAML never carries zones, and one built by hand makes no gauge either.
+        var builder = Started();
+        var traits = builder.Section<TraitEntry>(["calm", "soothing", "tense"]);
+        var stats = builder.Keys<StatData>(["calm.value"]);
+        builder.Entry(
+            traits[0],
+            new TraitEntry
+            {
+                Traits = builder.Traits([
+                    builder.Keyed([(stats[0], new StatData { Start = 1 }, StatData.Bit(nameof(StatData.Start)))]),
+                ]),
+            }
+        );
+        builder.Entry(traits[1], new TraitEntry { Traits = Zoned(builder, stats[0], "tense") });
+        builder.Entry(traits[2], new TraitEntry());
+
+        Assert.Empty(builder.Build().Gauges.ToArray());
     }
 
     [Fact]

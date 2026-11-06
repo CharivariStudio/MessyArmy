@@ -24,8 +24,12 @@ internal static partial class DataKeys
     /// <summary>True for lowercase letters, digits and single <c>_</c>, starting with a letter: <c>wheat_seed</c>, <c>wave_2</c>.</summary>
     public static bool IsSnakeCase(string key) => SnakeCase().IsMatch(key);
 
-    /// <summary>An entry's handle as code names it: <c>Factions.Goblin</c>. The keys are snake_case.</summary>
-    public static string Handle(string section, string key) => $"{Pascal(section)}.{Pascal(key)}";
+    /// <summary>
+    /// An entry's handle as code names it, <c>Factions.Goblin</c>; a stat's nests by its trait,
+    /// <c>Stats.Hunger.Value</c> (decision 304). The key's parts are snake_case.
+    /// </summary>
+    public static string Handle(string section, string key) =>
+        $"{Pascal(section)}.{key.Split('.').AsValueEnumerable().Select(Pascal).JoinToString('.')}";
 
     /// <summary>Reports <paramref name="key"/> unless it's snake_case.</summary>
     public static void Check(DataValue key, Diagnostics diagnostics)
@@ -62,9 +66,11 @@ internal static partial class DataKeys
     /// <summary>
     /// Why the entry <paramref name="key"/> of <paramref name="section"/> can't have a handle, or
     /// null when it can (decision 131): one named as its own class (<c>units.units</c>, CS0542) or
-    /// as a member every class has (<c>Equals</c>). The keys are snake_case.
+    /// as a member every class has (<c>Equals</c>). A dotted key nests (<c>stats.hunger.value</c>,
+    /// decision 304). The keys' parts are snake_case.
     /// </summary>
-    public static string? HandleRefusal(string section, string key)
+    /// <param name="what">What the key names, for the message: <c>entry</c>, <c>stat</c>.</param>
+    public static string? HandleRefusal(string section, string key, string what = "entry")
     {
         var enclosing = Pascal(section);
         var path = enclosing;
@@ -77,7 +83,7 @@ internal static partial class DataKeys
                 : ObjectMembers.Contains(name) ? $"the name of `object.{name}`, which every class has"
                 : null;
             if (why is not null)
-                return $"`{section}.{key}` can't have a handle: it would be named `{path}`, {why}. Rename the entry.";
+                return $"`{section}.{key}` can't have a handle: it would be named `{path}`, {why}. Rename the {what}.";
             enclosing = name;
         }
         return null;

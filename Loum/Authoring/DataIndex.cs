@@ -25,7 +25,7 @@ internal sealed class DataIndex
         var keyed = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var word in shapes.Words)
         {
-            if (word.KeyedBy is not null && word.Type != typeof(StatData)) // `stats` is a trait's `stat:` for now (decision 296)
+            if (word.KeyedBy is not null && word.Type != typeof(StatData)) // a named trait's stats are indexed with it (decision 304)
                 keyed.Add(word.Key);
         }
         var index = new DataIndex();
@@ -45,11 +45,19 @@ internal sealed class DataIndex
     public IReadOnlyCollection<string> LookFields(string section) =>
         _lookFields.TryGetValue(section, out var keys) ? keys : [];
 
-    /// <summary>Every named trait's stat's zones, each a trait (decision 180), in ordinal order.</summary>
+    /// <summary>Every named trait's stats' zones, each a trait (decision 180), in ordinal order.</summary>
     public IReadOnlyCollection<string> Zones => _zones;
 
-    /// <summary>The named traits with a stat of their own, its name theirs (decision 297), in ordinal order.</summary>
+    /// <summary>Every stat a named trait declares, by its trait and its name, <c>hunger.value</c> (decision 304), in ordinal order.</summary>
     public IReadOnlySet<string> Stats => _stats;
+
+    /// <summary>The names of the stats <paramref name="trait"/> declares, <c>value</c>, in ordinal order.</summary>
+    public IEnumerable<string> StatsOf(string trait) =>
+        _stats
+            .AsValueEnumerable()
+            .Where(stat => stat.StartsWith($"{trait}.", StringComparison.Ordinal))
+            .Select(stat => stat[(trait.Length + 1)..])
+            .ToArray();
 
     private void Add(DataMap root, DataShapes shapes, HashSet<string> keyed)
     {
@@ -84,15 +92,19 @@ internal sealed class DataIndex
         }
     }
 
-    // `hunger: { stat: {...}, zones: { starving: {...} } }`: a stat of its own, and its zones.
+    // `hunger: { stats: { value: { zones: { starving: {...} } } } }`: its stats, and their zones.
     private void AddTrait(string name, DataMap trait)
     {
-        if (trait.Get(TraitEntry.StatKey) is not null)
-            _stats.Add(name);
-        if (trait.Get(TraitEntry.FieldName(nameof(TraitEntry.Zones))) is DataMap zones)
+        if (trait.Get(StatData.Word.Key) is not DataMap stats)
+            return;
+        foreach (var (stat, value) in stats.Pairs)
         {
-            foreach (var (zone, _) in zones.Pairs)
-                _zones.Add(zone.Text);
+            _stats.Add($"{name}.{stat.Text}");
+            if (value is DataMap fields && fields.Get(StatData.FieldName(nameof(StatData.Zones))) is DataMap zones)
+            {
+                foreach (var (zone, _) in zones.Pairs)
+                    _zones.Add(zone.Text);
+            }
         }
     }
 

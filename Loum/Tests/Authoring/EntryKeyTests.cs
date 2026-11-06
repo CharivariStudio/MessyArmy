@@ -188,4 +188,32 @@ public sealed class EntryKeyTests
         Assert.Equal("`Units.WheatSeed` expects `units.wheat_seed`, which the data no longer has.", error.Message);
         Assert.Throws<ArgumentNullException>(() => TestSims.Minimal.Id<UnitEntry>(null!));
     }
+
+    [Theory]
+    [InlineData("Hunger", "value")]
+    [InlineData("hunger", "Value")]
+    [InlineData("hunger", "value.min")]
+    public void A_stat_handle_is_two_snake_case_keys(string trait, string stat) =>
+        Assert.Throws<ArgumentException>(() => new StatKey(trait, stat));
+
+    [Fact]
+    public void A_stat_handle_names_its_stat_nested_by_its_trait()
+    {
+        var key = new StatKey("hunger", "value");
+
+        Assert.Equal(("hunger.value", "hunger.value", "Stats.Hunger.Value"), (key.Key, key.ToString(), key.Handle));
+    }
+
+    [Fact]
+    public void A_stat_handle_finds_its_stat_or_says_the_data_no_longer_has_it()
+    {
+        var data = TestSims.Load(Base + "\ntraits:\n  types:\n    hunger: { stats: { value: { start: 1 } } }\n");
+
+        Assert.Equal("hunger.value", data.Key(data.Stat(new StatKey("hunger", "value"))));
+        Assert.Equal(
+            "`Stats.Hunger.Thirst` expects `hunger.thirst`, which the data no longer has.",
+            Assert.Throws<InvalidOperationException>(() => data.Stat(new StatKey("hunger", "thirst"))).Message
+        );
+        Assert.Throws<ArgumentNullException>(() => data.Stat(null!));
+    }
 }

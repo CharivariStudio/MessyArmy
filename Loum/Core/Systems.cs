@@ -61,17 +61,17 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// The entity of a gauge (decision 286), a named trait whose stat has zones, one of
-    /// <c>data.Gauges</c>: the target of its <see cref="GaugeZone"/> pairs, what a zone query is
-    /// built with, <c>ZoneQuery.Build(setup.World, gauge: setup.GaugeOf(hunger))</c>.
+    /// The entity of a gauge (decisions 286 and 304), a stat with zones, one of <c>data.Gauges</c>:
+    /// the target of its <see cref="GaugeZone"/> pairs, what a zone query is built with,
+    /// <c>ZoneQuery.Build(setup.World, gauge: setup.GaugeOf(data.Stat(Stats.Hunger.Value)))</c>.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="trait"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The id comes from another load of the data.</exception>
-    /// <exception cref="ArgumentException">The trait's stat has no zones.</exception>
-    public Entity GaugeOf(Id<TraitEntry> trait)
+    /// <exception cref="ArgumentNullException"><paramref name="stat"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
+    /// <exception cref="ArgumentException">The stat has no zones.</exception>
+    public Entity GaugeOf(WordKey<StatData> stat)
     {
-        ArgumentNullException.ThrowIfNull(trait);
-        return _content.GaugeOf(trait);
+        ArgumentNullException.ThrowIfNull(stat);
+        return _content.GaugeOf(stat);
     }
 
     /// <summary>

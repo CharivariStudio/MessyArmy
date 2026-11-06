@@ -102,7 +102,8 @@ public sealed class Sim : IDisposable
                 marks,
                 _workers,
                 bits,
-                new TemplateViews(_content.Views)
+                new TemplateViews(_content.Views),
+                (_content.Linked, _content.Starts)
             );
             _after =
             [
@@ -118,7 +119,7 @@ public sealed class Sim : IDisposable
                     _content.Thresholds,
                     type: _content.Companions.Type
                 ), // decision 164: before the decay
-                new DecaySystem(_world, _content.StatKeys, _workers),
+                new DecaySystem(_world, _content.StatKeys, _workers, bits, _content.Linked),
                 new ThresholdsSystem(
                     _world,
                     _content.GaugeInfos,

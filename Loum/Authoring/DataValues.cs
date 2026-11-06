@@ -55,6 +55,37 @@ public sealed class EntryKey<T>
 }
 
 /// <summary>
+/// A stat as code names it (decisions 301 and 304): its trait's key and its own, <c>hunger</c> and
+/// <c>value</c> for <c>hunger.value</c>. The bake writes one per stat, nested by trait,
+/// <c>Stats.Hunger.Value</c>; <c>data.Stat(Stats.Hunger.Value)</c> is its key in that data, so
+/// removing the stat from the data fails the build where code names it.
+/// </summary>
+public sealed class StatKey
+{
+    /// <summary>The handle of the stat <paramref name="stat"/> of the named trait <paramref name="trait"/>; the bake writes one per stat.</summary>
+    /// <exception cref="ArgumentException">Either isn't snake_case, so no data could have it (decision 131).</exception>
+    public StatKey(string trait, string stat)
+    {
+        ArgumentNullException.ThrowIfNull(trait);
+        ArgumentNullException.ThrowIfNull(stat);
+        if (!DataKeys.IsSnakeCase(trait))
+            throw new ArgumentException(DataKeys.Refusal(trait), nameof(trait));
+        if (!DataKeys.IsSnakeCase(stat))
+            throw new ArgumentException(DataKeys.Refusal(stat), nameof(stat));
+        Key = $"{trait}.{stat}";
+    }
+
+    /// <summary>The stat's key, as the data names it: <c>hunger.value</c>.</summary>
+    public string Key { get; }
+
+    /// <summary>The handle as code names it: <c>Stats.Hunger.Value</c>.</summary>
+    internal string Handle => DataKeys.Handle(StatData.Word.Key, Key);
+
+    /// <summary>The stat as the data names it: <c>hunger.value</c>.</summary>
+    public override string ToString() => Key;
+}
+
+/// <summary>
 /// A map from entries of a section to a whole number, <c>recruits: { goblin: 3 }</c>, in the order
 /// of the entries' ids, so its order never depends on how the data writes it. A class, as
 /// <see cref="Id{T}"/> is (decision 103).
@@ -78,16 +109,16 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
-/// A stat named in the data (decisions 276 and 297): a named trait's own stat, by the trait's name,
-/// <c>hunger</c>. The reader resolves it once every key is known, reporting a name that names no
-/// stat at its line; at bake it becomes the key's entity, so no name reaches the sim. A class, as
+/// A stat named in the data (decisions 276 and 304): a named trait's stat, by the trait's name and
+/// its own, <c>hunger.value</c>. The reader resolves it once every key is known, reporting a name
+/// that names no stat at its line; at bake it becomes the key's entity, so no name reaches the sim. A class, as
 /// <see cref="Id{T}"/> is (decision 103).
 /// </summary>
 public sealed class Stat
 {
     internal Stat(string key) => Key = key;
 
-    /// <summary>The stat's name, its key among <see cref="StatData"/>'s: <c>hunger</c>.</summary>
+    /// <summary>The stat's name, its key among <see cref="StatData"/>'s: <c>hunger.value</c>.</summary>
     internal string Key { get; }
 
     /// <summary>The word holding it, once resolved: <see cref="StatData"/>'s; null until then, or when the name names no stat.</summary>
@@ -103,7 +134,7 @@ public sealed class Stat
         Index = index;
     }
 
-    /// <summary>The stat as the data writes it: <c>hunger</c>.</summary>
+    /// <summary>The stat as the data writes it: <c>hunger.value</c>.</summary>
     public override string ToString() => Key;
 }
 

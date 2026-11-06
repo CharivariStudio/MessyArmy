@@ -77,8 +77,10 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   YAML line (decisions 116 and 124); `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs>
   <namespace>` does the same by hand, printing for MSBuild (decision 125). The bake also writes a handle per
   entry beside `BakedContent` (`Messy.Content.Factions.Goblin`, an `EntryKey`); code names an entry
-  by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132). Every key in
-  the data is snake_case (decision 131). Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132); and one per
+  stat, nested by its trait (`Stats.Hunger.Value`, a `StatKey`), read with `data.Stat(...)`
+  (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`.
+  Every key in the data is snake_case (decision 131). Messy's declarations of the data (`[Section]`, `[Word]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over
   stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every

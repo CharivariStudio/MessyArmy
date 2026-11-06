@@ -8,7 +8,7 @@ namespace Loum.Authoring;
 /// Writes loaded data as C# for the bake (decisions 82 and 114): a class whose <c>Data</c> is the
 /// same <see cref="GameData"/>, built with literals through a <see cref="GameDataBuilder"/>, so a
 /// release builds its sim with no parsing, and the same constructor runs the same <c>Bake</c>s.
-/// Beside it, each keyed section's handles (decisions 117, 129 and 130): <c>Factions.Goblin</c>.
+/// Beside it, each keyed section's handles (decisions 117, 129 and 130), <c>Factions.Goblin</c>, and each stat's, <c>Stats.Hunger.Value</c> (decision 304).
 /// </summary>
 internal sealed partial class ContentCode
 {
@@ -63,6 +63,11 @@ internal sealed partial class ContentCode
                 if (DataKeys.HandleRefusal(table.Shape.Key, key) is { } refusal)
                     throw new InvalidOperationException(refusal);
             }
+        }
+        foreach (var key in data.Keys<StatData>())
+        {
+            if (DataKeys.HandleRefusal(StatData.Word.Key, key, "stat") is { } refusal)
+                throw new InvalidOperationException(refusal);
         }
         var code = new ContentCode(data);
         var text = new StringBuilder();
@@ -150,6 +155,7 @@ internal sealed partial class ContentCode
             if (!table.Shape.Single)
                 WriteHandles(data, table, source, text);
         }
+        WriteStatHandles(data, text);
 
         text.Append("}\n");
         return text.ToString();
@@ -188,6 +194,43 @@ internal sealed partial class ContentCode
             );
         }
         text.Append("    }\n");
+    }
+
+    // `public static class Stats { public static class Hunger { ... Value ... } }` (decision 304):
+    // one handle per stat, nested by the named trait declaring it; none without stats.
+    private static void WriteStatHandles(GameData data, StringBuilder text)
+    {
+        var keys = data.Keys<StatData>();
+        if (keys.Count == 0)
+            return;
+        var word = StatData.Word.Key;
+        text.Append(
+            CultureInfo.InvariantCulture,
+            $"\n    /// <summary>The handles of the stats named traits declare (decision 304): <c>data.Stat({DataKeys.Handle(word, keys[0])})</c> is the stat's key in that data.</summary>\n"
+        );
+        text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(word)}\n    {{\n");
+        string? open = null;
+        foreach (var key in keys)
+        {
+            var trait = GameData.TraitOfStat(key);
+            var name = key[(trait.Length + 1)..];
+            if (trait != open)
+            {
+                if (open is not null)
+                    text.Append("        }\n\n");
+                text.Append(
+                    CultureInfo.InvariantCulture,
+                    $"        /// <summary>The stats of <c>traits.{trait}</c>.</summary>\n        public static class {DataKeys.Pascal(trait)}\n        {{\n"
+                );
+                open = trait;
+            }
+            text.Append(CultureInfo.InvariantCulture, $"            /// <summary><c>{key}</c>.</summary>\n");
+            text.Append(
+                CultureInfo.InvariantCulture,
+                $"            public static global::Loum.Authoring.StatKey {DataKeys.Pascal(name)} {{ get; }} = new({Text(trait)}, {Text(name)});\n"
+            );
+        }
+        text.Append("        }\n    }\n");
     }
 
     /// <summary>An id as the generated code names it: its section's array, at its index.</summary>

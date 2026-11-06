@@ -24,9 +24,9 @@ public sealed class GrantsTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { include: [ calm, grit, ease ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }
             rock: { is: orc, traits: {} }
-            stone: { is: orc, traits: { include: [ grit ], grit: { stat: { start: 20 } } } }
+            stone: { is: orc, traits: { include: [ grit ], grit: { stats: { value: { start: 20 } } } } }
         """;
 
     // calm's zones; ease's and grit's, none unless a test gives them (`, zones: {...}`).
@@ -35,14 +35,17 @@ public sealed class GrantsTests
         traits:
           types:
             calm:
-              stat: { start: 0, max: 100 }
-              margin: 2
-              zones:
-                raging: { from: 0 }
-                tense: { from: 40 }
-                serene: { from: 60, modifiers: [ { stat: grit, flat: 5 } ] }
-            ease: { stat: { start: 0, max: 100 }EASE }
-            grit: { stat: { start: 0, max: 100 }GRIT }
+              stats:
+                value:
+                  start: 0
+                  max: 100
+                  margin: 2
+                  zones:
+                    raging: { from: 0 }
+                    tense: { from: 40 }
+                    serene: { from: 60, modifiers: [ { stat: grit.value, flat: 5 } ] }
+            ease: { stats: { value: { start: 0, max: 100EASE } } }
+            grit: { stats: { value: { start: 0, max: 100GRIT } } }
         """;
 
     private static string Traits(string ease = "", string grit = "") =>
@@ -60,7 +63,7 @@ public sealed class GrantsTests
     {
         foreach (var (stat, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {
-            if (data.Key(stat) == key)
+            if (data.Key(stat) == $"{key}.value")
                 return stat;
         }
 
@@ -112,7 +115,7 @@ public sealed class GrantsTests
         sim.Step(); // placed serene: its grant, and its line
 
         Assert.Equal(2_500, Read(sim, data, sage, "grit"));
-        var line = Assert.Single(sim.TraitsOf(sage), static l => l.Source == "zone of calm");
+        var line = Assert.Single(sim.TraitsOf(sage), static l => l.Source == "zone of calm.value");
         Assert.Equal("serene", line.Text);
     }
 
@@ -149,7 +152,7 @@ public sealed class GrantsTests
         var data = Load(grit: ", zones: { soft: { from: 0 }, hard: { from: 24 } }");
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
-        var grit = sim.Content.GaugeOf(data.Find<TraitEntry>("grit"));
+        var grit = sim.Content.GaugeOf(data.Stat(new StatKey("grit", "value")));
 
         sim.Step(); // grit placed at 20 (soft), then serene's grant: 25
         Assert.Equal(0, sim.World.Get<GaugeZone>(sage, grit).Index);
@@ -162,7 +165,7 @@ public sealed class GrantsTests
     public void Two_gauges_grants_on_one_stat_add_up()
     {
         var data = Load(
-            ease: ", zones: { low: { from: 0 }, high: { from: 50, modifiers: [ { stat: grit, flat: 3 } ] } }"
+            ease: ", zones: { low: { from: 0 }, high: { from: 50, modifiers: [ { stat: grit.value, flat: 3 } ] } }"
         );
         using var sim = Sages(data, 1);
         var sage = First(sim, data);
@@ -179,8 +182,8 @@ public sealed class GrantsTests
             Units
                 + Traits()
                     .Replace(
-                        "modifiers: [ { stat: grit, flat: 5 } ]",
-                        "modifiers: [ { stat: calm.decay, percent: 100 } ]",
+                        "modifiers: [ { stat: grit.value, flat: 5 } ]",
+                        "modifiers: [ { stat: calm.value.decay, percent: 100 } ]",
                         StringComparison.Ordinal
                     )
         );
@@ -225,11 +228,15 @@ public sealed class GrantsTests
     public void A_gauges_first_zone_grants_too()
     {
         var data = TestSims.Load(
-            Units.Replace("calm: { stat: { start: 70,", "calm: { stat: { start: 10,", StringComparison.Ordinal)
+            Units.Replace(
+                "calm: { stats: { value: { start: 70,",
+                "calm: { stats: { value: { start: 10,",
+                StringComparison.Ordinal
+            )
                 + Traits()
                     .Replace(
                         "raging: { from: 0 }",
-                        "raging: { from: 0, modifiers: [ { stat: grit, flat: 2 } ] }",
+                        "raging: { from: 0, modifiers: [ { stat: grit.value, flat: 2 } ] }",
                         StringComparison.Ordinal
                     )
         );
@@ -246,8 +253,8 @@ public sealed class GrantsTests
             Units
                 + Traits()
                     .Replace(
-                        "modifiers: [ { stat: grit, flat: 5 } ]",
-                        "modifiers: [ { stat: grit, flat: 5 }, { stat: grit, percent: 10 } ]",
+                        "modifiers: [ { stat: grit.value, flat: 5 } ]",
+                        "modifiers: [ { stat: grit.value, flat: 5 }, { stat: grit.value, percent: 10 } ]",
                         StringComparison.Ordinal
                     )
         );
@@ -263,8 +270,12 @@ public sealed class GrantsTests
         var data = TestSims.Load(
             Units
                 + Traits()
-                    .Replace("modifiers: [ { stat: grit, flat: 5 } ]", "include: [ steeled ]", StringComparison.Ordinal)
-                + "\n    steeled: { modifiers: [ { stat: grit, flat: 7 } ] }\n"
+                    .Replace(
+                        "modifiers: [ { stat: grit.value, flat: 5 } ]",
+                        "include: [ steeled ]",
+                        StringComparison.Ordinal
+                    )
+                + "\n    steeled: { modifiers: [ { stat: grit.value, flat: 7 } ] }\n"
         );
         using var sim = Sages(data, 1);
         sim.Step();
@@ -280,8 +291,8 @@ public sealed class GrantsTests
             Units
                 + Traits()
                     .Replace(
-                        "modifiers: [ { stat: grit, flat: 5 } ]",
-                        "modifiers: [ { stat: grit.min, flat: 30 } ]",
+                        "modifiers: [ { stat: grit.value, flat: 5 } ]",
+                        "modifiers: [ { stat: grit.value.min, flat: 30 } ]",
                         StringComparison.Ordinal
                     )
         );
@@ -303,7 +314,7 @@ public sealed class GrantsTests
         // ticks, so a chunk holds marked and unmarked units. Each sage's grit follows its own zone.
         var data = TestSims.Load(Units.Replace("every: 1s", "every: 7s", StringComparison.Ordinal) + Traits());
         using var sim = Sages(data, 20);
-        var calm = sim.Content.GaugeOf(data.Find<TraitEntry>("calm"));
+        var calm = sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")));
         var grit = sim.Content.KeyOf(Mood(data, "grit"));
         using var units = sim.World.Query().With<SimId>(Access.Read).Build();
         var mixed = false;
@@ -358,7 +369,9 @@ public sealed class GrantsTests
         var names = ValueEnumerable.Range(0, 15).Select(static i => $"m{i}").JoinToString(", ");
         var gauges = ValueEnumerable
             .Range(0, 15)
-            .Select(static i => $"    m{i}: {{ stat: {{ start: 50 }}, zones: {{ z{i}: {{ from: 0 }} }} }}\n")
+            .Select(static i =>
+                $"    m{i}: {{ stats: {{ value: {{ start: 50, zones: {{ z{i}: {{ from: 0 }} }} }} }} }}\n"
+            )
             .JoinToString("");
         var data = TestSims.Load(
             "sim: { ticks_per_second: 20 }\nfamilies: { types: { brute: { traits: {} } } }\nfactions: { types: { orc: { is: brute, traits: {} } } }\n"

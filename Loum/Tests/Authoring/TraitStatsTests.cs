@@ -25,11 +25,11 @@ public sealed class TraitStatsTests
             orc: { is: brute, traits: { ORC } }
         units:
           types:
-            grunt: { is: orc, traits: { include: [ calm ], calm: { stat: { decay: { amount: 1, every: 2s } } } } }
+            grunt: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { decay: { amount: 1, every: 2s } } } } } }
             shaman: { is: orc, traits: { SHAMAN } }
         traits:
           types:
-            calm: { stat: { start: 60, max: 100 } }
+            calm: { stats: { value: { start: 60, max: 100 } } }
             plain: {}
         """;
 
@@ -53,7 +53,7 @@ public sealed class TraitStatsTests
     {
         foreach (var (key, stat) in data.Entry(data.Find<UnitEntry>(unit)).Traits.Keyed<StatData>())
         {
-            if (data.Key(key) == "calm")
+            if (data.Key(key) == "calm.value")
                 return stat;
         }
         return null;
@@ -76,7 +76,10 @@ public sealed class TraitStatsTests
     public void A_tune_binds_where_the_level_or_one_above_has_the_trait(string orc, string shamanInclude)
     {
         var load = Load(
-            Text(orc, shamanInclude + (shamanInclude.Length > 0 ? ", " : "") + "calm: { stat: { start: 30 } }")
+            Text(
+                orc,
+                shamanInclude + (shamanInclude.Length > 0 ? ", " : "") + "calm: { stats: { value: { start: 30 } } }"
+            )
         );
 
         Assert.Empty(Messages(load, Severity.Warning));
@@ -88,11 +91,11 @@ public sealed class TraitStatsTests
     {
         // The faction tunes calm without including it: its units below would get a stat nobody
         // gave them; the grunt includes calm itself, below the faction, so it has it anyway.
-        var load = Load(Text(orc: "calm: { stat: { start: 10 } }"));
+        var load = Load(Text(orc: "calm: { stats: { value: { start: 10 } } }"));
 
         Assert.Equal(
             [
-                "`calm` isn't included here, nor above: this tune doesn't bind (decision 283) and is left out (decision 281). Include `calm` here, or tune it where it's included.",
+                "`calm` isn't included here, nor above: this tune of `calm.value` doesn't bind (decision 283) and is left out (decision 281). Include `calm` here, or tune it where it's included.",
             ],
             Messages(load, Severity.Warning)
         );
@@ -108,17 +111,25 @@ public sealed class TraitStatsTests
             Text()
                 .Replace(
                     "units:\n",
-                    "units:\n  traits: { include: [ calm ], calm: { stat: { start: 20 } } }\n",
+                    "units:\n  traits: { include: [ calm ], calm: { stats: { value: { start: 20 } } } }\n",
                     StringComparison.Ordinal
                 )
         );
         var above = Load(
             Text(orc: "include: [ calm ]")
-                .Replace("units:\n", "units:\n  traits: { calm: { stat: { start: 20 } } }\n", StringComparison.Ordinal)
+                .Replace(
+                    "units:\n",
+                    "units:\n  traits: { calm: { stats: { value: { start: 20 } } } }\n",
+                    StringComparison.Ordinal
+                )
         );
         var missing = Load(
             Text()
-                .Replace("units:\n", "units:\n  traits: { calm: { stat: { start: 20 } } }\n", StringComparison.Ordinal)
+                .Replace(
+                    "units:\n",
+                    "units:\n  traits: { calm: { stats: { value: { start: 20 } } } }\n",
+                    StringComparison.Ordinal
+                )
         );
 
         Assert.Empty(Messages(included, Severity.Warning));
@@ -131,7 +142,7 @@ public sealed class TraitStatsTests
 
     // Decision 298: soothing includes calm and tunes it, so beside calm in one include list it wins.
     private const string Soothing =
-        "\n    soothing: { include: [ calm ], calm: { stat: { start: 90 } } }\n    bundle: { include: [ calm ] }\n    deep: { include: [ bundle, soothing ] }\n";
+        "\n    soothing: { include: [ calm ], calm: { stats: { value: { start: 90 } } } }\n    bundle: { include: [ calm ] }\n    deep: { include: [ bundle, soothing ] }\n";
 
     [Theory]
     [InlineData("include: [ calm, soothing ]")]
@@ -152,13 +163,13 @@ public sealed class TraitStatsTests
         // twist tunes calm and carries grit; turn tunes grit and carries calm: no order settles both.
         var text =
             Text(shaman: "include: [ twist, turn ]")
-            + "\n    grit: { stat: { start: 1 } }"
-            + "\n    twist: { include: [ calm, grit ], calm: { stat: { start: 5 } } }"
-            + "\n    turn: { include: [ calm, grit ], grit: { stat: { start: 7 } } }\n";
+            + "\n    grit: { stats: { value: { start: 1 } } }"
+            + "\n    twist: { include: [ calm, grit ], calm: { stats: { value: { start: 5 } } } }"
+            + "\n    turn: { include: [ calm, grit ], grit: { stats: { value: { start: 7 } } } }\n";
 
         Assert.Equal(
             [
-                "`twist` and `turn` both write `grit.stat.start`: write it in the entry itself, which wins over its includes.",
+                "`twist` and `turn` both write `grit.stats.value.start`: write it in the entry itself, which wins over its includes.",
             ],
             Messages(Load(text), Severity.Error)
         ); // a loop merges as written: twist wins calm, turn can't win grit
@@ -168,7 +179,9 @@ public sealed class TraitStatsTests
     public void An_include_waited_for_is_placed_just_before_what_waits_others_staying_as_written()
     {
         var data = TestSims.Load(
-            Text(shaman: "include: [ bundle, grit, soothing ]") + Soothing + "    grit: { stat: { start: 1 } }\n"
+            Text(shaman: "include: [ bundle, grit, soothing ]")
+                + Soothing
+                + "    grit: { stats: { value: { start: 1 } } }\n"
         );
 
         var included = data.TraitTree(data.Find<UnitEntry>("shaman"))
@@ -187,15 +200,15 @@ public sealed class TraitStatsTests
         // left wins calm over mid, mid grit over right, right joy over left: a loop, kept as written.
         var text =
             Text(shaman: "include: [ left, mid, right ]")
-            + "\n    grit: { stat: { start: 1 } }"
-            + "\n    joy: { stat: { start: 1 } }"
-            + "\n    left: { include: [ calm, joy ], calm: { stat: { start: 5 } } }"
-            + "\n    mid: { include: [ calm, grit ], grit: { stat: { start: 7 } } }"
-            + "\n    right: { include: [ grit, joy ], joy: { stat: { start: 9 } } }\n";
+            + "\n    grit: { stats: { value: { start: 1 } } }"
+            + "\n    joy: { stats: { value: { start: 1 } } }"
+            + "\n    left: { include: [ calm, joy ], calm: { stats: { value: { start: 5 } } } }"
+            + "\n    mid: { include: [ calm, grit ], grit: { stats: { value: { start: 7 } } } }"
+            + "\n    right: { include: [ grit, joy ], joy: { stats: { value: { start: 9 } } } }\n";
 
         Assert.Equal(
             [
-                "`left` and `right` both write `joy.stat.start`: write it in the entry itself, which wins over its includes.",
+                "`left` and `right` both write `joy.stats.value.start`: write it in the entry itself, which wins over its includes.",
             ],
             Messages(Load(text), Severity.Error)
         );
@@ -208,10 +221,10 @@ public sealed class TraitStatsTests
         // waits for sharpen (grit), carrier for soothe (calm): sharpen, soothe, carrier.
         var load = Load(
             Text(shaman: "include: [ carrier, sharpen, soothe ]")
-                + "\n    grit: { stat: { start: 1 } }"
+                + "\n    grit: { stats: { value: { start: 1 } } }"
                 + "\n    carrier: { include: [ calm ] }"
-                + "\n    sharpen: { include: [ grit ], grit: { stat: { start: 9 } } }"
-                + "\n    soothe: { include: [ calm, grit ], calm: { stat: { start: 90 } } }\n"
+                + "\n    sharpen: { include: [ grit ], grit: { stats: { value: { start: 9 } } } }"
+                + "\n    soothe: { include: [ calm, grit ], calm: { stats: { value: { start: 90 } } } }\n"
         );
 
         Assert.Empty(Messages(load, Severity.Error));
@@ -221,12 +234,12 @@ public sealed class TraitStatsTests
     [Fact]
     public void Two_traits_tuning_one_neither_including_the_other_still_collide() =>
         Assert.Contains(
-            "`soothing` and `angry` both write `calm.stat.start`: write it in the entry itself, which wins over its includes.",
+            "`soothing` and `angry` both write `calm.stats.value.start`: write it in the entry itself, which wins over its includes.",
             Messages(
                 Load(
                     Text(shaman: "include: [ soothing, angry ]")
                         + Soothing
-                        + "    angry: { include: [ calm ], calm: { stat: { start: 10 } } }\n"
+                        + "    angry: { include: [ calm ], calm: { stats: { value: { start: 10 } } } }\n"
                 ),
                 Severity.Error
             )
@@ -243,41 +256,56 @@ public sealed class TraitStatsTests
             .ToArray();
 
         Assert.Equal(["soothing", "calm"], included.AsValueEnumerable().Select(static l => l.Text).ToArray());
-        Assert.Contains(new TraitLine("calm.stat.start: 90", "soothing", [], false), included[0].Children);
-        Assert.Contains(new TraitLine("calm.stat.start: 60", "calm", [], true), included[1].Children);
+        Assert.Contains(new TraitLine("calm.stats.value.start: 90", "soothing", [], false), included[0].Children);
+        Assert.Contains(new TraitLine("calm.stats.value.start: 60", "calm", [], true), included[1].Children);
     }
 
     [Theory]
-    [InlineData("    soothing: { calm: { stat: { start: 5 } } }\n", 1)] // a named trait tuning one it doesn't include
-    [InlineData("    soothing: { include: [ calm ], calm: { stat: { start: 5 } } }\n", 0)]
+    [InlineData("    soothing: { calm: { stats: { value: { start: 5 } } } }\n", 1)] // a named trait tuning one it doesn't include
+    [InlineData("    soothing: { include: [ calm ], calm: { stats: { value: { start: 5 } } } }\n", 0)]
     public void A_named_traits_tune_binds_through_its_own_includes(string trait, int warnings) =>
         Assert.Equal(warnings, Messages(Load(Text() + "\n" + trait), Severity.Warning).Length);
 
     [Theory]
     [InlineData(
-        "include: [ plain ], plain: { stat: { start: 1 } }",
-        "`plain` has no stat to tune: write its `stat:` in `traits.plain` (decision 297)."
+        "include: [ plain ], plain: { stats: { value: { start: 1 } } }",
+        "`plain.value` has no stat to tune: `traits.plain` declares none, under `stats:` (decision 304)."
     )]
     [InlineData(
-        "include: [ calm ], calm: { stat: { start: 1 }, zones: {} }",
-        "`zones` is `calm`'s own: a level tunes its `stat`, and zones can't be overridden yet (decision 278)."
+        "include: [ calm ], calm: { stats: { value: { start: 1, zones: {} } } }",
+        "`zones` is `calm.value`'s, written where `calm` declares it: a tune writes its other fields (decisions 278 and 304)."
     )]
     [InlineData(
-        "include: [ calm ], calm: { stat: { start: 1 }, margin: 2 }",
-        "`margin` is `calm`'s own: a level tunes its `stat`, and zones can't be overridden yet (decision 278)."
+        "include: [ calm ], calm: { stats: { value: { start: 1, margin: 2 } } }",
+        "`margin` is `calm.value`'s, written where `calm` declares it: a tune writes its other fields (decisions 278 and 304)."
     )]
-    [InlineData("include: [ calm ], calm: 3", "`calm` tunes the named trait: `calm: { stat: { decay: ... } }`.")]
+    [InlineData(
+        "include: [ calm ], calm: 3",
+        "`calm` tunes the named trait: `calm: { stats: { value: { decay: ... } } }`."
+    )]
     [InlineData(
         "stat: { start: 1 }",
-        "`stat` is a named trait's own stat (decision 297): declare it in one, and tune it here by the trait's name, `hunger: { stat: { ... } }`."
+        "`stat:` went (decision 304): a named trait names each of its stats under `stats:`, `stats: { value: { start: 100 } }`, and a level tunes one the same way."
     )]
     [InlineData(
-        "include: [ calm ], calm: { stat: { start: 120 } }",
-        "`calm`'s stat starts at 120, outside its bounds, 0 to 100."
+        "include: [ calm ], calm: { stat: { start: 1 } }",
+        "`stat:` went (decision 304): a named trait names each of its stats under `stats:`, `stats: { value: { start: 100 } }`, and a level tunes one the same way."
     )]
     [InlineData(
-        "include: [ calm ], calm: { stat: { min: 150 } }",
-        "`calm`'s stat runs from 150 to 100: its `min` is above its `max`."
+        "include: [ calm ], calm: { stats: { Value: { start: 1 } } }",
+        "`Value` isn't snake_case: write `value` (lowercase letters, digits and single `_`, starting with a letter)."
+    )]
+    [InlineData(
+        "include: [ calm ], calm: { stats: [ value ] }",
+        "`stats` is a map of stats, each by its name: `stats: { value: { start: 100 } }`."
+    )]
+    [InlineData(
+        "include: [ calm ], calm: { stats: { value: { start: 120 } } }",
+        "`calm.value` starts at 120, outside its bounds, 0 to 100."
+    )]
+    [InlineData(
+        "include: [ calm ], calm: { stats: { value: { min: 150 } } }",
+        "`calm.value` runs from 150 to 100: its `min` is above its `max`."
     )]
     public void A_tune_the_data_cant_mean_is_an_error_at_its_line(string traits, string error) =>
         Assert.Contains(error, Messages(Load(Text(shaman: traits)), Severity.Error));
@@ -285,13 +313,13 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_start_no_level_writes_is_one_error_not_a_start_outside_the_bounds() =>
         Assert.Equal(
-            ["`units.grunt`'s `calm.stat` needs `start`: no level of its chain writes it (decision 292)."],
+            ["`units.grunt`'s `calm.stats.value` needs `start`: no level of its chain writes it (decision 292)."],
             Messages(
                 Load(
                     Text()
                         .Replace(
-                            "calm: { stat: { start: 60, max: 100 } }",
-                            "calm: { stat: { min: 10, max: 100 } }",
+                            "calm: { stats: { value: { start: 60, max: 100 } } }",
+                            "calm: { stats: { value: { min: 10, max: 100 } } }",
                             StringComparison.Ordinal
                         )
                 ),
@@ -302,13 +330,13 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_named_traits_own_mistake_is_said_once_at_it_though_a_holder_tunes_it() =>
         Assert.Equal(
-            ["`calm`'s stat runs from 80 to 10: its `min` is above its `max`."],
+            ["`calm.value` runs from 80 to 10: its `min` is above its `max`."],
             Messages(
                 Load(
                     Text()
                         .Replace(
-                            "calm: { stat: { start: 60, max: 100 } }",
-                            "calm: { stat: { start: 50, min: 80, max: 10 } }",
+                            "calm: { stats: { value: { start: 60, max: 100 } } }",
+                            "calm: { stats: { value: { start: 50, min: 80, max: 10 } } }",
                             StringComparison.Ordinal
                         )
                 ),
@@ -319,8 +347,11 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_named_traits_own_stat_is_checked_though_nothing_includes_it() =>
         Assert.Contains(
-            "`lonely`'s stat runs from 50 to 10: its `min` is above its `max`.",
-            Messages(Load(Text() + "\n    lonely: { stat: { start: 5, min: 50, max: 10 } }\n"), Severity.Error)
+            "`lonely.value` runs from 50 to 10: its `min` is above its `max`.",
+            Messages(
+                Load(Text() + "\n    lonely: { stats: { value: { start: 5, min: 50, max: 10 } } }\n"),
+                Severity.Error
+            )
         );
 
     [Fact]
@@ -332,10 +363,10 @@ public sealed class TraitStatsTests
                 Load(
                     Text(shaman: "include: [ soothing ]")
                         .Replace(
-                            "calm: { stat: { start: 60, max: 100 } }",
-                            "calm: { stat: { start: -8, min: -10, max: 100 } }",
+                            "calm: { stats: { value: { start: 60, max: 100 } } }",
+                            "calm: { stats: { value: { start: -8, min: -10, max: 100 } } }",
                             StringComparison.Ordinal
-                        ) + "\n    soothing: { include: [ calm ], calm: { stat: { max: -5 } } }\n"
+                        ) + "\n    soothing: { include: [ calm ], calm: { stats: { value: { max: -5 } } } }\n"
                 ),
                 Severity.Error
             )
@@ -346,11 +377,11 @@ public sealed class TraitStatsTests
     [InlineData("max: 90")]
     public void A_tune_of_a_trait_with_zones_writes_no_bound(string bound) =>
         Assert.Contains(
-            "`calm`'s zones are set on its stat's bounds: a tune writes no `min` or `max` (decision 286).",
+            "`calm.value`'s zones are set on its bounds: a tune writes no `min` or `max` (decision 286).",
             Messages(
                 Load(
-                    Text(shaman: $"include: [ calm ], calm: {{ stat: {{ {bound} }} }}")
-                        .Replace("max: 100 }", "max: 100 }, zones: { low: { from: 0 } }", StringComparison.Ordinal)
+                    Text(shaman: $"include: [ calm ], calm: {{ stats: {{ value: {{ {bound} }} }} }}")
+                        .Replace("max: 100 }", "max: 100, zones: { low: { from: 0 } } }", StringComparison.Ordinal)
                 ),
                 Severity.Error
             )
@@ -359,7 +390,7 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_level_whose_only_tune_doesnt_bind_holds_no_stat()
     {
-        var data = Loaded(Load(Text(orc: "calm: { stat: { start: 10 } }")));
+        var data = Loaded(Load(Text(orc: "calm: { stats: { value: { start: 10 } } }")));
 
         Assert.False(data.Entry(data.Find<FactionEntry>("orc")).Traits.Has<StatData>());
         Assert.DoesNotContain("factions.orc.traits.stats", data.Dump(), StringComparison.Ordinal);
@@ -370,7 +401,7 @@ public sealed class TraitStatsTests
     [InlineData("zones")]
     public void A_stats_margin_and_zones_are_a_named_traits_own(string key) =>
         Assert.Contains(
-            $"`{key}` belongs to a named trait's own stat, beside its `stat:` (decision 286): write it in the trait.",
+            $"`{key}` is a stat's (decision 304): write it in the stat it splits, `stats: {{ value: {{ margin: 2, zones: {{ ... }} }} }}`.",
             Messages(Load(Text(shaman: $"{key}: 2")), Severity.Error)
         );
 
@@ -381,22 +412,27 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_stat_field_names_a_traits_stat()
     {
-        var data = Loaded(Watched("calm"));
+        var data = Loaded(Watched("calm.value"));
 
-        Assert.Equal("calm", data.Entry(data.Find<TemplateEntry>("a")).Watched?.ToString());
-        Assert.Contains("templates.a.watched: calm\n", data.Dump(), StringComparison.Ordinal);
+        Assert.Equal("calm.value", data.Entry(data.Find<TemplateEntry>("a")).Watched?.ToString());
+        Assert.Contains("templates.a.watched: calm.value\n", data.Dump(), StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(
-        "calm.decay",
-        "`watched` reads a stat's value: write its name, as `hunger`, with no `.decay`, `.min` or `.max`."
+        "calm.value.decay",
+        "`watched` reads a stat's value: write its trait and its name, as `hunger.value`, with no `.decay`, `.min` or `.max`."
     )]
-    [InlineData("clam", "`clam` isn't a stat: did you mean `calm`?")]
-    [InlineData("\"calm\"", "`watched` is a stat, by its name: `hunger`.")]
+    [InlineData("calm.vaule", "`calm.vaule` isn't a stat: did you mean `calm.value`?")]
+    [InlineData("calm", "`calm` isn't a stat: a stat is named with its trait (decision 304): `calm.value`.")]
+    [InlineData(
+        "calm.decay",
+        "`calm.decay` isn't a stat: a stat's part comes after its name (decision 304), `calm.value.decay`."
+    )]
+    [InlineData("\"calm.value\"", "`watched` is a stat, by its trait and its name: `hunger.value`.")]
     [InlineData(
         "mobile.speed",
-        "`mobile` declares no stat: `mobile.speed` names none (a word's stats come with their first user, decision 296)."
+        "`mobile` is a word, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
     )]
     public void A_stat_field_the_data_cant_mean_is_an_error(string stat, string error) =>
         Assert.Contains(error, Messages(Watched(stat), Severity.Error));
@@ -417,13 +453,13 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_trait_tuning_itself_is_an_error() =>
         Assert.Contains(
-            "`calm` is this trait: write its `stat:` directly, not under its own name.",
+            "`calm` is this trait: write its `stats:` directly, not under its own name.",
             Messages(
                 Load(
                     Text()
                         .Replace(
-                            "calm: { stat: { start: 60, max: 100 } }",
-                            "calm: { stat: { start: 60 }, calm: { stat: { max: 100 } } }",
+                            "calm: { stats: { value: { start: 60, max: 100 } } }",
+                            "calm: { stats: { value: { start: 60 } }, calm: { stats: { value: { max: 100 } } } }",
                             StringComparison.Ordinal
                         )
                 ),
@@ -435,10 +471,6 @@ public sealed class TraitStatsTests
     [InlineData(
         "mobile",
         "`mobile` is a word: a level tunes a named trait by its name (decision 283), so a trait isn't named like a word; name it otherwise."
-    )]
-    [InlineData(
-        "stat",
-        "`stat` is a key of its own in a block of words or a named trait: name the trait otherwise (a level tunes a trait by its name, decision 283)."
     )]
     [InlineData(
         "include",
@@ -458,7 +490,7 @@ public sealed class TraitStatsTests
             static d =>
                 d.Severity == Severity.New
                 && d.Message
-                    == "`stats` isn't implemented yet: a stat is a named trait's own for now, its `stat:` (decision 297)"
+                    == "`stats` isn't implemented yet here: a named trait declares stats (decision 304), and a level tunes one by the trait's name, `hunger: { stats: { value: { ... } } }`"
         );
         Assert.Null(Calm(data, "shaman"));
     }
@@ -466,7 +498,7 @@ public sealed class TraitStatsTests
     [Fact]
     public void A_key_close_to_a_named_trait_gets_a_hint() =>
         Assert.Contains(
-            Load(Text(shaman: "clam: { stat: { start: 1 } }")).Diagnostics,
+            Load(Text(shaman: "clam: { stats: { value: { start: 1 } } }")).Diagnostics,
             static d => d.Severity == Severity.New && d.Message == "`clam` isn't implemented yet: did you mean `calm`?"
         );
 
@@ -490,13 +522,13 @@ public sealed class TraitStatsTests
         var data = TestSims.Load(
             Text()
                 .Replace(
-                    "calm: { stat: { start: 60, max: 100 } }",
-                    "calm: { stat: { start: 0, min: -10.5, max: 100 }, zones: { low: { from: -10.5 }, high: { from: 0 } } }",
+                    "calm: { stats: { value: { start: 60, max: 100 } } }",
+                    "calm: { stats: { value: { start: 0, min: -10.5, max: 100, zones: { low: { from: -10.5 }, high: { from: 0 } } } } }",
                     StringComparison.Ordinal
                 )
                 .Replace(
-                    "calm: { stat: { decay: { amount: 1, every: 2s } } }",
-                    "calm: { stat: { decay: { amount: 50, every: 1s } } }",
+                    "calm: { stats: { value: { decay: { amount: 1, every: 2s } } } }",
+                    "calm: { stats: { value: { decay: { amount: 50, every: 1s } } } }",
                     StringComparison.Ordinal
                 )
         );
@@ -512,7 +544,10 @@ public sealed class TraitStatsTests
         var grunt = Assert.Single(grunts);
         var calm = sim.World.GetStat(grunt, sim.Content.KeyOf(Key(data)));
         Assert.Equal((-1_050, -1_050), (calm.Value, calm.Min));
-        Assert.Equal(0, sim.World.Get<GaugeZone>(grunt, sim.Content.GaugeOf(data.Find<TraitEntry>("calm"))).Index);
+        Assert.Equal(
+            0,
+            sim.World.Get<GaugeZone>(grunt, sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")))).Index
+        );
     }
 
     private static WordKey<StatData> Key(GameData data)
@@ -529,8 +564,8 @@ public sealed class TraitStatsTests
         var data = TestSims.Load(
             Text()
                 .Replace(
-                    "calm: { stat: { start: 60, max: 100 } }",
-                    "calm: { stat: { start: 150 } }",
+                    "calm: { stats: { value: { start: 60, max: 100 } } }",
+                    "calm: { stats: { value: { start: 150 } } }",
                     StringComparison.Ordinal
                 )
         );
@@ -551,7 +586,11 @@ public sealed class TraitStatsTests
         var wrong = Load(Text().Replace("max: 100 }", "max: 100, fixed: 1 }", StringComparison.Ordinal));
 
         Assert.False(Calm(free, "grunt")?.Fixed);
-        Assert.Contains("traits.calm.traits.stats.calm.fixed: false\n", free.Dump(), StringComparison.Ordinal);
+        Assert.Contains(
+            "traits.calm.traits.stats.\"calm.value\".fixed: false\n",
+            free.Dump(),
+            StringComparison.Ordinal
+        );
         Assert.Contains(Messages(wrong, Severity.Error), static m => m.Contains("`fixed`", StringComparison.Ordinal));
     }
 }

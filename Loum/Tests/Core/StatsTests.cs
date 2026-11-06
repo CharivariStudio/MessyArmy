@@ -353,6 +353,81 @@ public sealed class StatsTests
         }
     }
 
+    [Theory]
+    [InlineData(1, 0, 0)] // one trait word: the packed path, 8 units' bits from two vectors
+    [InlineData(1, 0, 63)]
+    [InlineData(2, 1, 5)] // two words: lane by lane, the trait in the second
+    [InlineData(3, 0, 40)]
+    public void The_masked_decay_decays_the_holders_as_the_decay_does_and_keeps_the_others(
+        int stride,
+        int word,
+        int bit
+    )
+    {
+        // Decision 305: a linked stat decays only where its trait's bit is on, the others' value
+        // and remainder kept; held units in every pattern, a run of 8 with none among them.
+        var random = new Random(11);
+        var bound = Limits.Bound;
+        for (var length = 0; length <= (3 * System.Numerics.Vector<int>.Count) + 1; length++)
+        {
+            for (var round = 0; round < 30; round++)
+            {
+                var columns = new int[7][];
+                for (var c = 0; c < 7; c++)
+                    columns[c] = new int[length];
+                var traits = new ulong[length * stride];
+                var pattern = round % 4; // all, none, one in two, random
+                for (var i = 0; i < length; i++)
+                {
+                    var every = Within(random, 1, bound);
+                    var min = Within(random, -bound, bound);
+                    columns[0][i] = Within(random, -bound, bound);
+                    columns[1][i] = Within(random, 0, every - 1);
+                    columns[2][i] = Within(random, -bound, bound);
+                    columns[3][i] = Within(random, 0, every - 1);
+                    columns[4][i] = every;
+                    columns[5][i] = min;
+                    columns[6][i] = Within(random, min, bound);
+                    for (var w = 0; w < stride; w++)
+                        traits[(i * stride) + w] = (ulong)random.NextInt64() & ~(1UL << bit); // other bits on, never this one by chance
+                    var held = pattern switch
+                    {
+                        0 => true,
+                        1 => false,
+                        2 => i % 2 == 0,
+                        _ => random.Next(2) == 0,
+                    };
+                    if (held)
+                        traits[(i * stride) + word] |= 1UL << bit;
+                }
+                var before = columns.AsValueEnumerable().Select(static c => c.AsSpan().ToArray()).ToArray();
+                var plain = columns.AsValueEnumerable().Select(static c => c.AsSpan().ToArray()).ToArray();
+
+                DecaySystem.DecayHeld(
+                    columns[0],
+                    columns[1],
+                    columns[2],
+                    columns[3],
+                    columns[4],
+                    columns[5],
+                    columns[6],
+                    traits,
+                    stride,
+                    word,
+                    bit
+                );
+                DecaySystem.Decay(plain[0], plain[1], plain[2], plain[3], plain[4], plain[5], plain[6]);
+
+                for (var i = 0; i < length; i++)
+                {
+                    var held = (traits[(i * stride) + word] & (1UL << bit)) != 0;
+                    var expected = held ? (plain[0][i], plain[1][i]) : (before[0][i], before[1][i]);
+                    Assert.Equal(expected, (columns[0][i], columns[1][i]));
+                }
+            }
+        }
+    }
+
     [Fact]
     public void The_decay_refuses_columns_of_different_lengths()
     {

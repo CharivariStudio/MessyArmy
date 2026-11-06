@@ -16,7 +16,9 @@ public sealed class SplitTests
 {
     // Two gauges granting each other, three kinds of unit with different starts and rates: zone
     // changes spread over the ticks, chains of grants, units of three tables in each pass; and
-    // `while`s on both gauges' zones, one reading another's grant, flipping as the zones do.
+    // `while`s on both gauges' zones, one reading another's grant, flipping as the zones do. The
+    // trait they grant declares two linked stats, one with zones (decision 305), started and put to
+    // sleep as it comes and goes: a unit's Started words written by both in one tick.
     private static readonly GameData Data = TestSims.Load(
         """
         sim: { ticks_per_second: 20 }
@@ -27,32 +29,48 @@ public sealed class SplitTests
                 while:
                   - { when: { any: [ { has: serene }, { has: weak } ] }, grants: { include: [restless] } }
                   - { when: [ { has: restless }, { not: { has: strong } } ], grants: { include: [steady] } }
-                  - { when: [ { stat: calm, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
-                  - { when: { stat: grit, at_least: 40, margin: 1 }, grants: { include: [steady] } }
+                  - { when: [ { stat: calm.value, below: 55, margin: 3 }, { not: { has: strong } } ], grants: { include: [restless] } }
+                  - { when: { stat: grit.value, at_least: 40, margin: 1 }, grants: { include: [steady] } }
         traits:
           types:
-            restless: { modifiers: [ { stat: grit, flat: -4 } ] }
-            steady: { modifiers: [ { stat: calm, percent: 5 } ] }
+            restless:
+              modifiers: [ { stat: grit.value, flat: -4 } ]
+              stats:
+                value:
+                  start: 90
+                  max: 100
+                  decay: { amount: 9, every: 2s }
+                  zones:
+                    quiet: { from: 0 }
+                    wild: { from: 50, modifiers: [ { stat: grit.value, flat: 3 } ] }
+                unease: { start: 30, max: 100, decay: { amount: 3, every: 2s } }
+            steady: { modifiers: [ { stat: calm.value, percent: 5 } ] }
             calm:
-              stat: { start: 0, max: 100 }
-              margin: 2
-              zones:
-                raging: { from: 0 }
-                tense: { from: 40, modifiers: [ { stat: grit, flat: -5 } ] }
-                serene: { from: 60, modifiers: [ { stat: grit, flat: 5 }, { stat: grit, percent: 10 } ] }
+              stats:
+                value:
+                  start: 0
+                  max: 100
+                  margin: 2
+                  zones:
+                    raging: { from: 0 }
+                    tense: { from: 40, modifiers: [ { stat: grit.value, flat: -5 } ] }
+                    serene: { from: 60, modifiers: [ { stat: grit.value, flat: 5 }, { stat: grit.value, percent: 10 } ] }
             grit:
-              stat: { start: 0, max: 100 }
-              margin: 1
-              zones:
-                weak: { from: 0, modifiers: [ { stat: calm, flat: -3 } ] }
-                firm: { from: 25 }
-                strong: { from: 50, modifiers: [ { stat: calm, percent: -10 } ] }
+              stats:
+                value:
+                  start: 0
+                  max: 100
+                  margin: 1
+                  zones:
+                    weak: { from: 0, modifiers: [ { stat: calm.value, flat: -3 } ] }
+                    firm: { from: 25 }
+                    strong: { from: 50, modifiers: [ { stat: calm.value, percent: -10 } ] }
         factions: { types: { orc: { is: brute, traits: {} } } }
         units:
           types:
-            sage: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70, decay: { amount: 7, every: 3s } } }, grit: { stat: { start: 30, decay: { amount: 1, every: 2s } } } } }
-            hermit: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 62, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 80, decay: { amount: 3, every: 1s } } } } }
-            pup: { is: orc, traits: { include: [ calm ], calm: { stat: { start: 45 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70, decay: { amount: 7, every: 3s } } } }, grit: { stats: { value: { start: 30, decay: { amount: 1, every: 2s } } } } } }
+            hermit: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 62, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 80, decay: { amount: 3, every: 1s } } } } } }
+            pup: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 45 } } } } }
         """
     );
 
@@ -147,17 +165,22 @@ public sealed class SplitTests
 
         var bits = sim.Content.Bits;
         var holding = 0;
-        using (var words = sim.World.Query().With<SimId>(Access.Read).With(bits.Own).With(bits.Holds).Build())
+        var started = bits.Started ?? throw new InvalidOperationException("restless declares a linked stat.");
+        using (
+            var words = sim.World.Query().With<SimId>(Access.Read).With(bits.Own).With(bits.Holds).With(started).Build()
+        )
         {
             foreach (var chunk in words)
             {
                 var ids = chunk.Field<SimId>(0);
                 var own = chunk.Words(1, bits.Own);
                 var holds = chunk.Words(2, bits.Holds);
+                var starts = chunk.Words(3, started);
                 for (var i = 0; i < ids.Length; i++)
                 {
                     Fold(ids[i].Value, (long)own[i * bits.Own.Words]);
                     Fold(ids[i].Value, (long)holds[i * bits.Holds.Words]);
+                    Fold(ids[i].Value, (long)starts[i * started.Words]);
                     holding += BitOperations.PopCount(holds[i * bits.Holds.Words]);
                 }
             }
@@ -211,5 +234,9 @@ public sealed class SplitTests
             $"The `while`s held on {held.Count} different counts of units: the test should see them flip."
         );
         Assert.True(one.Content.Bits.WhileCount == 4 && one.Content.Bits.Own.Words == 1); // what State folds: every bit
+        // Decision 305: restless's stat comes with it and goes with it, its zone left and placed again.
+        var restless = Data.GaugeOf(Data.Stat(new StatKey("restless", "value")));
+        Assert.Contains(oneLog().Seen, s => s.Gauge == restless && s.To < 0);
+        Assert.Contains(oneLog().Seen, s => s.Gauge == restless && s.From < 0 && s.Tick > 5);
     }
 }

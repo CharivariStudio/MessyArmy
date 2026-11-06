@@ -24,7 +24,7 @@ public sealed class GaugesTests
             orc: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { include: [ calm, grit ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } } } }
             rock: { is: orc, traits: {} }
         """;
 
@@ -32,8 +32,8 @@ public sealed class GaugesTests
 
         traits:
           types:
-            calm: { stat: { start: 0, max: 100 }, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } }
-            grit: { stat: { start: 0, max: 100 } }
+            calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+            grit: { stats: { value: { start: 0, max: 100 } } }
         """;
 
     private static readonly GameData Loaded = TestSims.Load(Units + Gauges);
@@ -52,7 +52,12 @@ public sealed class GaugesTests
 
     // The units with calm as `calm` writes it, under `traits.types`, and grit as always.
     private static string[] Errors(string calm) =>
-        Load(("data.yaml", Units + "\ntraits:\n  types:\n    grit: { stat: { start: 0, max: 100 } }\n" + calm)).Errors;
+        Load(
+            (
+                "data.yaml",
+                Units + "\ntraits:\n  types:\n    grit: { stats: { value: { start: 0, max: 100 } } }\n" + calm
+            )
+        ).Errors;
 
     private static Sim Sages(int count) => new(1, Loaded, SimStart.Empty.Spawn(Loaded.Find<UnitEntry>("sage"), count));
 
@@ -81,15 +86,16 @@ public sealed class GaugesTests
     [Fact]
     public void A_gauge_is_a_named_traits_stat_with_its_margin_and_its_zones()
     {
-        var calm = Loaded.Entry(Loaded.Find<TraitEntry>("calm"));
+        var calm = Loaded.Stat(new StatKey("calm", "value"));
 
-        Assert.Equal([Loaded.Find<TraitEntry>("calm")], Loaded.Gauges.ToArray()); // grit has no zones
-        Assert.Equal("calm", Loaded.GaugeStat(0)!.ToString()); // !: calm writes its stat
-        Assert.Equal(200, calm.Margin); // 2, in hundredths
+        Assert.Equal([calm], Loaded.Gauges.ToArray()); // grit.value has no zones
+        Assert.Equal("calm.value", Loaded.GaugeStat(0).ToString());
+        Assert.Equal(200, Loaded.GaugeMargin(0)); // 2, in hundredths
         Assert.Equal(
             [("raging", 0L), ("tense", 4_000L), ("serene", 6_000L)],
-            (calm.Zones ?? throw new InvalidOperationException("calm has zones")).Items.ToArray()
+            (Loaded.Zones(calm) ?? throw new InvalidOperationException("calm.value has zones")).Items.ToArray()
         );
+        Assert.Null(Loaded.Zones(Loaded.Stat(new StatKey("grit", "value"))));
     }
 
     [Fact]
@@ -102,16 +108,24 @@ public sealed class GaugesTests
 
     [Theory]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { Low: { from: 0 } } }",
+        "    calm: { stats: { value: { start: 0, zones: { Low: { from: 0 } } } } }",
         "`Low` isn't snake_case: write `low` (lowercase letters, digits and single `_`, starting with a letter)."
     )]
     [InlineData(
         "    calm: { zones: { a: { from: 0 } } }",
-        "`calm`'s zones split its own stat (decision 286): write its `stat:` beside them."
+        "`zones` is a stat's (decision 304): write it in the stat it splits, `stats: { value: { margin: 2, zones: { ... } } }`."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, margin: 2 }",
-        "A margin is its zones': write `zones` beside it, or no margin."
+        "    calm: { stats: { value: { start: 0, margin: 2 } } }",
+        "`calm.value`'s margin is its zones': write `zones` beside it, or no margin."
+    )]
+    [InlineData(
+        "    calm: { stats: { calm: { start: 0 } } }",
+        "`stats.calm.calm` can't have a handle: it would be named `Stats.Calm.Calm`, its own class's name. Rename the stat."
+    )]
+    [InlineData(
+        "    calm: { stats: { equals: { start: 0 } } }",
+        "`stats.calm.equals` can't have a handle: it would be named `Stats.Calm.Equals`, the name of `object.Equals`, which every class has. Rename the stat."
     )]
     public void A_gauge_the_data_cant_mean_is_an_error_at_its_line(string calm, string error) =>
         Assert.Contains(Errors(calm), e => e.StartsWith(error, StringComparison.Ordinal));
@@ -132,34 +146,34 @@ public sealed class GaugesTests
         );
 
     [Theory]
-    [InlineData("    calm: { stat: { start: 0 }, zones: {} }", "A stat's zones are at least one.")]
+    [InlineData("    calm: { stats: { value: { start: 0, zones: {} } } }", "`calm.value`'s zones are at least one.")]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 10 }, b: { from: 20 } } }",
-        "The first zone, `a`, starts at the stat's minimum: 0, not 10."
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 10 }, b: { from: 20 } } } } }",
+        "`calm.value`'s first zone, `a`, starts at its minimum: 0, not 10."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0, min: -10 }, zones: { a: { from: 0 } } }",
-        "The first zone, `a`, starts at the stat's minimum: -10, not 0."
+        "    calm: { stats: { value: { start: 0, min: -10, zones: { a: { from: 0 } } } } }",
+        "`calm.value`'s first zone, `a`, starts at its minimum: -10, not 0."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0, max: 80 }, zones: { a: { from: 0 }, b: { from: 90 } } }",
-        "`b` starts at 90, above the stat's maximum, 80: no unit would reach it."
+        "    calm: { stats: { value: { start: 0, max: 80, zones: { a: { from: 0 }, b: { from: 90 } } } } }",
+        "`b` starts at 90, above `calm.value`'s maximum, 80: no unit would reach it."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 0 }, b: { from: 30 }, c: { from: 30 } } }",
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 0 }, b: { from: 30 }, c: { from: 30 } } } } }",
         "`c` starts at 30, not above `b`: each zone starts above the one before."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 0 } } }\n    mild: { stat: { start: 0 }, zones: { a: { from: 0 } } }",
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 0 } } } } }\n    mild: { stats: { value: { start: 0, zones: { a: { from: 0 } } } } }",
         "`a` is already in `traits` at data.yaml:15: a zone is a trait (decision 180), so zone names and trait ids are unique together."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, margin: 20, zones: { a: { from: 0 }, b: { from: 20 }, c: { from: 60 } } }",
-        "A margin of 20 is as wide as `a`, 20: a unit that left it would never come back down; make the margin narrower than every zone."
+        "    calm: { stats: { value: { start: 0, margin: 20, zones: { a: { from: 0 }, b: { from: 20 }, c: { from: 60 } } } } }",
+        "A margin of 20 is as wide as `a`, 20: a unit that left it would never come back down; make `calm.value`'s margin narrower than every zone."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, margin: 12.5, zones: { a: { from: 0 }, b: { from: 50 }, c: { from: 60 } } }",
-        "A margin of 12.5 is as wide as `b`, 10: a unit that left it would never come back down; make the margin narrower than every zone."
+        "    calm: { stats: { value: { start: 0, margin: 12.5, zones: { a: { from: 0 }, b: { from: 50 }, c: { from: 60 } } } } }",
+        "A margin of 12.5 is as wide as `b`, 10: a unit that left it would never come back down; make `calm.value`'s margin narrower than every zone."
     )]
     public void The_headers_rules_for_zones_are_checked(string calm, string error) =>
         Assert.Equal([error], Errors(calm));
@@ -168,7 +182,7 @@ public sealed class GaugesTests
     public void A_zone_past_the_max_of_a_stat_whose_bounds_arent_fixed_may_be_reached() =>
         Assert.Empty(
             Errors(
-                "    calm: { stat: { start: 0, max: 80, fixed: false }, zones: { a: { from: 0 }, b: { from: 90 } } }"
+                "    calm: { stats: { value: { start: 0, max: 80, fixed: false, zones: { a: { from: 0 }, b: { from: 90 } } } } }"
             )
         ); // decision 284
 
@@ -182,28 +196,28 @@ public sealed class GaugesTests
 
     [Theory]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: 0 } }",
+        "    calm: { stats: { value: { start: 0, zones: { a: 0 } } } }",
         "A zone is a map, its bound and its trait (decision 180): `a: { from: 20, look: { name: ... } }`."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: {} } }",
-        "`traits.calm.zones.a` needs `from`: where the zone starts."
+        "    calm: { stats: { value: { start: 0, zones: { a: {} } } } }",
+        "`traits.calm.stats.value.zones.a` needs `from`: where the zone starts."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 0, mobile: { speed: 3 } } } }",
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, mobile: { speed: 3 } } } } } }",
         "`a` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 0, stat: { start: 0 } } } }",
-        "`a` holds `stat`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, stats: { value: { start: 0 } } } } } } }",
+        "`a` holds `stats`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { look_schema: { from: 0 } } }",
-        "`traits.calm.zones.look_schema`: a zone is a trait, and `look_schema` names what a section's entries show, never a trait (decision 97); name the zone otherwise."
+        "    calm: { stats: { value: { start: 0, zones: { look_schema: { from: 0 } } } } }",
+        "`traits.calm.stats.value.zones.look_schema`: a zone is a trait, and `look_schema` names what a section's entries show, never a trait (decision 97); name the zone otherwise."
     )]
     [InlineData(
-        "    calm: { stat: { start: 0 }, zones: { a: { from: 0, is: rock } } }",
-        "A named trait is written flat (decision 167): put its words directly under `traits.calm.zones.a`, without `is`."
+        "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, is: rock } } } } }",
+        "A named trait is written flat (decision 167): put its words directly under `traits.calm.stats.value.zones.a`, without `is`."
     )]
     public void A_zone_the_data_cant_mean_is_an_error_at_its_line(string calm, string error) =>
         Assert.Contains(error, Errors(calm));
@@ -214,7 +228,7 @@ public sealed class GaugesTests
             [
                 "`zones` is a map of zones, each with its bound and its trait (decision 180): `zones: { starving: { from: 0, look: { name: Starving } } }`.",
             ],
-            Errors("    calm: { stat: { start: 0 }, zones: [ a ] }")
+            Errors("    calm: { stats: { value: { start: 0, zones: [ a ] } } }")
         );
 
     [Fact]
@@ -224,7 +238,7 @@ public sealed class GaugesTests
             Units
                 + Gauges.Replace(
                     "serene: { from: 60 }",
-                    "serene: { from: 60, modifiers: [ { stat: grit, flat: 5 } ] }",
+                    "serene: { from: 60, modifiers: [ { stat: grit.value, flat: 5 } ] }",
                     StringComparison.Ordinal
                 )
         );
@@ -232,7 +246,7 @@ public sealed class GaugesTests
 
         Assert.Same(data.Find<TraitEntry>("serene"), serene);
         Assert.Equal(
-            ["modifier: grit flat 5"],
+            ["modifier: grit.value flat 5"],
             data.TraitTree(serene).AsValueEnumerable().Select(static l => l.Text).ToArray()
         );
         Assert.Throws<ArgumentOutOfRangeException>(() => data.ZoneTrait(0, 3));
@@ -255,7 +269,7 @@ public sealed class GaugesTests
         );
 
         Assert.Contains(
-            "`serene` is a zone of `calm`: a unit has its trait only while in that zone (decision 180), so it can't be included.",
+            "`serene` is a zone of `calm.value`: a unit has its trait only while in that zone (decision 180), so it can't be included.",
             Load(("data.yaml", text)).Errors
         );
     }
@@ -279,7 +293,7 @@ public sealed class GaugesTests
     [Fact]
     public void A_zones_look_is_named_where_the_zone_is_written() =>
         Assert.Contains(
-            "`traits.calm.zones.raging` needs `name` in its `look`.",
+            "`traits.calm.stats.value.zones.raging` needs `name` in its `look`.",
             Load(
                 (
                     "data.yaml",
@@ -300,7 +314,7 @@ public sealed class GaugesTests
             Units
                 + Gauges.Replace(
                     "serene: { from: 60 }",
-                    "serene: { from: 60, modifiers: [ { stat: grit, flat: 5 } ] }",
+                    "serene: { from: 60, modifiers: [ { stat: grit.value, flat: 5 } ] }",
                     StringComparison.Ordinal
                 )
         );
@@ -312,8 +326,8 @@ public sealed class GaugesTests
 
         var lines = sim.TraitsOf(watcher!.Seen[0].Change.Entity); // !: Add ran the factory
 
-        Assert.Equal(("serene", "zone of calm"), (lines[^1].Text, lines[^1].Source));
-        Assert.Equal("modifier: grit flat 5", lines[^1].Children[0].Text);
+        Assert.Equal(("serene", "zone of calm.value"), (lines[^1].Text, lines[^1].Source));
+        Assert.Equal("modifier: grit.value flat 5", lines[^1].Children[0].Text);
         Assert.Equal(lines.Count - 1, sim.TraitsOf(sim.Content.PrefabOf(data.Find<UnitEntry>("sage"))).Count); // the prefab is in no zone
     }
 
@@ -339,7 +353,7 @@ public sealed class GaugesTests
     [Fact]
     public void A_gauges_trait_of_another_load_is_refused() =>
         Assert.Throws<InvalidOperationException>(() =>
-            Loaded.GaugeOf(TestSims.Load(Units + Gauges).Find<TraitEntry>("calm"))
+            Loaded.GaugeOf(TestSims.Load(Units + Gauges).Stat(new StatKey("calm", "value")))
         );
 
     [Fact]
@@ -347,9 +361,11 @@ public sealed class GaugesTests
     {
         using var sim = Sages(1);
 
-        var error = Assert.Throws<ArgumentException>(() => sim.Content.GaugeOf(Loaded.Find<TraitEntry>("grit")));
+        var error = Assert.Throws<ArgumentException>(() =>
+            sim.Content.GaugeOf(Loaded.Stat(new StatKey("grit", "value")))
+        );
 
-        Assert.StartsWith("`grit`'s stat has no zones: it's no gauge; pass one of the data's Gauges.", error.Message);
+        Assert.StartsWith("`grit.value` has no zones: it's no gauge; pass one of the data's Gauges.", error.Message);
     }
 
     [Theory]
@@ -387,8 +403,8 @@ public sealed class GaugesTests
         // their first point on tick 1. Placed before the decay (decision 164), all start serene.
         var data = TestSims.Load(
             Units.Replace(
-                "calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }",
-                "calm: { stat: { start: 60, decay: { amount: 1, every: 10s } } }",
+                "calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }",
+                "calm: { stats: { value: { start: 60, decay: { amount: 1, every: 10s } } } }",
                 StringComparison.Ordinal
             ) + Gauges
         );
@@ -408,8 +424,8 @@ public sealed class GaugesTests
     {
         var data = TestSims.Load(
             Units.Replace(
-                "calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }",
-                "calm: { stat: { start: 60, decay: { amount: 1, every: 10s } } }",
+                "calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }",
+                "calm: { stats: { value: { start: 60, decay: { amount: 1, every: 10s } } } }",
                 StringComparison.Ordinal
             ) + Gauges
         );
@@ -485,7 +501,7 @@ public sealed class GaugesTests
         {
             foreach (var (stat, _) in unit.Traits.Keyed<StatData>())
             {
-                if (Loaded.Key(stat) == key)
+                if (Loaded.Key(stat) == $"{key}.value")
                     return stat;
             }
         }
@@ -508,7 +524,7 @@ public sealed class GaugesTests
             Loaded,
             SimStart.Empty.Spawn(Loaded.Find<UnitEntry>("sage"), 2).Spawn(Loaded.Find<UnitEntry>("rock"), 3)
         );
-        var calm = sim.Content.GaugeOf(Loaded.Find<TraitEntry>("calm"));
+        var calm = sim.Content.GaugeOf(Loaded.Stat(new StatKey("calm", "value")));
 
         sim.Step();
 
@@ -538,7 +554,7 @@ public sealed class GaugesTests
     {
         private readonly Query _zones = setup
             .World.Query()
-            .With<GaugeZone>(setup.GaugeOf(Loaded.Find<TraitEntry>("calm")), Access.Read)
+            .With<GaugeZone>(setup.GaugeOf(Loaded.Stat(new StatKey("calm", "value"))), Access.Read)
             .Build();
 
         public int Placed { get; private set; }
@@ -560,12 +576,12 @@ public sealed class GaugesTests
         var data = TestSims.Load(
             Units.Replace(
                 "orc: { is: brute, traits: {} }",
-                "orc: { is: brute, traits: { include: [ calm ], calm: { stat: { start: 30 } } } }",
+                "orc: { is: brute, traits: { include: [ calm ], calm: { stats: { value: { start: 30 } } } } }",
                 StringComparison.Ordinal
             ) + Gauges
         );
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("rock"), 2)); // rock includes nothing
-        var calm = sim.Content.GaugeOf(data.Find<TraitEntry>("calm"));
+        var calm = sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")));
 
         sim.Step();
 

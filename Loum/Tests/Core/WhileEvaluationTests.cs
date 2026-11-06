@@ -30,24 +30,27 @@ public sealed class WhileEvaluationTests
             elf: { is: brute, traits: {} }
         units:
           types:
-            sage: { is: orc, traits: { include: [ calm, grit, ease INCLUDE ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }
-            scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }
+            sage: { is: orc, traits: { include: [ calm, grit, ease INCLUDE ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }
+            scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }
         traits:
           types:
-            berserk: { modifiers: [ { stat: grit, flat: 10 } ] }
-            focus: { modifiers: [ { stat: ease, flat: 5 } ] }
+            berserk: { modifiers: [ { stat: grit.value, flat: 10 } ] }
+            focus: { modifiers: [ { stat: ease.value, flat: 5 } ] }
             a: {}
             b: {}
         FILLER
             calm:
-              stat: { start: 0, max: 100 }
-              margin: 2
-              zones:
-                raging: { from: 0 }
-                tense: { from: 40 }
-                serene: { from: 60 }
-            grit: { stat: { start: 0, max: 100 } }
-            ease: { stat: { start: 0, max: 100 } }
+              stats:
+                value:
+                  start: 0
+                  max: 100
+                  margin: 2
+                  zones:
+                    raging: { from: 0 }
+                    tense: { from: 40 }
+                    serene: { from: 60 }
+            grit: { stats: { value: { start: 0, max: 100 } } }
+            ease: { stats: { value: { start: 0, max: 100 } } }
         """;
 
     private static string Build(string whiles, string include = "", string filler = "") =>
@@ -96,7 +99,7 @@ public sealed class WhileEvaluationTests
     {
         foreach (var (key, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {
-            if (data.Key(key) == mood)
+            if (data.Key(key) == $"{mood}.value")
                 return sim.World.GetStat(unit, sim.Content.KeyOf(key)).Value;
         }
 
@@ -207,8 +210,8 @@ public sealed class WhileEvaluationTests
         var loaded = TestSims.Load(
             Build("{ when: { has: serene }, grants: { include: [berserk] } }")
                 .Replace(
-                    "berserk: { modifiers: [ { stat: grit, flat: 10 } ] }",
-                    "berserk: { modifiers: [ { stat: grit, flat: 10 } ], while: [ { when: { has: serene }, grants: { include: [focus] } } ] }",
+                    "berserk: { modifiers: [ { stat: grit.value, flat: 10 } ] }",
+                    "berserk: { modifiers: [ { stat: grit.value, flat: 10 } ], while: [ { when: { has: serene }, grants: { include: [focus] } } ] }",
                     StringComparison.Ordinal
                 )
         );
@@ -236,9 +239,9 @@ public sealed class WhileEvaluationTests
     [InlineData("[ { is: factions.orc }, { any: [ { has: raging }, { min: serene } ] } ]", true)]
     [InlineData("{ has: serene, scope: faction }", true)] // orc's average of calm, 70: serene (decisions 197 and 238)
     [InlineData("{ has: raging, scope: faction }", false)]
-    [InlineData("{ stat: calm, at_least: 10 }", true)] // a threshold (decision 217)
-    [InlineData("{ stat: calm, below: 60 }", false)]
-    [InlineData("{ not: { stat: calm, at_least: 80 } }", true)]
+    [InlineData("{ stat: calm.value, at_least: 10 }", true)] // a threshold (decision 217)
+    [InlineData("{ stat: calm.value, below: 60 }", false)]
+    [InlineData("{ not: { stat: calm.value, at_least: 80 } }", true)]
     public void A_condition_is_evaluated_on_the_first_tick(string when, bool holds)
     {
         var data = Load($"{{ when: {when}, grants: {{ include: [focus] }} }}");
@@ -285,7 +288,7 @@ public sealed class WhileEvaluationTests
     {
         // Decision 219: no trait to count once, so each holding `while` gives its block's modifiers.
         var data = Load(
-            "{ when: { has: serene }, grants: { modifiers: [ { stat: ease, flat: 3 } ] } }, { when: { not: { has: raging } }, grants: { modifiers: [ { stat: ease, flat: 3 } ] } }"
+            "{ when: { has: serene }, grants: { modifiers: [ { stat: ease.value, flat: 3 } ] } }, { when: { not: { has: raging } }, grants: { modifiers: [ { stat: ease.value, flat: 3 } ] } }"
         );
         using var sim = New(data);
         var sage = First(sim, data);
@@ -295,8 +298,8 @@ public sealed class WhileEvaluationTests
         Assert.Equal(8_600, Read(sim, data, sage, "ease"));
         Assert.Equal(
             [
-                ("modifier: ease flat 3", "when { has: serene }, from brute (families)"),
-                ("modifier: ease flat 3", "when { not: { has: raging } }, from brute (families)"),
+                ("modifier: ease.value flat 3", "when { has: serene }, from brute (families)"),
+                ("modifier: ease.value flat 3", "when { not: { has: raging } }, from brute (families)"),
             ],
             Granted(sim, sage)
         );
@@ -376,7 +379,7 @@ public sealed class WhileEvaluationTests
     {
         // calm from 70 down 5 hundredths a tick: below 65 from tick 101, but on until it's
         // below 65 minus 1: tick 121 (6 395).
-        var data = Load("{ when: { stat: calm, at_least: 65, margin: 1 }, grants: { include: [focus] } }");
+        var data = Load("{ when: { stat: calm.value, at_least: 65, margin: 1 }, grants: { include: [focus] } }");
         using var sim = New(data);
         var sage = First(sim, data);
 
@@ -396,15 +399,15 @@ public sealed class WhileEvaluationTests
         // 5 margin), raging +15 (95: off). A zone's modifier reaches the value as read at its
         // tick's end (decision 173), so the threshold pass reads it the tick after.
         var data = TestSims.Load(
-            Build("{ when: { stat: ease, below: 90, margin: 5 }, grants: { include: [berserk] } }")
+            Build("{ when: { stat: ease.value, below: 90, margin: 5 }, grants: { include: [berserk] } }")
                 .Replace(
                     "tense: { from: 40 }",
-                    "tense: { from: 40, modifiers: [ { stat: ease, flat: 12 } ] }",
+                    "tense: { from: 40, modifiers: [ { stat: ease.value, flat: 12 } ] }",
                     StringComparison.Ordinal
                 )
                 .Replace(
                     "raging: { from: 0 }",
-                    "raging: { from: 0, modifiers: [ { stat: ease, flat: 15 } ] }",
+                    "raging: { from: 0, modifiers: [ { stat: ease.value, flat: 15 } ] }",
                     StringComparison.Ordinal
                 )
         );
@@ -425,7 +428,7 @@ public sealed class WhileEvaluationTests
     {
         // Decision 220: whatever brings the trait carrying it, a unit with the stat can hold it.
         const string watchful =
-            "watchful: { while: [ { when: { stat: ease, at_least: 50 }, grants: { include: [focus] } } ] }";
+            "watchful: { while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [focus] } } ] }";
         var text = how switch
         {
             "include" => Build(
@@ -437,7 +440,7 @@ public sealed class WhileEvaluationTests
             _ => Build("{ when: { has: serene }, grants: { include: [a] } }")
                 .Replace(
                     "serene: { from: 60 }",
-                    "serene: { from: 60, while: [ { when: { stat: ease, at_least: 50 }, grants: { include: [focus] } } ] }",
+                    "serene: { from: 60, while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [focus] } } ] }",
                     StringComparison.Ordinal
                 ),
         };
@@ -454,7 +457,7 @@ public sealed class WhileEvaluationTests
     public void A_self_threshold_beside_a_grant_to_another_receiver_grants_its_own_part()
     {
         var data = Load(
-            "{ when: { stat: calm, at_least: 60 }, grants: [ { include: [focus] }, { scope: faction, include: [berserk] } ] }"
+            "{ when: { stat: calm.value, at_least: 60 }, grants: [ { include: [focus] }, { scope: faction, include: [berserk] } ] }"
         );
         using var sim = New(data);
         var sage = First(sim, data);
@@ -468,7 +471,7 @@ public sealed class WhileEvaluationTests
     public void Whiles_testing_one_threshold_share_its_hidden_trait()
     {
         var data = Load(
-            "{ when: { stat: calm, at_least: 65, margin: 1 }, grants: { include: [focus] } }, { when: [ { stat: calm, at_least: 65, margin: 1 }, { has: serene } ], grants: { include: [berserk] } }, { when: { stat: calm, at_least: 65 }, grants: { include: [a] } }"
+            "{ when: { stat: calm.value, at_least: 65, margin: 1 }, grants: { include: [focus] } }, { when: [ { stat: calm.value, at_least: 65, margin: 1 }, { has: serene } ], grants: { include: [berserk] } }, { when: { stat: calm.value, at_least: 65 }, grants: { include: [a] } }"
         );
         using var sim = New(data);
 
@@ -484,7 +487,7 @@ public sealed class WhileEvaluationTests
         // The rock is a brute with no moods: the family's threshold is false there, its `not` true.
         var data = TestSims.Load(
             Build(
-                    "{ when: { stat: ease, at_least: 50 }, grants: { include: [a] } }, { when: { not: { stat: ease, at_least: 50 } }, grants: { include: [b] } }"
+                    "{ when: { stat: ease.value, at_least: 50 }, grants: { include: [a] } }, { when: { not: { stat: ease.value, at_least: 50 } }, grants: { include: [b] } }"
                 )
                 .Replace(
                     "units:\n  types:",
@@ -512,11 +515,11 @@ public sealed class WhileEvaluationTests
             Build("{ when: { has: serene }, grants: { include: [a] } }")
                 .Replace(
                     "elf: { is: brute, traits: {} }",
-                    "elf: { is: brute, traits: { while: [ { when: { stat: ease, at_least: 50 }, grants: { include: [b] } } ] } }",
+                    "elf: { is: brute, traits: { while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [b] } } ] } }",
                     StringComparison.Ordinal
                 )
                 .Replace(
-                    "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }",
+                    "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }",
                     "scout: { is: elf, traits: {} }",
                     StringComparison.Ordinal
                 )
@@ -525,7 +528,7 @@ public sealed class WhileEvaluationTests
         var error = Assert.Throws<InvalidOperationException>(() => New(data));
 
         Assert.EndsWith(
-            ": `when { stat: ease, at_least: 50 }`: `ease` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
+            ": `when { stat: ease.value, at_least: 50 }`: `ease.value` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
             error.Message,
             StringComparison.Ordinal
         );
@@ -547,7 +550,7 @@ public sealed class WhileEvaluationTests
         }
         whiles.Append(
             CultureInfo.InvariantCulture,
-            $", {{ when: {{ has: c{steps} }}, grants: {{ modifiers: [ {{ stat: ease, flat: 3 }} ] }} }}"
+            $", {{ when: {{ has: c{steps} }}, grants: {{ modifiers: [ {{ stat: ease.value, flat: 3 }} ] }} }}"
         );
         return whiles.ToString();
     }
@@ -898,7 +901,7 @@ public sealed class WhileEvaluationTests
         // top includes left and right, both include base, whose modifier is ease +5.
         var data = Load(
             "{ when: { has: serene }, grants: { include: [top] } }",
-            filler: "    top: { include: [left, right] }\n    left: { include: [base] }\n    right: { include: [base] }\n    base: { modifiers: [ { stat: ease, flat: 5 } ] }\n"
+            filler: "    top: { include: [left, right] }\n    left: { include: [base] }\n    right: { include: [base] }\n    base: { modifiers: [ { stat: ease.value, flat: 5 } ] }\n"
         );
         using var sim = New(data);
         var sage = First(sim, data);
@@ -977,7 +980,7 @@ public sealed class WhileEvaluationTests
         // reads each unit's own stat (decision 217).
         var data = WithBlock(
             "factions",
-            "{ while: [ { when: { stat: ease, at_least: 50 }, grants: { include: [focus] } } ] }"
+            "{ while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [focus] } } ] }"
         );
         using var sim = Both(data);
 
@@ -985,7 +988,7 @@ public sealed class WhileEvaluationTests
 
         Assert.Equal(8_500, Read(sim, data, First(sim, data), "ease"));
         Assert.Equal(
-            [("focus", "when { stat: ease, at_least: 50 }, from all factions")],
+            [("focus", "when { stat: ease.value, at_least: 50 }, from all factions")],
             Granted(sim, First(sim, data, "scout"))
         );
     }
@@ -996,7 +999,7 @@ public sealed class WhileEvaluationTests
         // focus through the block: its modifier counts, and `has: focus` holds on both.
         var data = WithBlock(
             "units",
-            "{ include: [focus], modifiers: [ { stat: grit, flat: 3 } ] }",
+            "{ include: [focus], modifiers: [ { stat: grit.value, flat: 3 } ] }",
             "{ when: { has: focus }, grants: { include: [a] } }"
         );
         using var sim = Both(data);
@@ -1017,7 +1020,7 @@ public sealed class WhileEvaluationTests
         var refusal = Assert.Throws<InvalidOperationException>(() =>
             WithBlock(
                 "units",
-                "{ while: [ { when: { stat: calm, at_least: 60 }, grants: { modifiers: [ { stat: calm, flat: -1 } ] } } ] }"
+                "{ while: [ { when: { stat: calm.value, at_least: 60 }, grants: { modifiers: [ { stat: calm.value, flat: -1 } ] } } ] }"
             )
         );
 
@@ -1096,7 +1099,7 @@ public sealed class WhileEvaluationTests
                     "{ when: { is: factions.elf }, grants: { include: [a] } }, { when: { has: a }, grants: { include: [b] } }"
                 )
                 .Replace(
-                    "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stat: { start: 70, decay: { amount: 1, every: 1s } } }, grit: { stat: { start: 20 } }, ease: { stat: { start: 80 } } } }",
+                    "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }",
                     "scout: { is: elf, traits: {} }",
                     StringComparison.Ordinal
                 )

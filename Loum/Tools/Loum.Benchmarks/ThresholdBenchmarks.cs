@@ -47,7 +47,7 @@ public class ThresholdBenchmarks
         _world.Spawn(goblin, new Entity[Count]);
         _workers = new Workers(Threads);
         var events = new SimEvents(_workers.Count);
-        var path = new Loum.Authoring.Stat("hunger"); // for messages only
+        var path = new Loum.Authoring.Stat("hunger.value"); // for messages only
         var thresholds = new SimContent.ThresholdInfo[Thresholds];
         for (var i = 0; i < Thresholds; i++)
             thresholds[i] = new SimContent.ThresholdInfo(hunger, i % 2 == 0, 2_000 * (i + 1), 200, i, path);

@@ -169,8 +169,8 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.Name, place, display, key, expected);
 
         // Decision 129: the handles of a section of entries are a class beside BakedContent.
-        if (!isWord && !single && key == "baked_content")
-            Report(Diagnostics.BakedKey, place, display);
+        if (!isWord && !single && key is "baked_content" or "stats")
+            Report(Diagnostics.BakedKey, place, display, key, key == "stats" ? "Stats" : "BakedContent");
         if (spawns && single)
             Report(Diagnostics.SingleSpawns, place, display);
         // Decision 208: a scope word names a level of a chain, so a section of entries; Loum's own aren't taken.
@@ -191,7 +191,7 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         if (isWord && on.Count == 0)
             Report(Diagnostics.NoSections, place, display);
-        if (isWord && key is "include" or "look" or "modifiers" or "while" or "stat" or "margin" or "zones")
+        if (isWord && key is "include" or "look" or "modifiers" or "while")
             Report(Diagnostics.ReservedWord, place, display, key);
         foreach (var section in on)
         {

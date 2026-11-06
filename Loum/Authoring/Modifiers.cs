@@ -3,24 +3,24 @@ namespace Loum.Authoring;
 /// <summary>What a modifier changes of a stat (decision 152): its value as read, its decay, or a limit.</summary>
 public enum StatPart
 {
-    /// <summary><c>happiness</c>: the value as read, never the stored one.</summary>
+    /// <summary><c>happiness.value</c>: the value as read, never the stored one.</summary>
     Value,
 
-    /// <summary><c>hunger.decay</c>: the rate.</summary>
+    /// <summary><c>hunger.value.decay</c>: the rate.</summary>
     Decay,
 
-    /// <summary><c>hunger.min</c>.</summary>
+    /// <summary><c>hunger.value.min</c>.</summary>
     Min,
 
-    /// <summary><c>hunger.max</c>.</summary>
+    /// <summary><c>hunger.value.max</c>.</summary>
     Max,
 }
 
 /// <summary>
-/// One modifier (decisions 152, 170 and 297): <c>{ stat: happiness, flat: -20 }</c> or
-/// <c>{ stat: hunger.decay, percent: 50 }</c>, written under a block of words's
-/// <c>modifiers:</c>, stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. One on a stat a
-/// word declares, <c>combatant.attack</c>, is new until the word comes (decision 296): never one.
+/// One modifier (decisions 152, 170 and 304): <c>{ stat: happiness.value, flat: -20 }</c> or
+/// <c>{ stat: hunger.value.decay, percent: 50 }</c>, written under a block of words's
+/// <c>modifiers:</c>, stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. One on a stat no
+/// named trait declares is new until one does (decision 304): never one.
 /// </summary>
 public sealed record Modifier
 {
@@ -44,7 +44,7 @@ public sealed record Modifier
     /// <summary>Added to 100 % of it: a whole percent.</summary>
     public long Percent { get; }
 
-    /// <summary>The modifier as the data writes it, in sim units, the same on every machine: <c>hunger.decay percent 50</c>.</summary>
+    /// <summary>The modifier as the data writes it, in sim units, the same on every machine: <c>hunger.value.decay percent 50</c>.</summary>
     public override string ToString() => Text(design: false);
 
     /// <summary>

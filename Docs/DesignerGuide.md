@@ -103,7 +103,7 @@ units:
       is: goblin
       traits:
         include: [ hunger ]            # the goblin has hunger and, from above, hygiene
-        hygiene: { stat: { decay: { amount: 2, every: 10s } } }   # its own hygiene decay
+        hygiene: { stats: { value: { decay: { amount: 2, every: 10s } } } }   # its own hygiene decay
         builder: { rate: 30 }          # its own rate: replaces the section's 20
 ```
 
@@ -150,11 +150,12 @@ traits:
   types:
     hunger:
       look: { name: Hunger }
-      stat: { start: 100, max: 100 }     # a stat of its own (below)
+      stats:
+        value: { start: 100, max: 100 }  # its stat, `hunger.value` (below)
     big_appetite:
       look: { name: Big appetite }
       include: [ hunger ]
-      hunger: { stat: { start: 80, decay: { amount: 1, every: 2s } } }   # tunes it
+      hunger: { stats: { value: { start: 80, decay: { amount: 1, every: 2s } } } }   # tunes it
     glutton:
       look: { name: Glutton }
       include: [ big_appetite ]          # a trait can be made of other traits
@@ -170,7 +171,7 @@ units:
       is: orc
       traits:
         include: [ glutton ]
-        hunger: { stat: { start: 50 } }   # its own start wins; big_appetite's decay still counts
+        hunger: { stats: { value: { start: 50 } } }   # its own start wins; big_appetite's decay still counts
 ```
 
 The rules, all checked by `check` at their line:
@@ -178,7 +179,8 @@ The rules, all checked by `check` at their line:
   by field, and only where the level has the trait: through its own `include` or a level above's
   (its `is` chain, its section's block). A tune of a trait the level doesn't have is a warning,
   and it's left out, so a tune never adds a trait by surprise: include it, or tune it where it's
-  included. A tune writes the trait's `stat`; its `zones` and `margin` are the trait's own.
+  included. A tune writes a stat's fields under the trait's `stats:`; a stat's `zones` and
+  `margin` stay where the trait declares it.
 - **Field by field.** What the entry writes itself wins over what it includes, one field at a time:
   writing hunger's `start` keeps the `decay` big_appetite gives. The same goes down the `is`
   chain and from the section's block: a unit tuning only a need's `decay` keeps the `start` its
@@ -191,24 +193,24 @@ The rules, all checked by `check` at their line:
   if no level of an entry's chain writes it, that's an error at the nearest place writing the
   value, said once. It's checked on each entry holding the value: a named trait nothing includes
   isn't checked until something does.
-- Two included traits writing the same field (`hunger.stat.start`) is an error: write that field
+- Two included traits writing the same field (`hunger.stats.value.start`) is an error: write that field
   in the entry itself. One writing `start` and the other `decay` is fine: they add up. A trait that
   tunes what the other brings wins, though: `include: [ hunger, glutton ]`, glutton including
   hunger and tuning it, takes glutton's values, as its more specific version, even with hunger
   carried in a bundle (`include: [ needs, glutton ]`).
 - An include can't come back to its own trait, and a word a trait brings must be allowed where it
   lands (`mobile` can't reach a faction through a trait).
-- No word is named `include`, `look`, `modifiers`, `while`, `stat`, `margin` or `zones`, and no
-  named trait is named like a word or one of these: a level tunes a trait by its name.
+- No word is named `include`, `look`, `modifiers` or `while`, and no named trait is named like a
+  word or one of these: a level tunes a trait by its name.
 
 To see what an entry ends up with, and where each word comes from:
 `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each field is a line of its
 own, with its source (its own, a named trait, its section's block, or an entry up its `is`
 chain), and a field something nearer the unit writes again is marked `replaced`. Values read as
-you write them: `hunger.stat.start: 50`, a threshold `at_least: 90`, a modifier `flat 5` (a stat
+you write them: `hunger.stats.value.start: 50`, a threshold `at_least: 90`, a modifier `flat 5` (a stat
 is a plain number, decision 284), a speed with its unit, `mobile.speed: 2.5 tiles/s`. A rate
 shows what you wrote, then the same per second so two rates compare at a glance:
-`hunger.stat.decay: 0.5 every 5 s (0.1/s)`. Its time reads in minutes when it's a whole number
+`hunger.stats.value.decay: 0.5 every 5 s (0.1/s)`. Its time reads in minutes when it's a whole number
 of them, so `every: 60s` shows as `every 1 m`.
 
 ### `modifiers`: changing a stat
@@ -219,12 +221,12 @@ stat, by a `flat` amount or a `percent`:
 ```yaml
     traits:
       modifiers:
-        - { stat: happiness, flat: -20 }      # happiness reads 20 lower
-        - { stat: hunger.decay, percent: 50 } # hunger falls 50 % faster
-        - { stat: hunger.max, flat: -10 }     # the hunger bar tops out 10 lower
+        - { stat: happiness.value, flat: -20 }      # happiness reads 20 lower
+        - { stat: hunger.value.decay, percent: 50 } # hunger falls 50 % faster
+        - { stat: hunger.value.max, flat: -10 }     # the hunger bar tops out 10 lower
 ```
 
-- `stat` names a stat by its trait's name. On its own it changes the **value as read**: the
+- `stat` names a stat by its trait and its name, `hunger.value`. On its own it changes the **value as read**: the
   stored value isn't touched, so when the modifier goes, the value is exactly where it was. Add
   `.decay` to change how fast it falls, `.min` or `.max` to move a limit (within the stat's own
   bounds, unless it says `fixed: false`, below).
@@ -234,49 +236,61 @@ stat, by a `flat` amount or a `percent`:
 - Modifiers add up, from the unit itself, its faction, its family and every trait included,
   each trait counted once: `value = (base + all flats) × (100 + all percents) / 100`, the
   percents never below -100.
-- A name no named trait gives a stat to (`awareness`) is an error, with a suggestion when it's close
-  to one. A word's stat (`combatant.attack`) comes with its word: until then `check` lists it as
-  not implemented yet, and it does nothing.
+- A stat its trait doesn't declare (`hunger.vlaue`, or `hunger` alone) is an error, with the
+  stats the trait declares. A trait the data doesn't have yet (`awareness.value`) is listed by
+  `check` as not implemented yet, and does nothing. A word declares no stat: `mobile.speed` is
+  an error.
 
-### A trait's own stat, and its zones
+### A trait's stats, and their zones
 
-A named trait may carry a **stat** of its own, named like it: a number each unit holding the trait
-has, starting somewhere and moving in play. A need is one (`hunger`). Its **zones** split it into
-named ranges, so the game knows a unit is starving rather than at 14 hunger. Each zone is a
-**trait**, written in the zone: what the player sees (`look`) and what the zone does (its words),
-beside where it starts (`from`):
+A named trait declares its **stats** under `stats:`, each with a name: a number each unit holding
+the trait has, starting somewhere and moving in play. A need has one, `value` (`hunger.value`);
+`combatant` has `attack` (`combatant.attack`). A stat's **zones** split it into named ranges, so
+the game knows a unit is starving rather than at 14 hunger. Each zone is a **trait**, written in
+the zone: what the player sees (`look`) and what the zone does (its words), beside where it starts
+(`from`):
 
 ```yaml
 traits:
   types:
     hunger:
       look: { name: Hunger, description: "" }
-      stat: { start: 100, max: 100 }   # where it starts, its bounds; its decay here or in a tune
-      margin: 2                        # back down only 2 below a zone's bound, so no flicker
-      zones:
-        starving:
-          from: 0                      # where the zone starts
-          look: { name: Starving, description: "" }
-          modifiers: [ { stat: happiness, flat: -20 } ]   # while starving
-        hungry:
-          from: 20
-          look: { name: Hungry, description: "" }
-          modifiers: [ { stat: happiness, flat: -5 } ]
-        fed: { from: 50, look: { name: Fed, description: "" } }
+      stats:
+        value:
+          start: 100                   # where it starts
+          max: 100                     # its bounds; its decay here or in a tune
+          margin: 2                    # back down only 2 below a zone's bound, so no flicker
+          zones:
+            starving:
+              from: 0                  # where the zone starts
+              look: { name: Starving, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -20 } ]   # while starving
+            hungry:
+              from: 20
+              look: { name: Hungry, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -5 } ]
+            fed: { from: 50, look: { name: Fed, description: "" } }
 ```
 
-- **`stat:`** holds `start` (required, from any level), `min` (0 unless written), `max` (no top
+- **A stat** holds `start` (required, from any level), `min` (0 unless written), `max` (no top
   unless written), `decay` (a rate it loses; none unless written) and `fixed`. A stat is a plain
   number with at most two decimals. Its bounds are **fixed**: modifiers on `.min` and `.max` move
   its limits only within them, so a need never goes past 0 or 100; `fixed: false` lets them move
   freely (a mana pool an item raises). A `start` outside the bounds, or a `min` above the `max`,
   is an error on what each unit ends up with.
-- A unit has the stat when it has the trait; a level tunes it as any trait,
-  `hunger: { stat: { decay: { amount: 1, every: 5s } } }`. `stat:` is written in a named trait,
-  or in a tune, nowhere else.
-- A unit is always in exactly one zone: each runs from its `from` to the next one's. The first
-  starts at the stat's `min`, and each starts above the one before. Only a trait's own stat has
-  zones.
+- A stat is named by its trait and its own name, `hunger.value`; a stat's name is snake_case,
+  never its trait's (the developers name it in code as `Stats.Hunger.Value`).
+- A unit has a trait's stats when it has the trait; a level tunes one as any trait,
+  `hunger: { stats: { value: { decay: { amount: 1, every: 5s } } } }`. `stats:` is written in a
+  named trait, or in a tune, nowhere else for now.
+- **A trait a `while` grants brings its stats** (`berserk`'s `rage`): each time the trait comes,
+  its stats start over from their `start`; when it goes, they go with it, and the unit leaves
+  their zones (their zones' traits and modifiers going too). A unit holding the trait from its
+  data holds them as any stat.
+- A unit is always in exactly one zone of a stat it holds: each runs from its `from` to the
+  next one's. The first starts at the stat's `min`, and each starts above the one before. Only a
+  named trait's stats have zones, written where the trait declares them: a tune writes the
+  stat's other fields.
 - A unit goes up a zone as soon as it reaches the bound, and back down only `margin` below it, so
   a value sitting at a bound doesn't flicker. The margin must be narrower than every zone.
 - A unit in a zone **has its trait**: the trait shows in its list, and its words apply from the
@@ -325,8 +339,8 @@ factions:
     faction or the unit).
   - `{ min: hungry, max: fed }`: the subject is in that range of one stat's zones (either bound
     can go).
-  - `{ stat: hunger, below: 20 }` or `{ stat: joy, at_least: 80 }`: the stat's value against a
-    bound, in its own numbers. `below` leaves the bound out, `at_least` keeps it.
+  - `{ stat: hunger.value, below: 20 }` or `{ stat: joy.value, at_least: 80 }`: the stat's value
+    against a bound, in its own numbers. `below` leaves the bound out, `at_least` keeps it.
     Add `margin: 2` so it doesn't flicker: `below 20, margin 2` turns on under 20 and off at 22.
   - `{ not: Condition }`, `{ any: [Condition, ...] }`, and a list `[Condition, ...]`, true when
     all are. They nest.
@@ -337,8 +351,9 @@ factions:
 - **`grants`** is one block, or a list of blocks to give several receivers the same condition.
   A `while` written on a family or a faction is held by each unit below it.
 - **A grants block** holds what can come and go in play: `modifiers`, and named traits with `include`
-  (themselves holding only that). Other words, zones' traits and a `while` directly in `grants`
-  are refused; put a `while` in a named trait and include that trait.
+  (themselves holding only that, and stats they declare, given to the subject). Other words,
+  zones' traits, a trait tuning another's stat and a `while` directly in `grants` are refused;
+  put a `while` in a named trait and include that trait.
 - **No loops.** A trait can't come back to itself through `while`s, counting what conditions
   read: `{ not: { has: focus } }` granting `focus` would switch every tick, and A granting B
   while B grants A would never let go once started. The check refuses it and says where. To keep
@@ -350,12 +365,16 @@ factions:
   bonus once and shows once, with its sources. A grants block's own `modifiers` (with no named
   trait) count once for each `while` that holds.
 - **A `while` can't flicker through its own stat.** If its grants push the stat it reads back
-  out of its condition by more than the margin (`{ stat: joy, at_least: 90, margin: 2 }`
+  out of its condition by more than the margin (`{ stat: joy.value, at_least: 90, margin: 2 }`
   granting joy −5), it would switch every tick: the check refuses it with the numbers. Widen the
   margin or change the grant. Decay modifiers are fine (a slow loop is a design).
 - **A threshold on a unit without its stat is false** (its `not` true). A family's
-  `{ stat: joy, ... }` covers any unit type below it; but if no unit below has the stat,
+  `{ stat: joy.value, ... }` covers any unit type below it; but if no unit below has the stat,
   the sim refuses it when it starts: it could never be true.
+- **A stat a `while` grants is read where its trait is sure.** A threshold on `berserk.rage`
+  reads it under `has: berserk` in the same condition (`[ { has: berserk }, { stat:
+  berserk.rage, below: 20 } ]`), in berserk's own block, or where the level includes berserk.
+  Anywhere else that `while` is left out, with a warning at the threshold.
 - **A scope reads that template, the same tick.** `{ has: furious, scope: faction }` reads the
   unit's faction: what it has (its traits, its family's) and the zone of its units' average.
   When the faction's average changes zone, its units' `while`s follow on that tick. A faction's
@@ -363,7 +382,7 @@ factions:
 - **A scope a unit doesn't have is false** (its `not` true): a family's `while` reading
   `scope: faction` on a unit type with no faction. If no unit below has that level, the sim
   refuses it when it starts: it could never be true.
-- Not in the sim yet, read and checked: a threshold at another scope (`{ stat: happiness,
+- Not in the sim yet, read and checked: a threshold at another scope (`{ stat: happiness.value,
   below: 20, scope: faction }`) and grants to another receiver (`grants: { scope: faction }`,
   with buildings): those `while`s never hold. A unit's trait list (`run --unit`) shows each
   `while` that holds, what it gives and where it's written; `run --template factions.skeleton`
@@ -394,7 +413,7 @@ units:
         destructible: { health: 80, defense: 5 }
         mobile: { speed: 2.5 }
         include: [ hunger ]               # happiness, hygiene and joy come with every unit
-        hunger: { stat: { decay: { amount: 0.5, every: 5s } } }
+        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
 
 factions:
   types:
@@ -431,7 +450,7 @@ digests: { after: 1m, waste: poop }    # 500ms, 30s, 5m, 1m...
 smoothly, not in jumps:
 
 ```yaml
-hunger: { stat: { decay: { amount: 0.5, every: 5s } } }   # loses 0.5 every 5 seconds
+hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }   # loses 0.5 every 5 seconds
 ```
 
 Speeds and work rates applied all the time are a plain number per second instead
@@ -449,7 +468,7 @@ fine; `0.33s` is 6.6 ticks, so it's an error. The game never rounds behind your 
 `0.3s` or `0.35s`.
 
 **Bounds.** Some values have limits, and the checker tells you: a stat starts within its bounds,
-so a need tuned to `start: 150` gets "`hunger`'s stat starts at 150, outside its bounds, 0 to
+so a need tuned to `start: 150` gets "`hunger.value` starts at 150, outside its bounds, 0 to
 100".
 
 **Modifiers** change a stat, by a flat amount or by a percent:
@@ -546,7 +565,7 @@ Bake yet: it's read and checked, and not in the sim". Your values are already ch
 **Typos get a hint.** A key close to a word, or to a named trait you'd tune, gets "did you mean...?":
 
 ```yaml
-      hungr: { stat: { start: 50 } }   # new: `hungr`... did you mean `hunger`?
+      hungr: { stats: { value: { start: 50 } } }   # new: `hungr`... did you mean `hunger`?
 ```
 
 So a typo never passes silently as "no decay", and it never reads as a feature request either.
@@ -629,9 +648,9 @@ its line, so data with a warning never ships. A new word doesn't: it only shows 
 - **Word**: a key the game understands (`mobile`, `builder`). A word with no code yet is "new".
 - **Trait**: a word under `traits`, giving an entry behaviour; a **named trait** is a bundle of
   them written once and taken with `include`.
-- **Stat**: a number each unit holding a named trait has, the trait's own (`hunger`), tuned by
-  the trait's name.
-- **Zone**: one named range of a stat (`hunger`: starving, hungry, fed), and the trait a unit
+- **Stat**: a number each unit holding a named trait has, declared by the trait under `stats:`
+  and named with it (`hunger.value`, `combatant.attack`), tuned by the trait's name.
+- **Zone**: one named range of a stat (`hunger.value`: starving, hungry, fed), and the trait a unit
   has while in it; a unit is always in exactly one zone of each stat with zones it holds.
 - **Condition**: a test on a subject's traits or a stat's value (`{ has: starving }`).
 - **`while`**: traits held while a condition is true, given to the subject or another level of

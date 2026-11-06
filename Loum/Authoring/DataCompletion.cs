@@ -213,33 +213,24 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
     }
 
     // A named trait is written flat (decision 167): its words beside its `look`, any word, and its
-    // own stat with its zones (decisions 286 and 297), `hunger: { stat: {...}, margin, zones: {
-    // starving: { from, look, ... } } }`, each zone a trait of its own (decision 180).
+    // stats (decision 304), `hunger: { stats: { value: { start, margin, zones: { starving: { from,
+    // look, ... } } } } }`, each zone a trait of its own (decision 180).
     private void NamedTrait(string self, string[] rest, string? valueOf, List<CompletionItem> items)
     {
-        var zones = TraitEntry.FieldName(nameof(TraitEntry.Zones));
-        if (rest.Length > 0 && rest[0] == TraitEntry.StatKey)
+        if (rest.Length > 0 && rest[0] == StatData.Word.Key)
         {
-            Fields(typeof(StatData), StatData.Word.Fields, rest[1..], valueOf, items);
-            return;
-        }
-        if (rest.Length > 0 && rest[0] == zones)
-        {
-            // The zones' names are the designer's; each zone its bound beside its trait's words.
-            if (rest.Length > 1)
-                Block(rest[2..], valueOf, null, [TraitEntry.From, DataReader.Look], items, tunes: null);
-            return;
-        }
-        if (rest.Length == 0 && valueOf is null)
-        {
-            // Its own fields, its stat's margin and zones, with their doc comments.
-            foreach (var field in TraitEntry.Section.Fields)
+            // The stats' names are the designer's; each a stat's fields, its zones each a bound and a trait.
+            if (rest.Length > 2 && rest[2] == StatData.FieldName(nameof(StatData.Zones)))
             {
-                if (!field.HoldsWords)
-                    items.Add(FieldItem(typeof(TraitEntry), field));
+                if (rest.Length > 3)
+                    Block(rest[4..], valueOf, null, [StatData.From, DataReader.Look], items, tunes: null);
+                return;
             }
+            if (rest.Length > 1)
+                Fields(typeof(StatData), StatData.Word.Fields, rest[2..], valueOf, items);
+            return;
         }
-        Block(rest, valueOf, null, [DataReader.Look, TraitEntry.StatKey], items, tunes: self);
+        Block(rest, valueOf, null, [DataReader.Look, StatData.Word.Key], items, tunes: self);
     }
 
     // A block of words: an entry's `traits:`, a named trait, a zone. `on` is the section the words
@@ -261,7 +252,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             {
                 foreach (var word in shapes.Words)
                 {
-                    // `stats` is a named trait's `stat:` for now (decision 296).
+                    // `stats` is a named trait's for now (decisions 296 and 304): offered as its own key.
                     if (word.Type != typeof(StatData) && (on is null || word.On.AsValueEnumerable().Contains(on)))
                         items.Add(WordItem(word));
                 }
@@ -269,11 +260,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                     items.Add(Keyword(key, BlockKeyDetail(key)));
                 foreach (var key in extras)
                     items.Add(Keyword(key, ExtraDetail(key)));
-                // Decision 283: a level tunes a named trait's stat by the trait's name.
-                foreach (var stat in index.Stats)
+                // Decision 283: a level tunes a named trait's stats by the trait's name.
+                foreach (var trait in index.Stats.AsValueEnumerable().Select(GameData.TraitOfStat).Distinct())
                 {
-                    if (tunes is not null && stat != tunes)
-                        items.Add(Name(stat, "tunes the named trait's stat (decision 283)"));
+                    if (tunes is not null && trait != tunes)
+                        items.Add(Name(trait, "tunes the named trait's stats (decision 283)"));
                 }
             }
             else if (valueOf == DataReader.Include)
@@ -294,17 +285,35 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 While(rest[1..], valueOf, items);
                 return;
         }
-        if (index.Stats.Contains(rest[0]))
+        if (index.StatsOf(rest[0]).AsValueEnumerable().Any())
         {
-            // `hunger: { stat: { decay: ... } }` (decisions 283 and 297).
+            // `hunger: { stats: { value: { decay: ... } } }` (decisions 283 and 304): its zones and margin are its definition's.
+            var stats = StatData.Word.Key;
             if (rest.Length == 1)
             {
                 if (valueOf is null)
-                    items.Add(Keyword(TraitEntry.StatKey, "the trait's stat, tuned field by field (decision 278)"));
+                    items.Add(Keyword(stats, "the trait's stats, tuned field by field (decision 278)"));
             }
-            else if (rest[1] == TraitEntry.StatKey)
+            else if (rest[1] == stats && rest.Length == 2)
             {
-                Fields(typeof(StatData), StatData.Word.Fields, rest[2..], valueOf, items);
+                if (valueOf is null)
+                {
+                    items.AddRange(
+                        index
+                            .StatsOf(rest[0])
+                            .AsValueEnumerable()
+                            .Select(stat => Name(stat, $"a stat of `{rest[0]}`"))
+                            .ToArray()
+                    );
+                }
+            }
+            else if (rest[1] == stats)
+            {
+                var tuned = StatData
+                    .Word.Fields.AsValueEnumerable()
+                    .Where(static f => f.Member is not (nameof(StatData.Zones) or nameof(StatData.Margin)))
+                    .ToArray();
+                Fields(typeof(StatData), tuned, rest[3..], valueOf, items);
             }
             return;
         }
@@ -438,7 +447,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         return items;
     }
 
-    // `hunger`: a named trait's own stat, by its name (decisions 276 and 297); with its parts for a modifier.
+    // `hunger.value`: a named trait's stat, by its trait and its name (decisions 276 and 304); with its parts for a modifier.
     private List<CompletionItem> Stats(bool parts)
     {
         var items = new List<CompletionItem>();
@@ -492,8 +501,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
     private static string ExtraDetail(string key) =>
         key switch
         {
-            TraitEntry.From => "the zone's lower bound, on its stat",
-            TraitEntry.StatKey => "the trait's own stat (decision 297)",
+            StatData.From => "the zone's lower bound, on its stat",
+            _ when key == StatData.Word.Key => "the trait's stats, each named (decision 304)",
             _ => "what it shows",
         };
 

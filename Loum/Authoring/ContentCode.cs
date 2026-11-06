@@ -252,6 +252,10 @@ internal sealed partial class ContentCode
     /// <summary>A stat as the generated code builds it, by its key: <c>builder.Stat(keys_stats[3])</c>. A resolved one.</summary>
     public static string Stat(Stat stat) => $"{Builder}.Stat({Keys(stat.Shape!.Key)}[{stat.Index}])"; // !: only resolved stats are baked
 
+    /// <summary>A stat and its part as the generated code builds it: <c>builder.StatPath(builder.Stat(keys_stats[3]), ...StatPart.Decay)</c>.</summary>
+    public static string StatPath(StatPath path) =>
+        $"{Builder}.StatPath({Stat(path.Stat)}, global::Loum.Authoring.StatPart.{path.Part})";
+
     /// <summary>An entry's parts: <c>builder.Traits([...])</c>, each trait in the order of its key.</summary>
     public string Traits(TraitsData traits)
     {
@@ -262,22 +266,16 @@ internal sealed partial class ContentCode
                 parts.Add(part);
         }
 
-        var modifiers = traits
-            .Modifiers.AsValueEnumerable()
-            .Select(static m =>
-                $"{Builder}.Modifier({Stat(m.Stat)}, global::Loum.Authoring.StatPart.{m.Part}, {Long(m.Flat)}, {Long(m.Percent)})"
-            )
-            .JoinToString(", ");
-        if (traits.Includes.Count == 0 && modifiers.Length == 0 && traits.Whiles.Count == 0)
+        if (traits.Includes.Count == 0 && traits.Whiles.Count == 0)
             return $"{Builder}.Traits([{string.Join(", ", parts)}])";
         var includes = traits
             .Includes.AsValueEnumerable()
             .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
             .JoinToString(", ");
         if (traits.Whiles.Count == 0)
-            return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{modifiers}])";
+            return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}])";
         var whiles = traits.Whiles.AsValueEnumerable().Select(While).JoinToString(", ");
-        return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{modifiers}], [{whiles}])";
+        return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{whiles}])";
     }
 
     // A `while` (decision 196) as the builder makes it: its operations in postfix order, then one

@@ -294,7 +294,7 @@ internal sealed class SimContent
         [
             .. ValueEnumerable
                 .Range(0, bits.TraitCount)
-                .Select(t => content.Sums(data.OwnTraitsOf(typeof(TraitEntry), t)?.Modifiers ?? [])),
+                .Select(t => content.Sums(ModifiersOf(data.OwnTraitsOf(typeof(TraitEntry), t)))),
         ];
         foreach (var table in data.Tables)
         {
@@ -776,7 +776,7 @@ internal sealed class SimContent
         {
             var info = Whiles.Written[slot];
             var source = _data.WhileSource(info.Rule!, info.Writer.Section!, info.Writer.Index); // !: a written one has both
-            lines.AddRange(GameData.GrantModifierLines(info.Rule!, source));
+            lines.AddRange(_data.GrantLines(info.Rule!, source));
             foreach (var trait in GameData.GrantedTraits(info.Rule!))
             {
                 if (TraitBits.Test(template, trait))
@@ -793,12 +793,21 @@ internal sealed class SimContent
     }
 
     // Modifiers summed per stat, in the order each stat first comes.
-    private (Entity Stat, StatMods Mods)[] Sums(IEnumerable<Modifier> modifiers)
+    private (Entity Stat, StatMods Mods)[] Sums(IEnumerable<ModifierData> modifiers)
     {
         var sums = new List<(Entity Stat, StatMods Mods)>();
         foreach (var modifier in modifiers)
             Add(sums, modifier);
         return [.. sums];
+    }
+
+    // The modifiers a block writes (decision 318), in the order written; none for no block.
+    private static List<ModifierData> ModifiersOf(TraitsData? traits)
+    {
+        var modifiers = new List<ModifierData>();
+        foreach (var (modifier, _, _) in traits?.LinesOf<ModifierData>() ?? [])
+            modifiers.Add(modifier);
+        return modifiers;
     }
 
     /// <summary>
@@ -807,9 +816,9 @@ internal sealed class SimContent
     /// </summary>
     public IReadOnlyList<(Entity Stat, StatMods Mods)[]> TraitGrants { get; private set; } = [];
 
-    private void Add(List<(Entity Stat, StatMods Mods)> sums, Modifier modifier)
+    private void Add(List<(Entity Stat, StatMods Mods)> sums, in ModifierData modifier)
     {
-        var stat = _keys[typeof(StatData)][modifier.Stat.Index]; // a loaded modifier's stat is resolved
+        var stat = _keys[typeof(StatData)][modifier.Stat.Stat.Index]; // a loaded modifier's stat is resolved
         var at = sums.FindIndex(s => s.Stat == stat);
         if (at < 0)
             sums.Add((stat, default(StatMods).With(modifier)));
@@ -844,7 +853,7 @@ internal sealed class SimContent
                         -1,
                         -1,
                         -1,
-                        Sums(self.AsValueEnumerable().SelectMany(static b => b.Modifiers).ToArray())
+                        Sums(self.AsValueEnumerable().SelectMany(static b => ModifiersOf(b)).ToArray())
                     )
                     {
                         Steps = Compile(rule, carrier),
@@ -1002,9 +1011,9 @@ internal sealed class SimContent
             foreach (var trait in _data.TraitShapes)
                 trait.Bake(held, bake, _keys.TryGetValue(trait.Type, out var keys) ? keys : [], only: traits);
             // This prefab's own modifiers (decision 153).
-            foreach (var modifier in traits.Modifiers)
+            foreach (var (modifier, _, _) in traits.LinesOf<ModifierData>())
             {
-                var stat = _keys[typeof(StatData)][modifier.Stat.Index];
+                var stat = _keys[typeof(StatData)][modifier.Stat.Stat.Index];
                 _ownMods[(prefab, stat)] = _ownMods.GetValueOrDefault((prefab, stat)).With(modifier);
             }
         }

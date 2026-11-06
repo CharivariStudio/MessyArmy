@@ -208,8 +208,9 @@ To see what an entry ends up with, and where each trait comes from:
 `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each field is a line of its
 own, with its source (its own, a named trait, its section's block, or an entry up its `is`
 chain), and a field something nearer the unit writes again is marked `replaced`. Values read as
-you write them: `hunger.stats.value.start: 50`, a threshold `at_least: 90`, a modifier `flat 5` (a stat
-is a plain number, decision 284), a speed with its unit, `mobile.speed: 2.5 tiles/s`. A rate
+you write them: `hunger.stats.value.start: 50`, a threshold `at_least: 90`, a modifier
+`modifiers: { stat: happiness.value, flat: 5 }`, one line each as written (a stat is a plain
+number, decision 284), a speed with its unit, `mobile.speed: 2.5 tiles/s`. A rate
 shows what you wrote, then the same per second so two rates compare at a glance:
 `hunger.stats.value.decay: 0.5 every 5 s (0.1/s)`. Its time reads in minutes when it's a whole number
 of them, so `every: 60s` shows as `every 1 m`.
@@ -241,6 +242,9 @@ stat, by a `flat` amount or a `percent`:
   with the stats the trait declares, the modifier left out (section 6). A trait the data doesn't
   have yet (`awareness.value`) is listed by `check` as not implemented yet, and does nothing. A
   trait the game knows from its code declares no stat: `mobile.speed` is an error.
+- `modifiers` is a trait like any other, written as a list of lines that add up (decisions 317
+  and 318): writing both `flat` and `percent`, or neither, is an error, and a key a modifier
+  doesn't have yet (`scale: 2`) is listed as not implemented yet, as in any trait.
 
 ### A trait's stats, and their zones
 

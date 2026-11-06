@@ -174,7 +174,7 @@ public sealed class ModifiersTests
             .Select(static l => l.Children[0].Children[0])
             .ToArray();
         Assert.Equal(
-            [("modifier: calm.value flat 4", false), ("modifier: calm.value flat 4", true)],
+            [("modifiers: { stat: calm.value, flat: 4 }", false), ("modifiers: { stat: calm.value, flat: 4 }", true)],
             c.AsValueEnumerable().Select(static l => (l.Text, l.Replaced)).ToArray()
         );
     }
@@ -211,30 +211,25 @@ public sealed class ModifiersTests
         Assert.Equal(
             [(StatPart.Value, 1_000L, 0L), (StatPart.Decay, 0L, 50L)],
             data.Entry(data.Find<UnitEntry>("sage"))
-                .Traits.Data!.Modifiers.AsValueEnumerable()
+                .Traits.Lines<ModifierData>()
+                .AsValueEnumerable()
                 .Select(static m => (m.Part, m.Flat, m.Percent))
-                .ToArray() // !: read from the data
+                .ToArray()
         );
     }
 
     [Theory]
     [InlineData(
         "modifiers: { stat: calm.value }",
-        "`modifiers` is a list: `modifiers: [ { stat: happiness.value, flat: -20 } ]`."
+        "`modifiers` is a list, a modifier each: `modifiers: [ { stat: ... } ]`."
     )]
-    [InlineData("modifiers: [ calm ]", "A modifier is `{ stat, flat }` or `{ stat, percent }`.")]
-    [InlineData("modifiers: [ { flat: 1 } ]", "A modifier names its `stat`: `{ stat: happiness.value, flat: -20 }`.")]
-    [InlineData(
-        "modifiers: [ { stat: calm.value } ]",
-        "A modifier has `flat` or `percent`, one of them: `{ stat: happiness.value, flat: -20 }`."
-    )]
+    [InlineData("modifiers: [ [ calm ] ]", "A modifier is a map of its fields, or its `stat` alone: `{ stat: ... }`.")]
+    [InlineData("modifiers: [ calm.value ]", "A modifier needs `flat` or `percent`.")] // the short form: its stat alone
+    [InlineData("modifiers: [ { flat: 1 } ]", "A modifier needs `stat`.")]
+    [InlineData("modifiers: [ { stat: calm.value } ]", "A modifier needs `flat` or `percent`.")]
     [InlineData(
         "modifiers: [ { stat: calm.value, flat: 1, percent: 1 } ]",
-        "A modifier has `flat` or `percent`, one of them: `{ stat: happiness.value, flat: -20 }`."
-    )]
-    [InlineData(
-        "modifiers: [ { stat: calm.value, flat: 1, by: 2 } ]",
-        "A modifier has `stat` and `flat` or `percent`, not `by`."
+        "`flat` and `percent` are one choice: write one of them."
     )]
     [InlineData(
         "modifiers: [ { stat: calm.value.speed, flat: 1 } ]",
@@ -279,8 +274,8 @@ public sealed class ModifiersTests
         Assert.NotNull(load.Data);
         var sage = load.Data.Find<UnitEntry>("sage");
         Assert.Equal(
-            "calm.value.max flat -1000",
-            Assert.Single(load.Data.OwnTraitsOf(typeof(UnitEntry), sage.Index)!.Modifiers).ToString()
+            "{ stat: calm.value.max, flat: -10 }",
+            Assert.Single(ModifierLines.Texts(load.Data, load.Data.OwnTraitsOf(typeof(UnitEntry), sage.Index)!))
         ); // !: the sage writes `traits`
     }
 
@@ -310,17 +305,25 @@ public sealed class ModifiersTests
         Assert.Contains(
             data.TraitTree("units", "sage")!,
             static l =>
-                l is { Text: "modifier: calm.value.decay percent 50", Source: "orc (factions)", Replaced: false }
+                l
+                    is {
+                        Text: "modifiers: { stat: calm.value.decay, percent: 50 }",
+                        Source: "orc (factions)",
+                        Replaced: false
+                    }
         ); // !: sage is there
     }
 
     [Fact]
-    public void The_builder_refuses_a_modifier_with_both_numbers()
+    public void The_builder_refuses_a_modifier_line_with_no_amount()
     {
         var builder = new GameDataBuilder(LoumGame.Definition);
-        var calm = builder.Stat(builder.Keys<StatData>(["calm.value"])[0]);
+        var calm = builder.StatPath(builder.Stat(builder.Keys<StatData>(["calm.value"])[0]), StatPart.Value);
 
-        Assert.Throws<ArgumentException>(() => builder.Modifier(calm, StatPart.Value, 1, 1));
+        Assert.Equal(
+            "A modifier needs `flat` or `percent`. (Parameter 'lines')",
+            Assert.Throws<ArgumentException>(() => builder.Lines([(new ModifierData { Stat = calm }, 0b1UL)])).Message
+        );
     }
 
     [Fact]
@@ -331,17 +334,19 @@ public sealed class ModifiersTests
         var foreign = new GameDataBuilder(LoumGame.Definition);
         var theirs = foreign.Stat(foreign.Keys<StatData>(["calm.value"])[0]);
 
-        Assert.Throws<ArgumentException>(() => builder.Modifier(theirs, StatPart.Value, 1, 0));
+        Assert.Throws<ArgumentException>(() => builder.StatPath(theirs, StatPart.Value));
     }
 
     [Fact]
-    public void The_builder_refuses_a_modifier_it_didnt_make()
+    public void The_builder_refuses_a_modifier_on_another_builders_stat()
     {
         var builder = new GameDataBuilder(LoumGame.Definition);
         var foreign = new GameDataBuilder(LoumGame.Definition);
-        var theirs = foreign.Modifier(foreign.Stat(foreign.Keys<StatData>(["calm.value"])[0]), StatPart.Value, 1, 0);
+        var theirs = foreign.StatPath(foreign.Stat(foreign.Keys<StatData>(["calm.value"])[0]), StatPart.Value);
 
-        Assert.Throws<ArgumentException>(() => builder.Traits([], [], [theirs]));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Lines([(new ModifierData { Stat = theirs, Amount = new(AmountKind.Flat, 1) }, 0b11UL)])
+        );
     }
 
     [Fact]
@@ -350,7 +355,9 @@ public sealed class ModifiersTests
         var builder = new GameDataBuilder(LoumGame.Definition);
         var calm = builder.Stat(builder.Keys<StatData>(["calm.value"])[0]);
 
-        Assert.Throws<ArgumentException>(() => builder.Modifier(calm, StatPart.Value, Limits.Bound + 1, 0));
+        Assert.Throws<ArgumentException>(() =>
+            builder.Modifiers((calm, StatPart.Value, AmountKind.Flat, Limits.Bound + 1))
+        );
     }
 
     [Fact]

@@ -77,6 +77,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool Single,
         bool Spawns,
         string? KeyedBy,
+        bool Lines,
         string? Scope,
         EquatableArray<string> On,
         EquatableArray<string> Fields,
@@ -129,7 +130,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         var attribute = attributed.Attributes[0];
         var key = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? "";
         bool single = false,
-            spawns = false;
+            spawns = false,
+            lines = false;
         string? keyedBy = null;
         string? scope = null;
         var on = new List<INamedTypeSymbol>();
@@ -141,6 +143,8 @@ public sealed class DataGenerator : IIncrementalGenerator
                 spawns = spawning;
             else if (named.Key == "KeyedBy")
                 keyedBy = named.Value.Value as string;
+            else if (named.Key == "Lines" && named.Value.Value is bool listed)
+                lines = listed;
             else if (named.Key == "Scope")
                 scope = named.Value.Value as string;
             else if (named.Key == "On" && !named.Value.IsNull)
@@ -189,10 +193,16 @@ public sealed class DataGenerator : IIncrementalGenerator
             Report(Diagnostics.SpawnsByHand, place, display);
         }
 
-        if (isTrait && on.Count == 0)
+        // Loum's own traits written in any block (`modifiers`, decision 318) name no section; a game's do.
+        var loums =
+            !type.ContainingNamespace.IsGlobalNamespace
+            && type.ContainingNamespace.ToDisplayString() == "Loum.Authoring";
+        if (isTrait && on.Count == 0 && !loums)
             Report(Diagnostics.NoSections, place, display);
-        if (isTrait && key is "include" or "look" or "modifiers" or "while")
+        if (isTrait && (key is "include" or "look" or "while" || key == "modifiers" && !loums))
             Report(Diagnostics.ReservedTrait, place, display, key);
+        if (lines && keyedBy is not null)
+            Report(Diagnostics.LinesKeyed, place, display);
         foreach (var section in on)
         {
             if (!IsEntrySection(section))
@@ -217,6 +227,10 @@ public sealed class DataGenerator : IIncrementalGenerator
                 Report(Diagnostics.BakeSignature, Place.Of(method, place, token), display);
         }
 
+        // Decision 326: a line trait's lines reach the sim through trait bits, never a Bake.
+        if (lines && hasBake)
+            Report(Diagnostics.LineBake, place, display);
+
         var fields = new List<string>();
         var keys = new Dictionary<string, string>(); // a field's data key → its member, to find two on one key
         foreach (var member in type.GetMembers())
@@ -236,20 +250,28 @@ public sealed class DataGenerator : IIncrementalGenerator
                 Report(Diagnostics.NotAField, at, display, member.Name);
                 continue;
             }
-            var fieldKey = Snake(field.Name);
-            if (!isTrait && !single && fieldKey is "look" or "look_schema" || keys.ContainsKey(fieldKey))
+            // A choice is written with its keys, its enum's members (decision 324); any other field with its name.
+            var fieldKeys = ChoiceKeys(field.Type) ?? [Snake(field.Name)];
+            var taken = fieldKeys.FirstOrDefault(k =>
+                !isTrait && !single && k is "look" or "look_schema" || keys.ContainsKey(k)
+            );
+            if (taken is not null)
             {
                 Report(
                     Diagnostics.KeyTaken,
                     at,
                     display,
                     field.Name,
-                    fieldKey,
-                    keys.TryGetValue(fieldKey, out var other) ? $"{other}'s" : "an entry's look"
+                    taken,
+                    keys.TryGetValue(taken, out var other) ? $"{other}'s" : "an entry's look"
                 );
                 continue;
             }
-            keys.Add(fieldKey, field.Name);
+            foreach (var fieldKey in fieldKeys)
+                keys.Add(fieldKey, field.Name);
+            // Decision 318: a scalar line is the short form of the first field, so that field takes one.
+            if (lines && fields.Count == 0 && !ShortForm(field.Type))
+                Report(Diagnostics.LineFirstField, at, display, field.Name);
             if (FieldCode(field, full, isTrait, single, out var problem, out var target) is { } code)
                 fields.Add(code);
             else if (target is not null)
@@ -271,6 +293,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             single,
             spawns,
             keyedBy,
+            lines,
             scope,
             new EquatableArray<string>([
                 .. on.Select(s => s.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)),
@@ -458,6 +481,50 @@ public sealed class DataGenerator : IIncrementalGenerator
                 ? $"{Ns}Field.Bool<{owner}>(\"{name}\", \"{member}\", {req}, {Set("bool")}, {Get()})"
                 : null;
         }
+        // Decision 322: a stat and its part; required in a line (decision 318), which goes whole when
+        // its stat names nothing.
+        if (IsAuthoring(type, "StatPath"))
+        {
+            return unit is null
+                ? $"{Ns}Field.StatPath<{owner}>(\"{name}\", \"{member}\", {req}, {Set($"{Ns}StatPath")}, {Get()})"
+                : null;
+        }
+        // Decisions 323 and 324: one key among its enum's members, each with its unit.
+        if (
+            type is INamedTypeSymbol { Name: "Choice", TypeArguments.Length: 2 } choice
+            && IsAuthoring(choice, "Choice")
+        )
+        {
+            if (
+                unit is not null
+                || choice.TypeArguments[1].SpecialType != SpecialType.System_Int64
+                || choice.TypeArguments[0] is not INamedTypeSymbol { TypeKind: TypeKind.Enum } kinds
+            )
+            {
+                return null;
+            }
+            var kindName = kinds.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var choiceKeys = new List<string>();
+            foreach (var option in kinds.GetMembers().OfType<IFieldSymbol>().Where(static f => f.HasConstantValue))
+            {
+                if (UnitOf(option) is not { } optionUnit || UnitKindOf(optionUnit) is not { } optionKind)
+                {
+                    problem = Diagnostics.ChoiceUnit;
+                    target = option.Name;
+                    return null;
+                }
+                choiceKeys.Add(
+                    $"new {Ns}ChoiceKey<{kindName}>(\"{Snake(option.Name)}\", {kindName}.{option.Name}, {Ns}UnitKind.{optionKind}, {Bounds(optionUnit)})"
+                );
+            }
+            if (choiceKeys.Count == 0)
+            {
+                problem = Diagnostics.ChoiceEmpty; // no key to write it with
+                target = kinds.Name;
+                return null;
+            }
+            return $"{Ns}Field.Choice<{owner}, {kindName}>(\"{name}\", \"{member}\", {req}, [{string.Join(", ", choiceKeys)}], {Set($"{Ns}Choice<{kindName}, long>")}, {Get()})";
+        }
         // Decisions 276 and 297: a stat by its name, optional (a stat a trait declares is new until
         // the trait comes, and leaves the field unset).
         if (IsAuthoring(type, "Stat"))
@@ -489,6 +556,61 @@ public sealed class DataGenerator : IIncrementalGenerator
 
     private static bool IsAuthoring(ITypeSymbol type, string name) =>
         type.Name == name && type.ContainingNamespace?.ToDisplayString() == "Loum.Authoring";
+
+    // A choice's keys (decision 324): its enum's members in snake_case, an optional choice's too;
+    // null for any other type, and for an enum with no member (refused by FieldCode).
+    private static string[]? ChoiceKeys(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+            type = nullable.TypeArguments[0];
+        if (
+            type is not INamedTypeSymbol { Name: "Choice", TypeArguments.Length: 2 } choice
+            || !IsAuthoring(choice, "Choice")
+            || choice.TypeArguments[0] is not INamedTypeSymbol { TypeKind: TypeKind.Enum } kinds
+        )
+        {
+            return null;
+        }
+        string[] keys =
+        [
+            .. kinds
+                .GetMembers()
+                .OfType<IFieldSymbol>()
+                .Where(static f => f.HasConstantValue)
+                .Select(f => Snake(f.Name)),
+        ];
+        return keys.Length == 0 ? null : keys;
+    }
+
+    // A field a scalar fills, the short form of a line (decision 318): a number, a yes or no, an id, a stat.
+    private static bool ShortForm(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+            type = nullable.TypeArguments[0];
+        return type.SpecialType is SpecialType.System_Int64 or SpecialType.System_Boolean
+            || type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } && IsAuthoring(type, "Id")
+            || IsAuthoring(type, "Stat")
+            || IsAuthoring(type, "StatPath");
+    }
+
+    // The unit attribute on an enum member, when it has one of a number's.
+    private static AttributeData? UnitOf(ISymbol symbol) =>
+        symbol
+            .GetAttributes()
+            .FirstOrDefault(a =>
+                a.AttributeClass?.ContainingNamespace?.ToDisplayString() == "Loum.Authoring"
+                && a.AttributeClass.Name is "CountAttribute" or "PercentAttribute" or "DecimalAttribute"
+            );
+
+    // The UnitKind a number's unit attribute stands for.
+    private static string? UnitKindOf(AttributeData unit) =>
+        unit.AttributeClass?.Name switch
+        {
+            "CountAttribute" => "Integer",
+            "PercentAttribute" => "Percent",
+            "DecimalAttribute" => "Decimal",
+            _ => null,
+        };
 
     private static string Bounds(AttributeData? unit)
     {
@@ -604,6 +726,11 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.ReservedTrait,
         Diagnostics.BadScope,
         Diagnostics.TooManyFields,
+        Diagnostics.LinesKeyed,
+        Diagnostics.LineFirstField,
+        Diagnostics.ChoiceUnit,
+        Diagnostics.ChoiceEmpty,
+        Diagnostics.LineBake,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
@@ -694,7 +821,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
+            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

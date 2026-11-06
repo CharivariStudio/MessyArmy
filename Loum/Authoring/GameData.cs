@@ -643,12 +643,20 @@ public sealed class GameData
         {
             foreach (var shape in TraitShapes)
                 shape.Unbind(own);
-            own.Modifiers.RemoveAll(static m => m.Stat.Shape is null);
-            own.Whiles.RemoveAll(static rule =>
+            own.Whiles.RemoveAll(rule =>
                 rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
                 || rule.Grants.AsValueEnumerable()
-                    .Any(static g => g.Traits.Modifiers.AsValueEnumerable().Any(static m => m.Stat.Shape is null))
+                    .Any(g => TraitShapes.AsValueEnumerable().Any(shape => shape.HasUnbound(g.Traits)))
             );
+            // A kept `while`'s grants: an optional stat field naming none left unset, as in a block.
+            foreach (var rule in own.Whiles)
+            {
+                foreach (var grant in rule.Grants)
+                {
+                    foreach (var shape in TraitShapes)
+                        shape.Unbind(grant.Traits);
+                }
+            }
         }
     }
 
@@ -1232,14 +1240,15 @@ public sealed class GameData
                 foreach (var shape in TraitShapes)
                     shape.Fill(result, part.Expanded.Traits);
             }
-            // Modifiers stack (decision 153), each trait's once, however many paths reach it; so do `while`s.
-            result.Modifiers.AddRange(own.Modifiers);
+            // Lines add up (decisions 153 and 318), each trait's once, however many paths reach it; so do `while`s.
+            AddLines(result, own);
             result.Whiles.AddRange(own.Whiles);
             foreach (var trait in Reached(own))
             {
-                var traits = _traits.GetValueOrDefault((typeof(TraitEntry), trait));
-                result.Modifiers.AddRange(traits?.Modifiers ?? []);
-                result.Whiles.AddRange(traits?.Whiles ?? []);
+                if (_traits.GetValueOrDefault((typeof(TraitEntry), trait)) is not { } traits)
+                    continue;
+                AddLines(result, traits);
+                result.Whiles.AddRange(traits.Whiles);
             }
             own.Expanded = result;
             return (result, origins);
@@ -1336,19 +1345,12 @@ public sealed class GameData
             var expanded = Expand(own, -1, writer).Traits;
             foreach (var shape in TraitShapes)
             {
-                if (
-                    shape.IsOn(section.Type)
-                    || shape.Writes(own).AsValueEnumerable().Any()
-                    || !shape.Writes(expanded).AsValueEnumerable().Any()
-                )
-                {
+                // A line trait's lines too (decision 318): a named trait's marks on a faction.
+                if (shape.IsOn(section.Type) || shape.Has(own) || !shape.Has(expanded))
                     continue;
-                }
                 var from = own
                     .Includes.AsValueEnumerable()
-                    .FirstOrDefault(include =>
-                        shape.Writes(Trait(include.Trait, include.At).Traits).AsValueEnumerable().Any()
-                    );
+                    .FirstOrDefault(include => shape.Has(Trait(include.Trait, include.At).Traits));
                 error(from.At, $"`{traitTable.Keys[from.Trait]}` gives `{shape.Key}`, which isn't on `{section.Key}`.");
             }
             return expanded;
@@ -1378,8 +1380,8 @@ public sealed class GameData
                     shape.Fill(held, entry);
                     shape.Fill(held, level);
                 }
-                held.Modifiers.AddRange(entry.Modifiers);
-                held.Modifiers.AddRange(level.Modifiers);
+                AddLines(held, entry);
+                AddLines(held, level);
                 held.Whiles.AddRange(entry.Whiles);
                 held.Whiles.AddRange(level.Whiles);
                 own.Expanded = held;
@@ -1447,7 +1449,7 @@ public sealed class GameData
                         {
                             error(
                                 at,
-                                $"`{shown}`'s `{path}` needs `{field}`: no level of its chain writes it (decision 292)."
+                                $"`{shown}`'s `{path}` needs {field}: no level of its chain writes it (decision 292)."
                             );
                         }
                     }
@@ -1477,7 +1479,9 @@ public sealed class GameData
         CheckFlicker(error);
 
         // Decision 154: a zone's trait comes and goes in play, and no trait declared in C# can yet (a
-        // stat's columns appearing is a table move); `modifiers` can. Through its includes too.
+        // stat's columns appearing is a table move); a line trait can (decision 318), its lines
+        // coming and going with the trait, so `Writes`, which skips lines, is what's checked. Through
+        // its includes too.
         var places = Places.GetValueOrDefault(typeof(TraitEntry));
         for (var trait = 0; trait < traitTable.Keys.Count; trait++)
         {
@@ -1489,7 +1493,7 @@ public sealed class GameData
                 {
                     error(
                         places?[trait] ?? default,
-                        $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+                        $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds line traits (`modifiers`) for now."
                     );
                 }
             }
@@ -1668,7 +1672,7 @@ public sealed class GameData
             {
                 error(
                     at,
-                    $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers`, and stats to its subject (decision 305), for now."
+                    $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which can't be gained in play yet (decision 154): a `while` grants traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now."
                 );
             }
         }
@@ -2002,13 +2006,14 @@ public sealed class GameData
             if (holders.Count == 0)
                 continue;
             var who = HoldersText(section, index);
-            own.Modifiers.RemoveAll(modifier =>
+            own.RemoveLines<ModifierData>(line =>
             {
-                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, modifier.Stat, gains)))
+                var stat = line.Data.Stat.Stat;
+                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
                     return false;
                 unbound(
-                    modifier.At,
-                    $"`{modifier.Text(design: true)}`: `{modifier.Stat}` is on no unit {who}: it can never apply (decision 307). This modifier is left out (decision 281)."
+                    line.At,
+                    $"`{ModifiersText(line)}`: `{stat}` is on no unit {who}: it can never apply (decision 307). This modifier is left out (decision 281)."
                 );
                 return true;
             });
@@ -2057,13 +2062,14 @@ public sealed class GameData
         {
             if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
                 continue; // another receiver: not evaluated yet (decision 242)
-            foreach (var modifier in grant.Traits.Modifiers)
+            foreach (var line in grant.Traits.LinesOf<ModifierData>())
             {
-                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, modifier.Stat, gains)))
+                var stat = line.Data.Stat.Stat;
+                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
                     continue;
                 unbound(
                     rule.At,
-                    $"`{text}`: its grant's `{modifier.Text(design: true)}` is on a stat no unit {who} holds, `{modifier.Stat}`: it can never apply (decision 307). {DataReader.LeftOutWhile} is left out (decision 281)."
+                    $"`{text}`: its grant's `{ModifiersText(line)}` is on a stat no unit {who} holds, `{stat}`: it can never apply (decision 307). {DataReader.LeftOutWhile} is left out (decision 281)."
                 );
                 return true;
             }
@@ -2216,11 +2222,22 @@ public sealed class GameData
     }
 
     // A modifier on the value of `stat`, a resolved stat (two unresolved ones aren't one).
-    private static bool OnValueOf(Modifier modifier, Stat stat) =>
+    private static bool OnValueOf(in ModifierData modifier, Stat stat) =>
         modifier.Part == StatPart.Value
-        && modifier.Stat.Shape is { } trait
+        && modifier.Stat.Stat.Shape is { } trait
         && trait == stat.Shape
-        && modifier.Stat.Index == stat.Index;
+        && modifier.Stat.Stat.Index == stat.Index;
+
+    // Decision 325: a modifier line as people read it, `modifiers: { stat: hunger.value, flat: -20 }`.
+    private string ModifiersText((ModifierData Data, ulong Written, SourceRange At) line) =>
+        $"{ModifierData.Trait.Key}: {ModifierData.Trait.LineText(in line.Data, line.Written, this)}";
+
+    // Adds every line trait's lines `from` writes to `into`'s (decisions 153 and 318).
+    private void AddLines(TraitsData into, TraitsData from)
+    {
+        foreach (var shape in TraitShapes)
+            shape.AddLines(into, from);
+    }
 
     // The message for a leaf of `rule` that would flicker on `holder`; null when it doesn't.
     private string? Flicker(WhileRule rule, ConditionOp op, bool negated, Holder holder)
@@ -2235,7 +2252,7 @@ public sealed class GameData
             (Type Section, int Index)? at = holder.Entry;
             while (at is { } level)
             {
-                foreach (var modifier in TraitsOf(level.Section, level.Index)?.Modifiers ?? [])
+                foreach (var (modifier, _, _) in TraitsOf(level.Section, level.Index)?.LinesOf<ModifierData>() ?? [])
                 {
                     if (OnValueOf(modifier, sw.Stat))
                     {
@@ -2252,7 +2269,7 @@ public sealed class GameData
             {
                 if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
                     continue;
-                foreach (var modifier in grant.Traits.Modifiers)
+                foreach (var (modifier, _, _) in grant.Traits.LinesOf<ModifierData>())
                 {
                     if (OnValueOf(modifier, sw.Stat))
                     {
@@ -2267,7 +2284,7 @@ public sealed class GameData
             {
                 if (holder.Traits.Contains(trait))
                     continue; // its chain has it already: granting it adds nothing (decision 219)
-                foreach (var modifier in OwnTraitsOf(typeof(TraitEntry), trait)?.Modifiers ?? [])
+                foreach (var (modifier, _, _) in OwnTraitsOf(typeof(TraitEntry), trait)?.LinesOf<ModifierData>() ?? [])
                 {
                     if (OnValueOf(modifier, sw.Stat))
                     {
@@ -2433,17 +2450,28 @@ public sealed class GameData
     internal string AllOf(Type section) => $"all {Shape(section).Key}";
 
     /// <summary>
-    /// The modifiers a holding <c>while</c>'s grants to the unit write themselves, one line each,
-    /// from <paramref name="source"/>. Grants to another receiver aren't the unit's: not listed.
+    /// The lines a holding <c>while</c>'s grants to the unit write themselves (decision 325), one
+    /// each, from <paramref name="source"/>. Grants to another receiver aren't the unit's: not listed.
     /// </summary>
-    internal static IEnumerable<TraitLine> GrantModifierLines(WhileRule rule, string source)
+    internal IEnumerable<TraitLine> GrantLines(WhileRule rule, string source)
     {
         foreach (var grant in rule.Grants)
         {
             if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
                 continue;
-            foreach (var modifier in grant.Traits.Modifiers)
-                yield return new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], false);
+            foreach (var line in LineTexts(grant.Traits, source, repeat: false))
+                yield return line;
+        }
+    }
+
+    // Decision 325: each line of every line trait a block writes, as written, from `source`; lines
+    // add up, so none is ever replaced (a repeated block's are marked so).
+    private IEnumerable<TraitLine> LineTexts(TraitsData traits, string source, bool repeat)
+    {
+        foreach (var shape in TraitShapes)
+        {
+            foreach (var (text, _) in shape.LineTexts(traits, this))
+                yield return new TraitLine($"{shape.Key}: {text}", source, [], repeat);
         }
     }
 
@@ -2533,9 +2561,8 @@ public sealed class GameData
             lines.Add(new TraitLine(text, source, [], before.Contains(label) || here.Contains(label)));
             here.Add(label);
         }
-        // Modifiers stack (decision 153): never replaced.
-        foreach (var modifier in traits.Modifiers)
-            lines.Add(new TraitLine($"modifier: {modifier.Text(design: true)}", source, [], repeat));
+        // Lines add up (decisions 153 and 318): never replaced.
+        lines.AddRange(LineTexts(traits, source, repeat));
         // Decision 196: each `while`, its grants below it (they're held only while it's true: never replacing).
         foreach (var rule in traits.Whiles)
         {
@@ -2583,6 +2610,8 @@ public sealed class GameData
         var lines = new List<(string, string)>();
         foreach (var shape in TraitShapes)
         {
+            if (shape.Lines)
+                continue; // decision 325: a line each, not a line per field
             var dump = new DataDump(this, design: true); // decision 226: what people read
             shape.Dump(traits, shape.Key, dump);
             var items = new List<(string Path, string Value)>();

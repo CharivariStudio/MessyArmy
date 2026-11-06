@@ -17,7 +17,6 @@ public sealed class GameDataBuilder
     private readonly Dictionary<Type, SectionTable> _tables = [];
     private readonly Dictionary<Type, TraitKeys> _keys = [];
     private readonly HashSet<Stat> _stats = new(ReferenceEqualityComparer.Instance); // the stats Stat handed out
-    private readonly HashSet<Modifier> _modifiers = new(ReferenceEqualityComparer.Instance); // those Modifier made
     private readonly HashSet<ConditionOp> _ops = new(ReferenceEqualityComparer.Instance); // the condition operations made
     private readonly HashSet<WhileScope> _scopes = new(ReferenceEqualityComparer.Instance); // the scopes made, beside Self and Type
     private readonly HashSet<WhileRule> _whiles = new(ReferenceEqualityComparer.Instance); // those While made
@@ -362,8 +361,9 @@ public sealed class GameDataBuilder
 
     /// <summary>One block of a <c>while</c>'s grants (decision 212): what <paramref name="receiver"/> holds while it's true.</summary>
     /// <exception cref="ArgumentException">
-    /// The receiver or the grants aren't this builder's, or the grants hold a trait declared in C# or
-    /// a <c>while</c> (decision 154: what can be gained in play is modifiers and named traits).
+    /// The receiver or the grants aren't this builder's, or the grants hold a trait declared in C#
+    /// other than a line trait, or a <c>while</c> (decisions 154 and 318: what can be gained in play
+    /// is line traits, as modifiers, and named traits).
     /// </exception>
     public WhileGrant Grant(WhileScope receiver, TraitBlock grants)
     {
@@ -376,7 +376,7 @@ public sealed class GameDataBuilder
         )
         {
             throw new ArgumentException(
-                "A `while` grants modifiers and named traits (decision 154): no trait declared in C#, no `while`.",
+                "A `while` grants line traits, as modifiers, and named traits (decisions 154 and 318): no other trait declared in C#, no `while`.",
                 nameof(grants)
             );
         }
@@ -487,47 +487,27 @@ public sealed class GameDataBuilder
         return value;
     }
 
-    /// <summary>A modifier (decision 152): <paramref name="flat"/> in sim units, or <paramref name="percent"/>, not both.</summary>
-    /// <exception cref="ArgumentException">The stat isn't this builder's, both numbers are set, or one is past ±<see cref="Ecs.Limits.Bound"/>.</exception>
-    public Modifier Modifier(Stat stat, StatPart part, long flat, long percent)
+    /// <summary>A stat and its part (decision 322), for a field naming one, as a modifier's <c>stat</c>.</summary>
+    /// <exception cref="ArgumentException">The stat isn't this builder's.</exception>
+    public StatPath StatPath(Stat stat, StatPart part)
     {
         ArgumentNullException.ThrowIfNull(stat);
         Open();
         if (!_stats.Contains(stat))
             throw new ArgumentException("The stat isn't this builder's: make it with its Stat.", nameof(stat));
-        if (flat != 0 && percent != 0)
-            throw new ArgumentException("A modifier is `flat` or `percent`, one of them.", nameof(percent));
-        if (flat is > Ecs.Limits.Bound or < -Ecs.Limits.Bound || percent is > Ecs.Limits.Bound or < -Ecs.Limits.Bound)
-        {
-            throw new ArgumentException(
-                $"A modifier's numbers stay within ±{Ecs.Limits.Bound} (decision 151): {flat}, {percent}.",
-                nameof(flat)
-            );
-        }
-
-        var modifier = new Modifier(stat, part, flat, percent);
-        _modifiers.Add(modifier);
-        return modifier;
+        return new StatPath(stat, part);
     }
 
     /// <summary>
-    /// An entry's traits, the named traits it includes (decision 165) and its modifiers (decision
-    /// 152), in the order written.
+    /// An entry's traits, the named traits it includes (decision 165) and its conditional traits
+    /// (decision 196), in the order written; its modifiers among its traits, a line trait's
+    /// (decision 318).
     /// </summary>
-    /// <exception cref="ArgumentException">A trait is there twice, or a named trait isn't this builder's.</exception>
-    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, Modifier[] modifiers) =>
-        Traits(traits, include, modifiers, []);
-
-    /// <summary>
-    /// An entry's traits, the named traits it includes (decision 165), its modifiers (decision 152)
-    /// and its conditional traits (decision 196), in the order written.
-    /// </summary>
-    /// <exception cref="ArgumentException">A trait is there twice, or a named trait, a modifier or a <c>while</c> isn't this builder's.</exception>
-    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, Modifier[] modifiers, WhileRule[] whiles)
+    /// <exception cref="ArgumentException">A trait is there twice, or a named trait or a <c>while</c> isn't this builder's.</exception>
+    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, WhileRule[] whiles)
     {
         ArgumentNullException.ThrowIfNull(traits);
         ArgumentNullException.ThrowIfNull(include);
-        ArgumentNullException.ThrowIfNull(modifiers);
         ArgumentNullException.ThrowIfNull(whiles);
         Open();
         var built = new TraitsData { Owner = this };
@@ -537,18 +517,6 @@ public sealed class GameDataBuilder
                 throw new ArgumentException("A `while` isn't this builder's: make it with its While.", nameof(whiles));
         }
         built.Whiles.AddRange(whiles);
-        foreach (var modifier in modifiers)
-        {
-            if (modifier is null || !_modifiers.Contains(modifier))
-            {
-                throw new ArgumentException(
-                    "A modifier isn't this builder's: make it with its Modifier.",
-                    nameof(modifiers)
-                );
-            }
-        }
-
-        built.Modifiers.AddRange(modifiers);
         foreach (var trait in include)
         {
             Own(trait);
@@ -561,7 +529,7 @@ public sealed class GameDataBuilder
             if (!ReferenceEquals(trait.Owner, this))
             {
                 throw new ArgumentException(
-                    $"{trait.Type.Name} isn't this builder's: make it with its Trait or Keyed.",
+                    $"{trait.Type.Name} isn't this builder's: make it with its Trait, Keyed or Lines.",
                     nameof(traits)
                 );
             }
@@ -638,6 +606,57 @@ public sealed class GameDataBuilder
             {
                 var trait = new TraitValues<T>(keyed: true);
                 trait.SetItems(items);
+                traits.Add(trait);
+            }
+        );
+    }
+
+    /// <summary>A line trait's lines (decision 318), in the order given, each with the fields it writes.</summary>
+    /// <exception cref="ArgumentException">A field names an id or a stat that isn't this builder's, a bit names no field, or a line leaves out a required field.</exception>
+    public BakedTrait Lines<T>((T Data, ulong Written)[] lines)
+        where T : struct, ITraitData<T>
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        Open();
+        Declared<T>();
+        if (!T.Shape.Lines)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` isn't written as lines: give it with Trait or Keyed."
+            );
+        }
+        if (lines.Length == 0)
+        {
+            throw new ArgumentException(
+                $"`{T.Shape.Key}` takes one line at least: a block writing none holds none of the trait (decision 318).",
+                nameof(lines)
+            );
+        }
+        foreach (var (data, written) in lines)
+        {
+            OwnsIds(in data, T.Shape.TypedFields, T.Shape.Key);
+            Fields<T>(written, nameof(lines));
+            // A line is whole as written (decision 318): no level above gives what it leaves out.
+            for (var f = 0; f < T.Shape.TypedFields.Count; f++)
+            {
+                var field = T.Shape.TypedFields[f];
+                if (field.Required && ((written & (1UL << f)) == 0 || !field.IsSet(in data)))
+                {
+                    throw new ArgumentException($"A {T.Shape.LineNoun} needs {field.Wanted}.", nameof(lines));
+                }
+            }
+        }
+        (T Data, ulong Written, SourceRange At)[] given =
+        [
+            .. lines.AsValueEnumerable().Select(static l => (l.Data, l.Written, default(SourceRange))),
+        ];
+        return new BakedTrait(
+            this,
+            typeof(T),
+            traits =>
+            {
+                var trait = new TraitValues<T>(keyed: false);
+                trait.Lines.AddRange(given);
                 traits.Add(trait);
             }
         );
@@ -726,21 +745,27 @@ public sealed class GameDataBuilder
         }
     }
 
-    // Every id a value's fields hold is this builder's: data built from literals never names another load.
+    // Every id a value's fields hold is this builder's: data built from literals never names another
+    // load; and what a field bounds stays within them (decision 151).
     private void OwnsIds<T>(in T value, IReadOnlyList<FieldShape<T>> fields, string what)
         where T : struct
     {
         foreach (var field in fields)
         {
+            if (field.Refusal(in value) is { } why)
+                throw new ArgumentException($"`{what}.{field.Name}`: {why}", nameof(value));
             if (
                 !field.IdsOwned(
                     in value,
-                    (section, index, id) => _tables.TryGetValue(section, out var table) && table.Owns(index, id)
+                    (section, index, id) =>
+                        section == typeof(StatData)
+                            ? id is Stat stat && _stats.Contains(stat)
+                            : _tables.TryGetValue(section, out var table) && table.Owns(index, id)
                 )
             )
             {
                 throw new ArgumentException(
-                    $"`{what}.{field.Name}` names an id that isn't this builder's.",
+                    $"`{what}.{field.Name}` names an id or a stat that isn't this builder's.",
                     nameof(value)
                 );
             }

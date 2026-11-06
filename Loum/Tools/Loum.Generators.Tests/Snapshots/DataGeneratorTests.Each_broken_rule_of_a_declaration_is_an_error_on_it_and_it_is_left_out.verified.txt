@@ -93,12 +93,12 @@
     },
     {
       Location: File0.cs: (22,70)-(22,81),
-      Message: IncludeData declares the trait `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+      Message: IncludeData declares the trait `include`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
         Title: A trait isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -119,12 +119,12 @@
     },
     {
       Location: File0.cs: (23,67)-(23,75),
-      Message: LookData declares the trait `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+      Message: LookData declares the trait `look`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
         Title: A trait isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -145,12 +145,12 @@
     },
     {
       Location: File0.cs: (24,72)-(24,85),
-      Message: ModifiersData declares the trait `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+      Message: ModifiersData declares the trait `modifiers`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
         Title: A trait isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -353,12 +353,12 @@
     },
     {
       Location: File0.cs: (25,68)-(25,77),
-      Message: WhileData declares the trait `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+      Message: WhileData declares the trait `while`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
         Title: A trait isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

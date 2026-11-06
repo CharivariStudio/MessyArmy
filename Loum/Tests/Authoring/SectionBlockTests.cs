@@ -62,10 +62,7 @@ public sealed class SectionBlockTests
     }
 
     private static string[] Modifiers(GameData data, string unit) =>
-        data.TraitsOf(typeof(UnitEntry), data.Find<UnitEntry>(unit).Index)!
-            .Modifiers.AsValueEnumerable()
-            .Select(static m => m.Text(design: true))
-            .ToArray(); // !: every unit holds the block
+        ModifierLines.Texts(data, data.TraitsOf(typeof(UnitEntry), data.Find<UnitEntry>(unit).Index)!); // !: every unit holds the block
 
     [Fact]
     public void An_entrys_own_trait_wins_over_its_sections_block_which_wins_over_its_is_chain()
@@ -91,7 +88,7 @@ public sealed class SectionBlockTests
     public void An_entry_writing_no_traits_holds_its_sections_block()
     {
         Assert.True(Loaded.Entry(Loaded.Find<UnitEntry>("shaman")).Traits.Has<StatData>());
-        Assert.Empty(Loaded.OwnTraitsOf(typeof(UnitEntry), Loaded.Find<UnitEntry>("shaman").Index)!.Modifiers); // !: it writes `traits: {}`
+        Assert.Empty(ModifierLines.Of(Loaded.OwnTraitsOf(typeof(UnitEntry), Loaded.Find<UnitEntry>("shaman").Index)!)); // !: it writes `traits: {}`
     }
 
     [Fact]
@@ -129,9 +126,9 @@ public sealed class SectionBlockTests
                 .Select(static l => (l.Text, l.Source, l.Replaced))
                 .ToArray()
         );
-        Assert.Single(tree, static l => l.Text == "modifier: calm.value flat 1");
-        Assert.Empty(data.TraitsOf(typeof(TemplateEntry), a.Index)!.Modifiers); // !: every entry holds traits; the block is `b`'s
-        Assert.Single(data.TraitsOf(typeof(TemplateEntry), data.Find<TemplateEntry>("b").Index)!.Modifiers); // !: written
+        Assert.Single(tree, static l => l.Text == "modifiers: { stat: calm.value, flat: 1 }");
+        Assert.Empty(ModifierLines.Of(data.TraitsOf(typeof(TemplateEntry), a.Index)!)); // !: every entry holds traits; the block is `b`'s
+        Assert.Single(ModifierLines.Of(data.TraitsOf(typeof(TemplateEntry), data.Find<TemplateEntry>("b").Index)!)); // !: written
     }
 
     [Fact]
@@ -147,8 +144,8 @@ public sealed class SectionBlockTests
     [Fact]
     public void Modifiers_of_the_entry_and_its_sections_block_add_up()
     {
-        Assert.Equal(["grit.value flat 2", "calm.value flat 1"], Modifiers(Loaded, "grunt"));
-        Assert.Equal(["calm.value flat 1"], Modifiers(Loaded, "shaman"));
+        Assert.Equal(["{ stat: grit.value, flat: 2 }", "{ stat: calm.value, flat: 1 }"], Modifiers(Loaded, "grunt"));
+        Assert.Equal(["{ stat: calm.value, flat: 1 }"], Modifiers(Loaded, "shaman"));
     }
 
     [Fact]
@@ -285,7 +282,7 @@ public sealed class SectionBlockTests
         );
         Assert.Contains(new TraitLine("grit.stats.value.start: 20", "all units", [], false), grunt);
         Assert.Contains(new TraitLine("calm.stats.value.start: 10", "all units", [], true), grunt);
-        Assert.Contains(new TraitLine("modifier: calm.value flat 1", "all units", [], false), shaman);
+        Assert.Contains(new TraitLine("modifiers: { stat: calm.value, flat: 1 }", "all units", [], false), shaman);
         Assert.Contains(new TraitLine("mobile.speed: 4", "all units", [], false), shaman);
         Assert.Contains(new TraitLine("mobile.speed: 2", "brute (families)", [], true), shaman); // the block replaces it
     }
@@ -297,6 +294,10 @@ public sealed class SectionBlockTests
 
         Assert.Contains("units[traits]:\n", dump, StringComparison.Ordinal);
         Assert.Contains("units[traits].mobile.speed: 4\n", dump, StringComparison.Ordinal);
-        Assert.Contains("units[traits].modifiers: calm.value flat 100\n", dump, StringComparison.Ordinal);
+        Assert.Contains(
+            "units[traits].modifiers:\nunits[traits].modifiers[0]:\nunits[traits].modifiers[0].stat: calm.value\nunits[traits].modifiers[0].flat: 100\n",
+            dump,
+            StringComparison.Ordinal
+        );
     }
 }

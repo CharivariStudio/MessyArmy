@@ -34,11 +34,10 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
     private const string LookField = "a field of the section's `look_schema`";
 
     // The reader's grammar beyond the declarations (DataReader): a block's keys, a `while`, a
-    // grant, a modifier, a condition, and a scope's own words (decision 205).
-    private static readonly string[] BlockKeys = [DataReader.Include, DataReader.Modifiers, DataReader.While];
+    // grant, a condition, and a scope's own words (decision 205). A modifier is a trait's line (decision 318).
+    private static readonly string[] BlockKeys = [DataReader.Include, DataReader.While];
     private static readonly string[] WhileKeys = ["when", "grants"];
-    private static readonly string[] GrantKeys = ["scope", DataReader.Include, DataReader.Modifiers, "stacks"];
-    private static readonly string[] ModifierKeys = ["stat", "flat", "percent"];
+    private static readonly string[] GrantKeys = ["scope", DataReader.Include, "stacks"];
     private static readonly string[] ConditionKeys =
     [
         "has",
@@ -185,9 +184,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             if (valueOf is null)
             {
                 foreach (var field in fields)
-                    items.Add(FieldItem(owner, field));
+                    items.AddRange(FieldItems(owner, field));
             }
-            else if (fields.AsValueEnumerable().FirstOrDefault(f => f.Name == valueOf) is { } field)
+            else if (
+                fields.AsValueEnumerable().FirstOrDefault(f => f.Names.AsValueEnumerable().Contains(valueOf)) is
+                { } field
+            )
             {
                 Value(field, items);
             }
@@ -195,8 +197,13 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         }
         if (rest.Length != 1 || valueOf is not null)
             return;
-        if (fields.AsValueEnumerable().FirstOrDefault(f => f.Name == rest[0]) is not { } inside)
+        if (
+            fields.AsValueEnumerable().FirstOrDefault(f => f.Names.AsValueEnumerable().Contains(rest[0]))
+            is not { } inside
+        )
+        {
             return;
+        }
         // `recruits: { gob` is a map keyed by ids; `decay: { am` a rate's own keys.
         if (inside.Target is { } target)
             items.AddRange(Ids(target));
@@ -209,7 +216,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         if (field.Target is { } target)
             items.AddRange(Ids(target));
         else if (field.IsStat)
-            items.AddRange(Stats(parts: false));
+            items.AddRange(Stats(parts: field.TakesParts));
     }
 
     // A named trait is written flat (decision 167): its traits beside its `look`, any trait, and its
@@ -253,7 +260,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 foreach (var trait in shapes.TraitShapes)
                 {
                     // `stats` is a named trait's for now (decisions 296 and 304): offered as its own key.
-                    if (trait.Type != typeof(StatData) && (on is null || trait.On.AsValueEnumerable().Contains(on)))
+                    if (trait.Type != typeof(StatData) && (on is null || trait.IsOn(on)))
                         items.Add(TraitItem(trait));
                 }
                 foreach (var key in BlockKeys)
@@ -277,9 +284,6 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         {
             case DataReader.Include:
                 items.AddRange(Traits(zones: false));
-                return;
-            case DataReader.Modifiers:
-                Modifier(rest[1..], valueOf, items);
                 return;
             case DataReader.While:
                 While(rest[1..], valueOf, items);
@@ -333,21 +337,6 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         Fields(shape.Type, shape.Fields, fields, valueOf, items);
     }
 
-    private void Modifier(string[] rest, string? valueOf, List<CompletionItem> items)
-    {
-        if (rest.Length != 0)
-            return;
-        if (valueOf is null)
-        {
-            foreach (var key in ModifierKeys)
-                items.Add(Keyword(key, key == "stat" ? "the stat it changes" : $"a {key} change"));
-        }
-        else if (valueOf == "stat")
-        {
-            items.AddRange(Stats(parts: true));
-        }
-    }
-
     private void While(string[] rest, string? valueOf, List<CompletionItem> items)
     {
         if (rest.Length == 0)
@@ -372,6 +361,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             {
                 foreach (var key in GrantKeys)
                     items.Add(Keyword(key, key == "scope" ? "who gets it (decision 212)" : BlockKeyDetail(key)));
+                // Decisions 154 and 318: what a grant gains in play, a line trait's lines.
+                foreach (var trait in shapes.TraitShapes)
+                {
+                    if (trait.Lines)
+                        items.Add(TraitItem(trait));
+                }
             }
             else if (valueOf == "scope")
             {
@@ -385,8 +380,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         }
         if (rest[1] == DataReader.Include)
             items.AddRange(Traits(zones: false));
-        else if (rest[1] == DataReader.Modifiers)
-            Modifier(rest[2..], valueOf, items);
+        else if (Trait(rest[1]) is { Lines: true } lines)
+            Fields(lines.Type, lines.Fields, rest[2..], valueOf, items);
     }
 
     // `{ has: furious }`, `{ min: satisfied, max: happy }`, `{ is: factions.goblin }`, nested in `not` and `any`.
@@ -447,7 +442,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         return items;
     }
 
-    // `hunger.value`: a named trait's stat, by its trait and its name (decisions 276 and 304); with its parts for a modifier.
+    // `hunger.value`: a named trait's stat, by its trait and its name (decisions 276 and 304); with its parts for a StatPath (decision 322).
     private List<CompletionItem> Stats(bool parts)
     {
         var items = new List<CompletionItem>();
@@ -510,7 +505,6 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         key switch
         {
             DataReader.Include => "named traits it includes (decision 165)",
-            DataReader.Modifiers => "modifiers of stats (decision 152)",
             _ => "conditional traits (decision 196)",
         };
 
@@ -533,8 +527,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             .Select(type => Section(type)?.Key ?? type.Name)
             .Select(static key => $"`{key}`")
             .JoinToString(", ");
-        var detail = trait.KeyedBy is { } by ? $"a trait, one entry per {by}" : "a trait";
-        var notes = new List<string> { $"On {on}." };
+        var detail =
+            trait.KeyedBy is { } by ? $"a trait, one entry per {by}"
+            : trait.Lines ? $"a trait, a list of {trait.LineNoun}s that add up (decision 318)"
+            : "a trait";
+        var notes = new List<string> { trait.On.Count == 0 ? "In any block." : $"On {on}." };
         if (!trait.Bakes)
             notes.Add("No `Bake` yet: read and checked, not in the sim (decision 108).");
         if (docs.Of(trait.Type) is { Length: > 0 } doc)
@@ -544,11 +541,15 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
 
     private SectionShape? Section(Type type) => shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Type == type);
 
-    private CompletionItem FieldItem(Type owner, FieldShape field) =>
-        new(
-            field.Name,
-            CompletionKind.Field,
-            field.Required ? field.Kind : $"{field.Kind} (optional)",
-            docs.Of(owner, field.Member)
-        );
+    // A field's key, or each of a choice's (decision 324).
+    private CompletionItem[] FieldItems(Type owner, FieldShape field) =>
+        field
+            .Names.AsValueEnumerable()
+            .Select(key => new CompletionItem(
+                key,
+                CompletionKind.Field,
+                field.Required ? field.Kind : $"{field.Kind} (optional)",
+                docs.Of(owner, field.Member)
+            ))
+            .ToArray();
 }

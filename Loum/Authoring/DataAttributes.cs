@@ -61,9 +61,16 @@ public sealed class TraitDataAttribute(string key) : Attribute
 
     /// <summary>
     /// The sections the trait may appear in, by their entry types (decision 95); anywhere else it's
-    /// reported as new. At least one.
+    /// reported as new. At least one, but for Loum's own traits written in any block (<c>modifiers</c>).
     /// </summary>
     public Type[] On { get; set; } = [];
+
+    /// <summary>
+    /// True for a line trait (decisions 317 and 318): a list, each item the struct (a scalar item
+    /// the short form of its first field), every level's lines adding up where other traits merge
+    /// field by field, <c>modifiers: [ { stat: happiness.value, flat: -20 } ]</c>. Never keyed.
+    /// </summary>
+    public bool Lines { get; set; }
 }
 
 /// <summary>A whole number written as is (counts, health, points): <c>x 1</c>.</summary>

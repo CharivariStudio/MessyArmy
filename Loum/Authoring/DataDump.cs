@@ -76,9 +76,6 @@ internal sealed class DataDump(GameData data, bool design)
                     .JoinToString(", ")
             );
         }
-        var modifiers = traits.Modifiers.AsValueEnumerable().Select(m => m.Text(Design)).JoinToString("; ");
-        if (modifiers.Length > 0)
-            Line($"{path}.modifiers", modifiers);
         // Decision 196: each `while` in one line, as the data writes it, then each grants block with its scope (decision 212).
         for (var i = 0; i < traits.Whiles.Count; i++)
         {

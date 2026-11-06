@@ -136,13 +136,13 @@ public sealed class UnboundTests
 
         Assert.Equal(
             [
-                "`hunger.value flat 5`: `hunger.value` is on no unit below `skeleton (units)`: it can never apply (decision 307). This modifier is left out (decision 281).",
-                "`hunger.value.max flat 1`: `hunger.value` is on no unit below `skeleton (units)`: it can never apply (decision 307). This modifier is left out (decision 281).",
+                "`modifiers: { stat: hunger.value, flat: 5 }`: `hunger.value` is on no unit below `skeleton (units)`: it can never apply (decision 307). This modifier is left out (decision 281).",
+                "`modifiers: { stat: hunger.value.max, flat: 1 }`: `hunger.value` is on no unit below `skeleton (units)`: it can never apply (decision 307). This modifier is left out (decision 281).",
             ],
             Messages(load, Severity.Warning)
         );
         var data = Loaded(load);
-        Assert.Empty(Own(data, typeof(UnitEntry), data.Find<UnitEntry>("skeleton").Index).Modifiers);
+        Assert.Empty(ModifierLines.Of(Own(data, typeof(UnitEntry), data.Find<UnitEntry>("skeleton").Index)));
     }
 
     [Fact]
@@ -156,12 +156,12 @@ public sealed class UnboundTests
 
         Assert.Equal(
             [
-                "`hunger.value flat 1`: `hunger.value` is on no unit with `fury`: it can never apply (decision 307). This modifier is left out (decision 281).",
+                "`modifiers: { stat: hunger.value, flat: 1 }`: `hunger.value` is on no unit with `fury`: it can never apply (decision 307). This modifier is left out (decision 281).",
             ],
             Messages(load, Severity.Warning)
         );
         var data = Loaded(load);
-        Assert.Empty(Own(data, typeof(TraitEntry), data.Find<TraitEntry>("fury").Index).Modifiers);
+        Assert.Empty(ModifierLines.Of(Own(data, typeof(TraitEntry), data.Find<TraitEntry>("fury").Index)));
     }
 
     [Fact]
@@ -189,13 +189,13 @@ public sealed class UnboundTests
         Assert.Equal(
             [
                 "`when { stat: ghost.value, below: 5 }`: `ghost.value` is on no unit below `brute (families)`: this threshold can never be true (decision 220). This `while` is left out (decision 281).",
-                "`rager.rage.decay percent 50`: `rager.rage` is on no unit below `brute (families)`: it can never apply (decision 307). This modifier is left out (decision 281).",
+                "`modifiers: { stat: rager.rage.decay, percent: 50 }`: `rager.rage` is on no unit below `brute (families)`: it can never apply (decision 307). This modifier is left out (decision 281).",
             ],
             Messages(load, Severity.Warning)
         );
         var data = Loaded(load);
         var brute = Own(data, typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index);
-        Assert.Equal((0, 0), (brute.Whiles.Count, brute.Modifiers.Count));
+        Assert.Equal((0, 0), (brute.Whiles.Count, ModifierLines.Of(brute).Length));
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class UnboundTests
 
         Assert.Equal(
             [
-                "`when { has: fury }`: its grant's `hunger.value flat 1` is on a stat no unit below `skeleton (units)` holds, `hunger.value`: it can never apply (decision 307). This `while` is left out (decision 281).",
+                "`when { has: fury }`: its grant's `modifiers: { stat: hunger.value, flat: 1 }` is on a stat no unit below `skeleton (units)` holds, `hunger.value`: it can never apply (decision 307). This `while` is left out (decision 281).",
             ],
             Messages(load, Severity.Warning)
         );
@@ -271,7 +271,7 @@ public sealed class UnboundTests
 
         Assert.Empty(Messages(load, Severity.Warning));
         var data = Loaded(load);
-        Assert.Single(Own(data, typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index).Modifiers);
+        Assert.Single(ModifierLines.Of(Own(data, typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index)));
     }
 
     [Fact]
@@ -301,12 +301,14 @@ public sealed class UnboundTests
             new UnitEntry
             {
                 Is = factions[0],
-                Traits = builder.Traits([], [], [builder.Modifier(builder.Stat(stats[0]), StatPart.Value, 100, 0)]),
+                Traits = builder.Traits([
+                    builder.Modifiers((builder.Stat(stats[0]), StatPart.Value, AmountKind.Flat, 100)),
+                ]),
             }
         );
 
         Assert.StartsWith(
-            "`hunger.value flat 1`: `hunger.value` is on no unit below `skeleton (units)`",
+            "`modifiers: { stat: hunger.value, flat: 1 }`: `hunger.value` is on no unit below `skeleton (units)`",
             Assert.Throws<InvalidOperationException>(builder.Build).Message,
             StringComparison.Ordinal
         );
@@ -342,7 +344,7 @@ public sealed class UnboundTests
             Messages(load, Severity.Warning)
         );
         var data = Loaded(load);
-        Assert.Empty(Own(data, typeof(UnitEntry), data.Find<UnitEntry>("grunt").Index).Modifiers);
+        Assert.Empty(ModifierLines.Of(Own(data, typeof(UnitEntry), data.Find<UnitEntry>("grunt").Index)));
         var stats = data.Entry(data.Find<UnitEntry>("grunt")).Traits.Keyed<StatData>().ToArray();
         Assert.Equal(["hunger.value"], stats.AsValueEnumerable().Select(s => data.Key(s.Key)).ToArray()); // the tune's key left with it
     }
@@ -367,7 +369,7 @@ public sealed class UnboundTests
 
         Assert.Equal(
             [
-                "`hunger.value flat 1`: `hunger.value` is on no unit below `all templates`: it can never apply (decision 307). This modifier is left out (decision 281).",
+                "`modifiers: { stat: hunger.value, flat: 1 }`: `hunger.value` is on no unit below `all templates`: it can never apply (decision 307). This modifier is left out (decision 281).",
             ],
             Messages(load, Severity.Warning)
         );

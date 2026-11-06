@@ -81,14 +81,14 @@ public sealed class LinkedStatsDataTests
     [Fact]
     public void A_trait_a_while_grants_holds_no_trait_with_code_still() =>
         Assert.Contains(
-            "`berserk` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers`, and stats to its subject (decision 305), for now.",
+            "`berserk` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now.",
             Messages(Load(berserk: ", mobile: { speed: 3 }"), Severity.Error)
         );
 
     [Fact]
     public void A_trait_declaring_stats_is_granted_to_its_subject_only() =>
         Assert.Contains(
-            "`berserk` holds `stats`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers`, and stats to its subject (decision 305), for now.",
+            "`berserk` holds `stats`, which can't be gained in play yet (decision 154): a `while` grants traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now.",
             Messages(
                 Load(when: "- { when: { has: low }, grants: { scope: faction, include: [ berserk ] } }"),
                 Severity.Error

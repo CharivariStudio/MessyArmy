@@ -16,44 +16,46 @@ public enum StatPart
     Max,
 }
 
-/// <summary>
-/// One modifier (decisions 152, 170 and 304): <c>{ stat: happiness.value, flat: -20 }</c> or
-/// <c>{ stat: hunger.value.decay, percent: 50 }</c>, written under a block of traits'
-/// <c>modifiers:</c>, stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. One on a stat no
-/// named trait declares is new until one does (decision 304): never one.
-/// </summary>
-public sealed record Modifier
+/// <summary>A modifier's amount (decisions 323 and 324): the key written, <c>flat</c> or <c>percent</c>, each with its unit.</summary>
+public enum AmountKind
 {
-    internal Modifier(Stat stat, StatPart part, long flat, long percent)
-    {
-        Stat = stat;
-        Part = part;
-        Flat = flat;
-        Percent = percent;
-    }
+    /// <summary><c>flat: -20</c>: added to the stat, in its own unit, a number with two decimals (decisions 170 and 284).</summary>
+    [Decimal(Min = -StatData.BoundWritten, Max = StatData.BoundWritten)]
+    Flat,
 
-    /// <summary>The stat it modifies.</summary>
-    public Stat Stat { get; }
+    /// <summary><c>percent: 50</c>: added to 100 % of it, a whole percent.</summary>
+    [Count(Min = -StatData.BoundWritten, Max = StatData.BoundWritten)]
+    Percent,
+}
 
-    /// <summary>What of the stat.</summary>
-    public StatPart Part { get; }
+/// <summary>
+/// One modifier (decisions 152, 170, 304 and 318), a line of Loum's <c>modifiers</c> trait:
+/// <c>{ stat: happiness.value, flat: -20 }</c> or <c>{ stat: hunger.value.decay, percent: 50 }</c>,
+/// stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. Its lines come and go with the block
+/// holding them, every level's adding up (decision 317); one on a stat no named trait declares yet
+/// is new and left out, never a modifier.
+/// </summary>
+[TraitData("modifiers", Lines = true)]
+public partial struct ModifierData
+{
+    /// <summary>The stat it modifies, and what of it.</summary>
+    public StatPath Stat;
 
-    /// <summary>Added, in sim units of the stat (a stat's number ×100, decision 284: 10 is 1 000).</summary>
-    public long Flat { get; }
+    /// <summary>How much: <c>flat</c> or <c>percent</c>, one of them.</summary>
+    public Choice<AmountKind, long> Amount;
 
-    /// <summary>Added to 100 % of it: a whole percent.</summary>
-    public long Percent { get; }
+    /// <summary>Added, in sim units of the stat (a stat's number ×100, decision 284: 10 is 1 000); 0 for a percent.</summary>
+    public readonly long Flat => Amount.Kind == AmountKind.Flat ? Amount.Value : 0;
 
-    /// <summary>Where it's written, for a warning once the data is linked (decision 307); nothing for a builder's.</summary>
-    internal SourceRange At { get; init; }
+    /// <summary>Added to 100 % of it, a whole percent; 0 for a flat amount.</summary>
+    public readonly long Percent => Amount.Kind == AmountKind.Percent ? Amount.Value : 0;
 
-    /// <summary>The modifier as the data writes it, in sim units, the same on every machine: <c>hunger.value.decay percent 50</c>.</summary>
-    public override string ToString() => Text(design: false);
+    /// <summary>What of the stat it changes.</summary>
+    public readonly StatPart Part => Stat.Part;
 
-    /// <summary>
-    /// The modifier as the data writes it: <c>happiness flat 500</c>, or in design mode
-    /// (decision 226) <c>happiness flat 5</c>, a stat having no unit (decision 284).
-    /// </summary>
-    internal string Text(bool design) =>
-        $"{Stat}{(Part == StatPart.Value ? "" : "." + Part.ToString().ToLowerInvariant())} {(Flat != 0 ? "flat " + (design ? DesignUnits.Stat(Flat) : DataDump.Number(Flat)) : "percent " + DataDump.Number(Percent))}";
+    /// <summary>The trait's shape, for Loum's own code.</summary>
+    internal static TraitShape<ModifierData> Trait => Of<ModifierData>();
+
+    private static TraitShape<T> Of<T>()
+        where T : struct, ITraitData<T> => T.Shape;
 }

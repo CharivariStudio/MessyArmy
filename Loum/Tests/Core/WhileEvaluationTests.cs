@@ -298,8 +298,8 @@ public sealed class WhileEvaluationTests
         Assert.Equal(8_600, Read(sim, data, sage, "ease"));
         Assert.Equal(
             [
-                ("modifier: ease.value flat 3", "when { has: serene }, from brute (families)"),
-                ("modifier: ease.value flat 3", "when { not: { has: raging } }, from brute (families)"),
+                ("modifiers: { stat: ease.value, flat: 3 }", "when { has: serene }, from brute (families)"),
+                ("modifiers: { stat: ease.value, flat: 3 }", "when { not: { has: raging } }, from brute (families)"),
             ],
             Granted(sim, sage)
         );

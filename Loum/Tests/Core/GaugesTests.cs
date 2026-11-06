@@ -205,11 +205,11 @@ public sealed class GaugesTests
     )]
     [InlineData(
         "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, mobile: { speed: 3 } } } } } }",
-        "`a` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+        "`a` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds line traits (`modifiers`) for now."
     )]
     [InlineData(
         "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, stats: { value: { start: 0 } } } } } } }",
-        "`a` holds `stats`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now."
+        "`a` holds `stats`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds line traits (`modifiers`) for now."
     )]
     [InlineData(
         "    calm: { stats: { value: { start: 0, zones: { look_schema: { from: 0 } } } } }",
@@ -246,7 +246,7 @@ public sealed class GaugesTests
 
         Assert.Same(data.Find<TraitEntry>("serene"), serene);
         Assert.Equal(
-            ["modifier: grit.value flat 5"],
+            ["modifiers: { stat: grit.value, flat: 5 }"],
             data.TraitTree(serene).AsValueEnumerable().Select(static l => l.Text).ToArray()
         );
         Assert.Throws<ArgumentOutOfRangeException>(() => data.ZoneTrait(0, 3));
@@ -285,7 +285,7 @@ public sealed class GaugesTests
             ) + "\n    quick: { mobile: { speed: 3 } }\n";
 
         Assert.Contains(
-            "`serene` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds `modifiers` for now.",
+            "`serene` holds `mobile`, which a unit can't gain or lose in play yet (decision 154): a zone's trait holds line traits (`modifiers`) for now.",
             Load(("data.yaml", text)).Errors
         );
     }
@@ -327,7 +327,7 @@ public sealed class GaugesTests
         var lines = sim.TraitsOf(watcher!.Seen[0].Change.Entity); // !: Add ran the factory
 
         Assert.Equal(("serene", "zone of calm.value"), (lines[^1].Text, lines[^1].Source));
-        Assert.Equal("modifier: grit.value flat 5", lines[^1].Children[0].Text);
+        Assert.Equal("modifiers: { stat: grit.value, flat: 5 }", lines[^1].Children[0].Text);
         Assert.Equal(lines.Count - 1, sim.TraitsOf(sim.Content.PrefabOf(data.Find<UnitEntry>("sage"))).Count); // the prefab is in no zone
     }
 

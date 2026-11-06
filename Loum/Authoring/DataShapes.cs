@@ -170,15 +170,16 @@ public abstract class TraitShape
 {
     /// <exception cref="ArgumentException">
     /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), is
-    /// `include`, `look`, `modifiers` or `while` (decisions 152, 167 and 196; LOUM1219), or there
-    /// are more than <see cref="SectionShape.MaxFields"/> fields (LOUM1221).
+    /// `include`, `look` or `while` (decisions 167 and 196; LOUM1219), there are more than
+    /// <see cref="SectionShape.MaxFields"/> fields (LOUM1221), or a line trait is keyed (LOUM1222).
     /// </exception>
     private protected TraitShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
         Type type,
-        IReadOnlyList<FieldShape> fields
+        IReadOnlyList<FieldShape> fields,
+        bool lines
     )
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -192,26 +193,34 @@ public abstract class TraitShape
                 nameof(fields)
             );
         }
+        if (lines && keyedBy is not null)
+        {
+            throw new ArgumentException(
+                $"`{key}` is written as lines: it isn't keyed too (decision 318).",
+                nameof(lines)
+            );
+        }
         Key = key;
         KeyedBy = keyedBy;
         On = on;
         Type = type;
         Fields = fields;
+        Lines = lines;
         if (Reserved(key))
         {
             throw new ArgumentException(
-                $"No trait is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
+                $"No trait is named `{key}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196).",
                 nameof(key)
             );
         }
     }
 
     /// <summary>
-    /// The keys a block of traits or a named trait gives a meaning of its own (decisions 152, 167
-    /// and 196): no trait declared in C#, and no named trait, takes one as its name.
+    /// The keys a block of traits or a named trait gives a meaning of its own (decisions 167 and
+    /// 196): no trait declared in C#, and no named trait, takes one as its name. <c>modifiers</c> is
+    /// Loum's own trait (decision 318), taken by no other.
     /// </summary>
-    internal static bool Reserved(string key) =>
-        key is DataReader.Include or DataReader.Look or DataReader.Modifiers or DataReader.While;
+    internal static bool Reserved(string key) => key is DataReader.Include or DataReader.Look or DataReader.While;
 
     /// <summary>The trait's key in the data.</summary>
     public string Key { get; }
@@ -219,14 +228,25 @@ public abstract class TraitShape
     /// <summary>What a key is, "need", for a keyed trait; null for one value.</summary>
     public string? KeyedBy { get; }
 
-    /// <summary>The entry types of the sections it may appear in (decision 95).</summary>
+    /// <summary>The entry types of the sections it may appear in (decision 95); none for Loum's own traits written in any block.</summary>
     public IReadOnlyList<Type> On { get; }
+
+    /// <summary>True for a line trait (decision 318): a list of values that add up, <c>modifiers</c>.</summary>
+    public bool Lines { get; }
 
     /// <summary>
     /// True when the trait may be on <paramref name="section"/>'s entries (decision 95):
-    /// <see cref="StatData"/>, a named trait's stats (decision 304), goes wherever the trait does.
+    /// <see cref="StatData"/>, a named trait's stats (decision 304), goes wherever the trait does,
+    /// and a trait of Loum's with no section (<c>modifiers</c>) in any block.
     /// </summary>
-    internal bool IsOn(Type section) => Type == typeof(StatData) || On.AsValueEnumerable().Contains(section);
+    internal bool IsOn(Type section) =>
+        Type == typeof(StatData) || On.Count == 0 || On.AsValueEnumerable().Contains(section);
+
+    /// <summary>
+    /// What one of its lines is called in messages (decision 318): its key in the singular,
+    /// <c>modifier</c>, as the generator names a trait's struct (decision 91).
+    /// </summary>
+    internal string LineNoun => DataKeys.Singular(Key).Replace('_', ' ');
 
     /// <summary>
     /// A key's value as the designer writes it, <c>needs.joy</c>; a named trait's stat under the
@@ -249,8 +269,11 @@ public abstract class TraitShape
     /// <summary>True when the trait has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
     public abstract bool Bakes { get; }
 
-    /// <summary>Reads the trait under one entry's <c>traits:</c> into <paramref name="traits"/>.</summary>
-    internal abstract void Read(DataPair trait, TraitsData traits, DataReader reader);
+    /// <summary>
+    /// Reads the trait under one entry's <c>traits:</c> into <paramref name="traits"/>; false when a
+    /// line was left out, its stat new (decision 308), so a grant holding it leaves its `while` out.
+    /// </summary>
+    internal abstract bool Read(DataPair trait, TraitsData traits, DataReader reader);
 
     /// <summary>Makes the load's keys of a keyed trait, one object each, and gives every entry's values theirs.</summary>
     internal abstract TraitKeys NumberKeys(IReadOnlyList<TraitsData> all);
@@ -273,8 +296,33 @@ public abstract class TraitShape
     /// </summary>
     internal abstract void BakeKey(TraitsData traits, TraitBake bake, Ecs.Entity keyEntity, int key);
 
-    /// <summary>Leaves unset each of the trait's stat fields in <paramref name="traits"/> naming a stat that didn't resolve (decision 306).</summary>
+    /// <summary>
+    /// Leaves unset each of the trait's stat fields in <paramref name="traits"/> naming a stat that
+    /// didn't resolve (decision 306); a line whose required field didn't goes whole.
+    /// </summary>
     internal abstract void Unbind(TraitsData traits);
+
+    /// <summary>True when a line in <paramref name="traits"/> has a required stat field that didn't resolve: what leaves a grant's `while` out (decision 306).</summary>
+    internal abstract bool HasUnbound(TraitsData traits);
+
+    /// <summary>True when <paramref name="traits"/> holds the trait: a value, keys, or for a line trait a line at least.</summary>
+    internal abstract bool Has(TraitsData traits);
+
+    /// <summary>
+    /// The traits Loum's sim reads itself, with no <c>Bake</c> (decisions 152 and 318): modifiers,
+    /// summed per trait and applied through its bit, so their lines come and go with what holds them.
+    /// </summary>
+    internal static bool ReadBySim(Type type) => type == typeof(ModifierData);
+
+    /// <summary>Adds the lines <paramref name="from"/> writes after those of <paramref name="into"/> (decisions 153 and 318); nothing for another trait.</summary>
+    internal abstract void AddLines(TraitsData into, TraitsData from);
+
+    /// <summary>
+    /// Each line <paramref name="traits"/> writes as people read it (decision 325), an inline map
+    /// in design units, <c>{ stat: happiness.value, flat: 5 }</c>, or its first field alone when
+    /// only that is written; nothing for another trait.
+    /// </summary>
+    internal abstract IEnumerable<(string Text, SourceRange At)> LineTexts(TraitsData traits, GameData data);
 
     /// <summary>Writes the trait's values on one entry, if it writes the trait, as lines of the dump under <paramref name="path"/>.</summary>
     internal abstract void Dump(TraitsData traits, string path, DataDump dump);
@@ -285,14 +333,15 @@ public abstract class TraitShape
     /// <summary>
     /// What the trait writes in this block: each value, by its key's place (-1 for a trait holding
     /// one value) with field -1, then each field it writes, by its place (decision 292); nothing
-    /// when it isn't there.
+    /// when it isn't there, and nothing for a line trait, whose lines add up and never collide.
     /// </summary>
     internal abstract IEnumerable<(int Key, int Field)> Writes(TraitsData traits);
 
     /// <summary>
     /// Gives each value of what an entry holds (<paramref name="held"/>, its chain merged) that no
     /// level writes a required field of (decision 292): the nearest place writing the value, its
-    /// path (<c>needs.hunger</c>, a stat's <c>hunger.stat</c>) and the field's name.
+    /// path (<c>needs.hunger</c>, a stat's <c>hunger.stat</c>) and what to write, quoted: the
+    /// field's key, or a choice's keys (<c>`flat` or `percent`</c>).
     /// </summary>
     /// <param name="keyNames">The trait's keys, by their place: the load's.</param>
     internal abstract void CheckWhole(
@@ -308,6 +357,7 @@ public abstract class TraitShape
     /// Merges what <paramref name="from"/>, written further up, writes of the trait into
     /// <paramref name="into"/>, field by field: each field <paramref name="into"/> writes wins
     /// (decisions 165 and 292), a map keyed by ids or names merging key by key (decision 293).
+    /// Nothing for a line trait, whose lines add up (<see cref="AddLines"/>).
     /// </summary>
     internal abstract void Fill(TraitsData into, TraitsData from);
 }
@@ -322,16 +372,24 @@ public sealed class TraitShape<T> : TraitShape
 {
     /// <summary>The trait <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
     /// <param name="bake">The trait's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
-    /// <exception cref="ArgumentException">A key a block or a named trait reserves, `include`, `look`, `modifiers`, `while`, `stat`, `margin` or `zones`.</exception>
+    /// <exception cref="ArgumentException">A key a block or a named trait reserves, `include`, `look` or `while`; or a line trait keyed, or with a <c>Bake</c> (decision 326).</exception>
     public TraitShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
         IReadOnlyList<FieldShape<T>> fields,
-        TraitBaker<T>? bake = null
+        TraitBaker<T>? bake = null,
+        bool lines = false
     )
-        : base(key, keyedBy, on, typeof(T), fields)
+        : base(key, keyedBy, on, typeof(T), fields, lines)
     {
+        if (lines && bake is not null)
+        {
+            throw new ArgumentException(
+                $"`{key}` is written as lines: its lines reach the sim through the traits a unit holds, never a Bake (decision 326).",
+                nameof(bake)
+            );
+        }
         TypedFields = fields;
         Baker = bake;
     }
@@ -341,10 +399,13 @@ public sealed class TraitShape<T> : TraitShape
     private TraitBaker<T>? Baker { get; }
 
     /// <inheritdoc/>
-    public override bool Bakes => Baker is not null;
+    /// <remarks>A trait Loum's sim reads itself (<see cref="TraitShape.ReadBySim"/>) is in the sim with no <c>Bake</c>.</remarks>
+    public override bool Bakes => Baker is not null || ReadBySim(typeof(T));
 
-    internal override void Read(DataPair trait, TraitsData traits, DataReader reader)
+    internal override bool Read(DataPair trait, TraitsData traits, DataReader reader)
     {
+        if (Lines)
+            return ReadLines(trait, traits, reader);
         var values = new TraitValues<T>(KeyedBy is not null) { At = trait.Key.Range };
         if (KeyedBy is null)
         {
@@ -368,11 +429,60 @@ public sealed class TraitShape<T> : TraitShape
             );
         }
         traits.Add(values);
+        return true;
+    }
+
+    // Decision 318: a list, each item the struct, a scalar the short form of its first field. A line
+    // naming what has no code yet is left out, new; false then, so a grant leaves its `while` out.
+    private bool ReadLines(DataPair trait, TraitsData traits, DataReader reader)
+    {
+        if (trait.Value is DataValue { IsNull: true })
+            return true;
+        var first = TypedFields[0].Name;
+        if (trait.Value is not DataList list)
+        {
+            reader.Diagnostics.Error(
+                trait.Value.Range,
+                $"`{Key}` is a list, a {LineNoun} each: `{Key}: [ {{ {first}: ... }} ]`."
+            );
+            return true; // said: an error
+        }
+        var bound = true;
+        foreach (var item in list.Items)
+        {
+            DataNode fields = item switch
+            {
+                DataValue { IsNull: false } scalar => new DataMap(
+                    item.Range,
+                    [new DataPair(new DataValue(item.Range, first, quoted: false), scalar)]
+                ),
+                _ => item,
+            };
+            if (fields is not DataMap)
+            {
+                reader.Diagnostics.Error(
+                    item.Range,
+                    $"A {LineNoun} is a map of its fields, or its `{first}` alone: `{{ {first}: ... }}`."
+                );
+                continue;
+            }
+            var data = reader.ReadLine(trait.Key, fields, TypedFields, Key, LineNoun, out var written, out var kept);
+            if (!kept)
+            {
+                bound = false;
+                continue;
+            }
+            // Made with its first line: a block whose lines all went holds none of the trait.
+            if (traits.Find<T>() is not { } values)
+                traits.Add(values = new TraitValues<T>(keyed: false) { At = trait.Key.Range });
+            values.Lines.Add((data, written, item.Range));
+        }
+        return bound;
     }
 
     internal override IEnumerable<(int Key, int Field)> Writes(TraitsData traits)
     {
-        if (traits.Find<T>() is not { } trait)
+        if (Lines || traits.Find<T>() is not { } trait)
             return [];
         var writes = new List<(int, int)>();
         if (!trait.Keyed)
@@ -413,7 +523,7 @@ public sealed class TraitShape<T> : TraitShape
 
     internal override void Fill(TraitsData into, TraitsData from)
     {
-        if (from.Find<T>() is not { } trait)
+        if (Lines || from.Find<T>() is not { } trait)
             return;
         var have = into.Find<T>();
         if (!trait.Keyed)
@@ -464,8 +574,8 @@ public sealed class TraitShape<T> : TraitShape
         Action<SourceRange, string, string> missing
     )
     {
-        if (held.Find<T>() is not { } trait)
-            return;
+        if (Lines || held.Find<T>() is not { } trait)
+            return; // a line is checked whole as read (decision 318)
         if (!trait.Keyed)
         {
             Check(Key, trait.Written, trait.At);
@@ -480,7 +590,7 @@ public sealed class TraitShape<T> : TraitShape
             for (var f = 0; f < TypedFields.Count; f++)
             {
                 if (TypedFields[f].Required && (written & (1UL << f)) == 0)
-                    missing(at, path, TypedFields[f].Name);
+                    missing(at, path, TypedFields[f].Wanted); // a choice's keys, `flat` or `percent`
             }
         }
     }
@@ -550,6 +660,28 @@ public sealed class TraitShape<T> : TraitShape
     {
         if (traits.Find<T>() is not { } trait)
             return;
+        if (Lines)
+        {
+            // Decision 306: a line naming a stat that didn't resolve goes whole, said where it's
+            // written; an optional field naming one is left unset.
+            trait.Lines.RemoveAll(Unbound);
+            if (trait.Lines.Count == 0)
+            {
+                traits.Remove<T>(); // its lines all went: none of the trait (decision 318)
+                return;
+            }
+            for (var i = 0; i < trait.Lines.Count; i++)
+            {
+                var (data, written, at) = trait.Lines[i];
+                for (var f = 0; f < TypedFields.Count; f++)
+                {
+                    if (TypedFields[f].Unbind(ref data))
+                        written &= ~(1UL << f);
+                }
+                trait.Lines[i] = (data, written, at);
+            }
+            return;
+        }
         // A field left unset isn't written any more: its chain's value applies (decision 292).
         if (!trait.Keyed)
         {
@@ -573,11 +705,75 @@ public sealed class TraitShape<T> : TraitShape
         }
     }
 
+    internal override bool HasUnbound(TraitsData traits) =>
+        Lines && traits.LinesOf<T>().AsValueEnumerable().Any(line => Unbound(line));
+
+    internal override bool Has(TraitsData traits) => traits.Find<T>() is { } trait && (!Lines || trait.Lines.Count > 0);
+
+    // A line whose required field names a stat that didn't resolve.
+    private bool Unbound((T Data, ulong Written, SourceRange At) line)
+    {
+        for (var f = 0; f < TypedFields.Count; f++)
+        {
+            var copy = line.Data;
+            if (TypedFields[f].Required && TypedFields[f].Unbind(ref copy))
+                return true;
+        }
+        return false;
+    }
+
+    internal override void AddLines(TraitsData into, TraitsData from)
+    {
+        if (!Lines || from.Find<T>() is not { Lines.Count: > 0 } trait)
+            return;
+        if (into.Find<T>() is not { } lines)
+            into.Add(lines = new TraitValues<T>(keyed: false) { At = trait.At });
+        lines.Lines.AddRange(trait.Lines);
+    }
+
+    internal override IEnumerable<(string Text, SourceRange At)> LineTexts(TraitsData traits, GameData data)
+    {
+        if (!Lines)
+            yield break;
+        foreach (var (line, written, at) in traits.LinesOf<T>())
+            yield return (LineText(in line, written, data), at);
+    }
+
+    /// <summary>One line as people read it (decision 325): its fields as written, in design units, or its first field alone.</summary>
+    internal string LineText(in T line, ulong written, GameData data)
+    {
+        var fields = new List<string>();
+        for (var f = 0; f < TypedFields.Count; f++)
+        {
+            if ((written & (1UL << f)) == 0)
+                continue;
+            var dump = new DataDump(data, design: true);
+            TypedFields[f].Dump(in line, "", dump);
+            foreach (var text in dump.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                fields.Add(text[1..]); // `.flat: 5` → `flat: 5`
+        }
+        return written == 1 && fields.Count == 1
+            ? fields[0][(fields[0].IndexOf(':', StringComparison.Ordinal) + 2)..] // the short form: its first field alone
+            : $"{{ {string.Join(", ", fields)} }}";
+    }
+
     // Decision 292: the fields a value writes, as written; none it doesn't, whatever its default.
     internal override void Dump(TraitsData traits, string path, DataDump dump)
     {
         if (traits.Find<T>() is not { } trait)
             return;
+        if (Lines)
+        {
+            dump.Entry(path);
+            for (var i = 0; i < trait.Lines.Count; i++)
+            {
+                var (line, written, _) = trait.Lines[i];
+                var at = $"{path}[{i}]";
+                dump.Entry(at);
+                DumpWritten(in line, written, at, dump);
+            }
+            return;
+        }
         if (!trait.Keyed)
         {
             dump.Entry(path);
@@ -609,6 +805,14 @@ public sealed class TraitShape<T> : TraitShape
     {
         if (traits.Find<T>() is not { } trait)
             return null;
+        if (Lines)
+        {
+            var lines = trait
+                .Lines.AsValueEnumerable()
+                .Select(line => $"({code.Struct(in line.Data, TypedFields)}, {Mask(line.Written)})")
+                .JoinToString(", ");
+            return $"{ContentCode.Builder}.Lines<{ContentCode.TypeName(typeof(T))}>([{lines}])";
+        }
         if (!trait.Keyed)
         {
             var value = trait.Value;

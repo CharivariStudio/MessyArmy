@@ -3063,7 +3063,23 @@ back into C# everywhere.
   own cases go, the generated field lists serving them. Then `average` is declared on it
   (`AverageLine`: `Stat`, `By`). `GD.yaml`'s `drain` takes the shape when it's ported. Set aside:
   the line kind for `average` only (two shapes for one meaning until `modifiers` moves) and
-  `average` with a reader of its own (a second `ReadModifiers`, against the one backbone).
+  `average` with a reader of its own (a second `ReadModifiers`, against the one backbone). Built in
+  e1-0a: `[TraitData(Lines = true)]`, `TraitShape.Lines`; `TraitValues<T>.Lines` holds each line
+  with its written fields and place, made with its first kept line, so a block whose lines all
+  went holds none of the trait. `DataReader.ReadLine` reads a line whole: a required field missing
+  is an error at the line ("A modifier needs `stat`."), a line with any error isn't kept, and a
+  required field naming what has no code yet, or (once resolved) a stat no trait declares, leaves
+  the line out (`DataReader.LineLeftOut`, "This modifier", the line's noun its key in the
+  singular), in a grant the whole `while`. Lines add up through `TraitShape.AddLines`, a level's
+  own then each reached named trait's once, then its section block's; `Fill`, `Writes` and
+  `CheckWhole` skip them, so what an entry holds through its chain has none, each prefab keeping
+  its own (decision 153), and `TraitBlock.Lines<T>()` reads a level's. A grant and a zone's trait
+  hold `include` and line traits (decision 154 generalised). A Loum trait with no `On` goes in any
+  block; the generator refuses one for a game (LOUM1210), a line trait keyed (LOUM1222) and one
+  whose first field takes no scalar (LOUM1223). `modifiers` leaves the reserved keys, a game trait
+  naming itself so refused (LOUM1219) and `DataShapes.Combine` refusing a second declaration. Lines
+  dump one entry per line, a line per field; the bake writes `builder.Lines<T>([...])`. One change
+  a designer sees: a key a modifier doesn't have is new, as in any trait, where it was an error.
 - **e1-0 is built in four steps** (decided 2026-11-06, decision 319; e1-0's eleventh question).
   e1-0a: line words (decision 318), `modifiers` moved onto them, `GD.yaml` unchanged and every
   existing modifier test guarding the refactor. e1-0b: the `shared` block read (a section's and
@@ -3083,7 +3099,10 @@ back into C# everywhere.
   values (`traits.Lines<ModifierData>()`), the builder takes them as any line word's
   (`builder.Lines<ModifierData>([...])`), and each removal (decisions 306 and 307) acts on the
   word's lines, one source of truth. Set aside: the record kept as a view built from the lines
-  (two representations, each removal kept in step on both).
+  (two representations, each removal kept in step on both). Built in e1-0a: `ModifierData` with
+  `Flat`, `Percent` and `Part` read from its fields, `ModifierData.Trait` its shape for Loum's own
+  code; the sim's sums read it (`StatMods.With(in ModifierData)`); `builder.Modifier` goes, the
+  builder giving any line trait's lines with `Lines<T>`, refusing a line missing a required field.
 - **A word is a trait declared in C#: `[Word]` becomes `[TraitData]`** (decided 2026-11-06,
   decision 321; the user's question on the term, after decision 317; the attributes' spelling and
   `TraitBlock` from the rename's review). Everything a `traits:` block holds is a trait: one
@@ -3106,6 +3125,76 @@ back into C# everywhere.
   (an alias in every xUnit project declaring traits), the block named `Traits` with an alias where
   both are imported, and the handles renamed instead (`NamedTraits.Berserk`, an exception to the
   handles' rule for one section).
+- **A field naming a stat's part is a `StatPath`; one naming its value stays a `Stat`** (decided
+  2026-11-06, decision 322; e1-0a's question on `ModifierData`'s stat). `StatPath` holds a resolved
+  `Stat` and its `StatPart` (`hunger.value.decay`: the decay), a field kind of its own read by the
+  reader's one rule for stat paths (decisions 304, 306 and 308), so `ModifierData` writes `public
+  StatPath Stat;` and the data is unchanged. A field naming a stat's value (`Stat? Watched`) keeps
+  `Stat` and refuses a part at load, as today: thresholds, averages, a one-shot `add` and `drain`
+  name values, and their code never sees a part, the compiler guaranteeing it. A field that comes
+  to need a part changes its type, and every reader of it is made to handle the part. Set aside:
+  `StatPath` everywhere with `[Parts]` allowing a part (one type fewer, but a field's meaning
+  checked at load only, a reader handling values silently given a limit when the attribute is
+  added). A condition on a limit (`happiness.value.max`) is the threshold pass's work, whichever
+  type. Built in e1-0a: `StatPathField`, required or not (a `Stat` field stays optional only), its
+  completion offering the parts; the builder makes one with `StatPath(stat, part)` and refuses a
+  stat of another builder's in a `Stat` or a `StatPath` field.
+- **A field written as one key among several is a choice: a modifier's `flat` or `percent` is one
+  field** (decided 2026-11-06, decision 323; e1-0a's question on where a modifier's "one of them"
+  lives, the user's choice). `ModifierData` holds `Choice<AmountKind, long> Amount`, its kind and
+  its value, read from whichever of `flat:` and `percent:` is written: a modifier can't hold both
+  or neither, so the rule is the shape, not a check, and the data is unchanged. Not for speed
+  (`ModifierData` lives at load; the sim reads per-trait flat and percent sums either way). How a
+  choice is declared is e1-0a's next question. e1-1's effects bring the same shape with
+  alternatives of different types (`add: { stat | resource | relation }`, `kill: { unit |
+  building }`), settled there. A trait's own `Check` (decision 94's pattern for traits) waits for
+  its first user. Set aside: two nullable fields with a trait `Check` (an invalid state held and
+  then refused), a `[OneOf]` attribute (one attribute per shape of rule) and a special case in
+  Loum's reader (the one backbone broken for Loum's own trait).
+- **A choice's keys are its enum's members, each with its unit attribute** (decided 2026-11-06,
+  decision 324; e1-0a's question on declaring a choice). `enum AmountKind { [Decimal(...)] Flat,
+  [Count(...)] Percent }` and a field `Choice<AmountKind, long> Amount`: each member is a key in
+  snake_case as a field's name is (`Flat` → `flat`), its unit and bounds the attribute fields
+  already take, and code reads `modifier.Amount.Kind == AmountKind.Flat`. The field's own name is
+  never written. The generator refuses a member without a unit attribute and a key colliding with
+  another field of the struct. Two keys written are an error at the second ("`flat` and `percent`
+  are one choice: write one of them"), none the required field's error listing the keys; down a
+  chain the choice is one field, a level writing `percent` replacing a level above's `flat`; the
+  dump, completion and hover show the key written. Set aside: the keys and their units in the
+  field's attribute (strings for keys, the units as types). Built in e1-0a: `ChoiceField` and its
+  `ChoiceKey`s, a field read from any of its `Names`; a field missing says what to write,
+  `` `flat` or `percent` `` (`FieldShape.Wanted`); the generator maps `Choice<an enum, long>`, refusing a
+  member without a number's unit attribute (LOUM1224) and a key another field takes (LOUM1213).
+  The builder refuses a choice's value past its bounds converted to sim units (decision 151, as
+  `builder.Modifier` did for modifiers).
+- **A line trait shows one line per line, written as in the data** (decided 2026-11-06, decision
+  325; e1-0a's question on the trait tree). `traits`, `run --unit` and the inspector show each line
+  as an inline map in design units, `modifiers: { stat: happiness.value, flat: 5 }`, the short form
+  when only its first field is written (`average: happiness.value`), with its source; lines add up,
+  so none is marked `replaced`. Generic, no text per trait; the bake's internal dump, which nobody
+  reads, stays a line per field. Set aside: a line per field as other traits show (indexes the
+  data doesn't have, two lines a modifier) and a text each line trait writes (`modifier:
+  happiness.value flat 5`, today's look, code per trait). Built in e1-0a: `TraitShape.LineTexts`,
+  used by the trait tree, `run --unit`'s holding grants and decision 307's warnings (`` `modifiers:
+  { stat: hunger.value, flat: 1 }`: `hunger.value` is on no unit... ``).
+- **A game's line trait reaches the sim through trait bits, as modifiers do; never by a `Bake`**
+  (decided 2026-11-06, decision 326; e1-0a's review, the user's choice, built with `drain`'s port).
+  A `Bake` runs once when the sim is built, onto each entry's prefab, so a line trait baked would
+  break decision 318 three ways: a level's lines overwrite each other in one component, a lower
+  prefab's shadows its chain's through `IsA`, and lines in a zone or a grant, gained in play, have
+  no prefab to bake onto. With `drain` (a goblin faction's 2 health a minute, the unit type's 1
+  health and 12 joy a minute, `starving`'s 12 health a minute): a `Bake` per line drains 0 health and
+  12 joy, starving or not; a `Bake` of each level's lines as one list, its chain folded in, drains 3
+  and 12, starving too, and must refuse line traits in zones and grants. The one mechanism instead,
+  modifiers': the bake indexes each trait's lines by its bit (entries, named traits, zones, grants),
+  and the sim applies, in play, the lines of the traits each unit holds, so the goblin drains 3
+  health a minute, 15 while starving, and 12 joy. How a trait's lines combine (drains adding up
+  per stat), and so whether Loum keeps per-unit sums or a system reads the lines held, is that
+  trait's, so the mechanism is built with its first user, `drain`; meanwhile a line trait with a
+  `Bake` is refused (LOUM1226, and `TraitShape`'s constructor), and a game's line trait is read,
+  checked and listed as not in the sim. Set aside: a `Bake` per line (the three silent failures),
+  a list baked per level with the chain folded in (zones and grants lost, two kinds of line
+  trait) and building the mechanism now (its read API guessed before a combining rule is known).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

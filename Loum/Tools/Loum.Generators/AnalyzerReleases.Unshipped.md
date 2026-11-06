@@ -40,3 +40,8 @@ LOUM1217 | Loum.Data | Error | A section leaves the bake its classes' names
 LOUM1219 | Loum.Data | Error | A trait isn't named include, look, modifiers or while
 LOUM1220 | Loum.Data | Error | A section's scope word is a snake_case word of its own
 LOUM1221 | Loum.Data | Error | A section or a trait declares at most 64 fields
+LOUM1222 | Loum.Data | Error | A line trait isn't keyed
+LOUM1223 | Loum.Data | Error | A line trait's first field takes the short form
+LOUM1224 | Loum.Data | Error | Each key of a choice has its unit
+LOUM1225 | Loum.Data | Error | A choice has a key at least
+LOUM1226 | Loum.Data | Error | A line trait has no Bake

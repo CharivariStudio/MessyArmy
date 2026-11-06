@@ -385,7 +385,10 @@ public sealed class BakeTests
             builder.Entry(factions[0], new FactionEntry { Is = foreign[0] })
         );
 
-        Assert.Equal("`factions.orc.is` names an id that isn't this builder's. (Parameter 'value')", error.Message);
+        Assert.Equal(
+            "`factions.orc.is` names an id or a stat that isn't this builder's. (Parameter 'value')",
+            error.Message
+        );
     }
 
     [Fact]

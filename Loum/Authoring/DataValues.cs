@@ -139,6 +139,42 @@ public sealed class Stat
 }
 
 /// <summary>
+/// A stat and one of its parts, as a modifier names it (decision 322): <c>hunger.value.decay</c>,
+/// the decay of <c>hunger.value</c>. A field naming a stat's value is a <see cref="Authoring.Stat"/>;
+/// one that can name a part is a <see cref="StatPath"/>. A class, as <see cref="Authoring.Stat"/> is.
+/// </summary>
+public sealed class StatPath
+{
+    internal StatPath(Stat stat, StatPart part)
+    {
+        Stat = stat;
+        Part = part;
+    }
+
+    /// <summary>The stat, resolved once every key is known.</summary>
+    public Stat Stat { get; }
+
+    /// <summary>What of the stat: its value, its decay, or a limit.</summary>
+    public StatPart Part { get; }
+
+    /// <summary>The path as the data writes it: <c>hunger.value</c>, <c>hunger.value.decay</c>.</summary>
+    public override string ToString() =>
+        Part == StatPart.Value ? Stat.ToString() : $"{Stat}.{Part.ToString().ToLowerInvariant()}";
+}
+
+/// <summary>
+/// A field written as one key among several (decisions 323 and 324): which key, <typeparamref name="TKind"/>'s
+/// member, and its value. A modifier's <c>flat: -20</c> is <c>(AmountKind.Flat, -2000)</c>; the
+/// struct can't hold two keys or none, so the rule is the shape.
+/// </summary>
+/// <typeparam name="TKind">The enum whose members name the keys, each with its unit attribute.</typeparam>
+/// <typeparam name="TValue">The value every key holds.</typeparam>
+/// <param name="Kind">The key written.</param>
+/// <param name="Value">Its value, in sim units.</param>
+public readonly record struct Choice<TKind, TValue>(TKind Kind, TValue Value)
+    where TKind : struct, Enum;
+
+/// <summary>
 /// Names the designer picks, each with a whole number, in the order the data writes them: a
 /// stat's zones' bounds, <c>{ starving: 0, hungry: 20, fed: 50 }</c> once read (decision 180). A class, as <see cref="IdMap{TKey, TValue}"/> is.
 /// </summary>
@@ -199,15 +235,23 @@ public readonly struct TraitBlock
     /// True when the entry holds the trait: itself, through what it includes, its section's block
     /// (decision 285) or its <c>is</c> chain (decision 294).
     /// </summary>
+    /// <remarks>A line trait: true when this level gives a line (<see cref="Lines{T}"/>).</remarks>
     public bool Has<T>()
-        where T : struct, ITraitData<T> => _data?.Holds.Find<T>() is not null;
+        where T : struct, ITraitData<T> =>
+        T.Shape.Lines ? _data?.Baked.LinesOf<T>().Count > 0 : _data?.Holds.Find<T>() is not null;
 
     /// <summary>The value of a trait holding one value, whole; false when the entry doesn't hold it.</summary>
-    /// <exception cref="InvalidOperationException">The trait is keyed: read it with <see cref="Keyed{T}"/>.</exception>
+    /// <exception cref="InvalidOperationException">The trait is keyed, or written as lines: read it with <see cref="Keyed{T}"/> or <see cref="Lines{T}"/>.</exception>
     public bool TryGet<T>(out T value)
         where T : struct, ITraitData<T>
     {
         value = default;
+        if (T.Shape.Lines)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` is written as lines: read it with Lines<{typeof(T).Name}>()."
+            );
+        }
         if (_data?.Holds.Find<T>() is not { } trait)
             return false;
         if (trait.Keyed)
@@ -222,10 +266,16 @@ public readonly struct TraitBlock
     }
 
     /// <summary>The values of a keyed trait, in the order of its keys, each whole; empty when the entry doesn't hold it.</summary>
-    /// <exception cref="InvalidOperationException">The trait holds one value: read it with <see cref="TryGet{T}"/>.</exception>
+    /// <exception cref="InvalidOperationException">The trait holds one value, or is written as lines: read it with <see cref="TryGet{T}"/> or <see cref="Lines{T}"/>.</exception>
     public ReadOnlySpan<(TraitKey<T> Key, T Data)> Keyed<T>()
         where T : struct, ITraitData<T>
     {
+        if (T.Shape.Lines)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` is written as lines: read it with Lines<{typeof(T).Name}>()."
+            );
+        }
         if (T.Shape.KeyedBy is null)
         {
             throw new InvalidOperationException(
@@ -234,6 +284,25 @@ public readonly struct TraitBlock
         }
 
         return _data?.Holds.Find<T>() is { } trait ? trait.Items : default;
+    }
+
+    /// <summary>
+    /// The lines of a line trait this level gives (decisions 317 and 318): its own, its includes'
+    /// and its section's block's, in that order; each level of its chain gives its own, as its
+    /// prefab does (decision 153). Empty when it gives none.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The trait isn't a line trait.</exception>
+    public IReadOnlyList<T> Lines<T>()
+        where T : struct, ITraitData<T>
+    {
+        if (!T.Shape.Lines)
+        {
+            throw new InvalidOperationException(
+                $"`{T.Shape.Key}` isn't written as lines: read it with {(T.Shape.KeyedBy is null ? "TryGet" : "Keyed")}<{typeof(T).Name}>()."
+            );
+        }
+
+        return _data is null ? [] : [.. _data.Baked.LinesOf<T>().AsValueEnumerable().Select(static l => l.Data)];
     }
 }
 
@@ -244,9 +313,6 @@ internal sealed class TraitsData
     public object? Owner { get; init; }
 
     private readonly Dictionary<Type, object> _traits = [];
-
-    /// <summary>The modifiers written in it (decision 152), in the order written; once expanded, its includes' too.</summary>
-    public List<Modifier> Modifiers { get; } = [];
 
     /// <summary>Its conditional traits (decision 196), in the order written; once expanded, its includes' too.</summary>
     public List<WhileRule> Whiles { get; } = [];
@@ -292,6 +358,24 @@ internal sealed class TraitsData
     /// <summary>Takes a trait away: one whose every key was left out (decision 281).</summary>
     public void Remove<T>()
         where T : struct, ITraitData<T> => _traits.Remove(typeof(T));
+
+    /// <summary>The lines of a line trait written here (decision 318), each with its fields and its place; empty when there's none.</summary>
+    public IReadOnlyList<(T Data, ulong Written, SourceRange At)> LinesOf<T>()
+        where T : struct, ITraitData<T> => Find<T>()?.Lines ?? (IReadOnlyList<(T, ulong, SourceRange)>)[];
+
+    /// <summary>
+    /// Takes away the lines of a line trait that <paramref name="drop"/> says don't bind (decision
+    /// 307), the trait with its last line (decision 318); true when one went.
+    /// </summary>
+    public bool RemoveLines<T>(Predicate<(T Data, ulong Written, SourceRange At)> drop)
+        where T : struct, ITraitData<T>
+    {
+        if (Find<T>() is not { } trait || trait.Lines.RemoveAll(drop) == 0)
+            return false;
+        if (trait.Lines.Count == 0)
+            Remove<T>();
+        return true;
+    }
 }
 
 /// <summary>
@@ -310,6 +394,12 @@ internal sealed class TraitValues<T>
 
     /// <summary>True for a trait with one value per key.</summary>
     public bool Keyed { get; }
+
+    /// <summary>
+    /// A line trait's lines (decision 318), in the order written, each with the fields it writes and
+    /// where: one at least, a trait whose lines all went being taken away; empty for any other trait.
+    /// </summary>
+    public List<(T Data, ulong Written, SourceRange At)> Lines { get; } = [];
 
     /// <summary>The value of a trait holding one.</summary>
     public T Value { get; set; }

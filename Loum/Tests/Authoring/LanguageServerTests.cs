@@ -516,6 +516,13 @@ public sealed class LanguageServerTests : IDisposable
         "joy.value,joy.value.decay,joy.value.min,joy.value.max"
     )]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        modifiers: [ { | } ]\n", "stat,flat,percent")]
+    // A choice's keys (decision 324); a game's line trait, its stat with its parts (decisions 318 and 322).
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        doses: { | }\n", "flat,percent")]
+    [InlineData(
+        "traits:\n  types:\n    joy: { stats: { value: { start: 0 } } }\nunits:\n  types:\n    b:\n      traits:\n        marks: [ { stat: | } ]\n",
+        "joy.value,joy.value.decay"
+    )]
+    [InlineData("units:\n  types:\n    a:\n      traits:\n        while:\n          - grants: { | }\n", "marks")]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        include: |\n", "")]
     [InlineData(
         "traits:\n  types:\n    calm: {}\nunits:\n  types:\n    a:\n      traits:\n        include:\n          - |\n",
@@ -599,6 +606,18 @@ public sealed class LanguageServerTests : IDisposable
         "**fixed**: `true` or `false`"
     )]
     [InlineData("templates:\n  types:\n    a:\n      tiers: {}\n", 3, 7, "(optional)")]
+    [InlineData(
+        "units:\n  types:\n    a:\n      traits:\n        doses: { flat: 1 }\n",
+        4,
+        19,
+        "**flat**: one of: `flat`, a number with at most two decimals, between -100 and 100; `percent`"
+    )]
+    [InlineData(
+        "units:\n  traits:\n    marks: []\n",
+        2,
+        5,
+        "**marks**: a trait, a list of marks that add up (decision 318)"
+    )]
     public void Hover_shows_a_traits_or_a_fields_kind(string text, int line, int character, string expected)
     {
         Open(text);

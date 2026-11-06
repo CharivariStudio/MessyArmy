@@ -19,7 +19,7 @@ internal readonly record struct StatMods(
 )
 {
     /// <summary>The sums with one more modifier.</summary>
-    public StatMods With(Modifier modifier) =>
+    public StatMods With(in ModifierData modifier) =>
         modifier.Part switch
         {
             StatPart.Value => this with

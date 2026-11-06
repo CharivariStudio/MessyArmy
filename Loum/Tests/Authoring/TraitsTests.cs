@@ -198,7 +198,7 @@ public sealed class TraitsTests
     [Theory]
     [InlineData("include")]
     [InlineData("look")]
-    [InlineData("modifiers")]
+    [InlineData("while")]
     public void A_reserved_key_is_refused_as_a_trait_name(string key)
     {
         var error = Assert.Throws<ArgumentException>(() =>
@@ -321,7 +321,7 @@ public sealed class TraitsTests
             ],
             own.AsValueEnumerable().Select(static l => l.Text).ToArray()
         );
-        Assert.Equal("modifier: spark.value flat 5", Assert.Single(own[^1].Children).Text);
+        Assert.Equal("modifiers: { stat: spark.value, flat: 5 }", Assert.Single(own[^1].Children).Text);
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public sealed class TraitsTests
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "units.grunt.traits.while[0].grants[0].modifiers: spark.value flat 500\n",
+            "units.grunt.traits.while[0].grants[0].modifiers:\nunits.grunt.traits.while[0].grants[0].modifiers[0]:\nunits.grunt.traits.while[0].grants[0].modifiers[0].stat: spark.value\nunits.grunt.traits.while[0].grants[0].modifiers[0].flat: 500\n",
             dump,
             StringComparison.Ordinal
         );

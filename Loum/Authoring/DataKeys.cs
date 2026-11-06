@@ -43,6 +43,24 @@ internal static partial class DataKeys
         $"`{key}` isn't snake_case: {(Suggested(key) is { } fixedKey ? $"write `{fixedKey}` " : "write it ")}(lowercase letters, digits and single `_`, starting with a letter).";
 
     /// <summary>
+    /// A key's last part in the singular, as the generator names a declaration (decision 91):
+    /// <c>modifiers</c> → <c>modifier</c>, <c>map_objects</c> → <c>map_object</c>, <c>abilities</c>
+    /// → <c>ability</c>; a part ending in <c>ss</c>, <c>us</c> or <c>is</c> (<c>status</c>) is kept.
+    /// </summary>
+    internal static string Singular(string key)
+    {
+        var cut = key.LastIndexOf('_') + 1;
+        var last = key[cut..];
+        if (last.Length > 3 && last.EndsWith("ies", StringComparison.Ordinal))
+            return string.Concat(key.AsSpan(0, key.Length - 3), "y");
+        var kept =
+            last.EndsWith("ss", StringComparison.Ordinal)
+            || last.EndsWith("us", StringComparison.Ordinal)
+            || last.EndsWith("is", StringComparison.Ordinal);
+        return last.Length > 1 && last.EndsWith('s') && !kept ? key[..^1] : key;
+    }
+
+    /// <summary>
     /// A snake_case key's handle name: each part capitalized, <c>wheat_seed</c> → <c>WheatSeed</c>.
     /// A part starting with a digit keeps its <c>_</c> (<c>wave_2</c> → <c>Wave_2</c>), so
     /// <c>a_2b</c> and <c>a2b</c> stay apart: no two keys make the same name.

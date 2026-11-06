@@ -177,6 +177,42 @@ public partial struct StockData
     public Stat? Watched;
 }
 
+// A game's own line trait (decision 318): its lines add up, its first field a stat with its part
+// (decision 322), the short form. No Bake: read and checked, not in the sim.
+[TraitData("marks", Lines = true, On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct MarkData
+{
+    public StatPath Stat;
+
+    [Count(Min = 0)]
+    public long? Weight;
+
+    // Optional: naming no stat leaves it unset, the line kept (decision 306).
+    public StatPath? Also;
+}
+
+/// <summary>A dose's amount: one key of two, each with its unit (decision 324).</summary>
+public enum DoseKind
+{
+    /// <summary><c>flat: 1.5</c>, a number with two decimals.</summary>
+    [Decimal(Min = -100, Max = 100)]
+    Flat,
+
+    /// <summary><c>percent: 50</c>, a whole percent.</summary>
+    [Count(Min = -100, Max = 100)]
+    Percent,
+}
+
+// A choice merged down a chain as one field (decision 324): a level writing one key replaces the other.
+[TraitData("doses", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+public partial struct DoseData
+{
+    public Choice<DoseKind, long> Amount;
+
+    // A stat with its part in a trait holding one value, merged down a chain (decision 322).
+    public StatPath? Aim;
+}
+
 // A shared state a trait bakes (decision 42): one value on the prefab, which play may change for
 // every unit below at once (decision 294: a prefab bakes only the traits its level gives).
 [SharedState]

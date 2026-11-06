@@ -16,8 +16,17 @@ public abstract class FieldShape
         Required = required;
     }
 
-    /// <summary>The field's key in the data, <c>ticks_per_second</c>.</summary>
+    /// <summary>The field's key in the data, <c>ticks_per_second</c>; a choice's member in snake_case, <c>amount</c>, never written.</summary>
     public string Name { get; }
+
+    /// <summary>The keys the data writes it with: its name, or each of a choice's (decision 324), <c>flat</c> and <c>percent</c>.</summary>
+    internal virtual IReadOnlyList<string> Names => [Name];
+
+    /// <summary>What a value missing it is told to write: <c>`stat`</c>, or a choice's <c>`flat` or `percent`</c>.</summary>
+    internal string Wanted =>
+        Names.Count == 1
+            ? $"`{Names[0]}`"
+            : $"{string.Join(", ", Names.AsValueEnumerable().Take(Names.Count - 1).Select(static n => $"`{n}`").ToArray())} or `{Names[^1]}`";
 
     /// <summary>The C# member it fills, <c>TicksPerSecond</c>: what <see cref="DataCheck"/> is given.</summary>
     public string Member { get; }
@@ -36,6 +45,9 @@ public abstract class FieldShape
 
     /// <summary>True for a stat (<c>hunger</c>), whose values completion offers from the data.</summary>
     internal virtual bool IsStat => false;
+
+    /// <summary>True for a stat with its part (decision 322), <c>hunger.value.decay</c>: completion offers the parts too.</summary>
+    internal virtual bool TakesParts => false;
 
     /// <summary>True for an entry's <c>traits:</c>, a block of traits.</summary>
     internal virtual bool HoldsTraits => false;
@@ -94,6 +106,12 @@ public abstract class FieldShape<T> : FieldShape
     /// accepts (section, index, the id object), so data built from literals never names another load.
     /// </summary>
     internal virtual bool IdsOwned(in T source, Func<Type, int, object, bool> owns) => true;
+
+    /// <summary>
+    /// For the bake's builder: why the value given in sim units is past the field's bounds, or null
+    /// when it isn't or the field doesn't say (decision 151). A choice's amount, for now.
+    /// </summary>
+    internal virtual string? Refusal(in T source) => null;
 }
 
 /// <summary>The fields generated code builds, one factory per kind (decision 88).</summary>
@@ -160,6 +178,31 @@ public static class Field
         where T : struct
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
+
+    /// <summary>A stat and its part, <c>hunger.value.decay</c> (decision 322): resolved once every key is known.</summary>
+    public static FieldShape<T> StatPath<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, StatPath> set,
+        Getter<T, StatPath?> get
+    )
+        where T : struct => new StatPathField<T>(name, member, required, set, get);
+
+    /// <summary>
+    /// One key among several (decisions 323 and 324): <paramref name="keys"/>, each with its kind
+    /// and its unit, the one written read into a <see cref="Choice{TKind, TValue}"/>.
+    /// </summary>
+    public static FieldShape<T> Choice<T, TKind>(
+        string name,
+        string member,
+        bool required,
+        ChoiceKey<TKind>[] keys,
+        Setter<T, Choice<TKind, long>> set,
+        Getter<T, Choice<TKind, long>?> get
+    )
+        where T : struct
+        where TKind : struct, Enum => new ChoiceField<T, TKind>(name, member, required, keys, set, get);
 
     /// <summary>A stat, by its trait and its name, <c>hunger.value</c> (decision 304): resolved once every key is known.</summary>
     public static FieldShape<T> Stat<T>(
@@ -416,6 +459,9 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } stat ? ContentCode.Stat(stat) : null;
 
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns) =>
+        get(in source) is not { } stat || owns(typeof(StatData), stat.Index, stat);
+
     // Read as a modifier's stat is (decisions 276 and 304), its value only.
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
@@ -424,8 +470,9 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
             reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat, by its trait and its name: `hunger.value`.");
             return;
         }
-        // Decision 306: an optional field naming no stat is left unset; a required one stays an error.
-        if (reader.StatPath(text, Required ? null : "This field") is not var (stat, part))
+        // Decision 306: an optional field naming no stat is left unset; a required one stays an
+        // error, but in a line, which goes whole (decision 318).
+        if (reader.StatPath(text, Required ? reader.LineLeftOut : "This field") is not var (stat, part))
             return; // reported: an error, or new
         if (part != StatPart.Value)
         {
@@ -712,4 +759,171 @@ internal sealed class TraitsField<T>(bool required, Setter<T, TraitBlock> set, G
         reader.ReadTraits(value, traits);
         set(ref target, new TraitBlock(traits));
     }
+}
+
+/// <summary>
+/// A stat and its part (decision 322), <c>hunger.value.decay</c>: a modifier's. Read by the
+/// reader's one rule for stat paths (decisions 304, 306 and 308).
+/// </summary>
+internal sealed class StatPathField<T>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, StatPath> set,
+    Getter<T, StatPath?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind =>
+        "a stat, by its trait and its name, then `.decay`, `.min` or `.max` for a part, as `hunger.value.decay`";
+
+    internal override bool IsStat => true;
+
+    internal override bool TakesParts => true;
+
+    // !: an unset field is null, which its setter takes as any reference.
+    internal override bool Unbind(ref T target)
+    {
+        if (get(in target) is not { Stat.Shape: null })
+            return false;
+        set(ref target, null!);
+        return true;
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } written)
+            dump.Line($"{path}.{Name}", written.ToString());
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } value ? ContentCode.StatPath(value) : null;
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns) =>
+        get(in source) is not { } value || owns(typeof(StatData), value.Stat.Index, value.Stat);
+
+    // In a line, a stat naming none leaves the line out (decision 318); elsewhere it's left unset
+    // when optional, an error when required (decision 306).
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataValue { IsNull: false, Quoted: false } text)
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` is a stat, by its trait and its name: `hunger.value`, or `hunger.value.decay` for a part."
+            );
+            return;
+        }
+        if (reader.StatPath(text, Required ? reader.LineLeftOut : "This field") is var (stat, part))
+            set(ref target, new StatPath(stat, part));
+    }
+}
+
+/// <summary>One key of a choice (decision 324): its text in the data, the kind it stands for, its unit and bounds.</summary>
+/// <param name="Key">The key in the data, <c>flat</c>: the enum member's name in snake_case.</param>
+/// <param name="Kind">The enum member it stands for.</param>
+/// <param name="Unit">How its number converts to sim units.</param>
+/// <param name="Min">The smallest value, in design units; <see cref="long.MinValue"/> for none.</param>
+/// <param name="Max">The largest value, in design units; <see cref="long.MaxValue"/> for none.</param>
+/// <param name="Exclusive">True when the value must be strictly between the bounds.</param>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public readonly record struct ChoiceKey<TKind>(
+    string Key,
+    TKind Kind,
+    UnitKind Unit,
+    long Min,
+    long Max,
+    bool Exclusive
+)
+    where TKind : struct, Enum;
+
+/// <summary>
+/// One key among several, its kind and its number (decisions 323 and 324): a modifier's
+/// <c>flat</c> or <c>percent</c>. The reader takes one key; down a chain it's one field, a level
+/// writing one key replacing a level above's other.
+/// </summary>
+internal sealed class ChoiceField<T, TKind>(
+    string name,
+    string member,
+    bool required,
+    ChoiceKey<TKind>[] keys,
+    Setter<T, Choice<TKind, long>> set,
+    Getter<T, Choice<TKind, long>?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+    where TKind : struct, Enum
+{
+    internal override IReadOnlyList<string> Names { get; } = [.. keys.AsValueEnumerable().Select(static k => k.Key)];
+
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind =>
+        "one of: "
+        + string.Join(
+            "; ",
+            keys.AsValueEnumerable()
+                .Select(static k =>
+                    $"`{k.Key}`, {Bounded(DesignUnits.Describe(k.Unit), new Bounds(k.Min, k.Max, k.Exclusive))}"
+                )
+                .ToArray()
+        );
+
+    // Decision 151: what the builder is given stays within the bounds the reader would hold it to.
+    internal override string? Refusal(in T source)
+    {
+        if (get(in source) is not { } value)
+            return null;
+        var kind = value.Kind;
+        if (
+            keys.AsValueEnumerable().FirstOrDefault(k => EqualityComparer<TKind>.Default.Equals(k.Kind, kind))
+            is not { Key: not null } at
+        )
+        {
+            return $"`{Name}` holds {kind}, which isn't one of its keys: {Wanted}.";
+        }
+        if (at.Unit == UnitKind.TilesPerSecond)
+            return null; // its sim units hang on the sim's ticks per second
+        var bounds = new Bounds(Sim(at.Min, at.Unit), Sim(at.Max, at.Unit), at.Exclusive);
+        return bounds.Holds(value.Value)
+            ? null
+            : $"`{at.Key}` is {value.Value} in sim units: it's {bounds.Describe()} in sim units.";
+    }
+
+    // A bound in design units, in sim units; no bound stays none.
+    private static long Sim(long bound, UnitKind unit) =>
+        bound is long.MinValue or long.MaxValue || !DesignUnits.TryConvert(bound, unit, 1, out var sim) ? bound : sim;
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        var at = keys.AsValueEnumerable().First(k => k.Key == key.Text); // the reader found the field by one of its keys
+        if (reader.Number(at.Key, value, at.Unit, new Bounds(at.Min, at.Max, at.Exclusive)) is { } number)
+            set(ref target, new Choice<TKind, long>(at.Kind, number));
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } value)
+            return;
+        var at = keys.AsValueEnumerable().First(k => EqualityComparer<TKind>.Default.Equals(k.Kind, value.Kind));
+        dump.Line($"{path}.{at.Key}", dump.Value(value.Value, at.Unit));
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } value
+            ? $"new global::Loum.Authoring.Choice<{ContentCode.TypeName(typeof(TKind))}, long>({ContentCode.TypeName(typeof(TKind))}.{value.Kind}, {ContentCode.Long(value.Value)})"
+            : null;
 }

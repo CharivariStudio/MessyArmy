@@ -226,7 +226,7 @@ public sealed class WhilesTests
     )]
     [InlineData(
         "[ { when: { has: berserk }, grants: { mobile: { speed: 2 } } } ]",
-        "`mobile` can't be gained in play yet (decision 154): `grants` holds `modifiers` and named traits (`include`)."
+        "`mobile` can't be gained in play yet (decision 154): `grants` holds line traits (`modifiers`) and named traits (`include`)."
     )]
     [InlineData(
         "[ { when: { has: berserk }, grants: { while: [] } } ]",
@@ -315,7 +315,7 @@ public sealed class WhilesTests
             errors
         );
         Assert.Contains(
-            "`strider` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers`, and stats to its subject (decision 305), for now.",
+            "`strider` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now.",
             errors
         );
     }
@@ -397,7 +397,10 @@ public sealed class WhilesTests
         Assert.Contains("families.brute.traits.while[0]: when { has: fury, scope: faction }\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].scope: type\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[0].include: berserk\n", dump);
-        Assert.Contains("families.brute.traits.while[0].grants[0].modifiers: calm.value flat 500\n", dump);
+        Assert.Contains(
+            "families.brute.traits.while[0].grants[0].modifiers:\nfamilies.brute.traits.while[0].grants[0].modifiers[0]:\nfamilies.brute.traits.while[0].grants[0].modifiers[0].stat: calm.value\nfamilies.brute.traits.while[0].grants[0].modifiers[0].flat: 500\n",
+            dump
+        );
         Assert.Contains("families.brute.traits.while[0].grants[1].scope: self\n", dump);
         Assert.Contains("families.brute.traits.while[0].grants[1].include: calm_down\n", dump);
 
@@ -406,7 +409,7 @@ public sealed class WhilesTests
         // The type's block under a line naming it; the unit's own (self) directly below the `while`.
         Assert.Equal(["to type", "calm_down"], line.Children.AsValueEnumerable().Select(static c => c.Text).ToArray());
         Assert.Equal(
-            ["modifier: calm.value flat 5", "berserk"],
+            ["modifiers: { stat: calm.value, flat: 5 }", "berserk"],
             line.Children[0].Children.AsValueEnumerable().Select(static c => c.Text).ToArray()
         );
     }
@@ -457,7 +460,7 @@ public sealed class WhilesTests
         Assert.Throws<ArgumentException>(() =>
             builder.Grant(WhileScope.Self, builder.Traits([builder.Trait(new MobileData { Speed = 2 })]))
         );
-        Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, builder.Traits([], [], [], [inner])));
+        Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, builder.Traits([], [], [inner])));
         Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, Builder().Traits([])));
         Assert.Throws<ArgumentException>(() => builder.While([has], [])); // no block
         Assert.Throws<ArgumentException>(() =>
@@ -529,7 +532,7 @@ public sealed class WhilesTests
         var data = TestSims.Load(Family("{ when: { has: calm_down }, grants: { include: [berserk] } }"));
 
         var granted = Assert.Single(Rule(data).Grants).Traits.Baked;
-        Assert.Equal("grit.value flat 1000", Assert.Single(granted.Modifiers).ToString());
+        Assert.Equal(["{ stat: grit.value, flat: 10 }"], ModifierLines.Texts(data, granted));
     }
 
     [Theory]

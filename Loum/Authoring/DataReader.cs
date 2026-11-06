@@ -161,6 +161,7 @@ internal sealed class DataReader
     private (Type Section, int Index) _entry = (typeof(void), -1);
     private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
     private bool _atEntry; // reading an entry's own fields, not a trait's or a one-block section's
+    private bool _inGrant; // reading a `while`'s grant: a line naming nothing leaves the whole `while` out
 
     public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<TraitShape> traits)
     {
@@ -183,6 +184,12 @@ internal sealed class DataReader
 
     /// <summary>The dotted path of the field being read, for what has no code inside it (<c>needs.decay</c>).</summary>
     public string Subject { get; private set; } = "";
+
+    /// <summary>
+    /// While a line of a line trait is read (decision 318), what a stat naming none leaves out:
+    /// <c>This modifier</c>, or <see cref="LeftOutWhile"/> in a grant (decision 306); null otherwise.
+    /// </summary>
+    public string? LineLeftOut { get; private set; }
 
     /// <summary>Each entry's <c>is</c>: (section, index) → (section, index, where it's written).</summary>
     public Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> Links { get; } = [];
@@ -226,7 +233,7 @@ internal sealed class DataReader
         string shown,
         bool entry = false
     )
-        where T : struct => Read(key, node, fields, subject, shown, entry, required: true, out _);
+        where T : struct => Read(key, node, fields, subject, shown, entry, required: true, null, out _, out _);
 
     /// <summary>
     /// A trait's value: its fields and the ones it writes, a bit each in <paramref name="fields"/>'
@@ -241,7 +248,32 @@ internal sealed class DataReader
         string shown,
         out ulong written
     )
-        where T : struct => Read(key, node, fields, subject, shown, entry: false, required: false, out written);
+        where T : struct =>
+        Read(key, node, fields, subject, shown, entry: false, required: false, null, out written, out _);
+
+    /// <summary>
+    /// A line of a line trait (decision 318), read whole: its required fields written in it. A
+    /// required field naming what has no code yet, or a stat no trait declares, leaves the line
+    /// out (decisions 306 and 308): <paramref name="kept"/> false, nothing more said.
+    /// </summary>
+    /// <param name="noun">What a line is called, <c>modifier</c>.</param>
+    public T ReadLine<T>(
+        DataValue key,
+        DataNode node,
+        IReadOnlyList<FieldShape<T>> fields,
+        string subject,
+        string noun,
+        out ulong written,
+        out bool kept
+    )
+        where T : struct
+    {
+        var outer = LineLeftOut;
+        LineLeftOut = _inGrant ? LeftOutWhile : $"This {noun}";
+        var line = Read(key, node, fields, subject, noun, entry: false, required: true, noun, out written, out kept);
+        LineLeftOut = outer;
+        return line;
+    }
 
     private T Read<T>(
         DataValue key,
@@ -251,12 +283,16 @@ internal sealed class DataReader
         string shown,
         bool entry,
         bool required,
-        out ulong written
+        string? lineNoun,
+        out ulong written,
+        out bool kept
     )
         where T : struct
     {
         var target = default(T);
         written = 0;
+        kept = true;
+        var refused = Diagnostics.ErrorCount; // a line with an error isn't kept: the data won't load, and nothing reads half a line
         if (node is DataValue { IsNull: true })
             node = new DataMap(node.Range, []);
         if (node is not DataMap map)
@@ -265,6 +301,7 @@ internal sealed class DataReader
             return target;
         }
         var outer = _atEntry;
+        var keyOf = new Dictionary<int, string>(); // the key each field was read from: a choice takes one (decision 324)
         foreach (var (name, value) in map.Pairs)
         {
             if (entry && name.Text is Look or LookSchema)
@@ -276,13 +313,19 @@ internal sealed class DataReader
                     name.Range,
                     $"{subject}.{name.Text}",
                     name.Text,
-                    fields.AsValueEnumerable().Select(static f => f.Name).ToArray(),
-                    $"{shown}.{name.Text}"
+                    fields.AsValueEnumerable().SelectMany(static f => f.Names).ToArray(),
+                    lineNoun is null ? $"{shown}.{name.Text}" : $"{subject}.{name.Text}"
                 );
                 continue;
             }
             if (value is DataValue { IsNull: true })
                 continue; // written with nothing: not written, one rule for every kind
+            if (keyOf.TryGetValue(at, out var other))
+            {
+                Diagnostics.Error(name.Range, $"`{other}` and `{name.Text}` are one choice: write one of them.");
+                continue;
+            }
+            keyOf.Add(at, name.Text);
             var field = fields[at];
             _atEntry = entry;
             if (entry)
@@ -297,6 +340,10 @@ internal sealed class DataReader
             {
                 written |= 1UL << at;
             }
+            else if (field.Required && lineNoun is not null)
+            {
+                kept = false; // a line naming what doesn't bind or has no code yet: left out, said (decision 306)
+            }
             else if (field.Required && Diagnostics.NewCount != news)
             {
                 Diagnostics.Error(
@@ -307,22 +354,31 @@ internal sealed class DataReader
             }
             _atEntry = outer;
         }
-        for (var f = 0; f < fields.Count && required; f++)
+        for (var f = 0; f < fields.Count && required && kept; f++)
         {
             if (fields[f].Required && (written & (1UL << f)) == 0)
-                Diagnostics.Error(key.Range, $"`{shown}` needs `{fields[f].Name}`.");
+            {
+                Diagnostics.Error(
+                    lineNoun is null ? key.Range : map.Range,
+                    lineNoun is null
+                        ? $"`{shown}` needs {fields[f].Wanted}."
+                        : $"A {lineNoun} needs {fields[f].Wanted}."
+                );
+            }
         }
+        if (lineNoun is not null && Diagnostics.ErrorCount != refused)
+            kept = false;
 
         return target;
     }
 
-    // The field named `name`'s place in `fields`, or -1.
+    // The place in `fields` of the field read from the key `name` (a choice from any of its keys), or -1.
     private static int Find<T>(IReadOnlyList<FieldShape<T>> fields, string name)
         where T : struct
     {
         for (var f = 0; f < fields.Count; f++)
         {
-            if (fields[f].Name == name)
+            if (fields[f].Names.AsValueEnumerable().Contains(name))
                 return f;
         }
 
@@ -357,11 +413,6 @@ internal sealed class DataReader
             if (pair.Key.Text == Include)
             {
                 ReadIncludes(pair.Value, traits, "This `include`");
-                continue;
-            }
-            if (pair.Key.Text == Modifiers)
-            {
-                ReadModifiers(pair.Value, traits, "This modifier");
                 continue;
             }
             if (pair.Key.Text == While)
@@ -430,7 +481,7 @@ internal sealed class DataReader
                 continue;
             }
             // A named trait may hold any trait: the entry including it is where a trait's sections are checked.
-            if (section.Type != typeof(TraitEntry) && !trait.On.AsValueEnumerable().Contains(section.Type))
+            if (section.Type != typeof(TraitEntry) && !trait.IsOn(section.Type))
             {
                 var on = trait.On.AsValueEnumerable().Select(type => $"`{Table(type).Shape.Key}`").JoinToString(", ");
                 Diagnostics.NotImplemented(
@@ -441,19 +492,25 @@ internal sealed class DataReader
                 continue;
             }
             trait.Read(pair, traits, this);
-            if (!trait.Bakes) // decision 108: read and checked, and the developer's to-do until it bakes
-            {
-                Diagnostics.NotImplemented(
-                    pair.Key.Range,
-                    $"{trait.Key} (no Bake: read and checked, not in the sim)",
-                    $"`{trait.Key}` has no Bake yet: it's read and checked, and not in the sim"
-                );
-            }
+            NotInSim(trait, pair.Key);
 
             if (!_traits.TryGetValue(trait, out var all))
                 _traits.Add(trait, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
                 all.Add(traits);
+        }
+    }
+
+    // Decision 108: read and checked, and the developer's to-do until it bakes or the sim reads it.
+    private void NotInSim(TraitShape trait, DataValue key)
+    {
+        if (!trait.Bakes)
+        {
+            Diagnostics.NotImplemented(
+                key.Range,
+                $"{trait.Key} (no Bake: read and checked, not in the sim)",
+                $"`{trait.Key}` has no Bake yet: it's read and checked, and not in the sim"
+            );
         }
     }
 
@@ -598,67 +655,8 @@ internal sealed class DataReader
     /// <summary>The key that lists the named traits a block of traits includes (decision 165): never a trait's.</summary>
     public const string Include = "include";
 
-    /// <summary>The key that lists a block of traits' modifiers (decision 152): never a trait's.</summary>
-    public const string Modifiers = "modifiers";
-
     /// <summary>The key that lists a block of traits' conditional traits (decision 196): never a trait's.</summary>
     public const string While = "while";
-
-    // `modifiers: [ { stat: happiness.value, flat: -20 }, { stat: hunger.value.decay, percent: 50 } ]`.
-    // `leftOut`: what a stat naming none leaves out, the modifier in a block, the whole `while` in a
-    // grant (decision 306); false when one was left out, a grant then never partial.
-    private bool ReadModifiers(DataNode node, TraitsData traits, string leftOut)
-    {
-        var bound = true;
-        if (node is not DataList list)
-        {
-            Diagnostics.Error(
-                node.Range,
-                "`modifiers` is a list: `modifiers: [ { stat: happiness.value, flat: -20 } ]`."
-            );
-            return true; // said: an error
-        }
-        foreach (var item in list.Items)
-        {
-            if (item is not DataMap map)
-            {
-                Diagnostics.Error(item.Range, "A modifier is `{ stat, flat }` or `{ stat, percent }`.");
-                continue;
-            }
-            foreach (var (name, _) in map.Pairs)
-            {
-                if (name.Text is not ("stat" or "flat" or "percent"))
-                    Diagnostics.Error(name.Range, $"A modifier has `stat` and `flat` or `percent`, not `{name.Text}`.");
-            }
-            var flatNode = map.Get("flat");
-            var percentNode = map.Get("percent");
-            if (map.Get("stat") is not DataValue { IsNull: false, Quoted: false } path)
-            {
-                Diagnostics.Error(item.Range, "A modifier names its `stat`: `{ stat: happiness.value, flat: -20 }`.");
-                continue;
-            }
-            if ((flatNode is null) == (percentNode is null))
-            {
-                Diagnostics.Error(
-                    item.Range,
-                    "A modifier has `flat` or `percent`, one of them: `{ stat: happiness.value, flat: -20 }`."
-                );
-                continue;
-            }
-            if (StatPath(path, leftOut) is not var (stat, part))
-            {
-                bound = false; // refused (said), unbound or new: the item isn't kept
-                continue;
-            }
-            // Decisions 170 and 284: `flat` in the stat's own unit, a number with two decimals.
-            var bounds = new Bounds(-StatData.BoundWritten, StatData.BoundWritten, Exclusive: false);
-            var flat = flatNode is null ? 0 : Number("flat", flatNode, UnitKind.Decimal, bounds);
-            var percent = percentNode is null ? 0 : Number("percent", percentNode, UnitKind.Integer, bounds);
-            if (flat is { } f && percent is { } p)
-                traits.Modifiers.Add(new Modifier(stat, part, f, p) { At = item.Range });
-        }
-        return bound;
-    }
 
     /// <summary>
     /// A stat as the data names it (decisions 276 and 304), <c>hunger.value</c> or
@@ -1104,9 +1102,6 @@ internal sealed class DataReader
                 case Include:
                     bound &= ReadIncludes(pair.Value, granted, LeftOutWhile);
                     break;
-                case Modifiers:
-                    bound &= ReadModifiers(pair.Value, granted, LeftOutWhile);
-                    break;
                 case While:
                     Diagnostics.Error(
                         pair.Key.Range,
@@ -1114,9 +1109,18 @@ internal sealed class DataReader
                     );
                     break;
                 default:
+                    // Decisions 154 and 318: a line trait's lines come and go with the grant.
+                    if (_traitShapes.TryGetValue(pair.Key.Text, out var shape) && shape.Lines)
+                    {
+                        _inGrant = true;
+                        bound &= shape.Read(pair, granted, this);
+                        _inGrant = false;
+                        NotInSim(shape, pair.Key); // a game's line trait: nothing applies it in play yet
+                        break;
+                    }
                     Diagnostics.Error(
                         pair.Key.Range,
-                        $"`{pair.Key.Text}` can't be gained in play yet (decision 154): `grants` holds `modifiers` and named traits (`include`)."
+                        $"`{pair.Key.Text}` can't be gained in play yet (decision 154): `grants` holds line traits (`modifiers`) and named traits (`include`)."
                     );
                     break;
             }

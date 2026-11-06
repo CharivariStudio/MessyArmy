@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -166,7 +166,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor ReservedTrait = new(
         "LOUM1219",
         "A trait isn't named include, look, modifiers or while",
-        "{0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names",
+        "{0} declares the trait `{1}`: `include` lists a block's named traits, `while` its conditional traits and `look` is an entry's (decisions 167 and 196), and `modifiers` is Loum's own trait (decision 318), so no trait takes these names",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -185,6 +185,51 @@ internal static class Diagnostics
         "LOUM1221",
         "A section or a trait declares at most 64 fields",
         "{0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor LinesKeyed = new(
+        "LOUM1222",
+        "A line trait isn't keyed",
+        "{0} is written as lines (Lines = true) and keyed by its keys (KeyedBy): a line trait is a list of values that add up (decision 318), never a map of keys; keep one",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor LineFirstField = new(
+        "LOUM1223",
+        "A line trait's first field takes the short form",
+        "{0}.{1}: a line trait's first field is its short form, a line written as a value alone (decision 318): make it a number, a bool, an Id<…>, a Stat or a StatPath, or put such a field first",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ChoiceUnit = new(
+        "LOUM1224",
+        "Each key of a choice has its unit",
+        "{0}: the choice's key {1} has no unit: give each member of its enum [Count], [Percent] or [Decimal], as a field has (decision 324)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ChoiceEmpty = new(
+        "LOUM1225",
+        "A choice has a key at least",
+        "{0}: the choice's enum {1} has no member, so no key to write it with: give it one at least, each with its unit (decision 324)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor LineBake = new(
+        "LOUM1226",
+        "A line trait has no Bake",
+        "{0} is written as lines and has a Bake: a Bake runs once on each entry's prefab, where a level's lines would overwrite each other and a zone's or a grant's never land; a line trait's lines reach the sim through the traits a unit holds, built with its first user (decision 326), so remove the Bake",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

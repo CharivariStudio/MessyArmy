@@ -73,6 +73,80 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decisions 318, 322 to 324: a line trait, a stat with its part, a choice of keys each with its unit.
+    private const string LineShapes = """
+        using Loum.Authoring;
+        namespace Game.Rules;
+        [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; }
+        public enum DoseKind
+        {
+            [Decimal(Min = -10, Max = 10)] Flat,
+            [Count(Min = 0)] Percent,
+        }
+        public enum TiltKind { [Count] Lean }
+        [TraitData("doses", Lines = true, On = [typeof(MapObjectEntry)])]
+        public partial struct DoseData
+        {
+            public StatPath Stat;
+            public Choice<DoseKind, long> Amount;
+            public StatPath? Also;
+            public Choice<TiltKind, long>? Tilt;
+        }
+        """;
+
+    [Fact]
+    public Task A_line_trait_says_so_and_a_choice_reads_each_of_its_keys() =>
+        Verify(Generate.Run(new DataGenerator(), LineShapes));
+
+    [Fact]
+    public void A_line_trait_with_a_choice_compiles()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            LineShapes
+        );
+
+        Assert.Equal(5, files); // two declarations, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task Each_broken_rule_of_a_line_trait_or_a_choice_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                using Loum.Values;
+                namespace Game.Rules;
+                [SectionData("map_objects")] public partial struct MapObjectEntry { public TraitBlock Traits; }
+                [TraitData("waves", Lines = true, KeyedBy = "wave", On = [typeof(MapObjectEntry)])]
+                public partial struct WaveData { [Count] public long Size; }   // a line trait isn't keyed
+                [TraitData("paces", Lines = true, On = [typeof(MapObjectEntry)])]
+                public partial struct PaceData { [Rate(UnitKind.Integer)] public Rate Pace; }   // no short form
+                public enum BareKind { [Count] Good, Bare }
+                [TraitData("picks", On = [typeof(MapObjectEntry)])]
+                public partial struct PickData { public Choice<BareKind, long> Pick; }   // a key with no unit
+                public enum SizeKind { [Count] Size }
+                [TraitData("hits", On = [typeof(MapObjectEntry)])]
+                public partial struct HitData { [Count] public long Size; public Choice<SizeKind, long> Hit; }   // a key taken
+                public enum WideKind { [Count] Wide }
+                [TraitData("spans", On = [typeof(MapObjectEntry)])]
+                public partial struct SpanData { public Choice<WideKind, int> Span; }   // not a long
+                [TraitData("modifiers", Lines = true, On = [typeof(MapObjectEntry)])]
+                public partial struct ModifierData { [Count] public long Size; }   // Loum's own trait
+                public enum LeanKind { [Count] Lean }
+                [TraitData("leans", On = [typeof(MapObjectEntry)])]
+                public partial struct LeanData { [Count] public long Lean; public Choice<LeanKind, long>? Tilt; }   // an optional choice's key taken
+                public enum NoKind { }
+                [TraitData("nones", On = [typeof(MapObjectEntry)])]
+                public partial struct NoneData { public Choice<NoKind, long> None; }   // a choice with no key
+                [TraitData("pulses", Lines = true, On = [typeof(MapObjectEntry)])]
+                public partial struct PulseData { public StatPath Stat; private static void Bake(in PulseData pulse, TraitBake bake) { } }   // a line trait never bakes
+                """
+            )
+        );
+
     [Fact]
     public void Only_an_entry_of_a_section_that_spawns_can_be_in_a_start()
     {

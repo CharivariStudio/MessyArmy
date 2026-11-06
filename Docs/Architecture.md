@@ -3335,8 +3335,9 @@ back into C# everywhere.
   Its hooks fire once on the type (decision 271, e1-1). Its modifiers move each unit's own stats
   (decision 312) through one sum for the type, read by the units once per chunk (decision 238).
   `has: riot` holds on the type and on every unit below it. The same trait in `traits` stays each
-  unit's own copy, its `while` reading each unit's state; a trait reached both ways runs both, the
-  instanced copies and the type's. So a companion evaluates the `while`s of the traits it holds (a
+  unit's own copy, its `while` reading each unit's state; a trait reached both ways runs both
+  its `while`s, the instanced copies' and the type's, and counts its modifiers once on a unit, a
+  trait being held or not (decision 219). So a companion evaluates the `while`s of the traits it holds (a
   few dozen evaluations), and a unit doesn't count a `while` present when its trait comes only from
   its type's shared side. Set aside: its words run on each unit (one meaning wherever the trait is
   included, but every unit evaluating what the type could evaluate once, against what `shared` is

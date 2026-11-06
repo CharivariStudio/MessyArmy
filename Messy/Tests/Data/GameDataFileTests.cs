@@ -126,7 +126,7 @@ public sealed partial class GameDataFileTests
     }
 
     [Fact]
-    public void Words_not_implemented_yet_are_listed_as_new()
+    public void Traits_not_implemented_yet_are_listed_as_new()
     {
         Assert.Contains(Load.Diagnostics, d => d.Severity == Severity.New && d.Subject == "destructible");
     }

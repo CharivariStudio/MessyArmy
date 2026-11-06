@@ -10,7 +10,7 @@ public enum Severity
     Warning,
 
     /// <summary>
-    /// A word, field or section the designer wrote that has no code yet: the developer's to-do
+    /// A trait, field or section the designer wrote that has no code yet: the developer's to-do
     /// (decisions 76 and 79), shown in blue by the language server (decision 81).
     /// </summary>
     New,

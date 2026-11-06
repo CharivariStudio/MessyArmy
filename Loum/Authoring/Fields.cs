@@ -37,8 +37,8 @@ public abstract class FieldShape
     /// <summary>True for a stat (<c>hunger</c>), whose values completion offers from the data.</summary>
     internal virtual bool IsStat => false;
 
-    /// <summary>True for an entry's <c>traits:</c>, a block of words.</summary>
-    internal virtual bool HoldsWords => false;
+    /// <summary>True for an entry's <c>traits:</c>, a block of traits.</summary>
+    internal virtual bool HoldsTraits => false;
 
     /// <summary><paramref name="kind"/>, then its bounds when it has any: "a whole number, at least 1".</summary>
     private protected static string Bounded(string kind, Bounds bounds) =>
@@ -70,7 +70,7 @@ public abstract class FieldShape<T> : FieldShape
     /// <summary>The entry an <c>is</c> field names, for the chain; null for other fields, or when it isn't set.</summary>
     internal virtual (Type Section, int Index)? LinkOf(in T source) => null;
 
-    /// <summary>The words a <c>traits</c> field holds; null for other fields, or when it isn't set.</summary>
+    /// <summary>The traits a <c>traits</c> field holds; null for other fields, or when it isn't set.</summary>
     internal virtual TraitsData? TraitsOf(in T source) => null;
 
     /// <summary>True when the field holds a value: one written, or a required one given by the bake.</summary>
@@ -196,8 +196,8 @@ public static class Field
     )
         where T : struct => new BoolField<T>(name, member, required, set, get);
 
-    /// <summary>The entry's <c>traits:</c>, the words under it (decision 96).</summary>
-    public static FieldShape<T> Traits<T>(bool required, Setter<T, Words> set, Getter<T, Words?> get)
+    /// <summary>The entry's <c>traits:</c>, the traits under it (decision 96).</summary>
+    public static FieldShape<T> Traits<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
         where T : struct => new TraitsField<T>(required, set, get);
 }
 
@@ -676,8 +676,8 @@ internal sealed class IdMapField<T, TTarget>(
     }
 }
 
-/// <summary>An entry's <c>traits:</c>: the words under it.</summary>
-internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter<T, Words?> get)
+/// <summary>An entry's <c>traits:</c>: the traits under it.</summary>
+internal sealed class TraitsField<T>(bool required, Setter<T, TraitBlock> set, Getter<T, TraitBlock?> get)
     : FieldShape<T>("traits", "Traits", required)
     where T : struct
 {
@@ -689,9 +689,9 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter
             set(ref target, value);
     }
 
-    internal override string Kind => "the entry's words: `traits: { word: { ... } }`";
+    internal override string Kind => "the entry's traits: `traits: { trait: { ... } }`";
 
-    internal override bool HoldsWords => true;
+    internal override bool HoldsTraits => true;
 
     internal override void Dump(in T source, string path, DataDump dump)
     {
@@ -704,12 +704,12 @@ internal sealed class TraitsField<T>(bool required, Setter<T, Words> set, Getter
 
     internal override TraitsData? TraitsOf(in T source) => get(in source)?.Data;
 
-    internal override void SetTraits(ref T target, TraitsData traits) => set(ref target, new Words(traits));
+    internal override void SetTraits(ref T target, TraitsData traits) => set(ref target, new TraitBlock(traits));
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
         var traits = new TraitsData();
         reader.ReadTraits(value, traits);
-        set(ref target, new Words(traits));
+        set(ref target, new TraitBlock(traits));
     }
 }

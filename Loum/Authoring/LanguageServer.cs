@@ -526,7 +526,7 @@ internal sealed class LanguageServer
         kind switch
         {
             CompletionKind.Section => 22, // Struct
-            CompletionKind.Word => 7, // Class
+            CompletionKind.Trait => 7, // Class
             CompletionKind.Field => 5, // Field
             CompletionKind.Keyword => 14, // Keyword
             _ => 12, // Value

@@ -2,7 +2,7 @@ namespace Loum.Authoring;
 
 /// <summary>
 /// The names written in the data, for the language server's completion (decision 81): each
-/// section's entry ids, each keyed word's keys (<c>needs</c>' <c>hunger</c>), the named traits with
+/// section's entry ids, each keyed trait's keys (<c>needs</c>' <c>hunger</c>), the named traits with
 /// a stat of their own, their zones and each section's <c>look_schema</c> fields. Read from the files as parsed, not from a
 /// <see cref="GameData"/>, so data with errors, the usual state while typing, still offers its names.
 /// </summary>
@@ -12,7 +12,7 @@ internal sealed class DataIndex
     internal const string LookSchema = "look_schema";
 
     private readonly SortedDictionary<string, SortedSet<string>> _entries = new(StringComparer.Ordinal);
-    private readonly SortedDictionary<string, SortedSet<string>> _wordKeys = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, SortedSet<string>> _traitKeys = new(StringComparer.Ordinal);
     private readonly SortedDictionary<string, SortedSet<string>> _lookFields = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _zones = new(StringComparer.Ordinal);
     private readonly SortedSet<string> _stats = new(StringComparer.Ordinal);
@@ -23,10 +23,10 @@ internal sealed class DataIndex
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(shapes);
         var keyed = new HashSet<string>(StringComparer.Ordinal); // looked up only
-        foreach (var word in shapes.Words)
+        foreach (var trait in shapes.TraitShapes)
         {
-            if (word.KeyedBy is not null && word.Type != typeof(StatData)) // a named trait's stats are indexed with it (decision 304)
-                keyed.Add(word.Key);
+            if (trait.KeyedBy is not null && trait.Type != typeof(StatData)) // a named trait's stats are indexed with it (decision 304)
+                keyed.Add(trait.Key);
         }
         var index = new DataIndex();
         foreach (var root in roots)
@@ -38,8 +38,9 @@ internal sealed class DataIndex
     public IReadOnlyCollection<string> Entries(string section) =>
         _entries.TryGetValue(section, out var keys) ? keys : [];
 
-    /// <summary>The keys written under the keyed word <paramref name="word"/> anywhere, in ordinal order.</summary>
-    public IReadOnlyCollection<string> WordKeys(string word) => _wordKeys.TryGetValue(word, out var keys) ? keys : [];
+    /// <summary>The keys written under the keyed trait <paramref name="trait"/> anywhere, in ordinal order.</summary>
+    public IReadOnlyCollection<string> TraitKeys(string trait) =>
+        _traitKeys.TryGetValue(trait, out var keys) ? keys : [];
 
     /// <summary>The fields of <paramref name="section"/>'s <c>look_schema</c>, in ordinal order.</summary>
     public IReadOnlyCollection<string> LookFields(string section) =>
@@ -66,7 +67,7 @@ internal sealed class DataIndex
             var section = shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Key == key.Text);
             if (section is { Single: false } && value is DataMap entries)
                 AddEntries(section.Key, entries);
-            AddWordKeys(value, keyed, 0);
+            AddTraitKeys(value, keyed, 0);
         }
     }
 
@@ -95,7 +96,7 @@ internal sealed class DataIndex
     // `hunger: { stats: { value: { zones: { starving: {...} } } } }`: its stats, and their zones.
     private void AddTrait(string name, DataMap trait)
     {
-        if (trait.Get(StatData.Word.Key) is not DataMap stats)
+        if (trait.Get(StatData.Trait.Key) is not DataMap stats)
             return;
         foreach (var (stat, value) in stats.Pairs)
         {
@@ -108,8 +109,8 @@ internal sealed class DataIndex
         }
     }
 
-    // A keyed word's keys wherever the word is written: under `traits:`, in a named trait, in a grant.
-    private void AddWordKeys(DataNode node, HashSet<string> keyed, int depth)
+    // A keyed trait's keys wherever the trait is written: under `traits:`, in a named trait, in a grant.
+    private void AddTraitKeys(DataNode node, HashSet<string> keyed, int depth)
     {
         if (depth > DataParser.MaxDepth)
             return;
@@ -121,14 +122,14 @@ internal sealed class DataIndex
                     if (keyed.Contains(key.Text) && value is DataMap keys)
                     {
                         foreach (var (name, _) in keys.Pairs)
-                            Set(_wordKeys, key.Text).Add(name.Text);
+                            Set(_traitKeys, key.Text).Add(name.Text);
                     }
-                    AddWordKeys(value, keyed, depth + 1);
+                    AddTraitKeys(value, keyed, depth + 1);
                 }
                 break;
             case DataList list:
                 foreach (var item in list.Items)
-                    AddWordKeys(item, keyed, depth + 1);
+                    AddTraitKeys(item, keyed, depth + 1);
                 break;
         }
     }

@@ -140,18 +140,18 @@ internal sealed partial class Looks
         }
         foreach (var (name, type) in map.Pairs)
         {
-            if (type is not DataValue { IsNull: false, Quoted: false } word)
+            if (type is not DataValue { IsNull: false, Quoted: false } typeName)
             {
                 _diagnostics.Error(type.Range, $"`{name.Text}`'s type is one word: {string.Join(", ", TypeNames)}.");
                 continue;
             }
-            var at = Array.IndexOf(TypeNames, word.Text);
+            var at = Array.IndexOf(TypeNames, typeName.Text);
             if (at < 0)
             {
-                var message = $"`{word.Text}` isn't implemented yet as a look type";
-                if (Suggestions.Closest(word.Text, TypeNames) is { } closest)
+                var message = $"`{typeName.Text}` isn't implemented yet as a look type";
+                if (Suggestions.Closest(typeName.Text, TypeNames) is { } closest)
                     message += $": did you mean `{closest}`?";
-                _diagnostics.NotImplemented(word.Range, $"look type {word.Text}", message);
+                _diagnostics.NotImplemented(typeName.Range, $"look type {typeName.Text}", message);
                 continue;
             }
             if (section.AsValueEnumerable().FirstOrDefault(field => field.Name == name.Text) is { } existing)

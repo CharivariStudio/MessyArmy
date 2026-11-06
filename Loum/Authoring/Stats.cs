@@ -14,7 +14,7 @@ namespace Loum.Authoring;
 /// written in its definition only. An entry's own <c>stats:</c> comes with its first user
 /// (decision 296).
 /// </summary>
-[Word("stats", KeyedBy = "stat", On = [typeof(TraitEntry)])]
+[TraitData("stats", KeyedBy = "stat", On = [typeof(TraitEntry)])]
 public partial struct StatData
 {
     /// <summary>Where each unit's value starts, within its bounds.</summary>
@@ -54,19 +54,19 @@ public partial struct StatData
     [Decimal(Min = -BoundWritten, Max = BoundWritten)]
     public NameMap? Zones;
 
-    /// <summary>A zone's bound, beside its trait's words (decision 180): <c>starving: { from: 0, ... }</c>.</summary>
+    /// <summary>A zone's bound, beside its trait's block (decision 180): <c>starving: { from: 0, ... }</c>.</summary>
     internal const string From = "from";
 
     /// <summary>The farthest a stat's number goes either way, as written: <see cref="Limits.Bound"/> over 100.</summary>
     internal const long BoundWritten = Limits.Bound / 100;
 
-    /// <summary>The word's shape, for Loum's own code.</summary>
-    internal static WordShape Word => Of<StatData>();
+    /// <summary>The trait's shape, for Loum's own code.</summary>
+    internal static TraitShape Trait => Of<StatData>();
 
     /// <summary>A field's bit in a value's mark of the fields it writes (decision 292), by its member.</summary>
     internal static ulong Bit(string member)
     {
-        var fields = Word.Fields;
+        var fields = Trait.Fields;
         for (var f = 0; f < fields.Count; f++)
         {
             if (fields[f].Member == member)
@@ -77,13 +77,13 @@ public partial struct StatData
 
     /// <summary>A field's key in the data, by its member: <c>FieldName(nameof(Zones))</c> is <c>zones</c>.</summary>
     internal static string FieldName(string member) =>
-        Word.Fields.AsValueEnumerable().First(field => field.Member == member).Name;
+        Trait.Fields.AsValueEnumerable().First(field => field.Member == member).Name;
 
-    private static WordShape<T> Of<T>()
-        where T : struct, IWordData<T> => T.Shape;
+    private static TraitShape<T> Of<T>()
+        where T : struct, ITraitData<T> => T.Shape;
 
     // Decision 284: the bounds a stat has unless it writes them, the decay it has unless it decays.
-    private static void Bake(in StatData stat, WordBake bake) =>
+    private static void Bake(in StatData stat, TraitBake bake) =>
         bake.SetStat(
             stat.Start,
             new Limits(stat.Min ?? 0, stat.Max ?? Limits.Bound, stat.Decay ?? Rate.Never, stat.Fixed ?? true)

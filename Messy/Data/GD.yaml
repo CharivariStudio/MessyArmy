@@ -5,11 +5,11 @@
 #
 # Sections
 # - A section of entries writes them under `types:` (decision 285). Beside it, `look_schema:`
-#   (what each entry shows) and `traits:`, the section's own words, which every entry of the
+#   (what each entry shows) and `traits:`, the section's own traits, which every entry of the
 #   section holds, just above the entry in its chain.
 # - What a level writes itself wins, field by field (decisions 278 and 292 to 294): a unit tuning
 #   only a need's `decay` keeps the `start` the need itself gives. A rate is one
-#   value, written whole; a map keyed by ids or names merges key by key. Every entry's words end up
+#   value, written whole; a map keyed by ids or names merges key by key. Every entry's traits end up
 #   whole: a required field no level of its chain writes is an error. Modifiers add up.
 #     units:
 #       look_schema: { ... }
@@ -21,13 +21,15 @@
 # Hosts and traits
 # - Keys are snake_case ids, unique within their section across all files. The loader numbers
 #   them in ordinal order.
-# - `traits` is a map keyed by word, so a host has each word at most once.
-# - Each word says which sections it may appear in (`mobile` on units); written anywhere else, it's
-#   listed as not implemented yet there.
+# - `traits` is a map keyed by trait, so a host has each at most once. A trait is declared in C#,
+#   with its parameters and its system (`mobile: { speed: 3 }`), or named in the data (`traits:`'s
+#   entries, below; decision 321).
+# - Each trait declared in C# says which sections it may appear in (`mobile` on units); written
+#   anywhere else, it's listed as not implemented yet there.
 # - `include: [hunger]` brings a named trait; a key with a named trait's name tunes one the level
 #   has, through its own `include` or a level above's: `hunger: { stats: { value: { decay: ...
 #   } } }`, merged field by field (decision 283). A tune of a trait the level doesn't have is left out,
-#   with a warning (decision 281). A named trait isn't named like a word.
+#   with a warning (decision 281). A named trait isn't named like a trait declared in C#.
 # - What doesn't bind is left out with a warning (decisions 281, 306 and 307): a name leading
 #   nowhere (an include, a condition's or a grant's trait or entry, a stat a trait doesn't
 #   declare, an id map's key, an optional field) and a modifier, threshold or scope no unit the
@@ -145,7 +147,7 @@
 #   Duration    500ms, 30s, 5m                        converted to ticks
 #   Rate        { amount: 1, every: 10s }             `amount` once per `every`
 #   Stat        a named trait's stat, by the trait and its name (hunger.value, combatant.attack;
-#               decisions 276 and 304); a word declares none (decision 301)
+#               decisions 276 and 304); a trait declared in C# declares none (decision 301)
 #   Modifier    { stat, flat } or { stat, percent }   + optional scope
 #   Condition   { has: happy }                        the subject has the trait: from its
 #                                                     chain, an include, or a zone it's in
@@ -204,7 +206,7 @@
 # - `margin`, beside the zones, stops flickering: up a zone at the bound, back down only `margin`
 #   below it.
 # - Each zone is a trait, written in the zone beside its `from`: its `look` (by `traits`'
-#   look_schema) and its words, as a named trait's (`include` too). A unit in the zone has the
+#   look_schema) and its traits, as a named trait's (`include` too). A unit in the zone has the
 #   trait, and loses it on leaving: this is how needs move happiness (a starving unit gets -20
 #   while it starves). Request outcomes add on top. A zone's trait can't be included elsewhere,
 #   and holds only what a unit can gain in play (`modifiers` for now).
@@ -298,7 +300,7 @@ traits:                           # named traits (decisions 165 to 167); a zone'
   types:
     # Needs (decision 277): each a named trait with one stat, `value` (decision 304), from 0 to
     # 100, split into zones (decision 286). Each zone is a trait (decision 180): a unit in it has
-    # the trait's words, and its `look` is what the player sees. A level that has a need tunes its
+    # the zone trait's traits, and its `look` is what the player sees. A level that has a need tunes its
     # stat by the need's name, `hunger: { stats: { value: { decay: ... } } }` (decision 283).
     # TODO: names, descriptions and all values.
     happiness:
@@ -481,7 +483,7 @@ families:                         # keys match Messy.Core.Enums.FamilyType
         color: "#64A064"            # TODO: placeholder
       traits:
         modifiers:
-          - { stat: explorer.reveal_radius, flat: 1 }   # TODO: no word has it yet; awareness?
+          - { stat: explorer.reveal_radius, flat: 1 }   # TODO: no trait has it yet; awareness?
         lucky_expedition: { percent: 25 }
         lucky_loot: { source: expedition, percent: 25 }
         on_enter_happy: []           # TODO: effects; unit's own zone, or on_faction_enter_happy?

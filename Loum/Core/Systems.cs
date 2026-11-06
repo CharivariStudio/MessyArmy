@@ -48,13 +48,13 @@ public sealed class SystemSetup
     public SimRandom Random { get; }
 
     /// <summary>
-    /// The entity of a keyed word's key (<c>hunger</c>), the target of its pairs: what a query with a
+    /// The entity of a keyed trait's key (<c>hunger</c>), the target of its pairs: what a query with a
     /// fixed target is built with (decision 46), <c>NeedQuery.Build(setup.World, need: setup.KeyOf(hunger))</c>.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
-    public Entity KeyOf<T>(WordKey<T> key)
-        where T : struct, IWordData<T>
+    public Entity KeyOf<T>(TraitKey<T> key)
+        where T : struct, ITraitData<T>
     {
         ArgumentNullException.ThrowIfNull(key);
         return _content.KeyOf(key);
@@ -68,7 +68,7 @@ public sealed class SystemSetup
     /// <exception cref="ArgumentNullException"><paramref name="stat"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
     /// <exception cref="ArgumentException">The stat has no zones.</exception>
-    public Entity GaugeOf(WordKey<StatData> stat)
+    public Entity GaugeOf(TraitKey<StatData> stat)
     {
         ArgumentNullException.ThrowIfNull(stat);
         return _content.GaugeOf(stat);

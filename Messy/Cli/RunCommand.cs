@@ -187,7 +187,7 @@ internal static class RunCommand
         /// <summary>The most threads <c>--threads</c> takes.</summary>
         internal const int MaxThreads = 64;
 
-        private static bool IsOption(string word) => word.StartsWith("--", StringComparison.Ordinal);
+        private static bool IsOption(string arg) => arg.StartsWith("--", StringComparison.Ordinal);
 
         private static long? Count(string text, long min) =>
             long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count >= min
@@ -238,9 +238,9 @@ internal static class RunCommand
     }
 
     // Every stat some unit holds (its needs, decision 277), once each, in the order the data first gives them.
-    private static (string Name, WordKey<StatData> Key)[] Stats(GameData data)
+    private static (string Name, TraitKey<StatData> Key)[] Stats(GameData data)
     {
-        var stats = new List<(string, WordKey<StatData>)>();
+        var stats = new List<(string, TraitKey<StatData>)>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var unit in data.Entries<UnitEntry>())
         {
@@ -283,7 +283,7 @@ internal static class RunCommand
         public Census(
             SystemSetup setup,
             GameData data,
-            (string Name, WordKey<StatData> Key)[] stats,
+            (string Name, TraitKey<StatData> Key)[] stats,
             long units,
             Options options,
             TextWriter output
@@ -371,7 +371,7 @@ internal static class RunCommand
         private static string ZonesTitle(string gauge) => gauge + " zones";
 
         // A gauge's zones' names, in their order.
-        private static string[] Zones(GameData data, WordKey<StatData> gauge) =>
+        private static string[] Zones(GameData data, TraitKey<StatData> gauge) =>
             [.. data.Zones(gauge)!.Items.ToArray().AsValueEnumerable().Select(static z => z.Name)]; // !: a gauge's stat has zones
 
         /// <summary>

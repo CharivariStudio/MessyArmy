@@ -5,7 +5,7 @@ before the next (Ctrl+Z): the file is clean to start with, and only blue to-dos 
 
 ## 1. What's there already: blue
 
-Open `GD.yaml`. Every word, section or field with no code yet is underlined in blue
+Open `GD.yaml`. Every trait, section or field with no code yet is underlined in blue
 (information), with the message `check` prints: `combatant`, `mobile`, `buildings`... These
 are the developers' to-do (decisions 76 and 79), visible where the designer writes them.
 The Problems panel (VS Code) or the Problems tool window (Rider) lists them all.
@@ -19,7 +19,7 @@ Under `units:` → `goblin:`, change `is: goblin` to `is: gobln`. A red underlin
 
 Put `goblin` back: the error goes away.
 
-## 3. A blue "new" marker: a word with no code
+## 3. A blue "new" marker: a trait with no code
 
 Under `units:` → `goblin:` → `traits:`, add a line `      flying: { height: 3 }`. `flying` is
 underlined in blue: "`flying` isn't implemented yet". A typo is blue too, with a hint: rename
@@ -36,12 +36,12 @@ shows warnings in yellow as soon as a rule reports one (`check`'s "0 warning(s)"
 
 Press Ctrl+Space where the cursor is `|`:
 
-- **A word**: under `units:` → `goblin:` → `traits:`, a new line `      |`. It offers `needs`
-  (the only word declared on `units`, decision 95), `include`, `modifiers` and `while`. Under
+- **A trait**: under `units:` → `goblin:` → `traits:`, a new line `      |`. It offers `needs`
+  (the only trait declared in C# on `units`, decision 95), `include`, `modifiers` and `while`. Under
   `families:` → `brute:` → `traits:` it doesn't offer `needs`.
 - **A field**: in `hunger: { start: 100, decay: {...} }`, after `{ ` type `|`: `start`, `decay`.
   Inside `decay: { | }`: `amount`, `every`.
-- **A keyed word's keys**: a new line under `needs:`, `        |`: `happiness`, `heat`,
+- **A keyed trait's keys**: a new line under `needs:`, `        |`: `happiness`, `heat`,
   `hunger`, `hygiene`, `joy`, `sleep`, the needs the data has.
 - **An id**: under `factions:` → `troll:`, change `is: brute` to `is: |`: `brute`, `mage`,
   `scout`, `worker` (the families). In `recruits: { troll: 3 }`, `{ | }` offers the units.
@@ -54,7 +54,7 @@ Press Ctrl+Space where the cursor is `|`:
 
 ## 6. Hover
 
-Hover `needs:` under a unit's `traits:`: "a word, one entry per need", its doc comment from
+Hover `needs:` under a unit's `traits:`: "a trait, one entry per need", its doc comment from
 `Messy/Game/Data.cs` and "On `units`". Hover `start` in `happiness: { start: 100 }`: "a % with
 at most two decimals, between 0 and 100" and its doc comment. Hover `units:` at the root: the
 section's doc comment.
@@ -62,5 +62,5 @@ section's doc comment.
 ## What to say about it
 
 It's the real loader (`check`'s): one source of rules for the bake, `check` and the editor.
-Completion comes from the `[Section]` and `[Word]` declarations and the data, so a word a
+Completion comes from the `[SectionData]` and `[TraitData]` declarations and the data, so a trait a
 developer declares shows up in the designer's completion at the next build.

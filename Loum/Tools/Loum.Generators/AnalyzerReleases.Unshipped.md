@@ -28,15 +28,15 @@ LOUM1205 | Loum.Data | Error | A data key is declared once
 LOUM1206 | Loum.Data | Error | A data field has a type the reader knows
 LOUM1207 | Loum.Data | Error | A data number says its unit
 LOUM1208 | Loum.Data | Error | An id points to a section of entries
-LOUM1209 | Loum.Data | Error | Is and Traits are an entry's chain and words
-LOUM1210 | Loum.Data | Error | A word names its sections
+LOUM1209 | Loum.Data | Error | Is and Traits are an entry's chain and traits
+LOUM1210 | Loum.Data | Error | A trait names its sections
 LOUM1211 | Loum.Data | Error | A data check has the generator's signature
 LOUM1212 | Loum.Data | Error | Data is held in public fields
 LOUM1213 | Loum.Data | Error | A data field has a key of its own
 LOUM1214 | Loum.Data | Error | Only a section of entries spawns
-LOUM1215 | Loum.Data | Error | A word's Bake has the generator's signature
+LOUM1215 | Loum.Data | Error | A trait's Bake has the generator's signature
 LOUM1216 | Loum.Data | Error | A section spawns through its attribute
 LOUM1217 | Loum.Data | Error | A section leaves the bake its classes' names
-LOUM1219 | Loum.Data | Error | A word isn't named include, look, modifiers or while
+LOUM1219 | Loum.Data | Error | A trait isn't named include, look, modifiers or while
 LOUM1220 | Loum.Data | Error | A section's scope word is a snake_case word of its own
-LOUM1221 | Loum.Data | Error | A section or a word declares at most 64 fields
+LOUM1221 | Loum.Data | Error | A section or a trait declares at most 64 fields

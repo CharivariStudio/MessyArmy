@@ -5,13 +5,13 @@
 
 namespace Game.Rules
 {
-    partial struct GlowData : global::Loum.Authoring.IWordData<global::Game.Rules.GlowData>
+    partial struct GlowData : global::Loum.Authoring.ITraitData<global::Game.Rules.GlowData>
     {
-        private static readonly global::Loum.Authoring.WordShape<global::Game.Rules.GlowData> __LoumShape = new("glows", null, [typeof(global::Game.Rules.MapObjectEntry), typeof(global::Game.Rules.FactionEntry)],
+        private static readonly global::Loum.Authoring.TraitShape<global::Game.Rules.GlowData> __LoumShape = new("glows", null, [typeof(global::Game.Rules.MapObjectEntry), typeof(global::Game.Rules.FactionEntry)],
         [
             global::Loum.Authoring.Field.Number<global::Game.Rules.GlowData>("light_radius", "LightRadius", global::Loum.Authoring.UnitKind.Integer, true, long.MinValue, long.MaxValue, false, static (ref global::Game.Rules.GlowData d, long v) => d.LightRadius = v, static (in global::Game.Rules.GlowData d) => d.LightRadius),
         ]);
 
-        static global::Loum.Authoring.WordShape<global::Game.Rules.GlowData> global::Loum.Authoring.IWordData<global::Game.Rules.GlowData>.Shape => __LoumShape;
+        static global::Loum.Authoring.TraitShape<global::Game.Rules.GlowData> global::Loum.Authoring.ITraitData<global::Game.Rules.GlowData>.Shape => __LoumShape;
     }
 }

@@ -31,7 +31,7 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
   identical on every peer and headless; Godot only draws it. Flat for now (no elevation).
   Terrains: `grass` and `dirt` (walkable, buildable), `water` and `rock` (neither); no move
   cost until a terrain needs one (pathfinding uses JPS, which needs a uniform cost: a terrain
-  cost would mean falling back to A*). Trees and stumps block their tile (a `blocks` trait word);
+  cost would mean falling back to A*). Trees and stumps block their tile (a `blocks` trait);
   bushes, crops and poop don't; a blocking object is harvested from a neighbouring tile.
   Square, 64x64 for now (`map: { size: 64 }`). The generator's parameters will go in `GD.yaml`.
 - **Map layout**: a design topic of its own, not started. How terrain, map objects (trees,
@@ -49,7 +49,7 @@ placeholder values stay as `TODO` comments in `GD.yaml` itself.
 
 See "Messy's commands and events" in `Docs/Architecture.md`.
 
-- **Demolish**: a `demolish_points` word on `constructible` (default: half of `points`).
+- **Demolish**: a `demolish_points` field on `constructible` (default: half of `points`).
 - **Slots**: the player puts an item in a slot and takes it out, at once, with no carrying.
 - **Buildings don't rotate.**
 

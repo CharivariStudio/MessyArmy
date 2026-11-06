@@ -8,17 +8,17 @@ namespace Loum.Tests.Authoring;
 // The declarations the loader's and the sim's tests read data with, through this assembly's
 // generated LoumGame.Definition: one of each kind the reader knows.
 
-[Section("families", Scope = "family")]
+[SectionData("families", Scope = "family")]
 public partial struct FamilyEntry
 {
-    public Words Traits;
+    public TraitBlock Traits;
 }
 
-[Section("factions", Scope = "faction")]
+[SectionData("factions", Scope = "faction")]
 public partial struct FactionEntry
 {
     public Id<FamilyEntry> Is;
-    public Words Traits;
+    public TraitBlock Traits;
 
     [Count(Min = 1)]
     public IdMap<UnitEntry, long>? Recruits;
@@ -35,22 +35,22 @@ public partial struct FactionEntry
     }
 }
 
-[Section("units", Spawns = true)]
+[SectionData("units", Spawns = true)]
 public partial struct UnitEntry
 {
     public Id<FactionEntry> Is;
-    public Words Traits;
+    public TraitBlock Traits;
     public Id<FactionEntry>? Rival;
 
     [Count(Min = 0)]
     public long? Cost;
 }
 
-[Section("templates")]
+[SectionData("templates")]
 public partial struct TemplateEntry
 {
     public Id<TemplateEntry>? Is;
-    public Words? Traits;
+    public TraitBlock? Traits;
 
     // Names with numbers, empty or not (decision 160's NameMap beyond gauges).
     [Count]
@@ -60,7 +60,7 @@ public partial struct TemplateEntry
     public Stat? Watched;
 }
 
-[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
+[TraitData("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]
 public partial struct NeedData
 {
     [Percent(Min = 0, Max = 100)]
@@ -69,40 +69,40 @@ public partial struct NeedData
     [Rate(UnitKind.Percent, Min = 0, Exclusive = true)]
     public Rate? Decay;
 
-    private static void Bake(in NeedData need, WordBake bake)
+    private static void Bake(in NeedData need, TraitBake bake)
     {
         bake.Set(new Hunger { Value = need.Start });
         bake.Set(new HungerLimits { Min = 0, Max = 10_000 });
     }
 }
 
-[Word("mobile", On = [typeof(UnitEntry), typeof(FamilyEntry), typeof(TemplateEntry)])]
+[TraitData("mobile", On = [typeof(UnitEntry), typeof(FamilyEntry), typeof(TemplateEntry)])]
 public partial struct MobileData
 {
     [Count(Min = 1)]
     public long Speed;
 
-    private static void Bake(in MobileData mobile, WordBake bake) =>
+    private static void Bake(in MobileData mobile, TraitBake bake) =>
         bake.Set(new Speed { MilliTilesPerTick = mobile.Speed });
 }
 
 // Read and checked, with no Bake yet: not in the sim, and reported as new (decision 108).
-[Word("drafts", On = [typeof(UnitEntry)])]
+[TraitData("drafts", On = [typeof(UnitEntry)])]
 public partial struct DraftData
 {
     [Count(Min = 0)]
     public long Lines;
 }
 
-// A Bake that goes wrong, for the sim's failure paths: code 0 sets a tag, 2 a stat on a word with
+// A Bake that goes wrong, for the sim's failure paths: code 0 sets a tag, 2 a stat on a trait with
 // no key, 3 a stat's limits alone, any other throws.
-[Word("faults", On = [typeof(UnitEntry)])]
+[TraitData("faults", On = [typeof(UnitEntry)])]
 public partial struct FaultData
 {
     [Count]
     public long Code;
 
-    private static void Bake(in FaultData fault, WordBake bake)
+    private static void Bake(in FaultData fault, TraitBake bake)
     {
         switch (fault.Code)
         {
@@ -121,10 +121,10 @@ public partial struct FaultData
     }
 }
 
-// A keyed word baking a stat through Loum's own SetStat, as vitals does: each unit its own value
-// from 0 to 100, for what reads a word's values (merges, trees, the bake). A stat named in the
+// A keyed trait baking a stat through Loum's own SetStat, as vitals does: each unit its own value
+// from 0 to 100, for what reads a trait's values (merges, trees, the bake). A stat named in the
 // data is a named trait's (decision 304): `calm: { stats: { value: { ... } } }`, as the tests write it.
-[Word("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)])]
+[TraitData("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)])]
 public partial struct MoodData
 {
     [Percent(Min = 0, Max = 100)]
@@ -133,13 +133,13 @@ public partial struct MoodData
     [Rate(UnitKind.Percent, Min = 0)]
     public Rate? Decay;
 
-    private static void Bake(in MoodData mood, WordBake bake) =>
+    private static void Bake(in MoodData mood, TraitBake bake) =>
         bake.SetStat(mood.Start, new Limits(0, 10_000, mood.Decay ?? Rate.Never));
 }
 
 // A stat (decision 150), for the stat systems: each unit its own value from 0 to `max`, decaying
 // by `decay`, or by `fault`'s broken limits (Max below Min).
-[Word("vitals", KeyedBy = "vital", On = [typeof(UnitEntry)])]
+[TraitData("vitals", KeyedBy = "vital", On = [typeof(UnitEntry)])]
 public partial struct VitalData
 {
     [Count]
@@ -154,13 +154,13 @@ public partial struct VitalData
     [Count]
     public long? Floor;
 
-    private static void Bake(in VitalData vital, WordBake bake) =>
+    private static void Bake(in VitalData vital, TraitBake bake) =>
         bake.SetStat(vital.Start, new Limits(vital.Floor ?? 0, vital.Max, vital.Decay ?? Rate.Never));
 }
 
-// Maps inside a word (decision 293): keyed by ids and by names, merged key by key down a chain.
+// Maps inside a trait (decision 293): keyed by ids and by names, merged key by key down a chain.
 // No Bake: read, checked and merged, not in the sim.
-[Word("stocks", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+[TraitData("stocks", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
 public partial struct StockData
 {
     // Required: a value written in part takes it from further up its chain (decision 292).
@@ -173,29 +173,29 @@ public partial struct StockData
     [Count]
     public NameMap? Grades;
 
-    // A stat a word's field names, as a section's can (decision 306: left unset when it names none).
+    // A stat a trait's field names, as a section's can (decision 306: left unset when it names none).
     public Stat? Watched;
 }
 
-// A shared state a word bakes (decision 42): one value on the prefab, which play may change for
-// every unit below at once (decision 294: a prefab bakes only the words its level gives).
+// A shared state a trait bakes (decision 42): one value on the prefab, which play may change for
+// every unit below at once (decision 294: a prefab bakes only the traits its level gives).
 [SharedState]
 public struct Banner
 {
     public long Color;
 }
 
-[Word("banner", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
+[TraitData("banner", On = [typeof(UnitEntry), typeof(FamilyEntry)])]
 public partial struct BannerData
 {
     [Count]
     public long Color;
 
-    private static void Bake(in BannerData banner, WordBake bake) => bake.Set(new Banner { Color = banner.Color });
+    private static void Bake(in BannerData banner, TraitBake bake) => bake.Set(new Banner { Color = banner.Color });
 }
 
 // A one-block section naming entries: what the bake writes after every id it names.
-[Section("rules", Single = true)]
+[SectionData("rules", Single = true)]
 public partial struct RuleSettings
 {
     public Id<UnitEntry>? Leader;
@@ -205,7 +205,7 @@ public partial struct RuleSettings
 }
 
 // A check that misuses DataCheck: programming errors, refused at load.
-[Section("probes")]
+[SectionData("probes")]
 public partial struct ProbeEntry
 {
     [Count]

@@ -2,8 +2,8 @@ namespace Loum.Authoring;
 
 /// <summary>
 /// Where a condition reads its traits, or where a <c>while</c>'s grants go (decisions 205 and 208):
-/// a level of the subject's own chain (<c>self</c>, <c>type</c>, or a word a section declares, such
-/// as <c>faction</c>), or a template named with its section (<c>factions.goblin</c>).
+/// a level of the subject's own chain (<c>self</c>, <c>type</c>, or a scope word a section declares,
+/// such as <c>faction</c>), or a template named with its section (<c>factions.goblin</c>).
 /// </summary>
 public sealed class WhileScope
 {
@@ -26,7 +26,7 @@ public sealed class WhileScope
     /// <summary>What it names.</summary>
     internal ScopeKind Kind { get; }
 
-    /// <summary>The section a relative word or a named template is of; null for <c>self</c> and <c>type</c>.</summary>
+    /// <summary>The section a relative scope or a named template is of; null for <c>self</c> and <c>type</c>.</summary>
     internal Type? Section { get; }
 
     /// <summary>A named template's index in its section; -1 otherwise.</summary>
@@ -160,14 +160,14 @@ public sealed class ConditionOp
         return stack.Count == 1 ? stack.Pop() : null;
     }
 
-    private static IReadOnlyList<string> TraitKeys(GameData data) =>
+    private static IReadOnlyList<string> NamedTraitKeys(GameData data) =>
         [.. ValueEnumerable.Range(0, data.Ids<TraitEntry>().Length).Select(i => data.KeyAt(typeof(TraitEntry), i))];
 
     // A leaf's own key and value: `has: furious`, `is: factions.goblin`, `stat: joy.value, at_least: 8000`.
     private string Leaf(GameData data, bool design)
     {
         string Bound(long value) => design ? DesignUnits.Stat(value) : DataDump.Number(value);
-        var traits = TraitKeys(data);
+        var traits = NamedTraitKeys(data);
         return Code switch
         {
             ConditionCode.Has => $"has: {traits[Trait]}",
@@ -211,7 +211,7 @@ public sealed class WhileGrant
 
 /// <summary>
 /// One <c>while</c> (decision 196): each of its <see cref="Grants"/> held by its receiver while
-/// <see cref="When"/> is true (decision 212). Written in a block of words, an entry's or a named trait's.
+/// <see cref="When"/> is true (decision 212). Written in a block of traits, an entry's or a named trait's.
 /// </summary>
 public sealed class WhileRule
 {

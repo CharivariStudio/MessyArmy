@@ -5,8 +5,9 @@ namespace Loum.Core;
 
 /// <summary>
 /// The data, built into a sim's world (decisions 69 and 104): one prefab per entry, <c>IsA</c> the
-/// prefab of its <c>is</c>; one entity per key of each keyed word (<c>hunger</c>); each word's
-/// <c>Bake</c> run on the prefab of the entry it's on. Built once, when the sim is made.
+/// prefab of its <c>is</c>; one entity per key of each keyed trait (<c>hunger</c>); the
+/// <c>Bake</c> of each trait declared in C# run on the prefab of the entry it's on. Built once,
+/// when the sim is made.
 /// </summary>
 internal sealed class SimContent
 {
@@ -37,8 +38,8 @@ internal sealed class SimContent
         _thresholdKeys = ThresholdKeys(data);
     }
 
-    // A threshold as the data writes it: its stat, by word and key, which side, its bound and margin in sim units.
-    private readonly record struct ThresholdKey(WordShape Word, int Key, bool AtLeast, long Bound, long Margin);
+    // A threshold as the data writes it: its stat, by trait and key, which side, its bound and margin in sim units.
+    private readonly record struct ThresholdKey(TraitShape Trait, int Key, bool AtLeast, long Bound, long Margin);
 
     // Decision 217: every distinct threshold the data's `while`s read on their subject, in the
     // blocks' order (D2), shared by every `while` testing the same one.
@@ -114,7 +115,7 @@ internal sealed class SimContent
         );
     }
 
-    // A named trait is a bundle of words its includers bake (decision 165), a one-block section a
+    // A named trait is a bundle of traits its includers bake (decision 165), a one-block section a
     // block of settings: neither has prefabs.
     private static bool HasPrefabs(SectionTable table) => !table.Shape.Single && table.Shape.Type != typeof(TraitEntry);
 
@@ -216,14 +217,14 @@ internal sealed class SimContent
             );
         }
         var content = new SimContent(data, bits, companions);
-        foreach (var word in data.Words)
+        foreach (var trait in data.TraitShapes)
         {
-            if (word.KeyedBy is null)
+            if (trait.KeyedBy is null)
                 continue;
-            var keys = new Entity[data.KeyCount(word)];
+            var keys = new Entity[data.KeyCount(trait)];
             for (var i = 0; i < keys.Length; i++)
                 keys[i] = world.CreateEntity();
-            content._keys.Add(word.Type, keys);
+            content._keys.Add(trait.Type, keys);
         }
         foreach (var table in data.Tables)
         {
@@ -247,7 +248,7 @@ internal sealed class SimContent
             content._companions.Add(table.Shape.Type, made);
         }
 
-        var bake = new WordBake(world);
+        var bake = new TraitBake(world);
         content.Linked =
         [
             .. LinkedOf(data)
@@ -269,7 +270,7 @@ internal sealed class SimContent
                 .Select(
                     (k, i) =>
                         new ThresholdInfo(
-                            content._keys[k.Key.Word.Type][k.Key.Key],
+                            content._keys[k.Key.Trait.Type][k.Key.Key],
                             k.Key.AtLeast,
                             (int)k.Key.Bound, // a stat's hundredths, within ±Limits.Bound: an int
                             (int)k.Key.Margin,
@@ -277,7 +278,7 @@ internal sealed class SimContent
                             k.Path
                         )
                         {
-                            Held = content.HeldBy(content._keys[k.Key.Word.Type][k.Key.Key]),
+                            Held = content.HeldBy(content._keys[k.Key.Trait.Type][k.Key.Key]),
                         }
                 ),
         ];
@@ -691,7 +692,7 @@ internal sealed class SimContent
     /// <summary>A gauge's entity (decisions 286 and 304), the target of its <see cref="GaugeZone"/> pairs, by its stat.</summary>
     /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
     /// <exception cref="ArgumentException">The stat has no zones: it's no gauge.</exception>
-    public Entity GaugeOf(WordKey<StatData> stat)
+    public Entity GaugeOf(TraitKey<StatData> stat)
     {
         var gauge = _data.GaugeOf(stat);
         return gauge >= 0
@@ -979,7 +980,7 @@ internal sealed class SimContent
     public IReadOnlyList<Entity> StatKeys { get; private set; } = [];
 
     /// <summary>The prefab of an entry, made (with its base first) and baked the first time it's asked for.</summary>
-    private Entity Prefab(World world, WordBake bake, Type section, int index)
+    private Entity Prefab(World world, TraitBake bake, Type section, int index)
     {
         var prefabs = _prefabs[section];
         if (!prefabs[index].IsNone)
@@ -991,15 +992,15 @@ internal sealed class SimContent
         _bases[prefab] = @base;
         _entries[prefab] = (section, index);
         world.Set(prefab, new OwnPrefab(prefab));
-        // Decision 294: the words, and keys, its own level gives, each whole, its chain's fields
+        // Decision 294: the traits, and keys, its own level gives, each whole, its chain's fields
         // merged in; those it doesn't give stay its base's through IsA, so a shared state set on
         // the base still reaches it (decision 42). Then its own modifiers (decision 153).
         if (_data.TraitsOf(section, index) is { } traits)
         {
             bake.Target(prefab);
             var held = _data.HeldOf(section, index) ?? traits;
-            foreach (var word in _data.Words)
-                word.Bake(held, bake, _keys.TryGetValue(word.Type, out var keys) ? keys : [], only: traits);
+            foreach (var trait in _data.TraitShapes)
+                trait.Bake(held, bake, _keys.TryGetValue(trait.Type, out var keys) ? keys : [], only: traits);
             // This prefab's own modifiers (decision 153).
             foreach (var modifier in traits.Modifiers)
             {
@@ -1024,7 +1025,7 @@ internal sealed class SimContent
     // from their data: its columns from the trait's definition, as any stat's, before anything
     // derives from the prefab (decision 45); one its base has comes through IsA. Its start is
     // remembered for each such prefab, for when the trait comes (decision 279).
-    private void BakeLinked(World world, WordBake bake, Entity prefab)
+    private void BakeLinked(World world, TraitBake bake, Entity prefab)
     {
         var template = _templates[prefab];
         foreach (var linked in Linked)
@@ -1034,8 +1035,8 @@ internal sealed class SimContent
             if (!world.Has<StatValue>(prefab, linked.Stat))
             {
                 bake.Target(prefab);
-                StatData.Word.BakeKey(
-                    _data.TraitsOf(typeof(TraitEntry), linked.Trait)!, // !: a trait declaring stats writes words
+                StatData.Trait.BakeKey(
+                    _data.TraitsOf(typeof(TraitEntry), linked.Trait)!, // !: a trait declaring stats writes traits
                     bake,
                     linked.Stat,
                     linked.Key
@@ -1216,7 +1217,7 @@ internal sealed class SimContent
         if (typeof(T) == typeof(TraitEntry))
         {
             throw new InvalidOperationException(
-                "A named trait is a bundle of words baked into what includes it (decision 165): it has no entity."
+                "A named trait is a bundle of traits baked into what includes it (decision 165): it has no entity."
             );
         }
 
@@ -1225,12 +1226,12 @@ internal sealed class SimContent
             : throw new InvalidOperationException($"`{T.Shape.Key}` is a one-block section: it has no prefab.");
     }
 
-    /// <summary>The entity of a keyed word's key (<c>hunger</c>), the target of its pairs.</summary>
+    /// <summary>The entity of a keyed trait's key (<c>hunger</c>), the target of its pairs.</summary>
     /// <exception cref="InvalidOperationException">The key comes from another load of the data.</exception>
-    // A key exists only for a keyed word the data was loaded with (Own refuses the rest), and every
-    // such word has its entities: the lookup can't miss.
-    public Entity KeyOf<T>(WordKey<T> key)
-        where T : struct, IWordData<T> => _keys[typeof(T)][_data.Own(key)];
+    // A key exists only for a keyed trait the data was loaded with (Own refuses the rest), and every
+    // such trait has its entities: the lookup can't miss.
+    public Entity KeyOf<T>(TraitKey<T> key)
+        where T : struct, ITraitData<T> => _keys[typeof(T)][_data.Own(key)];
 
     // Flecs names are a debugging aid (dev builds only): `units::goblin` when the id is a plain
     // Flecs segment (name characters only, and not `_` or `this`, Flecs' "any" and "this"),

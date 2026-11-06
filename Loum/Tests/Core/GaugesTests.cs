@@ -217,7 +217,7 @@ public sealed class GaugesTests
     )]
     [InlineData(
         "    calm: { stats: { value: { start: 0, zones: { a: { from: 0, is: rock } } } } }",
-        "A named trait is written flat (decision 167): put its words directly under `traits.calm.stats.value.zones.a`, without `is`."
+        "A named trait is written flat (decision 167): put its traits directly under `traits.calm.stats.value.zones.a`, without `is`."
     )]
     public void A_zone_the_data_cant_mean_is_an_error_at_its_line(string calm, string error) =>
         Assert.Contains(error, Errors(calm));
@@ -232,7 +232,7 @@ public sealed class GaugesTests
         );
 
     [Fact]
-    public void A_zones_trait_is_a_trait_with_its_words()
+    public void A_zones_trait_is_a_trait_with_its_traits()
     {
         var data = TestSims.Load(
             Units
@@ -275,7 +275,7 @@ public sealed class GaugesTests
     }
 
     [Fact]
-    public void A_zones_trait_cant_bring_a_word_through_an_include()
+    public void A_zones_trait_cant_bring_a_coded_trait_through_an_include()
     {
         var text =
             (Units + Gauges).Replace(
@@ -495,7 +495,7 @@ public sealed class GaugesTests
         );
     }
 
-    private static WordKey<StatData> Stat(string key)
+    private static TraitKey<StatData> Stat(string key)
     {
         foreach (var unit in Loaded.Entries<UnitEntry>())
         {

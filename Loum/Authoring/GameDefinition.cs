@@ -35,7 +35,7 @@ public sealed class GameDefinition
     /// <summary>The class whose <c>Definition</c> this is, for the bake to name in the code it writes (decision 114).</summary>
     internal Type? Origin { get; }
 
-    /// <summary>The game's sections and words.</summary>
+    /// <summary>The game's sections and traits.</summary>
     public DataShapes Shapes { get; }
 
     /// <summary>Registers the game's components in a sim's world, once, before its prefabs are built.</summary>

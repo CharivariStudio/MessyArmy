@@ -2944,6 +2944,168 @@ back into C# everywhere.
   Release. Set aside: new only when the first part is written somewhere as a key (a path's
   verdict hanging on a key elsewhere in the data) and unbound as decided first (Release failing
   on `GD.yaml` until those paths go).
+- **e1 builds `shared` first, then hooks and effects, then stacks** (decided 2026-11-06, decision
+  309; e1's first question after d1; carries decision 263's "e1 in its own steps"). e1-0: the
+  `shared` block (decisions 271 to 275 and 287 to 289), its averages declared instead of inferred
+  from the `while`s reading them (decision 197), its traits passing down, its `while`s granting
+  to the type. e1-1: hooks and effects (decisions 248 to 252 and 270), on units and on types at
+  once, since decision 271 puts a type's hooks in its `shared` block: the famine scar and the
+  riot (decision 251). e1-2: stacks per effect line (decisions 253, 264 and 265). Each step
+  reviewed and committed on its own. Set aside: unit hooks first (the famine scar sooner, but
+  hooks built for units and reopened for types) and one step (the largest review yet).
+- **A shared average names its stat by path: `shared: { average: [happiness.value] }`** (decided
+  2026-11-06, decision 310; e1-0's question after d1, the user's point that a trait may declare
+  several stats; amends decisions 273 and 276's form). `average` is a reserved key of a `shared`
+  block, a list of stat paths, each as modifiers, conditions and effects name it: one line,
+  growing with each stat (`[happiness.value, hunger.value]`). The type holds the stat's trait with
+  only the stats it averages, so its zones are the type's (decision 272) and `has: furious, scope:
+  faction` or a `shared` `on_enter_furious` read it with no new name; another stat of that trait
+  isn't the type's, so `scope: faction` reading it doesn't bind (decision 288). Its units keep
+  their own, the average not passing down. A path no unit of the type can hold doesn't bind
+  (decisions 281 and 307). A type's own value stays `include: [morale]` (decision 288): two
+  intents, two forms. Set aside: the trait's name with `average` (`happiness: average`: it names
+  a trait, not one of its stats), `include` with a tune setting the stat to `average` (two lines,
+  and `include` alone, forgotten its tune, a valid stat of the type's own with no warning) and the
+  tune alone bringing the trait (a key adding a trait, against decision 283, in `shared` only).
+- **e1-0 builds the whole `shared` block** (decided 2026-11-06, decision 311; e1-0's scope). Every
+  form decisions 272 to 275 and 287 to 289 settled, with decision 310's `average`: averages
+  declared, a `shared` `while` evaluated on the type and granting to it, what `shared` includes or
+  grants passing down to the units, a type's own stat (`include: [morale]`), `shared` modifiers
+  acting on the type's stats, and `[Word]`'s sharing setting. `GD.yaml` uses what it has a use
+  for (every faction's average replacing the inferred ones); the test game covers the rest. So
+  nothing a designer writes in `shared` waits on code, as decision 274 meant. Set aside: only
+  what `GD.yaml` uses (each other form built with its first user, as decision 296 did) and
+  averages only (passing down pushed into e1-1 with the hooks).
+- **An average is read, never written** (decided 2026-11-06, decision 312; e1-0's question on
+  modifiers and averages, the user's: "average should not be targetable"; amends decision 275).
+  Conditions and hooks read an average and its zones (`has: furious, scope: faction`, a `shared`
+  `on_enter_furious`); no modifier acts on it. A trait passed down from `shared` (decision 272)
+  moves each unit's own value, so the average moves through its units, once; the type holding
+  the trait isn't a target for it. The `shared` block's own `modifiers` naming an averaged stat
+  don't bind (decision 281): left out with a warning saying an average is its units' values, a
+  modifier moving theirs. So decision 275's monument lifting the faction's mood is a trait
+  passed down, every goblin's happiness rising. On a type's own stat (decision 288) modifiers act
+  as decision 275 has them, since no unit holds it. What an effect writing an averaged stat at a
+  type's scope does is e1-1's. Set aside: what passes down counting through the units with the
+  block's own modifiers on the average (a value that is neither its units' nor the type's own)
+  and every holder, the type included (a passed-down modifier counted twice in the average).
+- **A template's average is the average of the averages just below it; weighting by units is
+  asked for by name** (decided 2026-11-06, decision 313; e1-0's question on how averages combine,
+  the user's: every level's average readable, "a family's is the average of its factions'
+  averages, a faction's of its units'"; amends decision 258's sums). By default each template
+  directly below counts once: a unit type averages its units, a faction its unit types'
+  averages, a family its factions', so each faction has one voice in its family whatever its
+  size (10 orcs at 80 and 2 trolls at 20 make the brutes 50). A template with no living unit has
+  no average (decision 239) and the level above skips it. An average line may instead ask for
+  every unit to count once at its level (the brutes 70), with a keyword settled with the
+  declaration's form. Which one `GD.yaml`'s happiness uses is the designer's choice, asked of
+  them with that example. Computed after the zone pass, a few dozen templates, each level from
+  the one below, truncated as decision 197 has it. Set aside: weighted only, as decision 258 sums
+  (a large faction drowning a small one's mood in its family, with no way to give each a voice).
+- **An average written on a level gives every template below it theirs** (decided 2026-11-06,
+  decision 314; e1-0's question on declaring averages). `families: { shared: { average:
+  [happiness.value] } }` gives every family, faction and unit type its average and zones, each
+  family's made of its factions', each faction's of its unit types' (decision 313): one line
+  makes the average readable at every level below where it's written (`has: furious, scope:
+  faction`, a faction's `shared` `on_enter_furious`), and nothing above. A level below may write
+  its own line, to weight it differently. Set aside: each level writing its own (three lines
+  depending on each other, the family's alone an error) and the levels below computed for the
+  one above but readable only where written (a line to read what the sim already computes).
+- **An average line is a stat path, or a map with its stat and its mode: `{ stat: hunger.value,
+  by: units }`** (decided 2026-11-06, decision 315; e1-0's question on decision 313's keyword, the
+  user's idea of a keyword taking the stat and its mode). `average: [ happiness.value, { stat:
+  hunger.value, by: units } ]`: the path is the short form of `{ stat: happiness.value, by:
+  templates }`, the default, never needed; `by: units` counts every unit below the level once. A
+  later mode (a median, a minimum) is one more value of `by`. The levels a line gives an average
+  (decision 314) take the default unless they write their own line, so a family weighted by
+  units leaves its factions averaging their unit types. Set aside: a second key (`weighted:
+  [hunger.value]`, one more reserved word and a key per later mode) and a map keyed by path (the
+  mode written on every line, decision 310's list turned into a map).
+- **A word's sharing is an enum on `[Word]`: `Sharing = Sharing.Never`** (decided 2026-11-06,
+  decision 316; e1-0's question on decision 289's form). `enum Sharing { NotYet, Yes, Never }`
+  beside `On` and `KeyedBy`, `NotYet` its zero and the default: a use in `shared` is new (the
+  developer's to-do); `Yes`, the word's component sits on the type's companion and its system runs
+  there as on any entity; `Never`, a use in `shared` doesn't bind, a warning saying the word acts
+  on each unit. Messy has no game word yet: the test game covers it (`mobile` is `Never`). Set
+  aside: two attributes on the struct (`[Shared]`, `[NeverShared]`: both at once needing a
+  generator error) and two bools (both true a load error, a bool per later state).
+- **A list key is sugar for one anonymous trait per line; `average` is a trait kind any block may
+  carry** (decided 2026-11-06, decision 317; e1-0's ninth question, the user's model: "a modifier
+  is just a trait, with its own system to apply it"; amends decision 310's "a reserved key of a
+  `shared` block"). A trait kind is a trait with parameters and its own system: a modifier (`stat`,
+  `flat` or `percent`; Loum's stats pass sums it), an average (`stat`, `by`; the roll-up after the
+  zone pass, decision 313), a game word (`destructible`). `modifiers: [a, b]` and `average: [a,
+  b]` in a block include one anonymous trait of that kind per line, with its parameters: they come
+  and go with the block, every level's lines count down the chain as includes join (decision
+  278), each acts on its holder. Since such a trait has no name (no `has:`, no `remove:`), it is
+  always held with its block, so the bake folds it into its block (entering `starving` flips one
+  bit, its -20 with it): storage, not meaning. Where one must be held alone it already is its own
+  trait (a grant's block, an effect's `add: Modifier`, decision 253). So `average` may be written
+  in any block, a `shared` block, a named trait, a zone, a grant: it acts on the
+  templates below its holder, starting when its holder gains its block and ending when it loses
+  it, placed from no zone and firing `on_enter`, leaving its zone and firing `on_exit`, as a linked
+  stat does (decisions 282 and 305); the levels below join (decision 314). On a unit it has nothing
+  below, a warning where only units can ever hold it (decision 307). `has: furious, scope: faction`
+  is false while the faction has no average, as `has:` is for any trait not held; a threshold on
+  the average's value needs it proven held (decision 280). The bake knows every `average` line, so
+  which stats are summed is fixed at load; only which templates hold one changes in play, through
+  the trait's bit. Set aside: `average` in `shared` blocks only (the one word with its own rule of
+  where it may be written) and every modifier line its own bit (more bits and flips, nothing new
+  anyone can do).
+- **Line words: `modifiers` and `average` are declared words whose lines add up** (decided
+  2026-11-06, decision 318; e1-0's tenth question; carries decision 317 into the code). `[Word]`
+  gains a line kind (`Lines = true`): the word is a list, each item the word's struct, a scalar
+  item the short form of its first field (`happiness.value` for `{ stat: happiness.value }`), and
+  every level's lines add up down the chain (decision 278's "what happens adds up") where other
+  words merge field by field. A word's own checks (a modifier's `flat` or `percent`, one of them)
+  stay in its C#. `modifiers` moves onto it first, a refactor with no change in behaviour that
+  every existing modifier test guards; `ReadModifiers` and the dump's, completion's and bake's
+  own cases go, the generated field lists serving them. Then `average` is declared on it
+  (`AverageLine`: `Stat`, `By`). `GD.yaml`'s `drain` takes the shape when it's ported. Set aside:
+  the line kind for `average` only (two shapes for one meaning until `modifiers` moves) and
+  `average` with a reader of its own (a second `ReadModifiers`, against the one backbone).
+- **e1-0 is built in four steps** (decided 2026-11-06, decision 319; e1-0's eleventh question).
+  e1-0a: line words (decision 318), `modifiers` moved onto them, `GD.yaml` unchanged and every
+  existing modifier test guarding the refactor. e1-0b: the `shared` block read (a section's and
+  an entry's), `Sharing` on `[Word]` (decision 316), `average` as a line word, declared averages
+  replacing the inferred ones (decisions 310 and 312 to 315), starting and ending with their
+  holder (decision 317); `GD.yaml` writes its `average` line. e1-0c: what `shared` includes or
+  grants passing down (decision 272), the `shared` `while` evaluated on the type (decision 287);
+  skeleton's `fear` moves to its faction's `shared` `while`, `run` giving the same result. e1-0d:
+  a type's own stats on its companion (decision 288), with their decay, limits and `shared`
+  modifiers (decision 275), and `Sharing.Yes` words on the companion; the test game only. Each
+  reviewed, checked and committed on its own. Set aside: two steps (line words, then the rest:
+  one review mixing averages, passing down and companion stats) and one step.
+- **The `modifiers` word's struct is the modifier; the `Modifier` record goes** (decided
+  2026-11-06, decision 320; e1-0a's first question). `[Word("modifiers", Lines = true)] public
+  partial struct ModifierData { StatPath Stat; long? Flat; long? Percent; }` with its own check
+  (`flat` or `percent`, one of them): every reader reads a block's modifiers as it reads any word's
+  values (`traits.Lines<ModifierData>()`), the builder takes them as any line word's
+  (`builder.Lines<ModifierData>([...])`), and each removal (decisions 306 and 307) acts on the
+  word's lines, one source of truth. Set aside: the record kept as a view built from the lines
+  (two representations, each removal kept in step on both).
+- **A word is a trait declared in C#: `[Word]` becomes `[TraitData]`** (decided 2026-11-06,
+  decision 321; the user's question on the term, after decision 317; the attributes' spelling and
+  `TraitBlock` from the rename's review). Everything a `traits:` block holds is a trait: one
+  declared in C# with its parameters and its system (`[TraitData("destructible")]`, `modifiers`,
+  `average`, `stats`), or a named trait declared in the data (`traits: { types: { hunger: ... }
+  }`), still called a named trait where the two must be told apart. The code, the designers'
+  guide, `GD.yaml`'s comments and the loader's messages say so: `WordShape` becomes `TraitShape`,
+  `WordKey` `TraitKey`, `IWordData` `ITraitData`, `DataShapes.Words` and `GameData.Words`
+  `TraitShapes`, and so on; a struct keeps its `Data` suffix. The attributes pair with the
+  interfaces the generator adds, `[TraitData]` with `ITraitData<T>` and `[Section]` becoming
+  `[SectionData]` with `ISectionData<T>`, and clash with nothing (xUnit, imported globally in test
+  projects, has a `[Trait]` of its own). An entry's block, `Words`, becomes `TraitBlock` (`public
+  TraitBlock Traits;`), "a block of traits" as the guide says it, since `Traits` would clash with
+  the bake's handles of the named traits (`Messy.Content.Traits.Berserk`, decisions 117 and 129)
+  wherever both namespaces are imported. "Word" is left to the bitmaps' 64-bit words (`WordsComponent`),
+  which no longer share it. Decisions before this one keep their wording: "word" in them means a
+  trait declared in C#. A pure rename, its own commit before e1-0a, every existing test guarding
+  it. Set aside: keeping "word" (two terms for one thing, and data words beside bitmap words),
+  "trait kind" (the same rename with every name longer, a named trait being a kind too), `[Trait]`
+  (an alias in every xUnit project declaring traits), the block named `Traits` with an alias where
+  both are imported, and the handles renamed instead (`NamedTraits.Berserk`, an exception to the
+  handles' rule for one section).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

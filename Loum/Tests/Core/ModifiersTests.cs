@@ -60,7 +60,7 @@ public sealed class ModifiersTests
         using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("sage"), 1));
         for (var tick = 0; tick < ticks; tick++)
             sim.Step();
-        WordKey<StatData>? calm = null;
+        TraitKey<StatData>? calm = null;
         foreach (var (stat, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
             calm = stat;
         using var units = sim.World.Query().With<SimId>(Access.Read).Build();
@@ -250,7 +250,7 @@ public sealed class ModifiersTests
     )]
     [InlineData(
         "modifiers: [ { stat: mobile.speed, flat: 1 } ]",
-        "`mobile` is a word, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
+        "`mobile` is a trait declared in C#, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
     )]
     [InlineData("modifiers: [ { stat: calm.value, flat: 20000000 } ]", "`flat` is 20000000")]
     public void A_modifier_the_data_cant_mean_is_an_error_at_its_line(string modifiers, string error) =>

@@ -50,8 +50,9 @@ public sealed class Sim : IDisposable
 
     /// <summary>
     /// A sim on the calling thread at tick 0, with none of the game's systems yet: the world with Loum's and the
-    /// game's components (decision 111), one prefab per entry of the data with each word baked on it
-    /// (decision 104), one entity per key of each keyed word, and the start spawned. If anything
+    /// game's components (decision 111), one prefab per entry of the data with each trait declared
+    /// in C# baked on it (decision 104), one entity per key of each keyed trait, and the start
+    /// spawned. If anything
     /// fails, nothing is left half-built: the world is freed and the exception goes on.
     /// </summary>
     /// <param name="seed">Every random stream comes from it.</param>
@@ -65,9 +66,9 @@ public sealed class Sim : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative.</exception>
     /// <exception cref="ArgumentException">The start names an entry from another load of the data (decision 112): checked before any world exists.</exception>
-    /// <exception cref="InvalidOperationException">A word's <c>Bake</c> sets a component the game doesn't register, or a tag.</exception>
+    /// <exception cref="InvalidOperationException">A trait's <c>Bake</c> sets a component the game doesn't register, or a tag.</exception>
     /// <exception cref="Interop.LoumNativeException">The native side refuses a step of the build.</exception>
-    /// <remarks>A word's <c>Bake</c> is the game's code: what it throws comes out of here too, the world freed.</remarks>
+    /// <remarks>A trait's <c>Bake</c> is the game's code: what it throws comes out of here too, the world freed.</remarks>
     public Sim(ulong seed, GameData data, SimStart start, int threads = 0)
         : this(seed, data, start, threads, Workers.DefaultRowsPerWorker) { }
 
@@ -220,7 +221,7 @@ public sealed class Sim : IDisposable
     }
 
     /// <summary>
-    /// A unit's traits, as an inspector lists them (decision 178): its entry's own words, its named
+    /// A unit's traits, as an inspector lists them (decision 178): its entry's own traits, its named
     /// traits as a tree and up its <c>is</c> chain (decision 166), then the trait of each zone it's
     /// in (decision 180), each line with its source. Built when asked, from what the sim holds.
     /// </summary>

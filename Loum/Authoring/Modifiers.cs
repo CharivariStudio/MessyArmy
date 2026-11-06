@@ -18,7 +18,7 @@ public enum StatPart
 
 /// <summary>
 /// One modifier (decisions 152, 170 and 304): <c>{ stat: happiness.value, flat: -20 }</c> or
-/// <c>{ stat: hunger.value.decay, percent: 50 }</c>, written under a block of words's
+/// <c>{ stat: hunger.value.decay, percent: 50 }</c>, written under a block of traits'
 /// <c>modifiers:</c>, stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. One on a stat no
 /// named trait declares is new until one does (decision 304): never one.
 /// </summary>

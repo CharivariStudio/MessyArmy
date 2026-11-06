@@ -3,17 +3,17 @@ using Loum.Ecs;
 namespace Loum.Authoring;
 
 /// <summary>
-/// What a word's <c>Bake</c> writes with (decision 104): components on the prefab of the entry the
-/// word is on, and nothing else, so game code never holds the world. Open only during the
+/// What a trait's <c>Bake</c> writes with (decision 104): components on the prefab of the entry the
+/// trait is on, and nothing else, so game code never holds the world. Open only during the
 /// <c>Bake</c> call it's handed to.
 /// </summary>
 /// <example>
 /// <code>
-/// private static void Bake(in MobileData mobile, WordBake bake) =>
+/// private static void Bake(in MobileData mobile, TraitBake bake) =>
 ///     bake.Set(new Speed { Value = mobile.Speed }); // [State]: each unit its own copy
 /// </code>
 /// </example>
-public sealed class WordBake
+public sealed class TraitBake
 {
     private readonly World _world;
     private Entity _prefab;
@@ -21,10 +21,10 @@ public sealed class WordBake
     private bool _open;
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
 
-    internal WordBake(World world) => _world = world;
+    internal TraitBake(World world) => _world = world;
 
     /// <summary>
-    /// Sets <paramref name="value"/> on the prefab. For a keyed word it's the pair with the key's
+    /// Sets <paramref name="value"/> on the prefab. For a keyed trait it's the pair with the key's
     /// entity, <c>(Speed, fast)</c>. The component's mark decides the rest (decision 42): each
     /// unit gets its own copy of a <c>[State]</c> or <c>[Fixed]</c>, and reads a <c>[SharedFixed]</c>
     /// or <c>[SharedState]</c> from the prefab.
@@ -38,7 +38,7 @@ public sealed class WordBake
         if (!_open)
         {
             throw new InvalidOperationException(
-                "A WordBake writes only during the Bake call it's handed to: keep no reference to it."
+                "A TraitBake writes only during the Bake call it's handed to: keep no reference to it."
             );
         }
 
@@ -68,10 +68,10 @@ public sealed class WordBake
     /// decaying by its rate. Each unit gets its own value; the stats system computes its effective
     /// limits and rate, modifiers included, before its first decay, whatever spawned it (decision
     /// 146). Loum's own: <see cref="StatData"/> bakes each stat a named trait declares with it (decision 304);
-    /// a word's stats come with their first user (decision 296).
+    /// a trait's stats come with their first user (decision 296).
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// Used outside its <c>Bake</c> call or by a word without a key (a stat is a pair, so the
+    /// Used outside its <c>Bake</c> call or by a trait without a key (a stat is a pair, so the
     /// systems see every stat alike), or <paramref name="limits"/> cross, or its decay's period is
     /// under one tick, or a number is past <see cref="Limits.Bound"/> (decision 151).
     /// </exception>
@@ -80,14 +80,14 @@ public sealed class WordBake
         if (!_open)
         {
             throw new InvalidOperationException(
-                "A WordBake writes only during the Bake call it's handed to: keep no reference to it."
+                "A TraitBake writes only during the Bake call it's handed to: keep no reference to it."
             );
         }
 
         if (_key.IsNone)
         {
             throw new InvalidOperationException(
-                "A stat is set by a keyed word ([Word(KeyedBy = ...)]): it's the pair with its key, as (hunger)."
+                "A stat is set by a keyed trait ([TraitData(KeyedBy = ...)]): it's the pair with its key, as (hunger)."
             );
         }
 
@@ -99,9 +99,9 @@ public sealed class WordBake
     /// <summary>The key of every stat set so far, in the order first set: one query each for Loum's stat systems.</summary>
     internal IReadOnlyList<Entity> StatKeys => _statKeys;
 
-    /// <summary>Runs one <c>Bake</c> on the prefab given to <see cref="Target"/>, with <paramref name="key"/>'s entity for a keyed word.</summary>
-    internal void Run<T>(WordBaker<T> baker, in T data, Entity key)
-        where T : struct, IWordData<T>
+    /// <summary>Runs one <c>Bake</c> on the prefab given to <see cref="Target"/>, with <paramref name="key"/>'s entity for a keyed trait.</summary>
+    internal void Run<T>(TraitBaker<T> baker, in T data, Entity key)
+        where T : struct, ITraitData<T>
     {
         _key = key;
         _open = true;

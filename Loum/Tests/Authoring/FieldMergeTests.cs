@@ -7,7 +7,7 @@ using Loum.Values;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// Words merged field by field (decisions 278 and 292 to 295): a value written lower takes the
+/// Traits merged field by field (decisions 278 and 292 to 295): a value written lower takes the
 /// fields it doesn't write from its includes, its section's block and its <c>is</c> chain; a rate
 /// is one value, a map keyed by ids or names merges key by key; two includes collide only on a
 /// field; a required field may come from any level, an error only when none writes it; the game's
@@ -52,10 +52,10 @@ public sealed class FieldMergeTests
             .Select(static d => d.Message)
             .ToArray();
 
-    private static T Keyed<T>(GameData data, Words words, string key)
-        where T : struct, IWordData<T>
+    private static T Keyed<T>(GameData data, TraitBlock traits, string key)
+        where T : struct, ITraitData<T>
     {
-        foreach (var (each, value) in words.Keyed<T>())
+        foreach (var (each, value) in traits.Keyed<T>())
         {
             if (data.Key(each) == key)
                 return value;
@@ -64,7 +64,7 @@ public sealed class FieldMergeTests
         throw new InvalidOperationException($"No {key}.");
     }
 
-    private static Words Unit(GameData data, string unit) => data.Entry(data.Find<UnitEntry>(unit)).Traits;
+    private static TraitBlock Unit(GameData data, string unit) => data.Entry(data.Find<UnitEntry>(unit)).Traits;
 
     [Fact]
     public void A_value_written_lower_takes_the_fields_it_doesnt_write_from_its_chain()
@@ -86,7 +86,7 @@ public sealed class FieldMergeTests
     }
 
     [Fact]
-    public void An_entry_writing_nothing_holds_its_chains_words_whole()
+    public void An_entry_writing_nothing_holds_its_chains_traits_whole()
     {
         var shaman = Unit(Loaded, "shaman");
 
@@ -108,11 +108,11 @@ public sealed class FieldMergeTests
         ); // !: written
         // Its family's names in their order, the grunt's high in place, its mid after.
         Assert.Equal([("low", 1L), ("high", 7L), ("mid", 4L)], stocks.Grades!.Items.ToArray()); // !: written
-        Assert.Equal(3, stocks.Size); // required, its family's: a value of one word merged whole too
+        Assert.Equal(3, stocks.Size); // required, its family's: a value of one trait merged whole too
     }
 
     [Fact]
-    public void A_value_writing_no_field_brought_where_its_word_isnt_is_an_error()
+    public void A_value_writing_no_field_brought_where_its_trait_isnt_is_an_error()
     {
         // `vitals` isn't on factions: brought by an include, even with no field, it's refused.
         Assert.Contains(
@@ -190,10 +190,10 @@ public sealed class FieldMergeTests
     }
 
     [Fact]
-    public void Every_entrys_words_are_whole_a_template_writing_half_a_value_too()
+    public void Every_entrys_traits_are_whole_a_template_writing_half_a_value_too()
     {
         // The orcs' calm with no start, though the grunt below writes one: the faction's prefab
-        // bakes its words whole as well. Said once at the orcs' calm, not again for the shaman
+        // bakes its traits whole as well. Said once at the orcs' calm, not again for the shaman
         // holding it unchanged.
         var errors = Errors(Base.Replace("calm: { start: 50, decay:", "calm: { decay:", StringComparison.Ordinal));
 
@@ -310,7 +310,7 @@ public sealed class FieldMergeTests
     }
 
     [Fact]
-    public void A_word_a_level_doesnt_give_stays_its_bases_so_a_shared_state_set_in_play_reaches_it()
+    public void A_trait_a_level_doesnt_give_stays_its_bases_so_a_shared_state_set_in_play_reaches_it()
     {
         // The brutes' banner, changed on their prefab in play, reaches the shaman, which gives none
         // itself (decisions 42 and 294); the grunt gives its own, and keeps it.
@@ -344,12 +344,12 @@ public sealed class FieldMergeTests
         Assert.Equal([(1L, 7L), (2L, 2L)], colors.AsValueEnumerable().OrderBy(static c => c.Id).ToArray());
     }
 
-    private static WordKey<MoodData> MoodKey(string key) => Find<MoodData>(key);
+    private static TraitKey<MoodData> MoodKey(string key) => Find<MoodData>(key);
 
-    private static WordKey<VitalData> VitalKey(string key) => Find<VitalData>(key);
+    private static TraitKey<VitalData> VitalKey(string key) => Find<VitalData>(key);
 
-    private static WordKey<T> Find<T>(string key)
-        where T : struct, IWordData<T>
+    private static TraitKey<T> Find<T>(string key)
+        where T : struct, ITraitData<T>
     {
         foreach (var entry in Loaded.Entries<UnitEntry>())
         {
@@ -364,11 +364,11 @@ public sealed class FieldMergeTests
     }
 
     // A struct declared by hand with more fields than one 64-bit mark holds.
-    private struct Wide : IWordData<Wide>, ISectionData<Wide>
+    private struct Wide : ITraitData<Wide>, ISectionData<Wide>
     {
         public long Value;
 
-        static WordShape<Wide> IWordData<Wide>.Shape => throw new NotSupportedException();
+        static TraitShape<Wide> ITraitData<Wide>.Shape => throw new NotSupportedException();
 
         static SectionShape<Wide> ISectionData<Wide>.Shape => throw new NotSupportedException();
     }
@@ -393,40 +393,40 @@ public sealed class FieldMergeTests
         ];
 
     [Fact]
-    public void A_word_or_a_section_holds_at_most_64_fields_one_bit_each()
+    public void A_trait_or_a_section_holds_at_most_64_fields_one_bit_each()
     {
-        _ = new WordShape<Wide>("wide", null, [typeof(UnitEntry)], Fields(64));
+        _ = new TraitShape<Wide>("wide", null, [typeof(UnitEntry)], Fields(64));
         _ = new SectionShape<Wide>("wide", single: false, Fields(64));
 
-        Assert.Throws<ArgumentException>(() => new WordShape<Wide>("wide", null, [typeof(UnitEntry)], Fields(65)));
+        Assert.Throws<ArgumentException>(() => new TraitShape<Wide>("wide", null, [typeof(UnitEntry)], Fields(65)));
         Assert.Throws<ArgumentException>(() => new SectionShape<Wide>("wide", single: false, Fields(65)));
     }
 
     [Fact]
-    public void The_builder_gives_one_set_of_words_to_one_entry_or_block()
+    public void The_builder_gives_one_set_of_traits_to_one_entry_or_block()
     {
-        // Decision 294: what an entry holds is its own, so its words are never another's too.
+        // Decision 294: what an entry holds is its own, so its traits are never another's too.
         var builder = new GameDataBuilder(LoumGame.Definition);
         builder.Settings(new SimSettings { TicksPerSecond = 20 });
         var families = builder.Section<FamilyEntry>(["brute", "worker"]);
-        var words = builder.Traits([]);
-        builder.Entry(families[0], new FamilyEntry { Traits = words });
+        var traits = builder.Traits([]);
+        builder.Entry(families[0], new FamilyEntry { Traits = traits });
 
-        Assert.Throws<ArgumentException>(() => builder.Entry(families[1], new FamilyEntry { Traits = words }));
-        Assert.Throws<ArgumentException>(() => builder.Block<FamilyEntry>(words));
+        Assert.Throws<ArgumentException>(() => builder.Entry(families[1], new FamilyEntry { Traits = traits }));
+        Assert.Throws<ArgumentException>(() => builder.Block<FamilyEntry>(traits));
         var block = builder.Traits([]);
         builder.Block<UnitEntry>(block);
         Assert.Throws<ArgumentException>(() => builder.Entry(families[1], new FamilyEntry { Traits = block }));
     }
 
     [Fact]
-    public void The_builder_refuses_a_written_field_a_word_doesnt_have()
+    public void The_builder_refuses_a_written_field_a_trait_doesnt_have()
     {
         var builder = new GameDataBuilder(LoumGame.Definition);
         builder.Settings(new SimSettings { TicksPerSecond = 20 });
         var keys = builder.Keys<NeedData>(["hunger"]);
 
-        Assert.Throws<ArgumentException>(() => builder.Word(new MobileData { Speed = 1 }, 0x2UL)); // one field
+        Assert.Throws<ArgumentException>(() => builder.Trait(new MobileData { Speed = 1 }, 0x2UL)); // one field
         Assert.Throws<ArgumentException>(() => builder.Keyed<NeedData>([(keys[0], new NeedData(), 0x4UL)])); // two
     }
 }

@@ -31,7 +31,7 @@ internal sealed class DataDump(GameData data, bool design)
     public GameData Data { get; } = data;
 
     /// <summary>
-    /// A key (an entry's id, a word's key) as the dump writes it: as is when it's plain
+    /// A key (an entry's id, a trait's key) as the dump writes it: as is when it's plain
     /// (<c>[a-z0-9_]</c>), quoted and escaped otherwise, so no key can pass for the dump's own
     /// <c>.</c>, <c>: </c>, <c>, </c> or line breaks.
     /// </summary>
@@ -59,10 +59,10 @@ internal sealed class DataDump(GameData data, bool design)
     /// <summary>A line holding one value.</summary>
     public void Line(string path, string value) => _text.Append(path).Append(": ").Append(value).Append('\n');
 
-    /// <summary>A line marking an entry or a word's value, so one with no field set still shows.</summary>
+    /// <summary>A line marking an entry or a trait's value, so one with no field set still shows.</summary>
     public void Entry(string path) => _text.Append(path).Append(":\n");
 
-    /// <summary>The words of one entry, in the order of their keys.</summary>
+    /// <summary>The traits of one entry, in the order of their keys.</summary>
     public void Traits(TraitsData traits, string path)
     {
         if (traits.Includes.Count > 0)
@@ -91,8 +91,8 @@ internal sealed class DataDump(GameData data, bool design)
                 Traits(grant.Traits, $"{path}.while[{i}].grants[{g}]");
             }
         }
-        foreach (var word in Data.Words)
-            word.Dump(traits, $"{path}.{word.Key}", this);
+        foreach (var trait in Data.TraitShapes)
+            trait.Dump(traits, $"{path}.{trait.Key}", this);
     }
 
     public override string ToString() => _text.ToString();

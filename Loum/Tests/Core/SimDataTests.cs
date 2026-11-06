@@ -8,7 +8,7 @@ namespace Loum.Tests.Core;
 
 /// <summary>
 /// A sim made from the data and its start (decisions 69, 73, 104 to 112): prefabs in <c>is</c>
-/// chains, each word baked on its entry's prefab, one entity per need, the start spawned.
+/// chains, each trait declared in C# baked on its entry's prefab, one entity per need, the start spawned.
 /// </summary>
 public sealed class SimDataTests
 {
@@ -35,7 +35,7 @@ public sealed class SimDataTests
 
     private Id<UnitEntry> Unit(string key) => _data.Find<UnitEntry>(key);
 
-    private WordKey<NeedData> Need(string key)
+    private TraitKey<NeedData> Need(string key)
     {
         foreach (var unit in _data.Entries<UnitEntry>())
         {
@@ -61,7 +61,7 @@ public sealed class SimDataTests
     }
 
     // Each unit's SimId, with whether it's a grunt (only grunts have thirst), sorted by SimId.
-    private static (long Id, bool Grunt)[] SimIds(Sim sim, WordKey<NeedData> thirst)
+    private static (long Id, bool Grunt)[] SimIds(Sim sim, TraitKey<NeedData> thirst)
     {
         var key = sim.Content.KeyOf(thirst);
         var found = new List<(long, bool)>();
@@ -159,7 +159,7 @@ public sealed class SimDataTests
     }
 
     [Fact]
-    public void A_word_on_a_family_reaches_every_unit_below_it_through_IsA()
+    public void A_trait_on_a_family_reaches_every_unit_below_it_through_IsA()
     {
         using var sim = new Sim(1, _data, SimStart.Empty.Spawn(Unit("shaman"), 1));
 
@@ -212,7 +212,7 @@ public sealed class SimDataTests
     public void A_key_from_another_load_of_the_data_is_refused()
     {
         var other = TestSims.Load(Units);
-        WordKey<NeedData>? hunger = null;
+        TraitKey<NeedData>? hunger = null;
         foreach (var (need, _) in other.Entry(other.Find<UnitEntry>("grunt")).Traits.Keyed<NeedData>())
         {
             if (other.Key(need) == "hunger")
@@ -227,21 +227,21 @@ public sealed class SimDataTests
     }
 
     [Fact]
-    public void A_WordBake_writes_only_during_its_Bake()
+    public void A_TraitBake_writes_only_during_its_Bake()
     {
         using var sim = TestSims.New();
-        var bake = new WordBake(sim.World);
+        var bake = new TraitBake(sim.World);
 
         var error = Assert.Throws<InvalidOperationException>(() => bake.Set(new Speed()));
 
-        Assert.StartsWith("A WordBake writes only during the Bake call", error.Message);
+        Assert.StartsWith("A TraitBake writes only during the Bake call", error.Message);
     }
 
     private static DataLoad LoadWith(string units) =>
         GameData.Load([("data.yaml", Units + "\n" + units)], LoumGame.Definition, Path.GetTempPath());
 
     [Fact]
-    public void A_word_without_Bake_is_reported_as_new()
+    public void A_trait_without_Bake_is_reported_as_new()
     {
         var load = LoadWith("    drafter: { is: orc, traits: { drafts: { lines: 3 } } }\n");
 
@@ -252,7 +252,7 @@ public sealed class SimDataTests
     }
 
     [Fact]
-    public void A_word_without_Bake_is_still_checked()
+    public void A_trait_without_Bake_is_still_checked()
     {
         var load = LoadWith("    drafter: { is: orc, traits: { drafts: { lines: -1 } } }\n");
 

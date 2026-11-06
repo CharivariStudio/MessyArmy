@@ -213,7 +213,7 @@ public sealed class UnboundTests
     }
 
     [Fact]
-    public void A_words_field_naming_what_has_no_code_yet_takes_its_chains_value()
+    public void A_traits_field_naming_what_has_no_code_yet_takes_its_chains_value()
     {
         // Decision 308: `ghosty` is new, the field unset as it's read and not written, so the brute's applies.
         var load = Load(
@@ -228,7 +228,7 @@ public sealed class UnboundTests
     }
 
     [Fact]
-    public void A_words_field_left_unset_takes_its_chains_value()
+    public void A_traits_field_left_unset_takes_its_chains_value()
     {
         // Decision 306: what's left out isn't written, so the brute's watched stat reaches the grunt.
         var load = Load(
@@ -313,7 +313,7 @@ public sealed class UnboundTests
     }
 
     [Fact]
-    public void A_words_stat_field_naming_no_stat_is_left_unset()
+    public void A_traits_stat_field_naming_no_stat_is_left_unset()
     {
         var load = Load(grunt: ", stocks: { size: 1, watched: hunger.vlaue }");
 

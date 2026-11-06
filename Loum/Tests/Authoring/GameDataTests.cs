@@ -4,7 +4,7 @@ using Loum.Values;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// The one reader (decision 88) on this assembly's declarations (TestData.cs): fields, ids, words,
+/// The one reader (decision 88) on this assembly's declarations (TestData.cs): fields, ids, traits,
 /// units, bounds, checks, and what has no code yet.
 /// </summary>
 public sealed class GameDataTests
@@ -115,7 +115,7 @@ public sealed class GameDataTests
     }
 
     [Fact]
-    public void A_word_without_code_is_new()
+    public void A_trait_without_code_is_new()
     {
         var item = Only(
             Severity.New,
@@ -126,7 +126,7 @@ public sealed class GameDataTests
     }
 
     [Fact]
-    public void A_word_outside_its_sections_is_new_and_says_where_it_goes()
+    public void A_trait_outside_its_sections_is_new_and_says_where_it_goes()
     {
         var item = Only(Severity.New, "factions:\n  types:\n    troll: { is: brute, traits: { needs: {} } }\n");
 
@@ -134,7 +134,7 @@ public sealed class GameDataTests
     }
 
     [Fact]
-    public void A_keyed_word_holds_one_value_per_key_in_design_units_converted()
+    public void A_keyed_trait_holds_one_value_per_key_in_design_units_converted()
     {
         var data = Data(
             "units:\n  types:\n    grunt:\n      is: orc\n      traits:\n        needs:\n          sleep: { start: 50 }\n          hunger: { start: 100, decay: { amount: 0.5, every: 5s } }\n"
@@ -159,26 +159,26 @@ public sealed class GameDataTests
         Assert.Equal("joy", data.Key(data.Entry(Find<UnitEntry>(data, "a")).Traits.Keyed<NeedData>()[0].Key));
     }
 
-    private static Words GruntTraits(string traits) =>
+    private static TraitBlock GruntTraits(string traits) =>
         Data($"units:\n  types:\n    grunt: {{ is: orc, traits: {traits} }}\n") is var data
             ? data.Entry(Find<UnitEntry>(data, "grunt")).Traits
             : default;
 
     [Fact]
-    public void A_word_with_one_value_is_read_with_TryGet()
+    public void A_trait_with_one_value_is_read_with_TryGet()
     {
         Assert.True(GruntTraits("{ mobile: { speed: 2 } }").TryGet<MobileData>(out var mobile));
         Assert.Equal(2, mobile.Speed);
     }
 
     [Fact]
-    public void A_word_not_written_is_absent()
+    public void A_trait_not_written_is_absent()
     {
         Assert.False(GruntTraits("{ mobile: { speed: 2 } }").Has<NeedData>());
     }
 
     [Fact]
-    public void A_word_with_one_value_has_no_keys()
+    public void A_trait_with_one_value_has_no_keys()
     {
         var traits = GruntTraits("{ mobile: { speed: 2 } }");
 

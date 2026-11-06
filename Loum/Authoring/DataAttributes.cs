@@ -9,7 +9,7 @@ namespace Loum.Authoring;
 /// </summary>
 /// <param name="key">The section's key in the data, in snake_case.</param>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class SectionAttribute(string key) : Attribute
+public sealed class SectionDataAttribute(string key) : Attribute
 {
     /// <summary>The section's key in the data.</summary>
     public string Key { get; } = key;
@@ -36,31 +36,31 @@ public sealed class SectionAttribute(string key) : Attribute
     /// The word a <c>scope</c> or a condition's <c>scope</c> names this section's level of a
     /// subject's chain by (decision 208): <c>faction</c> for <c>factions:</c>, so <c>scope: faction</c>
     /// is the faction of the subject. Snake_case, one section each, never <c>self</c>, <c>type</c> or
-    /// <c>camp</c> (decision 205); not on a one-block section. Null (the default): no relative word.
+    /// <c>camp</c> (decision 205); not on a one-block section. Null (the default): no relative scope.
     /// </summary>
     public string? Scope { get; set; }
 }
 
 /// <summary>
-/// Declares a word, a key under an entry's <c>traits:</c> (<c>needs:</c>), as the struct its value
+/// Declares a trait, a key under an entry's <c>traits:</c> (<c>needs:</c>), as the struct its value
 /// is read into (decision 88), named after it, <c>needs</c> → <c>NeedData</c> (decision 91).
 /// </summary>
-/// <param name="key">The word's key in the data, in snake_case.</param>
+/// <param name="key">The trait's key in the data, in snake_case.</param>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class WordAttribute(string key) : Attribute
+public sealed class TraitDataAttribute(string key) : Attribute
 {
-    /// <summary>The word's key in the data.</summary>
+    /// <summary>The trait's key in the data.</summary>
     public string Key { get; } = key;
 
     /// <summary>
-    /// Set for a word holding one value per key the designer picks, <c>needs: { hunger: {...} }</c>:
-    /// what a key is, as the designer and the language server read it ("need"). Null for a word
+    /// Set for a trait holding one value per key the designer picks, <c>needs: { hunger: {...} }</c>:
+    /// what a key is, as the designer and the language server read it ("need"). Null for a trait
     /// holding one value.
     /// </summary>
     public string? KeyedBy { get; set; }
 
     /// <summary>
-    /// The sections the word may appear in, by their entry types (decision 95); anywhere else it's
+    /// The sections the trait may appear in, by their entry types (decision 95); anywhere else it's
     /// reported as new. At least one.
     /// </summary>
     public Type[] On { get; set; } = [];

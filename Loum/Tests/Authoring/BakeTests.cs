@@ -15,7 +15,7 @@ namespace Loum.Tests.Authoring;
 /// </summary>
 public sealed class BakeTests
 {
-    // Every kind of value, and the corners of each: an id map and an empty one, a keyed word with
+    // Every kind of value, and the corners of each: an id map and an empty one, a keyed trait with
     // no key, the smallest number, a one-block section naming entries, and `probes`, a section with
     // no entry. Keys are snake_case (decision 131), `finalize` among them (no member a handle would
     // hide); a look field's name may be anything.
@@ -26,7 +26,7 @@ public sealed class BakeTests
                 "orc: { is: brute, traits: {}, recruits: { shaman: 2, grunt: 1 } }",
                 StringComparison.Ordinal
             )
-            // Decision 285: a section's own block, with a word, an include, a modifier and a `while`;
+            // Decision 285: a section's own block, with a trait, an include, a modifier and a `while`;
             // decision 292: a value a unit writes in part, the block giving the rest.
             .Replace(
                 "units:\n  types:",
@@ -132,7 +132,7 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void The_dump_quotes_a_look_field_that_isnt_plain_and_shows_a_word_written_with_no_key()
+    public void The_dump_quotes_a_look_field_that_isnt_plain_and_shows_a_trait_written_with_no_key()
     {
         var dump = TestSims.Load(Content).Dump();
 
@@ -155,7 +155,7 @@ public sealed class BakeTests
             var (_, stamina) = Assert.Single(partial.Keyed<VitalData>().ToArray());
             Assert.Equal((5, 20), (stamina.Start, stamina.Max));
             Assert.True(partial.TryGet<StockData>(out var stocks));
-            Assert.Equal(4, stocks.Size); // the block's: one value of one word, written in part
+            Assert.Equal(4, stocks.Size); // the block's: one value of one trait, written in part
         }
     }
 
@@ -250,15 +250,15 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_section_or_word_declared_with_a_key_that_isnt_snake_case_is_refused()
+    public void A_section_or_trait_declared_with_a_key_that_isnt_snake_case_is_refused()
     {
         var section = Assert.Throws<ArgumentException>(static () =>
             new SectionShape<UnitEntry>("Hand-Built", single: false, [])
         );
-        var word = Assert.Throws<ArgumentException>(static () => new WordShape<NeedData>("Hand-Built", null, [], []));
+        var trait = Assert.Throws<ArgumentException>(static () => new TraitShape<NeedData>("Hand-Built", null, [], []));
 
         Assert.StartsWith("`Hand-Built` isn't snake_case", section.Message);
-        Assert.StartsWith("`Hand-Built` isn't snake_case", word.Message);
+        Assert.StartsWith("`Hand-Built` isn't snake_case", trait.Message);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_builder_refuses_words_another_builder_made()
+    public void A_builder_refuses_traits_another_builder_made()
     {
         var builder = Started();
         var families = builder.Section<FamilyEntry>(["brute"]);
@@ -398,7 +398,7 @@ public sealed class BakeTests
         Assert.Throws<ArgumentException>(() =>
             builder.Entry(families[0], new FamilyEntry { Traits = other.Traits([]) })
         );
-        Assert.Throws<ArgumentException>(() => builder.Traits([other.Word(new MobileData { Speed = 1 })]));
+        Assert.Throws<ArgumentException>(() => builder.Traits([other.Trait(new MobileData { Speed = 1 })]));
     }
 
     [Fact]
@@ -449,14 +449,14 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void An_id_map_or_an_entrys_words_name_each_thing_once()
+    public void An_id_map_or_an_entrys_traits_name_each_thing_once()
     {
         var builder = Started();
         var units = builder.Section<UnitEntry>(["grunt"]);
 
         Assert.Throws<ArgumentException>(() => builder.IdMap<UnitEntry>([(units[0], 1), (units[0], 2)]));
         Assert.Throws<ArgumentException>(() =>
-            builder.Traits([builder.Word(new MobileData { Speed = 1 }), builder.Word(new MobileData { Speed = 2 })])
+            builder.Traits([builder.Trait(new MobileData { Speed = 1 }), builder.Trait(new MobileData { Speed = 2 })])
         );
     }
 
@@ -483,8 +483,8 @@ public sealed class BakeTests
         );
     }
 
-    // A named trait's words declaring its stat with one zone, as the bake writes them (decision 304).
-    private static Words Zoned(GameDataBuilder builder, WordKey<StatData> stat, string zone) =>
+    // A named trait's traits declaring its stat with one zone, as the bake writes them (decision 304).
+    private static TraitBlock Zoned(GameDataBuilder builder, TraitKey<StatData> stat, string zone) =>
         builder.Traits([
             builder.Keyed([
                 (stat, new StatData { Zones = builder.NameMap([(zone, 0)]) }, StatData.Bit(nameof(StatData.Zones))),
@@ -536,13 +536,13 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_keyed_words_values_come_after_its_keys()
+    public void A_keyed_traits_values_come_after_its_keys()
     {
         Assert.Throws<InvalidOperationException>(() => Started().Keyed<NeedData>([]));
     }
 
     [Fact]
-    public void A_words_keys_are_given_once()
+    public void A_traits_keys_are_given_once()
     {
         var builder = Started();
         builder.Keys<NeedData>(["hunger"]);
@@ -551,7 +551,7 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_keyed_word_names_each_key_once()
+    public void A_keyed_trait_names_each_key_once()
     {
         var builder = Started();
         var keys = builder.Keys<NeedData>(["hunger"]);
@@ -562,7 +562,7 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_keyed_word_refuses_a_key_another_builder_made()
+    public void A_keyed_trait_refuses_a_key_another_builder_made()
     {
         var builder = Started();
         builder.Keys<NeedData>(["hunger"]);
@@ -594,7 +594,7 @@ public sealed class BakeTests
         Assert.Throws<ArgumentException>(() => Started().Stat(Started().Keys<StatData>(["calm.value"])[0]));
 
     [Fact]
-    public void Words_include_only_the_builders_traits()
+    public void Traits_include_only_the_builders_traits()
     {
         var builder = Started();
         builder.Section<TraitEntry>(["hardy"]);
@@ -603,9 +603,9 @@ public sealed class BakeTests
     }
 
     [Fact]
-    public void A_sections_block_is_given_once_with_the_builders_words_on_a_section_whose_entries_hold_words()
+    public void A_sections_block_is_given_once_with_the_builders_traits_on_a_section_whose_entries_hold_traits()
     {
-        // Decision 285: a section of entries holding words, once; decision 291: never named traits'.
+        // Decision 285: a section of entries holding traits, once; decision 291: never named traits'.
         var builder = Started();
         builder.Block<UnitEntry>(builder.Traits([]));
 
@@ -630,7 +630,7 @@ public sealed class BakeTests
         var builder = Started();
         var families = builder.Section<FamilyEntry>(["brute"]);
         builder.Entry(families[0], new FamilyEntry { Traits = builder.Traits([]) });
-        builder.Block<FamilyEntry>(builder.Traits([builder.Word(new MobileData { Speed = 6 })]));
+        builder.Block<FamilyEntry>(builder.Traits([builder.Trait(new MobileData { Speed = 6 })]));
 
         var data = builder.Build();
 
@@ -645,9 +645,9 @@ public sealed class BakeTests
         Assert.Throws<ArgumentException>(() => Started().NameMap([(first, 0), (second, 1)]));
 
     [Fact]
-    public void Each_kind_of_word_is_given_its_own_way()
+    public void Each_kind_of_trait_is_given_its_own_way()
     {
-        Assert.Throws<InvalidOperationException>(() => Started().Word(new NeedData()));
+        Assert.Throws<InvalidOperationException>(() => Started().Trait(new NeedData()));
         Assert.Throws<InvalidOperationException>(() => Started().Keys<MobileData>(["fast"]));
     }
 

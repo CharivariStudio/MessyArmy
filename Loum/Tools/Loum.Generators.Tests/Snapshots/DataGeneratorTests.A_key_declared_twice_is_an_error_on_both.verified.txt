@@ -1,7 +1,7 @@
 ﻿{
   Diagnostics: [
     {
-      Location: File0.cs: (1,66)-(1,75),
+      Location: File0.cs: (1,70)-(1,79),
       Message: `units` is declared by both Game.Rules.A.UnitEntry and Game.Rules.B.UnitEntry: declare each key once,
       Severity: Error,
       Descriptor: {
@@ -14,7 +14,7 @@
       }
     },
     {
-      Location: File0.cs: (2,66)-(2,75),
+      Location: File0.cs: (2,70)-(2,79),
       Message: `units` is declared by both Game.Rules.B.UnitEntry and Game.Rules.A.UnitEntry: declare each key once,
       Severity: Error,
       Descriptor: {

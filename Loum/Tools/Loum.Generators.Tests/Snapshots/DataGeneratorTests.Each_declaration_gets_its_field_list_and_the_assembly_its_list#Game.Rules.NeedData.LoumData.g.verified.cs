@@ -5,9 +5,9 @@
 
 namespace Game.Rules
 {
-    partial struct NeedData : global::Loum.Authoring.IWordData<global::Game.Rules.NeedData>
+    partial struct NeedData : global::Loum.Authoring.ITraitData<global::Game.Rules.NeedData>
     {
-        private static readonly global::Loum.Authoring.WordShape<global::Game.Rules.NeedData> __LoumShape = new("needs", "need", [typeof(global::Game.Rules.MapObjectEntry)],
+        private static readonly global::Loum.Authoring.TraitShape<global::Game.Rules.NeedData> __LoumShape = new("needs", "need", [typeof(global::Game.Rules.MapObjectEntry)],
         [
             global::Loum.Authoring.Field.Number<global::Game.Rules.NeedData>("start", "Start", global::Loum.Authoring.UnitKind.Percent, true, 0L, 100L, false, static (ref global::Game.Rules.NeedData d, long v) => d.Start = v, static (in global::Game.Rules.NeedData d) => d.Start),
             global::Loum.Authoring.Field.Rate<global::Game.Rules.NeedData>("decay", "Decay", global::Loum.Authoring.UnitKind.Percent, false, 0L, long.MaxValue, false, static (ref global::Game.Rules.NeedData d, global::Loum.Values.Rate v) => d.Decay = v, static (in global::Game.Rules.NeedData d) => d.Decay),
@@ -18,6 +18,6 @@ namespace Game.Rules
             global::Loum.Authoring.Field.Bool<global::Game.Rules.NeedData>("kept", "Kept", true, static (ref global::Game.Rules.NeedData d, bool v) => d.Kept = v, static (in global::Game.Rules.NeedData d) => d.Kept),
         ], bake: Bake);
 
-        static global::Loum.Authoring.WordShape<global::Game.Rules.NeedData> global::Loum.Authoring.IWordData<global::Game.Rules.NeedData>.Shape => __LoumShape;
+        static global::Loum.Authoring.TraitShape<global::Game.Rules.NeedData> global::Loum.Authoring.ITraitData<global::Game.Rules.NeedData>.Shape => __LoumShape;
     }
 }

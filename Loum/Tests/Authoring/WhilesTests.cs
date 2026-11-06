@@ -303,7 +303,7 @@ public sealed class WhilesTests
         Assert.Contains(error, Errors(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}")));
 
     [Fact]
-    public void A_while_grants_neither_a_zone_nor_a_trait_holding_a_word()
+    public void A_while_grants_neither_a_zone_nor_a_trait_holding_a_trait()
     {
         var text = Family("{ when: { has: berserk }, grants: { include: [serene, strider] } }")
             .Replace("  calm_down:", "  strider: { mobile: { speed: 9 } }\n    calm_down:", StringComparison.Ordinal);
@@ -455,7 +455,7 @@ public sealed class WhilesTests
         var inner = builder.While([has], [builder.Grant(WhileScope.Self, builder.Traits([], [traits[0]]))]);
 
         Assert.Throws<ArgumentException>(() =>
-            builder.Grant(WhileScope.Self, builder.Traits([builder.Word(new MobileData { Speed = 2 })]))
+            builder.Grant(WhileScope.Self, builder.Traits([builder.Trait(new MobileData { Speed = 2 })]))
         );
         Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, builder.Traits([], [], [], [inner])));
         Assert.Throws<ArgumentException>(() => builder.Grant(WhileScope.Self, Builder().Traits([])));
@@ -469,7 +469,7 @@ public sealed class WhilesTests
     }
 
     [Fact]
-    public void A_builders_scope_is_a_declared_word_or_a_template_it_owns()
+    public void A_builders_scope_is_a_declared_trait_or_a_template_it_owns()
     {
         var builder = Builder();
         var traits = builder.Section<TraitEntry>(["berserk"]);
@@ -483,7 +483,7 @@ public sealed class WhilesTests
     }
 
     [Fact]
-    public void A_section_names_a_scope_with_a_word_of_its_own()
+    public void A_section_names_a_scope_with_a_trait_of_its_own()
     {
         Assert.Throws<ArgumentException>(() => new SectionShape<TemplateEntry>("templates", false, [], scope: "self"));
         Assert.Throws<ArgumentException>(() => new SectionShape<TemplateEntry>("templates", false, [], scope: "Tier"));

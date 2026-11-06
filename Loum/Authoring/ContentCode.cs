@@ -54,7 +54,7 @@ internal sealed partial class ContentCode
             if (DataKeys.Pascal(table.Shape.Key) == Baked)
             {
                 throw new InvalidOperationException(
-                    $"The section `{table.Shape.Key}` can't have handles: they would be a class {Baked}, the bake's own (decision 129). Rename it in its [Section]."
+                    $"The section `{table.Shape.Key}` can't have handles: they would be a class {Baked}, the bake's own (decision 129). Rename it in its [SectionData]."
                 );
             }
 
@@ -67,7 +67,7 @@ internal sealed partial class ContentCode
         var stats = data.Keys<StatData>();
         for (var k = 0; k < stats.Count; k++)
         {
-            if (data.Declares(k) && DataKeys.HandleRefusal(StatData.Word.Key, stats[k], "stat") is { } refusal)
+            if (data.Declares(k) && DataKeys.HandleRefusal(StatData.Trait.Key, stats[k], "stat") is { } refusal)
                 throw new InvalidOperationException(refusal);
         }
         var code = new ContentCode(data);
@@ -104,13 +104,13 @@ internal sealed partial class ContentCode
             }
         }
 
-        foreach (var word in data.Words)
+        foreach (var trait in data.TraitShapes)
         {
-            if (word.KeyedBy is not null)
+            if (trait.KeyedBy is not null)
             {
                 text.Append(
                     CultureInfo.InvariantCulture,
-                    $"            var {Keys(word.Key)} = {Builder}.Keys<{TypeName(word.Type)}>([{data.KeyNames(word).AsValueEnumerable().Select(Text).JoinToString(", ")}]);\n"
+                    $"            var {Keys(trait.Key)} = {Builder}.Keys<{TypeName(trait.Type)}>([{data.KeyNames(trait).AsValueEnumerable().Select(Text).JoinToString(", ")}]);\n"
                 );
             }
         }
@@ -211,12 +211,12 @@ internal sealed partial class ContentCode
         }
         if (keys.Count == 0)
             return;
-        var word = StatData.Word.Key;
+        var stats = StatData.Trait.Key;
         text.Append(
             CultureInfo.InvariantCulture,
-            $"\n    /// <summary>The handles of the stats named traits declare (decision 304): <c>data.Stat({DataKeys.Handle(word, keys[0])})</c> is the stat's key in that data.</summary>\n"
+            $"\n    /// <summary>The handles of the stats named traits declare (decision 304): <c>data.Stat({DataKeys.Handle(stats, keys[0])})</c> is the stat's key in that data.</summary>\n"
         );
-        text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(word)}\n    {{\n");
+        text.Append(CultureInfo.InvariantCulture, $"    public static class {DataKeys.Pascal(stats)}\n    {{\n");
         string? open = null;
         foreach (var key in keys)
         {
@@ -245,21 +245,21 @@ internal sealed partial class ContentCode
     public string Id<T>(Id<T> id)
         where T : struct, ISectionData<T> => $"{Ids(T.Shape.Key)}[{_data.Own(id)}]";
 
-    /// <summary>A key of a keyed word as the generated code names it.</summary>
-    public string Key<T>(WordKey<T> key)
-        where T : struct, IWordData<T> => $"{Keys(T.Shape.Key)}[{_data.Own(key)}]";
+    /// <summary>A key of a keyed trait as the generated code names it.</summary>
+    public string Key<T>(TraitKey<T> key)
+        where T : struct, ITraitData<T> => $"{Keys(T.Shape.Key)}[{_data.Own(key)}]";
 
     /// <summary>A stat as the generated code builds it, by its key: <c>builder.Stat(keys_stats[3])</c>. A resolved one.</summary>
     public static string Stat(Stat stat) => $"{Builder}.Stat({Keys(stat.Shape!.Key)}[{stat.Index}])"; // !: only resolved stats are baked
 
-    /// <summary>An entry's words: <c>builder.Traits([...])</c>, each word in the order of its key.</summary>
+    /// <summary>An entry's parts: <c>builder.Traits([...])</c>, each trait in the order of its key.</summary>
     public string Traits(TraitsData traits)
     {
-        var words = new List<string>();
-        foreach (var word in _data.Words)
+        var parts = new List<string>();
+        foreach (var trait in _data.TraitShapes)
         {
-            if (word.Code(traits, this) is { } part)
-                words.Add(part);
+            if (trait.Code(traits, this) is { } part)
+                parts.Add(part);
         }
 
         var modifiers = traits
@@ -269,15 +269,15 @@ internal sealed partial class ContentCode
             )
             .JoinToString(", ");
         if (traits.Includes.Count == 0 && modifiers.Length == 0 && traits.Whiles.Count == 0)
-            return $"{Builder}.Traits([{string.Join(", ", words)}])";
+            return $"{Builder}.Traits([{string.Join(", ", parts)}])";
         var includes = traits
             .Includes.AsValueEnumerable()
             .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
             .JoinToString(", ");
         if (traits.Whiles.Count == 0)
-            return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}])";
+            return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{modifiers}])";
         var whiles = traits.Whiles.AsValueEnumerable().Select(While).JoinToString(", ");
-        return $"{Builder}.Traits([{string.Join(", ", words)}], [{includes}], [{modifiers}], [{whiles}])";
+        return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{modifiers}], [{whiles}])";
     }
 
     // A `while` (decision 196) as the builder makes it: its operations in postfix order, then one
@@ -305,7 +305,7 @@ internal sealed partial class ContentCode
         {
             WhileScope.ScopeKind.Self => "global::Loum.Authoring.WhileScope.Self",
             WhileScope.ScopeKind.Type => "global::Loum.Authoring.WhileScope.Type",
-            WhileScope.ScopeKind.Relative => $"{Builder}.Scope({Text(_data.Shape(scope.Section!).Scope!)})", // !: a relative scope's section declares its word
+            WhileScope.ScopeKind.Relative => $"{Builder}.Scope({Text(_data.Shape(scope.Section!).Scope!)})", // !: a relative scope's section declares its scope word
             _ => $"{Builder}.Scope({Ids(_data.Shape(scope.Section!).Key)}[{scope.Index}])", // !: a named scope is of a section
         };
 
@@ -370,5 +370,5 @@ internal sealed partial class ContentCode
 
     private static string Ids(string section) => $"ids_{section}";
 
-    private static string Keys(string word) => $"keys_{word}";
+    private static string Keys(string trait) => $"keys_{trait}";
 }

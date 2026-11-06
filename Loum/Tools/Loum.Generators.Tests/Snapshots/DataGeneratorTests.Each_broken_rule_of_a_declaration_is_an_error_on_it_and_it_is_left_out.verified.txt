@@ -1,7 +1,7 @@
 ﻿{
   Diagnostics: [
     {
-      Location: File0.cs: (5,43)-(5,51),
+      Location: File0.cs: (5,47)-(5,55),
       Message: `Bad-Key` isn't a data key: write it in snake_case, lowercase letters and digits joined by `_`,
       Severity: Error,
       Descriptor: {
@@ -14,7 +14,7 @@
       }
     },
     {
-      Location: File0.cs: (20,49)-(20,66),
+      Location: File0.cs: (20,53)-(20,70),
       Message: BakedContentEntry declares `baked_content`: its handles would be a class BakedContent, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
       Severity: Error,
       Descriptor: {
@@ -27,7 +27,7 @@
       }
     },
     {
-      Location: File0.cs: (28,77)-(28,89),
+      Location: File0.cs: (28,81)-(28,93),
       Message: CampSettings names its scope `camp_level`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -40,7 +40,7 @@
       }
     },
     {
-      Location: File0.cs: (27,57)-(27,66),
+      Location: File0.cs: (27,61)-(27,70),
       Message: ClanEntry names its scope `Clan`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -53,7 +53,7 @@
       }
     },
     {
-      Location: File0.cs: (13,44)-(13,56),
+      Location: File0.cs: (13,48)-(13,60),
       Message: GenericEntry<T> is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
@@ -66,20 +66,20 @@
       }
     },
     {
-      Location: File0.cs: (9,66)-(9,74),
-      Message: GlowData's On names NotASection, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type,
+      Location: File0.cs: (9,71)-(9,79),
+      Message: GlowData's On names NotASection, which isn't a [SectionData] of entries: an id, an IdMap or a trait's On names a section's Entry type,
       Severity: Error,
       Descriptor: {
         Id: LOUM1208,
         Title: An id points to a section of entries,
-        MessageFormat: {0} names {1}, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type,
+        MessageFormat: {0} names {1}, which isn't a [SectionData] of entries: an id, an IdMap or a trait's On names a section's Entry type,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (14,41)-(14,52),
+      Location: File0.cs: (14,45)-(14,56),
       Message: HiddenEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
@@ -92,98 +92,98 @@
       }
     },
     {
-      Location: File0.cs: (22,65)-(22,76),
-      Message: IncludeData declares the word `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+      Location: File0.cs: (22,70)-(22,81),
+      Message: IncludeData declares the trait `include`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+        Title: A trait isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (12,96)-(12,101),
-      Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+      Location: File0.cs: (12,101)-(12,106),
+      Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
       Severity: Error,
       Descriptor: {
         Id: LOUM1211,
         Title: A data check has the generator's signature,
-        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (23,62)-(23,70),
-      Message: LookData declares the word `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+      Location: File0.cs: (23,67)-(23,75),
+      Message: LookData declares the trait `look`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+        Title: A trait isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (24,67)-(24,80),
-      Message: ModifiersData declares `modifiers`: name it ModifierData, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Location: File0.cs: (24,72)-(24,85),
+      Message: ModifiersData declares `modifiers`: name it ModifierData, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
       Severity: Error,
       Descriptor: {
         Id: LOUM1203,
         Title: A data declaration is named after its key,
-        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (24,67)-(24,80),
-      Message: ModifiersData declares the word `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+      Location: File0.cs: (24,72)-(24,85),
+      Message: ModifiersData declares the trait `modifiers`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+        Title: A trait isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (8,38)-(8,46),
-      Message: NeedData is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
+      Location: File0.cs: (8,43)-(8,51),
+      Message: NeedData is a [TraitData] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
       Severity: Error,
       Descriptor: {
         Id: LOUM1210,
-        Title: A word names its sections,
-        MessageFormat: {0} is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
+        Title: A trait names its sections,
+        MessageFormat: {0} is a [TraitData] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (6,43)-(6,51),
-      Message: OrcEntry declares `goblins`: name it GoblinEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Location: File0.cs: (6,47)-(6,55),
+      Message: OrcEntry declares `goblins`: name it GoblinEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
       Severity: Error,
       Descriptor: {
         Id: LOUM1203,
         Title: A data declaration is named after its key,
-        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (4,70)-(4,80),
+      Location: File0.cs: (4,74)-(4,84),
       Message: InnerEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
@@ -196,20 +196,20 @@
       }
     },
     {
-      Location: File0.cs: (17,73)-(17,77),
-      Message: RockEntry.Bake: a word bakes itself with `static void Bake(in RockEntry data, WordBake bake)` (decision 104); a section has none,
+      Location: File0.cs: (17,77)-(17,81),
+      Message: RockEntry.Bake: a trait bakes itself with `static void Bake(in RockEntry data, TraitBake bake)` (decision 104); a section has none,
       Severity: Error,
       Descriptor: {
         Id: LOUM1215,
-        Title: A word's Bake has the generator's signature,
-        MessageFormat: {0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none,
+        Title: A trait's Bake has the generator's signature,
+        MessageFormat: {0}.Bake: a trait bakes itself with `static void Bake(in {0} data, TraitBake bake)` (decision 104); a section has none,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (19,45)-(19,56),
+      Location: File0.cs: (19,49)-(19,60),
       Message: SecretEntry is nested, generic, not public or file-local: declare it public at the top of a namespace, so the baked content in another assembly can name it (decision 114),
       Severity: Error,
       Descriptor: {
@@ -222,46 +222,46 @@
       }
     },
     {
-      Location: File0.cs: (11,109)-(11,114),
-      Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+      Location: File0.cs: (11,118)-(11,123),
+      Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
       Severity: Error,
       Descriptor: {
         Id: LOUM1211,
         Title: A data check has the generator's signature,
-        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (11,81)-(11,87),
-      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
+      Location: File0.cs: (11,90)-(11,96),
+      Message: SimSettings.Traits: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96),
       Severity: Error,
       Descriptor: {
         Id: LOUM1209,
-        Title: Is and Traits are an entry's chain and words,
-        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96),
+        Title: Is and Traits are an entry's chain and traits,
+        MessageFormat: {0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (16,96)-(16,100),
-      Message: SoundData.Bake: a word bakes itself with `static void Bake(in SoundData data, WordBake bake)` (decision 104); a section has none,
+      Location: File0.cs: (16,101)-(16,105),
+      Message: SoundData.Bake: a trait bakes itself with `static void Bake(in SoundData data, TraitBake bake)` (decision 104); a section has none,
       Severity: Error,
       Descriptor: {
         Id: LOUM1215,
-        Title: A word's Bake has the generator's signature,
-        MessageFormat: {0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none,
+        Title: A trait's Bake has the generator's signature,
+        MessageFormat: {0}.Bake: a trait bakes itself with `static void Bake(in {0} data, TraitBake bake)` (decision 104); a section has none,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (21,41)-(21,50),
+      Location: File0.cs: (21,45)-(21,54),
       Message: StatEntry declares `stats`: its handles would be a class Stats, the bake's own (the content, decision 129; the stats' handles, decision 304); pick another key,
       Severity: Error,
       Descriptor: {
@@ -274,20 +274,20 @@
       }
     },
     {
-      Location: File0.cs: (18,41)-(18,50),
-      Message: TreeEntry implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
+      Location: File0.cs: (18,45)-(18,54),
+      Message: TreeEntry implements ISpawnData itself: write [SectionData(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
       Severity: Error,
       Descriptor: {
         Id: LOUM1216,
         Title: A section spawns through its attribute,
-        MessageFormat: {0} implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
+        MessageFormat: {0} implements ISpawnData itself: write [SectionData(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (26,58)-(26,68),
+      Location: File0.cs: (26,62)-(26,72),
       Message: TribeEntry names its scope `self`: a scope word is snake_case, not `self`, `type` or `camp` (Loum's, decision 205), and names a section of entries, not a one-block one (decision 208),
       Severity: Error,
       Descriptor: {
@@ -300,77 +300,77 @@
       }
     },
     {
-      Location: File0.cs: (7,42)-(7,53),
-      Message: TrollsEntry declares `trolls`: name it TrollEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Location: File0.cs: (7,46)-(7,57),
+      Message: TrollsEntry declares `trolls`: name it TrollEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
       Severity: Error,
       Descriptor: {
         Id: LOUM1203,
         Title: A data declaration is named after its key,
-        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (2,33)-(2,42),
-      Message: UnitEntry is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+      Location: File0.cs: (2,37)-(2,46),
+      Message: UnitEntry is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
       Severity: Error,
       Descriptor: {
         Id: LOUM1201,
         Title: A data declaration is a partial struct,
-        MessageFormat: {0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+        MessageFormat: {0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (3,48)-(3,63),
-      Message: UnitRecordEntry is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+      Location: File0.cs: (3,52)-(3,67),
+      Message: UnitRecordEntry is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
       Severity: Error,
       Descriptor: {
         Id: LOUM1201,
         Title: A data declaration is a partial struct,
-        MessageFormat: {0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list,
+        MessageFormat: {0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (3,48)-(3,63),
-      Message: UnitRecordEntry declares `units`: name it UnitEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+      Location: File0.cs: (3,52)-(3,67),
+      Message: UnitRecordEntry declares `units`: name it UnitEntry, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
       Severity: Error,
       Descriptor: {
         Id: LOUM1203,
         Title: A data declaration is named after its key,
-        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91),
+        MessageFormat: {0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91),
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (25,63)-(25,72),
-      Message: WhileData declares the word `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+      Location: File0.cs: (25,68)-(25,77),
+      Message: WhileData declares the trait `while`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
       Severity: Error,
       Descriptor: {
         Id: LOUM1219,
-        Title: A word isn't named include, look, modifiers or while,
-        MessageFormat: {0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names,
+        Title: A trait isn't named include, look, modifiers or while,
+        MessageFormat: {0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (29,41)-(29,50),
+      Location: File0.cs: (29,45)-(29,54),
       Message: WideEntry declares 65 fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1221,
-        Title: A section or a word declares at most 64 fields,
+        Title: A section or a trait declares at most 64 fields,
         MessageFormat: {0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
         Category: Loum.Data,
         DefaultSeverity: Error,
@@ -378,7 +378,7 @@
       }
     },
     {
-      Location: File0.cs: (15,72)-(15,85),
+      Location: File0.cs: (15,76)-(15,89),
       Message: WorldSettings is a one-block section: Spawns is for a section of entries that are things in the world (decision 109),
       Severity: Error,
       Descriptor: {

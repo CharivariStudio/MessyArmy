@@ -5,7 +5,7 @@ requests) is written as YAML data. You write it; the game reads it; a checker te
 wrong before anyone launches the game.
 
 This guide covers the basics. The full reference is the header at the top of
-`Messy/Data/GD.yaml`: it lists every shape and word with its meaning. Use this guide to get
+`Messy/Data/GD.yaml`: it lists every shape and trait with its meaning. Use this guide to get
 going, and the header when you need the details.
 
 ---
@@ -51,7 +51,7 @@ factions:
 ```
 
 Beside `types:`, a section may write its `look_schema:` (section 4) and its own `traits:`, the
-words every one of its entries holds (below).
+traits every one of its entries holds (below).
 
 The four parts you'll see everywhere:
 
@@ -59,7 +59,7 @@ The four parts you'll see everywhere:
 |----------|---------------------------------------------------------------------|
 | `look`   | what the entry shows: name, description, icon, color...            |
 | `is`     | what it inherits from: a unit `is` a faction, a faction `is` a family |
-| `traits` | its behaviour: words (`mobile`, `on_die`) and named traits (`include`) |
+| `traits` | its behaviour: traits the game knows (`mobile`, `on_die`) and named traits (`include`) |
 | other    | a few section-specific fields, like `recruits` on factions          |
 
 Write the fields in this order (the header lists it for each section):
@@ -88,9 +88,9 @@ families:
 
 A chain that loops back on itself (`a is b`, `b is a`) is an error.
 
-### A section's own `traits`: words for every entry
+### A section's own `traits`: traits for every entry
 
-A `traits:` written beside a section's `types:` gives its words to **every entry of the
+A `traits:` written beside a section's `types:` gives its traits to **every entry of the
 section**, as if it sat just above each one in its chain:
 
 ```yaml
@@ -109,13 +109,13 @@ units:
 
 - What an entry writes itself wins, field by field: tuning only a need's `decay` keeps the
   `start` the need gives (the rules are under "Named traits and `include`" below).
-- The section's words win over what the entry's `is` chain gives: a unit's section block comes
-  before its faction's words.
+- The section's traits win over what the entry's `is` chain gives: a unit's section block comes
+  before its faction's traits.
 - Modifiers add up, as everywhere; a `while` written there holds on every entry of the section,
   and what it `include`s reaches every one of them.
-- Its words are checked where the section's entries are: a word not allowed on factions isn't
+- Its traits are checked where the section's entries are: a trait not allowed on factions isn't
   allowed in `factions: { traits: ... }` either.
-- Named traits (`traits: { types: ... }`) have no such block: write the words in each trait, or
+- Named traits (`traits: { types: ... }`) have no such block: write the traits in each one, or
   in a trait they include.
 
 The `traits` command shows these lines with their source, `all units`.
@@ -124,9 +124,10 @@ The `traits` command shows these lines with their source, `all units`.
 `*name`, merges `<<:`) and tags (`!!str`) are refused, with an error pointing you to `is:`. That
 way you can always see where a value comes from.
 
-### `traits`: the words
+### `traits`: what an entry has
 
-`traits` is a map of **words**. Each word is a piece of behaviour, with its own settings:
+`traits` is a map of **traits**. Each is a piece of behaviour, with its own settings: one the
+game knows from its code (`mobile`, `builder`), or a named trait written in the data (below):
 
 ```yaml
     traits:
@@ -135,14 +136,14 @@ way you can always see where a value comes from.
       include: [ hunger ]              # a named trait, here a need (below)
 ```
 
-A host has at most one of each word. Keys starting with `on_` (`on_die`, `on_shit`,
+A host has at most one of each trait. Keys starting with `on_` (`on_die`, `on_shit`,
 `on_faction_enter_furious`) are events: a list of effects that run when it happens. Never write a
 bare `on:` key: YAML reads it as `true`.
 
 ### Named traits and `include`
 
-A bundle of words you use in several places is a **named trait**, written once in the `traits:`
-section, its words directly under its name, with a `look` like any entry:
+A bundle of traits you use in several places is a **named trait**, written once in the `traits:`
+section, its traits directly under its name, with a `look` like any entry:
 
 ```yaml
 traits:
@@ -198,12 +199,12 @@ The rules, all checked by `check` at their line:
   tunes what the other brings wins, though: `include: [ hunger, glutton ]`, glutton including
   hunger and tuning it, takes glutton's values, as its more specific version, even with hunger
   carried in a bundle (`include: [ needs, glutton ]`).
-- An include can't come back to its own trait, and a word a trait brings must be allowed where it
-  lands (`mobile` can't reach a faction through a trait).
-- No word is named `include`, `look`, `modifiers` or `while`, and no named trait is named like a
-  word or one of these: a level tunes a trait by its name.
+- An include can't come back to its own trait, and a trait a named trait brings must be allowed
+  where it lands (`mobile` can't reach a faction through a trait).
+- No trait is named `include`, `look`, `modifiers` or `while`, and no named trait is named like a
+  trait the game knows or one of these: a level tunes a trait by its name.
 
-To see what an entry ends up with, and where each word comes from:
+To see what an entry ends up with, and where each trait comes from:
 `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt`. Each field is a line of its
 own, with its source (its own, a named trait, its section's block, or an entry up its `is`
 chain), and a field something nearer the unit writes again is marked `replaced`. Values read as
@@ -215,7 +216,7 @@ of them, so `every: 60s` shows as `every 1 m`.
 
 ### `modifiers`: changing a stat
 
-Any block of words, an entry's `traits:` or a named trait, can list `modifiers`. Each changes one
+Any block of traits, an entry's `traits:` or a named trait, can list `modifiers`. Each changes one
 stat, by a `flat` amount or a `percent`:
 
 ```yaml
@@ -239,7 +240,7 @@ stat, by a `flat` amount or a `percent`:
 - A stat its trait doesn't declare (`hunger.vlaue`, or `hunger` alone) doesn't bind: a warning
   with the stats the trait declares, the modifier left out (section 6). A trait the data doesn't
   have yet (`awareness.value`) is listed by `check` as not implemented yet, and does nothing. A
-  word declares no stat: `mobile.speed` is an error.
+  trait the game knows from its code declares no stat: `mobile.speed` is an error.
 
 ### A trait's stats, and their zones
 
@@ -247,7 +248,7 @@ A named trait declares its **stats** under `stats:`, each with a name: a number 
 the trait has, starting somewhere and moving in play. A need has one, `value` (`hunger.value`);
 `combatant` has `attack` (`combatant.attack`). A stat's **zones** split it into named ranges, so
 the game knows a unit is starving rather than at 14 hunger. Each zone is a **trait**, written in
-the zone: what the player sees (`look`) and what the zone does (its words), beside where it starts
+the zone: what the player sees (`look`) and what the zone does (its traits), beside where it starts
 (`from`):
 
 ```yaml
@@ -293,9 +294,9 @@ traits:
   stat's other fields.
 - A unit goes up a zone as soon as it reaches the bound, and back down only `margin` below it, so
   a value sitting at a bound doesn't flicker. The margin must be narrower than every zone.
-- A unit in a zone **has its trait**: the trait shows in its list, and its words apply from the
+- A unit in a zone **has its trait**: the trait shows in its list, and its traits apply from the
   tick it enters the zone until it leaves it. A zone's trait holds `modifiers` for now (and `include` of named traits that
-  do); other words can't come and go in play yet. It follows `traits`' `look_schema`.
+  do); other traits can't come and go in play yet. It follows `traits`' `look_schema`.
 - A zone is a trait like any other, so a condition reads it with `has:` (`{ has: starving }`),
   and its name can't also be a named trait's. A zone's trait can't be included anywhere else:
   a unit has it only while in the zone.
@@ -351,8 +352,8 @@ factions:
 - **`grants`** is one block, or a list of blocks to give several receivers the same condition.
   A `while` written on a family or a faction is held by each unit below it.
 - **A grants block** holds what can come and go in play: `modifiers`, and named traits with `include`
-  (themselves holding only that, and stats they declare, given to the subject). Other words,
-  zones' traits, a trait tuning another's stat and a `while` directly in `grants` are refused;
+  (themselves holding only that, and stats they declare, given to the subject). Other traits
+  the game knows, zones' traits, a trait tuning another's stat and a `while` directly in `grants` are refused;
   put a `while` in a named trait and include that trait.
 - **No loops.** A trait can't come back to itself through `while`s, counting what conditions
   read: `{ not: { has: focus } }` granting `focus` would switch every tick, and A granting B
@@ -546,7 +547,7 @@ It can only **add** fields, never change one: `icon: sound` when the section say
 ## 5. Asking for something new
 
 The data is how you tell the developers what to build. If you need a behaviour that doesn't
-exist yet, **just write the word** where it belongs:
+exist yet, **just write the trait** where it belongs:
 
 ```yaml
     traits:
@@ -555,14 +556,14 @@ exist yet, **just write the word** where it belongs:
 
 If no code exists for it yet, the checker doesn't call it an error: it shows it as **new**
 (blue), "`lucky_expedition` isn't implemented yet". That's the developer's to-do list, grouped
-by word with every place it's used. The game simply ignores it until the code lands.
+by trait with every place it's used. The game simply ignores it until the code lands.
 
-The same goes for a new setting inside an existing word, and for a known word used in a section
-it wasn't made for ("`mobile` on `factions` isn't implemented yet (it's on `units`)"). A word the developer has started on can also show as new: "`glows` has no
+The same goes for a new setting inside an existing trait, and for a known trait used in a section
+it wasn't made for ("`mobile` on `factions` isn't implemented yet (it's on `units`)"). A trait the developer has started on can also show as new: "`glows` has no
 Bake yet: it's read and checked, and not in the sim". Your values are already checked
 (typos, bounds), but the game doesn't use them yet.
 
-**Typos get a hint.** A key close to a word, or to a named trait you'd tune, gets "did you mean...?":
+**Typos get a hint.** A key close to a trait the game knows, or to a named trait you'd tune, gets "did you mean...?":
 
 ```yaml
       hungr: { stats: { value: { start: 50 } } }   # new: `hungr`... did you mean `hunger`?
@@ -570,8 +571,8 @@ Bake yet: it's read and checked, and not in the sim". Your values are already ch
 
 So a typo never passes silently as "no decay", and it never reads as a feature request either.
 
-**Behaviour you expect always goes in the data as a word**, never only in a comment. A comment
-is invisible to the checker; a word lands on someone's to-do list.
+**Behaviour you expect always goes in the data as a trait**, never only in a comment. A comment
+is invisible to the checker; a trait lands on someone's to-do list.
 
 ---
 
@@ -583,7 +584,7 @@ The checker reads all the data and lists everything it finds, each with its file
 |--------|---------|--------------------------------------------------------------------|
 | red    | error   | the game can't work around it: fix it                              |
 | yellow | warning | something that doesn't bind, left out: the game runs without it    |
-| blue   | new     | a word with no code yet: the developer's to-do (section 5)         |
+| blue   | new     | a trait with no code yet: the developer's to-do (section 5)        |
 
 Errors are things like a missing required field, a wrong type, a value that doesn't convert
 (`0.33s`), the same id twice, or a chain that loops. Data with errors never starts a game.
@@ -606,7 +607,7 @@ still starts, without it:
 - a threshold on a stat a `while` grants, read where its trait isn't sure (section 2).
 
 An `is` naming nothing stays an error (the entry would lose its whole chain), as does a required
-field. A name the data doesn't have *at all*, an unknown word or a trait not written yet
+field. A name the data doesn't have *at all*, an unknown trait or one not written yet
 (`builder.rate`), is **new**, not a warning: something planned.
 
 **The commands.** Run these from the repository folder after every edit:
@@ -616,31 +617,31 @@ dotnet run --project Messy/Cli -- check Messy/Data
 ```
 
 It reads the whole `Messy/Data/` folder and prints every error and warning with its file, line
-and column. Then it lists what isn't implemented yet, grouped by word, with every place each one
+and column. Then it lists what isn't implemented yet, grouped by trait, with every place each one
 is used. Today it reads `sim`, `start`, `families`, `factions`, `units` and `traits`, named
-traits' stats and zones among them; every other section and word is on that list, and isn't checked until its code
+traits' stats and zones among them; every other section and trait is on that list, and isn't checked until its code
 comes (the old checker, which read them, retired when sections moved under `types:`).
 
 **The build checks it too.** Building the game (`dotnet build`, or Build in Rider) runs the same
 checks before it compiles, each with a link to its line. An error fails every build. A warning
 fails a **Release** build only: a Debug build lists it and passes, and a dev game runs without
 what it left out (`run` says how many at start), while CI, which builds Release, goes red, so
-data with a warning never ships. A new word fails nothing: it only shows in the build log.
+data with a warning never ships. A new trait fails nothing: it only shows in the build log.
 
 > **Coming soon**
 >
 > - **Split files.** `GD.yaml` stays one file until the new checker covers everything the old
 >   one checks. Then the old one retires and the data can be split freely.
-> - **Checking as you type, in Rider and VS Code.** Errors in red, warnings in yellow, new words
+> - **Checking as you type, in Rider and VS Code.** Errors in red, warnings in yellow, new traits
 >   in blue, right in the editor, with the same messages as `check`. Completion too: `is: gob`
->   offers `goblin`, need names, units in `recruits`. Hovering a word explains it. Planned, not
+>   offers `goblin`, need names, units in `recruits`. Hovering a trait explains it. Planned, not
 >   built yet.
 
 ---
 
 ## 7. Rules of thumb
 
-- **Few words.** Reuse a word that exists before inventing one. A new word is code someone has
+- **Few traits.** Reuse a trait that exists before inventing one. A new trait is code someone has
   to write.
 - **Share with `is:`**, never by copying blocks around (and never with YAML anchors: they're
   refused).
@@ -668,9 +669,10 @@ data with a warning never ships. A new word fails nothing: it only shows in the 
 - **Entry**: one thing in a section, under its id (`goblin` in `units`).
 - **Chain**: an entry plus everything it `is`, up to the top (goblin unit → goblin faction →
   scout family).
-- **Word**: a key the game understands (`mobile`, `builder`). A word with no code yet is "new".
-- **Trait**: a word under `traits`, giving an entry behaviour; a **named trait** is a bundle of
-  them written once and taken with `include`.
+- **Trait**: a key under `traits`, giving an entry behaviour. The game knows one from its code
+  (`mobile`, `builder`); a **named trait** is a bundle of traits written once in the data and
+  taken with `include`. A trait with no code yet is "new". Older notes call a trait the game
+  knows a **word** (decision 321).
 - **Stat**: a number each unit holding a named trait has, declared by the trait under `stats:`
   and named with it (`hunger.value`, `combatant.attack`), tuned by the trait's name.
 - **Zone**: one named range of a stat (`hunger.value`: starving, hungry, fed), and the trait a unit

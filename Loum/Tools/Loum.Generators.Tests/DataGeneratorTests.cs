@@ -10,18 +10,18 @@ namespace Loum.Generators.Tests;
 public sealed class DataGeneratorTests
 {
     // Every kind of field, in two files: a section that spawns with a check, a one-block section,
-    // two words, one with a Bake.
+    // two traits, one with a Bake.
     private static readonly string[] AcceptedShapes =
     [
         """
             using Loum.Authoring;
             using Loum.Values;
             namespace Game.Rules;
-            [Section("map_objects", Spawns = true)]
+            [SectionData("map_objects", Spawns = true)]
             public partial struct MapObjectEntry
             {
                 public Id<FactionEntry> Is;
-                public Words Traits;
+                public TraitBlock Traits;
                 public Id<FactionEntry>? Owner;
                 [Count(Min = 1)] public IdMap<MapObjectEntry, long>? Drops;
                 [Count(Min = 0, Max = 9, Exclusive = true)] public long Size;
@@ -32,15 +32,15 @@ public sealed class DataGeneratorTests
                 public static long AlsoNotData;
                 private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check) { }
             }
-            [Section("factions", Scope = "faction")] public partial struct FactionEntry { public Words? Traits; }
-            [Section("sim_rules", Single = true)] public partial struct SimRuleSettings { [Count] public long Speed; }
-            [Section("status")] public partial struct StatusEntry { }   // already singular: kept, not StatuEntry
+            [SectionData("factions", Scope = "faction")] public partial struct FactionEntry { public TraitBlock? Traits; }
+            [SectionData("sim_rules", Single = true)] public partial struct SimRuleSettings { [Count] public long Speed; }
+            [SectionData("status")] public partial struct StatusEntry { }   // already singular: kept, not StatuEntry
             """,
         """
             using Loum.Authoring;
             using Loum.Values;
             namespace Game.Rules;
-            [Word("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)])]
+            [TraitData("needs", KeyedBy = "need", On = [typeof(MapObjectEntry)])]
             public partial struct NeedData
             {
                 [Percent(Min = 0, Max = 100)] public long Start;
@@ -50,9 +50,9 @@ public sealed class DataGeneratorTests
                 [Rate(UnitKind.Decimal)] public Rate? Drift;
                 public bool? Shown;
                 public bool Kept;
-                private static void Bake(in NeedData need, WordBake bake) { }
+                private static void Bake(in NeedData need, TraitBake bake) { }
             }
-            [Word("glows", On = [typeof(MapObjectEntry), typeof(FactionEntry)])]
+            [TraitData("glows", On = [typeof(MapObjectEntry), typeof(FactionEntry)])]
             public partial struct GlowData { [Count] public long LightRadius; }
             """,
     ];
@@ -82,8 +82,8 @@ public sealed class DataGeneratorTests
             using Loum.Authoring;
             using Loum.Core;
             namespace Game.Rules;
-            [Section("factions")] public partial struct FactionEntry { }
-            [Section("units", Spawns = true)] public partial struct UnitEntry { public Id<FactionEntry> Is; }
+            [SectionData("factions")] public partial struct FactionEntry { }
+            [SectionData("units", Spawns = true)] public partial struct UnitEntry { public Id<FactionEntry> Is; }
             public static class Starts
             {
                 public static SimStart Of(Id<UnitEntry> unit, Id<FactionEntry> faction) =>
@@ -109,33 +109,33 @@ public sealed class DataGeneratorTests
                 """
                 using Loum.Authoring;
                 namespace Game.Rules;
-                [Section("units")] public struct UnitEntry { }                         // not partial
-                [Section("units")] public partial record struct UnitRecordEntry { }    // a record, and misnamed
-                public partial class Outer { [Section("inner")] public partial struct InnerEntry { } }
-                [Section("Bad-Key")] public partial struct BadEntry { }
-                [Section("goblins")] public partial struct OrcEntry { }
-                [Section("trolls")] public partial struct TrollsEntry { }             // one name per key: the singular
-                [Word("needs")] public partial struct NeedData { }                     // no On
-                [Word("glows", On = [typeof(NotASection)])] public partial struct GlowData { }
+                [SectionData("units")] public struct UnitEntry { }                         // not partial
+                [SectionData("units")] public partial record struct UnitRecordEntry { }    // a record, and misnamed
+                public partial class Outer { [SectionData("inner")] public partial struct InnerEntry { } }
+                [SectionData("Bad-Key")] public partial struct BadEntry { }
+                [SectionData("goblins")] public partial struct OrcEntry { }
+                [SectionData("trolls")] public partial struct TrollsEntry { }             // one name per key: the singular
+                [TraitData("needs")] public partial struct NeedData { }                     // no On
+                [TraitData("glows", On = [typeof(NotASection)])] public partial struct GlowData { }
                 public struct NotASection { }
-                [Section("sim", Single = true)] public partial struct SimSettings { public Words Traits; private static void Check(in SimSettings s, Id<SimSettings> self, DataCheck check) { } }
-                [Word("lights", On = [typeof(OrcEntry)])] public partial struct LightData { private static void Check(in LightData d, Id<OrcEntry> self, DataCheck check) { } }
-                [Section("generics")] public partial struct GenericEntry<T> { }
-                [Section("hiddens")] file partial struct HiddenEntry { }
-                [Section("worlds", Single = true, Spawns = true)] public partial struct WorldSettings { }   // one block: never spawned
-                [Word("sounds", On = [typeof(OrcEntry)])] public partial struct SoundData { private static void Bake(SoundData d) { } }
-                [Section("rocks")] public partial struct RockEntry { private static void Bake(in RockEntry r, WordBake bake) { } }   // a section has no Bake
-                [Section("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
-                [Section("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
-                [Section("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
-                [Section("stats")] public partial struct StatEntry { }   // its handles would be the stats' own class
-                [Word("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
-                [Word("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
-                [Word("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers
-                [Word("while", On = [typeof(OrcEntry)])] public partial struct WhileData { }   // a block's conditional traits
-                [Section("tribes", Scope = "self")] public partial struct TribeEntry { }   // Loum's own scope word
-                [Section("clans", Scope = "Clan")] public partial struct ClanEntry { }   // not snake_case
-                [Section("camp", Single = true, Scope = "camp_level")] public partial struct CampSettings { }   // one block: not a level of a chain
+                [SectionData("sim", Single = true)] public partial struct SimSettings { public TraitBlock Traits; private static void Check(in SimSettings s, Id<SimSettings> self, DataCheck check) { } }
+                [TraitData("lights", On = [typeof(OrcEntry)])] public partial struct LightData { private static void Check(in LightData d, Id<OrcEntry> self, DataCheck check) { } }
+                [SectionData("generics")] public partial struct GenericEntry<T> { }
+                [SectionData("hiddens")] file partial struct HiddenEntry { }
+                [SectionData("worlds", Single = true, Spawns = true)] public partial struct WorldSettings { }   // one block: never spawned
+                [TraitData("sounds", On = [typeof(OrcEntry)])] public partial struct SoundData { private static void Bake(SoundData d) { } }
+                [SectionData("rocks")] public partial struct RockEntry { private static void Bake(in RockEntry r, TraitBake bake) { } }   // a section has no Bake
+                [SectionData("trees")] public partial struct TreeEntry : ISpawnData<TreeEntry> { }   // spawning said by hand, not by Spawns
+                [SectionData("secrets")] internal partial struct SecretEntry { }   // internal: baked content elsewhere couldn't name it
+                [SectionData("baked_content")] public partial struct BakedContentEntry { }   // its handles would be the bake's own class
+                [SectionData("stats")] public partial struct StatEntry { }   // its handles would be the stats' own class
+                [TraitData("include", On = [typeof(OrcEntry)])] public partial struct IncludeData { }   // the key that lists named traits
+                [TraitData("look", On = [typeof(OrcEntry)])] public partial struct LookData { }   // an entry's look
+                [TraitData("modifiers", On = [typeof(OrcEntry)])] public partial struct ModifiersData { }   // a block's modifiers
+                [TraitData("while", On = [typeof(OrcEntry)])] public partial struct WhileData { }   // a block's conditional traits
+                [SectionData("tribes", Scope = "self")] public partial struct TribeEntry { }   // Loum's own scope word
+                [SectionData("clans", Scope = "Clan")] public partial struct ClanEntry { }   // not snake_case
+                [SectionData("camp", Single = true, Scope = "camp_level")] public partial struct CampSettings { }   // one block: not a level of a chain
                 """ + Wide
             )
         );
@@ -148,7 +148,7 @@ public sealed class DataGeneratorTests
             var fields = new System.Text.StringBuilder();
             for (var f = 0; f < 65; f++)
                 fields.Append(System.Globalization.CultureInfo.InvariantCulture, $" public Id<OrcEntry>? F{f};");
-            return $"\n[Section(\"wides\")] public partial struct WideEntry {{{fields} }}\n";
+            return $"\n[SectionData(\"wides\")] public partial struct WideEntry {{{fields} }}\n";
         }
     }
 
@@ -161,7 +161,7 @@ public sealed class DataGeneratorTests
                 using Loum.Authoring;
                 using Loum.Values;
                 namespace Game.Rules;
-                [Section("units")]
+                [SectionData("units")]
                 public partial struct UnitEntry
                 {
                     public long NoUnit;
@@ -176,7 +176,7 @@ public sealed class DataGeneratorTests
                     [Decimal] public bool Flag;
                     public NameMap Unitless;
                     public Id<UnitEntry> Parent;
-                    public Words Words;
+                    public TraitBlock Words;
                     public long Is;
                     internal long Hidden;
                     [Count] public readonly long Fixed;
@@ -198,8 +198,8 @@ public sealed class DataGeneratorTests
                 new DataGenerator(),
                 """
                 using Loum.Authoring;
-                namespace Game.Rules.A { [Section("units")] public partial struct UnitEntry { } }
-                namespace Game.Rules.B { [Section("units")] public partial struct UnitEntry { } }
+                namespace Game.Rules.A { [SectionData("units")] public partial struct UnitEntry { } }
+                namespace Game.Rules.B { [SectionData("units")] public partial struct UnitEntry { } }
                 """
             )
         );
@@ -213,7 +213,7 @@ public sealed class DataGeneratorTests
                 """
                 using Loum.Authoring;
                 namespace Loum.Authoring.Probe;
-                [Section("probes")] public partial struct ProbeEntry { }
+                [SectionData("probes")] public partial struct ProbeEntry { }
                 """,
                 "namespace Loum.Ecs; public sealed class World { }" // what makes an assembly the engine
             )

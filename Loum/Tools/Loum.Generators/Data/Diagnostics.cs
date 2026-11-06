@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NotPartial = new(
         "LOUM1201",
         "A data declaration is a partial struct",
-        "{0} is a [Section] or a [Word]: make it a partial struct (not a record), so the generator can add its field list",
+        "{0} is a [SectionData] or a [TraitData]: make it a partial struct (not a record), so the generator can add its field list",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -31,7 +31,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor Name = new(
         "LOUM1203",
         "A data declaration is named after its key",
-        "{0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a word (decision 91)",
+        "{0} declares `{1}`: name it {2}, the key in PascalCase and singular plus Entry for a section, Settings for a one-block section, Data for a trait (decision 91)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a NameMap with [Count], [Percent] or [Decimal], or Traits, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (never required: a stat not implemented yet leaves it unset), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -76,7 +76,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NotASection = new(
         "LOUM1208",
         "An id points to a section of entries",
-        "{0} names {1}, which isn't a [Section] of entries: an id, an IdMap or a word's On names a section's Entry type",
+        "{0} names {1}, which isn't a [SectionData] of entries: an id, an IdMap or a trait's On names a section's Entry type",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -84,8 +84,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor ChainOrTraits = new(
         "LOUM1209",
-        "Is and Traits are an entry's chain and words",
-        "{0}.{1}: the chain is a field named Is of type Id<…>, the words a field named Traits of type Words, both only in a section of entries (decision 96)",
+        "Is and Traits are an entry's chain and traits",
+        "{0}.{1}: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, both only in a section of entries (decision 96)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -93,8 +93,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor NoSections = new(
         "LOUM1210",
-        "A word names its sections",
-        "{0} is a [Word] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95)",
+        "A trait names its sections",
+        "{0} is a [TraitData] with no section: name where it may appear, On = [typeof(UnitEntry)] (decision 95)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -103,7 +103,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor CheckSignature = new(
         "LOUM1211",
         "A data check has the generator's signature",
-        "{0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a word or a one-block section has none yet",
+        "{0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -138,8 +138,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor BakeSignature = new(
         "LOUM1215",
-        "A word's Bake has the generator's signature",
-        "{0}.Bake: a word bakes itself with `static void Bake(in {0} data, WordBake bake)` (decision 104); a section has none",
+        "A trait's Bake has the generator's signature",
+        "{0}.Bake: a trait bakes itself with `static void Bake(in {0} data, TraitBake bake)` (decision 104); a section has none",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -148,7 +148,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor SpawnsByHand = new(
         "LOUM1216",
         "A section spawns through its attribute",
-        "{0} implements ISpawnData itself: write [Section(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109)",
+        "{0} implements ISpawnData itself: write [SectionData(..., Spawns = true)] instead, so whether a section spawns is said in one place (decision 109)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -163,10 +163,10 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
-    public static readonly DiagnosticDescriptor ReservedWord = new(
+    public static readonly DiagnosticDescriptor ReservedTrait = new(
         "LOUM1219",
-        "A word isn't named include, look, modifiers or while",
-        "{0} declares the word `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no word takes these names",
+        "A trait isn't named include, look, modifiers or while",
+        "{0} declares the trait `{1}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196), so no trait takes these names",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -183,7 +183,7 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor TooManyFields = new(
         "LOUM1221",
-        "A section or a word declares at most 64 fields",
+        "A section or a trait declares at most 64 fields",
         "{0} declares {1} fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it",
         Category,
         DiagnosticSeverity.Error,

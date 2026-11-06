@@ -314,7 +314,7 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
-    public void Only_the_words_declared_on_the_section_are_completed_under_traits()
+    public void Only_the_traits_declared_on_the_section_are_completed_under_traits()
     {
         var onUnits = Complete("units:\n  types:\n    grunt:\n      traits:\n        |\n");
         var onFactions = Complete("factions:\n  types:\n    orc:\n      traits: { m| }\n");
@@ -328,7 +328,7 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
-    public void A_words_fields_and_a_rates_keys_are_completed()
+    public void A_traits_fields_and_a_rates_keys_are_completed()
     {
         Assert.Equal(
             ["start", "decay"],
@@ -343,7 +343,7 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
-    public void A_keyed_words_keys_come_from_the_data()
+    public void A_keyed_traits_keys_come_from_the_data()
     {
         var labels = Complete(
             "units:\n  types:\n    a:\n      traits:\n        needs: { hunger: { start: 1 }, sleep: { start: 1 } }\n    b:\n      traits:\n        needs:\n          |\n"
@@ -452,8 +452,8 @@ public sealed class LanguageServerTests : IDisposable
     [Theory]
     // A one-block section's fields.
     [InlineData("sim:\n  t|\n", "ticks_per_second")]
-    // A named trait: written flat, any word, its look, its stats (decision 304); a stat's fields,
-    // its margin and zones among them (decision 286); a zone's bound, look and words; a trait's
+    // A named trait: written flat, any trait, its look, its stats (decision 304); a stat's fields,
+    // its margin and zones among them (decision 286); a zone's bound, look and traits; a trait's
     // stats tuned by its name (decision 283).
     [InlineData("traits:\n  types:\n    calm:\n      |\n", "look,include,needs,moods,stats")]
     [InlineData(
@@ -489,7 +489,7 @@ public sealed class LanguageServerTests : IDisposable
     // A section's look_schema: its fields' types; an entry's look: the schema's fields.
     [InlineData("units:\n  look_schema:\n    name: t|\n", "text,color,texture")]
     [InlineData("units:\n  look_schema: { name: text }\n  types:\n    grunt:\n      look:\n        |\n", "name")]
-    // A section's keys (decision 285): its entries, its look schema, its own block of words.
+    // A section's keys (decision 285): its entries, its look schema, its own block of traits.
     [InlineData("units:\n  |\n", "types,look_schema,traits")]
     [InlineData("units:\n  traits:\n    |\n", "needs,include,modifiers,while")]
     [InlineData("traits:\n  |\n", "types,look_schema")]
@@ -538,7 +538,7 @@ public sealed class LanguageServerTests : IDisposable
     [InlineData("factions:\n  types:\n    orc: {}\nunits:\n  types:\n    a:\n      rival: |\n", "orc")]
     [InlineData("units:\n  types:\n    grunt: {}\nrules:\n  leader: |\n", "grunt")]
     [InlineData("units:\n  types:\n    grunt: {}\nrules:\n  garrison: { | }\n", "grunt")]
-    // Nothing known: a section nobody declares, a word that isn't there.
+    // Nothing known: a section nobody declares, a trait that isn't there.
     [InlineData("buildings:\n  a:\n    |\n", "")]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        flying:\n          |\n", "")]
     public void Completion_follows_the_declarations_and_the_data(string text, string expected)
@@ -553,7 +553,7 @@ public sealed class LanguageServerTests : IDisposable
 
     [Theory]
     [InlineData("traits:\n  |\n")] // named traits (decision 291)
-    [InlineData("probes:\n  |\n")] // entries holding no words
+    [InlineData("probes:\n  |\n")] // entries holding no traits
     public void A_section_whose_entries_cant_hold_a_block_isnt_offered_one(string text)
     {
         var labels = Complete(text);
@@ -563,7 +563,7 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
-    public void A_block_where_none_can_be_offers_no_words()
+    public void A_block_where_none_can_be_offers_no_traits()
     {
         Assert.Empty(
             Complete("traits:\n  traits:\n    |\n").AsValueEnumerable().Where(static l => l != "include").ToArray()
@@ -575,7 +575,7 @@ public sealed class LanguageServerTests : IDisposable
         "units:\n  types:\n    a:\n      traits:\n        needs: {}\n",
         4,
         9,
-        "**needs**: a word, one entry per need"
+        "**needs**: a trait, one entry per need"
     )]
     [InlineData("units:\n  types:\n    a:\n      traits:\n        drafts: {}\n", 4, 9, "No `Bake` yet")]
     [InlineData(
@@ -584,7 +584,7 @@ public sealed class LanguageServerTests : IDisposable
         29,
         "**decay**: a rate"
     )]
-    [InlineData("units:\n  traits:\n    needs: {}\n", 2, 5, "**needs**: a word, one entry per need")]
+    [InlineData("units:\n  traits:\n    needs: {}\n", 2, 5, "**needs**: a trait, one entry per need")]
     [InlineData("units:\n  types: {}\n", 1, 3, "**types**: the section's entries")]
     [InlineData(
         "traits:\n  types:\n    joy:\n      stats:\n        value:\n          zones: {}\n",
@@ -599,7 +599,7 @@ public sealed class LanguageServerTests : IDisposable
         "**fixed**: `true` or `false`"
     )]
     [InlineData("templates:\n  types:\n    a:\n      tiers: {}\n", 3, 7, "(optional)")]
-    public void Hover_shows_a_words_or_a_fields_kind(string text, int line, int character, string expected)
+    public void Hover_shows_a_traits_or_a_fields_kind(string text, int line, int character, string expected)
     {
         Open(text);
 

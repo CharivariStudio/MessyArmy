@@ -2,8 +2,8 @@
 
 Loum's language server (decision 81) runs the real loader on the data folder as the designer
 types: errors in red, warnings in yellow, what has no code yet in blue (an information
-diagnostic), with the same messages as `check`. It completes sections, fields, the words a
-section allows, keyed words' keys and ids from the data, and hovering a section, word or field
+diagnostic), with the same messages as `check`. It completes sections, fields, the traits a
+section allows, keyed traits' keys and ids from the data, and hovering a section, trait or field
 shows its doc comment. It is the game's program, `serve`, which every `dotnet build` publishes
 self-contained for your platform when its code changed (decisions 232 and 233):
 

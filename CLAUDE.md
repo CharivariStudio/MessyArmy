@@ -15,8 +15,8 @@ exist (`Messy.slnx`: `dotnet build Messy.slnx`, `dotnet test Messy.slnx`; `dotne
 builds the native library, fetching the pinned toolchain of `Loum/Native/Toolchain.props` on first
 use; coverage, C# and native: `dotnet run --file Loum/Tools/Coverage/Coverage.cs`, which CI runs
 on Linux with 95 % floors for each, decision 126). `Loum/Authoring/` holds
-the loader (one reader over the generated field lists of `[Section]` and `[Word]` structs,
-decisions 88 to 103); Messy's words are ported into `Messy/Game/` one at a time as the Flecs
+the loader (one reader over the generated field lists of `[SectionData]` and `[TraitData]` structs,
+decisions 88 to 103; a word is now a trait declared in C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them; the sections it doesn't read yet are listed as new, unchecked (the legacy
 checker retired with d1-1, decision 290). The game
 data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
@@ -81,7 +81,7 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132); and one per
   stat, nested by its trait (`Stats.Hunger.Value`, a `StatKey`), read with `data.Stat(...)`
   (decisions 301 and 304): every stat is a named trait's, declared in the data under `stats:`.
-  Every key in the data is snake_case (decision 131). Messy's declarations of the data (`[Section]`, `[Word]`) are in
+  Every key in the data is snake_case (decision 131). Messy's declarations of the data (`[SectionData]`, `[TraitData]`) are in
   `Messy/Game/Data.cs`; `Docs/DesignerGuide.md` is the designers' guide to writing the data.
 - Designers' language server (decisions 81 and 229 to 233): `serve <data folder>`, LSP over
   stdin and stdout, the same diagnostics as `check` as you type, completion and hover. Every

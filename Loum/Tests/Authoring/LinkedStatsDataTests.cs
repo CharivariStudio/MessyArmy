@@ -4,14 +4,14 @@ namespace Loum.Tests.Authoring;
 
 /// <summary>
 /// What the loader asks of linked stats (decisions 280, 281 and 305): a <c>while</c> grants its
-/// subject a trait declaring stats, never one with another word or tuning another trait's stat; a
+/// subject a trait declaring stats, never one holding a trait declared in C# or tuning another trait's stat; a
 /// threshold on a linked stat reads it only where its trait is proven held, else its
 /// <c>while</c> is left out with a warning.
 /// </summary>
 public sealed class LinkedStatsDataTests
 {
     // brute grants berserk while tense; WHEN is a second `while` of brute's, BERSERK more of
-    // berserk's own words, TRAITS more named traits.
+    // berserk's own traits, TRAITS more named traits.
     private const string Text = """
         sim: { ticks_per_second: 20 }
         families:
@@ -79,7 +79,7 @@ public sealed class LinkedStatsDataTests
     }
 
     [Fact]
-    public void A_trait_a_while_grants_holds_no_word_with_code_still() =>
+    public void A_trait_a_while_grants_holds_no_trait_with_code_still() =>
         Assert.Contains(
             "`berserk` holds `mobile`, which can't be gained in play yet (decision 154): a `while` grants traits holding `modifiers`, and stats to its subject (decision 305), for now.",
             Messages(Load(berserk: ", mobile: { speed: 3 }"), Severity.Error)
@@ -147,7 +147,7 @@ public sealed class LinkedStatsDataTests
 
         Assert.Empty(Messages(load, Severity.Warning));
         var data = Loaded(load);
-        Assert.Single(data.TraitsOf(typeof(TraitEntry), data.Find<TraitEntry>("berserk").Index)!.Whiles); // !: berserk writes words
+        Assert.Single(data.TraitsOf(typeof(TraitEntry), data.Find<TraitEntry>("berserk").Index)!.Whiles); // !: berserk writes traits
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class LinkedStatsDataTests
     [Fact]
     public void A_tune_of_a_stat_a_trait_doesnt_declare_lists_what_it_declares_not_what_it_tunes()
     {
-        // calm tunes berserk's rage in its own words: listed as calm's tune, never as its stat.
+        // calm tunes berserk's rage in its own block: listed as calm's tune, never as its stat.
         const string Calm =
             "    calm: { stats: { value: { start: 50, max: 100, zones: { low: { from: 0 }, tense: { from: 40 } } } } }";
         var text = Text.Replace("WHEN", "", StringComparison.Ordinal)

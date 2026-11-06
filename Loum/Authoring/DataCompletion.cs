@@ -6,16 +6,16 @@ internal enum CompletionKind
     /// <summary>A section at the root: <c>units</c>.</summary>
     Section,
 
-    /// <summary>A word under <c>traits:</c>: <c>needs</c>.</summary>
-    Word,
+    /// <summary>A trait under <c>traits:</c>: <c>needs</c>.</summary>
+    Trait,
 
-    /// <summary>A field of a section's entry or of a word: <c>is</c>, <c>start</c>.</summary>
+    /// <summary>A field of a section's entry or of a trait: <c>is</c>, <c>start</c>.</summary>
     Field,
 
     /// <summary>One of the reader's own keys: <c>include</c>, <c>while</c>, <c>has</c>.</summary>
     Keyword,
 
-    /// <summary>A name from the data: an entry's id, a keyed word's key, a zone, a stat's path.</summary>
+    /// <summary>A name from the data: an entry's id, a keyed trait's key, a zone, a stat's path.</summary>
     Name,
 }
 
@@ -24,8 +24,8 @@ internal sealed record CompletionItem(string Label, CompletionKind Kind, string 
 
 /// <summary>
 /// The language server's completion and hover (decision 81): what may be written at a place of a
-/// data file, from the <c>[Section]</c> and <c>[Word]</c> declarations (sections, fields, words
-/// only on their sections, decision 95) and from the data (ids, keys of keyed words, zones,
+/// data file, from the <c>[SectionData]</c> and <c>[TraitData]</c> declarations (sections, fields, traits
+/// only on their sections, decision 95) and from the data (ids, keys of keyed traits, zones,
 /// stats), never from a list of its own; the reader's own keys (<c>include</c>, <c>while</c>,
 /// conditions) are the reader's grammar.
 /// </summary>
@@ -69,7 +69,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
     }
 
     /// <summary>
-    /// The hover of the key <paramref name="key"/> at <paramref name="place"/> (a section, a word, a
+    /// The hover of the key <paramref name="key"/> at <paramref name="place"/> (a section, a trait, a
     /// field): its kind and its declaration's doc comment, as Markdown; null when it isn't declared.
     /// </summary>
     public string? Hover(CursorPlace place, string key)
@@ -92,7 +92,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
 
     private SectionShape? Section(string key) => shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Key == key);
 
-    private WordShape? Word(string key) => shapes.Words.AsValueEnumerable().FirstOrDefault(w => w.Key == key);
+    private TraitShape? Trait(string key) => shapes.TraitShapes.AsValueEnumerable().FirstOrDefault(w => w.Key == key);
 
     // What the map at `path` takes: its keys when `valueOf` is null, else the values of that key.
     private void Items(IReadOnlyList<string> path, string? valueOf, List<CompletionItem> items)
@@ -123,7 +123,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 items.Add(Keyword(DataSet.Types, "the section's entries, each keyed by its id (decision 285)"));
                 items.Add(Keyword(DataIndex.LookSchema, "the fields each entry's `look` has (decision 97)"));
                 if (block)
-                    items.Add(Keyword(DataSet.Block, "the words every entry of the section holds (decision 285)"));
+                    items.Add(Keyword(DataSet.Block, "the traits every entry of the section holds (decision 285)"));
             }
             return;
         }
@@ -163,7 +163,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             }
             return;
         }
-        if (rest.Length > 0 && shape.Fields.AsValueEnumerable().Any(f => f.Name == rest[0] && f.HoldsWords))
+        if (rest.Length > 0 && shape.Fields.AsValueEnumerable().Any(f => f.Name == rest[0] && f.HoldsTraits))
         {
             Block(rest[1..], valueOf, shape.Type, [], items);
             return;
@@ -212,12 +212,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             items.AddRange(Stats(parts: false));
     }
 
-    // A named trait is written flat (decision 167): its words beside its `look`, any word, and its
+    // A named trait is written flat (decision 167): its traits beside its `look`, any trait, and its
     // stats (decision 304), `hunger: { stats: { value: { start, margin, zones: { starving: { from,
     // look, ... } } } } }`, each zone a trait of its own (decision 180).
     private void NamedTrait(string self, string[] rest, string? valueOf, List<CompletionItem> items)
     {
-        if (rest.Length > 0 && rest[0] == StatData.Word.Key)
+        if (rest.Length > 0 && rest[0] == StatData.Trait.Key)
         {
             // The stats' names are the designer's; each a stat's fields, its zones each a bound and a trait.
             if (rest.Length > 2 && rest[2] == StatData.FieldName(nameof(StatData.Zones)))
@@ -227,14 +227,14 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 return;
             }
             if (rest.Length > 1)
-                Fields(typeof(StatData), StatData.Word.Fields, rest[2..], valueOf, items);
+                Fields(typeof(StatData), StatData.Trait.Fields, rest[2..], valueOf, items);
             return;
         }
-        Block(rest, valueOf, null, [DataReader.Look, StatData.Word.Key], items, tunes: self);
+        Block(rest, valueOf, null, [DataReader.Look, StatData.Trait.Key], items, tunes: self);
     }
 
-    // A block of words: an entry's `traits:`, a named trait, a zone. `on` is the section the words
-    // must be declared on (decision 95); null where any word goes (a named trait, a zone). Every
+    // A block of traits: an entry's `traits:`, a named trait, a zone. `on` is the section the traits
+    // must be declared on (decision 95); null where any trait goes (a named trait, a zone). Every
     // named trait's stat may be tuned there (decision 283) but `tunes`, the trait being written,
     // which writes its own; none in a zone (null), which holds no stat.
     private void Block(
@@ -250,11 +250,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         {
             if (valueOf is null)
             {
-                foreach (var word in shapes.Words)
+                foreach (var trait in shapes.TraitShapes)
                 {
                     // `stats` is a named trait's for now (decisions 296 and 304): offered as its own key.
-                    if (word.Type != typeof(StatData) && (on is null || word.On.AsValueEnumerable().Contains(on)))
-                        items.Add(WordItem(word));
+                    if (trait.Type != typeof(StatData) && (on is null || trait.On.AsValueEnumerable().Contains(on)))
+                        items.Add(TraitItem(trait));
                 }
                 foreach (var key in BlockKeys)
                     items.Add(Keyword(key, BlockKeyDetail(key)));
@@ -288,7 +288,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         if (index.StatsOf(rest[0]).AsValueEnumerable().Any())
         {
             // `hunger: { stats: { value: { decay: ... } } }` (decisions 283 and 304): its zones and margin are its definition's.
-            var stats = StatData.Word.Key;
+            var stats = StatData.Trait.Key;
             if (rest.Length == 1)
             {
                 if (valueOf is null)
@@ -310,14 +310,14 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             else if (rest[1] == stats)
             {
                 var tuned = StatData
-                    .Word.Fields.AsValueEnumerable()
+                    .Trait.Fields.AsValueEnumerable()
                     .Where(static f => f.Member is not (nameof(StatData.Zones) or nameof(StatData.Margin)))
                     .ToArray();
                 Fields(typeof(StatData), tuned, rest[3..], valueOf, items);
             }
             return;
         }
-        if (Word(rest[0]) is not { } shape || shape.Type == typeof(StatData))
+        if (Trait(rest[0]) is not { } shape || shape.Type == typeof(StatData))
             return;
         var fields = rest[1..];
         if (shape.KeyedBy is not null)
@@ -427,12 +427,12 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         return [.. index.Entries(shape.Key).AsValueEnumerable().Select(id => Name(id, $"in `{shape.Key}`"))];
     }
 
-    private CompletionItem[] Keys(string word) =>
+    private CompletionItem[] Keys(string trait) =>
         [
             .. index
-                .WordKeys(word)
+                .TraitKeys(trait)
                 .AsValueEnumerable()
-                .Select(key => Name(key, $"a key of `{word}`{(Word(word)?.KeyedBy is { } by ? $", a {by}" : "")}")),
+                .Select(key => Name(key, $"a key of `{trait}`{(Trait(trait)?.KeyedBy is { } by ? $", a {by}" : "")}")),
         ];
 
     private List<CompletionItem> Traits(bool zones)
@@ -502,7 +502,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         key switch
         {
             StatData.From => "the zone's lower bound, on its stat",
-            _ when key == StatData.Word.Key => "the trait's stats, each named (decision 304)",
+            _ when key == StatData.Trait.Key => "the trait's stats, each named (decision 304)",
             _ => "what it shows",
         };
 
@@ -526,20 +526,20 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             docs.Of(section.Type)
         );
 
-    private CompletionItem WordItem(WordShape word)
+    private CompletionItem TraitItem(TraitShape trait)
     {
-        var on = word
+        var on = trait
             .On.AsValueEnumerable()
             .Select(type => Section(type)?.Key ?? type.Name)
             .Select(static key => $"`{key}`")
             .JoinToString(", ");
-        var detail = word.KeyedBy is { } by ? $"a word, one entry per {by}" : "a word";
+        var detail = trait.KeyedBy is { } by ? $"a trait, one entry per {by}" : "a trait";
         var notes = new List<string> { $"On {on}." };
-        if (!word.Bakes)
+        if (!trait.Bakes)
             notes.Add("No `Bake` yet: read and checked, not in the sim (decision 108).");
-        if (docs.Of(word.Type) is { Length: > 0 } doc)
+        if (docs.Of(trait.Type) is { Length: > 0 } doc)
             notes.Insert(0, doc);
-        return new CompletionItem(word.Key, CompletionKind.Word, detail, string.Join("\n\n", notes));
+        return new CompletionItem(trait.Key, CompletionKind.Trait, detail, string.Join("\n\n", notes));
     }
 
     private SectionShape? Section(Type type) => shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Type == type);

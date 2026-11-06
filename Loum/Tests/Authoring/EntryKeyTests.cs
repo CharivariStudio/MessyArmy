@@ -89,7 +89,7 @@ public sealed class EntryKeyTests
     }
 
     [Fact]
-    public void A_keyed_words_key_that_isnt_snake_case_is_an_error()
+    public void A_keyed_traits_key_that_isnt_snake_case_is_an_error()
     {
         var error = Assert.Single(
             Errors("units:\n  types:\n    grunt: { is: orc, traits: { needs: { HungerLevel: { start: 10 } } } }\n")

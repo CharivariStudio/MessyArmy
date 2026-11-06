@@ -52,7 +52,7 @@ public sealed class StatsTests
 
     private static readonly GameData Loaded = TestSims.Load(Data);
 
-    private static WordKey<VitalData> Vital(string key)
+    private static TraitKey<VitalData> Vital(string key)
     {
         foreach (var unit in Loaded.Entries<UnitEntry>())
         {
@@ -471,9 +471,9 @@ public sealed class StatsTests
     }
 
     [Theory]
-    [InlineData(2, "A stat is set by a keyed word")]
+    [InlineData(2, "A stat is set by a keyed trait")]
     [InlineData(3, "Limits are a stat's base: set the stat with SetStat")]
-    public void A_Bake_sets_a_stat_only_whole_and_only_on_a_keyed_word(long code, string message)
+    public void A_Bake_sets_a_stat_only_whole_and_only_on_a_keyed_trait(long code, string message)
     {
         var data = TestSims.Load(Data + $"\n    odd: {{ is: orc, traits: {{ faults: {{ code: {code} }} }} }}\n");
 
@@ -532,7 +532,7 @@ public sealed class StatsTests
     {
         private readonly StaminaQuery _query;
 
-        public Stamina(SystemSetup setup, WordKey<VitalData> stamina) =>
+        public Stamina(SystemSetup setup, TraitKey<VitalData> stamina) =>
             _query = StaminaQuery.Build(setup.World, stamina: setup.KeyOf(stamina));
 
         public long Total { get; private set; }
@@ -564,7 +564,7 @@ public sealed class StatsTests
     public void A_key_from_another_load_is_refused()
     {
         var other = TestSims.Load(Data);
-        WordKey<VitalData>? foreign = null;
+        TraitKey<VitalData>? foreign = null;
         foreach (var unit in other.Entries<UnitEntry>())
         {
             foreach (var (vital, _) in unit.Traits.Keyed<VitalData>())

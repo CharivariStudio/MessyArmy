@@ -107,7 +107,7 @@ public static class DataCommands
     }
 
     /// <summary>
-    /// An entry's traits (decisions 166 and 168): its own words, its named traits as a tree, then
+    /// An entry's traits (decisions 166 and 168): its own traits, its named traits as a tree, then
     /// up its <c>is</c> chain, each line with its source, what something nearer replaces marked so.
     /// </summary>
     private static int Traits(string folder, string entry, GameDefinition game, string assets, TextWriter output)

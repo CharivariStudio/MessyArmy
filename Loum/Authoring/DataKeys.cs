@@ -5,7 +5,7 @@ namespace Loum.Authoring;
 
 /// <summary>
 /// The form of every key the data names things by (decision 131): a section's, an entry's, a
-/// keyed word's. snake_case only, so each key has one handle name (<see cref="Pascal"/>) and no two
+/// keyed trait's. snake_case only, so each key has one handle name (<see cref="Pascal"/>) and no two
 /// keys share it.
 /// </summary>
 internal static partial class DataKeys

@@ -4,10 +4,10 @@ using Loum.Tests.Core;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// A section's own block of words (decision 285): beside its entries under <c>types:</c>, held by
+/// A section's own block of traits (decision 285): beside its entries under <c>types:</c>, held by
 /// every entry of the section just above the entry in its chain. What the entry writes wins, the
-/// block wins over the entry's <c>is</c> chain, a keyed word's keys come each from the nearest
-/// level, modifiers add up; the block's words are checked where the section's entries are; and
+/// block wins over the entry's <c>is</c> chain, a keyed trait's keys come each from the nearest
+/// level, modifiers add up; the block's traits are checked where the section's entries are; and
 /// it shows in the trait tree and the dump.
 /// </summary>
 public sealed class SectionBlockTests
@@ -68,14 +68,14 @@ public sealed class SectionBlockTests
             .ToArray(); // !: every unit holds the block
 
     [Fact]
-    public void An_entrys_own_word_wins_over_its_sections_block_which_wins_over_its_is_chain()
+    public void An_entrys_own_trait_wins_over_its_sections_block_which_wins_over_its_is_chain()
     {
         Assert.Equal(3, Speed(Loaded, "grunt"));
         Assert.Equal(4, Speed(Loaded, "shaman")); // the block, nearer than the family's 2
     }
 
     [Fact]
-    public void A_keyed_word_takes_each_key_from_the_nearest_level()
+    public void A_keyed_trait_takes_each_key_from_the_nearest_level()
     {
         Assert.Equal(
             new Dictionary<string, long> { ["calm.value"] = 5_000, ["grit.value"] = 2_000 },
@@ -88,7 +88,7 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void An_entry_writing_no_words_holds_its_sections_block()
+    public void An_entry_writing_no_traits_holds_its_sections_block()
     {
         Assert.True(Loaded.Entry(Loaded.Find<UnitEntry>("shaman")).Traits.Has<StatData>());
         Assert.Empty(Loaded.OwnTraitsOf(typeof(UnitEntry), Loaded.Find<UnitEntry>("shaman").Index)!.Modifiers); // !: it writes `traits: {}`
@@ -103,8 +103,8 @@ public sealed class SectionBlockTests
         );
 
         var a = data.Find<TemplateEntry>("a");
-        var words = Assert.NotNull(data.Entry(a).Traits);
-        Assert.True(words.TryGet<MobileData>(out var mobile));
+        var traits = Assert.NotNull(data.Entry(a).Traits);
+        Assert.True(traits.TryGet<MobileData>(out var mobile));
         Assert.Equal(5, mobile.Speed);
         Assert.NotNull(data.HeldOf(typeof(TemplateEntry), a.Index)?.Find<MobileData>()); // what its prefab bakes
     }
@@ -130,7 +130,7 @@ public sealed class SectionBlockTests
                 .ToArray()
         );
         Assert.Single(tree, static l => l.Text == "modifier: calm.value flat 1");
-        Assert.Empty(data.TraitsOf(typeof(TemplateEntry), a.Index)!.Modifiers); // !: every entry holds words; the block is `b`'s
+        Assert.Empty(data.TraitsOf(typeof(TemplateEntry), a.Index)!.Modifiers); // !: every entry holds traits; the block is `b`'s
         Assert.Single(data.TraitsOf(typeof(TemplateEntry), data.Find<TemplateEntry>("b").Index)!.Modifiers); // !: written
     }
 
@@ -152,7 +152,7 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void A_sections_blocks_include_comes_below_the_blocks_own_words_and_above_the_chain()
+    public void A_sections_blocks_include_comes_below_the_blocks_own_traits_and_above_the_chain()
     {
         var data = TestSims.Load(
             Base.Replace(
@@ -170,7 +170,7 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void Two_includes_of_a_sections_block_writing_one_word_are_settled_in_the_block()
+    public void Two_includes_of_a_sections_block_writing_one_trait_are_settled_in_the_block()
     {
         var text = Base.Replace("    mobile: { speed: 4 }\n", "", StringComparison.Ordinal)
             .Replace("include: [ calm, grit ]", "include: [ calm, grit, quick, swift ]", StringComparison.Ordinal)
@@ -187,7 +187,7 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void A_word_in_a_sections_block_is_checked_where_the_sections_entries_are()
+    public void A_trait_in_a_sections_block_is_checked_where_the_sections_entries_are()
     {
         var item = Assert.Single(
             Load(
@@ -207,7 +207,7 @@ public sealed class SectionBlockTests
     }
 
     [Fact]
-    public void A_sections_blocks_include_bringing_a_word_not_on_the_section_is_an_error()
+    public void A_sections_blocks_include_bringing_a_trait_not_on_the_section_is_an_error()
     {
         var load = Load(
             (
@@ -227,12 +227,12 @@ public sealed class SectionBlockTests
     // Decision 291: named traits have no section block.
     [InlineData(
         "traits:\n  traits: {}\n",
-        "A named trait has no section block (decision 291): write its words in each one, or in a trait they include."
+        "A named trait has no section block (decision 291): write its traits in each one, or in a named trait they include."
     )]
-    // A section whose entries hold no words.
+    // A section whose entries hold no traits.
     [InlineData(
         "probes:\n  traits: {}\n",
-        "`probes`'s entries hold no words, so `probes.traits` has nothing to give them (decision 285)."
+        "`probes`'s entries hold no traits, so `probes.traits` has nothing to give them (decision 285)."
     )]
     public void A_sections_block_where_nothing_could_hold_it_is_an_error(string text, string error)
     {

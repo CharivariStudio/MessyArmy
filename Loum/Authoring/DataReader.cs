@@ -45,12 +45,12 @@ internal abstract class SectionTable
     public abstract string Code(int index, ContentCode code);
 
     /// <summary>
-    /// The words the entry at <paramref name="index"/> writes under <c>traits:</c>, given an empty
+    /// The traits the entry at <paramref name="index"/> writes under <c>traits:</c>, given an empty
     /// block when it writes none: an entry of a section with its own block holds that block
     /// (decision 285), unless an entry of its own section up its chain holds it. Null when the
-    /// section's entries hold no words.
+    /// section's entries hold no traits.
     /// </summary>
-    public abstract TraitsData? WordsOf(int index);
+    public abstract TraitsData? TraitsOf(int index);
 }
 
 /// <summary>The entries of one section, in their struct.</summary>
@@ -66,7 +66,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
     public override void Read(int index, DataValue key, DataNode fields, string shown, DataReader reader) =>
         Entries[index] = reader.ReadFields(
             key,
-            // A named trait is written flat (decision 167): its words are the entry's own keys, read
+            // A named trait is written flat (decision 167): its traits are the entry's own keys, read
             // as the `traits:` its struct declares; its `look` stays the entry's.
             typeof(T) == typeof(TraitEntry)
                 ? Flat(fields)
@@ -77,16 +77,16 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             entry: !shape.Single
         );
 
-    // A named trait's own key (decision 167): its look; everything else is its words, its `stats`
+    // A named trait's own key (decision 167): its look; everything else is its traits, its `stats`
     // among them (decision 304).
     private static DataNode Flat(DataNode fields)
     {
         if (fields is not DataMap map)
             return fields;
-        var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != DataReader.Look).ToArray();
+        var traits = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != DataReader.Look).ToArray();
         var kept = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text == DataReader.Look).ToArray();
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
-        return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. words]))]);
+        return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
     }
 
     public override void RunCheck(int index, DataCheck check) =>
@@ -112,11 +112,11 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
 
     public override string Code(int index, ContentCode code) => code.Struct(in Entries[index], shape.TypedFields);
 
-    public override TraitsData? WordsOf(int index)
+    public override TraitsData? TraitsOf(int index)
     {
         foreach (var field in shape.TypedFields)
         {
-            if (!field.HoldsWords)
+            if (!field.HoldsTraits)
                 continue;
             if (field.TraitsOf(in Entries[index]) is { } written)
                 return written;
@@ -127,7 +127,7 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         return null;
     }
 
-    /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link and its words, as the reader records them.</summary>
+    /// <summary>Sets an entry given whole, by the bake: returns its <c>is</c> link and its traits, as the reader records them.</summary>
     public ((Type Section, int Index)? Link, TraitsData? Traits) Set(int index, in T entry)
     {
         Entries[index] = entry;
@@ -155,23 +155,23 @@ internal sealed class DataReader
 
     private readonly Dictionary<Type, SectionTable> _tables;
     private readonly IReadOnlyList<SectionTable> _ordered; // the tables in the shapes' order: what's walked (D2)
-    private readonly Dictionary<string, WordShape> _words;
-    private readonly List<string> _wordKeys;
-    private readonly Dictionary<WordShape, List<TraitsData>> _traits = [];
+    private readonly Dictionary<string, TraitShape> _traitShapes;
+    private readonly List<string> _traitKeys;
+    private readonly Dictionary<TraitShape, List<TraitsData>> _traits = [];
     private (Type Section, int Index) _entry = (typeof(void), -1);
     private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
-    private bool _atEntry; // reading an entry's own fields, not a word's or a one-block section's
+    private bool _atEntry; // reading an entry's own fields, not a trait's or a one-block section's
 
-    public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<WordShape> words)
+    public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<TraitShape> traits)
     {
         Diagnostics = diagnostics;
         _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _ordered = tables;
-        _words = words.AsValueEnumerable().ToDictionary(static word => word.Key, StringComparer.Ordinal);
+        _traitShapes = traits.AsValueEnumerable().ToDictionary(static trait => trait.Key, StringComparer.Ordinal);
         // What a designer writes by its key anywhere: `stats` is a named trait's (decisions 296 and 304), not offered.
-        _wordKeys =
+        _traitKeys =
         [
-            .. words.AsValueEnumerable().Where(static w => w.Type != typeof(StatData)).Select(static w => w.Key),
+            .. traits.AsValueEnumerable().Where(static w => w.Type != typeof(StatData)).Select(static w => w.Key),
         ];
     }
 
@@ -187,7 +187,7 @@ internal sealed class DataReader
     /// <summary>Each entry's <c>is</c>: (section, index) → (section, index, where it's written).</summary>
     public Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> Links { get; } = [];
 
-    /// <summary>The words each entry writes under <c>traits:</c>, by its section and index: what a sim bakes (decision 104).</summary>
+    /// <summary>The traits each entry writes under <c>traits:</c>, by its section and index: what a sim bakes (decision 104).</summary>
     public Dictionary<(Type Section, int Index), TraitsData> EntryTraits { get; } = [];
 
     /// <summary>Where each field of an entry is written, and each id in an id map (<see cref="DataCheck"/>).</summary>
@@ -202,10 +202,10 @@ internal sealed class DataReader
                 $"{section.Name} isn't among the sections the data is loaded with: load with the LoumGame.Definition of its assembly."
             );
 
-    /// <summary>The entries' traits of each word, for numbering its keys.</summary>
-    public IReadOnlyList<TraitsData> TraitsOf(WordShape word) => _traits.TryGetValue(word, out var all) ? all : [];
+    /// <summary>The blocks writing each trait declared in C#, for numbering its keys.</summary>
+    public IReadOnlyList<TraitsData> TraitsOf(TraitShape trait) => _traits.TryGetValue(trait, out var all) ? all : [];
 
-    /// <summary>Starts an entry: links, ranges and words in it are its own.</summary>
+    /// <summary>Starts an entry: links, ranges and traits in it are its own.</summary>
     /// <param name="shown">Where the entry is written, as messages name it (<see cref="DataEntry.Shown"/>).</param>
     public void BeginEntry(Type section, int index, string shown = "")
     {
@@ -229,11 +229,11 @@ internal sealed class DataReader
         where T : struct => Read(key, node, fields, subject, shown, entry, required: true, out _);
 
     /// <summary>
-    /// A word's value: its fields and the ones it writes, a bit each in <paramref name="fields"/>'
+    /// A trait's value: its fields and the ones it writes, a bit each in <paramref name="fields"/>'
     /// order. A required field isn't checked here: a value written lower takes the fields it
-    /// doesn't write from above (decision 292), checked once each entry's words are merged.
+    /// doesn't write from above (decision 292), checked once each entry's traits are merged.
     /// </summary>
-    public T ReadWordFields<T>(
+    public T ReadTraitFields<T>(
         DataValue key,
         DataNode node,
         IReadOnlyList<FieldShape<T>> fields,
@@ -339,14 +339,14 @@ internal sealed class DataReader
         }
     }
 
-    /// <summary>Reads the words under an entry's <c>traits:</c> (decision 95: each only in its sections).</summary>
+    /// <summary>Reads the traits under an entry's <c>traits:</c> (decision 95: each only in its sections).</summary>
     public void ReadTraits(DataNode node, TraitsData traits)
     {
         if (node is DataValue { IsNull: true })
             return;
         if (node is not DataMap map)
         {
-            Diagnostics.Error(node.Range, "`traits` is a map of words: `traits: { needs: { ... } }`.");
+            Diagnostics.Error(node.Range, "`traits` is a map of traits: `traits: { needs: { ... } }`.");
             return;
         }
         var section = Table(_entry.Section).Shape;
@@ -387,22 +387,33 @@ internal sealed class DataReader
             {
                 Diagnostics.Error(
                     pair.Key.Range,
-                    $"A named trait is written flat (decision 167): put its words directly under `{_shown}`, without `{pair.Key.Text}`."
+                    $"A named trait is written flat (decision 167): put its traits directly under `{_shown}`, without `{pair.Key.Text}`."
                 );
                 continue;
             }
-            if (!_words.TryGetValue(pair.Key.Text, out var word))
+            if (!_traitShapes.TryGetValue(pair.Key.Text, out var trait))
             {
                 var named = Table(typeof(TraitEntry));
                 if (named.TryIndex(pair.Key.Text, out var tuned))
+                {
                     ReadTune(pair, tuned, traits);
+                }
                 else if (MovedIntoStats(pair.Key) is { } moved)
+                {
                     Diagnostics.Error(pair.Key.Range, moved);
-                else // a typo of a word or of a named trait to tune: the hint names either
-                    Diagnostics.NotImplemented(pair.Key.Range, pair.Key.Text, pair.Key.Text, [.. _wordKeys, .. named.Keys]);
+                }
+                else // a typo of a trait or of a named trait to tune: the hint names either
+                {
+                    Diagnostics.NotImplemented(
+                        pair.Key.Range,
+                        pair.Key.Text,
+                        pair.Key.Text,
+                        [.. _traitKeys, .. named.Keys]
+                    );
+                }
                 continue;
             }
-            if (word.Type == typeof(StatData))
+            if (trait.Type == typeof(StatData))
             {
                 if (_entry.Section == typeof(TraitEntry) && _entry.Index >= 0)
                 {
@@ -412,45 +423,45 @@ internal sealed class DataReader
                 {
                     Diagnostics.NotImplemented(
                         pair.Key.Range,
-                        $"{word.Key} (an entry's own stats, decision 296)",
-                        $"`{word.Key}` isn't implemented yet here: a named trait declares stats (decision 304), and a level tunes one by the trait's name, `hunger: {{ {word.Key}: {{ value: {{ ... }} }} }}`"
+                        $"{trait.Key} (an entry's own stats, decision 296)",
+                        $"`{trait.Key}` isn't implemented yet here: a named trait declares stats (decision 304), and a level tunes one by the trait's name, `hunger: {{ {trait.Key}: {{ value: {{ ... }} }} }}`"
                     );
                 }
                 continue;
             }
-            // A named trait may hold any word: the entry including it is where a word's sections are checked.
-            if (section.Type != typeof(TraitEntry) && !word.On.AsValueEnumerable().Contains(section.Type))
+            // A named trait may hold any trait: the entry including it is where a trait's sections are checked.
+            if (section.Type != typeof(TraitEntry) && !trait.On.AsValueEnumerable().Contains(section.Type))
             {
-                var on = word.On.AsValueEnumerable().Select(type => $"`{Table(type).Shape.Key}`").JoinToString(", ");
+                var on = trait.On.AsValueEnumerable().Select(type => $"`{Table(type).Shape.Key}`").JoinToString(", ");
                 Diagnostics.NotImplemented(
                     pair.Key.Range,
-                    $"{word.Key} on {section.Key}",
-                    $"`{word.Key}` on `{section.Key}` isn't implemented yet (it's on {on})"
+                    $"{trait.Key} on {section.Key}",
+                    $"`{trait.Key}` on `{section.Key}` isn't implemented yet (it's on {on})"
                 );
                 continue;
             }
-            word.Read(pair, traits, this);
-            if (!word.Bakes) // decision 108: read and checked, and the developer's to-do until it bakes
+            trait.Read(pair, traits, this);
+            if (!trait.Bakes) // decision 108: read and checked, and the developer's to-do until it bakes
             {
                 Diagnostics.NotImplemented(
                     pair.Key.Range,
-                    $"{word.Key} (no Bake: read and checked, not in the sim)",
-                    $"`{word.Key}` has no Bake yet: it's read and checked, and not in the sim"
+                    $"{trait.Key} (no Bake: read and checked, not in the sim)",
+                    $"`{trait.Key}` has no Bake yet: it's read and checked, and not in the sim"
                 );
             }
 
-            if (!_traits.TryGetValue(word, out var all))
-                _traits.Add(word, all = []);
+            if (!_traits.TryGetValue(trait, out var all))
+                _traits.Add(trait, all = []);
             if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
                 all.Add(traits);
         }
     }
 
     // Decision 304: what a named trait wrote beside its own stat before every stat was named; said
-    // where nothing else takes the key (a word, a named trait to tune). Null for any other key.
+    // where nothing else takes the key (a trait declared in C#, a named trait to tune). Null for any other key.
     private static string? MovedIntoStats(DataValue key)
     {
-        var stats = StatData.Word.Key;
+        var stats = StatData.Trait.Key;
         if (key.Text == "stat")
             return $"`stat:` went (decision 304): a named trait names each of its stats under `{stats}:`, `{stats}: {{ value: {{ start: 100 }} }}`, and a level tunes one the same way.";
         var zones = StatData.FieldName(nameof(StatData.Zones));
@@ -465,7 +476,7 @@ internal sealed class DataReader
     // level tuning the trait, `hunger: { stats: { value: {...} } }` (decision 283).
     private void ReadStats(DataPair pair, string trait, bool definition, TraitsData traits)
     {
-        var stats = StatData.Word.Key;
+        var stats = StatData.Trait.Key;
         if (pair.Value is DataValue { IsNull: true })
             return;
         if (pair.Value is not DataMap map)
@@ -510,7 +521,7 @@ internal sealed class DataReader
     // its definition's (decision 304).
     private void ReadTune(DataPair pair, int trait, TraitsData traits)
     {
-        var stats = StatData.Word.Key;
+        var stats = StatData.Trait.Key;
         if (pair.Value is DataValue { IsNull: true })
             return;
         if (pair.Value is not DataMap map)
@@ -543,7 +554,7 @@ internal sealed class DataReader
             }
             Diagnostics.NotImplemented(
                 inner.Key.Range,
-                $"{inner.Key.Text} in a tune (a named trait's words tuned, decision 283)",
+                $"{inner.Key.Text} in a tune (a named trait's block tuned, decision 283)",
                 inner.Key.Text,
                 [stats],
                 $"{pair.Key.Text}.{inner.Key.Text}"
@@ -552,26 +563,26 @@ internal sealed class DataReader
     }
 
     // A stat's fields (decision 284) as the value of `stats` under `key`, merged with the other
-    // stats the block writes; its keys numbered with every other word's.
+    // stats the block writes; its keys numbered with every other trait's.
     private void ReadStat(DataValue at, string key, DataNode node, TraitsData traits)
     {
         var shape = ShapeOf<StatData>();
         if (traits.Find<StatData>() is not { } values)
         {
-            traits.Add(values = new WordValues<StatData>(keyed: true) { At = at.Range });
+            traits.Add(values = new TraitValues<StatData>(keyed: true) { At = at.Range });
             if (!_traits.TryGetValue(shape, out var all))
                 _traits.Add(shape, all = []);
             all.Add(traits);
         }
-        var data = ReadWordFields(at, node, shape.TypedFields, shape.Key, shape.KeyPath(key), out var written);
+        var data = ReadTraitFields(at, node, shape.TypedFields, shape.Key, shape.KeyPath(key), out var written);
         values.AddPending(key, data, written, at.Range);
     }
 
-    private static WordShape<T> ShapeOf<T>()
-        where T : struct, IWordData<T> => T.Shape;
+    private static TraitShape<T> ShapeOf<T>()
+        where T : struct, ITraitData<T> => T.Shape;
 
     /// <summary>
-    /// Reads a section's own block of words (decision 285): its words as an entry of the section
+    /// Reads a section's own block of traits (decision 285): its traits as an entry of the section
     /// writes them (decision 95: each only where it's declared), recorded as no entry's.
     /// </summary>
     /// <param name="shown">Where the block is written, as messages name it: <c>units.traits</c>.</param>
@@ -584,13 +595,13 @@ internal sealed class DataReader
         return traits;
     }
 
-    /// <summary>The key that lists the named traits a block of words includes (decision 165): never a word's.</summary>
+    /// <summary>The key that lists the named traits a block of traits includes (decision 165): never a trait's.</summary>
     public const string Include = "include";
 
-    /// <summary>The key that lists a block of words's modifiers (decision 152): never a word's.</summary>
+    /// <summary>The key that lists a block of traits' modifiers (decision 152): never a trait's.</summary>
     public const string Modifiers = "modifiers";
 
-    /// <summary>The key that lists a block of words's conditional traits (decision 196): never a word's.</summary>
+    /// <summary>The key that lists a block of traits' conditional traits (decision 196): never a trait's.</summary>
     public const string While = "while";
 
     // `modifiers: [ { stat: happiness.value, flat: -20 }, { stat: hunger.value.decay, percent: 50 } ]`.
@@ -653,7 +664,7 @@ internal sealed class DataReader
     /// A stat as the data names it (decisions 276 and 304), <c>hunger.value</c> or
     /// <c>hunger.value.decay</c>: always its trait and its name, then its part if any, so the reader
     /// never guesses which is which. The stat is kept to resolve once every key is known; null when
-    /// it's reported. A path past a word with code is an error (a word declares no stat, decision
+    /// it's reported. A path past a trait declared in C# is an error (it declares no stat, decision
     /// 301), one past a name nothing declares is new.
     /// </summary>
     /// <param name="path">The path as written.</param>
@@ -680,11 +691,11 @@ internal sealed class DataReader
         }
         if (!Table(typeof(TraitEntry)).TryIndex(parts[0], out _))
         {
-            if (_words.ContainsKey(parts[0]))
+            if (_traitShapes.ContainsKey(parts[0]))
             {
                 Diagnostics.Error(
                     path.Range,
-                    $"`{parts[0]}` is a word, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
+                    $"`{parts[0]}` is a trait declared in C#, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
                 );
             }
             else // a typo of a named trait, or a stat no trait declares yet: the hint names either
@@ -693,7 +704,7 @@ internal sealed class DataReader
                     path.Range,
                     parts[0],
                     parts[0],
-                    [.. _wordKeys, .. Table(typeof(TraitEntry)).Keys],
+                    [.. _traitKeys, .. Table(typeof(TraitEntry)).Keys],
                     path.Text
                 );
             }
@@ -985,14 +996,14 @@ internal sealed class DataReader
                 ? WhileScope.Named(section, index)
                 : null;
         }
-        var words = _ordered
+        var scopes = _ordered
             .AsValueEnumerable()
             .Select(static t => t.Shape.Scope)
             .Where(static w => w is not null)
             .Select(static w => w!) // !: the nulls are left out above
             .Order(StringComparer.Ordinal)
             .ToArray();
-        string[] all = ["self", "type", .. words];
+        string[] all = ["self", "type", .. scopes];
         var message =
             $"`{value.Text}` isn't a scope: write {string.Join(", ", all.AsValueEnumerable().Select(static w => $"`{w}`").ToArray())}, or a template as `factions.goblin` (decision 205).";
         if (Suggestions.Closest(value.Text, all) is { } closest)
@@ -1249,7 +1260,7 @@ internal sealed class DataReader
     /// </summary>
     public List<(Stat Stat, SourceRange At, string? LeftOut)> Stats { get; } = [];
 
-    /// <summary>Keeps <paramref name="stat"/> to resolve once every word's keys are numbered.</summary>
+    /// <summary>Keeps <paramref name="stat"/> to resolve once every trait's keys are numbered.</summary>
     /// <param name="leftOut">What's left out when it names no stat: <see cref="LeftOutWhile"/>, <c>This modifier</c>; null for an error.</param>
     public void Pending(Stat stat, SourceRange at, string? leftOut) => Stats.Add((stat, at, leftOut));
 

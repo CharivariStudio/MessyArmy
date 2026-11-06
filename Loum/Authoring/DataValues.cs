@@ -79,7 +79,7 @@ public sealed class StatKey
     public string Key { get; }
 
     /// <summary>The handle as code names it: <c>Stats.Hunger.Value</c>.</summary>
-    internal string Handle => DataKeys.Handle(StatData.Word.Key, Key);
+    internal string Handle => DataKeys.Handle(StatData.Trait.Key, Key);
 
     /// <summary>The stat as the data names it: <c>hunger.value</c>.</summary>
     public override string ToString() => Key;
@@ -121,14 +121,14 @@ public sealed class Stat
     /// <summary>The stat's name, its key among <see cref="StatData"/>'s: <c>hunger.value</c>.</summary>
     internal string Key { get; }
 
-    /// <summary>The word holding it, once resolved: <see cref="StatData"/>'s; null until then, or when the name names no stat.</summary>
-    internal WordShape? Shape { get; private set; }
+    /// <summary>The trait holding it, once resolved: <see cref="StatData"/>'s; null until then, or when the name names no stat.</summary>
+    internal TraitShape? Shape { get; private set; }
 
-    /// <summary>The key's place among the word's keys, once resolved.</summary>
+    /// <summary>The key's place among the trait's keys, once resolved.</summary>
     internal int Index { get; private set; } = -1;
 
     /// <summary>Points the name at its key: the reader's, after every key is numbered, or the builder's.</summary>
-    internal void Resolve(WordShape shape, int index)
+    internal void Resolve(TraitShape shape, int index)
     {
         Shape = shape;
         Index = index;
@@ -159,18 +159,18 @@ public sealed class NameMap
 }
 
 /// <summary>
-/// One of the keys the designer picks under a keyed word: a need, <c>hunger</c>. Keys are numbered
+/// One of the keys the designer picks under a keyed trait: a need, <c>hunger</c>. Keys are numbered
 /// in ordinal order across all the data, so the same data gives the same keys. A class, as
 /// <see cref="Id{T}"/> is (decision 106): the loaded data makes one per key, so a key from another
 /// load is refused rather than read as another key.
 /// </summary>
-/// <typeparam name="T">The word's data type, <c>NeedData</c>.</typeparam>
-public sealed class WordKey<T>
-    where T : struct, IWordData<T>
+/// <typeparam name="T">The trait's data type, <c>NeedData</c>.</typeparam>
+public sealed class TraitKey<T>
+    where T : struct, ITraitData<T>
 {
-    internal WordKey(int index) => Index = index;
+    internal TraitKey(int index) => Index = index;
 
-    /// <summary>The key's place among the word's keys, from 0.</summary>
+    /// <summary>The key's place among the trait's keys, from 0.</summary>
     internal int Index { get; }
 
     /// <summary>The same key is the same object (decision 106): equal only to itself.</summary>
@@ -181,50 +181,50 @@ public sealed class WordKey<T>
 }
 
 /// <summary>
-/// An entry's words, as it holds them (decision 294): those written under its <c>traits:</c> that
+/// An entry's traits, as it holds them (decision 294): those written under its <c>traits:</c> that
 /// have code (decision 76), with those of the named traits it includes, its own winning (decision
 /// 165), then its section's own block (decision 285), then what its <c>is</c> chain holds, merged
 /// field by field (decision 292), every value whole.
 /// </summary>
-public readonly struct Words
+public readonly struct TraitBlock
 {
     private readonly TraitsData? _data;
 
-    internal Words(TraitsData data) => _data = data;
+    internal TraitBlock(TraitsData data) => _data = data;
 
-    /// <summary>The words, or null for a <c>default</c> value that was never read.</summary>
+    /// <summary>The traits, or null for a <c>default</c> value that was never read.</summary>
     internal TraitsData? Data => _data;
 
     /// <summary>
-    /// True when the entry holds the word: itself, through what it includes, its section's block
+    /// True when the entry holds the trait: itself, through what it includes, its section's block
     /// (decision 285) or its <c>is</c> chain (decision 294).
     /// </summary>
     public bool Has<T>()
-        where T : struct, IWordData<T> => _data?.Holds.Find<T>() is not null;
+        where T : struct, ITraitData<T> => _data?.Holds.Find<T>() is not null;
 
-    /// <summary>The value of a word holding one value, whole; false when the entry doesn't hold it.</summary>
-    /// <exception cref="InvalidOperationException">The word is keyed: read it with <see cref="Keyed{T}"/>.</exception>
+    /// <summary>The value of a trait holding one value, whole; false when the entry doesn't hold it.</summary>
+    /// <exception cref="InvalidOperationException">The trait is keyed: read it with <see cref="Keyed{T}"/>.</exception>
     public bool TryGet<T>(out T value)
-        where T : struct, IWordData<T>
+        where T : struct, ITraitData<T>
     {
         value = default;
-        if (_data?.Holds.Find<T>() is not { } word)
+        if (_data?.Holds.Find<T>() is not { } trait)
             return false;
-        if (word.Keyed)
+        if (trait.Keyed)
         {
             throw new InvalidOperationException(
                 $"`{T.Shape.Key}` is keyed by {T.Shape.KeyedBy}: read it with Keyed<{typeof(T).Name}>()."
             );
         }
 
-        value = word.Value;
+        value = trait.Value;
         return true;
     }
 
-    /// <summary>The values of a keyed word, in the order of its keys, each whole; empty when the entry doesn't hold it.</summary>
-    /// <exception cref="InvalidOperationException">The word holds one value: read it with <see cref="TryGet{T}"/>.</exception>
-    public ReadOnlySpan<(WordKey<T> Key, T Data)> Keyed<T>()
-        where T : struct, IWordData<T>
+    /// <summary>The values of a keyed trait, in the order of its keys, each whole; empty when the entry doesn't hold it.</summary>
+    /// <exception cref="InvalidOperationException">The trait holds one value: read it with <see cref="TryGet{T}"/>.</exception>
+    public ReadOnlySpan<(TraitKey<T> Key, T Data)> Keyed<T>()
+        where T : struct, ITraitData<T>
     {
         if (T.Shape.KeyedBy is null)
         {
@@ -233,17 +233,17 @@ public readonly struct Words
             );
         }
 
-        return _data?.Holds.Find<T>() is { } word ? word.Items : default;
+        return _data?.Holds.Find<T>() is { } trait ? trait.Items : default;
     }
 }
 
-/// <summary>The words of one entry, by type: lookups only, never iterated (D2).</summary>
+/// <summary>The traits of one entry, by type: lookups only, never iterated (D2).</summary>
 internal sealed class TraitsData
 {
-    /// <summary>The builder that made these words, for the bake (decision 114); null when the loader read them.</summary>
+    /// <summary>The builder that made these traits, for the bake (decision 114); null when the loader read them.</summary>
     public object? Owner { get; init; }
 
-    private readonly Dictionary<Type, object> _words = [];
+    private readonly Dictionary<Type, object> _traits = [];
 
     /// <summary>The modifiers written in it (decision 152), in the order written; once expanded, its includes' too.</summary>
     public List<Modifier> Modifiers { get; } = [];
@@ -261,81 +261,81 @@ internal sealed class TraitsData
     public List<(int Trait, SourceRange At)>? MergeOrder { get; set; }
 
     /// <summary>
-    /// Its level's words with every included trait's, once the load expands them, its own fields
+    /// Its level's traits with every included trait's, once the load expands them, its own fields
     /// winning (decision 292); for an entry, its section's block below them (decision 285) unless
     /// an entry of its own section up its chain holds it; with the level's modifiers and
-    /// <c>while</c>s. Null until then, and for words that include nothing and hold no block.
+    /// <c>while</c>s. Null until then, and for traits that include nothing and hold no block.
     /// </summary>
     public TraitsData? Expanded { get; set; }
 
-    /// <summary>What a level gives, its modifiers and `while`s among them: the expanded words, or these.</summary>
+    /// <summary>What a level gives, its modifiers and `while`s among them: the expanded traits, or these.</summary>
     public TraitsData Baked => Expanded ?? this;
 
     /// <summary>
-    /// For an entry: what it holds, its own level's words over its `is` chain's, merged field by
-    /// field (decision 294), every value whole; null for a named trait's or a grant's words.
-    /// Words only: modifiers stay each level's own, stacking up the chain (decision 153).
+    /// For an entry: what it holds, its own level's traits over its `is` chain's, merged field by
+    /// field (decision 294), every value whole; null for a named trait's or a grant's traits.
+    /// Traits declared in C# only: modifiers stay each level's own, stacking up the chain (decision 153).
     /// </summary>
     public TraitsData? Held { get; set; }
 
-    /// <summary>What a reader of an entry's words reads: what it holds, or what its level gives.</summary>
+    /// <summary>What a reader of an entry's traits reads: what it holds, or what its level gives.</summary>
     public TraitsData Holds => Held ?? Baked;
 
-    /// <summary>The word's value on this entry, or null when it doesn't write it.</summary>
-    public WordValues<T>? Find<T>()
-        where T : struct, IWordData<T> => _words.TryGetValue(typeof(T), out var word) ? (WordValues<T>)word : null;
+    /// <summary>The trait's value on this entry, or null when it doesn't write it.</summary>
+    public TraitValues<T>? Find<T>()
+        where T : struct, ITraitData<T> => _traits.TryGetValue(typeof(T), out var trait) ? (TraitValues<T>)trait : null;
 
-    /// <summary>Adds a word read on this entry; a map's keys being unique, at most once.</summary>
-    public void Add<T>(WordValues<T> word)
-        where T : struct, IWordData<T> => _words.Add(typeof(T), word);
+    /// <summary>Adds a trait read on this entry; a map's keys being unique, at most once.</summary>
+    public void Add<T>(TraitValues<T> trait)
+        where T : struct, ITraitData<T> => _traits.Add(typeof(T), trait);
 
-    /// <summary>Takes a word away: one whose every key was left out (decision 281).</summary>
+    /// <summary>Takes a trait away: one whose every key was left out (decision 281).</summary>
     public void Remove<T>()
-        where T : struct, IWordData<T> => _words.Remove(typeof(T));
+        where T : struct, ITraitData<T> => _traits.Remove(typeof(T));
 }
 
 /// <summary>
-/// A word's value on one entry: one value, or one per key once the keys are numbered; each with
+/// A trait's value on one entry: one value, or one per key once the keys are numbered; each with
 /// the fields it writes (decision 292: a value written lower wins field by field) and where.
 /// </summary>
-internal sealed class WordValues<T>
-    where T : struct, IWordData<T>
+internal sealed class TraitValues<T>
+    where T : struct, ITraitData<T>
 {
     private readonly List<(string Key, T Data, ulong Written, SourceRange At)> _pending = [];
-    private (WordKey<T> Key, T Data)[] _items = [];
+    private (TraitKey<T> Key, T Data)[] _items = [];
     private (ulong Written, SourceRange At)[] _itemsWritten = [];
 
-    /// <param name="keyed">True for a word with one value per key.</param>
-    public WordValues(bool keyed) => Keyed = keyed;
+    /// <param name="keyed">True for a trait with one value per key.</param>
+    public TraitValues(bool keyed) => Keyed = keyed;
 
-    /// <summary>True for a word with one value per key.</summary>
+    /// <summary>True for a trait with one value per key.</summary>
     public bool Keyed { get; }
 
-    /// <summary>The value of a word holding one.</summary>
+    /// <summary>The value of a trait holding one.</summary>
     public T Value { get; set; }
 
-    /// <summary>The fields <see cref="Value"/> writes, a bit per field in the word's order.</summary>
+    /// <summary>The fields <see cref="Value"/> writes, a bit per field in the trait's order.</summary>
     public ulong Written { get; set; }
 
-    /// <summary>Where <see cref="Value"/> is written: its word's key; nowhere for the bake's.</summary>
+    /// <summary>Where <see cref="Value"/> is written: its trait's key; nowhere for the bake's.</summary>
     public SourceRange At { get; set; }
 
-    /// <summary>The values of a keyed word, once its keys are numbered.</summary>
-    public (WordKey<T> Key, T Data)[] Items => _items;
+    /// <summary>The values of a keyed trait, once its keys are numbered.</summary>
+    public (TraitKey<T> Key, T Data)[] Items => _items;
 
     /// <summary>The fields each of <see cref="Items"/> writes and where, in the same order.</summary>
     public ReadOnlySpan<(ulong Written, SourceRange At)> ItemsWritten => _itemsWritten;
 
-    /// <summary>The values of a keyed word as read, by the keys as written.</summary>
+    /// <summary>The values of a keyed trait as read, by the keys as written.</summary>
     public IReadOnlyList<(string Key, T Data, ulong Written, SourceRange At)> Pending => _pending;
 
     /// <summary>Adds a key's value as read, with the fields it writes and where its key is.</summary>
     public void AddPending(string key, T data, ulong written, SourceRange at) => _pending.Add((key, data, written, at));
 
-    /// <summary>The values of a keyed word given whole, keys already made: the bake's (decision 114), or a merge's.</summary>
-    public void SetItems((WordKey<T> Key, T Data, ulong Written, SourceRange At)[] items)
+    /// <summary>The values of a keyed trait given whole, keys already made: the bake's (decision 114), or a merge's.</summary>
+    public void SetItems((TraitKey<T> Key, T Data, ulong Written, SourceRange At)[] items)
     {
-        (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] sorted = [.. items];
+        (TraitKey<T> Key, T Data, ulong Written, SourceRange At)[] sorted = [.. items];
         Array.Sort(sorted, static (a, b) => a.Key.Index.CompareTo(b.Key.Index));
         _items = [.. sorted.AsValueEnumerable().Select(static i => (i.Key, i.Data))];
         _itemsWritten = [.. sorted.AsValueEnumerable().Select(static i => (i.Written, i.At))];
@@ -345,13 +345,13 @@ internal sealed class WordValues<T>
     public void Unwrite(int item, ulong bits) =>
         _itemsWritten[item] = (_itemsWritten[item].Written & ~bits, _itemsWritten[item].At);
 
-    /// <summary>Takes a keyed word's value away, by its key's place: a tune that doesn't bind (decision 281).</summary>
+    /// <summary>Takes a keyed trait's value away, by its key's place: a tune that doesn't bind (decision 281).</summary>
     public void RemoveKey(int key) => SetItems([.. All().AsValueEnumerable().Where(item => item.Key.Index != key)]);
 
-    /// <summary>The values of a keyed word with what they write, in the order of the keys.</summary>
-    public (WordKey<T> Key, T Data, ulong Written, SourceRange At)[] All()
+    /// <summary>The values of a keyed trait with what they write, in the order of the keys.</summary>
+    public (TraitKey<T> Key, T Data, ulong Written, SourceRange At)[] All()
     {
-        var all = new (WordKey<T>, T, ulong, SourceRange)[_items.Length];
+        var all = new (TraitKey<T>, T, ulong, SourceRange)[_items.Length];
         for (var i = 0; i < all.Length; i++)
             all[i] = (_items[i].Key, _items[i].Data, _itemsWritten[i].Written, _itemsWritten[i].At);
         return all;
@@ -359,6 +359,6 @@ internal sealed class WordValues<T>
 
     /// <summary>Gives each value its key once every entry is read, in the order of the keys.</summary>
     /// <param name="keys">The load's one key object per key, by its text.</param>
-    public void Number(IReadOnlyDictionary<string, WordKey<T>> keys) =>
+    public void Number(IReadOnlyDictionary<string, TraitKey<T>> keys) =>
         SetItems([.. _pending.AsValueEnumerable().Select(item => (keys[item.Key], item.Data, item.Written, item.At))]);
 }

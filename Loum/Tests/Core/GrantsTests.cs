@@ -59,7 +59,7 @@ public sealed class GrantsTests
     private static int Read(Sim sim, GameData data, Entity unit, string mood) =>
         sim.World.GetStat(unit, sim.Content.KeyOf(Mood(data, mood))).Value;
 
-    private static WordKey<StatData> Mood(GameData data, string key)
+    private static TraitKey<StatData> Mood(GameData data, string key)
     {
         foreach (var (stat, _) in data.Entry(data.Find<UnitEntry>("sage")).Traits.Keyed<StatData>())
         {

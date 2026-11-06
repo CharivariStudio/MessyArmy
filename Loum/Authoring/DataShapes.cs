@@ -3,7 +3,7 @@ using System.ComponentModel;
 namespace Loum.Authoring;
 
 /// <summary>
-/// A struct declared with <see cref="SectionAttribute"/>: the generator implements it with the
+/// A struct declared with <see cref="SectionDataAttribute"/>: the generator implements it with the
 /// struct's field list (decision 88).
 /// </summary>
 public interface ISectionData<T>
@@ -14,18 +14,18 @@ public interface ISectionData<T>
 }
 
 /// <summary>
-/// A section whose entries are things in the world, <c>[Section("units", Spawns = true)]</c>: the
+/// A section whose entries are things in the world, <c>[SectionData("units", Spawns = true)]</c>: the
 /// generator adds it, and only its ids can be spawned (decision 109).
 /// </summary>
 public interface ISpawnData<T> : ISectionData<T>
     where T : struct, ISpawnData<T>;
 
-/// <summary>A struct declared with <see cref="WordAttribute"/>: the generator implements it with its field list.</summary>
-public interface IWordData<T>
-    where T : struct, IWordData<T>
+/// <summary>A struct declared with <see cref="TraitDataAttribute"/>: the generator implements it with its field list.</summary>
+public interface ITraitData<T>
+    where T : struct, ITraitData<T>
 {
-    /// <summary>The word's key, sections and fields, written by the generator.</summary>
-    static abstract WordShape<T> Shape { get; }
+    /// <summary>The trait's key, sections and fields, written by the generator.</summary>
+    static abstract TraitShape<T> Shape { get; }
 }
 
 /// <summary>Fills one field of a data struct; generated (decision 88).</summary>
@@ -47,14 +47,14 @@ public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check)
     where T : struct, ISectionData<T>;
 
 /// <summary>
-/// A word's own <c>Bake</c> (decision 104): writes one value of the word onto the prefab of the
+/// A trait's own <c>Bake</c> (decision 104): writes one value of the trait onto the prefab of the
 /// entry it's on, through <paramref name="bake"/>.
 /// </summary>
-/// <param name="data">The word's value, as read: one per key for a keyed word.</param>
+/// <param name="data">The trait's value, as read: one per key for a keyed trait.</param>
 /// <param name="bake">Writes to the prefab being baked, and only during the call.</param>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public delegate void WordBaker<T>(in T data, WordBake bake)
-    where T : struct, IWordData<T>;
+public delegate void TraitBaker<T>(in T data, TraitBake bake)
+    where T : struct, ITraitData<T>;
 
 /// <summary>A section's key, kind and fields, for the reader, <c>check</c> and the language server.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -92,11 +92,11 @@ public abstract class SectionShape
         Scope = scope;
     }
 
-    /// <summary>The most fields a section or a word declares: the reader marks those written in one 64-bit word (decision 292).</summary>
+    /// <summary>The most fields a section or a trait declares: the reader marks those written in one 64-bit word (decision 292).</summary>
     internal const int MaxFields = 64;
 
     /// <summary>The scopes Loum names itself (decision 205): no section takes them.</summary>
-    internal static bool IsLoumScope(string word) => word is "self" or "type" or "camp";
+    internal static bool IsLoumScope(string scope) => scope is "self" or "type" or "camp";
 
     /// <summary>The word a scope names this section's level of a chain by (decision 208), or null.</summary>
     public string? Scope { get; }
@@ -119,14 +119,14 @@ public abstract class SectionShape
     public IReadOnlyList<FieldShape> Fields { get; }
 
     /// <summary>
-    /// True for a section that may have its own block of words (decision 285): entries keyed by
-    /// id, written under <c>types:</c>, holding words; never named traits (decision 291) nor a
+    /// True for a section that may have its own block of traits (decision 285): entries keyed by
+    /// id, written under <c>types:</c>, holding traits; never named traits (decision 291) nor a
     /// one-block section.
     /// </summary>
     internal bool HoldsBlock =>
         !Single
         && Type != typeof(TraitEntry)
-        && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsWords);
+        && Fields.AsValueEnumerable().Any(static fieldShape => fieldShape.HoldsTraits);
 
     internal abstract SectionTable CreateTable(IReadOnlyList<string> keys);
 }
@@ -164,16 +164,16 @@ public sealed class SectionShape<T> : SectionShape
     internal override SectionTable CreateTable(IReadOnlyList<string> keys) => new SectionTable<T>(this, keys);
 }
 
-/// <summary>A word's key, how it's keyed, where it may appear, and its fields.</summary>
+/// <summary>A trait's key, how it's keyed, where it may appear, and its fields.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class WordShape
+public abstract class TraitShape
 {
     /// <exception cref="ArgumentException">
     /// <paramref name="key"/> isn't snake_case (decision 131; the generator's LOUM1204), is
     /// `include`, `look`, `modifiers` or `while` (decisions 152, 167 and 196; LOUM1219), or there
     /// are more than <see cref="SectionShape.MaxFields"/> fields (LOUM1221).
     /// </exception>
-    private protected WordShape(
+    private protected TraitShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
@@ -200,30 +200,30 @@ public abstract class WordShape
         if (Reserved(key))
         {
             throw new ArgumentException(
-                $"No word is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
+                $"No trait is named `{key}`: `include` lists a block's named traits, `modifiers` its modifiers, `while` its conditional traits and `look` is an entry's (decisions 152, 167 and 196).",
                 nameof(key)
             );
         }
     }
 
     /// <summary>
-    /// The keys a block of words or a named trait gives a meaning of its own (decisions 152, 167
-    /// and 196): no word, and no named trait, takes one as its name.
+    /// The keys a block of traits or a named trait gives a meaning of its own (decisions 152, 167
+    /// and 196): no trait declared in C#, and no named trait, takes one as its name.
     /// </summary>
     internal static bool Reserved(string key) =>
         key is DataReader.Include or DataReader.Look or DataReader.Modifiers or DataReader.While;
 
-    /// <summary>The word's key in the data.</summary>
+    /// <summary>The trait's key in the data.</summary>
     public string Key { get; }
 
-    /// <summary>What a key is, "need", for a keyed word; null for one value.</summary>
+    /// <summary>What a key is, "need", for a keyed trait; null for one value.</summary>
     public string? KeyedBy { get; }
 
     /// <summary>The entry types of the sections it may appear in (decision 95).</summary>
     public IReadOnlyList<Type> On { get; }
 
     /// <summary>
-    /// True when the word may be on <paramref name="section"/>'s entries (decision 95):
+    /// True when the trait may be on <paramref name="section"/>'s entries (decision 95):
     /// <see cref="StatData"/>, a named trait's stats (decision 304), goes wherever the trait does.
     /// </summary>
     internal bool IsOn(Type section) => Type == typeof(StatData) || On.AsValueEnumerable().Contains(section);
@@ -246,44 +246,44 @@ public abstract class WordShape
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 
-    /// <summary>True when the word has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
+    /// <summary>True when the trait has a <c>Bake</c>: without one it's read and checked, and not in the sim (decision 108).</summary>
     public abstract bool Bakes { get; }
 
-    /// <summary>Reads the word under one entry's <c>traits:</c> into <paramref name="traits"/>.</summary>
-    internal abstract void Read(DataPair word, TraitsData traits, DataReader reader);
+    /// <summary>Reads the trait under one entry's <c>traits:</c> into <paramref name="traits"/>.</summary>
+    internal abstract void Read(DataPair trait, TraitsData traits, DataReader reader);
 
-    /// <summary>Makes the load's keys of a keyed word, one object each, and gives every entry's values theirs.</summary>
-    internal abstract WordKeys NumberKeys(IReadOnlyList<TraitsData> all);
+    /// <summary>Makes the load's keys of a keyed trait, one object each, and gives every entry's values theirs.</summary>
+    internal abstract TraitKeys NumberKeys(IReadOnlyList<TraitsData> all);
 
     /// <summary>
-    /// Bakes the word's values on one entry, if it writes the word, through <paramref name="bake"/>:
+    /// Bakes the trait's values on one entry, if it writes the trait, through <paramref name="bake"/>:
     /// once, or once per key with that key's entity from <paramref name="keyEntities"/>; only the
-    /// word, or the keys, <paramref name="only"/> writes, when given.
+    /// trait, or the keys, <paramref name="only"/> writes, when given.
     /// </summary>
     internal abstract void Bake(
         TraitsData traits,
-        WordBake bake,
+        TraitBake bake,
         IReadOnlyList<Ecs.Entity> keyEntities,
         TraitsData? only = null
     );
 
     /// <summary>
-    /// Bakes one key's value of a keyed word, if <paramref name="traits"/> holds it, with that key's
+    /// Bakes one key's value of a keyed trait, if <paramref name="traits"/> holds it, with that key's
     /// entity: a linked stat on a prefab whose units can gain its trait (decision 305).
     /// </summary>
-    internal abstract void BakeKey(TraitsData traits, WordBake bake, Ecs.Entity keyEntity, int key);
+    internal abstract void BakeKey(TraitsData traits, TraitBake bake, Ecs.Entity keyEntity, int key);
 
-    /// <summary>Leaves unset each of the word's stat fields in <paramref name="traits"/> naming a stat that didn't resolve (decision 306).</summary>
+    /// <summary>Leaves unset each of the trait's stat fields in <paramref name="traits"/> naming a stat that didn't resolve (decision 306).</summary>
     internal abstract void Unbind(TraitsData traits);
 
-    /// <summary>Writes the word's values on one entry, if it writes the word, as lines of the dump under <paramref name="path"/>.</summary>
+    /// <summary>Writes the trait's values on one entry, if it writes the trait, as lines of the dump under <paramref name="path"/>.</summary>
     internal abstract void Dump(TraitsData traits, string path, DataDump dump);
 
-    /// <summary>The word's values on one entry as the bake's C# (<c>builder.Word(...)</c>), or null when it doesn't write the word.</summary>
+    /// <summary>The trait's values on one entry as the bake's C# (<c>builder.Trait(...)</c>), or null when it doesn't write the trait.</summary>
     internal abstract string? Code(TraitsData traits, ContentCode code);
 
     /// <summary>
-    /// What the word writes on these words: each value, by its key's place (-1 for a word holding
+    /// What the trait writes in this block: each value, by its key's place (-1 for a trait holding
     /// one value) with field -1, then each field it writes, by its place (decision 292); nothing
     /// when it isn't there.
     /// </summary>
@@ -294,7 +294,7 @@ public abstract class WordShape
     /// level writes a required field of (decision 292): the nearest place writing the value, its
     /// path (<c>needs.hunger</c>, a stat's <c>hunger.stat</c>) and the field's name.
     /// </summary>
-    /// <param name="keyNames">The word's keys, by their place: the load's.</param>
+    /// <param name="keyNames">The trait's keys, by their place: the load's.</param>
     internal abstract void CheckWhole(
         TraitsData held,
         IReadOnlyList<string> keyNames,
@@ -305,30 +305,30 @@ public abstract class WordShape
     internal string FieldName(int field) => Fields[field].Name;
 
     /// <summary>
-    /// Merges what <paramref name="from"/>, written further up, writes of the word into
+    /// Merges what <paramref name="from"/>, written further up, writes of the trait into
     /// <paramref name="into"/>, field by field: each field <paramref name="into"/> writes wins
     /// (decisions 165 and 292), a map keyed by ids or names merging key by key (decision 293).
     /// </summary>
     internal abstract void Fill(TraitsData into, TraitsData from);
 }
 
-/// <summary>A word's keys in one load: their text in ordinal order, and the one key object of each (decision 106).</summary>
-internal sealed record WordKeys(IReadOnlyList<string> Names, Array Objects);
+/// <summary>A trait's keys in one load: their text in ordinal order, and the one key object of each (decision 106).</summary>
+internal sealed record TraitKeys(IReadOnlyList<string> Names, Array Objects);
 
-/// <summary>The shape of one word's struct; built by generated code only.</summary>
+/// <summary>The shape of one trait's struct; built by generated code only.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class WordShape<T> : WordShape
-    where T : struct, IWordData<T>
+public sealed class TraitShape<T> : TraitShape
+    where T : struct, ITraitData<T>
 {
-    /// <summary>The word <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
-    /// <param name="bake">The word's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
+    /// <summary>The trait <paramref name="key"/>, allowed in the sections of <paramref name="on"/>.</summary>
+    /// <param name="bake">The trait's own <c>Bake</c> (decision 104), or null: not in the sim yet (decision 108).</param>
     /// <exception cref="ArgumentException">A key a block or a named trait reserves, `include`, `look`, `modifiers`, `while`, `stat`, `margin` or `zones`.</exception>
-    public WordShape(
+    public TraitShape(
         string key,
         string? keyedBy,
         IReadOnlyList<Type> on,
         IReadOnlyList<FieldShape<T>> fields,
-        WordBaker<T>? bake = null
+        TraitBaker<T>? bake = null
     )
         : base(key, keyedBy, on, typeof(T), fields)
     {
@@ -338,32 +338,32 @@ public sealed class WordShape<T> : WordShape
 
     internal IReadOnlyList<FieldShape<T>> TypedFields { get; }
 
-    private WordBaker<T>? Baker { get; }
+    private TraitBaker<T>? Baker { get; }
 
     /// <inheritdoc/>
     public override bool Bakes => Baker is not null;
 
-    internal override void Read(DataPair word, TraitsData traits, DataReader reader)
+    internal override void Read(DataPair trait, TraitsData traits, DataReader reader)
     {
-        var values = new WordValues<T>(KeyedBy is not null) { At = word.Key.Range };
+        var values = new TraitValues<T>(KeyedBy is not null) { At = trait.Key.Range };
         if (KeyedBy is null)
         {
-            values.Value = reader.ReadWordFields(word.Key, word.Value, TypedFields, Key, Key, out var written);
+            values.Value = reader.ReadTraitFields(trait.Key, trait.Value, TypedFields, Key, Key, out var written);
             values.Written = written;
         }
-        else if (word.Value is DataMap keys)
+        else if (trait.Value is DataMap keys)
         {
             foreach (var (key, fields) in keys.Pairs)
             {
                 DataKeys.Check(key, reader.Diagnostics); // decision 131
-                var data = reader.ReadWordFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}", out var written);
+                var data = reader.ReadTraitFields(key, fields, TypedFields, Key, $"{Key}.{key.Text}", out var written);
                 values.AddPending(key.Text, data, written, key.Range);
             }
         }
-        else if (word.Value is not DataValue { IsNull: true })
+        else if (trait.Value is not DataValue { IsNull: true })
         {
             reader.Diagnostics.Error(
-                word.Value.Range,
+                trait.Value.Range,
                 $"`{Key}` is a map with one entry per {KeyedBy}: `{Key}: {{ <{KeyedBy}>: {{ ... }} }}`."
             );
         }
@@ -372,17 +372,17 @@ public sealed class WordShape<T> : WordShape
 
     internal override IEnumerable<(int Key, int Field)> Writes(TraitsData traits)
     {
-        if (traits.Find<T>() is not { } word)
+        if (traits.Find<T>() is not { } trait)
             return [];
         var writes = new List<(int, int)>();
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
-            Each(-1, word.Written);
+            Each(-1, trait.Written);
             return writes;
         }
-        var items = word.Items;
+        var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
-            Each(items[i].Key.Index, word.ItemsWritten[i].Written);
+            Each(items[i].Key.Index, trait.ItemsWritten[i].Written);
         return writes;
 
         void Each(int key, ulong written)
@@ -413,31 +413,31 @@ public sealed class WordShape<T> : WordShape
 
     internal override void Fill(TraitsData into, TraitsData from)
     {
-        if (from.Find<T>() is not { } word)
+        if (from.Find<T>() is not { } trait)
             return;
         var have = into.Find<T>();
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
             if (have is null)
             {
                 into.Add(
-                    new WordValues<T>(keyed: false)
+                    new TraitValues<T>(keyed: false)
                     {
-                        Value = word.Value,
-                        Written = word.Written,
-                        At = word.At,
+                        Value = trait.Value,
+                        Written = trait.Written,
+                        At = trait.At,
                     }
                 );
                 return;
             }
             var value = have.Value;
-            var above = word.Value;
-            have.Written = Merge(ref value, have.Written, in above, word.Written);
+            var above = trait.Value;
+            have.Written = Merge(ref value, have.Written, in above, trait.Written);
             have.Value = value;
             return;
         }
-        List<(WordKey<T> Key, T Data, ulong Written, SourceRange At)> merged = [.. have?.All() ?? []];
-        foreach (var (key, data, written, at) in word.All())
+        List<(TraitKey<T> Key, T Data, ulong Written, SourceRange At)> merged = [.. have?.All() ?? []];
+        foreach (var (key, data, written, at) in trait.All())
         {
             var kept = merged.FindIndex(item => item.Key.Index == key.Index);
             if (kept < 0)
@@ -452,7 +452,7 @@ public sealed class WordShape<T> : WordShape
         }
         if (have is null)
         {
-            have = new WordValues<T>(keyed: true) { At = word.At };
+            have = new TraitValues<T>(keyed: true) { At = trait.At };
             into.Add(have);
         }
         have.SetItems([.. merged]);
@@ -464,16 +464,16 @@ public sealed class WordShape<T> : WordShape
         Action<SourceRange, string, string> missing
     )
     {
-        if (held.Find<T>() is not { } word)
+        if (held.Find<T>() is not { } trait)
             return;
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
-            Check(Key, word.Written, word.At);
+            Check(Key, trait.Written, trait.At);
             return;
         }
-        var items = word.Items;
+        var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
-            Check(KeyPath(keyNames[items[i].Key.Index]), word.ItemsWritten[i].Written, word.ItemsWritten[i].At);
+            Check(KeyPath(keyNames[items[i].Key.Index]), trait.ItemsWritten[i].Written, trait.ItemsWritten[i].At);
 
         void Check(string path, ulong written, SourceRange at)
         {
@@ -485,49 +485,49 @@ public sealed class WordShape<T> : WordShape
         }
     }
 
-    internal override WordKeys NumberKeys(IReadOnlyList<TraitsData> all)
+    internal override TraitKeys NumberKeys(IReadOnlyList<TraitsData> all)
     {
         if (KeyedBy is null)
-            return new WordKeys([], Array.Empty<WordKey<T>>());
+            return new TraitKeys([], Array.Empty<TraitKey<T>>());
         var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var traits in all)
         {
-            if (traits.Find<T>() is { } word)
+            if (traits.Find<T>() is { } trait)
             {
-                foreach (var (key, _, _, _) in word.Pending)
+                foreach (var (key, _, _, _) in trait.Pending)
                     names.Add(key);
             }
         }
 
         List<string> ordered = [.. names];
-        var objects = new WordKey<T>[ordered.Count];
-        var byName = new Dictionary<string, WordKey<T>>(StringComparer.Ordinal);
+        var objects = new TraitKey<T>[ordered.Count];
+        var byName = new Dictionary<string, TraitKey<T>>(StringComparer.Ordinal);
         for (var i = 0; i < ordered.Count; i++)
-            byName.Add(ordered[i], objects[i] = new WordKey<T>(i));
+            byName.Add(ordered[i], objects[i] = new TraitKey<T>(i));
         foreach (var traits in all)
             traits.Find<T>()?.Number(byName);
-        return new WordKeys(ordered, objects);
+        return new TraitKeys(ordered, objects);
     }
 
     internal override void Bake(
         TraitsData traits,
-        WordBake bake,
+        TraitBake bake,
         IReadOnlyList<Ecs.Entity> keyEntities,
         TraitsData? only = null
     )
     {
-        if (Baker is null || traits.Find<T>() is not { } word)
+        if (Baker is null || traits.Find<T>() is not { } trait)
             return;
-        var given = only is null ? word : only.Find<T>();
+        var given = only is null ? trait : only.Find<T>();
         if (given is null)
             return;
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
-            var value = word.Value;
+            var value = trait.Value;
             bake.Run(Baker, in value, Ecs.Entity.None);
             return;
         }
-        foreach (ref readonly var item in word.Items.AsSpan())
+        foreach (ref readonly var item in trait.Items.AsSpan())
         {
             var key = item.Key.Index;
             if (given.Items.AsValueEnumerable().Any(g => g.Key.Index == key))
@@ -535,11 +535,11 @@ public sealed class WordShape<T> : WordShape
         }
     }
 
-    internal override void BakeKey(TraitsData traits, WordBake bake, Ecs.Entity keyEntity, int key)
+    internal override void BakeKey(TraitsData traits, TraitBake bake, Ecs.Entity keyEntity, int key)
     {
-        if (Baker is null || traits.Find<T>() is not { Keyed: true } word)
+        if (Baker is null || traits.Find<T>() is not { Keyed: true } trait)
             return;
-        foreach (ref readonly var item in word.Items.AsSpan())
+        foreach (ref readonly var item in trait.Items.AsSpan())
         {
             if (item.Key.Index == key)
                 bake.Run(Baker, in item.Data, keyEntity);
@@ -548,27 +548,27 @@ public sealed class WordShape<T> : WordShape
 
     internal override void Unbind(TraitsData traits)
     {
-        if (traits.Find<T>() is not { } word)
+        if (traits.Find<T>() is not { } trait)
             return;
         // A field left unset isn't written any more: its chain's value applies (decision 292).
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
-            var value = word.Value;
+            var value = trait.Value;
             for (var f = 0; f < TypedFields.Count; f++)
             {
                 if (TypedFields[f].Unbind(ref value))
-                    word.Written &= ~(1UL << f);
+                    trait.Written &= ~(1UL << f);
             }
-            word.Value = value;
+            trait.Value = value;
             return;
         }
-        var items = word.Items;
+        var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
         {
             for (var f = 0; f < TypedFields.Count; f++)
             {
                 if (TypedFields[f].Unbind(ref items[i].Data))
-                    word.Unwrite(i, 1UL << f);
+                    trait.Unwrite(i, 1UL << f);
             }
         }
     }
@@ -576,22 +576,22 @@ public sealed class WordShape<T> : WordShape
     // Decision 292: the fields a value writes, as written; none it doesn't, whatever its default.
     internal override void Dump(TraitsData traits, string path, DataDump dump)
     {
-        if (traits.Find<T>() is not { } word)
+        if (traits.Find<T>() is not { } trait)
             return;
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
             dump.Entry(path);
-            var value = word.Value;
-            DumpWritten(in value, word.Written, path, dump);
+            var value = trait.Value;
+            DumpWritten(in value, trait.Written, path, dump);
             return;
         }
         dump.Entry(path); // written with no key at all is still written
-        var items = word.Items;
+        var items = trait.Items;
         for (var i = 0; i < items.Length; i++)
         {
             var at = $"{path}.{DataDump.Key(dump.Data.Key(items[i].Key))}";
             dump.Entry(at);
-            DumpWritten(in items[i].Data, word.ItemsWritten[i].Written, at, dump);
+            DumpWritten(in items[i].Data, trait.ItemsWritten[i].Written, at, dump);
         }
     }
 
@@ -607,15 +607,15 @@ public sealed class WordShape<T> : WordShape
     // The bake gives each value with the fields it writes (decision 292), so the builder merges as the load does.
     internal override string? Code(TraitsData traits, ContentCode code)
     {
-        if (traits.Find<T>() is not { } word)
+        if (traits.Find<T>() is not { } trait)
             return null;
-        if (!word.Keyed)
+        if (!trait.Keyed)
         {
-            var value = word.Value;
-            return $"{ContentCode.Builder}.Word({code.Struct(in value, TypedFields)}, {Mask(word.Written)})";
+            var value = trait.Value;
+            return $"{ContentCode.Builder}.Trait({code.Struct(in value, TypedFields)}, {Mask(trait.Written)})";
         }
         var items = new List<string>();
-        var all = word.All();
+        var all = trait.All();
         foreach (var (key, data, written, _) in all)
             items.Add($"({code.Key(key)}, {code.Struct(in data, TypedFields)}, {Mask(written)})");
         return $"{ContentCode.Builder}.Keyed<{ContentCode.TypeName(typeof(T))}>([{string.Join(", ", items)}])";
@@ -638,24 +638,24 @@ public sealed class WordShape<T> : WordShape
 }
 
 /// <summary>
-/// Every section and word a game declares: the generated <c>LoumData.Shapes</c> of its assembly
+/// Every section and trait a game declares: the generated <c>LoumData.Shapes</c> of its assembly
 /// (decision 89), part of its <see cref="GameDefinition"/> (decision 111). Loum adds its own (<c>sim:</c>).
 /// </summary>
 public sealed class DataShapes
 {
-    /// <summary>The sections and words of one assembly; built by generated code.</summary>
+    /// <summary>The sections and traits of one assembly; built by generated code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public DataShapes(IReadOnlyList<SectionShape> sections, IReadOnlyList<WordShape> words)
+    public DataShapes(IReadOnlyList<SectionShape> sections, IReadOnlyList<TraitShape> traits)
     {
         Sections = sections;
-        Words = words;
+        TraitShapes = traits;
     }
 
     /// <summary>The sections, in order of their keys once combined.</summary>
     public IReadOnlyList<SectionShape> Sections { get; }
 
-    /// <summary>The words, in order of their keys once combined.</summary>
-    public IReadOnlyList<WordShape> Words { get; }
+    /// <summary>The traits declared in C#, in order of their keys once combined.</summary>
+    public IReadOnlyList<TraitShape> TraitShapes { get; }
 
     /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -664,8 +664,8 @@ public sealed class DataShapes
 
     /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static WordShape Word<T>()
-        where T : struct, IWordData<T> => T.Shape;
+    public static TraitShape Trait<T>()
+        where T : struct, ITraitData<T> => T.Shape;
 
     /// <summary>
     /// The declarations of several assemblies together, in order of their keys.
@@ -674,7 +674,7 @@ public sealed class DataShapes
     public static DataShapes Combine(params DataShapes[] parts)
     {
         List<SectionShape> sections = [.. parts.AsValueEnumerable().SelectMany(part => part.Sections)];
-        List<WordShape> words = [.. parts.AsValueEnumerable().SelectMany(part => part.Words)];
+        List<TraitShape> traits = [.. parts.AsValueEnumerable().SelectMany(part => part.TraitShapes)];
         // By key, then type: two declarations of one key are named in the same order every time (D5).
         sections.Sort(
             static (a, b) =>
@@ -682,7 +682,7 @@ public sealed class DataShapes
                     ? order
                     : string.CompareOrdinal(a.Type.FullName, b.Type.FullName)
         );
-        words.Sort(
+        traits.Sort(
             static (a, b) =>
                 string.CompareOrdinal(a.Key, b.Key) is var order and not 0
                     ? order
@@ -699,7 +699,7 @@ public sealed class DataShapes
             }
         }
 
-        // Decision 208: a scope's word names one section.
+        // Decision 208: a scope word names one section.
         for (var i = 0; i < sections.Count; i++)
         {
             for (var j = i + 1; j < sections.Count; j++)
@@ -714,17 +714,17 @@ public sealed class DataShapes
             }
         }
 
-        for (var i = 1; i < words.Count; i++)
+        for (var i = 1; i < traits.Count; i++)
         {
-            if (words[i].Key == words[i - 1].Key)
+            if (traits[i].Key == traits[i - 1].Key)
             {
                 throw new ArgumentException(
-                    $"The word `{words[i].Key}` is declared by both {words[i - 1].Type} and {words[i].Type}: declare each key once.",
+                    $"The trait `{traits[i].Key}` is declared by both {traits[i - 1].Type} and {traits[i].Type}: declare each key once.",
                     nameof(parts)
                 );
             }
         }
 
-        return new DataShapes(sections, words);
+        return new DataShapes(sections, traits);
     }
 }

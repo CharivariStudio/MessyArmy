@@ -6,9 +6,9 @@ using Loum.Tests.Core;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// Named traits (decisions 154 and 165 to 168): bundles of words written flat in Loum's `traits:`
-/// section, used with `include`; an entry's own words win, two includes writing the same key are an
-/// error, and an entry's trait tree says where each word comes from.
+/// Named traits (decisions 154 and 165 to 168): bundles of traits written flat in Loum's `traits:`
+/// section, used with `include`; an entry's own traits win, two includes writing the same key are an
+/// error, and an entry's trait tree says where each trait comes from.
 /// </summary>
 public sealed class TraitsTests
 {
@@ -55,7 +55,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void An_entry_has_the_words_of_what_it_includes_its_own_winning()
+    public void An_entry_has_the_traits_of_what_it_includes_its_own_winning()
     {
         Assert.Equal(new Dictionary<string, int> { ["calm"] = 5_000, ["grit"] = 2_000 }, Moods(Loaded, "grunt")); // calm its own, grit included
         Assert.True(Loaded.Entry(Loaded.Find<UnitEntry>("grunt")).Traits.TryGet<MobileData>(out var mobile));
@@ -63,7 +63,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void The_sim_bakes_the_included_words_as_if_written_in_the_entry()
+    public void The_sim_bakes_the_included_traits_as_if_written_in_the_entry()
     {
         using var sim = new Sim(1, Loaded, SimStart.Empty.Spawn(Loaded.Find<UnitEntry>("grunt"), 1));
         var values = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -125,7 +125,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void An_entrys_own_word_settles_what_its_includes_both_write()
+    public void An_entrys_own_trait_settles_what_its_includes_both_write()
     {
         // glutton and quick both write mobile; grunt writes it too, so its own speed is used.
         var data = TestSims.Load(
@@ -175,7 +175,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void A_word_an_include_brings_onto_a_section_it_isnt_on_is_an_error()
+    public void A_trait_an_include_brings_onto_a_section_it_isnt_on_is_an_error()
     {
         var text = Base.Replace(
             "orc: { is: brute, traits: {} }",
@@ -187,7 +187,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void A_trait_reads_its_look_beside_its_words()
+    public void A_trait_reads_its_look_beside_its_traits()
     {
         var glutton = Loaded.Find<TraitEntry>("glutton");
 
@@ -199,13 +199,13 @@ public sealed class TraitsTests
     [InlineData("include")]
     [InlineData("look")]
     [InlineData("modifiers")]
-    public void A_reserved_key_is_refused_as_a_word_name(string key)
+    public void A_reserved_key_is_refused_as_a_trait_name(string key)
     {
         var error = Assert.Throws<ArgumentException>(() =>
-            new WordShape<MobileData>(key, null, [typeof(UnitEntry)], [])
+            new TraitShape<MobileData>(key, null, [typeof(UnitEntry)], [])
         );
 
-        Assert.StartsWith($"No word is named `{key}`", error.Message);
+        Assert.StartsWith($"No trait is named `{key}`", error.Message);
     }
 
     [Theory]
@@ -213,7 +213,7 @@ public sealed class TraitsTests
     [InlineData("is")]
     public void A_trait_written_nested_is_an_error_not_an_empty_trait(string key) =>
         Assert.Contains(
-            $"A named trait is written flat (decision 167): put its words directly under `traits.quick`, without `{key}`.",
+            $"A named trait is written flat (decision 167): put its traits directly under `traits.quick`, without `{key}`.",
             Errors(Base + $"\n    quick: {{ look: {{ name: Quick }}, {key}: {{}} }}\n")
         );
 
@@ -242,7 +242,7 @@ public sealed class TraitsTests
             sim.Content.PrefabOf(Loaded.Find<TraitEntry>("glutton"))
         );
 
-        Assert.StartsWith("A named trait is a bundle of words", error.Message);
+        Assert.StartsWith("A named trait is a bundle of traits", error.Message);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class TraitsTests
     }
 
     [Fact]
-    public void A_trait_tree_lists_own_words_then_includes_then_the_chain_each_with_its_source()
+    public void A_trait_tree_lists_own_traits_then_includes_then_the_chain_each_with_its_source()
     {
         var tree = Loaded.TraitTree("units", "grunt")!; // !: grunt is there
 

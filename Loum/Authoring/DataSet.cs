@@ -22,7 +22,7 @@ internal sealed record DataEntry(string Section, string Id, DataValue Key, DataM
 /// <summary>
 /// The game data: every <c>*.yaml</c> of a folder, merged (decision 70). Any file may hold any
 /// sections, and a section of entries may spread over several files. A section of entries writes
-/// them under <c>types:</c>, beside its own block of words, <c>traits:</c>, and its
+/// them under <c>types:</c>, beside its own block of traits, <c>traits:</c>, and its
 /// <c>look_schema:</c> (decision 285): <c>units: { traits: {...}, types: { grunt: {...} } }</c>.
 /// An id is unique within its section across all files, and entries come in ordinal order of
 /// their ids, so which file holds an entry changes nothing. A section the code doesn't declare is
@@ -33,7 +33,7 @@ internal sealed class DataSet
     /// <summary>The key a section's entries are written under (decision 285).</summary>
     public const string Types = "types";
 
-    /// <summary>The key of a section's own block of words, which each of its entries holds (decision 285).</summary>
+    /// <summary>The key of a section's own block of traits, which each of its entries holds (decision 285).</summary>
     public const string Block = "traits";
 
     /// <summary>The key of a type's shared block (decision 271): new until e1-0 reads it.</summary>
@@ -42,14 +42,14 @@ internal sealed class DataSet
     private readonly Dictionary<string, List<DataEntry>> _entries;
     private readonly Dictionary<string, (DataValue Key, DataMap Fields)> _singles;
     private readonly Dictionary<string, (DataValue Key, DataNode Schema)> _lookSchemas;
-    private readonly Dictionary<string, (DataValue Key, DataNode Words)> _blocks;
+    private readonly Dictionary<string, (DataValue Key, DataNode Traits)> _blocks;
     private readonly Dictionary<string, SectionLayout> _shapes;
 
     private DataSet(
         Dictionary<string, List<DataEntry>> entries,
         Dictionary<string, (DataValue Key, DataMap Fields)> singles,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
-        Dictionary<string, (DataValue Key, DataNode Words)> blocks,
+        Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
         Dictionary<string, SectionLayout> shapes
     )
     {
@@ -148,7 +148,7 @@ internal sealed class DataSet
 
         var firstAt = new Dictionary<(string Section, string Id), DataValue>();
         var lookSchemas = new Dictionary<string, (DataValue Key, DataNode Schema)>(StringComparer.Ordinal);
-        var blocks = new Dictionary<string, (DataValue Key, DataNode Words)>(StringComparer.Ordinal);
+        var blocks = new Dictionary<string, (DataValue Key, DataNode Traits)>(StringComparer.Ordinal);
 
         foreach (var (file, text) in ordered)
         {
@@ -204,8 +204,8 @@ internal sealed class DataSet
     public DataNode? LookSchema(string section) =>
         _lookSchemas.TryGetValue(section, out var schema) ? schema.Schema : null;
 
-    /// <summary>A section's own block of words (decision 285) and its key, or null if no file writes one.</summary>
-    public (DataValue Key, DataNode Words)? SectionBlock(string section) =>
+    /// <summary>A section's own block of traits (decision 285) and its key, or null if no file writes one.</summary>
+    public (DataValue Key, DataNode Traits)? SectionBlock(string section) =>
         _blocks.TryGetValue(section, out var block) ? block : null;
 
     private ArgumentException Undeclared(string section, bool single) =>
@@ -245,7 +245,7 @@ internal sealed class DataSet
         }
     }
 
-    // A section of entries (decision 285): its entries under `types:`, its own block of words under
+    // A section of entries (decision 285): its entries under `types:`, its own block of traits under
     // `traits:`, its `look_schema:`; `shared:` is new until e1-0. Anything else is an error saying
     // where entries go, so a file written before decision 285 says how to fix it.
     private static void AddSection(
@@ -254,7 +254,7 @@ internal sealed class DataSet
         List<DataEntry> into,
         Dictionary<(string, string), DataValue> firstAt,
         Dictionary<string, (DataValue Key, DataNode Schema)> lookSchemas,
-        Dictionary<string, (DataValue Key, DataNode Words)> blocks,
+        Dictionary<string, (DataValue Key, DataNode Traits)> blocks,
         Diagnostics diagnostics
     )
     {
@@ -356,7 +356,7 @@ internal sealed class DataSet
         Diagnostics diagnostics
     )
     {
-        var statsKey = StatData.Word.Key; // `stats`
+        var statsKey = StatData.Trait.Key; // `stats`
         var written = traits.Count; // the traits written: a zone's own declares no stat
         for (var g = 0; g < written; g++)
         {
@@ -436,8 +436,8 @@ internal sealed class DataSet
                 diagnostics.Error(name.Range, $"`{shown}` needs `{StatData.From}`: where the zone starts.");
                 continue;
             }
-            var words = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != StatData.From).ToArray();
-            var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, words))
+            var rest = map.Pairs.AsValueEnumerable().Where(static p => p.Key.Text != StatData.From).ToArray();
+            var trait = new DataEntry(TraitEntry.Section.Key, name.Text, name, new DataMap(map.Range, rest))
             {
                 Shown = shown,
             };

@@ -442,7 +442,7 @@ public sealed class TraitStatsTests
     [InlineData("\"calm.value\"", "`watched` is a stat, by its trait and its name: `hunger.value`.")]
     [InlineData(
         "mobile.speed",
-        "`mobile` is a word, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
+        "`mobile` is a trait declared in C#, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
     )]
     public void A_stat_field_the_data_cant_mean_is_an_error(string stat, string error) =>
         Assert.Contains(error, Messages(Watched(stat), Severity.Error));
@@ -464,7 +464,7 @@ public sealed class TraitStatsTests
     }
 
     [Fact]
-    public void A_stat_field_on_a_words_stat_is_new_and_left_unset()
+    public void A_stat_field_on_a_traits_stat_is_new_and_left_unset()
     {
         var load = Watched("combatant.attack");
 
@@ -496,13 +496,13 @@ public sealed class TraitStatsTests
     [Theory]
     [InlineData(
         "mobile",
-        "`mobile` is a word: a level tunes a named trait by its name (decision 283), so a trait isn't named like a word; name it otherwise."
+        "`mobile` is a trait declared in C#: a level tunes a named trait by its name (decision 283), so a named trait isn't named like one; name it otherwise."
     )]
     [InlineData(
         "include",
-        "`include` is a key of its own in a block of words or a named trait: name the trait otherwise (a level tunes a trait by its name, decision 283)."
+        "`include` is a key of its own in a block of traits or a named trait: name the named trait otherwise (a level tunes a named trait by its name, decision 283)."
     )]
-    public void A_named_trait_isnt_named_like_a_word_or_a_reserved_key(string name, string error) =>
+    public void A_named_trait_isnt_named_like_a_trait_or_a_reserved_key(string name, string error) =>
         Assert.Contains(error, Messages(Load(Text() + $"\n    {name}: {{}}\n"), Severity.Error));
 
     [Fact]
@@ -576,7 +576,7 @@ public sealed class TraitStatsTests
         );
     }
 
-    private static WordKey<StatData> Key(GameData data)
+    private static TraitKey<StatData> Key(GameData data)
     {
         foreach (var (key, _) in data.Entry(data.Find<UnitEntry>("grunt")).Traits.Keyed<StatData>())
             return key;

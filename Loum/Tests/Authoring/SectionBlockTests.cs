@@ -113,10 +113,11 @@ public sealed class SectionBlockTests
     public void An_entry_whose_is_stays_in_its_section_holds_the_block_once_through_it()
     {
         // Template `a` is `b`: the block sits above `b`, once in the chain, so `b`'s own speed
-        // wins over it on `a` too and its modifier counts once.
+        // wins over it on `a` too and its modifier counts once (on calm, which the block includes:
+        // a modifier on a stat no template holds is left out, decision 307).
         var data = TestSims.Load(
             Base
-                + "\ntemplates:\n  traits: { mobile: { speed: 5 }, modifiers: [ { stat: calm.value, flat: 1 } ] }\n  types:\n    a: { is: b }\n    b: { traits: { mobile: { speed: 3 } } }\n"
+                + "\ntemplates:\n  traits: { include: [ calm ], mobile: { speed: 5 }, modifiers: [ { stat: calm.value, flat: 1 } ] }\n  types:\n    a: { is: b }\n    b: { traits: { mobile: { speed: 3 } } }\n"
         );
         var a = data.Find<TemplateEntry>("a");
         var tree = data.TraitTree(a);

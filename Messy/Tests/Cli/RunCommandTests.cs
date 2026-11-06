@@ -199,6 +199,40 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void A_run_says_how_many_warnings_left_something_out_and_runs_without_it()
+    {
+        // Decision 281: in a dev run, what doesn't bind is left out, said at start.
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"))
+                .Replace(
+                    "      modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value",
+                    "      modifiers: [ { stat: happiness.vlaue, flat: 5 } ]",
+                    StringComparison.Ordinal
+                );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "0");
+
+            Assert.Equal(0, code);
+            Assert.Contains(
+                lines,
+                static l =>
+                    l.EndsWith(
+                        "did you mean `happiness.value`? This modifier is left out (decision 281).",
+                        StringComparison.Ordinal
+                    )
+            );
+            Assert.Contains("1 warning(s): what each names is left out of this run (decision 281).", lines);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Events_print_none_when_a_linked_stat_goes_with_its_trait()
     {
         // Orcs start furious, so brutes gain berserk and its rage (decisions 299 and 305); a tick

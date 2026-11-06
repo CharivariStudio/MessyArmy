@@ -44,6 +44,9 @@ public sealed record Modifier
     /// <summary>Added to 100 % of it: a whole percent.</summary>
     public long Percent { get; }
 
+    /// <summary>Where it's written, for a warning once the data is linked (decision 307); nothing for a builder's.</summary>
+    internal SourceRange At { get; init; }
+
     /// <summary>The modifier as the data writes it, in sim units, the same on every machine: <c>hunger.value.decay percent 50</c>.</summary>
     public override string ToString() => Text(design: false);
 

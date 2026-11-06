@@ -268,10 +268,6 @@ public sealed class TraitStatsTests
 
     [Theory]
     [InlineData(
-        "include: [ plain ], plain: { stats: { value: { start: 1 } } }",
-        "`plain.value` has no stat to tune: `traits.plain` declares none, under `stats:` (decision 304)."
-    )]
-    [InlineData(
         "include: [ calm ], calm: { stats: { value: { start: 1, zones: {} } } }",
         "`zones` is `calm.value`'s, written where `calm` declares it: a tune writes its other fields (decisions 278 and 304)."
     )]
@@ -309,6 +305,26 @@ public sealed class TraitStatsTests
     )]
     public void A_tune_the_data_cant_mean_is_an_error_at_its_line(string traits, string error) =>
         Assert.Contains(error, Messages(Load(Text(shaman: traits)), Severity.Error));
+
+    [Fact]
+    public void A_tune_of_a_stat_its_trait_doesnt_declare_is_left_out_with_a_warning()
+    {
+        // Decision 306: it names nothing; the key it wrote gets no handle.
+        var load = Load(Text(shaman: "include: [ plain ], plain: { stats: { value: { start: 1 } } }"));
+
+        Assert.Equal(
+            [
+                "`plain.value` has no stat to tune: `traits.plain` declares none, under `stats:` (decision 304). This tune is left out (decision 281).",
+            ],
+            Messages(load, Severity.Warning)
+        );
+        var data = Loaded(load);
+        Assert.DoesNotContain(
+            "new(\"plain\", \"value\")",
+            ContentCode.Write(data, "Game.Baked", "test"),
+            StringComparison.Ordinal
+        );
+    }
 
     [Fact]
     public void A_start_no_level_writes_is_one_error_not_a_start_outside_the_bounds() =>
@@ -423,12 +439,6 @@ public sealed class TraitStatsTests
         "calm.value.decay",
         "`watched` reads a stat's value: write its trait and its name, as `hunger.value`, with no `.decay`, `.min` or `.max`."
     )]
-    [InlineData("calm.vaule", "`calm.vaule` isn't a stat: did you mean `calm.value`?")]
-    [InlineData("calm", "`calm` isn't a stat: a stat is named with its trait (decision 304): `calm.value`.")]
-    [InlineData(
-        "calm.decay",
-        "`calm.decay` isn't a stat: a stat's part comes after its name (decision 304), `calm.value.decay`."
-    )]
     [InlineData("\"calm.value\"", "`watched` is a stat, by its trait and its name: `hunger.value`.")]
     [InlineData(
         "mobile.speed",
@@ -436,6 +446,22 @@ public sealed class TraitStatsTests
     )]
     public void A_stat_field_the_data_cant_mean_is_an_error(string stat, string error) =>
         Assert.Contains(error, Messages(Watched(stat), Severity.Error));
+
+    [Theory]
+    [InlineData("calm.vaule", "`calm.vaule` isn't a stat: did you mean `calm.value`?")]
+    [InlineData("calm", "`calm` isn't a stat: a stat is named with its trait (decision 304): `calm.value`.")]
+    [InlineData(
+        "calm.decay",
+        "`calm.decay` isn't a stat: a stat's part comes after its name (decision 304), `calm.value.decay`."
+    )]
+    public void A_stat_field_naming_no_stat_its_trait_declares_is_left_unset_with_a_warning(string stat, string why)
+    {
+        var load = Watched(stat);
+
+        Assert.Equal([why + " This field is left out (decision 281)."], Messages(load, Severity.Warning));
+        var data = Loaded(load);
+        Assert.Null(data.Entry(data.Find<TemplateEntry>("a")).Watched); // decision 306: left unset
+    }
 
     [Fact]
     public void A_stat_field_on_a_words_stat_is_new_and_left_unset()

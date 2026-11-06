@@ -273,6 +273,9 @@ public abstract class WordShape
     /// </summary>
     internal abstract void BakeKey(TraitsData traits, WordBake bake, Ecs.Entity keyEntity, int key);
 
+    /// <summary>Leaves unset each of the word's stat fields in <paramref name="traits"/> naming a stat that didn't resolve (decision 306).</summary>
+    internal abstract void Unbind(TraitsData traits);
+
     /// <summary>Writes the word's values on one entry, if it writes the word, as lines of the dump under <paramref name="path"/>.</summary>
     internal abstract void Dump(TraitsData traits, string path, DataDump dump);
 
@@ -540,6 +543,33 @@ public sealed class WordShape<T> : WordShape
         {
             if (item.Key.Index == key)
                 bake.Run(Baker, in item.Data, keyEntity);
+        }
+    }
+
+    internal override void Unbind(TraitsData traits)
+    {
+        if (traits.Find<T>() is not { } word)
+            return;
+        // A field left unset isn't written any more: its chain's value applies (decision 292).
+        if (!word.Keyed)
+        {
+            var value = word.Value;
+            for (var f = 0; f < TypedFields.Count; f++)
+            {
+                if (TypedFields[f].Unbind(ref value))
+                    word.Written &= ~(1UL << f);
+            }
+            word.Value = value;
+            return;
+        }
+        var items = word.Items;
+        for (var i = 0; i < items.Length; i++)
+        {
+            for (var f = 0; f < TypedFields.Count; f++)
+            {
+                if (TypedFields[f].Unbind(ref items[i].Data))
+                    word.Unwrite(i, 1UL << f);
+            }
         }
     }
 

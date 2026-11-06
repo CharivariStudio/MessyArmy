@@ -64,9 +64,10 @@ internal sealed partial class ContentCode
                     throw new InvalidOperationException(refusal);
             }
         }
-        foreach (var key in data.Keys<StatData>())
+        var stats = data.Keys<StatData>();
+        for (var k = 0; k < stats.Count; k++)
         {
-            if (DataKeys.HandleRefusal(StatData.Word.Key, key, "stat") is { } refusal)
+            if (data.Declares(k) && DataKeys.HandleRefusal(StatData.Word.Key, stats[k], "stat") is { } refusal)
                 throw new InvalidOperationException(refusal);
         }
         var code = new ContentCode(data);
@@ -197,10 +198,17 @@ internal sealed partial class ContentCode
     }
 
     // `public static class Stats { public static class Hunger { ... Value ... } }` (decision 304):
-    // one handle per stat, nested by the named trait declaring it; none without stats.
+    // one handle per stat a named trait declares, nested by that trait; none without stats. A key
+    // only a left-out tune wrote (decision 306) has none.
     private static void WriteStatHandles(GameData data, StringBuilder text)
     {
-        var keys = data.Keys<StatData>();
+        List<string> keys = [];
+        var all = data.Keys<StatData>();
+        for (var k = 0; k < all.Count; k++)
+        {
+            if (data.Declares(k))
+                keys.Add(all[k]);
+        }
         if (keys.Count == 0)
             return;
         var word = StatData.Word.Key;

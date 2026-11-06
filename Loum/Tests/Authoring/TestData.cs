@@ -172,6 +172,9 @@ public partial struct StockData
 
     [Count]
     public NameMap? Grades;
+
+    // A stat a word's field names, as a section's can (decision 306: left unset when it names none).
+    public Stat? Watched;
 }
 
 // A shared state a word bakes (decision 42): one value on the prefab, which play may change for

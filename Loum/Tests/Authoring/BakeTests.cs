@@ -656,7 +656,17 @@ public sealed class BakeTests
     {
         // Decision 304: the load says it at the stat; data built by hand meets it at the bake.
         var builder = Started();
-        builder.Keys<StatData>(["calm.calm"]);
+        var traits = builder.Section<TraitEntry>(["calm"]);
+        var stats = builder.Keys<StatData>(["calm.calm"]);
+        builder.Entry(
+            traits[0],
+            new TraitEntry
+            {
+                Traits = builder.Traits([
+                    builder.Keyed([(stats[0], new StatData { Start = 1 }, StatData.Bit(nameof(StatData.Start)))]),
+                ]),
+            }
+        );
         var data = builder.Build();
 
         Assert.Equal(

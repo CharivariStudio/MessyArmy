@@ -150,8 +150,9 @@ public sealed class GameData
         var wordKeys = new Dictionary<Type, WordKeys>();
         foreach (var word in shapes.Words)
             wordKeys.Add(word.Type, word.NumberKeys(reader.TraitsOf(word)));
-        foreach (var (stat, at) in reader.Stats)
-            ResolveStat(stat, at, wordKeys, diagnostics);
+        var declared = DeclaredStats(tables, reader, wordKeys[typeof(StatData)]);
+        foreach (var (stat, at, leftOut) in reader.Stats)
+            ResolveStat(stat, at, leftOut, wordKeys, declared, diagnostics);
 
         var data = new GameData(
             game,
@@ -177,11 +178,12 @@ public sealed class GameData
                             .ToArray()
                 ),
         };
+        data.Unbind();
         data.ReportCycles(diagnostics);
         data.CheckTraitNames(diagnostics);
         data.BindTunes(diagnostics);
         data.GuardLinkedReads(diagnostics);
-        data.ExpandIncludes(diagnostics.Error);
+        data.ExpandIncludes(diagnostics.Error, diagnostics.Warning);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
         {
@@ -230,18 +232,21 @@ public sealed class GameData
     }
 
     // Decisions 276 and 304: a stat is named by its trait and its own name, a key of `stats`;
-    // anything else is an error at its line, with the stats its trait declares.
+    // anything else doesn't bind (decisions 281 and 306), a warning at its line with the stats its
+    // trait declares, `leftOut` what it was in.
     private static void ResolveStat(
         Stat stat,
         SourceRange at,
+        string? leftOut,
         Dictionary<Type, WordKeys> wordKeys,
+        HashSet<string> declaredStats,
         Diagnostics diagnostics
     )
     {
         var names = wordKeys[typeof(StatData)].Names;
         for (var i = 0; i < names.Count; i++)
         {
-            if (names[i] == stat.Key)
+            if (names[i] == stat.Key && declaredStats.Contains(names[i]))
             {
                 stat.Resolve(StatData.Word, i);
                 return;
@@ -251,7 +256,7 @@ public sealed class GameData
         var trait = dot < 0 ? stat.Key : stat.Key[..dot];
         var declared = names
             .AsValueEnumerable()
-            .Where(n => n.StartsWith($"{trait}.", StringComparison.Ordinal))
+            .Where(n => declaredStats.Contains(n) && n.StartsWith($"{trait}.", StringComparison.Ordinal))
             .ToArray();
         var listed = declared.AsValueEnumerable().Select(static n => $"`{n}`").JoinToString(", ");
         var rest = dot < 0 ? null : stat.Key[(dot + 1)..];
@@ -262,7 +267,29 @@ public sealed class GameData
                 ? $"a stat's part comes after its name (decision 304), `{declared[0]}.{rest}`."
             : Suggestions.Closest(stat.Key, declared) is { } suggestion ? $"did you mean `{suggestion}`?"
             : $"`{trait}` declares {listed}.";
-        diagnostics.Error(at, $"`{stat}` isn't a stat: {why}");
+        if (leftOut is null)
+            diagnostics.Error(at, $"`{stat}` isn't a stat: {why}"); // a required field: nothing to fall back on (decision 306)
+        else
+            diagnostics.Warning(at, $"`{stat}` isn't a stat: {why} {leftOut} is left out (decision 281).");
+    }
+
+    // Decision 304: the stats named traits declare, by key: a key only a tune wrote isn't one (a
+    // tune of a stat its trait doesn't declare is left out, decision 306), so nothing names it.
+    private static HashSet<string> DeclaredStats(IReadOnlyList<SectionTable> tables, DataReader reader, WordKeys keys)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
+        var traits = tables.AsValueEnumerable().First(static t => t.Shape.Type == typeof(TraitEntry));
+        for (var t = 0; t < traits.Keys.Count; t++)
+        {
+            if (reader.EntryTraits.GetValueOrDefault((typeof(TraitEntry), t))?.Find<StatData>() is not { } stats)
+                continue;
+            foreach (var (key, _) in stats.Items)
+            {
+                if (TraitOfStat(keys.Names[key.Index]) == traits.Keys[t])
+                    declared.Add(keys.Names[key.Index]);
+            }
+        }
+        return declared;
     }
 
     // Decision 285: a section's own block, read as its entries' words are. Decision 291: named traits
@@ -397,10 +424,11 @@ public sealed class GameData
                         .Where((n, key) => traitTable.TryIndex(traitName, out var t) && Declared(t, key) is not null)
                         .Select(static n => $"`{n}`")
                         .JoinToString(", ");
-                    diagnostics.Error(
+                    diagnostics.Warning(
                         at,
-                        $"`{name}` has no stat to tune: `traits.{traitName}` declares {(listed.Length == 0 ? "none" : listed)}, under `{StatData.Word.Key}:` (decision 304)."
+                        $"`{name}` has no stat to tune: `traits.{traitName}` declares {(listed.Length == 0 ? "none" : listed)}, under `{StatData.Word.Key}:` (decision 304). This tune is left out (decision 281)."
                     );
+                    unbound.Add(stats.Items[k].Key.Index); // decision 306: it names nothing
                     continue;
                 }
                 // Decision 286: a stat's zones are set on its bounds, so a tune leaves them be.
@@ -524,6 +552,14 @@ public sealed class GameData
         return granted;
     }
 
+    /// <summary>
+    /// True when a named trait declares the stat keyed <paramref name="key"/> (decision 304): not a
+    /// tune's key alone, which a tune of a stat no trait declares leaves among the keys (decision 306).
+    /// </summary>
+    internal bool Declares(int key) =>
+        _tables[typeof(TraitEntry)].TryIndex(TraitOfStat(KeyNames(StatData.Word)[key]), out var trait)
+        && Declared(trait, key) is not null;
+
     /// <summary>The keys of the stats a named trait declares (decision 304), in the keys' order.</summary>
     internal List<int> DeclaredStats(int trait)
     {
@@ -594,6 +630,26 @@ public sealed class GameData
             }
         }
         return guards;
+    }
+
+    // Decisions 281 and 306: what names a stat that didn't resolve (said where it's written) is
+    // left out: a section's or a word's stat field left unset (a word's no longer written, so its
+    // chain's value applies), a block's modifier, a `while` whose threshold or grant names one, whole.
+    private void Unbind()
+    {
+        foreach (var table in _ordered)
+            table.Unbind();
+        foreach (var (_, _, own) in WrittenBlocks())
+        {
+            foreach (var word in Words)
+                word.Unbind(own);
+            own.Modifiers.RemoveAll(static m => m.Stat.Shape is null);
+            own.Whiles.RemoveAll(static rule =>
+                rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
+                || rule.Grants.AsValueEnumerable()
+                    .Any(static g => g.Traits.Modifiers.AsValueEnumerable().Any(static m => m.Stat.Shape is null))
+            );
+        }
     }
 
     /// <summary>A stat's trait, by the stat's key (decision 304): <c>hunger</c> for <c>hunger.value</c>.</summary>
@@ -1032,25 +1088,30 @@ public sealed class GameData
     /// traits writing the same field, an include coming back to its trait, a word an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
     /// include; a zone's trait holding a word a unit can't gain in play (decision 154) is one at
-    /// its zone. A <c>while</c> on a stat naming none is left out first (an error, reported when
-    /// its stat was resolved); each <c>while</c>'s grants are expanded as a
+    /// its zone. A <c>while</c> on a stat naming none is left out first (said when its stat was
+    /// resolved), then what no holder can ever have (<see cref="CheckHolders"/>, decision 307);
+    /// each <c>while</c>'s grants are expanded as a
     /// block, and <see cref="CheckWhiles"/> checks ranges of zones, grants and cycles through
     /// <c>while</c>s. A section's own block (decision 285) is expanded as an entry's, then folded
     /// into each entry of the section below the entry's own level, once in a chain. Then each
     /// entry's held words are merged over its chain (decision 294), a required field no level
     /// writes being an error once at its place. Once every word's keys are numbered.
     /// </summary>
-    internal void ExpandIncludes(Action<SourceRange, string> error)
+    /// <param name="error">Where an error goes: the loader's diagnostics, or the builder's throw.</param>
+    /// <param name="unbound">Where what doesn't bind goes (decision 281): the loader's warnings; the error's when null.</param>
+    internal void ExpandIncludes(Action<SourceRange, string> error, Action<SourceRange, string>? unbound = null)
     {
         LinkZones(error);
-        // A threshold whose stat names none is an error, reported: left out, so what follows reads
-        // only resolved stats on data with errors too.
+        // A threshold whose stat names none was said and left out at load (Unbind); data with
+        // errors, which never loads, may still hold one: left out, so what follows reads only
+        // resolved stats.
         foreach (var block in OrderedBlocks())
         {
             block.Whiles.RemoveAll(static rule =>
                 rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
             );
         }
+        CheckHolders(unbound ?? error);
         var traitTable = _tables[typeof(TraitEntry)];
         // A zone's trait is held only through its zone: included, a unit would have it in any zone.
         foreach (var (_, _, own) in WrittenBlocks())
@@ -1909,26 +1970,192 @@ public sealed class GameData
             .AsValueEnumerable()
             .Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISpawnData<>));
 
+    // Decision 307: a threshold on a stat, a condition's scope and a modifier's stat are judged
+    // over every unit the block holding them reaches (Holders): when none can ever hold the stat,
+    // from its data or gaining its trait in play, nor have the level, the item doesn't bind, said
+    // and left out (decision 281), the `while` whole, the modifier alone. A block no unit holds
+    // isn't judged, as a named trait nothing includes isn't checked (decision 292).
+    private void CheckHolders(Action<SourceRange, string> unbound)
+    {
+        // A `while` left out may be the only one granting a linked trait (decision 305): the
+        // `while`s again, with what can still be gained, until none goes; then the modifiers.
+        SortedSet<int> anywhere;
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains;
+        bool removed;
+        do
+        {
+            anywhere = Gainable();
+            gains = Gains(anywhere);
+            removed = false;
+            foreach (var (section, index, own) in WrittenBlocks())
+            {
+                var holders = Holders(section, index, anywhere, prefabs: true);
+                if (holders.Count == 0)
+                    continue;
+                var who = HoldersText(section, index);
+                removed |= own.Whiles.RemoveAll(rule => Unbound(rule, holders, who, gains, unbound)) > 0;
+            }
+        } while (removed);
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            var holders = Holders(section, index, anywhere, prefabs: true);
+            if (holders.Count == 0)
+                continue;
+            var who = HoldersText(section, index);
+            own.Modifiers.RemoveAll(modifier =>
+            {
+                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, modifier.Stat, gains)))
+                    return false;
+                unbound(
+                    modifier.At,
+                    $"`{modifier.Text(design: true)}`: `{modifier.Stat}` is on no unit {who}: it can never apply (decision 307). This modifier is left out (decision 281)."
+                );
+                return true;
+            });
+        }
+    }
+
+    // Decision 307 on one `while`: true, said, when a threshold or a scope of its condition, or a
+    // modifier its grant gives its subject, can never hold on any of its holders.
+    private bool Unbound(
+        WhileRule rule,
+        List<Holder> holders,
+        string who,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        Action<SourceRange, string> unbound
+    )
+    {
+        var text = rule.Text(this, design: true);
+        foreach (var op in rule.When)
+        {
+            if (
+                op.Code is ConditionCode.AtLeast or ConditionCode.Below
+                && op.Scope is null or { Kind: WhileScope.ScopeKind.Self }
+                && op.Threshold.Stat is { Shape: not null } stat
+                && !holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains))
+            )
+            {
+                unbound(
+                    rule.At,
+                    $"`{text}`: `{stat}` is on no unit {who}: this threshold can never be true (decision 220). {DataReader.LeftOutWhile} is left out (decision 281)."
+                );
+                return true;
+            }
+            if (
+                op.Scope is { Kind: WhileScope.ScopeKind.Relative, Section: { } level } scope
+                && !holders.AsValueEnumerable().Any(h => ChainHas(h.Entry, level))
+            )
+            {
+                unbound(
+                    rule.At,
+                    $"`{text}`: no unit {who} has a `{scope.Text(this)}` (decision 241): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
+                );
+                return true;
+            }
+        }
+        foreach (var grant in rule.Grants)
+        {
+            if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                continue; // another receiver: not evaluated yet (decision 242)
+            foreach (var modifier in grant.Traits.Modifiers)
+            {
+                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, modifier.Stat, gains)))
+                    continue;
+                unbound(
+                    rule.At,
+                    $"`{text}`: its grant's `{modifier.Text(design: true)}` is on a stat no unit {who} holds, `{modifier.Stat}`: it can never apply (decision 307). {DataReader.LeftOutWhile} is left out (decision 281)."
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Decision 305: each linked trait, with the entries whose units can gain it in play: those
+    // holding a `while` that grants it to its subject.
+    private Dictionary<int, HashSet<(Type Section, int Index)>> Gains(SortedSet<int> anywhere)
+    {
+        var gains = new Dictionary<int, HashSet<(Type, int)>>(); // looked up only (D2)
+        var linked = LinkedTraits();
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            foreach (var rule in own.Whiles)
+            {
+                var granted = new SortedSet<int>();
+                foreach (var grant in rule.Grants)
+                {
+                    if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                        continue;
+                    foreach (var (trait, _) in grant.Traits.Includes)
+                        Reach(trait, granted);
+                }
+                granted.IntersectWith(linked);
+                if (granted.Count == 0)
+                    continue;
+                var holders = Holders(section, index, anywhere, prefabs: true);
+                foreach (var trait in granted)
+                {
+                    if (!gains.TryGetValue(trait, out var entries))
+                        gains.Add(trait, entries = []);
+                    foreach (var holder in holders)
+                        entries.Add(holder.Entry);
+                }
+            }
+        }
+        return gains;
+    }
+
+    // A unit of the holder's entry holds the stat: its chain includes the stat's trait, or it can
+    // gain that trait in play (decision 305).
+    private bool HoldsStat(Holder holder, Stat stat, Dictionary<int, HashSet<(Type Section, int Index)>> gains)
+    {
+        if (stat.Shape is null || !_tables[typeof(TraitEntry)].TryIndex(TraitOfStat(stat.Key), out var trait))
+            return true; // a stat naming none: said where it's written, and left out
+        return holder.Traits.Contains(trait)
+            || (gains.TryGetValue(trait, out var entries) && entries.Contains(holder.Entry));
+    }
+
+    // The entry's chain has an entry of `section`: a unit of it has that level (decision 241).
+    private bool ChainHas((Type Section, int Index) entry, Type section)
+    {
+        (Type Section, int Index)? at = entry;
+        for (var steps = 0; at is { } level && steps <= _links.Count; steps++)
+        {
+            if (level.Section == section)
+                return true;
+            at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
+        }
+        return false;
+    }
+
+    // Who can hold a block, as a message names them: those with a named trait, those below a
+    // section's own block (decision 285), those below an entry.
+    private string HoldersText(Type section, int index) =>
+        section == typeof(TraitEntry) ? $"with `{KeyAt(section, index)}`"
+        : index < 0 ? $"below `{AllOf(section)}`"
+        : $"below `{KeyAt(section, index)} ({Shape(section).Key})`";
+
     // An entry that can hold a `while`, with its chain's traits (what a grant of them adds nothing to).
     private readonly record struct Holder((Type Section, int Index) Entry, SortedSet<int> Traits);
 
     // The entries that can hold a `while` written in the block of `section`'s `index`, of the
-    // sections whose entries are things in the world (a template is never one): those below that
-    // entry (any of the section's, for its own block at -1), or whose chain includes that named
-    // trait (every one, when a unit can gain it in play).
-    private List<Holder> Holders(Type section, int index, SortedSet<int> anywhere)
+    // sections whose entries are things in the world (a template is never one), or with
+    // `prefabs` of every section with prefabs (decision 307: anything spawned from one can hold
+    // it): those below that entry (any of the section's, for its own block at -1), or whose
+    // chain includes that named trait (every one, when a unit can gain it in play).
+    private List<Holder> Holders(Type section, int index, SortedSet<int> anywhere, bool prefabs = false)
     {
         var holders = new List<Holder>();
         foreach (var table in _ordered)
         {
-            if (!Spawns(table.Shape.Type))
+            if (prefabs ? table.Shape.Single || table.Shape.Type == typeof(TraitEntry) : !Spawns(table.Shape.Type))
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {
                 var traits = new SortedSet<int>();
                 var below = false;
                 (Type Section, int Index)? at = (table.Shape.Type, i);
-                while (at is { } level)
+                for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle, reported, ends
                 {
                     below |= level == (section, index) || (index < 0 && level.Section == section);
                     foreach (var (trait, _) in OwnTraitsOf(level.Section, level.Index)?.Includes ?? [])
@@ -2001,7 +2228,7 @@ public sealed class GameData
         foreach (var sw in Switches(op))
         {
             if (sw.Stat.Shape is null)
-                continue; // a stat naming none: an error at load, nothing to read
+                continue; // a stat naming none: said and left out at load, nothing to read
             // The holder's chain's own value modifiers on the stat, then what the grants add.
             long baseFlat = 0,
                 basePercent = 0;

@@ -236,10 +236,10 @@ stat, by a `flat` amount or a `percent`:
 - Modifiers add up, from the unit itself, its faction, its family and every trait included,
   each trait counted once: `value = (base + all flats) × (100 + all percents) / 100`, the
   percents never below -100.
-- A stat its trait doesn't declare (`hunger.vlaue`, or `hunger` alone) is an error, with the
-  stats the trait declares. A trait the data doesn't have yet (`awareness.value`) is listed by
-  `check` as not implemented yet, and does nothing. A word declares no stat: `mobile.speed` is
-  an error.
+- A stat its trait doesn't declare (`hunger.vlaue`, or `hunger` alone) doesn't bind: a warning
+  with the stats the trait declares, the modifier left out (section 6). A trait the data doesn't
+  have yet (`awareness.value`) is listed by `check` as not implemented yet, and does nothing. A
+  word declares no stat: `mobile.speed` is an error.
 
 ### A trait's stats, and their zones
 
@@ -582,11 +582,32 @@ The checker reads all the data and lists everything it finds, each with its file
 | Color  | Kind    | Meaning                                                            |
 |--------|---------|--------------------------------------------------------------------|
 | red    | error   | the game can't work around it: fix it                              |
-| yellow | warning | worth a look                                                       |
+| yellow | warning | something that doesn't bind, left out: the game runs without it    |
 | blue   | new     | a word with no code yet: the developer's to-do (section 5)         |
 
 Errors are things like a missing required field, a wrong type, a value that doesn't convert
 (`0.33s`), the same id twice, or a chain that loops. Data with errors never starts a game.
+
+**What doesn't bind is left out, with a warning.** A name that leads nowhere, where the game can
+do without it, is set aside: the item it's in is left out, and the warning says which. The game
+still starts, without it:
+
+- an `include` naming no trait: that entry of the list;
+- a modifier on a stat its trait doesn't declare (`hunger.vlaue`): that modifier;
+- a `while` whose condition or grant names nothing (`has: stravng`, `include: [ furry ]`): the
+  whole `while`, never part of its condition;
+- a key of an id map naming no entry (`recruits: { gruntt: 3 }`): that key;
+- an optional field naming nothing (`watched: calm.vaule`): left unset;
+- a tune of a trait the level doesn't have (section 2);
+- a threshold or a modifier on a stat no unit the block reaches can ever hold, or a `scope` none
+  of them has (a skeleton's modifier on `hunger.value`): judged over every unit the block
+  reaches, a named trait's includers, or any unit when a `while` can give that trait; a block no
+  unit holds isn't judged;
+- a threshold on a stat a `while` grants, read where its trait isn't sure (section 2).
+
+An `is` naming nothing stays an error (the entry would lose its whole chain), as does a required
+field. A name the data doesn't have *at all*, an unknown word or a trait not written yet
+(`builder.rate`), is **new**, not a warning: something planned.
 
 **The commands.** Run these from the repository folder after every edit:
 
@@ -601,8 +622,10 @@ traits' stats and zones among them; every other section and word is on that list
 comes (the old checker, which read them, retired when sections moved under `types:`).
 
 **The build checks it too.** Building the game (`dotnet build`, or Build in Rider) runs the same
-checks before it compiles: an error *or a warning* in the data fails the build, with a link to
-its line, so data with a warning never ships. A new word doesn't: it only shows in the build log.
+checks before it compiles, each with a link to its line. An error fails every build. A warning
+fails a **Release** build only: a Debug build lists it and passes, and a dev game runs without
+what it left out (`run` says how many at start), while CI, which builds Release, goes red, so
+data with a warning never ships. A new word fails nothing: it only shows in the build log.
 
 > **Coming soon**
 >

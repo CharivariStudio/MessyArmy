@@ -79,12 +79,15 @@
       <Output TaskParameter="ExitCode" PropertyName="_LoumBakeExit" />
       <Output TaskParameter="ConsoleOutput" ItemName="_LoumBakeOutput" />
     </Exec>
-    <Delete Condition="'$(_LoumBakeExit)' != '' and '$(_LoumBakeExit)' != '0'" Files="$(_LoumBakeStamp)" />
-    <Touch Condition="'$(_LoumBakeExit)' == '0' and '$(DesignTimeBuild)' != 'true'" Files="$(_LoumBakeStamp)"
-           Time="$(_LoumBakeStart)" AlwaysCreate="true" />
     <PropertyGroup>
       <_LoumBakeSaidWhy>@(_LoumBakeOutput->Contains(' LOUMDATA: '))</_LoumBakeSaidWhy>
     </PropertyGroup>
+    <Delete Condition="'$(_LoumBakeExit)' != '' and '$(_LoumBakeExit)' != '0'" Files="$(_LoumBakeStamp)" />
+    <!-- A bake that said something (a warning a Debug build lets pass, decision 281) isn't stamped:
+         the next build bakes again and lists it again, until it's fixed. -->
+    <Delete Condition="$(_LoumBakeSaidWhy.Contains('True'))" Files="$(_LoumBakeStamp)" />
+    <Touch Condition="'$(_LoumBakeExit)' == '0' and '$(DesignTimeBuild)' != 'true' and !$(_LoumBakeSaidWhy.Contains('True'))"
+           Files="$(_LoumBakeStamp)" Time="$(_LoumBakeStart)" AlwaysCreate="true" />
     <Error Condition="'$(_LoumBakeExit)' != '' and '$(_LoumBakeExit)' != '0' and !$(_LoumBakeSaidWhy.Contains('True'))"
            Text="The bake crashed (exit code $(_LoumBakeExit)): its output, the stack trace included, is in the build log (`dotnet build -v n`)." />
   </Target>

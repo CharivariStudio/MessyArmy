@@ -238,57 +238,83 @@ public sealed class TemplateReadsTests
     }
 
     // The text with a `while` in the templates' own block (decision 285): template `a` holds it, no unit does.
-    private static GameData WithTemplatesWhile(string item) =>
-        TestSims.Load(
-            Text.Replace("BRUTE", "", StringComparison.Ordinal)
-                .Replace("ORC", "", StringComparison.Ordinal)
-                .Replace("WATCH", "", StringComparison.Ordinal)
-                .Replace("SAGE", ", mark", StringComparison.Ordinal)
-                .Replace(
-                    "templates:\n  types:",
-                    $"templates:\n  traits: {{ while: [ {item} ] }}\n  types:",
-                    StringComparison.Ordinal
-                )
-        );
+    private static string WithTemplatesWhile(string item) =>
+        Text.Replace("BRUTE", "", StringComparison.Ordinal)
+            .Replace("ORC", "", StringComparison.Ordinal)
+            .Replace("WATCH", "", StringComparison.Ordinal)
+            .Replace("SAGE", ", mark", StringComparison.Ordinal)
+            .Replace(
+                "templates:\n  types:",
+                $"templates:\n  traits: {{ while: [ {item} ] }}\n  types:",
+                StringComparison.Ordinal
+            );
 
-    [Fact]
-    public void A_scope_no_holder_of_a_sections_block_reaches_is_an_error_naming_the_block()
+    // Decision 307: what the data says doesn't bind, and the data loaded without it.
+    private static (string[] Warnings, GameData Data) Unbound(string text)
     {
-        var data = WithTemplatesWhile("{ when: { has: serene, scope: faction }, grants: { include: [fear] } }");
-
-        var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
-
-        Assert.EndsWith(
-            "no unit below `all templates` has a `faction` (decision 241): this condition can never be true.",
-            error.Message,
-            StringComparison.Ordinal
+        var load = GameData.Load(
+            [("data.yaml", text)],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+        Assert.NotNull(load.Data);
+        return (
+            [
+                .. load
+                    .Diagnostics.AsValueEnumerable()
+                    .Where(static d => d.Severity == Severity.Warning)
+                    .Select(static d => d.Message),
+            ],
+            load.Data
         );
     }
 
     [Fact]
-    public void A_threshold_no_holder_of_a_sections_block_has_is_an_error_naming_the_block()
+    public void A_scope_no_holder_of_a_sections_block_reaches_is_left_out_naming_the_block()
     {
-        var data = WithTemplatesWhile("{ when: { stat: calm.value, at_least: 50 }, grants: { include: [fear] } }");
+        var (warnings, data) = Unbound(
+            WithTemplatesWhile("{ when: { has: serene, scope: faction }, grants: { include: [fear] } }")
+        );
 
-        var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
+        Assert.Equal(
+            [
+                "`when { has: serene, scope: faction }`: no unit below `all templates` has a `faction` (decision 241): this condition can never be true. This `while` is left out (decision 281).",
+            ],
+            warnings
+        );
+        Assert.Null(data.BlockOf(typeof(TemplateEntry))?.Whiles.AsValueEnumerable().FirstOrDefault());
+        using var sim = New(data, sages: 1, scouts: 0);
+    }
 
-        Assert.EndsWith(
-            "`calm.value` is on no unit below `all templates`: this threshold can never be true (decision 220).",
-            error.Message,
-            StringComparison.Ordinal
+    [Fact]
+    public void A_threshold_no_holder_of_a_sections_block_has_is_left_out_naming_the_block()
+    {
+        var (warnings, _) = Unbound(
+            WithTemplatesWhile("{ when: { stat: calm.value, at_least: 50 }, grants: { include: [fear] } }")
+        );
+
+        Assert.Equal(
+            [
+                "`when { stat: calm.value, at_least: 50 }`: `calm.value` is on no unit below `all templates`: this threshold can never be true (decision 220). This `while` is left out (decision 281).",
+            ],
+            warnings
         );
     }
 
     [Fact]
-    public void A_scope_no_holder_reaches_is_an_error_when_the_sim_is_built()
+    public void A_scope_no_holder_reaches_is_left_out_naming_the_trait_carrying_it()
     {
         // Only template `a` carries `watch`: no holder has a faction.
-        var data = Load(watch: While("{ has: serene, scope: faction }", "include: [mark]"), sage: "");
+        var (warnings, _) = Unbound(
+            Text.Replace("BRUTE", "", StringComparison.Ordinal)
+                .Replace("ORC", "", StringComparison.Ordinal)
+                .Replace("WATCH", While("{ has: serene, scope: faction }", "include: [mark]"), StringComparison.Ordinal)
+                .Replace("SAGE", "", StringComparison.Ordinal)
+        );
 
-        var error = Assert.Throws<InvalidOperationException>(() => New(data, sages: 1, scouts: 0));
-
-        Assert.Contains("has a `faction` (decision 241)", error.Message);
-        Assert.Contains("with `watch`", error.Message);
+        var warning = Assert.Single(warnings);
+        Assert.Contains("has a `faction` (decision 241)", warning, StringComparison.Ordinal);
+        Assert.Contains("with `watch`", warning, StringComparison.Ordinal);
     }
 
     [Theory]

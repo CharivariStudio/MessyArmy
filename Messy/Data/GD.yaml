@@ -28,6 +28,11 @@
 #   has, through its own `include` or a level above's: `hunger: { stats: { value: { decay: ...
 #   } } }`, merged field by field (decision 283). A tune of a trait the level doesn't have is left out,
 #   with a warning (decision 281). A named trait isn't named like a word.
+# - What doesn't bind is left out with a warning (decisions 281, 306 and 307): a name leading
+#   nowhere (an include, a condition's or a grant's trait or entry, a stat a trait doesn't
+#   declare, an id map's key, an optional field) and a modifier, threshold or scope no unit the
+#   block reaches can ever have. A Debug build lists it and runs without it; Release fails. `is`
+#   and required fields naming nothing stay errors; a trait not written yet is new.
 # - `is: id` is inheritance: a unit is a faction, a faction is a family, a resource is a
 #   category, a request is a template.
 #   Families, factions, units, categories and resources are linked at runtime (Parent chain): a

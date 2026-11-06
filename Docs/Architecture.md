@@ -2503,7 +2503,11 @@ back into C# everywhere.
   wrong shape, a value that doesn't convert exactly, a cycle, two included traits writing one
   field as decision 165 has it), and "new" stays a message (decision 169). Set aside: an info in
   Debug and a warning in Release (easier to miss in Debug) and a warning failing every build, as
-  decision 116 had it (no Debug build until every warning is fixed).
+  decision 116 had it (no Debug build until every warning is fixed). Built in d1-5: checked on our
+  SDK, `MSBuildWarningsNotAsErrors` doesn't win over an explicit `MSBuildWarningsAsErrors`, so
+  `Messy.Content` lists `LOUMDATA` there in Release only, a Debug build listing the warning and
+  passing (the global `TreatWarningsAsErrors` reaching the C# compiler only, as decision 124
+  found); `run` prints the count of warnings after them, and goes on without what they left out.
 - **A linked stat's zone is left when its trait goes, and its exit hook fires** (decided
   2026-11-05, decision 282; d1's sixth question). When a trait carrying a stat with zones goes, the
   unit leaves the zone it was in: the zone's trait goes with its modifiers, and `on_exit_<zone>`
@@ -2888,13 +2892,23 @@ back into C# everywhere.
   words, an `include` entry, a modifier, a `while` whose condition or grant names nothing (whole),
   a tune; on an entry, an id map's key (`recruits: { gruntt: 3 }`, the key alone) and an optional
   field (`watched: calm.vaule`, left unset). A stat path naming a trait the data doesn't have
-  (`awareness.value`) is a dangling reference, not new: since decision 301 a path starts with a
-  named trait, never a word, while an unknown key in a block (`hungr: {...}`) stays new, as it may
-  be a word with no code. `is` stays an error, since dropping it would change what the entry is (a
+  stays new (decision 308, amending this one's first answer). `is` stays an error, since dropping it would change what the entry is (a
   grunt of no faction, none of its family's needs), and so does a required field, with nothing to
   fall back on. Set aside: block items only (decision 281's list as written: a typo in `recruits`
   still blocking the whole dev game) and everything, `is` included (a dev game running with units
-  that lost their chain).
+  that lost their chain). Built in d1-5: `DataReader.Unbound` says it, `{message} This modifier is
+  left out (decision 281).`, each item naming what it leaves out: `This include`, `This key`,
+  `This field`, `This modifier`, and the whole `This while` for a condition or a grant naming
+  nothing (a grant's include too, never a partial grant). A stat that doesn't resolve once every
+  key is known (`hunger.vlaue`, `hunger` alone) is said then, and what names it taken out
+  (`GameData.Unbind`): a section's or a word's stat field left unset, a block's modifier, a
+  `while` whose threshold or grant names it. An unknown section (`fations.goblin`) or scope word
+  stays an error: those are code's names, not the data's. A tune of a stat its trait doesn't
+  declare is `This tune`, and a stat resolves only against the stats named traits declare, so
+  the key that tune wrote is no stat to name, and the bake writes it no handle. A required stat field naming no stat stays an error, and one
+  naming something with no code yet is one too, saying so. A field left unset isn't
+  written (a word's bit cleared), so its chain's value applies (decision 292), and a grant
+  modifier whose path is new leaves its `while` out too, never a partial grant.
 - **What no unit a block reaches can ever hold doesn't bind, said at load** (decided 2026-11-06,
   decision 307; d1-5's second question; moves decisions 220's and 241's checks from the sim's
   start to the load, and builds decision 281's "a modifier on a stat its owner can never hold"). A
@@ -2906,7 +2920,30 @@ back into C# everywhere.
   longer does nothing in silence, and a threshold typo no longer stops a dev game from starting;
   a baked build is checked at the bake. Set aside: modifiers at load and thresholds and scopes
   left to the sim's start (two places and two outcomes for one kind of mistake) and leaving it
-  as it was (a modifier on a missing stat silent).
+  as it was (a modifier on a missing stat silent). Built in d1-5: `GameData.CheckHolders`, in
+  `ExpandIncludes` once the zones are linked and before the includes are expanded: a block's
+  holders are the entries with prefabs whose chain holds it (a template spawned by hand can hold
+  a `while`, as the sim's check had it), every one when a `while` or a zone can give its named
+  trait; a holder holds a stat when its chain includes the stat's trait, or a `while` it holds
+  can grant it (decision 305). A block no entry holds isn't judged, as a named trait nothing
+  includes isn't checked (decision 292). A grant's modifier no holder can use leaves its `while`
+  out, as a grant naming nothing does (decision 306). The `while`s are judged again until none goes,
+  what can be gained recomputed each time: one left out may be the only grant of a linked trait,
+  and then what reads that trait's stat goes too; the modifiers are judged last. The builder
+  throws on the same items. The sim's checks at its start (`CheckThresholdStats`, `CheckScopes`)
+  went. A Debug bake that printed a warning isn't stamped, so the next build bakes and lists it
+  again until it's fixed.
+- **A stat path whose first part names nothing yet stays new** (decided 2026-11-06, decision 308;
+  d1-5's third question; amends decision 306, which had it unbound). `builder.rate`,
+  `explorer.reveal_radius` and a typo `hungr.value` are new, the closest name as a hint: a first
+  part the data doesn't have yet is something planned, the developer's or the designer's to-do,
+  as an unknown key in a block is (decision 76). Only a trait the data has naming a stat it
+  doesn't declare (`hunger.vlaue`, `hunger` alone, `hunger.decay`) doesn't bind (decision 281).
+  `GD.yaml` uses such paths on what isn't written yet (three `builder.rate`, one
+  `explorer.reveal_radius`), which decision 306's first answer would have made warnings, failing
+  Release. Set aside: new only when the first part is written somewhere as a key (a path's
+  verdict hanging on a key elsewhere in the data) and unbound as decided first (Release failing
+  on `GD.yaml` until those paths go).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

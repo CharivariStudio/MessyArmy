@@ -5,8 +5,10 @@
 
   <PropertyGroup>
     <RootNamespace>Messy.Content</RootNamespace>
-    <!-- A data warning fails the build, as a C# warning does (decisions 116 and 124). -->
-    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);LOUMDATA</MSBuildWarningsAsErrors>
+    <!-- A data warning fails a Release build, as a C# warning does (decisions 116 and 124); in
+         Debug it's listed and the build passes, what doesn't bind left out (decision 281). Listed
+         as an error in Release only: MSBuildWarningsNotAsErrors doesn't win over this list. -->
+    <MSBuildWarningsAsErrors Condition="'$(Configuration)' != 'Debug'">$(MSBuildWarningsAsErrors);LOUMDATA</MSBuildWarningsAsErrors>
     <LoumBakeCli>$(MSBuildThisFileDirectory)../Cli/Messy.Cli.csproj</LoumBakeCli>
     <LoumBakeWorkingDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))</LoumBakeWorkingDirectory>
     <LoumBakeData>Messy/Data</LoumBakeData>

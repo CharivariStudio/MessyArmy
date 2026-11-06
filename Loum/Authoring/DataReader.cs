@@ -32,6 +32,9 @@ internal abstract class SectionTable
     /// <summary>Runs the game's <c>Check</c> on one entry, if it declares one (decision 94).</summary>
     public abstract void RunCheck(int index, DataCheck check);
 
+    /// <summary>Leaves unset each entry's stat field naming no stat, said where it's written (decision 306).</summary>
+    public abstract void Unbind();
+
     /// <summary>True when <paramref name="id"/> is this table's id object of the entry at <paramref name="index"/> (decision 103).</summary>
     public abstract bool Owns(int index, object id);
 
@@ -88,6 +91,15 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
 
     public override void RunCheck(int index, DataCheck check) =>
         shape.Check?.Invoke(in Entries[index], Ids[index], check);
+
+    public override void Unbind()
+    {
+        for (var i = 0; i < Entries.Length; i++)
+        {
+            foreach (var field in shape.TypedFields)
+                field.Unbind(ref Entries[i]);
+        }
+    }
 
     public override bool Owns(int index, object id) =>
         index >= 0 && index < Ids.Length && ReferenceEquals(Ids[index], id);
@@ -276,8 +288,23 @@ internal sealed class DataReader
             if (entry)
                 Record(field.Member, -1, name.Range);
             Subject = $"{subject}.{name.Text}";
+            var (errors, news) = (Diagnostics.ErrorCount, Diagnostics.NewCount);
             field.Read(name, value, ref target, this);
-            written |= 1UL << at;
+            // Decision 306: a value left out (or new) isn't written, so its chain's value applies;
+            // a refused one is, said once with no "needs" after it. A required field naming
+            // something with no code yet has nothing to fall back on: an error saying so.
+            if (field.IsSet(in target) || Diagnostics.ErrorCount != errors)
+            {
+                written |= 1UL << at;
+            }
+            else if (field.Required && Diagnostics.NewCount != news)
+            {
+                Diagnostics.Error(
+                    name.Range,
+                    $"`{shown}.{name.Text}` names something with no code yet: a required field has nothing to fall back on."
+                );
+                written |= 1UL << at;
+            }
             _atEntry = outer;
         }
         for (var f = 0; f < fields.Count && required; f++)
@@ -329,12 +356,12 @@ internal sealed class DataReader
         {
             if (pair.Key.Text == Include)
             {
-                ReadIncludes(pair.Value, traits);
+                ReadIncludes(pair.Value, traits, "This `include`");
                 continue;
             }
             if (pair.Key.Text == Modifiers)
             {
-                ReadModifiers(pair.Value, traits);
+                ReadModifiers(pair.Value, traits, "This modifier");
                 continue;
             }
             if (pair.Key.Text == While)
@@ -567,15 +594,18 @@ internal sealed class DataReader
     public const string While = "while";
 
     // `modifiers: [ { stat: happiness.value, flat: -20 }, { stat: hunger.value.decay, percent: 50 } ]`.
-    private void ReadModifiers(DataNode node, TraitsData traits)
+    // `leftOut`: what a stat naming none leaves out, the modifier in a block, the whole `while` in a
+    // grant (decision 306); false when one was left out, a grant then never partial.
+    private bool ReadModifiers(DataNode node, TraitsData traits, string leftOut)
     {
+        var bound = true;
         if (node is not DataList list)
         {
             Diagnostics.Error(
                 node.Range,
                 "`modifiers` is a list: `modifiers: [ { stat: happiness.value, flat: -20 } ]`."
             );
-            return;
+            return true; // said: an error
         }
         foreach (var item in list.Items)
         {
@@ -604,15 +634,19 @@ internal sealed class DataReader
                 );
                 continue;
             }
-            if (StatPath(path) is not var (stat, part))
+            if (StatPath(path, leftOut) is not var (stat, part))
+            {
+                bound = false; // refused (said), unbound or new: the item isn't kept
                 continue;
+            }
             // Decisions 170 and 284: `flat` in the stat's own unit, a number with two decimals.
             var bounds = new Bounds(-StatData.BoundWritten, StatData.BoundWritten, Exclusive: false);
             var flat = flatNode is null ? 0 : Number("flat", flatNode, UnitKind.Decimal, bounds);
             var percent = percentNode is null ? 0 : Number("percent", percentNode, UnitKind.Integer, bounds);
             if (flat is { } f && percent is { } p)
-                traits.Modifiers.Add(new Modifier(stat, part, f, p));
+                traits.Modifiers.Add(new Modifier(stat, part, f, p) { At = item.Range });
         }
+        return bound;
     }
 
     /// <summary>
@@ -622,7 +656,9 @@ internal sealed class DataReader
     /// it's reported. A path past a word with code is an error (a word declares no stat, decision
     /// 301), one past a name nothing declares is new.
     /// </summary>
-    public (Stat, StatPart)? StatPath(DataValue path)
+    /// <param name="path">The path as written.</param>
+    /// <param name="leftOut">What's left out when it names no stat its trait declares (decision 306); null for a required field, an error then.</param>
+    public (Stat, StatPart)? StatPath(DataValue path, string? leftOut)
     {
         var parts = path.Text.Split('.');
         if (parts.Length > 3 || !parts.AsValueEnumerable().All(DataKeys.IsSnakeCase))
@@ -665,7 +701,7 @@ internal sealed class DataReader
         }
         // A name the trait doesn't declare, `hunger` alone or `hunger.decay`, is said once every key is known, with the closest.
         var stat = new Stat(parts.Length == 1 ? parts[0] : $"{parts[0]}.{parts[1]}");
-        Pending(stat, path.Range);
+        Pending(stat, path.Range, leftOut);
         return (stat, part.Value);
     }
 
@@ -777,7 +813,7 @@ internal sealed class DataReader
                     value,
                     ops,
                     item =>
-                        Resolve<TraitEntry>("has", item) is { } trait
+                        Resolve<TraitEntry>("has", item, LeftOutWhile) is { } trait
                             ? new ConditionOp(ConditionCode.Has, scope) { Trait = trait.Index, At = item.Range }
                             : null
                 );
@@ -786,7 +822,7 @@ internal sealed class DataReader
                     value,
                     ops,
                     item =>
-                        Qualified("is", item, templates: false) is var (section, index)
+                        Qualified("is", item, templates: false, LeftOutWhile) is var (section, index)
                             ? new ConditionOp(ConditionCode.Is, scope) { Entry = (section, index), At = item.Range }
                             : null
                 );
@@ -873,7 +909,7 @@ internal sealed class DataReader
             Diagnostics.Error(map.Range, "A threshold names its `stat`: `{ stat: hunger.value, below: 20 }`.");
             return false;
         }
-        if (StatPath(path) is not var (stat, part))
+        if (StatPath(path, LeftOutWhile) is not var (stat, part))
             return false;
         if (part != StatPart.Value)
         {
@@ -907,8 +943,8 @@ internal sealed class DataReader
                 return false;
             }
         }
-        var min = map.Get("min") is { } low ? Resolve<TraitEntry>("min", low) : null;
-        var max = map.Get("max") is { } high ? Resolve<TraitEntry>("max", high) : null;
+        var min = map.Get("min") is { } low ? Resolve<TraitEntry>("min", low, LeftOutWhile) : null;
+        var max = map.Get("max") is { } high ? Resolve<TraitEntry>("max", high, LeftOutWhile) : null;
         if ((map.Get("min") is not null && min is null) || (map.Get("max") is not null && max is null))
             return false;
         ops.Add(
@@ -945,7 +981,7 @@ internal sealed class DataReader
         }
         if (value.Text.Contains('.', StringComparison.Ordinal))
         {
-            return Qualified("scope", value, templates: true) is var (section, index)
+            return Qualified("scope", value, templates: true, LeftOutWhile) is var (section, index)
                 ? WhileScope.Named(section, index)
                 : null;
         }
@@ -967,7 +1003,7 @@ internal sealed class DataReader
 
     // `factions.goblin`: an entry named with its section (decisions 205 and 206). A template is an
     // entry of a chain: not a named trait, nor a gauge, nor a one-block section.
-    private (Type Section, int Index)? Qualified(string name, DataNode node, bool templates)
+    private (Type Section, int Index)? Qualified(string name, DataNode node, bool templates, string leftOut)
     {
         if (
             node is not DataValue { IsNull: false, Quoted: false } value
@@ -997,7 +1033,7 @@ internal sealed class DataReader
         var message = $"`{id}` isn't in `{key}`";
         if (Suggestions.Closest(id, table.Keys) is { } closest)
             message += $": did you mean `{key}.{closest}`?";
-        Diagnostics.Error(value.Range, message + (message.EndsWith('?') ? "" : "."));
+        Unbound(value.Range, message + (message.EndsWith('?') ? "" : "."), leftOut); // decision 306: the section is code's, the entry data
         return null;
     }
 
@@ -1027,8 +1063,7 @@ internal sealed class DataReader
             }
             var receiver = map.Get("scope") is { } scope ? ReadScope(scope) : WhileScope.Self;
             var granted = new TraitsData();
-            ReadGrantBlock(map, granted);
-            if (receiver is null)
+            if (!ReadGrantBlock(map, granted) || receiver is null)
                 all = false;
             else
                 blocks.Add(new WhileGrant(receiver, granted));
@@ -1036,9 +1071,11 @@ internal sealed class DataReader
         return all ? blocks : null;
     }
 
-    // One block: what can be gained in play (decision 154), beside its `scope`.
-    private void ReadGrantBlock(DataMap map, TraitsData granted)
+    // One block: what can be gained in play (decision 154), beside its `scope`. False when an
+    // include names no trait: the whole `while` doesn't bind (decision 306).
+    private bool ReadGrantBlock(DataMap map, TraitsData granted)
     {
+        var bound = true;
         foreach (var pair in map.Pairs)
         {
             switch (pair.Key.Text)
@@ -1054,10 +1091,10 @@ internal sealed class DataReader
                     );
                     break;
                 case Include:
-                    ReadIncludes(pair.Value, granted);
+                    bound &= ReadIncludes(pair.Value, granted, LeftOutWhile);
                     break;
                 case Modifiers:
-                    ReadModifiers(pair.Value, granted);
+                    bound &= ReadModifiers(pair.Value, granted, LeftOutWhile);
                     break;
                 case While:
                     Diagnostics.Error(
@@ -1073,20 +1110,27 @@ internal sealed class DataReader
                     break;
             }
         }
+        return bound;
     }
 
     // `include: [glutton, big_appetite]`: each a named trait, resolved now (the traits' keys are known).
-    private void ReadIncludes(DataNode node, TraitsData traits)
+    // One naming none doesn't bind (decision 306): `leftOut`, the entry alone in a block, the whole
+    // `while` in a grant; false when one was.
+    private bool ReadIncludes(DataNode node, TraitsData traits, string leftOut)
     {
         if (node is not DataList list)
         {
             Diagnostics.Error(node.Range, "`include` is a list of traits: `include: [ glutton ]`.");
-            return;
+            return true;
         }
+        var bound = true;
         foreach (var item in list.Items)
         {
-            if (Resolve<TraitEntry>(Include, item) is not { } id)
+            if (Resolve<TraitEntry>(Include, item, leftOut) is not { } id)
+            {
+                bound &= item is not DataValue { IsNull: false }; // a wrong shape is an error, said
                 continue;
+            }
             if (traits.Includes.AsValueEnumerable().Any(included => included.Trait == id.Index))
             {
                 Diagnostics.Error(item.Range, $"`{((DataValue)item).Text}` is included twice: once is enough.");
@@ -1094,6 +1138,7 @@ internal sealed class DataReader
             }
             traits.Includes.Add((id.Index, item.Range));
         }
+        return bound;
     }
 
     /// <summary>A whole number of sim units in <paramref name="kind"/>, within <paramref name="bounds"/>; null when it isn't.</summary>
@@ -1171,8 +1216,12 @@ internal sealed class DataReader
 
     private static string Text(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The entry of <typeparamref name="TTarget"/>'s section an id names; reports one that isn't there.</summary>
-    public Id<TTarget>? Resolve<TTarget>(string name, DataNode node)
+    /// <summary>
+    /// The entry of <typeparamref name="TTarget"/>'s section an id names; reports one that isn't
+    /// there: an error, or with <paramref name="leftOut"/> a warning that the item it's in is left
+    /// out (decision 306).
+    /// </summary>
+    public Id<TTarget>? Resolve<TTarget>(string name, DataNode node, string? leftOut = null)
         where TTarget : struct, ISectionData<TTarget>
     {
         var table = (SectionTable<TTarget>)Table(typeof(TTarget));
@@ -1186,15 +1235,33 @@ internal sealed class DataReader
         var message = $"`{value.Text}` isn't in `{table.Shape.Key}`";
         if (Suggestions.Closest(value.Text, table.Keys) is { } closest)
             message += $": did you mean `{closest}`?";
-        Diagnostics.Error(value.Range, message + (message.EndsWith('?') ? "" : "."));
+        message += message.EndsWith('?') ? "" : ".";
+        if (leftOut is null)
+            Diagnostics.Error(value.Range, message);
+        else
+            Unbound(value.Range, message, leftOut);
         return null;
     }
 
-    /// <summary>The stats read so far with where each is written: resolved once every key is known (decision 304).</summary>
-    public List<(Stat Stat, SourceRange At)> Stats { get; } = [];
+    /// <summary>
+    /// The stats read so far with where each is written, and what's left out when one names none
+    /// (decisions 281 and 306): resolved once every key is known (decision 304).
+    /// </summary>
+    public List<(Stat Stat, SourceRange At, string? LeftOut)> Stats { get; } = [];
 
     /// <summary>Keeps <paramref name="stat"/> to resolve once every word's keys are numbered.</summary>
-    public void Pending(Stat stat, SourceRange at) => Stats.Add((stat, at));
+    /// <param name="leftOut">What's left out when it names no stat: <see cref="LeftOutWhile"/>, <c>This modifier</c>; null for an error.</param>
+    public void Pending(Stat stat, SourceRange at, string? leftOut) => Stats.Add((stat, at, leftOut));
+
+    /// <summary>What a condition's or a grant's name leading nowhere leaves out: the whole <c>while</c> (decision 306).</summary>
+    public const string LeftOutWhile = "This `while`";
+
+    /// <summary>
+    /// Says that a name the data doesn't declare doesn't bind (decisions 281 and 306): a warning at
+    /// it, the item it's in left out. <paramref name="message"/> ends with its period or question mark.
+    /// </summary>
+    public void Unbound(SourceRange at, string message, string leftOut) =>
+        Diagnostics.Warning(at, $"{message} {leftOut} is left out (decision 281).");
 
     /// <summary>Records the current entry's <c>is</c>.</summary>
     public void Link(Type section, int index, SourceRange at)

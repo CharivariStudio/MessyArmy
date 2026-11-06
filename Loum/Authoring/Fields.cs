@@ -58,6 +58,9 @@ public abstract class FieldShape<T> : FieldShape
     /// <param name="value">Never a null value: a field written with nothing is a field not written.</param>
     internal abstract void Read(DataValue key, DataNode value, ref T target, DataReader reader);
 
+    /// <summary>Leaves the field unset when it names a stat that didn't resolve (decision 306): true when it did; nothing for another kind.</summary>
+    internal virtual bool Unbind(ref T target) => false;
+
     /// <summary>Writes the field's value as lines of the canonical dump (decision 119), under <paramref name="path"/>; nothing when it isn't set.</summary>
     internal abstract void Dump(in T source, string path, DataDump dump);
 
@@ -391,9 +394,18 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
             set(ref target, value);
     }
 
-    internal override string Kind => "a stat, by its name, as `hunger`";
+    internal override string Kind => "a stat, by its trait and its name, as `hunger.value`";
 
     internal override bool IsStat => true;
+
+    // !: an unset field is null, which its setter takes as any reference.
+    internal override bool Unbind(ref T target)
+    {
+        if (get(in target) is not { Shape: null })
+            return false;
+        set(ref target, null!);
+        return true;
+    }
 
     internal override void Dump(in T source, string path, DataDump dump)
     {
@@ -412,7 +424,8 @@ internal sealed class StatField<T>(string name, string member, bool required, Se
             reader.Diagnostics.Error(value.Range, $"`{Name}` is a stat, by its trait and its name: `hunger.value`.");
             return;
         }
-        if (reader.StatPath(text) is not var (stat, part))
+        // Decision 306: an optional field naming no stat is left unset; a required one stays an error.
+        if (reader.StatPath(text, Required ? null : "This field") is not var (stat, part))
             return; // reported: an error, or new
         if (part != StatPart.Value)
         {
@@ -558,7 +571,8 @@ internal sealed class IdField<T, TTarget>(
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
-        if (reader.Resolve<TTarget>(Name, value) is not { } id)
+        // Decision 306: an optional field naming no entry is left unset; `is`, or a required one, stays an error.
+        if (reader.Resolve<TTarget>(Name, value, chain || Required ? null : "This field") is not { } id)
             return;
         set(ref target, id);
         if (chain)
@@ -650,7 +664,7 @@ internal sealed class IdMapField<T, TTarget>(
         var items = new List<(Id<TTarget> Id, long Value)>();
         foreach (var (id, count) in map.Pairs)
         {
-            var resolved = reader.Resolve<TTarget>(Name, id);
+            var resolved = reader.Resolve<TTarget>(Name, id, "This key"); // decision 306: the key alone
             var number = reader.Number(id.Text, count, UnitKind.Integer, bounds);
             if (resolved is not { } entry || number is not { } n)
                 continue;

@@ -157,7 +157,8 @@ public static class DataCommands
 
     /// <summary>
     /// Loads <paramref name="folder"/> for a game's own command (Messy's <c>run</c>), writing every
-    /// error and warning with its place as <c>check</c> does, then the count of errors if any.
+    /// error and warning with its place as <c>check</c> does, then the count of errors if any, or
+    /// of warnings: the run goes on without what they left out (decision 281).
     /// </summary>
     /// <returns>The data, or null when it has an error or the folder doesn't exist (said on <paramref name="output"/>).</returns>
     public static GameData? Load(string folder, GameDefinition game, string assets, TextWriter output)
@@ -176,6 +177,12 @@ public static class DataCommands
             output.WriteLine(
                 $"{load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Error)} error(s): `check` lists them all."
             );
+        }
+        else if (
+            load.Diagnostics.AsValueEnumerable().Count(d => d.Severity == Severity.Warning) is var warnings and > 0
+        )
+        {
+            output.WriteLine($"{warnings} warning(s): what each names is left out of this run (decision 281).");
         }
 
         return load.Data;

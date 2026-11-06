@@ -57,6 +57,13 @@ public sealed class WhilesTests
             .Select(static d => d.Message)
             .ToArray();
 
+    private static DataLoad Loaded(string text)
+    {
+        var load = Load(text);
+        Assert.Empty(load.Diagnostics.AsValueEnumerable().Where(static d => d.Severity == Severity.Error).ToArray());
+        return load;
+    }
+
     // The grunt's family written with one `while` item.
     private static string Family(string item) =>
         Base.Replace(
@@ -157,7 +164,6 @@ public sealed class WhilesTests
         "`any` is a list of conditions, at least one: `any: [ { has: a }, { has: b } ]`."
     )]
     [InlineData("[ { when: { has: [] }, grants: {} } ]", "An empty list of ids: write at least one.")]
-    [InlineData("[ { when: { has: berzerk }, grants: {} } ]", "`berzerk` isn't in `traits`: did you mean `berserk`?")]
     [InlineData(
         "[ { when: { is: grunt }, grants: {} } ]",
         "`is` names an entry with its section: `factions.goblin` (decision 206)."
@@ -165,10 +171,6 @@ public sealed class WhilesTests
     [InlineData(
         "[ { when: { is: traits.berserk }, grants: {} } ]",
         "`traits` isn't a section of entries a chain holds: write `factions.goblin`, `units.grunt`."
-    )]
-    [InlineData(
-        "[ { when: { is: units.grumt }, grants: {} } ]",
-        "`grumt` isn't in `units`: did you mean `units.grunt`?"
     )]
     // Thresholds (decision 207).
     [InlineData(
@@ -241,6 +243,51 @@ public sealed class WhilesTests
                 )
             )
         );
+
+    // Decisions 281 and 306: a name the data doesn't declare, in a condition or a grant, leaves the whole `while` out.
+    [Theory]
+    [InlineData(
+        "{ when: { has: berzerk }, grants: { include: [ fury ] } }",
+        "`berzerk` isn't in `traits`: did you mean `berserk`?"
+    )]
+    [InlineData(
+        "{ when: { is: units.grumt }, grants: { include: [ fury ] } }",
+        "`grumt` isn't in `units`: did you mean `units.grunt`?"
+    )]
+    [InlineData(
+        "{ when: { min: tens }, grants: { include: [ fury ] } }",
+        "`tens` isn't in `traits`: did you mean `tense`?"
+    )]
+    [InlineData(
+        "{ when: { has: calm, scope: factions.orx }, grants: { include: [ fury ] } }",
+        "`orx` isn't in `factions`: did you mean `factions.orc`?"
+    )]
+    [InlineData(
+        "{ when: { has: calm }, grants: { include: [ fury, furry ] } }",
+        "`furry` isn't in `traits`: did you mean `fury`?"
+    )] // the whole `while`, not fury alone
+    [InlineData(
+        "{ when: { has: calm }, grants: { modifiers: [ { stat: grit.vlaue, flat: 1 } ] } }",
+        "`grit.vlaue` isn't a stat: did you mean `grit.value`?"
+    )]
+    [InlineData(
+        "{ when: { stat: grit.vlaue, below: 20 }, grants: { include: [ fury ] } }",
+        "`grit.vlaue` isn't a stat: did you mean `grit.value`?"
+    )]
+    public void A_while_naming_nothing_is_left_out_with_a_warning(string item, string why)
+    {
+        var load = Loaded(Family(item));
+
+        Assert.Equal(
+            [why + " This `while` is left out (decision 281)."],
+            load.Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == Severity.Warning)
+                .Select(static d => d.Message)
+                .ToArray()
+        );
+        var data = load.Data!; // !: no error
+        Assert.Empty(data.TraitsOf(typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index)!.Whiles); // !: brute writes `traits`
+    }
 
     [Theory]
     [InlineData("{ min: berserk }", "`berserk` isn't a zone: `min` names a zone of a gauge (decision 176).")]

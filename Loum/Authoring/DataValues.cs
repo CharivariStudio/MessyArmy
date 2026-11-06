@@ -341,6 +341,10 @@ internal sealed class WordValues<T>
         _itemsWritten = [.. sorted.AsValueEnumerable().Select(static i => (i.Written, i.At))];
     }
 
+    /// <summary>Marks fields of the value at <paramref name="item"/> unwritten: left unset (decision 306), its chain's apply.</summary>
+    public void Unwrite(int item, ulong bits) =>
+        _itemsWritten[item] = (_itemsWritten[item].Written & ~bits, _itemsWritten[item].At);
+
     /// <summary>Takes a keyed word's value away, by its key's place: a tune that doesn't bind (decision 281).</summary>
     public void RemoveKey(int key) => SetItems([.. All().AsValueEnumerable().Where(item => item.Key.Index != key)]);
 

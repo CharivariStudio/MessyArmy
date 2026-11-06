@@ -77,11 +77,39 @@ public sealed class TraitsTests
         Assert.Equal(new Dictionary<string, int> { ["calm"] = 5_000, ["grit"] = 2_000 }, values);
     }
 
-    [Theory]
-    [InlineData("include: [ glutonn ]", "`glutonn` isn't in `traits`: did you mean `glutton`?")]
-    [InlineData("include: glutton", "`include` is a list of traits: `include: [ glutton ]`.")]
-    public void An_include_the_data_cant_resolve_is_an_error_at_its_line(string include, string error) =>
-        Assert.Contains(error, Errors(Base.Replace("include: [ glutton ]", include, StringComparison.Ordinal)));
+    [Fact]
+    public void An_include_written_wrong_is_an_error_at_its_line() =>
+        Assert.Contains(
+            "`include` is a list of traits: `include: [ glutton ]`.",
+            Errors(Base.Replace("include: [ glutton ]", "include: glutton", StringComparison.Ordinal))
+        );
+
+    [Fact]
+    public void An_include_naming_no_trait_is_left_out_with_a_warning()
+    {
+        // Decision 306: the entry alone; the others stay.
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    Base.Replace("include: [ glutton ]", "include: [ glutonn, glutton ]", StringComparison.Ordinal)
+                ),
+            ],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        Assert.Equal(
+            ["`glutonn` isn't in `traits`: did you mean `glutton`? This `include` is left out (decision 281)."],
+            load.Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == Severity.Warning)
+                .Select(static d => d.Message)
+                .ToArray()
+        );
+        Assert.NotNull(load.Data);
+        var grunt = load.Data.Find<UnitEntry>("grunt");
+        Assert.Single(load.Data.OwnTraitsOf(typeof(UnitEntry), grunt.Index)!.Includes); // !: the grunt writes `traits`
+    }
 
     [Fact]
     public void Two_included_traits_writing_the_same_key_are_an_error()

@@ -73,8 +73,9 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   `--threads`, how many threads Loum's passes split over, 1 for none: the result is the same). An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
-  runs `Messy/Cli bake`, decisions 115 and 123), so a data error or warning fails the build at its
-  YAML line (decisions 116 and 124); `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs>
+  runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line
+  (decisions 116 and 124), and a data warning (what doesn't bind, left out: decisions 281, 306 and
+  307) fails a Release build only, Debug listing it and passing; `dotnet run --project Messy/Cli -- bake Messy/Data <file.cs>
   <namespace>` does the same by hand, printing for MSBuild (decision 125). The bake also writes a handle per
   entry beside `BakedContent` (`Messy.Content.Factions.Goblin`, an `EntryKey`); code names an entry
   by it, `data.Id(Factions.Goblin)`, never by a string (decisions 117 and 129 to 132); and one per

@@ -177,13 +177,6 @@ internal sealed class SimContent
         : index < 0 ? Bits.SectionBit(_sectionNumber[section])
         : Bits.EntryBit(first + index);
 
-    // Who can hold a `while` written in a block, as a message names them: those with a named
-    // trait, those below a section's own block (decision 285, at index -1), those below an entry.
-    private string HoldersOf(Type? section, int index) =>
-        section == typeof(TraitEntry) ? $"with `{_data.KeyAt(section, index)}`"
-        : index < 0 ? $"below `{_data.AllOf(section!)}`" // !: a written one has its section
-        : $"below `{_data.KeyAt(section!, index)} ({_data.Shape(section!).Key})`"; // !: a written one has both
-
     // Each entry with a prefab numbered, sections in the data's order then entries (D2).
     private static Dictionary<Type, int> FirstEntries(GameData data)
     {
@@ -311,10 +304,8 @@ internal sealed class SimContent
         }
 
         content.StatKeys = bake.StatKeys;
-        content.CheckThresholdStats(world);
         content.WatchAverages(world);
         content.Views = content.BuildViews(world);
-        content.CheckScopes();
 
         return content;
     }
@@ -397,34 +388,6 @@ internal sealed class SimContent
             Companions.View,
             Companions.Live
         );
-    }
-
-    // Decision 241: a condition's scope no holder below its `while`'s template can reach is an error
-    // at its line: a typo, or the `while` written where no unit has that level.
-    private void CheckScopes()
-    {
-        var grantable = Grantable();
-        foreach (var info in Whiles.Written)
-        {
-            if (info.Rule is not { } rule || info.Steps is null)
-                continue;
-            var (section, index) = info.Writer;
-            var carrier = Carrier(section, index);
-            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
-            foreach (var op in rule.When)
-            {
-                if (
-                    op.Scope is not { Kind: WhileScope.ScopeKind.Relative } scope
-                    || Reached(scope, carrier, anywhere).Count > 0
-                )
-                {
-                    continue;
-                }
-                throw new InvalidOperationException(
-                    $"{rule.At}: `{rule.Text(_data, design: true)}`: no unit {HoldersOf(section, index)} has a `{scope.Text(_data)}` (decision 241): this condition can never be true."
-                );
-            }
-        }
     }
 
     /// <summary>
@@ -596,44 +559,6 @@ internal sealed class SimContent
             }
         }
         return reached;
-    }
-
-    // Decision 220: a threshold is false on a unit without its stat, and an error when no prefab
-    // that can hold its `while` has the stat: those below the entry writing it, or including the
-    // named trait carrying it (every prefab, when a `while` can grant that trait).
-    private void CheckThresholdStats(World world)
-    {
-        var grantable = Grantable();
-        foreach (var info in Whiles.Written)
-        {
-            var (section, index) = info.Writer;
-            var carrier = Carrier(section, index);
-            var anywhere = section == typeof(TraitEntry) && TraitBits.Test(grantable, index);
-            foreach (var step in info.Steps ?? [])
-            {
-                if (step.Code != StepCode.Bit || step.Operand < Bits.NamedCount || step.Operand >= Bits.TraitCount)
-                    continue;
-                var threshold = Thresholds[step.Operand - Bits.NamedCount];
-                var held = false;
-                foreach (var table in _data.Tables) // D2: the data's order, never the dictionary's
-                {
-                    if (!HasPrefabs(table))
-                        continue;
-                    foreach (var prefab in _prefabs[table.Shape.Type])
-                    {
-                        held |=
-                            (anywhere || TraitBits.Test(_templates[prefab], carrier))
-                            && world.Has<StatValue>(prefab, threshold.Stat);
-                    }
-                }
-                if (!held)
-                {
-                    throw new InvalidOperationException(
-                        $"{info.Rule!.At}: `{info.Rule.Text(_data, design: true)}`: `{threshold.Path}` is on no unit {HoldersOf(section, index)}: this threshold can never be true (decision 220)."
-                    );
-                }
-            }
-        }
     }
 
     /// <summary>

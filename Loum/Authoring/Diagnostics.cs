@@ -118,7 +118,14 @@ internal sealed class Diagnostics
     }
 
     /// <summary>Reports data the code can't use.</summary>
-    public void Error(SourceRange at, string message) => _items.Add(new Diagnostic(Severity.Error, message, at));
+    public void Error(SourceRange at, string message)
+    {
+        _items.Add(new Diagnostic(Severity.Error, message, at));
+        ErrorCount++;
+    }
+
+    /// <summary>How many errors were reported so far: whether one read said its own.</summary>
+    public int ErrorCount { get; private set; }
 
     /// <summary>Reports data that is usable but probably not what was meant.</summary>
     public void Warning(SourceRange at, string message) => _items.Add(new Diagnostic(Severity.Warning, message, at));
@@ -141,10 +148,16 @@ internal sealed class Diagnostics
         var message = $"`{shown ?? subject}` isn't implemented yet";
         if (Suggestions.Closest(name, known) is { } closest)
             message += $": did you mean `{closest}`?";
-        _items.Add(new Diagnostic(Severity.New, message, at, subject));
+        NotImplemented(at, subject, message);
     }
 
     /// <summary>Reports something with no code yet, with a message of its own.</summary>
-    public void NotImplemented(SourceRange at, string subject, string message) =>
+    public void NotImplemented(SourceRange at, string subject, string message)
+    {
         _items.Add(new Diagnostic(Severity.New, message, at, subject));
+        NewCount++;
+    }
+
+    /// <summary>How many things with no code yet were reported so far: whether one read named one.</summary>
+    public int NewCount { get; private set; }
 }

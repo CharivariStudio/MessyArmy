@@ -508,30 +508,42 @@ public sealed class WhileEvaluationTests
     }
 
     [Fact]
-    public void A_threshold_whose_stat_no_unit_below_has_is_refused_when_the_sim_is_built()
+    public void A_threshold_whose_stat_no_unit_below_has_is_left_out_with_a_warning()
     {
-        // Decision 220: the elves' faction reads ease, and its only unit has no moods.
-        var data = TestSims.Load(
-            Build("{ when: { has: serene }, grants: { include: [a] } }")
-                .Replace(
-                    "elf: { is: brute, traits: {} }",
-                    "elf: { is: brute, traits: { while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [b] } } ] } }",
-                    StringComparison.Ordinal
-                )
-                .Replace(
-                    "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }",
-                    "scout: { is: elf, traits: {} }",
-                    StringComparison.Ordinal
-                )
+        // Decisions 220 and 307: the elves' faction reads ease, and its only unit has no moods.
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    Build("{ when: { has: serene }, grants: { include: [a] } }")
+                        .Replace(
+                            "elf: { is: brute, traits: {} }",
+                            "elf: { is: brute, traits: { while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [b] } } ] } }",
+                            StringComparison.Ordinal
+                        )
+                        .Replace(
+                            "scout: { is: elf, traits: { include: [ calm, grit, ease ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } }, ease: { stats: { value: { start: 80 } } } } }",
+                            "scout: { is: elf, traits: {} }",
+                            StringComparison.Ordinal
+                        )
+                ),
+            ],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
         );
 
-        var error = Assert.Throws<InvalidOperationException>(() => New(data));
-
-        Assert.EndsWith(
-            ": `when { stat: ease.value, at_least: 50 }`: `ease.value` is on no unit below `elf (factions)`: this threshold can never be true (decision 220).",
-            error.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            [
+                "`when { stat: ease.value, at_least: 50 }`: `ease.value` is on no unit below `elf (factions)`: this threshold can never be true (decision 220). This `while` is left out (decision 281).",
+            ],
+            load.Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == Severity.Warning)
+                .Select(static d => d.Message)
+                .ToArray()
         );
+        var data = load.Data!; // !: a warning loads
+        Assert.Empty(data.TraitsOf(typeof(FactionEntry), data.Find<FactionEntry>("elf").Index)!.Whiles); // !: elf writes `traits`
+        using var sim = New(data); // the sim starts: nothing left can never hold
     }
 
     // ---- chains, settled within the tick (decision 223) ----

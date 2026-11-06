@@ -198,8 +198,10 @@ public sealed class LinkedStatsDataTests
         );
 
         Assert.Equal(
-            ["`calm.mood` has no stat to tune: `traits.calm` declares `calm.value`, under `stats:` (decision 304)."],
-            Messages(load, Severity.Error)
+            [
+                "`calm.mood` has no stat to tune: `traits.calm` declares `calm.value`, under `stats:` (decision 304). This tune is left out (decision 281).",
+            ],
+            Messages(load, Severity.Warning)
         );
     }
 

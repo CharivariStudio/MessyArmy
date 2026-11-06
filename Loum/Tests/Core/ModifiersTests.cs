@@ -241,10 +241,6 @@ public sealed class ModifiersTests
         "`speed` isn't part of a stat: write `.decay`, `.min` or `.max`, or nothing for its value."
     )]
     [InlineData(
-        "modifiers: [ { stat: calm.speed, flat: 1 } ]",
-        "`calm.speed` isn't a stat: `calm` declares `calm.value`."
-    )]
-    [InlineData(
         "modifiers: [ { stat: Moods.calm, flat: 1 } ]",
         "`Moods.calm` isn't a stat: write its trait and its name, as `hunger.value`, then `.decay`, `.min` or `.max` for a part."
     )]
@@ -253,24 +249,40 @@ public sealed class ModifiersTests
         "`calm.value.decay.max` isn't a stat: write its trait and its name, as `hunger.value`, then `.decay`, `.min` or `.max` for a part."
     )]
     [InlineData(
-        "modifiers: [ { stat: calm.vlaue, flat: 1 } ]",
-        "`calm.vlaue` isn't a stat: did you mean `calm.value`?"
-    )]
-    [InlineData(
-        "modifiers: [ { stat: calm.decay, flat: 1 } ]",
-        "`calm.decay` isn't a stat: a stat's part comes after its name (decision 304), `calm.value.decay`."
-    )]
-    [InlineData(
-        "modifiers: [ { stat: calm, flat: 1 } ]",
-        "`calm` isn't a stat: a stat is named with its trait (decision 304): `calm.value`."
-    )]
-    [InlineData(
         "modifiers: [ { stat: mobile.speed, flat: 1 } ]",
         "`mobile` is a word, and declares no stat: a stat is a named trait's, `trait.stat` (decisions 301 and 304)."
     )]
     [InlineData("modifiers: [ { stat: calm.value, flat: 20000000 } ]", "`flat` is 20000000")]
     public void A_modifier_the_data_cant_mean_is_an_error_at_its_line(string modifiers, string error) =>
         Assert.Contains(Errors(modifiers), e => e.StartsWith(error, StringComparison.Ordinal));
+
+    // Decisions 281 and 306: a stat its trait doesn't declare doesn't bind: the modifier alone left out.
+    [Theory]
+    [InlineData("calm.speed", "`calm.speed` isn't a stat: `calm` declares `calm.value`.")]
+    [InlineData("calm.vlaue", "`calm.vlaue` isn't a stat: did you mean `calm.value`?")]
+    [InlineData(
+        "calm.decay",
+        "`calm.decay` isn't a stat: a stat's part comes after its name (decision 304), `calm.value.decay`."
+    )]
+    [InlineData("calm", "`calm` isn't a stat: a stat is named with its trait (decision 304): `calm.value`.")]
+    public void A_modifier_on_a_stat_its_trait_doesnt_declare_is_left_out_with_a_warning(string stat, string why)
+    {
+        var load = Raw($"modifiers: [ {{ stat: {stat}, flat: 10 }}, {{ stat: calm.value.max, flat: -10 }} ]");
+
+        Assert.Equal(
+            [why + " This modifier is left out (decision 281)."],
+            load.Diagnostics.AsValueEnumerable()
+                .Where(static d => d.Severity == Severity.Warning)
+                .Select(static d => d.Message)
+                .ToArray()
+        );
+        Assert.NotNull(load.Data);
+        var sage = load.Data.Find<UnitEntry>("sage");
+        Assert.Equal(
+            "calm.value.max flat -1000",
+            Assert.Single(load.Data.OwnTraitsOf(typeof(UnitEntry), sage.Index)!.Modifiers).ToString()
+        ); // !: the sage writes `traits`
+    }
 
     [Theory]
     [InlineData("combatant.attack", "`combatant.attack` isn't implemented yet")]

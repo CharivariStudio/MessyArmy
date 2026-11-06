@@ -447,8 +447,9 @@ families:
   | `units`     | (20 + 80 + 80 + 80) / 4 = **65**   |
 
   `by` counts only on the level whose line writes it: the types below that the line reaches
-  count by templates, unless they write their own. Which one Messy's happiness uses is still
-  open (the `TODO` beside it in `GD.yaml`).
+  count by templates, unless they write their own. Both are there to try: `GD.yaml`'s happiness
+  line counts by templates, the line commented out under it by units; swap them and `run` again.
+  To see a difference, the factions must differ in size and in happiness.
 - **A type with no living unit has no average** and no zone: the level above skips it, and `run`
   shows `no units`.
 - **Read it with a scope.** `{ has: furious, scope: faction }` reads the zone of the unit's

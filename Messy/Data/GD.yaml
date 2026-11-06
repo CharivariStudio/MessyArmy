@@ -455,7 +455,8 @@ families:                         # keys match Messy.Core.Enums.FamilyType
     color: color
 
   shared:                         # each family's own side, one for the family (decisions 271 and 327)
-    average: [ happiness.value ]  # every family, faction and unit type averages its happiness (decision 314); TODO: by units? (decision 313)
+    average: [ happiness.value ]  # every family, faction and unit type averages its happiness (decision 314), each faction counting once (by templates, decision 313)
+    # average: [ { stat: happiness.value, by: units } ]  # instead: every unit counting once; a faction's own line (`factions: shared:`) counts its own way
 
   types:
     brute:

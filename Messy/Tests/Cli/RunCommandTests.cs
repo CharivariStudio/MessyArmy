@@ -404,7 +404,8 @@ public sealed class RunCommandTests
         Assert.Equal(0, code);
         var at = Array.IndexOf(lines, "factions.skeleton, after tick 200:");
         Assert.True(at >= 0);
-        Assert.StartsWith("  while: when { has: furious, scope: faction }", lines[at + 1], StringComparison.Ordinal);
+        // Decision 287: the skeletons' `fear` is the faction's own `while`, in its `shared` block.
+        Assert.Matches(@"^  while: when \{ has: furious \} +shared$", lines[at + 1]);
         Assert.Matches(@"^  happy +average of happiness\.value, 100 over 3 unit\(s\)$", lines[^1]);
     }
 

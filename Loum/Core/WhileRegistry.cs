@@ -14,6 +14,7 @@ internal sealed class WhileRegistry
 {
     private readonly List<WhileInfo> _all = [];
     private readonly List<WhileInfo> _written = [];
+    private readonly List<WhileInfo> _shared = [];
 
     /// <summary>
     /// One <c>while</c>: its number (its place in <see cref="All"/>, kept for the inspector and the
@@ -43,6 +44,17 @@ internal sealed class WhileRegistry
 
         /// <summary>A written one's rule, for the inspector's line; null for a zone's.</summary>
         public Authoring.WhileRule? Rule { get; init; }
+
+        /// <summary>
+        /// Its condition compiled for a type holding it (decisions 287 and 331), what carries it
+        /// left to the type's own count of what it holds: a <c>shared</c> block's, or a named
+        /// trait's a type may hold through <c>shared</c>. Null where it never runs on a type, or
+        /// reads what a type doesn't evaluate yet (a threshold, decision 288).
+        /// </summary>
+        public ConditionStep[]? TypeSteps { get; init; }
+
+        /// <summary>Its bit among what a type's <c>while</c>s hold: a written one's <see cref="Slot"/>, a <c>shared</c> one's after them; -1 for a zone's.</summary>
+        public int TypeSlot { get; init; } = -1;
     }
 
     /// <summary>Every <c>while</c>, by number.</summary>
@@ -50,6 +62,12 @@ internal sealed class WhileRegistry
 
     /// <summary>Every written <c>while</c>, by its bit in <see cref="TraitBits.Holds"/>.</summary>
     public IReadOnlyList<WhileInfo> Written => _written;
+
+    /// <summary>Every <c>while</c> a <c>shared</c> block writes (decision 287), in its order after the written ones' slots.</summary>
+    public IReadOnlyList<WhileInfo> Shared => _shared;
+
+    /// <summary>How many bits a type's <c>while</c>s take: the written ones', then the <c>shared</c> ones'.</summary>
+    public int TypeCount => _written.Count + _shared.Count;
 
     /// <summary>Numbers the <c>while</c> a gauge's zone is lowered into (decision 198).</summary>
     /// <returns>Its number.</returns>
@@ -62,13 +80,49 @@ internal sealed class WhileRegistry
 
     /// <summary>Numbers a written <c>while</c>, its bit the next of <see cref="TraitBits.Holds"/>.</summary>
     /// <returns>Its number.</returns>
+    /// <exception cref="InvalidOperationException">A <c>shared</c> one was numbered: its type bit would come before this one's.</exception>
     public int AddWritten(WhileInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
+        if (_shared.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Number every written `while` before the `shared` ones: their type bits come after."
+            );
+        }
         var number = _all.Count;
-        var numbered = info with { Number = number, Gauge = -1, Zone = -1, Slot = _written.Count };
+        var numbered = info with
+        {
+            Number = number,
+            Gauge = -1,
+            Zone = -1,
+            Slot = _written.Count,
+            TypeSlot = _written.Count,
+        };
         _all.Add(numbered);
         _written.Add(numbered);
+        return number;
+    }
+
+    /// <summary>
+    /// Numbers a <c>while</c> a <c>shared</c> block writes (decision 287): it runs on its type only,
+    /// so it takes no bit of <see cref="TraitBits.Holds"/>, its type bit after every written one's.
+    /// </summary>
+    /// <returns>Its number.</returns>
+    public int AddShared(WhileInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var number = _all.Count;
+        var numbered = info with
+        {
+            Number = number,
+            Gauge = -1,
+            Zone = -1,
+            Slot = -1,
+            TypeSlot = _written.Count + _shared.Count,
+        };
+        _all.Add(numbered);
+        _shared.Add(numbered);
         return number;
     }
 }

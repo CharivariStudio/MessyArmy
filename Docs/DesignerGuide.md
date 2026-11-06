@@ -356,7 +356,8 @@ factions:
   nearest one wins. On a faction or a family, a zone reads the average its level declares
   (`shared`, below).
 - **`grants`** is one block, or a list of blocks to give several receivers the same condition.
-  A `while` written on a family or a faction is held by each unit below it.
+  A `while` written in a family's or a faction's `traits:` is held by each unit below it; one in
+  its `shared:` is held once by the type, its grants passing down (`shared`, below).
 - **A grants block** holds what can come and go in play: `modifiers`, and named traits with `include`
   (themselves holding only that, and stats they declare, given to the subject). Other traits
   the game knows, zones' traits, a trait tuning another's stat and a `while` directly in `grants` are refused;
@@ -383,8 +384,8 @@ factions:
   berserk.rage, below: 20 } ]`), in berserk's own block, or where the level includes berserk.
   Anywhere else that `while` is left out, with a warning at the threshold.
 - **A scope reads that template, the same tick.** `{ has: furious, scope: faction }` reads the
-  unit's faction: what it has (its traits, its family's) and the zone of its average (`shared`,
-  below).
+  unit's faction: what it has (its traits, its family's, what it holds through `shared`) and the
+  zone of its average (`shared`, below).
   When the faction's average changes zone, its units' `while`s follow on that tick. A faction's
   average zone is the faction's own: a unit's `{ has: furious }` is still its own mood.
 - **A scope a unit doesn't have is false** (its `not` true): a family's `while` reading
@@ -399,8 +400,9 @@ factions:
 ### `shared`: a type's own side, and averages
 
 A family or a faction is more than its units: it has a side of its own, one for the whole type,
-written in `shared:`. Today it holds one thing, **averages**: the faction's mood as a whole, which
-a `while` reads with `scope: faction`. Here's `GD.yaml`'s:
+written in `shared:`. It holds **averages** (the faction's mood as a whole, which a `while` reads
+with `scope: faction`), and **traits the type holds once for all its units**: `include`, `while`
+and `modifiers`, as `traits:` has them (below). Here's `GD.yaml`'s average:
 
 ```yaml
 families:
@@ -460,12 +462,58 @@ families:
 - **An average goes in `shared`, never in `traits`.** A `traits:` block is held by units, which
   have nothing below them to average: an `average` there is a warning, left out. Write it in a
   type's `shared`.
-- **The rest of `shared` is coming.** `include`, `while`, events (`on_...`) and the other
-  traits written there are listed as not implemented yet; a trait the game says acts on each unit
-  only is a warning there: write it in `traits`.
+- **What `shared` holds passes down** (see "One copy for the whole type" below).
 - `run` shows a column per average of the factions it plays and their families, and of the
   template you name with `--template`, with its value and zone; `--events` prints their zone
   changes.
+
+**One copy for the whole type.** A trait in `traits:` is each unit's own copy. In `shared:` it's
+one copy the type holds, and every unit below points to it: the game works it out once for the
+whole faction. `GD.yaml`'s skeletons:
+
+```yaml
+factions:
+  types:
+    skeleton:
+      shared:                        # the faction's own side, one for all its skeletons
+        while:
+          - when: { has: furious }   # the whole faction furious on average
+            grants: { include: [fear] }   # held once by the faction, every skeleton pointing to it
+```
+
+While the skeletons are furious on average, the faction holds `fear`, and every skeleton has it
+(`has: fear` is true on each, and at `scope: faction`): each one's joy drains faster.
+
+- **`include`, `while`, `modifiers`** work in `shared` as in `traits:`. A `while` in `shared`
+  reads the type's own side: `has: furious` without a scope is the faction's average's zone,
+  `scope: family` its family's. Its grants go to the type, so they pass down too.
+- **When it's the same as `traits:`, and when it isn't.** Say `riot` gives each unit -10
+  happiness, and has a `while` on `has: starving`:
+
+  | `riot`'s part | in `traits:` (each unit's copy) | in `shared:` (the type's one copy) |
+  |---|---|---|
+  | its modifiers on a unit's stat | every unit -10 | every unit -10: the same, worked out once |
+  | a condition with a scope (`scope: faction`) | each unit reads the faction | the type reads it once: the same |
+  | a `while` reading a zone (`has: starving`) | each unit's own hunger | the faction's hunger average: a group's starving, and with no `average` of hunger it's left out, with a warning |
+  | its own stats (`morale`) | one per unit | one for the type (not in the game yet) |
+  | an event (`on_enter_...`) | fires per unit | fires once for the type (not in the game yet) |
+
+  So `shared` is the faster way when a part doesn't depend on each unit (the first two rows), and
+  the group's version when it does: write a trait in `traits:` for each unit to react on its own.
+- **A trait counts once.** A unit holding `fear` both as its own and through its faction gets its
+  bonus once.
+- **A modifier in `shared`** moves every unit's stat below: `shared: { modifiers: [ { stat:
+  happiness.value, flat: 5 } ] }` gives every goblin +5, their average rising with them. One on a
+  stat no unit below holds is left out, with a warning.
+- **Not in the game yet, in `shared`:** a trait that declares its own stats (it would be the
+  type's own: listed as not implemented, its include left out); events (`on_...`); a `while`
+  reading a stat's value (`at_least`, `below`) or granting to another `scope`: read and checked,
+  never holding; a trait the game says acts on each unit only, inside a trait you include in
+  `shared` (`needs`): a warning, the include left out (include it in `traits:`); another trait the
+  game hasn't said yet: listed as not implemented.
+- `traits factions.skeleton` shows a faction's `shared` blocks (`shared`), and a unit type's
+  shows those of the levels above it (`skeleton (factions) shared`). `run --unit 1` and
+  `--template` show what a type's `while`s grant, `held by skeleton (factions)`.
 
 ### Walkthrough: add a new unit
 
@@ -685,8 +733,12 @@ still starts, without it:
 - a threshold on a stat a `while` grants, read where its trait isn't sure (section 2);
 - an `average` written in `traits:` (it goes in `shared`), or of a stat no unit below its level
   can hold: that line;
-- a `while` reading a type's zone (`has: furious, scope: faction`) that no level averages: the
-  whole `while` (section 2).
+- a `while` reading a type's zone (`has: furious, scope: faction`) that no level averages, or in
+  `shared` a zone its type doesn't average or a `scope` it doesn't have (a family's `scope:
+  faction`): the whole `while` (section 2);
+- a modifier in `shared` on a stat no unit below holds: that modifier;
+- an include in `shared` of a trait holding one the game says acts on each unit (`needs`): that
+  include.
 
 An `is` naming nothing stays an error (the entry would lose its whole chain), as does a required
 field. A name the data doesn't have *at all*, an unknown trait or one not written yet
@@ -763,7 +815,7 @@ data with a warning never ships. A new trait fails nothing: it only shows in the
 - **`while`**: traits held while a condition is true, given to the subject or another level of
   its chain (`scope`).
 - **Shared**: a type's own side, one for the whole family or faction (`shared:`), beside the
-  `traits:` its units hold.
+  `traits:` its units hold: what it holds is one copy, every unit below pointing to it.
 - **Average**: a type's view of one stat over the units below it, with its zone
   (`average: [ happiness.value ]`, in `shared`), read with a scope (`scope: faction`).
 - **Look**: what an entry shows the player. `look_schema` says which fields; `look` holds the

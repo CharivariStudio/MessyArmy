@@ -718,9 +718,16 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void A_shared_block_completes_only_the_traits_read_there()
     {
-        // Decision 327: an average is read there; any other trait is new there or never shared.
-        Assert.Equal(["average"], Complete("factions:\n  shared:\n    |\n"));
-        Assert.Equal(["average"], Complete("factions:\n  types:\n    orc:\n      shared:\n        |\n"));
+        // Decisions 287, 327 and 332: averages, modifiers, includes and `while`s are read there; any
+        // other trait is new there or never shared.
+        string[] read = ["average", "modifiers", "include", "while"];
+        Assert.Equal(read, Complete("factions:\n  shared:\n    |\n"));
+        Assert.Equal(read, Complete("factions:\n  types:\n    orc:\n      shared:\n        |\n"));
+        Assert.Contains("when", Complete("factions:\n  shared:\n    while:\n      - |\n"));
+        Assert.Contains(
+            "calm",
+            Complete("traits:\n  types:\n    calm: {}\nfactions:\n  shared:\n    include: [ | ]\n")
+        );
         Assert.Empty(Complete("factions:\n  shared:\n    needs: { | }\n"));
         Assert.DoesNotContain("average", Complete("factions:\n  types:\n    orc:\n      traits:\n        |\n")); // decision 328
         Assert.DoesNotContain("average", Complete("units:\n  traits:\n    |\n"));

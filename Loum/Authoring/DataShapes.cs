@@ -247,10 +247,12 @@ public abstract class TraitShape
     public Sharing Sharing { get; }
 
     /// <summary>
-    /// True when a <c>shared</c> block reads it now (decision 327): an average. A type's other own
-    /// traits are new there until its companion holds them (e1-0d, decision 288).
+    /// True when a <c>shared</c> block reads it now: an average (decision 327) and a modifier
+    /// (decision 332). A type's other own traits are new there until its companion holds them
+    /// (e1-0d, decision 288).
     /// </summary>
-    internal bool ReadInShared => Sharing == Sharing.Yes && Type == typeof(AverageData);
+    internal bool ReadInShared =>
+        Sharing == Sharing.Yes && (Type == typeof(AverageData) || Type == typeof(ModifierData));
 
     /// <summary>
     /// True for a trait meaningful only in a <c>shared</c> block (decision 328): an average, which a

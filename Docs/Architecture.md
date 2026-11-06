@@ -2385,6 +2385,12 @@ back into C# everywhere.
   aside: nothing passing down (a decree reaching no unit, the riot added to each goblin or read
   through a scope) and everything passing down (calm goblins counted furious with their faction,
   their own hooks fired by the group's mood).
+  Built in e1-0c: a type's companion holds what its `shared` blocks include from the build
+  (`Companions.Live`, decision 333) and what its `shared` `while`s grant (decision 287); its
+  `Passed` is its `Live` with its chain's, which a unit's chunk reads once up its `Type`
+  relationship: a `has:` sees it (`StepCode.Bit`), and its modifiers reach each unit's stats through
+  one sum per stat, `PassedMods` (decision 332). A unit's `has: furious` without a scope stays its
+  own zone. What effects add to a type is e1-1's.
 - **A shared average is written under its stat's own path** (decided 2026-11-05, decision 273;
   e1-0's second question). `shared: { needs: { happiness: average } }` gives the type a
   `needs.happiness` of its own, its instances' values averaged (decisions 197 and 239's rules: the
@@ -2608,6 +2614,20 @@ back into C# everywhere.
   e1's sake. A `while` in `traits` with `scope: faction` stays what it is: each unit's own grant,
   read from the faction. Set aside: refused in `shared` (against decision 274, and a riot needing
   two hooks kept in step).
+  Built in e1-0c: `shared` reads `while` (one reading a threshold, a type's own stat coming with
+  e1-0d, or granting to another receiver is new: `WhileRule.EvaluatedOnType`); each is numbered
+  after the written ones (`WhileRegistry.AddShared`, its `TypeSlot`), compiled without a carrier
+  (`TypeSteps`). `TypeWhiles.Evaluate` runs at the views' refresh, before the units' evaluation:
+  each companion evaluates the `while`s running on it against the views, its own view without a
+  scope, a scope's view by its place, in the data's order, round after round until nothing flips (at
+  most `MaxChain`), what holds written to `Companions.Holds` and its grants into `Live`, made whole
+  only when a `while` flips, as a unit's bits are; then `TypeWhiles.Pass` composes what passes down,
+  so units see a grant on its tick. The loader judges a `shared` `while` on its type: a zone without
+  a scope is the type's own average's (decision 329), a scope its chain lacks a warning (`` `brute
+  (families)` has no `faction` ``). `GD.yaml`'s skeleton `fear` moved there (`factions.skeleton`'s
+  `shared: { while: [ { when: { has: furious }, grants: { include: [fear] } } ] }`): `run` is
+  identical before and after on three option sets, and on a copy where the skeletons stay furious,
+  where removing `fear` changes 20 lines, so the comparison exercises it.
 - **A trait with its own stat in `shared` gives the type that stat; its units hold the trait
   without it** (decided 2026-11-05, decision 288; e1-0's sixth question). `orc: { shared: {
   include: [morale] } }` gives the orc faction one `morale` on its companion, with its decay,
@@ -3092,6 +3112,13 @@ back into C# everywhere.
   the trait's bit. Set aside: `average` in `shared` blocks only (the one word with its own rule of
   where it may be written) and every modifier line its own bit (more bits and flips, nothing new
   anyone can do).
+  Built in e1-0c: an `average` line a type can gain in play, in a named trait it gains through
+  `shared` or in a `shared` `while`'s grant, is a source of its templates' averages
+  (`AverageSource`, `GameData.AverageEntriesOf`); the threshold pass takes such an average only
+  while one of its lines is held (`AverageInfo.Holds`: the level's companion holding the trait, or
+  the `while` holding there), placed from no zone and back to none (`AverageZoneChanged`), the level
+  above skipping it meanwhile; its `by` follows its own level's line held (`AverageInfo.Dynamic`,
+  decision 315). `on_enter` and `on_exit` come with e1-1's hooks.
 - **Line words: `modifiers` and `average` are declared words whose lines add up** (decided
   2026-11-06, decision 318; e1-0's tenth question; carries decision 317 into the code). `[Word]`
   gains a line kind (`Lines = true`): the word is a list, each item the word's struct, a scalar
@@ -3267,6 +3294,10 @@ back into C# everywhere.
   warning: `` `average: calm.value`: only units hold this block, and a unit has nothing below it to
   average (decision 328): write it in a type's `shared`. `` Completion offers `average` only in a
   `shared` block (`TraitShape.SharedOnly`), its hover saying so.
+  Built in e1-0c: the averages gained in play (decision 317's note); a named trait a type holds
+  through `shared`, from load or in play (`GameData.TypeHeld`), isn't held by units only: its
+  `average` lines act for that type, with no warning, and decisions 310 and 330 check them as a
+  `shared` block's.
 - **A read of a template's zone no level averages doesn't bind** (decided 2026-11-06, decision 329;
   e1-0b's third question; extends decision 307 to averages, now declared, decision 310). `has:
   furious, scope: faction` where no level gives the holders' faction an average of `furious`'s
@@ -3291,6 +3322,89 @@ back into C# everywhere.
   a tick per stat at 1M units, read only by debugging tools). Built in e1-0b:
   `GameData.CheckAverageLines` lists such a line as new (`average of a stat with no zones (decision
   330)`) and leaves it out, and `SimContent.DeclareAverages` takes the zoned stats only.
+- **A trait held through `shared` is one instance, the type's: its words run once on the type, its
+  units pointing to it** (decided 2026-11-06, decision 331; e1-0c's first question, the user's
+  principle: what `shared` holds, effects, traits and conditions, applies on the type, so it
+  resolves fast, every unit pointing to one shared instance; carries decision 271's instanced and
+  shared to every word, and amends decisions 275's and 288's "acting on each holder"). A named
+  trait a type holds through its `shared` block, included there or granted by a `shared` `while`,
+  is evaluated once, on the type, never by its units. Its `while`s read the type's own side
+  (`riot: { while: [ { when: { has: starving }, grants: { include: [looting] } } ] }` reads the
+  faction's hunger average's zone; with no `average` of hunger it can never hold, and is left out
+  with a warning, decision 329) and grant into the type's traits, which pass down (decision 272).
+  Its hooks fire once on the type (decision 271, e1-1). Its modifiers move each unit's own stats
+  (decision 312) through one sum for the type, read by the units once per chunk (decision 238).
+  `has: riot` holds on the type and on every unit below it. The same trait in `traits` stays each
+  unit's own copy, its `while` reading each unit's state; a trait reached both ways runs both, the
+  instanced copies and the type's. So a companion evaluates the `while`s of the traits it holds (a
+  few dozen evaluations), and a unit doesn't count a `while` present when its trait comes only from
+  its type's shared side. Set aside: its words run on each unit (one meaning wherever the trait is
+  included, but every unit evaluating what the type could evaluate once, against what `shared` is
+  for) and on both (each grant made twice, a unit able to get one from each). Confirmed on a
+  side-by-side example (`riot` in `traits` and in `shared`): where a word doesn't depend on each
+  unit's own state (a modifier on a unit's stat, a condition reading the type), `shared` is an
+  optimization, the units getting what their own copies would give; where it does (a `while`
+  reading a zone, a trait's own stat, a hook), `shared` is the group's version, the type's hunger
+  average, the type's own `morale`, one hook for the type, as decisions 271 and 288 have it.
+  Built in e1-0c: `TypeShared` (`Static`, `Gainable`, `Rules`, taken by `GameData.TakeTypeShared`)
+  says what each type holds through `shared` and which `while`s run on it, its blocks' and its
+  traits'; the loader judges a named trait's `while`s on the types holding it too (`Holder.Type`,
+  `TypeHolders`), a threshold there new, said once. In the sim a unit's `while` asks for what
+  carries it with `StepCode.Carrier`, the unit's own and its prefab's bits only, so a shared trait's
+  `while`s never run on a unit; its companion runs them (decision 287's note). A trait reached both
+  ways counts its modifiers once, as a held bit, and runs its `while`s both ways. The `traits`
+  command shows each level's `shared` blocks (`shared`, `orc (factions) shared`, `all factions
+  shared`); `run --unit` and `--template` show what a type's holding `while`s grant, `held by orc
+  (factions)`.
+- **A modifier in `shared` acts where its stat lives** (decided 2026-11-06, decision 332; e1-0c's
+  second question, after decision 331's example; amends decision 275's "in `shared` the type's
+  own" and drops decision 312's warning on a `shared` modifier naming an averaged stat). A
+  `modifiers` line in a `shared` block, or in a `shared` `while`'s grant, is an anonymous trait
+  held through `shared` (decision 317), so it acts as a named trait carrying it does (decision
+  331): on a unit's stat, every unit below, through one sum for the type the units read once per
+  chunk (`shared: { modifiers: [ { stat: happiness.value, flat: 5 } ] }`: every goblin +5, their
+  average rising with them, decision 312's monument in one line); on the type's own stat
+  (decision 288, e1-0d), the type, which no unit holds it for. When the type and its units both
+  hold the stat (`morale` included in `traits` and in `shared`), the type's own, `shared` being the
+  type's block. A stat neither the type nor any unit below can hold doesn't bind (decision 281).
+  Set aside: the type's own stats only (decision 275 as written: `modifiers: [m]` and `include:
+  [a trait carrying m]` meaning different things in `shared`) and the units' stats only (a type's
+  own stat out of reach of `shared` modifiers, against decision 288).
+  Built in e1-0c: `modifiers` in `shared` are read (`ModifierData` is `Sharing.Yes`,
+  `TraitShape.ReadInShared`). A block's own lines and a holding `while`'s grant lines go into the
+  companion's `PassedMods` with each trait it passes down, one `StatMods` per stat
+  (`StatMods.WriteTo`, `Read`), none its prefab counts already; the stats pass adds them once per
+  chunk, up the unit's `Type` relationship (`StatsSystem`), the value as read following; a unit's
+  own sums skip a trait its type passes down. A type's own stat waits for e1-0d: today a line on a
+  stat no unit below holds is left out with decision 307's warning.
+- **Everything a type holds through `shared` lives on its companion, written or gained** (decided
+  2026-11-06, decision 333; e1-0c's third question). A static `shared: { include: [riot] }` is
+  held by the type's companion as a `shared` `while`'s grant is, never built into the prefabs below
+  as a `traits` include is. Units read what their types hold through `shared` once per chunk, up
+  their type's relationship (decision 238): its traits with their chain's, and one modifier sum
+  per stat. So what passes down has one path, static or gained; a unit's own bits and its
+  prefab's stay its instanced traits only, so no shared trait's `while` ever runs on a unit
+  (decision 331); and a type losing one in play (decision 250's `remove`, e1-1) takes the path a
+  grant ending takes: its bit cleared on the companion, its sum recomputed, the units below
+  marked. Set aside: static ones built into the prefabs (no read in play, but two paths, a mask
+  keeping shared traits' `while`s off the units, and no way to remove one in play short of
+  rewriting prefabs, against decision 228, or a "removed" mask subtracted per chunk).
+  Built in e1-0c: `Companions.Live` starts with the type's `shared` includes (`TypeShared.Static`),
+  `Companions.Holds` empty; `TypeWhiles.Pass` composes each companion's `Passed` (what passes down,
+  then what flipped since its units read it, then whether its sums did) and `PassedMods`. A unit's
+  chunk reads `Passed` up its `Type` relationship: a flipped bit selects the `while`s reading it,
+  and any flip marks the chunk's rows for the stats pass. A named trait declaring stats in `shared`
+  is new until e1-0d, a game's trait in one by its sharing (`Never` a warning, else new), the
+  include left out (`GameData.CheckSharedTraits`); a `while` a type runs granting one is new and
+  kept for the units holding its trait, the type never gaining it (`ReachesStats`, the type's
+  granted bits built without it), said by the loader and passed over by the builder, which has
+  nothing to add (a kept note never fails a bake). A section's `shared` lines and a holding
+  `while`'s grant lines count once in a chain, as the traits are a union (`TypeWhiles.Pass`, two
+  levels of one section in it). A type's flip passing down to 1,000 units allocates nothing
+  (`AllocationTests`, 1 and 4 threads); at 1M units it costs about 22 ms of a tick on one thread
+  and 10 ms on four (`SharedBenchmarks`, the whole tick 26 and 12 ms against a quiet one's 3.5 and
+  1.5), a scoped `while`'s flip costing 12.7 and 3.3 (`ScopedWhileBenchmarks`): every unit below
+  is visited and its stats computed again, as rarely as a type's state changes.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

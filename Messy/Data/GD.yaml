@@ -443,7 +443,7 @@ traits:                           # named traits (decisions 165 to 167); a zone'
       look: { name: Cheerful, description: "" }
       modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value
 
-    fear:                           # granted to skeletons while their faction is furious (factions.skeleton)
+    fear:                           # the skeleton faction's while it's furious, every skeleton's through it (factions.skeleton's shared)
       look: { name: Afraid, description: "" }
       modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster
 
@@ -521,10 +521,11 @@ factions:
           - drop: { resource: bone, amount: { min: 3, max: 6 } }
         on_faction_enter_furious:    # TODO: which faction does what
           - leave: {}                # the skeletons walk out
+        # TODO (movement, decision 194): a `while` on { near: dog } once positions and proximity exist
+      shared:                        # the faction's own side, one for all its skeletons (decisions 271 and 287)
         while:
-          - when: { has: furious, scope: faction }   # the whole faction furious on average
-            grants: { include: [fear] }
-          # TODO (movement, decision 194): { near: dog } once positions and proximity exist
+          - when: { has: furious }   # the whole faction furious on average
+            grants: { include: [fear] }   # held once by the faction, every skeleton pointing to it (decision 333)
 
     goblin:
       look:

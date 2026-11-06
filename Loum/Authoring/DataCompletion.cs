@@ -185,7 +185,8 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         Fields(shape.Type, shape.Fields, rest, valueOf, items);
     }
 
-    // A `shared:` block (decision 327): the traits read there, each with its fields.
+    // A `shared:` block (decisions 327 and 287): the traits read there, each with its fields, and a
+    // block's `include` and `while`.
     private void Shared(string[] rest, string? valueOf, List<CompletionItem> items)
     {
         if (rest.Length == 0)
@@ -197,8 +198,23 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                     if (trait.ReadInShared)
                         items.Add(TraitItem(trait));
                 }
+                foreach (var key in BlockKeys)
+                    items.Add(Keyword(key, BlockKeyDetail(key)));
+            }
+            else if (valueOf == DataReader.Include)
+            {
+                items.AddRange(Traits(zones: false));
             }
             return;
+        }
+        switch (rest[0])
+        {
+            case DataReader.Include:
+                items.AddRange(Traits(zones: false));
+                return;
+            case DataReader.While:
+                While(rest[1..], valueOf, items);
+                return;
         }
         if (Trait(rest[0]) is { ReadInShared: true } shape)
             TraitFields(shape, rest[1..], valueOf, items);

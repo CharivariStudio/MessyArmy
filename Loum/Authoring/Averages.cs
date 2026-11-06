@@ -33,3 +33,33 @@ public partial struct AverageData
     private static TraitShape<T> Of<T>()
         where T : struct, ITraitData<T> => T.Shape;
 }
+
+/// <summary>
+/// One source of a template's average (decisions 314, 315, 317 and 328): a line on a level of its
+/// chain, <see cref="Level"/>, the template itself or one above. Held from load when
+/// <see cref="Trait"/> is -1 and <see cref="Rule"/> null; else while that level's type holds the
+/// named trait <see cref="Trait"/> carrying it, or while its <c>while</c> <see cref="Rule"/> holds
+/// there (a grant's line). <see cref="By"/> is the line's own way, which counts on its own level only.
+/// </summary>
+internal readonly record struct AverageSource(
+    (Type Section, int Index) Level,
+    int Trait,
+    WhileRule? Rule,
+    AverageBy? By,
+    bool Own
+)
+{
+    /// <summary>True for a line held from load.</summary>
+    public bool Static => Trait < 0 && Rule is null;
+}
+
+/// <summary>
+/// A template's average of one stat (decisions 313 to 315): how it counts while its sources are
+/// those from load (<see cref="By"/>), and every source, its own level's first, so a source gained
+/// in play can say how it counts then.
+/// </summary>
+internal sealed record AverageEntry(int Stat, AverageBy By, IReadOnlyList<AverageSource> Sources)
+{
+    /// <summary>True when a source is held from load: the average always is.</summary>
+    public bool Static => Sources.AsValueEnumerable().Any(static s => s.Static);
+}

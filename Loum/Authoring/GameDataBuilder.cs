@@ -222,23 +222,16 @@ public sealed class GameDataBuilder
         _placed.Add(data);
     }
 
-    // Decisions 316 and 327: a shared block holds what the reader reads there, averages for now;
-    // a type's own `include`s and `while`s come with e1-0c, its other traits with e1-0d.
+    // Decisions 316, 327 and 332: a shared block holds what the reader reads there, its `include`s,
+    // `while`s, averages and modifiers; a type's other own traits come with e1-0d.
     private void HoldsShareable(TraitsData shared, string what, string parameter)
     {
-        if (shared.Includes.Count > 0 || shared.Whiles.Count > 0)
-        {
-            throw new ArgumentException(
-                $"{what} holds an `include` or a `while`: a type's own come with e1-0c (decisions 272 and 287).",
-                parameter
-            );
-        }
         foreach (var shape in _shapes.TraitShapes)
         {
             if (!shape.ReadInShared && shape.Has(shared))
             {
                 throw new ArgumentException(
-                    $"{what} holds `{shape.Key}`: a shared block holds averages only, for now (decision 316).",
+                    $"{what} holds `{shape.Key}`: a shared block holds `include`s, `while`s, averages and modifiers, for now (decision 316).",
                     parameter
                 );
             }

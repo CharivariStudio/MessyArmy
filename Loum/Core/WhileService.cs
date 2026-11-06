@@ -56,6 +56,8 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly Workers _workers;
     private readonly TemplateViews? _views; // the evaluation's: null in a bare world, or when no condition reads a scope
     private readonly TemplateViews? _refresh; // every companion's View kept for any reader (decision 267): null in a bare world
+    private readonly TypeWhiles? _types; // decisions 287 and 331 to 333: null when no type has a `shared` block
+    private readonly WordsComponent? _passed; // a companion's Passed, read up a unit's type
     private readonly Starts? _starts; // decision 305: null with no linked stat
     private readonly ChunkSet _set = new();
 
@@ -88,11 +90,14 @@ internal sealed class WhileService : ISystem, IPartJob
         (
             IReadOnlyList<SimContent.LinkedStat> Stats,
             IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> Starts
-        )? linked = null
+        )? linked = null,
+        (TypeWhiles Side, Companions Companions, IReadOnlyList<Entity> Stats)? types = null
     )
     {
         _refresh = views;
         _views = views is { Count: > 0 } ? views : null;
+        _types = types?.Side;
+        _passed = types?.Companions.Passed;
         ArgumentOutOfRangeException.ThrowIfNotEqual(traits.Count, bits.TraitCount);
         _world = world;
         _bits = bits;
@@ -114,6 +119,12 @@ internal sealed class WhileService : ISystem, IPartJob
             Collect(stats, traits[t]);
         foreach (var info in written)
             Collect(stats, info.Grants);
+        // Decision 332: what a type passes down changes its units' stats in play too.
+        foreach (var stat in types?.Stats ?? [])
+        {
+            if (!stats.Contains(stat))
+                stats.Add(stat);
+        }
         // Decision 305: a linked stat starting is computed whole by the second pass too.
         List<Entity> computed = [.. stats];
         foreach (var l in linked?.Stats ?? [])
@@ -166,19 +177,29 @@ internal sealed class WhileService : ISystem, IPartJob
         _stats = new Query[stats.Count]; // none when nothing held in play changes a stat: nothing to sum, ever
         for (var s = 0; s < stats.Count; s++)
         {
-            _stats[s] = world
+            var query = world
                 .Query()
                 .With<OwnMods>(stats[s], Access.Write) // 0: on every unit with the stat
                 .With<StatsDirty>(Access.Read) // 1
                 .With(bits.Own, Access.Read) // 2: on every unit of the data
                 .With(bits.Holds, Access.Read) // 3
-                .With(bits.Template, Access.Read) // 4: on the prefab
-                .Build();
+                .With(bits.Template, Access.Read); // 4: on the prefab
+            if (types is { } typed)
+                query.Optional(typed.Companions.Passed, typed.Companions.Type); // 5: what its type passes down (decision 333)
+            _stats[s] = query.Build();
         }
         _masks = new ulong[workers.Count][];
         for (var w = 0; w < workers.Count; w++)
             _masks[w] = new ulong[bits.Own.Words];
-        _evaluation = new Evaluation(world, bits, written, gauges, workers.Count, _views);
+        _evaluation = new Evaluation(
+            world,
+            bits,
+            written,
+            gauges,
+            workers.Count,
+            _views,
+            types is { } side ? (side.Companions.Passed, side.Companions.Type) : null
+        );
     }
 
     // A zone's trait's bit with what it includes; a bare world's gauge gives the trait alone.
@@ -217,7 +238,23 @@ internal sealed class WhileService : ISystem, IPartJob
     {
         var spawned = _world.Spawned != _seen;
         _refresh?.Refresh(_world); // decision 246: the templates' views, and what flipped since the units last read them
-        if (_evaluation.Needed && (spawned || _marks.Count > 0 || _views is { Any: true }))
+        if (_types is not null && _refresh is not null)
+        {
+            // Decisions 287 and 223: the types' `while`s against the views, again on what they
+            // grant, until nothing flips; then what passes down to the units.
+            for (var round = 0; _types.Evaluate(_world, _refresh); round++)
+            {
+                if (round == Authoring.GameData.MaxChain)
+                {
+                    throw new InvalidOperationException(
+                        $"A chain of the types' `while`s still flips after {round + 1} passes: the loader allows {Authoring.GameData.MaxChain} steps (decision 223)."
+                    );
+                }
+                _refresh.Refresh(_world);
+            }
+            _types.Pass(_world);
+        }
+        if (_evaluation.Needed && (spawned || _marks.Count > 0 || _views is { Any: true } || _types is { Any: true }))
         {
             _seen = _world.Spawned;
             // Decision 223: again on the units whose grants flipped a trait some `while` reads, until
@@ -242,6 +279,7 @@ internal sealed class WhileService : ISystem, IPartJob
             _evaluation.Scoped = true;
         }
         _refresh?.Settled(_world);
+        _types?.Settled(_world);
         if (_marks.Count == 0)
             return; // no unit changed zone, no `while` flipped: most ticks
         if (_starts is not null)
@@ -264,12 +302,14 @@ internal sealed class WhileService : ISystem, IPartJob
             slots = _bits.Holds.Words;
         var traits = part.Words(2, _bits.Own);
         var holds = part.Words(3, _bits.Holds);
-        // The traits that change this stat, less those the template counts: once a part.
+        // The traits that change this stat, less those the template counts and those its type
+        // passes down (decision 333): once a part, each trait once.
         var template = part.SharedWords(4, _bits.Template);
+        var passed = _passed is { } p && part.IsSet(5) ? part.SharedWords(5, p)[..words] : default;
         var mask = _masks[worker].AsSpan();
         var touching = _touching[tag];
         for (var w = 0; w < words; w++)
-            mask[w] = touching[w] & ~template[w];
+            mask[w] = touching[w] & ~template[w] & ~(w < passed.Length ? passed[w] : 0);
         var mods = _traits[tag];
         var written = _written[tag];
         var writing = _writing[tag];
@@ -422,6 +462,8 @@ internal sealed class WhileService : ISystem, IPartJob
         private readonly ulong[][] _chunkViews; // a chunk's views, read by its units' conditions
         private readonly ulong[][] _extra; // the slots a chunk's templates' flips select
         private readonly int[] _terms; // by view: the query's term reading it up its relationship, -1 for a named scope
+        private readonly int _passedTerm; // the query's term reading what a unit's type passes down, -1 for none
+        private readonly WordsComponent _passed;
 
         public Evaluation(
             World world,
@@ -429,7 +471,8 @@ internal sealed class WhileService : ISystem, IPartJob
             IReadOnlyList<WhileRegistry.WhileInfo> written,
             IReadOnlyList<SimContent.GaugeInfo> gauges,
             int workers,
-            TemplateViews? views
+            TemplateViews? views,
+            (WordsComponent Passed, Relationship Type)? passed = null
         )
         {
             _bits = bits;
@@ -448,7 +491,7 @@ internal sealed class WhileService : ISystem, IPartJob
                 written[slot].Granted.AsSpan().CopyTo(_granted.AsSpan(slot * own, own));
                 foreach (var step in written[slot].Steps ?? [])
                 {
-                    if (step.Code == StepCode.Bit && step.Operand < bits.TraitCount)
+                    if (step.Code is StepCode.Bit or StepCode.Carrier && step.Operand < bits.TraitCount)
                         TraitBits.Set(_index.AsSpan(step.Operand * holds, holds), slot);
                 }
             }
@@ -526,6 +569,14 @@ internal sealed class WhileService : ISystem, IPartJob
                 query.Optional(views.View, up);
                 _terms[v] = term++;
             }
+            // Decision 333: what a unit's type passes down, read up its type's relationship.
+            _passedTerm = -1;
+            if (passed is { } p)
+            {
+                _passed = p.Passed;
+                query.Optional(p.Passed, p.Type);
+                _passedTerm = term;
+            }
             Query = query.Build();
         }
 
@@ -548,7 +599,7 @@ internal sealed class WhileService : ISystem, IPartJob
         /// False with no written <c>while</c> and no zone including another trait: the threshold
         /// pass's bits are then whole already, and nothing is evaluated.
         /// </summary>
-        public bool Needed => _steps.Length > 0 || _includes;
+        public bool Needed => _steps.Length > 0 || _includes || _passedTerm >= 0;
 
         /// <summary>
         /// The units the last pass marked, its workers' counts added; <see cref="Flipped"/> and
@@ -579,12 +630,38 @@ internal sealed class WhileService : ISystem, IPartJob
         {
             var marks = part.IsSet(4) ? part.Field<StatsDirty>(4) : default;
             var views = ChunkViews(part, worker, out var scoped);
-            if (!Every && !scoped && (marks.IsEmpty || MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0))
-                return; // nothing marked here: most parts on most ticks
             var extra = _extra[worker];
             int own = _bits.Own.Words,
                 seen = _bits.Seen.Words,
                 holds = _bits.Holds.Words;
+            // Decision 333: what its type passes down, read as its own traits are (never as what
+            // carries a `while`, decision 331); a flip of it selects its readers, and marks every
+            // unit for its sums (decision 332).
+            ReadOnlySpan<ulong> passed = default;
+            var all = false;
+            if (_passedTerm >= 0 && part.IsSet(_passedTerm))
+            {
+                var words = part.SharedWords(_passedTerm, _passed);
+                passed = words[..own];
+                if (Scoped)
+                {
+                    var flipped = words[own..(2 * own)];
+                    for (
+                        var b = TraitBits.Next(flipped, 0);
+                        b >= 0 && b < _bits.TraitCount; // the first flip is every bit, the words' padding with them
+                            b = TraitBits.Next(flipped, b + 1)
+                    )
+                    {
+                        var readers = _index.AsSpan(b * holds, holds);
+                        for (var r = 0; r < holds; r++)
+                            extra[r] |= readers[r];
+                    }
+                    all = flipped.IndexOfAnyExcept(0UL) >= 0 || words[2 * own] != 0;
+                    scoped |= all;
+                }
+            }
+            if (!Every && !scoped && (marks.IsEmpty || MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0))
+                return; // nothing marked here: most parts on most ticks
             var traits = part.Words(0, _bits.Own);
             var seens = part.Words(1, _bits.Seen);
             var held = part.Words(2, _bits.Holds);
@@ -596,15 +673,21 @@ internal sealed class WhileService : ISystem, IPartJob
                 if (!Every && !scoped && !marks[i].Value)
                     continue;
                 var changed = _word
-                    ? EvaluateWord(ref traits[i], ref seens[i], ref held[i], template, views, extra[0], worker)
+                    ? EvaluateWord(ref traits[i], ref seens[i], ref held[i], template, passed, views, extra[0], worker)
                     : Evaluate(
                         new Unit(traits.Slice(i * own, own), seens.Slice(i * seen, seen), held.Slice(i * holds, holds)),
                         template,
+                        passed,
                         views,
                         extra,
                         scratch,
                         worker
                     );
+                if (all && !marks.IsEmpty && !marks[i].Value)
+                {
+                    marks[i].Value = true; // what its type passes down changed: its sums are computed again
+                    _marked[worker]++;
+                }
                 if (!changed)
                     continue;
                 if (marks.IsEmpty)
@@ -686,6 +769,7 @@ internal sealed class WhileService : ISystem, IPartJob
             ref ulong seen,
             ref ulong holds,
             ReadOnlySpan<ulong> template,
+            ReadOnlySpan<ulong> passed,
             ReadOnlySpan<ulong> views,
             ulong extra,
             int worker
@@ -695,7 +779,8 @@ internal sealed class WhileService : ISystem, IPartJob
                 traits = WholeWord(traits, holds); // a zone's includes come with it, this tick
             var evaluated = 1UL << _bits.TraitCount; // below 64 on this path: Seen is one word
             var select = _every[0]; // never evaluated: spawned since the last pass
-            var has = traits | (template[0] & _traits[0]); // its own and its template's (decision 224)
+            // Its own, its template's (decision 224) and what its type passes down (decision 333).
+            var has = traits | ((template[0] | (passed.IsEmpty ? 0 : passed[0])) & _traits[0]);
             if ((seen & evaluated) != 0)
             {
                 var diff = (has ^ seen) & _traits[0];
@@ -715,7 +800,7 @@ internal sealed class WhileService : ISystem, IPartJob
                 var steps = _steps[slot];
                 var bit = 1UL << slot;
                 now =
-                    steps is not null && Conditions.Evaluate(steps, own, template, views, _views?.Words ?? 0)
+                    steps is not null && Conditions.Evaluate(steps, own, template, passed, views, _views?.Words ?? 0)
                         ? now | bit
                         : now & ~bit;
             }
@@ -747,6 +832,7 @@ internal sealed class WhileService : ISystem, IPartJob
         private bool Evaluate(
             Unit unit,
             ReadOnlySpan<ulong> template,
+            ReadOnlySpan<ulong> passed,
             ReadOnlySpan<ulong> views,
             ReadOnlySpan<ulong> extra,
             Span<ulong> scratch,
@@ -767,7 +853,7 @@ internal sealed class WhileService : ISystem, IPartJob
             }
             else
             {
-                var flipped = Differ(unit, template, select);
+                var flipped = Differ(unit, template, passed, select);
                 for (var r = 0; r < select.Length; r++)
                 {
                     select[r] |= extra[r];
@@ -776,9 +862,10 @@ internal sealed class WhileService : ISystem, IPartJob
                 if (!flipped)
                     return false; // nothing flipped since it last looked, here or at its templates
             }
-            // What it evaluated against, its template's traits with its own (decision 224): a grant's flip shows in the next pass.
+            // What it evaluated against, its template's traits and its type's (decisions 224 and 333)
+            // with its own: a grant's flip shows in the next pass.
             for (var w = 0; w < unit.Traits.Length; w++)
-                unit.Seen[w] = unit.Traits[w] | (template[w] & _traits[w]);
+                unit.Seen[w] = unit.Traits[w] | ((template[w] | Word(passed, w)) & _traits[w]);
             TraitBits.Set(unit.Seen, _bits.TraitCount);
 
             var changed = false;
@@ -786,7 +873,8 @@ internal sealed class WhileService : ISystem, IPartJob
             {
                 var steps = _steps[slot];
                 var now =
-                    steps is not null && Conditions.Evaluate(steps, unit.Traits, template, views, _views?.Words ?? 0);
+                    steps is not null
+                    && Conditions.Evaluate(steps, unit.Traits, template, passed, views, _views?.Words ?? 0);
                 if (now == TraitBits.Test(unit.Holds, slot))
                     continue;
                 if (now)
@@ -811,14 +899,14 @@ internal sealed class WhileService : ISystem, IPartJob
 
         // The `while`s reading a bit that differs from what the unit last saw, its template's traits
         // with its own (decision 224), into select; false for none.
-        private bool Differ(Unit unit, ReadOnlySpan<ulong> template, Span<ulong> select)
+        private bool Differ(Unit unit, ReadOnlySpan<ulong> template, ReadOnlySpan<ulong> passed, Span<ulong> select)
         {
             var words = select.Length;
             select.Clear();
             var flipped = false;
             for (var w = 0; w < unit.Traits.Length; w++)
             {
-                var has = unit.Traits[w] | (template[w] & _traits[w]);
+                var has = unit.Traits[w] | ((template[w] | Word(passed, w)) & _traits[w]);
                 for (var diff = (has ^ unit.Seen[w]) & _traits[w]; diff != 0; diff &= diff - 1)
                 {
                     var bit = (w << 6) + BitOperations.TrailingZeroCount(diff);
@@ -831,6 +919,9 @@ internal sealed class WhileService : ISystem, IPartJob
 
             return flipped;
         }
+
+        // One word of what a type passes down; none past its end, or without one.
+        private static ulong Word(ReadOnlySpan<ulong> passed, int w) => w < passed.Length ? passed[w] : 0;
 
         // The unit's bits from their sources: each zone's trait it's in with what it includes, then
         // what every holding `while` grants. Anything else is dropped (effects will be a source of

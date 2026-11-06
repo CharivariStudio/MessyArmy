@@ -33,9 +33,10 @@ public enum AmountKind
 /// <c>{ stat: happiness.value, flat: -20 }</c> or <c>{ stat: hunger.value.decay, percent: 50 }</c>,
 /// stacking as <c>(base + Σflat) × (100 + Σpercent) / 100</c>. Its lines come and go with the block
 /// holding them, every level's adding up (decision 317); one on a stat no named trait declares yet
-/// is new and left out, never a modifier.
+/// is new and left out, never a modifier. In a <c>shared</c> block it acts where its stat lives
+/// (decision 332): a unit's stat on every unit below, through one sum for the type.
 /// </summary>
-[TraitData("modifiers", Lines = true)]
+[TraitData("modifiers", Lines = true, Sharing = Sharing.Yes)]
 public partial struct ModifierData
 {
     /// <summary>The stat it modifies, and what of it.</summary>

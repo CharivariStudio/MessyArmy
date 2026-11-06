@@ -41,6 +41,32 @@ internal readonly record struct StatMods(
             ),
         };
 
+    /// <summary>The sums as words (<see cref="Companions.PassedMods"/>'s), each long's bits as they are.</summary>
+    public void WriteTo(Span<ulong> words)
+    {
+        words[0] = unchecked((ulong)ValueFlat);
+        words[1] = unchecked((ulong)ValuePercent);
+        words[2] = unchecked((ulong)DecayFlat);
+        words[3] = unchecked((ulong)DecayPercent);
+        words[4] = unchecked((ulong)MinFlat);
+        words[5] = unchecked((ulong)MinPercent);
+        words[6] = unchecked((ulong)MaxFlat);
+        words[7] = unchecked((ulong)MaxPercent);
+    }
+
+    /// <summary>The sums <see cref="WriteTo"/> wrote.</summary>
+    public static StatMods Read(ReadOnlySpan<ulong> words) =>
+        new(
+            unchecked((long)words[0]),
+            unchecked((long)words[1]),
+            unchecked((long)words[2]),
+            unchecked((long)words[3]),
+            unchecked((long)words[4]),
+            unchecked((long)words[5]),
+            unchecked((long)words[6]),
+            unchecked((long)words[7])
+        );
+
     /// <summary>A unit's own sums (decision 172), as the chain's are kept.</summary>
     public static StatMods Of(in OwnMods own) =>
         new(

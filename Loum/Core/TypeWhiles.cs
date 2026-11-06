@@ -1,0 +1,268 @@
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// The types' side of <c>shared</c> (decisions 272, 287 and 331 to 333). Each companion holds what
+/// its type holds through <c>shared</c> in <see cref="Companions.Live"/>, its blocks' includes from
+/// the build; on the sim's thread, before the units' evaluation, the <c>while</c>s running on each
+/// type are evaluated against the views (a type reads its own view, a scope the view it reaches),
+/// what they grant written into <see cref="Companions.Live"/>, until nothing flips (decision 223).
+/// Then each companion's <see cref="Companions.Passed"/> is composed, its <c>Live</c> with its
+/// chain's, with what flipped since its units last read it, and its <see cref="Companions.PassedMods"/>,
+/// the modifier sums what passes down gives each stat: the units below point to them. A few dozen
+/// companions; nothing per unit.
+/// </summary>
+internal sealed class TypeWhiles
+{
+    private readonly Data _data;
+    private readonly Companions _companions;
+
+    // S1: scratch for one companion, and what was last written and last read by the units; the
+    // state itself is on the companions (Live, Holds, Passed, PassedMods), saved with them.
+    private readonly ulong[] _live;
+    private readonly ulong[] _holds;
+    private readonly ulong[] _present;
+    private readonly ulong[] _nextLive;
+    private readonly ulong[] _nextHolds;
+    private readonly ulong[] _views;
+    private readonly ulong[] _passed; // by companion, Own words each: as last composed
+    private readonly ulong[] _last; // by companion: what its units last read
+    private readonly StatMods[] _mods; // by companion and stat: as last composed
+    private readonly StatMods[] _lastMods; // by companion and stat: what its units last read
+    private readonly ulong[] _word; // one companion's Passed, as written
+    private readonly ulong[] _modWords; // one companion's PassedMods, as written
+    private readonly StatMods[] _sum; // one companion's sums, as composed
+    private readonly bool[] _sectionSeen; // a chain's sections whose block's lines are added already
+    private readonly ulong[] _slotSeen; // a chain's `while`s whose grants' lines are added already
+    private bool _first = true; // S1: a load rebuilds the sim, every unit reading every bit once: nothing missed
+
+    /// <summary>The static part of the types' side, built with the sim from the data.</summary>
+    /// <param name="Companions">Every companion, in the data's order: the views' order.</param>
+    /// <param name="Chains">Each companion's chain, as places in <paramref name="Companions"/>, its own first.</param>
+    /// <param name="Static">Each companion's traits from its blocks, <paramref name="OwnWords"/> each.</param>
+    /// <param name="Present">Each companion's <c>shared</c> blocks' <c>while</c>s, <paramref name="HoldsWords"/> each, by type bit.</param>
+    /// <param name="Carried">By named trait, <paramref name="HoldsWords"/> each: the <c>while</c>s it carries that run on a type.</param>
+    /// <param name="Steps">By type bit: the condition on a type; null where it never holds there.</param>
+    /// <param name="Granted">By type bit, <paramref name="OwnWords"/> each: the traits it grants the type, with what they include.</param>
+    /// <param name="Views">By companion, <paramref name="ViewCount"/> each: the place of the companion whose view each scope reads, -1 for none.</param>
+    /// <param name="ViewCount">How many scopes the data's conditions read.</param>
+    /// <param name="Lines">By companion, <paramref name="Stats"/> each: its entry's <c>shared</c> block's own modifier lines (decision 332).</param>
+    /// <param name="SectionLines">By section, <paramref name="Stats"/> each: its own <c>shared</c> block's lines, added once in a chain.</param>
+    /// <param name="Sections">Each companion's section, by its place in <paramref name="SectionLines"/>.</param>
+    /// <param name="TraitMods">By trait bit: each named trait's own modifiers, by stat.</param>
+    /// <param name="SlotMods">By type bit: the modifier lines its grant blocks write, by stat.</param>
+    /// <param name="Prefabs">Each companion's prefab's trait bits, <paramref name="OwnWords"/> each: what its units' prefab counts already.</param>
+    /// <param name="Stats">How many stats the data declares.</param>
+    /// <param name="OwnWords">A unit's traits' words: <see cref="TraitBits.Own"/>'s.</param>
+    /// <param name="HoldsWords">A type's <c>while</c>s' words: <see cref="Companions.Holds"/>'.</param>
+    internal sealed record Data(
+        Entity[] Companions,
+        int[][] Chains,
+        ulong[] Static,
+        ulong[] Present,
+        ulong[] Carried,
+        ConditionStep[]?[] Steps,
+        ulong[] Granted,
+        int[] Views,
+        int ViewCount,
+        StatMods[] Lines,
+        StatMods[] SectionLines,
+        int[] Sections,
+        (int Stat, StatMods Mods)[][] TraitMods,
+        (int Stat, StatMods Mods)[][] SlotMods,
+        ulong[] Prefabs,
+        int Stats,
+        int OwnWords,
+        int HoldsWords
+    );
+
+    /// <summary>The types' side over <paramref name="data"/>, its <paramref name="companions"/>' components.</summary>
+    public TypeWhiles(Data data, Companions companions, int viewWords)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(companions);
+        _data = data;
+        _companions = companions;
+        var count = data.Companions.Length;
+        _live = new ulong[data.OwnWords];
+        _holds = new ulong[data.HoldsWords];
+        _present = new ulong[data.HoldsWords];
+        _nextLive = new ulong[data.OwnWords];
+        _nextHolds = new ulong[data.HoldsWords];
+        _views = new ulong[data.ViewCount * viewWords];
+        _passed = new ulong[count * data.OwnWords];
+        _last = new ulong[count * data.OwnWords];
+        _mods = new StatMods[count * data.Stats];
+        _lastMods = new StatMods[count * data.Stats];
+        _word = new ulong[companions.Passed.Words];
+        _modWords = new ulong[companions.PassedMods.Words];
+        _sum = new StatMods[data.Stats];
+        _sectionSeen = new bool[data.Stats == 0 ? 0 : data.SectionLines.Length / data.Stats];
+        _slotSeen = new ulong[data.HoldsWords];
+    }
+
+    /// <summary>True when the last <see cref="Pass"/> found what passes down flipped somewhere, its bits or its sums.</summary>
+    public bool Any { get; private set; }
+
+    /// <summary>
+    /// One round of the types' <c>while</c>s against <paramref name="views"/>, each companion's
+    /// that holds rewriting its <see cref="Companions.Live"/> whole from its sources (decision 175's
+    /// rule): its blocks' traits and what its holding <c>while</c>s grant. True when one changed:
+    /// the views are then refreshed and another round settles it.
+    /// </summary>
+    public bool Evaluate(World world, TemplateViews views)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(views);
+        var words = views.Words;
+        var changed = false;
+        for (var c = 0; c < _data.Companions.Length; c++)
+        {
+            var companion = _data.Companions[c];
+            world.GetWords(companion, _companions.Live, _live);
+            world.GetWords(companion, _companions.Holds, _holds);
+            // What runs on it: its blocks' `while`s, and those of every trait it holds (decision 331).
+            _data.Present.AsSpan(c * _data.HoldsWords, _data.HoldsWords).CopyTo(_present);
+            for (var t = TraitBits.Next(_live, 0); t >= 0; t = TraitBits.Next(_live, t + 1))
+            {
+                if (t < _data.Carried.Length / _data.HoldsWords)
+                    Or(_present, _data.Carried.AsSpan(t * _data.HoldsWords, _data.HoldsWords));
+            }
+            for (var v = 0; v < _data.ViewCount; v++)
+            {
+                var into = _views.AsSpan(v * words, words);
+                var from = _data.Views[(c * _data.ViewCount) + v];
+                if (from < 0)
+                    into.Clear(); // a level its chain lacks (decision 241)
+                else
+                    views.Current.AsSpan(from * words, words).CopyTo(into);
+            }
+            var own = views.Current.AsSpan(c * words, words); // the type's own side: its view
+            _nextHolds.AsSpan().Clear();
+            for (var slot = TraitBits.Next(_present, 0); slot >= 0; slot = TraitBits.Next(_present, slot + 1))
+            {
+                if (_data.Steps[slot] is { } steps && Conditions.Evaluate(steps, own, [], [], _views, words))
+                    TraitBits.Set(_nextHolds, slot);
+            }
+            _data.Static.AsSpan(c * _data.OwnWords, _data.OwnWords).CopyTo(_nextLive);
+            for (var slot = TraitBits.Next(_nextHolds, 0); slot >= 0; slot = TraitBits.Next(_nextHolds, slot + 1))
+                Or(_nextLive, _data.Granted.AsSpan(slot * _data.OwnWords, _data.OwnWords));
+            // Decision 175's rule, as a unit's: made whole from its sources when a `while` flips, an
+            // effect's trait (e1-1) a source of its own then.
+            if (_nextHolds.AsSpan().SequenceEqual(_holds))
+                continue;
+            world.SetWords(companion, _companions.Holds, _nextHolds);
+            world.SetWords(companion, _companions.Live, _nextLive);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// Composes what passes down from each companion, its <c>Live</c> with its chain's, and the
+    /// sums it gives each stat: its chain's blocks' lines, each trait it passes down once (none its
+    /// prefab counts already, decision 153), the lines of the <c>while</c>s holding up its chain;
+    /// written with what flipped since its units last read it (decision 246's rule).
+    /// </summary>
+    public void Pass(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        Any = false;
+        int own = _data.OwnWords,
+            stats = _data.Stats;
+        for (var c = 0; c < _data.Companions.Length; c++)
+        {
+            var passed = _passed.AsSpan(c * own, own);
+            var before = _word.AsSpan(0, own);
+            passed.CopyTo(before);
+            passed.Clear();
+            _sum.AsSpan().Clear();
+            _sectionSeen.AsSpan().Clear();
+            _slotSeen.AsSpan().Clear();
+            foreach (var level in _data.Chains[c])
+            {
+                world.GetWords(_data.Companions[level], _companions.Live, _live);
+                Or(passed, _live);
+                for (var s = 0; s < stats; s++)
+                    _sum[s] += _data.Lines[(level * stats) + s];
+                // A section's block and a `while`'s grant once in a chain, as their traits are (a union).
+                var section = _data.Sections[level];
+                if (stats > 0 && !_sectionSeen[section])
+                {
+                    _sectionSeen[section] = true;
+                    for (var s = 0; s < stats; s++)
+                        _sum[s] += _data.SectionLines[(section * stats) + s];
+                }
+                world.GetWords(_data.Companions[level], _companions.Holds, _holds);
+                for (var slot = TraitBits.Next(_holds, 0); slot >= 0; slot = TraitBits.Next(_holds, slot + 1))
+                {
+                    if (TraitBits.Test(_slotSeen, slot))
+                        continue;
+                    TraitBits.Set(_slotSeen, slot);
+                    foreach (var (stat, line) in _data.SlotMods[slot])
+                        _sum[stat] += line;
+                }
+            }
+            var prefab = _data.Prefabs.AsSpan(c * own, own);
+            for (var t = TraitBits.Next(passed, 0); t >= 0; t = TraitBits.Next(passed, t + 1))
+            {
+                if (TraitBits.Test(prefab, t) || t >= _data.TraitMods.Length)
+                    continue; // counted on the prefab: once (decision 219)
+                foreach (var (stat, trait) in _data.TraitMods[t])
+                    _sum[stat] += trait;
+            }
+            var mods = _mods.AsSpan(c * stats, stats);
+            var sumsChanged = !_sum.AsSpan().SequenceEqual(mods);
+            if (sumsChanged)
+            {
+                _sum.AsSpan().CopyTo(mods);
+                for (var stat = 0; stat < stats; stat++)
+                    mods[stat].WriteTo(_modWords.AsSpan(stat * Companions.ModWords, Companions.ModWords));
+                world.SetWords(_data.Companions[c], _companions.PassedMods, _modWords);
+            }
+            var bitsChanged = !passed.SequenceEqual(before);
+            var flipped = false;
+            var last = _last.AsSpan(c * own, own);
+            for (var w = 0; w < own; w++)
+                flipped |= _first || passed[w] != last[w];
+            var modsFlipped = _first || !mods.SequenceEqual(_lastMods.AsSpan(c * stats, stats));
+            Any |= flipped || modsFlipped;
+            if (bitsChanged || sumsChanged || _first)
+                Write(world, c, modsFlipped);
+        }
+    }
+
+    /// <summary>After the units' evaluation: they read what passes down as it is now.</summary>
+    public void Settled(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (!Any && !_first)
+            return; // nothing flipped: most ticks
+        _passed.AsSpan().CopyTo(_last);
+        _mods.AsSpan().CopyTo(_lastMods);
+        _first = false;
+        for (var c = 0; c < _data.Companions.Length; c++)
+            Write(world, c, modsFlipped: false);
+        Any = false;
+    }
+
+    // A companion's Passed: what passes down, then what flipped since its units read it, then the sums' flag.
+    private void Write(World world, int companion, bool modsFlipped)
+    {
+        var own = _data.OwnWords;
+        var passed = _passed.AsSpan(companion * own, own);
+        var last = _last.AsSpan(companion * own, own);
+        passed.CopyTo(_word);
+        for (var w = 0; w < own; w++)
+            _word[own + w] = _first ? ulong.MaxValue : passed[w] ^ last[w];
+        _word[2 * own] = modsFlipped ? 1UL : 0;
+        world.SetWords(_data.Companions[companion], _companions.Passed, _word);
+    }
+
+    private static void Or(Span<ulong> into, ReadOnlySpan<ulong> bits)
+    {
+        for (var w = 0; w < into.Length && w < bits.Length; w++)
+            into[w] |= bits[w];
+    }
+}

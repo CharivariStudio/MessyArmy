@@ -245,6 +245,17 @@ public sealed class WhileRule
             ) && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
 
     /// <summary>
+    /// True when the sim evaluates it on a type (decision 287): a <c>shared</c> <c>while</c>, or one
+    /// of a trait the type holds through <c>shared</c> (decision 331). Its condition reads the
+    /// type's traits, zones and <c>is</c>, its own or a template's at a scope, never a threshold (a
+    /// type's own stat comes with e1-0d, another scope's with its first user, decision 242), and it
+    /// grants to the type only.
+    /// </summary>
+    internal static bool EvaluatedOnType(WhileRule rule) =>
+        rule.When.AsValueEnumerable().All(static op => op.Code is not (ConditionCode.AtLeast or ConditionCode.Below))
+        && rule.Grants.AsValueEnumerable().All(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self);
+
+    /// <summary>
     /// The rule's condition as the data writes it, in one line: <c>when { has: furious }</c>; its
     /// thresholds in design units when <paramref name="design"/> (decision 226), else in sim units.
     /// </summary>

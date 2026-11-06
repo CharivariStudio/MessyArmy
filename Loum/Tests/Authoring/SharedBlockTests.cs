@@ -33,6 +33,7 @@ public sealed class SharedBlockTests
             calm: { stats: { value: { start: 50, max: 100, zones: { low: { from: 0 }, high: { from: 60 } } } } }
             fury: { stats: { value: { start: 0, max: 100, zones: { cold: { from: 0 }, hot: { from: 50 } } } } }
             grit: { stats: { value: { start: 0, max: 100 } } }
+            steady: {}
         """;
 
     private static DataLoad Load(string text) =>
@@ -172,17 +173,43 @@ public sealed class SharedBlockTests
         Assert.Empty(Of(load, Severity.Warning));
     }
 
+    [Fact]
+    public void A_shared_blocks_includes_whiles_and_modifiers_are_read()
+    {
+        // Decisions 272, 287 and 332: the type's, every unit below pointing to them.
+        var data = TestSims.Load(
+            With(
+                (
+                    "orc: { is: brute, traits: {}, shared: { ",
+                    "orc: { is: brute, traits: {}, shared: { include: [ steady ], modifiers: [ { stat: calm.value, flat: 1 } ], while: [ { when: { has: high }, grants: { include: [ steady ] } } ], "
+                )
+            )
+        );
+        var shared = data.SharedOf(typeof(FactionEntry), data.Find<FactionEntry>("orc").Index)!; // !: written
+
+        Assert.Equal(
+            [data.Find<TraitEntry>("steady").Index],
+            shared.Includes.AsValueEnumerable().Select(static i => i.Trait).ToArray()
+        );
+        Assert.Single(shared.Whiles);
+        Assert.Equal(["{ stat: calm.value, flat: 1 }"], ModifierLines.Texts(data, shared));
+        Assert.Contains(
+            data.Find<TraitEntry>("steady").Index,
+            data.TypeSharedOf(typeof(FactionEntry), data.Find<FactionEntry>("orc").Index)!.Static
+        );
+    }
+
     [Theory]
-    // Decisions 272 and 287: a type's shared traits and `while`s come with e1-0c; its hooks with e1-1.
-    [InlineData("include: [ calm ]", "include in shared (e1-0c, decisions 272 and 287)")]
-    [InlineData("while: []", "while in shared (e1-0c, decisions 272 and 287)")]
+    // Decision 288: a trait declaring stats would be the type's own stats, coming with e1-0d.
+    [InlineData("include: [ calm ]", "a trait declaring stats in shared (a type's own stats, e1-0d, decision 288)")]
+    // Decision 271: a type's own hooks come with e1-1.
     [InlineData("on_spawn: {}", "on_spawn in shared (hooks, e1-1, decision 271)")]
     // Decision 288: a trait a type may hold as one, held by its companion from e1-0d.
     [InlineData("moods: {}", "moods in shared (a type's own traits, e1-0d, decision 288)")]
     // Decision 289: a trait that doesn't say yet whether a type can hold it; one nobody declares.
     [InlineData("mobile: { speed: 2 }", "mobile in shared")]
     [InlineData("flying: {}", "flying in shared")]
-    public void In_a_shared_block_what_isnt_an_average_yet_is_new(string written, string subject)
+    public void In_a_shared_block_what_a_type_cant_hold_yet_is_new(string written, string subject)
     {
         var load = Load(
             With(
@@ -196,6 +223,7 @@ public sealed class SharedBlockTests
         Assert.Empty(Of(load, Severity.Error));
         Assert.Empty(Of(load, Severity.Warning));
         Assert.Contains(load.Diagnostics, d => d.Severity == Severity.New && d.Subject == subject);
+        Assert.Empty(load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)!.Includes); // !: no error, written; what's new is left out
     }
 
     [Fact]
@@ -362,5 +390,179 @@ public sealed class SharedBlockTests
 
         Assert.Empty(Of(load, Severity.Warning));
         Assert.Single(load.Data!.TraitsOf(typeof(UnitEntry), load.Data.Find<UnitEntry>("grunt").Index)!.Whiles); // !: no error
+    }
+
+    // A trait in Base's `traits:`, after `steady`.
+    private static (string Old, string New) Trait(string written) =>
+        ("    steady: {}", "    steady: {}\n    " + written);
+
+    // orc's shared block, with more written first.
+    private static (string Old, string New) OrcShared(string written) =>
+        ("orc: { is: brute, traits: {}, shared: { ", "orc: { is: brute, traits: {}, shared: { " + written + ", ");
+
+    [Theory]
+    // Decision 289: a game's trait in a trait a type holds: one acting on each unit, a warning; one
+    // not saying yet, new; reached through what it includes. Each include left out.
+    [InlineData(
+        "hungry",
+        Severity.Warning,
+        "`hungry` holds `needs`, which acts on each unit, never on a type as one (decision 289)"
+    )]
+    [InlineData(
+        "swift",
+        Severity.New,
+        "`swift` holds `mobile`, which isn't implemented yet on a type holding it through `shared` (decision 289)"
+    )]
+    [InlineData("outer", Severity.Warning, "`outer` (through `hungry`) holds `needs`")]
+    public void A_game_trait_in_a_trait_held_through_shared_follows_its_sharing(
+        string included,
+        Severity severity,
+        string message
+    )
+    {
+        var load = Load(
+            With(
+                OrcShared($"include: [ {included} ]"),
+                Trait(
+                    "hungry: { needs: { hunger: { start: 50 } } }\n    swift: { mobile: { speed: 2 } }\n    outer: { include: [ hungry ] }"
+                )
+            )
+        );
+
+        Assert.Contains(
+            load.Diagnostics,
+            d => d.Severity == severity && d.Message.Contains(message, StringComparison.Ordinal)
+        );
+        Assert.Empty(Of(load, Severity.Error));
+        Assert.Empty(load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)!.Includes); // !: no error; written
+    }
+
+    [Theory]
+    // Decision 331: unscoped, a type reads its own average's zone, and brute averages nothing.
+    [InlineData("{ has: high }", "which no level averages for `brute (families)` (decision 329)")]
+    // Decision 241: a family has no faction above it.
+    [InlineData("{ has: high, scope: faction }", "`brute (families)` has no `faction` (decision 241)")]
+    public void A_shared_while_its_type_can_never_hold_is_left_out_with_a_warning(string condition, string message)
+    {
+        var load = Load(
+            With(
+                (
+                    "    brute: { traits: {} }",
+                    "    brute: { traits: {}, shared: { while: [ { when: "
+                        + condition
+                        + ", grants: { include: [ steady ] } } ] } }"
+                )
+            )
+        );
+
+        Assert.Contains(message, Assert.Single(Of(load, Severity.Warning)).Message, StringComparison.Ordinal);
+        Assert.Empty(load.Data!.SharedOf(typeof(FamilyEntry), load.Data.Find<FamilyEntry>("brute").Index)!.Whiles); // !: no error; written
+    }
+
+    [Fact]
+    public void A_while_of_a_trait_a_type_holds_is_judged_on_the_type()
+    {
+        // Decision 331: `edgy`'s `while` runs on orc, which averages no fury: `hot` can never hold there.
+        var load = Load(
+            With(
+                OrcShared("include: [ edgy ]"),
+                Trait("edgy: { while: [ { when: { has: hot }, grants: { include: [ steady ] } } ] }")
+            )
+        );
+
+        Assert.Contains(
+            "`hot` is a zone of `fury.value`, which no level averages for `orc (factions)` (decision 329)",
+            Assert.Single(Of(load, Severity.Warning)).Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_shared_while_its_type_can_hold_is_kept()
+    {
+        var data = TestSims.Load(
+            With(OrcShared("while: [ { when: { has: high }, grants: { include: [ steady ] } } ]"))
+        );
+
+        Assert.Single(data.SharedOf(typeof(FactionEntry), data.Find<FactionEntry>("orc").Index)!.Whiles); // !: written
+        Assert.Contains(
+            data.Find<TraitEntry>("steady").Index,
+            data.TypeSharedOf(typeof(FactionEntry), data.Find<FactionEntry>("orc").Index)!.Gainable
+        ); // !: holds one
+    }
+
+    [Fact]
+    public void A_shared_modifier_on_a_stat_no_unit_below_holds_is_left_out_with_a_warning()
+    {
+        // Decision 332: it acts where its stat lives, the units below for now; no orc holds fury.
+        var load = Load(With(OrcShared("modifiers: [ { stat: fury.value, flat: 1 } ]")));
+
+        Assert.Contains(
+            "`fury.value` is on no unit below `orc (factions)`: it can never apply (decision 307)",
+            Assert.Single(Of(load, Severity.Warning)).Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_shared_modifier_on_a_stat_its_type_would_hold_itself_is_new()
+    {
+        // Decision 288: grit, included in `shared`, would be the type's own stat, coming with e1-0d.
+        var load = Load(With(OrcShared("include: [ grit ], modifiers: [ { stat: grit.value, flat: 1 } ]")));
+
+        Assert.Empty(Of(load, Severity.Warning));
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.New
+                && d.Subject == "a modifier on a type's own stat in shared (e1-0d, decision 288)"
+        );
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.New
+                && d.Subject.StartsWith("a trait declaring stats in shared", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void An_average_in_a_trait_a_type_holds_averages_for_the_type()
+    {
+        // Decision 331: held by orc, not by units only (no decision 328 warning).
+        var data = TestSims.Load(
+            With(
+                OrcShared("include: [ watchful ]"),
+                Trait("watchful: { average: [ fury.value ] }"),
+                (
+                    "    grunt: { is: orc, traits: { include: [ calm ] } }",
+                    "    grunt: { is: orc, traits: { include: [ calm, fury ] } }"
+                )
+            )
+        );
+
+        Assert.Contains(("fury.value", AverageBy.Templates), Averages<FactionEntry>(data, "orc"));
+        Assert.Contains(("fury.value", AverageBy.Templates), Averages<UnitEntry>(data, "grunt"));
+        Assert.DoesNotContain(("fury.value", AverageBy.Templates), Averages<FactionEntry>(data, "elf"));
+    }
+
+    [Theory]
+    // Decision 288: a threshold on a type waits for its own stats; in a shared block, or in a
+    // trait a type holds, which said once.
+    [InlineData("while: [ { when: { stat: calm.value, at_least: 50 }, grants: { include: [ steady ] } } ]", "")]
+    [InlineData(
+        "include: [ edgy ]",
+        "edgy: { while: [ { when: { stat: calm.value, at_least: 50 }, grants: { include: [ steady ] } } ] }"
+    )]
+    public void A_threshold_on_a_type_is_new(string shared, string trait)
+    {
+        var load = Load(With(trait.Length == 0 ? [OrcShared(shared)] : [OrcShared(shared), Trait(trait)]));
+
+        Assert.Single(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.New
+                && d.Subject.StartsWith("while on a type reading a threshold", StringComparison.Ordinal)
+        );
+        Assert.Empty(Of(load, Severity.Warning));
     }
 }

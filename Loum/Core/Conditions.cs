@@ -3,8 +3,18 @@ namespace Loum.Core;
 /// <summary>What one step of a compiled condition does (decision 204).</summary>
 internal enum StepCode : byte
 {
-    /// <summary>Pushes whether the subject has a bit: its own traits' or its template's (decision 210).</summary>
+    /// <summary>
+    /// Pushes whether the subject has a bit: its own traits', its template's (decision 210), or a
+    /// trait its type holds through <c>shared</c>, every unit pointing to it (decision 272).
+    /// </summary>
     Bit,
+
+    /// <summary>
+    /// Pushes whether the subject holds what carries a <c>while</c>, its entry or its named trait,
+    /// as its own: its traits or its template's, never its type's through <c>shared</c>, whose
+    /// <c>while</c>s run on the type (decision 331).
+    /// </summary>
+    Carrier,
 
     /// <summary>
     /// Pushes whether a template the subject reaches at a scope has a bit (decisions 238 and 247):
@@ -58,6 +68,7 @@ internal static class Conditions
             switch (step.Code)
             {
                 case StepCode.Bit:
+                case StepCode.Carrier:
                 case StepCode.ScopeBit:
                 case StepCode.False:
                     depth++;
@@ -100,6 +111,20 @@ internal static class Conditions
         ReadOnlySpan<ulong> template,
         ReadOnlySpan<ulong> views,
         int viewWords
+    ) => Evaluate(steps, own, template, [], views, viewWords);
+
+    /// <summary>
+    /// As <see cref="Evaluate(ReadOnlySpan{ConditionStep}, ReadOnlySpan{ulong}, ReadOnlySpan{ulong}, ReadOnlySpan{ulong}, int)"/>,
+    /// with <paramref name="passed"/>, what the subject's type holds through <c>shared</c>: a
+    /// <see cref="StepCode.Bit"/> reads it, a <see cref="StepCode.Carrier"/> doesn't (decision 331).
+    /// </summary>
+    public static bool Evaluate(
+        ReadOnlySpan<ConditionStep> steps,
+        ReadOnlySpan<ulong> own,
+        ReadOnlySpan<ulong> template,
+        ReadOnlySpan<ulong> passed,
+        ReadOnlySpan<ulong> views,
+        int viewWords
     )
     {
         var stack = 0UL; // the top in bit 0
@@ -108,8 +133,15 @@ internal static class Conditions
             switch (step.Code)
             {
                 case StepCode.Bit:
-                    var has = TraitBits.Test(template, step.Operand) || TraitBits.Test(own, step.Operand);
+                    var has =
+                        TraitBits.Test(template, step.Operand)
+                        || TraitBits.Test(own, step.Operand)
+                        || TraitBits.Test(passed, step.Operand);
                     stack = (stack << 1) | (has ? 1UL : 0);
+                    break;
+                case StepCode.Carrier:
+                    var carried = TraitBits.Test(template, step.Operand) || TraitBits.Test(own, step.Operand);
+                    stack = (stack << 1) | (carried ? 1UL : 0);
                     break;
                 case StepCode.ScopeBit:
                     var view = views.Slice(step.View * viewWords, viewWords);

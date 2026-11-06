@@ -400,6 +400,58 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step); // then a thousand ticks of views refreshed, the average moving on to raging
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)]
+    public void A_tick_where_a_types_shared_while_flips_and_passes_down_allocates_nothing(
+        int threads,
+        int rowsPerWorker
+    )
+    {
+        // Decisions 287 and 331 to 333: orc holds `fear` while its average is serene, evaluated on
+        // its companion and passed down to every sage; on tick 61 it leaves serene, `fear` and its
+        // sums gone from the companion, a thousand units' stats computed again from them.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions:
+              types:
+                orc: { is: brute, traits: {}, shared: { average: [ calm.value ], while: [ { when: { has: serene }, grants: { include: [fear] } } ] } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } }, grit: { stats: { value: { start: 20 } } } } }
+            traits:
+              types:
+                calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+                fear: { modifiers: [ { stat: grit.value, flat: 10 } ] }
+                grit: { stats: { value: { start: 0, max: 100 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        for (var tick = 0; tick < 55; tick++)
+            sim.Step(); // the first tick composes what passes down and evaluates every unit, growing the buffers once
+        var grit = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("grit", "value")));
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        var sage = Entity.None;
+        foreach (var chunk in units)
+        {
+            sage = chunk.Entities[0];
+            break;
+        }
+        var afraid = sim.World.GetStat(sage, grit).Value;
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        AllocationGuard.AssertNone(sim.Step); // then ticks with nothing passing down flipping
+        Assert.Equal((3_000, 2_000), (afraid, sim.World.GetStat(sage, grit).Value)); // `fear` went within the guarded ticks
+    }
+
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
         private readonly Loum.Core.EventReader<Loum.Core.AverageZoneChanged> _changes =

@@ -95,6 +95,7 @@ public sealed class Sim : IDisposable
             var zoneChanges = _events.Add<ZoneChanged>();
             var averageChanges = _events.Add<AverageZoneChanged>();
             var marks = new StatMarks();
+            var views = new TemplateViews(_content.Views);
             var whileService = new WhileService(
                 _world,
                 _content.GaugeInfos,
@@ -103,8 +104,15 @@ public sealed class Sim : IDisposable
                 marks,
                 _workers,
                 bits,
-                new TemplateViews(_content.Views),
-                (_content.Linked, _content.Starts)
+                views,
+                (_content.Linked, _content.Starts),
+                _content.TypeSide is { } side
+                    ? (
+                        new TypeWhiles(side, _content.Companions, views.Words),
+                        _content.Companions,
+                        _content.PassedStats
+                    )
+                    : null
             );
             _after =
             [
@@ -132,7 +140,8 @@ public sealed class Sim : IDisposable
                     averages: _content.Averages,
                     types: _content.Types,
                     averageChanges: averageChanges,
-                    type: _content.Companions.Type
+                    type: _content.Companions.Type,
+                    companions: _content.Companions
                 ), // and the watched averages (decision 197)
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change

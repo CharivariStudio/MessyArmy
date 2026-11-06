@@ -131,7 +131,26 @@ internal sealed class SimContent
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(bits);
-        return new Companions(world, bits.TraitCount, bits.Template.Words, ScopeSections(data));
+        return new Companions(
+            world,
+            bits.TraitCount,
+            bits.Template.Words,
+            ScopeSections(data),
+            TypeWhileCount(data),
+            data.KeyCount(StatData.Trait)
+        );
+    }
+
+    // Decision 287: the bits a type's `while`s take: every written one's (a named trait's may run on
+    // a type holding it, decision 331), then the `shared` ones'.
+    private static int TypeWhileCount(GameData data)
+    {
+        var count = 0;
+        foreach (var (_, _, own) in data.WrittenBlocks())
+            count += own.Whiles.Count;
+        foreach (var (_, _, shared) in data.SharedBlocks())
+            count += shared.Whiles.Count;
+        return count;
     }
 
     // The sections declaring a scope word, in the data's order: a relationship each.
@@ -234,7 +253,12 @@ internal sealed class SimContent
         // Decision 244: the companions before any prefab, so each prefab's pairs reach them when
         // it's made; in the data's order, so the same data gives the same entities on every run.
         // Each gets its view once its prefab is baked (BuildViews).
+        // Decision 333: each holds what its type's `shared` blocks include from the start; its
+        // `while`s none yet, nothing passed down before the first tick composes it.
         var live = new ulong[companions.Live.Words];
+        var holds = new ulong[companions.Holds.Words];
+        var passed = new ulong[companions.Passed.Words];
+        var passedMods = new ulong[companions.PassedMods.Words];
         foreach (var table in data.Tables)
         {
             if (!HasCompanions(table))
@@ -243,7 +267,13 @@ internal sealed class SimContent
             for (var i = 0; i < made.Length; i++)
             {
                 made[i] = world.CreateEntity();
+                live.AsSpan().Clear();
+                foreach (var trait in data.TypeSharedOf(table.Shape.Type, i)?.Static ?? [])
+                    TraitBits.Set(live, trait);
                 world.SetWords(made[i], companions.Live, live);
+                world.SetWords(made[i], companions.Holds, holds);
+                world.SetWords(made[i], companions.Passed, passed);
+                world.SetWords(made[i], companions.PassedMods, passedMods);
             }
             content._companions.Add(table.Shape.Type, made);
         }
@@ -290,6 +320,7 @@ internal sealed class SimContent
             );
         }
         content.NumberWhiles();
+        content.NumberSharedWhiles();
         content.TraitGrants =
         [
             .. ValueEnumerable
@@ -307,12 +338,172 @@ internal sealed class SimContent
         content.StatKeys = bake.StatKeys;
         content.DeclareAverages(world);
         content.Views = content.BuildViews(world);
+        content.TypeSide = content.BuildTypes();
 
         return content;
     }
 
     /// <summary>The static part of what conditions read at a template's scope (decision 238).</summary>
     public TemplateViews.Data Views { get; private set; } = null!; // set by Build, before anything reads it
+
+    /// <summary>The static part of the types' side of <c>shared</c> (decisions 287 and 331 to 333); null when no type has one.</summary>
+    public TypeWhiles.Data? TypeSide { get; private set; }
+
+    /// <summary>
+    /// The stats what a type passes down can change in play (decision 332): those of the traits a
+    /// type holds or gains through <c>shared</c>, of its blocks' lines and its <c>while</c>s' grants.
+    /// </summary>
+    public IReadOnlyList<Entity> PassedStats { get; private set; } = [];
+
+    /// <summary>A stat's place among the data's stats, by its key's entity: its sums' in <see cref="Companions.PassedMods"/>; -1 for none.</summary>
+    public int StatIndex(Entity stat) => Array.IndexOf(_keys[typeof(StatData)], stat);
+
+    // Decisions 287 and 331 to 333: what each companion holds from its blocks, the `while`s running
+    // on it and where they read, what they grant, and the sums of what passes down.
+    private TypeWhiles.Data? BuildTypes()
+    {
+        if (_data.SharedBlocks().Count == 0)
+            return null;
+        int own = Bits.Own.Words,
+            holds = Companions.Holds.Words,
+            stats = _keys[typeof(StatData)].Length,
+            views = _views.Count;
+        var companions = new List<Entity>();
+        var entries = new List<(Type Section, int Index)>();
+        foreach (var table in _data.Tables) // D2: the data's order, as the views'
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                companions.Add(_companions[table.Shape.Type][i]);
+                entries.Add((table.Shape.Type, i));
+            }
+        }
+        var count = companions.Count;
+        var chains = new int[count][];
+        var statics = new ulong[count * own];
+        var present = new ulong[count * holds];
+        var sources = new int[count * views];
+        var lines = new StatMods[count * stats];
+        var sectionOf = new int[count];
+        var sections = new List<Type>(); // with companions, in the data's order
+        var sectionLines = new List<StatMods>();
+        var prefabs = new ulong[count * own];
+        for (var c = 0; c < count; c++)
+        {
+            var (section, index) = entries[c];
+            var chain = Chain(_data, section, index);
+            chains[c] = [.. chain.AsValueEnumerable().Select(e => entries.IndexOf(e))];
+            foreach (var trait in _data.TypeSharedOf(section, index)?.Static ?? [])
+                TraitBits.Set(statics.AsSpan(c * own, own), trait);
+            foreach (var info in Whiles.Shared)
+            {
+                if (info.Writer == (section, index) || info.Writer == (section, -1))
+                    TraitBits.Set(present.AsSpan(c * holds, holds), info.TypeSlot);
+            }
+            for (var v = 0; v < views; v++)
+            {
+                var (kind, scope, at) = _views[v];
+                sources[(c * views) + v] = kind switch
+                {
+                    WhileScope.ScopeKind.Self or WhileScope.ScopeKind.Type => c, // a type's own: itself
+                    WhileScope.ScopeKind.Named => entries.IndexOf((scope!, at)), // !: a named scope names its template
+                    _ => chain
+                        .AsValueEnumerable()
+                        .Where(e => e.Section == scope)
+                        .Select(e => entries.IndexOf(e))
+                        .FirstOrDefault(-1),
+                };
+            }
+            // Decision 332: its own block's lines, every unit below adding them; its section's block's
+            // apart, added once in a chain (decision 285's rule, two levels of one section in it).
+            var sums = lines.AsSpan(c * stats, stats);
+            foreach (var modifier in ModifiersOf(_data.SharedOf(section, index)))
+                sums[modifier.Stat.Stat.Index] = sums[modifier.Stat.Stat.Index].With(modifier); // a stat's key is its place
+            sectionOf[c] = sections.IndexOf(section);
+            if (sectionOf[c] < 0)
+            {
+                sectionOf[c] = sections.Count;
+                sections.Add(section);
+                var block = new StatMods[stats];
+                foreach (var modifier in ModifiersOf(_data.SharedBlockOf(section)))
+                    block[modifier.Stat.Stat.Index] = block[modifier.Stat.Stat.Index].With(modifier);
+                sectionLines.AddRange(block);
+            }
+            _templates[_prefabs[section][index]].AsSpan(0, own).CopyTo(prefabs.AsSpan(c * own, own));
+        }
+        var typeCount = Whiles.TypeCount;
+        var carried = new ulong[Bits.NamedCount * holds];
+        var steps = new ConditionStep[]?[typeCount];
+        var granted = new ulong[typeCount * own];
+        var slotMods = new (int Stat, StatMods Mods)[typeCount][];
+        foreach (var info in Whiles.Written.AsValueEnumerable().Concat(Whiles.Shared))
+        {
+            steps[info.TypeSlot] = info.TypeSteps;
+            // On a type, never a trait declaring stats: its own, from e1-0d (decision 288).
+            var typeGranted = granted.AsSpan(info.TypeSlot * own, own);
+            foreach (var trait in info.Rule is { } rule ? GameData.GrantedTraits(rule) : [])
+            {
+                if (!_data.ReachesStats(trait))
+                    Reach(trait, typeGranted);
+            }
+            slotMods[info.TypeSlot] = [.. info.Grants.AsValueEnumerable().Select(g => (StatIndex(g.Stat), g.Mods))];
+            if (info.TypeSteps is not null && info.Writer.Section == typeof(TraitEntry))
+                TraitBits.Set(carried.AsSpan(info.Writer.Index * holds, holds), info.TypeSlot);
+        }
+        (int Stat, StatMods Mods)[][] traitMods =
+        [
+            .. TraitGrants
+                .AsValueEnumerable()
+                .Select(g => g.AsValueEnumerable().Select(m => (StatIndex(m.Stat), m.Mods)).ToArray()),
+        ];
+        // Decision 332: every stat a type's traits, lines or grants touch, in the stats' order (D2).
+        var touched = new SortedSet<int>();
+        for (var c = 0; c < count; c++)
+        {
+            var (section, index) = entries[c];
+            if (_data.TypeSharedOf(section, index) is { } held)
+            {
+                foreach (var trait in held.Static.AsValueEnumerable().Concat(held.Gainable))
+                {
+                    foreach (var (stat, _) in traitMods[trait])
+                        touched.Add(stat);
+                }
+            }
+            for (var stat = 0; stat < stats; stat++)
+            {
+                if (lines[(c * stats) + stat] != default || sectionLines[(sectionOf[c] * stats) + stat] != default)
+                    touched.Add(stat);
+            }
+        }
+        foreach (var mods in slotMods)
+        {
+            foreach (var (stat, _) in mods ?? [])
+                touched.Add(stat);
+        }
+        PassedStats = [.. touched.AsValueEnumerable().Select(stat => _keys[typeof(StatData)][stat])];
+        return new TypeWhiles.Data(
+            [.. companions],
+            chains,
+            statics,
+            present,
+            carried,
+            steps,
+            granted,
+            sources,
+            views,
+            lines,
+            [.. sectionLines],
+            sectionOf,
+            traitMods,
+            slotMods,
+            prefabs,
+            stats,
+            own,
+            holds
+        );
+    }
 
     // Decisions 238, 255 and 268: each companion's static view, its chain and averages, and where a
     // chunk finds each view the data's conditions read; each companion's View written with its
@@ -396,7 +587,25 @@ internal sealed class SimContent
     /// it, the gauge's place among <see cref="GaugeInfos"/>, the entry it's of, and how it counts:
     /// every unit below it once, or each template directly below it once (the default).
     /// </summary>
-    internal sealed record AverageInfo(Entity Companion, int Gauge, Type Section, int Index, bool ByUnits = false);
+    internal sealed record AverageInfo(Entity Companion, int Gauge, Type Section, int Index, bool ByUnits = false)
+    {
+        /// <summary>True when a line of it is held from load: it always averages, <see cref="ByUnits"/> its way.</summary>
+        public bool Static { get; init; } = true;
+
+        /// <summary>Its lines gained in play (decisions 317 and 328), in their order, its template's own level's first.</summary>
+        public AverageHold[] Holds { get; init; } = [];
+
+        /// <summary>True when how it counts follows a line gained in play on its own level, none held there from load (decision 315).</summary>
+        public bool Dynamic { get; init; }
+    }
+
+    /// <summary>
+    /// A line of an average gained in play (decisions 317 and 328): held while the companion of
+    /// the level writing it holds the named trait <see cref="Trait"/> carrying it, or while the
+    /// <c>while</c> at type bit <see cref="Slot"/> holds there (-1 for the other); <see cref="Own"/>
+    /// on the template's own level, whose line says how it counts (<see cref="Units"/>, decision 315).
+    /// </summary>
+    internal readonly record struct AverageHold(Entity Companion, int Trait, int Slot, bool Own, bool Units);
 
     /// <summary>
     /// Every template's average, deepest templates first so each is taken after those it's made
@@ -459,12 +668,12 @@ internal sealed class SimContent
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {
-                foreach (var (stat, by) in _data.AveragesOf(table.Shape.Type, i))
+                foreach (var entry in _data.AverageEntriesOf(table.Shape.Type, i))
                 {
                     var gauge = -1;
                     for (var g = 0; g < gauges.Length && gauge < 0; g++)
                     {
-                        if (gauges[g].Index == stat)
+                        if (gauges[g].Index == entry.Stat)
                             gauge = g;
                     }
                     if (gauge < 0)
@@ -474,8 +683,27 @@ internal sealed class SimContent
                         gauge,
                         table.Shape.Type,
                         i,
-                        by == AverageBy.Units
-                    );
+                        entry.By == AverageBy.Units
+                    )
+                    {
+                        Static = entry.Static,
+                        Holds =
+                        [
+                            .. entry
+                                .Sources.AsValueEnumerable()
+                                .Where(static s => !s.Static)
+                                .Select(s => new AverageHold(
+                                    Companion(s.Level.Section, s.Level.Index),
+                                    s.Trait,
+                                    s.Rule is { } rule ? TypeSlotOf(rule) : -1,
+                                    s.Own,
+                                    s.By == AverageBy.Units
+                                )),
+                        ],
+                        Dynamic =
+                            !entry.Sources.AsValueEnumerable().Any(static s => s.Own && s.Static)
+                            && entry.Sources.AsValueEnumerable().Any(static s => s.Own && !s.Static),
+                    };
                     averages.Add((info, Chain(_data, table.Shape.Type, i).Count, averages.Count));
                 }
             }
@@ -487,6 +715,19 @@ internal sealed class SimContent
             world.Set(average.Companion, GaugeInfos[average.Gauge].Gauge, TemplateAverage.Empty);
         Averages = ordered;
         Types = ordered.Length == 0 ? null : TypesOf(ordered);
+    }
+
+    // A `while`'s type bit, by its rule: a written one's or a `shared` one's.
+    private int TypeSlotOf(WhileRule rule)
+    {
+        foreach (var info in Whiles.Written.AsValueEnumerable().Concat(Whiles.Shared))
+        {
+            if (ReferenceEquals(info.Rule, rule))
+                return info.TypeSlot;
+        }
+        throw new InvalidOperationException(
+            "A `while` an average's line comes from isn't numbered: number the `while`s first."
+        );
     }
 
     // Decision 258: a slot per companion, each a unit type; an average rolls up the types whose
@@ -691,10 +932,17 @@ internal sealed class SimContent
             return null;
         var lines = new List<TraitLine>(_data.TraitTree(table.Shape.Type, index));
         var companion = _companions[table.Shape.Type][index];
+        // What it gained in play, its blocks' own in its tree already: what its `while`s grant
+        // (decision 287), then anything else live (an effect's, e1-1).
         var live = new ulong[Companions.Live.Words];
         world.GetWords(companion, Companions.Live, live);
+        var granted = TypeGrants(world, table.Shape.Type, index, lines, mine: true);
+        var held = _data.TypeSharedOf(table.Shape.Type, index)?.Static;
         for (var t = TraitBits.Next(live, 0); t >= 0; t = TraitBits.Next(live, t + 1))
-            lines.Add(_data.GrantedLine(t, ["live"]));
+        {
+            if (!granted.Contains(t) && held?.Contains(t) != true)
+                lines.Add(_data.GrantedLine(t, ["live"]));
+        }
         foreach (var average in Averages)
         {
             if (average.Companion != companion)
@@ -763,8 +1011,41 @@ internal sealed class SimContent
         }
         foreach (var (trait, sources) in granted)
             lines.Add(_data.GrantedLine(trait, sources));
+        // Decisions 272 and 288: what its types gained in play through `shared`, as theirs.
+        foreach (var level in Chain(_data, entry.Section, entry.Index))
+        {
+            if (_companions.ContainsKey(level.Section))
+                TypeGrants(world, level.Section, level.Index, lines, mine: false);
+        }
 
         return lines;
+    }
+
+    // The lines a type's holding `while`s grant (decision 287), each with its condition and the
+    // block writing it, `held by orc (factions)` when they're a type's above the reader; the traits
+    // they grant, each once with every source.
+    private SortedSet<int> TypeGrants(World world, Type section, int index, List<TraitLine> lines, bool mine)
+    {
+        var holds = new ulong[Companions.Holds.Words];
+        world.GetWords(_companions[section][index], Companions.Holds, holds);
+        var holder = mine ? "" : $", held by {_data.KeyAt(section, index)} ({_data.Shape(section).Key})";
+        var granted = new SortedDictionary<int, List<string>>(); // D2: in the traits' order
+        for (var slot = TraitBits.Next(holds, 0); slot >= 0; slot = TraitBits.Next(holds, slot + 1))
+        {
+            var info = slot < Whiles.Written.Count ? Whiles.Written[slot] : Whiles.Shared[slot - Whiles.Written.Count];
+            var rule = info.Rule!; // !: a type's bit is a written or a `shared` `while`'s, each with its rule
+            var source = $"{_data.WhileSource(rule, info.Writer.Section!, info.Writer.Index)}{holder}"; // !: and its writer
+            lines.AddRange(_data.GrantLines(rule, source));
+            foreach (var trait in GameData.GrantedTraits(rule))
+            {
+                if (!granted.TryGetValue(trait, out var sources))
+                    granted.Add(trait, sources = []);
+                sources.Add(source);
+            }
+        }
+        foreach (var (trait, sources) in granted)
+            lines.Add(_data.GrantedLine(trait, sources));
+        return [.. granted.Keys];
     }
 
     // Modifiers summed per stat, in the order each stat first comes.
@@ -806,9 +1087,22 @@ internal sealed class SimContent
     // as trait bits. Grants to another receiver wait for templates (c1d).
     private void NumberWhiles()
     {
+        // Decision 331: a named trait's `while`s also run on each type holding it through `shared`.
+        var typeHeld = new SortedSet<int>(); // D2: in the traits' order
+        foreach (var table in _data.Tables)
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (_data.TypeSharedOf(table.Shape.Type, i) is not { } held)
+                    continue;
+                typeHeld.UnionWith(held.Static);
+                typeHeld.UnionWith(held.Gainable);
+            }
+        }
         foreach (var (section, index, own) in _data.WrittenBlocks())
         {
             var carrier = Carrier(section, index);
+            var onTypes = section == typeof(TraitEntry) && typeHeld.Contains(index);
             foreach (var rule in own.Whiles)
             {
                 var self = rule
@@ -832,6 +1126,44 @@ internal sealed class SimContent
                     )
                     {
                         Steps = Compile(rule, carrier),
+                        TypeSteps = onTypes && WhileRule.EvaluatedOnType(rule) ? Compile(rule, null) : null,
+                        Granted = granted,
+                        Writer = (section, index),
+                        Rule = rule,
+                    }
+                );
+            }
+        }
+    }
+
+    // Decision 287: every `while` a `shared` block writes, numbered after the written ones, its
+    // condition compiled for its type, what it grants the type as bits and sums.
+    private void NumberSharedWhiles()
+    {
+        foreach (var (section, index, shared) in _data.SharedBlocks())
+        {
+            foreach (var rule in shared.Whiles)
+            {
+                var self = rule
+                    .Grants.AsValueEnumerable()
+                    .Where(static g => g.Receiver.Kind == WhileScope.ScopeKind.Self)
+                    .Select(static g => g.Traits)
+                    .ToArray();
+                var granted = new ulong[TraitBits.WordsFor(Bits.TraitCount)];
+                foreach (var block in self)
+                {
+                    foreach (var (trait, _) in block.Includes)
+                        Reach(trait, granted);
+                }
+                Whiles.AddShared(
+                    new WhileRegistry.WhileInfo(
+                        -1,
+                        -1,
+                        -1,
+                        Sums(self.AsValueEnumerable().SelectMany(static b => ModifiersOf(b)).ToArray())
+                    )
+                    {
+                        TypeSteps = WhileRule.EvaluatedOnType(rule) ? Compile(rule, null) : null,
                         Granted = granted,
                         Writer = (section, index),
                         Rule = rule,
@@ -855,7 +1187,7 @@ internal sealed class SimContent
     // is its hidden trait's bit (decision 217). A leaf at a template's scope reads that scope's
     // view (decisions 238 and 247). Null when it reads a threshold at another scope (no user yet,
     // decision 242): such a `while` never holds.
-    private ConditionStep[]? Compile(WhileRule rule, int carrier)
+    private ConditionStep[]? Compile(WhileRule rule, int? carrier)
     {
         var parts = new Stack<List<ConditionStep>>();
         foreach (var op in rule.When)
@@ -912,13 +1244,16 @@ internal sealed class SimContent
                 $"`{rule.Text(_data, design: true)}` doesn't leave one truth: the loader's operations are broken."
             );
         }
-        var steps = Fold(
-            [
-                [Leaf(carrier)],
-                parts.Pop(),
-            ],
-            StepCode.All
-        );
+        // On a unit, what carries it as its own (decision 331); on a type, what it holds says (TypeWhiles).
+        var steps = carrier is not { } carried
+            ? parts.Pop()
+            : Fold(
+                [
+                    [carried < 0 ? new ConditionStep(StepCode.False, 0) : new ConditionStep(StepCode.Carrier, carried)],
+                    parts.Pop(),
+                ],
+                StepCode.All
+            );
         if (Conditions.Depth([.. steps]) < 0)
         {
             throw new InvalidOperationException(

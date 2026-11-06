@@ -23,15 +23,23 @@ internal sealed class Companions
     /// <param name="traits">How many traits a unit's bits hold, thresholds' included: <see cref="TraitBits.TraitCount"/>.</param>
     /// <param name="view">A template's view's words: <see cref="TraitBits.Template"/>'s.</param>
     /// <param name="scopes">The sections declaring a scope word, in the data's order.</param>
-    public Companions(World world, int traits, int view, IReadOnlyList<Type> scopes)
+    /// <param name="whiles">How many bits a type's <c>while</c>s take: <see cref="WhileRegistry.TypeCount"/>.</param>
+    /// <param name="stats">How many stats the data declares: <see cref="PassedMods"/> holds a sum for each.</param>
+    public Companions(World world, int traits, int view, IReadOnlyList<Type> scopes, int whiles = 0, int stats = 0)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(scopes);
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
         ArgumentOutOfRangeException.ThrowIfLessThan(view, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(whiles);
+        ArgumentOutOfRangeException.ThrowIfNegative(stats);
         Scopes = scopes;
         Live = world.RegisterWords("Loum::LiveTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         View = world.RegisterWords("Loum::TemplateView", 2 * view, ComponentKind.State);
+        Holds = world.RegisterWords("Loum::TypeHolds", TraitBits.WordsFor(whiles), ComponentKind.State);
+        // Decisions 272 and 333: what passes down, then what flipped since the units read it, then whether its sums did.
+        Passed = world.RegisterWords("Loum::PassedTraits", (2 * TraitBits.WordsFor(traits)) + 1, ComponentKind.State);
+        PassedMods = world.RegisterWords("Loum::PassedMods", Math.Max(1, ModWords * stats), ComponentKind.State);
         Type = world.CreateRelationship("Loum::Type", RelationshipTraits.Exclusive);
         _scopes = new Relationship[scopes.Count];
         for (var i = 0; i < _scopes.Length; i++)
@@ -41,11 +49,33 @@ internal sealed class Companions
     /// <summary>The sections declaring a scope word, in the data's order: one relationship each.</summary>
     public IReadOnlyList<Type> Scopes { get; }
 
+    /// <summary>The words one stat's sums take in <see cref="PassedMods"/>: a <see cref="StatMods"/>'s eight longs.</summary>
+    public const int ModWords = 8;
+
     /// <summary>
-    /// On a companion: what its template gains in play and passes down (a decree, a market's
-    /// grant; empty in c1d). An average's zone isn't one: it stays the template's (decision 247).
+    /// On a companion: what its type holds through <c>shared</c>, each with what it includes
+    /// (decisions 272 and 333): its blocks' includes from the build, and what the <c>while</c>s
+    /// running on it grant (decision 287). An average's zone isn't one: it stays the template's (decision 247).
     /// </summary>
     public WordsComponent Live { get; }
+
+    /// <summary>On a companion: which of the <c>while</c>s running on its type hold, by type bit (<see cref="WhileRegistry.WhileInfo.TypeSlot"/>).</summary>
+    public WordsComponent Holds { get; }
+
+    /// <summary>
+    /// On a companion: what passes down to the units below it (decisions 272 and 333), its
+    /// <see cref="Live"/> with its chain's; then the bits of it that flipped since its units last
+    /// read it; then one word, not zero when its <see cref="PassedMods"/> changed since then. A
+    /// unit's chunk reads its type's up the relationship.
+    /// </summary>
+    public WordsComponent Passed { get; }
+
+    /// <summary>
+    /// On a companion: the modifier sums what passes down gives each stat (decision 332), one
+    /// <see cref="StatMods"/> per stat by its key, <see cref="ModWords"/> words each, but those its
+    /// prefab counts already (decision 153): what the stats pass adds once per chunk.
+    /// </summary>
+    public WordsComponent PassedMods { get; }
 
     /// <summary>
     /// On a companion: its view (decision 238), its entry's static traits, the live ones up its

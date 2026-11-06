@@ -667,13 +667,13 @@ public sealed class BakeTests
     [Fact]
     public void A_built_shared_block_holds_only_what_a_shared_block_reads()
     {
-        // Decision 316: averages for now; a type's own include and while come with e1-0c, its traits with e1-0d.
+        // Decision 316: includes, `while`s, averages and modifiers; a type's other own traits come with e1-0d.
         var builder = Started();
         var traits = builder.Section<TraitEntry>(["hardy"]);
-        var factions = builder.Section<FactionEntry>(["orc"]);
+        var factions = builder.Section<FactionEntry>(["elf", "orc"]);
 
         Assert.Contains(
-            "holds `mobile`: a shared block holds averages only",
+            "holds `mobile`: a shared block holds `include`s, `while`s, averages and modifiers",
             Assert
                 .Throws<ArgumentException>(() =>
                     builder.SharedBlock<FactionEntry>(builder.Traits([builder.Trait(new MobileData { Speed = 2 })]))
@@ -682,16 +682,24 @@ public sealed class BakeTests
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "holds an `include` or a `while`",
+            "`factions.elf`'s shared block holds `mobile`",
             Assert
                 .Throws<ArgumentException>(() =>
                     builder.Entry(
                         factions[0],
-                        new FactionEntry { Traits = builder.Traits([]), Shared = builder.Traits([], [traits[0]]) }
+                        new FactionEntry
+                        {
+                            Traits = builder.Traits([]),
+                            Shared = builder.Traits([builder.Trait(new MobileData { Speed = 2 })]),
+                        }
                     )
                 )
                 .Message,
             StringComparison.Ordinal
+        );
+        builder.Entry(
+            factions[1],
+            new FactionEntry { Traits = builder.Traits([]), Shared = builder.Traits([], [traits[0]]) }
         );
     }
 

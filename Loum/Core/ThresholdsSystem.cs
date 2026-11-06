@@ -54,6 +54,9 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // takes them, deepest first, so a template's are read once those it's made of are taken.
     private readonly int[] _values;
     private readonly long[] _counts;
+    private readonly Companions? _companions; // what holds an average gained in play (decisions 317 and 328)
+    private readonly ulong[] _live; // S1: one companion's traits, read to see a line held; no sim state
+    private readonly ulong[] _holds; // S1: one companion's `while`s, likewise
 
     // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
     // side, the value it turns on at (its bound) and the one it stays on past (the bound and margin).
@@ -93,12 +96,23 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         IReadOnlyList<SimContent.AverageInfo>? averages = null,
         SimContent.AverageTypes? types = null,
         Events<AverageZoneChanged>? averageChanges = null,
-        Relationship? type = null
+        Relationship? type = null,
+        Companions? companions = null
     )
     {
         _world = world;
         _bits = bits;
         _averages = averages is null ? [] : [.. averages];
+        _companions = companions;
+        _live = new ulong[companions?.Live.Words ?? 0];
+        _holds = new ulong[companions?.Holds.Words ?? 0];
+        if (_averages.AsValueEnumerable().Any(static a => a.Holds.Length > 0) && companions is null)
+        {
+            throw new ArgumentException(
+                "An average gained in play is held through its companions' traits and `while`s: give the companions.",
+                nameof(companions)
+            );
+        }
         if (
             _averages.Length > 0
             && (bits is null || placing || types is null || averageChanges is null || type is null)
@@ -383,9 +397,16 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             var average = _averages[a];
             if (average.Gauge != gauge)
                 continue;
+            // Decisions 317 and 328: one gained in play averages while a line of it is held, from no
+            // zone; how it counts follows its own level's line held (decision 315).
+            var (held, byUnits) = Held(average);
             long count = 0;
             int value;
-            if (average.ByUnits)
+            if (!held)
+            {
+                value = 0;
+            }
+            else if (byUnits)
             {
                 long sum = 0;
                 foreach (var slot in types.Rollup[a])
@@ -423,6 +444,43 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 continue;
             _averageChanges!.Publish(new AverageZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
         }
+    }
+
+    // Whether an average is held now, and whether it counts every unit: one from load always, its
+    // way fixed unless a line gained on its own level says it (decision 315); else while a line of
+    // it is held, its companion holding the trait carrying it or the `while` granting it.
+    private (bool Held, bool ByUnits) Held(SimContent.AverageInfo average)
+    {
+        if (average.Holds.Length == 0)
+            return (true, average.ByUnits);
+        var held = average.Static;
+        var byUnits = average.ByUnits;
+        var own = false;
+        foreach (var hold in average.Holds)
+        {
+            if (!Holding(hold))
+                continue;
+            held = true;
+            if (average.Dynamic && hold.Own && !own)
+            {
+                own = true;
+                byUnits = hold.Units;
+            }
+        }
+        return (held, average.Dynamic && !own ? false : byUnits);
+    }
+
+    // A line gained in play, held now: its level's companion holds its trait, or its `while` holds there.
+    private bool Holding(SimContent.AverageHold hold)
+    {
+        var companions = _companions!; // !: averages with holds come with the companions
+        if (hold.Trait >= 0)
+        {
+            _world.GetWords(hold.Companion, companions.Live, _live);
+            return TraitBits.Test(_live, hold.Trait);
+        }
+        _world.GetWords(hold.Companion, companions.Holds, _holds);
+        return TraitBits.Test(_holds, hold.Slot);
     }
 
     // A unit type's slot added over the workers to a sum and a count.

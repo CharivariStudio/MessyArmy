@@ -21,9 +21,17 @@ public sealed class GameData
     private TraitKey<StatData>[] _gaugeKeys = []; // the same, as keys
     private readonly Dictionary<int, (int Gauge, int Zone)> _zoneOf = []; // each zone's trait's zone; looked up only (D2)
 
-    // Decisions 310, 313 to 315 and 328: each template's averages, by its stat's key, with how it
-    // counts; looked up only (D2). Taken at load, once the lines are checked.
-    private readonly Dictionary<(Type Section, int Index), List<(int Stat, AverageBy By)>> _averages = [];
+    // Decisions 310, 313 to 315 and 328: each template's averages, by its stat's key, with their
+    // sources; looked up only (D2). Taken at load, once the lines are checked.
+    private readonly Dictionary<(Type Section, int Index), List<AverageEntry>> _averages = [];
+
+    // Decisions 272 and 331: what each type holds through `shared`; looked up only (D2). Taken at
+    // load as the checks leave things out.
+    private readonly Dictionary<(Type Section, int Index), TypeShared> _typeShared = [];
+
+    // Decision 288: the named traits left out of `shared` for declaring stats, a type's own from
+    // e1-0d: a `shared` modifier on one of their stats is new too. Looked up only (D2).
+    private readonly HashSet<int> _typeStatsLater = [];
 
     /// <summary>Loaded or baked data, whole: for the loader and <see cref="GameDataBuilder"/>.</summary>
     internal GameData(
@@ -679,22 +687,21 @@ public sealed class GameData
     {
         foreach (var table in _ordered)
             table.Unbind();
-        foreach (var (_, _, shared) in SharedBlocks())
+        foreach (
+            var block in OrderedBlocks()
+                .AsValueEnumerable()
+                .Concat(SharedBlocks().AsValueEnumerable().Select(static b => b.Shared))
+        )
         {
             foreach (var shape in TraitShapes)
-                shape.Unbind(shared);
-        }
-        foreach (var (_, _, own) in WrittenBlocks())
-        {
-            foreach (var shape in TraitShapes)
-                shape.Unbind(own);
-            own.Whiles.RemoveAll(rule =>
+                shape.Unbind(block);
+            block.Whiles.RemoveAll(rule =>
                 rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
                 || rule.Grants.AsValueEnumerable()
                     .Any(g => TraitShapes.AsValueEnumerable().Any(shape => shape.HasUnbound(g.Traits)))
             );
             // A kept `while`'s grants: an optional stat field naming none left unset, as in a block.
-            foreach (var rule in own.Whiles)
+            foreach (var rule in block.Whiles)
             {
                 foreach (var grant in rule.Grants)
                 {
@@ -704,6 +711,10 @@ public sealed class GameData
             }
         }
     }
+
+    // Every block holding `while`s: those written for units, then the `shared` ones (decision 287).
+    private List<TraitsData> WhileBlocks() =>
+        [.. OrderedBlocks(), .. SharedBlocks().AsValueEnumerable().Select(static b => b.Shared)];
 
     /// <summary>A stat's trait, by the stat's key (decision 304): <c>hunger</c> for <c>hunger.value</c>.</summary>
     internal static string TraitOfStat(string key)
@@ -1176,16 +1187,22 @@ public sealed class GameData
         // A threshold whose stat names none was said and left out at load (Unbind); data with
         // errors, which never loads, may still hold one: left out, so what follows reads only
         // resolved stats.
-        foreach (var block in OrderedBlocks())
+        foreach (var block in WhileBlocks())
         {
             block.Whiles.RemoveAll(static rule =>
                 rule.When.AsValueEnumerable().Any(static op => op.Threshold.Stat is { Shape: null })
             );
         }
-        CheckHolders(unbound ?? error, news ?? ((at, _, message) => error(at, message)));
+        // What has no code yet and is left out is the builder's error too (its data never had it);
+        // what has no code yet and is kept was said by the loader already: the builder has nothing to add.
+        CheckHolders(
+            unbound ?? error,
+            news ?? ((at, _, message) => error(at, message)),
+            news ?? (static (_, _, _) => { })
+        );
         var traitTable = _tables[typeof(TraitEntry)];
         // A zone's trait is held only through its zone: included, a unit would have it in any zone.
-        foreach (var (_, _, own) in WrittenBlocks())
+        foreach (var own in WhileBlocks())
         {
             foreach (var (trait, at) in own.Includes)
             {
@@ -1765,7 +1782,7 @@ public sealed class GameData
     private void CheckWhiles(Action<SourceRange, string> error)
     {
         var traitTable = _tables[typeof(TraitEntry)];
-        foreach (var block in OrderedBlocks())
+        foreach (var block in WhileBlocks())
         {
             foreach (var rule in block.Whiles)
             {
@@ -1836,7 +1853,7 @@ public sealed class GameData
             foreach (var (included, at) in OwnTraitsOf(typeof(TraitEntry), t)?.Includes ?? [])
                 edges[t].Add((included, at, false));
         }
-        foreach (var (section, index, own) in WrittenBlocks())
+        foreach (var (section, index, own) in WrittenBlocks().AsValueEnumerable().Concat(SharedBlocks()))
         {
             foreach (var rule in own.Whiles)
             {
@@ -2042,7 +2059,11 @@ public sealed class GameData
     // from its data or gaining its trait in play, nor have the level, the item doesn't bind, said
     // and left out (decision 281), the `while` whole, the modifier alone. A block no unit holds
     // isn't judged, as a named trait nothing includes isn't checked (decision 292).
-    private void CheckHolders(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
+    private void CheckHolders(
+        Action<SourceRange, string> unbound,
+        Action<SourceRange, string, string> news,
+        Action<SourceRange, string, string> kept
+    )
     {
         // A `while` left out may be the only one granting a linked trait (decision 305): the
         // `while`s again, with what can still be gained, until none goes; then the modifiers. An
@@ -2051,39 +2072,176 @@ public sealed class GameData
         SortedSet<int> anywhere;
         Dictionary<int, HashSet<(Type Section, int Index)>> gains;
         bool removed;
+        CheckSharedTraits(unbound, news);
+        TakeTypeShared();
         CheckAverageLines(unbound, news);
+        var said = new HashSet<WhileRule>(); // looked up only (D2): a `while` a type can't evaluate, said once
+        var saidGrants = new HashSet<SourceRange>(); // looked up only (D2): a grant a type can't take, said once
         do
         {
             anywhere = Gainable();
             gains = Gains(anywhere);
+            TakeTypeShared();
             removed = CheckAverageStats(anywhere, gains, unbound);
             TakeAverages();
             foreach (var (section, index, own) in WrittenBlocks())
             {
                 var holders = Holders(section, index, anywhere, prefabs: true);
+                if (section == typeof(TraitEntry))
+                {
+                    var types = TypeHolders(index);
+                    holders.AddRange(types);
+                    foreach (var rule in own.Whiles)
+                    {
+                        // Decision 288: on a type, a trait declaring stats would be its own: e1-0d's.
+                        foreach (var (trait, at) in SelfGrantIncludes(rule))
+                        {
+                            if (types.Count > 0 && ReachesStats(trait) && saidGrants.Add(at))
+                            {
+                                kept(
+                                    at,
+                                    "a trait declaring stats granted on a type (a type's own stats, e1-0d, decision 288)",
+                                    $"`{_tables[typeof(TraitEntry)].Keys[trait]}` declares stats, which a type holding this `while`'s trait through `shared` would hold as its own: they come with e1-0d (decision 288). A type doesn't gain it until then"
+                                );
+                            }
+                        }
+                        if (types.Count > 0 && !WhileRule.EvaluatedOnType(rule) && said.Add(rule))
+                        {
+                            kept(
+                                rule.At,
+                                "while on a type reading a threshold, or granting to another receiver (no evaluation yet)",
+                                "This `while` runs on a type holding its trait through `shared` (decision 331) and reads a threshold, a type's own stat coming with e1-0d (decision 288), or grants to another receiver (decision 242): not evaluated there yet"
+                            );
+                        }
+                    }
+                }
                 if (holders.Count == 0)
                     continue;
                 var who = HoldersText(section, index);
-                removed |= own.Whiles.RemoveAll(rule => Unbound(rule, holders, who, gains, unbound)) > 0;
+                removed |= own.Whiles.RemoveAll(rule => Unbound(rule, holders, who, gains, anywhere, unbound)) > 0;
+            }
+            // Decision 287: a `shared` `while` runs on its type.
+            foreach (var (section, index, shared) in SharedBlocks())
+            {
+                var types = TypesHolding(section, index)
+                    .AsValueEnumerable()
+                    .Select(static t => new Holder(t, [], Type: true))
+                    .ToList();
+                var who = HoldersText(section, index);
+                removed |= shared.Whiles.RemoveAll(rule => Unbound(rule, types, who, gains, anywhere, unbound)) > 0;
             }
         } while (removed);
         foreach (var (section, index, own) in WrittenBlocks())
         {
             var holders = Holders(section, index, anywhere, prefabs: true);
+            if (section == typeof(TraitEntry))
+                holders.AddRange(TypeHolders(index));
             if (holders.Count == 0)
                 continue;
             var who = HoldersText(section, index);
-            own.RemoveLines<ModifierData>(line =>
+            own.RemoveLines<ModifierData>(line => Inert(line, holders, who));
+        }
+        // Decision 332: a `shared` modifier acts where its stat lives, on the units below for now.
+        foreach (var (section, index, shared) in SharedBlocks())
+        {
+            var types = TypesHolding(section, index)
+                .AsValueEnumerable()
+                .Select(static t => new Holder(t, [], Type: true))
+                .ToList();
+            var who = HoldersText(section, index);
+            shared.RemoveLines<ModifierData>(line => Later(line) || Inert(line, types, who));
+        }
+
+        // Decision 288: on a stat a trait left out for e1-0d declares, the type's own then: new.
+        bool Later((ModifierData Data, ulong Written, SourceRange At) line)
+        {
+            var stat = line.Data.Stat.Stat;
+            if (
+                stat.Shape is null
+                || !_tables[typeof(TraitEntry)].TryIndex(TraitOfStat(stat.Key), out var trait)
+                || !_typeStatsLater.Contains(trait)
+            )
             {
-                var stat = line.Data.Stat.Stat;
-                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
-                    return false;
-                unbound(
-                    line.At,
-                    $"`{ModifiersText(line)}`: `{stat}` is on no unit {who}: it can never apply (decision 307). This modifier is left out (decision 281)."
-                );
-                return true;
-            });
+                return false;
+            }
+            news(
+                line.At,
+                "a modifier on a type's own stat in shared (e1-0d, decision 288)",
+                $"`{ModifiersText(line)}` acts on `{stat}`, the type's own once its trait is held through `shared`: it comes with e1-0d (decision 288). This modifier is left out until then"
+            );
+            return true;
+        }
+
+        bool Inert((ModifierData Data, ulong Written, SourceRange At) line, List<Holder> holders, string who)
+        {
+            var stat = line.Data.Stat.Stat;
+            if (holders.AsValueEnumerable().Any(h => Reaches(h, stat, gains, anywhere)))
+                return false;
+            unbound(
+                line.At,
+                $"`{ModifiersText(line)}`: `{stat}` is on no unit {who}: it can never apply (decision 307). This modifier is left out (decision 281)."
+            );
+            return true;
+        }
+    }
+
+    // Decisions 288 and 289: what a type would hold through `shared` that it can't yet: a named trait
+    // declaring stats (a type's own, e1-0d), new; or carrying a game's trait, by that trait's
+    // sharing: `Never`, it acts on each unit (a warning), else new. Said at the include in the
+    // block or the grant, which is left out; a grant's game traits are refused where grants are
+    // checked (decision 154).
+    private void CheckSharedTraits(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
+    {
+        var traitTable = _tables[typeof(TraitEntry)];
+        foreach (var (_, _, shared) in SharedBlocks())
+        {
+            shared.Includes.RemoveAll(include => Unshareable(include.Trait, include.At, grant: false));
+            foreach (var traits in SelfGrants(shared))
+                traits.Includes.RemoveAll(include => Unshareable(include.Trait, include.At, grant: true));
+        }
+
+        bool Unshareable(int root, SourceRange at, bool grant)
+        {
+            var reached = new SortedSet<int>();
+            Reach(root, reached);
+            foreach (var trait in reached)
+            {
+                var through = trait == root ? "" : $" (through `{traitTable.Keys[trait]}`)";
+                if (DeclaredStats(trait).Count > 0)
+                {
+                    _typeStatsLater.Add(trait);
+                    news(
+                        at,
+                        "a trait declaring stats in shared (a type's own stats, e1-0d, decision 288)",
+                        $"`{traitTable.Keys[root]}`{through} declares stats, which in `shared` are the type's own: they come with e1-0d (decision 288). This include is left out until then"
+                    );
+                    return true;
+                }
+                if (grant || OwnTraitsOf(typeof(TraitEntry), trait) is not { } traits)
+                    continue;
+                foreach (var shape in TraitShapes)
+                {
+                    if (shape.ReadInShared || shape.Type == typeof(StatData) || !shape.Has(traits))
+                        continue;
+                    if (shape.Sharing == Sharing.Never)
+                    {
+                        unbound(
+                            at,
+                            $"`{traitTable.Keys[root]}`{through} holds `{shape.Key}`, which acts on each unit, never on a type as one (decision 289): include it in `traits`. This include is left out (decision 281)."
+                        );
+                    }
+                    else
+                    {
+                        news(
+                            at,
+                            $"{shape.Key} in a trait held through shared",
+                            $"`{traitTable.Keys[root]}`{through} holds `{shape.Key}`, which isn't implemented yet on a type holding it through `shared` (decision 289). This include is left out until then"
+                        );
+                    }
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -2094,17 +2252,23 @@ public sealed class GameData
         List<Holder> holders,
         string who,
         Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        SortedSet<int> anywhere,
         Action<SourceRange, string> unbound
     )
     {
         var text = rule.Text(this, design: true);
+        var units = holders.AsValueEnumerable().Any(static h => !h.Type);
+        // Decision 331: what a type reads, named as the type: `` `skeleton (factions)` ``.
+        var types = TypesText(holders);
         foreach (var op in rule.When)
         {
+            // A threshold on a type: not evaluated yet (said where it's read), never judged here.
             if (
-                op.Code is ConditionCode.AtLeast or ConditionCode.Below
+                units
+                && op.Code is ConditionCode.AtLeast or ConditionCode.Below
                 && op.Scope is null or { Kind: WhileScope.ScopeKind.Self }
                 && op.Threshold.Stat is { Shape: not null } stat
-                && !holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains))
+                && !holders.AsValueEnumerable().Any(h => !h.Type && HoldsStat(h, stat, gains))
             )
             {
                 unbound(
@@ -2120,16 +2284,21 @@ public sealed class GameData
             {
                 unbound(
                     rule.At,
-                    $"`{text}`: no unit {who} has a `{scope.Text(this)}` (decision 241): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
+                    units
+                        ? $"`{text}`: no unit {who} has a `{scope.Text(this)}` (decision 241): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
+                        : $"`{text}`: {types} has no `{scope.Text(this)}` (decision 241): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
                 );
                 return true;
             }
             if (UnaveragedZone(op, holders) is { } zone)
             {
-                // !: a zone is judged only where it's read at a template's scope, never `self`
+                var reader =
+                    op.Scope is null or { Kind: WhileScope.ScopeKind.Self } ? types
+                    : units ? $"the `{op.Scope.Text(this)}` of any unit {who}"
+                    : $"the `{op.Scope.Text(this)}` of {types}";
                 unbound(
                     rule.At,
-                    $"`{text}`: `{zone.Name}` is a zone of `{zone.Stat}`, which no level averages for the `{op.Scope!.Text(this)}` of any unit {who} (decision 329): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
+                    $"`{text}`: `{zone.Name}` is a zone of `{zone.Stat}`, which no level averages for {reader} (decision 329): this condition can never be true. {DataReader.LeftOutWhile} is left out (decision 281)."
                 );
                 return true;
             }
@@ -2141,7 +2310,7 @@ public sealed class GameData
             foreach (var line in grant.Traits.LinesOf<ModifierData>())
             {
                 var stat = line.Data.Stat.Stat;
-                if (holders.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
+                if (holders.AsValueEnumerable().Any(h => Reaches(h, stat, gains, anywhere)))
                     continue;
                 unbound(
                     rule.At,
@@ -2197,25 +2366,186 @@ public sealed class GameData
             || (gains.TryGetValue(trait, out var entries) && entries.Contains(holder.Entry));
     }
 
-    /// <summary>
-    /// A template's averages (decisions 310 and 313 to 315): the stats its own level's lines and
-    /// its chain's give it, each by its key among the stats, with how it counts (its own line's
-    /// way, the default for what the levels above give it), in the stats' order; empty for none.
-    /// </summary>
-    internal IReadOnlyList<(int Stat, AverageBy By)> AveragesOf(Type section, int index) =>
-        _averages.TryGetValue((section, index), out var averages) ? averages : [];
+    // A holder's modifier on the stat applies somewhere: a unit holding the stat, or a type with a
+    // unit below holding it (decision 332: through the units below, a type's own stats coming with e1-0d).
+    private bool Reaches(
+        Holder holder,
+        Stat stat,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        SortedSet<int> anywhere
+    ) =>
+        holder.Type
+            ? Holders(holder.Entry.Section, holder.Entry.Index, anywhere)
+                .AsValueEnumerable()
+                .Any(u => HoldsStat(u, stat, gains))
+            : HoldsStat(holder, stat, gains);
 
-    // A level's own average lines: what its entry's `shared` writes, then its section's (decision
-    // 285: the section's block is each entry's own level, the entry's winning).
-    private IEnumerable<(AverageData Data, ulong Written, SourceRange At)> AverageLines(Type section, int index)
+    // The types among the holders, as a message names them: `skeleton (factions)`, or a list.
+    private string TypesText(List<Holder> holders)
     {
-        foreach (var line in SharedOf(section, index)?.LinesOf<AverageData>() ?? [])
-            yield return line;
-        foreach (var line in SharedBlockOf(section)?.LinesOf<AverageData>() ?? [])
-            yield return line;
+        var names = holders
+            .AsValueEnumerable()
+            .Where(static h => h.Type)
+            .Select(h => $"`{KeyAt(h.Entry.Section, h.Entry.Index)} ({Shape(h.Entry.Section).Key})`")
+            .ToArray();
+        return names.Length == 1 ? names[0] : $"none of {string.Join(", ", names)}";
     }
 
-    // Decision 314: an average written on a level gives every template below it theirs.
+    /// <summary>What <paramref name="section"/>'s entry <paramref name="index"/> holds through <c>shared</c>; null for nothing.</summary>
+    internal TypeShared? TypeSharedOf(Type section, int index) => _typeShared.GetValueOrDefault((section, index));
+
+    // The types holding a shared block: its entry, or every entry of its section for the section's own (decision 285).
+    private List<(Type Section, int Index)> TypesHolding(Type section, int index) =>
+        index >= 0
+            ? [(section, index)]
+            : [.. ValueEnumerable.Range(0, _tables[section].Keys.Count).Select(i => (section, i))];
+
+    // Decisions 272 and 331: what each type holds through `shared`: what its blocks include, then
+    // what the `while`s running on it (its blocks', and those of every trait it holds) can grant it
+    // in play, until nothing more comes; each trait with what it includes.
+    private void TakeTypeShared()
+    {
+        _typeShared.Clear();
+        foreach (var (section, index, shared) in SharedBlocks())
+        {
+            foreach (var type in TypesHolding(section, index))
+            {
+                if (!_typeShared.TryGetValue(type, out var held))
+                    _typeShared.Add(type, held = new TypeShared([], [], []));
+                foreach (var (trait, _) in shared.Includes)
+                    Reach(trait, held.Static);
+                foreach (var rule in shared.Whiles)
+                    held.Rules.Add((section, index, rule));
+            }
+        }
+        foreach (var table in _ordered) // D2: the data's order
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (_typeShared.GetValueOrDefault((table.Shape.Type, i)) is not { } held)
+                    continue;
+                var taken = new SortedSet<int>(); // the traits whose `while`s run on it already
+                bool grew;
+                do
+                {
+                    grew = false;
+                    foreach (var trait in held.Static.AsValueEnumerable().Concat(held.Gainable).ToArray())
+                    {
+                        if (!taken.Add(trait))
+                            continue;
+                        foreach (var rule in OwnTraitsOf(typeof(TraitEntry), trait)?.Whiles ?? [])
+                            held.Rules.Add((typeof(TraitEntry), trait, rule));
+                    }
+                    foreach (var (_, _, rule) in held.Rules)
+                    {
+                        if (!WhileRule.EvaluatedOnType(rule))
+                            continue; // never holds on a type: grants nothing
+                        foreach (var trait in GrantedTraits(rule))
+                        {
+                            if (ReachesStats(trait))
+                                continue; // a type's own stats come with e1-0d (decision 288): never gained
+                            var count = held.Gainable.Count;
+                            if (!held.Static.Contains(trait))
+                                Reach(trait, held.Gainable);
+                            grew |= held.Gainable.Count != count;
+                        }
+                    }
+                } while (grew);
+                held.Gainable.ExceptWith(held.Static);
+            }
+        }
+    }
+
+    // The types holding a named trait through `shared` (decision 331), each a holder its `while`s run on.
+    private List<Holder> TypeHolders(int trait)
+    {
+        var holders = new List<Holder>();
+        foreach (var table in _ordered) // D2: the data's order
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (_typeShared.GetValueOrDefault((table.Shape.Type, i)) is { } held && held.Holds(trait))
+                    holders.Add(new Holder((table.Shape.Type, i), [], Type: true));
+            }
+        }
+        return holders;
+    }
+
+    /// <summary>True when the named trait, or one it includes, declares stats: on a type, its own, from e1-0d (decision 288).</summary>
+    internal bool ReachesStats(int trait)
+    {
+        var reached = new SortedSet<int>();
+        Reach(trait, reached);
+        return reached.AsValueEnumerable().Any(t => DeclaredStats(t).Count > 0);
+    }
+
+    // True for a named trait some type holds through `shared` (decision 331).
+    private bool TypeHeld(int trait)
+    {
+        foreach (var table in _ordered) // D2: the data's order
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (_typeShared.GetValueOrDefault((table.Shape.Type, i)) is { } held && held.Holds(trait))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// A template's averages (decisions 310 and 313 to 315): the stats its own level's lines and
+    /// its chain's give it, from load or in play (decisions 317 and 328), each by its key among the
+    /// stats, with how it counts (its own line's way, the default for what the levels above give
+    /// it), in the stats' order; empty for none.
+    /// </summary>
+    internal IReadOnlyList<(int Stat, AverageBy By)> AveragesOf(Type section, int index) =>
+        _averages.TryGetValue((section, index), out var averages)
+            ? [.. averages.AsValueEnumerable().Select(static a => (a.Stat, a.By))]
+            : [];
+
+    /// <summary>A template's averages with where each comes from (decisions 317 and 328), in the stats' order; empty for none.</summary>
+    internal IReadOnlyList<AverageEntry> AverageEntriesOf(Type section, int index) =>
+        _averages.TryGetValue((section, index), out var averages) ? averages : [];
+
+    // A level's own average lines, each with what holds it there (decisions 314, 317 and 328): its
+    // entry's `shared`, then its section's (decision 285: the section's block is each entry's own
+    // level, the entry's winning), then the named traits its type holds through `shared` from load,
+    // then those it can gain in play, then the grants of the `while`s running on it.
+    private IEnumerable<(AverageData Data, int Trait, WhileRule? Rule)> LevelAverages(Type section, int index)
+    {
+        foreach (var (line, _, _) in SharedOf(section, index)?.LinesOf<AverageData>() ?? [])
+            yield return (line, -1, null);
+        foreach (var (line, _, _) in SharedBlockOf(section)?.LinesOf<AverageData>() ?? [])
+            yield return (line, -1, null);
+        if (_typeShared.GetValueOrDefault((section, index)) is not { } held)
+            yield break;
+        foreach (var trait in held.Static)
+        {
+            foreach (var (line, _, _) in OwnTraitsOf(typeof(TraitEntry), trait)?.LinesOf<AverageData>() ?? [])
+                yield return (line, -1, null);
+        }
+        foreach (var trait in held.Gainable)
+        {
+            foreach (var (line, _, _) in OwnTraitsOf(typeof(TraitEntry), trait)?.LinesOf<AverageData>() ?? [])
+                yield return (line, trait, null);
+        }
+        foreach (var (_, _, rule) in held.Rules)
+        {
+            if (!WhileRule.EvaluatedOnType(rule))
+                continue; // never holds on a type
+            foreach (var grant in rule.Grants)
+            {
+                if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                    continue;
+                foreach (var (line, _, _) in grant.Traits.LinesOf<AverageData>())
+                    yield return (line, -1, rule);
+            }
+        }
+    }
+
+    // Decision 314: an average written on a level gives every template below it theirs, from load
+    // or while its holder holds it there (decision 317).
     private void TakeAverages()
     {
         _averages.Clear();
@@ -2225,30 +2555,45 @@ public sealed class GameData
                 continue;
             for (var i = 0; i < table.Keys.Count; i++)
             {
-                var averages = new List<(int Stat, AverageBy By)>();
+                var sources = new List<(int Stat, AverageSource Source)>();
+                var stats = new SortedSet<int>(); // D2: in the stats' order
                 (Type Section, int Index)? at = (table.Shape.Type, i);
                 for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle, reported, ends
                 {
-                    foreach (var (line, _, _) in AverageLines(level.Section, level.Index))
+                    foreach (var (line, trait, rule) in LevelAverages(level.Section, level.Index))
                     {
-                        if (line.Stat.Shape is null || averages.AsValueEnumerable().Any(a => a.Stat == line.Stat.Index))
+                        if (line.Stat.Shape is null)
                             continue;
-                        // Decision 315: its own line counts its way, the levels a line gives an average the default.
-                        averages.Add(
-                            (line.Stat.Index, steps == 0 ? line.By ?? AverageBy.Templates : AverageBy.Templates)
-                        );
+                        stats.Add(line.Stat.Index);
+                        sources.Add((line.Stat.Index, new AverageSource(level, trait, rule, line.By, Own: steps == 0)));
                     }
                     at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
                 }
-                averages.Sort(static (a, b) => a.Stat.CompareTo(b.Stat));
-                if (averages.Count > 0)
-                    _averages[(table.Shape.Type, i)] = averages;
+                if (stats.Count == 0)
+                    continue;
+                var averages = new List<AverageEntry>();
+                foreach (var stat in stats)
+                {
+                    AverageSource[] of =
+                    [
+                        .. sources.AsValueEnumerable().Where(s => s.Stat == stat).Select(static s => s.Source),
+                    ];
+                    // Decision 315: its own line counts its way, the levels a line gives an average the default.
+                    var own = of.AsValueEnumerable()
+                        .Where(static s => s.Own && s.Static)
+                        .Select(static s => s.By)
+                        .ToArray();
+                    averages.Add(
+                        new AverageEntry(stat, own.Length > 0 ? own[0] ?? AverageBy.Templates : AverageBy.Templates, of)
+                    );
+                }
+                _averages[(table.Shape.Type, i)] = averages;
             }
         }
     }
 
     // Every shared block written, an entry's or a section's (at -1), in the data's order.
-    private List<(Type Section, int Index, TraitsData Shared)> SharedBlocks()
+    internal List<(Type Section, int Index, TraitsData Shared)> SharedBlocks()
     {
         var blocks = new List<(Type, int, TraitsData)>();
         foreach (var table in _ordered)
@@ -2271,35 +2616,64 @@ public sealed class GameData
         $"{AverageData.Trait.Key}: {AverageData.Trait.LineText(in line.Data, line.Written, this)}";
 
     // Once: an average of a stat with no zones waits for its reader (decision 330), and one in a
-    // block only units hold has nothing below it (decision 328), each left out.
+    // block only units hold has nothing below it (decision 328), each left out; a named trait a
+    // type holds through `shared` averages for that type (decision 331).
     private void CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
     {
         foreach (var (_, _, shared) in SharedBlocks())
         {
-            shared.RemoveLines<AverageData>(line =>
-            {
-                if (line.Data.Stat.Shape is null || IsGauge(line.Data.Stat))
-                    return false;
-                news(
-                    line.At,
-                    "average of a stat with no zones (decision 330)",
-                    $"`{AverageText(line)}` isn't implemented yet: `{line.Data.Stat}` has no zones, and an average of one has no reader yet (decision 330)"
-                );
-                return true;
-            });
+            shared.RemoveLines<AverageData>(line => Zoneless(line, news));
+            foreach (var traits in SelfGrants(shared))
+                traits.RemoveLines<AverageData>(line => Zoneless(line, news));
         }
-        foreach (var (_, _, own) in WrittenBlocks())
+        foreach (var (section, index, own) in WrittenBlocks())
         {
-            own.RemoveLines<AverageData>(line => UnitsOnly(line, unbound));
-            foreach (var rule in own.Whiles)
+            var typeHeld = section == typeof(TraitEntry) && TypeHeld(index);
+            own.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+            foreach (var traits in SelfGrants(own))
+                traits.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+        }
+    }
+
+    // What a `while` grants its subject by name, each include with where it's written.
+    private static IEnumerable<(int Trait, SourceRange At)> SelfGrantIncludes(WhileRule rule)
+    {
+        foreach (var grant in rule.Grants)
+        {
+            if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
+                continue;
+            foreach (var include in grant.Traits.Includes)
+                yield return include;
+        }
+    }
+
+    // What a block's `while`s grant their subject, block by block.
+    private static IEnumerable<TraitsData> SelfGrants(TraitsData block)
+    {
+        foreach (var rule in block.Whiles)
+        {
+            foreach (var grant in rule.Grants)
             {
-                foreach (var grant in rule.Grants)
-                {
-                    if (grant.Receiver.Kind == WhileScope.ScopeKind.Self)
-                        grant.Traits.RemoveLines<AverageData>(line => UnitsOnly(line, unbound));
-                }
+                if (grant.Receiver.Kind == WhileScope.ScopeKind.Self)
+                    yield return grant.Traits;
             }
         }
+    }
+
+    // Decision 330: an average of a stat with no zones has no reader yet: new, left out.
+    private bool Zoneless(
+        (AverageData Data, ulong Written, SourceRange At) line,
+        Action<SourceRange, string, string> news
+    )
+    {
+        if (line.Data.Stat.Shape is null || IsGauge(line.Data.Stat))
+            return false;
+        news(
+            line.At,
+            "average of a stat with no zones (decision 330)",
+            $"`{AverageText(line)}` isn't implemented yet: `{line.Data.Stat}` has no zones, and an average of one has no reader yet (decision 330)"
+        );
+        return true;
     }
 
     // Decision 328: an average in a block only units hold, gained in play or not, averages nothing.
@@ -2324,19 +2698,41 @@ public sealed class GameData
         {
             var units = Holders(section, index, anywhere);
             var who = HoldersText(section, index);
-            removed |= shared.RemoveLines<AverageData>(line =>
-            {
-                var stat = line.Data.Stat;
-                if (stat.Shape is null || units.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
-                    return false;
-                unbound(
-                    line.At,
-                    $"`{AverageText(line)}`: `{stat}` is on no unit {who}: there's nothing to average (decision 310). This average is left out (decision 281)."
-                );
-                return true;
-            });
+            removed |= shared.RemoveLines<AverageData>(line => Nothing(line, units, who));
+            foreach (var traits in SelfGrants(shared))
+                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who));
+        }
+        // Decision 331: a named trait a type holds through `shared`, over the units below those types.
+        var traitTable = _tables[typeof(TraitEntry)];
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            if (section != typeof(TraitEntry))
+                continue;
+            var types = TypeHolders(index);
+            if (types.Count == 0)
+                continue;
+            var units = types
+                .AsValueEnumerable()
+                .SelectMany(t => Holders(t.Entry.Section, t.Entry.Index, anywhere))
+                .ToList();
+            var who = $"below a type holding `{traitTable.Keys[index]}`";
+            removed |= own.RemoveLines<AverageData>(line => Nothing(line, units, who));
+            foreach (var traits in SelfGrants(own))
+                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who));
         }
         return removed;
+
+        bool Nothing((AverageData Data, ulong Written, SourceRange At) line, List<Holder> units, string who)
+        {
+            var stat = line.Data.Stat;
+            if (stat.Shape is null || units.AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
+                return false;
+            unbound(
+                line.At,
+                $"`{AverageText(line)}`: `{stat}` is on no unit {who}: there's nothing to average (decision 310). This average is left out (decision 281)."
+            );
+            return true;
+        }
     }
 
     // A stat split into zones: one an average of can be read (decision 330).
@@ -2346,7 +2742,9 @@ public sealed class GameData
     // zone, by its name, and its stat; null for any other leaf.
     private (string Name, Stat Stat)? UnaveragedZone(ConditionOp op, List<Holder> holders)
     {
-        if (op.Scope is not { Kind: not WhileScope.ScopeKind.Self } scope)
+        var scope = op.Scope ?? WhileScope.Self;
+        // Unscoped, a type reads its own average's zone (decision 331); a unit, its own zone: not judged.
+        if (scope.Kind == WhileScope.ScopeKind.Self && holders.AsValueEnumerable().Any(static h => !h.Type))
             return null;
         var trait = op.Code switch
         {
@@ -2360,7 +2758,9 @@ public sealed class GameData
         var averaged = scope.Kind switch
         {
             WhileScope.ScopeKind.Named => Averages(scope.Section!, scope.Index), // !: a named scope names its template
-            WhileScope.ScopeKind.Type => holders.AsValueEnumerable().Any(h => Averages(h.Entry.Section, h.Entry.Index)), // the unit's own type
+            WhileScope.ScopeKind.Self or WhileScope.ScopeKind.Type => holders
+                .AsValueEnumerable()
+                .Any(h => Averages(h.Entry.Section, h.Entry.Index)), // the unit's own type, or the type itself
             _ => holders
                 .AsValueEnumerable()
                 .Any(h =>
@@ -2397,7 +2797,8 @@ public sealed class GameData
         : $"below `{KeyAt(section, index)} ({Shape(section).Key})`";
 
     // An entry that can hold a `while`, with its chain's traits (what a grant of them adds nothing to).
-    private readonly record struct Holder((Type Section, int Index) Entry, SortedSet<int> Traits);
+    // `Type` for a type holding it through `shared`: its `while`s then run on the type (decision 331).
+    private readonly record struct Holder((Type Section, int Index) Entry, SortedSet<int> Traits, bool Type = false);
 
     // The entries that can hold a `while` written in the block of `section`'s `index`, of the
     // sections whose entries are things in the world (a template is never one), or with
@@ -2787,6 +3188,20 @@ public sealed class GameData
                 var here = new HashSet<string>(StringComparer.Ordinal);
                 lines.AddRange(Block(block, all, all, written, here, [], repeat: false));
                 written.UnionWith(here);
+            }
+            // Decisions 272 and 333: what the level holds through `shared`, the entry's and its
+            // section's, every unit below pointing to it: its lines add up, it replaces nothing.
+            var level0 = first ? "shared" : $"{source} shared";
+            foreach (
+                var (shared, from) in new[]
+                {
+                    (SharedOf(level.Section, level.Index), level0),
+                    (SharedBlockOf(level.Section), $"{AllOf(level.Section)} shared"),
+                }
+            )
+            {
+                if (shared is not null)
+                    lines.AddRange(Block(shared, from, from, [], [], [], repeat: false));
             }
             first = false;
             at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;

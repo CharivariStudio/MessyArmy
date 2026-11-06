@@ -559,13 +559,28 @@ internal sealed class DataReader
         foreach (var pair in map.Pairs)
         {
             var key = pair.Key;
-            if (key.Text is Include or While)
+            if (key.Text == Include)
             {
-                Diagnostics.NotImplemented(
-                    key.Range,
-                    $"{key.Text} in shared (e1-0c, decisions 272 and 287)",
-                    $"`{key.Text}` in `shared` isn't implemented yet: a type's shared {(key.Text == Include ? "traits" : "`while`s")} come with e1-0c (decision {(key.Text == Include ? 272 : 287)})"
-                );
+                // Decisions 272 and 333: held by the type's companion, every unit below pointing to it.
+                ReadIncludes(pair.Value, traits, "This `include`");
+                continue;
+            }
+            if (key.Text == While)
+            {
+                // Decision 287: evaluated once, on the type, granting to it.
+                var read = traits.Whiles.Count;
+                ReadWhiles(pair.Value, traits);
+                foreach (var rule in traits.Whiles.AsValueEnumerable().Skip(read))
+                {
+                    if (!WhileRule.EvaluatedOnType(rule))
+                    {
+                        Diagnostics.NotImplemented(
+                            rule.At,
+                            "while on a type reading a threshold, or granting to another receiver (no evaluation yet)",
+                            "This `while` reads a threshold, a type's own stat coming with e1-0d (decision 288), or grants to another receiver (decision 242): read and checked, and not evaluated by the sim yet"
+                        );
+                    }
+                }
                 continue;
             }
             if (key.Text.StartsWith("on_", StringComparison.Ordinal))

@@ -19,6 +19,8 @@ internal sealed class StatsSystem : ISystem, IPartJob
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
     private readonly Query _marked;
     private readonly Entity[] _keys;
+    private readonly int[] _statIndex; // by key: its place among the data's stats, its sums' in a companion's PassedMods
+    private readonly WordsComponent? _passedMods; // decision 332: null with no type's `shared` block
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
     private readonly StatMarks _marks;
     private readonly bool _marksOnly;
@@ -51,11 +53,13 @@ internal sealed class StatsSystem : ISystem, IPartJob
         _marksOnly = marksOnly;
         _content = content;
         _keys = [.. keys];
+        _statIndex = [.. _keys.AsValueEnumerable().Select(k => content?.StatIndex(k) ?? -1)];
+        _passedMods = content?.TypeSide is not null ? content.Companions.PassedMods : null;
         _stats = new Query[keys.Count];
         for (var k = 0; k < keys.Count; k++)
         {
             var stat = keys[k];
-            _stats[k] = world
+            var query = world
                 .Query()
                 .With<Limits>(stat, Access.Read) // 0: on the prefab
                 .With<StatAcc>(stat, Access.ReadWrite) // 1
@@ -70,8 +74,10 @@ internal sealed class StatsSystem : ISystem, IPartJob
                 .With<StatFlat>(stat, Access.Write) // 10
                 .With<StatPercent>(stat, Access.Write) // 11
                 .Optional<OwnPrefab>(Access.Read) // 12: on the prefab; every prefab of the data has it
-                .With<OwnMods>(stat, Access.Read) // 13: its zones' grants (decision 172)
-                .Build();
+                .With<OwnMods>(stat, Access.Read); // 13: its zones' grants (decision 172)
+            if (_passedMods is { } passed)
+                query.Optional(passed, content!.Companions.Type); // 14: what its type passes down (decision 332); !: with its side
+            _stats[k] = query.Build();
         }
         _marked = world.Query().With<StatsDirty>(Access.ReadWrite).Build();
     }
@@ -90,9 +96,9 @@ internal sealed class StatsSystem : ISystem, IPartJob
         _marks.Count = 0;
     }
 
-    void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag]);
+    void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag], _statIndex[tag]);
 
-    private void Recompute(Query.Chunk chunk, Entity stat)
+    private void Recompute(Query.Chunk chunk, Entity stat, int index)
     {
         var marks = chunk.Field<StatsDirty>(9);
         if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
@@ -103,6 +109,12 @@ internal sealed class StatsSystem : ISystem, IPartJob
             _content is not null && chunk.IsSet(12)
                 ? _content.ChainMods(chunk.Shared<OwnPrefab>(12).Prefab, stat)
                 : default;
+        // Decision 332: the sums of what its type passes down, one for the chunk, each trait once.
+        if (_passedMods is { } passed && index >= 0 && chunk.IsSet(14))
+        {
+            var words = chunk.SharedWords(14, passed);
+            mods += StatMods.Read(words.Slice(index * Companions.ModWords, Companions.ModWords));
+        }
         var chain = Compute(limits, mods);
         var flat = chunk.Ints<StatFlat>(10);
         var percent = chunk.Ints<StatPercent>(11);

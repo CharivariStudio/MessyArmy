@@ -140,6 +140,65 @@ public sealed class SharedPassingTests
     }
 
     [Fact]
+    public void A_units_while_reading_what_passes_down_follows_its_flips()
+    {
+        // The sage's `while` reads riot, which orc passes down while tense: +7 ease, then gone.
+        var data = Load(
+            decay: Falling,
+            changes: (
+                "while: [ { when: { has: flag }, grants: { modifiers: [ { stat: ease.value, flat: 1 } ] } } ]",
+                "while: [ { when: { has: flag }, grants: { modifiers: [ { stat: ease.value, flat: 1 } ] } }, { when: { has: riot }, grants: { modifiers: [ { stat: ease.value, flat: 7 } ] } } ]"
+            )
+        );
+        using var sim = New(data);
+
+        sim.Step();
+        sim.Step();
+        var tense = Read(sim, data, "sage", "ease");
+        for (var tick = 0; tick < 200; tick++)
+            sim.Step();
+
+        Assert.Equal((9_500, 8_800), (tense, Read(sim, data, "sage", "ease")));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(70)] // past one word of traits: the evaluation's other path
+    public void A_unit_holding_a_trait_its_type_stops_passing_down_counts_its_own_again(int fillers)
+    {
+        // The sage gains riot itself while serene, and orc passes it down while tense: counted once
+        // (decision 219); once orc's goes, the sage's own counts. riot's `while` runs on the sage
+        // too, its own copy's: looting, +20.
+        var data = Load(
+            decay: Falling,
+            changes:
+            [
+                (
+                    "while: [ { when: { has: flag }, grants: { modifiers: [ { stat: ease.value, flat: 1 } ] } } ]",
+                    "while: [ { when: { has: flag }, grants: { modifiers: [ { stat: ease.value, flat: 1 } ] } }, { when: { has: serene }, grants: { include: [ riot ] } } ]"
+                ),
+                (
+                    "    ease: { stats: { value: { start: 80, max: 100 } } }",
+                    "    ease: { stats: { value: { start: 80, max: 100 } } }"
+                        + string.Concat(
+                            ValueEnumerable.Range(0, fillers).Select(static i => $"\n    f{i}: {{}}").ToArray()
+                        )
+                ),
+            ]
+        );
+        using var sim = New(data);
+        Assert.Equal(fillers == 0 ? 1 : 2, sim.Content.Bits.Own.Words);
+
+        sim.Step();
+        sim.Step();
+        var tense = Read(sim, data, "sage", "grit");
+        for (var tick = 0; tick < 200; tick++)
+            sim.Step();
+
+        Assert.Equal((5_300, 5_000), (tense, Read(sim, data, "sage", "grit"))); // 20 + riot 10 (+3 while tense) + looting 20
+    }
+
+    [Fact]
     public void A_sections_shared_while_runs_on_each_type_of_the_section()
     {
         // Decision 285: the factions' own block is each faction's: orc tense, elf serene (its scout alone).

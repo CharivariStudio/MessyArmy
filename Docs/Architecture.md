@@ -3392,9 +3392,14 @@ back into C# everywhere.
   rewriting prefabs, against decision 228, or a "removed" mask subtracted per chunk).
   Built in e1-0c: `Companions.Live` starts with the type's `shared` includes (`TypeShared.Static`),
   `Companions.Holds` empty; `TypeWhiles.Pass` composes each companion's `Passed` (what passes down,
-  then what flipped since its units read it, then whether its sums did) and `PassedMods`. A unit's
-  chunk reads `Passed` up its `Type` relationship: a flipped bit selects the `while`s reading it,
-  and any flip marks the chunk's rows for the stats pass. A named trait declaring stats in `shared`
+  then what flipped since its units read it, then whether its sums changed this tick) and
+  `PassedMods`. A unit's chunk reads `Passed` up its `Type` relationship: a flipped bit is visited
+  for the `while`s reading it, and marks every row only for a trait a unit can hold itself, whose
+  own sums skip what passes down; a change of the sums alone is the stats pass's, which computes
+  whole the chunks below a type whose sums changed this tick (`StatMarks.Whole`), no unit visited
+  or marked one by one. A unit's seen bits stay its own and its prefab's (decision 224), what
+  passes down flipping through `Passed`: a trait it gains as its own while its type passes it down
+  already runs that trait's `while`s on it (decision 331's carrier). A named trait declaring stats in `shared`
   is new until e1-0d, a game's trait in one by its sharing (`Never` a warning, else new), the
   include left out (`GameData.CheckSharedTraits`); a `while` a type runs granting one is new and
   kept for the units holding its trait, the type never gaining it (`ReachesStats`, the type's
@@ -3402,10 +3407,12 @@ back into C# everywhere.
   nothing to add (a kept note never fails a bake). A section's `shared` lines and a holding
   `while`'s grant lines count once in a chain, as the traits are a union (`TypeWhiles.Pass`, two
   levels of one section in it). A type's flip passing down to 1,000 units allocates nothing
-  (`AllocationTests`, 1 and 4 threads); at 1M units it costs about 22 ms of a tick on one thread
-  and 10 ms on four (`SharedBenchmarks`, the whole tick 26 and 12 ms against a quiet one's 3.5 and
-  1.5), a scoped `while`'s flip costing 12.7 and 3.3 (`ScopedWhileBenchmarks`): every unit below
-  is visited and its stats computed again, as rarely as a type's state changes.
+  (`AllocationTests`, 1 and 4 threads); at 1M units it costs about 12.5 ms of a tick on one thread
+  and 3.5 ms on four (`SharedBenchmarks`, the whole tick 16 and 5 ms against a quiet one's 3.6 and
+  1.6), as a scoped `while`'s flip does (12.7 and 3.3, `ScopedWhileBenchmarks`): every unit's
+  stats below are computed again, nothing else, as rarely as a type's state changes. Profiled
+  first (perf, 22.5 and 10.4 ms): a third of it visited every unit for no `while`, a fifth
+  computed again own sums nothing had changed.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

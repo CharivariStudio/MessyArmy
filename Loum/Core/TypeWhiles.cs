@@ -29,7 +29,7 @@ internal sealed class TypeWhiles
     private readonly ulong[] _passed; // by companion, Own words each: as last composed
     private readonly ulong[] _last; // by companion: what its units last read
     private readonly StatMods[] _mods; // by companion and stat: as last composed
-    private readonly StatMods[] _lastMods; // by companion and stat: what its units last read
+    private readonly bool[] _sumsTick; // by companion: its sums changed in the last composition, said in its Passed
     private readonly ulong[] _word; // one companion's Passed, as written
     private readonly ulong[] _modWords; // one companion's PassedMods, as written
     private readonly StatMods[] _sum; // one companion's sums, as composed
@@ -94,7 +94,7 @@ internal sealed class TypeWhiles
         _passed = new ulong[count * data.OwnWords];
         _last = new ulong[count * data.OwnWords];
         _mods = new StatMods[count * data.Stats];
-        _lastMods = new StatMods[count * data.Stats];
+        _sumsTick = new bool[count];
         _word = new ulong[companions.Passed.Words];
         _modWords = new ulong[companions.PassedMods.Words];
         _sum = new StatMods[data.Stats];
@@ -102,8 +102,11 @@ internal sealed class TypeWhiles
         _slotSeen = new ulong[data.HoldsWords];
     }
 
-    /// <summary>True when the last <see cref="Pass"/> found what passes down flipped somewhere, its bits or its sums.</summary>
+    /// <summary>True when the last <see cref="Pass"/> found what passes down flipped somewhere since the units read it.</summary>
     public bool Any { get; private set; }
+
+    /// <summary>True when the last <see cref="Pass"/> changed a companion's sums: the stats pass computes its units whole.</summary>
+    public bool SumsChanged { get; private set; }
 
     /// <summary>
     /// One round of the types' <c>while</c>s against <paramref name="views"/>, each companion's
@@ -169,6 +172,7 @@ internal sealed class TypeWhiles
     {
         ArgumentNullException.ThrowIfNull(world);
         Any = false;
+        SumsChanged = false;
         int own = _data.OwnWords,
             stats = _data.Stats;
         for (var c = 0; c < _data.Companions.Length; c++)
@@ -226,10 +230,12 @@ internal sealed class TypeWhiles
             var last = _last.AsSpan(c * own, own);
             for (var w = 0; w < own; w++)
                 flipped |= _first || passed[w] != last[w];
-            var modsFlipped = _first || !mods.SequenceEqual(_lastMods.AsSpan(c * stats, stats));
-            Any |= flipped || modsFlipped;
-            if (bitsChanged || sumsChanged || _first)
-                Write(world, c, modsFlipped);
+            Any |= flipped;
+            SumsChanged |= sumsChanged;
+            // Written when it changes, and the tick after its sums did, to say they didn't again.
+            if (bitsChanged || sumsChanged || _sumsTick[c] || _first)
+                Write(world, c, sumsChanged);
+            _sumsTick[c] = sumsChanged;
         }
     }
 
@@ -240,15 +246,14 @@ internal sealed class TypeWhiles
         if (!Any && !_first)
             return; // nothing flipped: most ticks
         _passed.AsSpan().CopyTo(_last);
-        _mods.AsSpan().CopyTo(_lastMods);
         _first = false;
         for (var c = 0; c < _data.Companions.Length; c++)
-            Write(world, c, modsFlipped: false);
+            Write(world, c, _sumsTick[c]); // this tick's sums stay said: the stats pass reads them after
         Any = false;
     }
 
-    // A companion's Passed: what passes down, then what flipped since its units read it, then the sums' flag.
-    private void Write(World world, int companion, bool modsFlipped)
+    // A companion's Passed: what passes down, then what flipped since its units read it, then whether its sums changed this tick.
+    private void Write(World world, int companion, bool sumsChanged)
     {
         var own = _data.OwnWords;
         var passed = _passed.AsSpan(companion * own, own);
@@ -256,7 +261,7 @@ internal sealed class TypeWhiles
         passed.CopyTo(_word);
         for (var w = 0; w < own; w++)
             _word[own + w] = _first ? ulong.MaxValue : passed[w] ^ last[w];
-        _word[2 * own] = modsFlipped ? 1UL : 0;
+        _word[2 * own] = sumsChanged ? 1UL : 0;
         world.SetWords(_data.Companions[companion], _companions.Passed, _word);
     }
 

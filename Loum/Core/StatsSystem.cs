@@ -10,8 +10,10 @@ namespace Loum.Core;
 /// are the base's with the modifiers of its prefab chain (decision 153) and its own (decision 172),
 /// its zones' grants. Run by the sim after the game's systems and before the decay (decision 149),
 /// and again at the end of the tick, after the while service (decision 173). Nothing to do on most
-/// ticks: it works only when a spawn made units since its last pass, or units are marked. Split
-/// over the workers (decision 182): each stat's columns are its own.
+/// ticks: it works only when a spawn made units since its last pass, or units are marked, or, in
+/// the second pass, a type's modifier sums changed this tick, its units then computed whole
+/// (<see cref="StatMarks.Whole"/>, decision 332). Split over the workers (decision 182): each
+/// stat's columns are its own.
 /// </summary>
 internal sealed class StatsSystem : ISystem, IPartJob
 {
@@ -21,6 +23,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
     private readonly Entity[] _keys;
     private readonly int[] _statIndex; // by key: its place among the data's stats, its sums' in a companion's PassedMods
     private readonly WordsComponent? _passedMods; // decision 332: null with no type's `shared` block
+    private readonly WordsComponent? _passed; // its last word: the type's sums changed this tick
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
     private readonly StatMarks _marks;
     private readonly bool _marksOnly;
@@ -31,11 +34,16 @@ internal sealed class StatsSystem : ISystem, IPartJob
     // marked anyway, and nothing is saved yet; the marks' count (decision 181) says the rest.
     private long _seen; // World.Spawned at the last pass
 
+    // S1: this pass's scratch, set on the sim's thread before each dispatch and read by the workers:
+    // it computes whole the chunks whose type's sums changed this tick (decision 332). No sim state.
+    private bool _whole;
+
     /// <param name="marks">The units marked this tick, counted (decision 181); cleared with the marks.</param>
     /// <param name="marksOnly">
     /// True for the second pass, at the end of the tick (decision 173): only the units marked during
-    /// it, not the spawns, which the first pass computed; given only the stats zones grant, which
-    /// are all a zone change can change.
+    /// it, not the spawns, which the first pass computed, and every unit below a type whose sums
+    /// changed this tick (decision 332); given only the stats zones and what passes down grant,
+    /// which are all a zone change or a type's can change.
     /// </param>
     /// <param name="workers">The pool the pass splits over.</param>
     public StatsSystem(
@@ -55,6 +63,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
         _keys = [.. keys];
         _statIndex = [.. _keys.AsValueEnumerable().Select(k => content?.StatIndex(k) ?? -1)];
         _passedMods = content?.TypeSide is not null ? content.Companions.PassedMods : null;
+        _passed = content?.TypeSide is not null ? content.Companions.Passed : null;
         _stats = new Query[keys.Count];
         for (var k = 0; k < keys.Count; k++)
         {
@@ -76,7 +85,10 @@ internal sealed class StatsSystem : ISystem, IPartJob
                 .Optional<OwnPrefab>(Access.Read) // 12: on the prefab; every prefab of the data has it
                 .With<OwnMods>(stat, Access.Read); // 13: its zones' grants (decision 172)
             if (_passedMods is { } passed)
+            {
                 query.Optional(passed, content!.Companions.Type); // 14: what its type passes down (decision 332); !: with its side
+                query.Optional(_passed!.Value, content.Companions.Type); // 15: whether its sums changed this tick; !: with them
+            }
             _stats[k] = query.Build();
         }
         _marked = world.Query().With<StatsDirty>(Access.ReadWrite).Build();
@@ -85,7 +97,8 @@ internal sealed class StatsSystem : ISystem, IPartJob
     public void Run(in Tick tick)
     {
         var spawned = !_marksOnly && _world.Spawned != _seen;
-        if (!spawned && _marks.Count == 0)
+        _whole = _marksOnly && _marks.Whole;
+        if (!spawned && _marks.Count == 0 && !_whole)
             return; // nothing marked: most ticks
         if (!_marksOnly)
             _seen = _world.Spawned;
@@ -94,6 +107,8 @@ internal sealed class StatsSystem : ISystem, IPartJob
         foreach (var chunk in _marked)
             chunk.Field<StatsDirty>(0).Clear();
         _marks.Count = 0;
+        if (_marksOnly)
+            _marks.Whole = false;
     }
 
     void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag], _statIndex[tag]);
@@ -101,7 +116,9 @@ internal sealed class StatsSystem : ISystem, IPartJob
     private void Recompute(Query.Chunk chunk, Entity stat, int index)
     {
         var marks = chunk.Field<StatsDirty>(9);
-        if (MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
+        // Decision 332: its type's sums changed this tick: every unit of the chunk, marked or not.
+        var whole = _whole && _passed is { } passedNow && chunk.IsSet(15) && chunk.SharedWords(15, passedNow)[^1] != 0;
+        if (!whole && MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
             return; // no unit marked here: one scan, before any chain or computation
         ref readonly var limits = ref chunk.Shared<Limits>(0);
         // Every row of a chunk comes from one prefab: its chain's modifiers once a part (decision 153).
@@ -132,7 +149,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
         var last = chain;
         for (var i = 0; i < marks.Length; i++)
         {
-            if (!marks[i].Value)
+            if (!whole && !marks[i].Value)
                 continue;
             var own = StatMods.Of(owns[i]);
             if (own != lastOwn)

@@ -37,7 +37,7 @@ internal sealed class Companions
         Live = world.RegisterWords("Loum::LiveTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         View = world.RegisterWords("Loum::TemplateView", 2 * view, ComponentKind.State);
         Holds = world.RegisterWords("Loum::TypeHolds", TraitBits.WordsFor(whiles), ComponentKind.State);
-        // Decisions 272 and 333: what passes down, then what flipped since the units read it, then whether its sums did.
+        // Decisions 272 and 333: what passes down, then what flipped since the units read it, then whether its sums changed this tick.
         Passed = world.RegisterWords("Loum::PassedTraits", (2 * TraitBits.WordsFor(traits)) + 1, ComponentKind.State);
         PassedMods = world.RegisterWords("Loum::PassedMods", Math.Max(1, ModWords * stats), ComponentKind.State);
         Type = world.CreateRelationship("Loum::Type", RelationshipTraits.Exclusive);
@@ -65,8 +65,8 @@ internal sealed class Companions
     /// <summary>
     /// On a companion: what passes down to the units below it (decisions 272 and 333), its
     /// <see cref="Live"/> with its chain's; then the bits of it that flipped since its units last
-    /// read it; then one word, not zero when its <see cref="PassedMods"/> changed since then. A
-    /// unit's chunk reads its type's up the relationship.
+    /// read it; then one word, not zero when its <see cref="PassedMods"/> changed this tick, so the
+    /// stats pass computes its units again whole. A unit's chunk reads its type's up the relationship.
     /// </summary>
     public WordsComponent Passed { get; }
 

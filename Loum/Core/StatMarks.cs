@@ -13,4 +13,10 @@ internal sealed class StatMarks
 
     /// <summary>The units marked since the stats system last cleared the marks.</summary>
     public long Count { get; set; }
+
+    /// <summary>
+    /// True when a type's modifier sums changed this tick (decision 332): the second pass then
+    /// computes every unit below it, whole chunks, none of them marked one by one; it sets it back.
+    /// </summary>
+    public bool Whole { get; set; }
 }

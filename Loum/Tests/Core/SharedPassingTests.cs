@@ -236,7 +236,7 @@ public sealed class SharedPassingTests
         );
 
         Assert.True(TraitBits.Test(passed, data.Find<TraitEntry>("flag").Index)); // what passes down
-        Assert.All(passed.AsSpan(own).ToArray(), static word => Assert.Equal(0UL, word)); // no flip, no sums' flag
+        Assert.All(passed.AsSpan(own).ToArray(), static word => Assert.Equal(0UL, word)); // no flip
     }
 
     [Fact]
@@ -314,10 +314,10 @@ public sealed class SharedPassingTests
     }
 
     [Fact]
-    public void A_type_never_gains_a_trait_declaring_stats_from_a_while_it_runs()
+    public void A_type_gains_a_trait_declaring_stats_from_a_while_it_runs_its_stat_with_it()
     {
-        // Decision 288: riot's `while` grants `angry`, which declares a stat: on a type, its own,
-        // from e1-0d: new at load, and never in orc's traits.
+        // Decisions 288 and 334: riot's `while` grants `angry`, which declares a stat: on orc, its
+        // own, started when gained; no unit holds it.
         var text = Text.Replace("SAGE", "", StringComparison.Ordinal)
             .Replace("start: 70 DECAY", "start: 70", StringComparison.Ordinal)
             .Replace(
@@ -330,27 +330,20 @@ public sealed class SharedPassingTests
                 "    angry: { stats: { value: { start: 1, max: 10 } } }\n    looting:",
                 StringComparison.Ordinal
             );
-        var load = GameData.Load(
-            [("data.yaml", text)],
-            LoumGame.Definition,
-            Path.Combine(Path.GetTempPath(), "loum-no-assets")
-        );
-        var data = load.Data!; // !: no error
+        var data = TestSims.Load(text);
         using var sim = New(data);
+        var orc = sim.Content.CompanionOf(data.Find<FactionEntry>("orc"));
+        var angry = sim.Content.KeyOf(data.Stat(new StatKey("angry", "value")));
         var live = new ulong[sim.Content.Companions.Live.Words];
 
         sim.Step();
         sim.Step();
-        sim.World.GetWords(sim.Content.CompanionOf(data.Find<FactionEntry>("orc")), sim.Content.Companions.Live, live);
+        sim.World.GetWords(orc, sim.Content.Companions.Live, live);
 
-        Assert.Contains(
-            load.Diagnostics,
-            static d =>
-                d.Severity == Severity.New
-                && d.Subject == "a trait declaring stats granted on a type (a type's own stats, e1-0d, decision 288)"
-        );
         Assert.True(TraitBits.Test(live, data.Find<TraitEntry>("riot").Index)); // granted while tense
-        Assert.False(TraitBits.Test(live, data.Find<TraitEntry>("angry").Index));
+        Assert.True(TraitBits.Test(live, data.Find<TraitEntry>("angry").Index));
+        Assert.Equal(100, sim.World.GetStat(orc, angry).Value);
+        Assert.False(sim.World.Has<StatValue>(First(sim, data, "sage"), angry));
     }
 
     [Fact]

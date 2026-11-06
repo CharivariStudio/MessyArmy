@@ -25,7 +25,16 @@ internal sealed class Companions
     /// <param name="scopes">The sections declaring a scope word, in the data's order.</param>
     /// <param name="whiles">How many bits a type's <c>while</c>s take: <see cref="WhileRegistry.TypeCount"/>.</param>
     /// <param name="stats">How many stats the data declares: <see cref="PassedMods"/> holds a sum for each.</param>
-    public Companions(World world, int traits, int view, IReadOnlyList<Type> scopes, int whiles = 0, int stats = 0)
+    /// <param name="ownable">How many of them a type may hold as its own: <see cref="Passed"/> says for each what still reaches the units.</param>
+    public Companions(
+        World world,
+        int traits,
+        int view,
+        IReadOnlyList<Type> scopes,
+        int whiles = 0,
+        int stats = 0,
+        int ownable = 0
+    )
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(scopes);
@@ -33,13 +42,21 @@ internal sealed class Companions
         ArgumentOutOfRangeException.ThrowIfLessThan(view, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(whiles);
         ArgumentOutOfRangeException.ThrowIfNegative(stats);
+        ArgumentOutOfRangeException.ThrowIfNegative(ownable);
         Scopes = scopes;
         Live = world.RegisterWords("Loum::LiveTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         View = world.RegisterWords("Loum::TemplateView", 2 * view, ComponentKind.State);
         Holds = world.RegisterWords("Loum::TypeHolds", TraitBits.WordsFor(whiles), ComponentKind.State);
-        // Decisions 272 and 333: what passes down, then what flipped since the units read it, then whether its sums changed this tick.
-        Passed = world.RegisterWords("Loum::PassedTraits", (2 * TraitBits.WordsFor(traits)) + 1, ComponentKind.State);
-        PassedMods = world.RegisterWords("Loum::PassedMods", Math.Max(1, ModWords * stats), ComponentKind.State);
+        // Decisions 272, 332 and 333: what passes down, what flipped since the units read it, then
+        // for each stat a type may own the traits whose modifiers on it still reach the units.
+        Passed = world.RegisterWords(
+            "Loum::PassedTraits",
+            (2 + ownable) * TraitBits.WordsFor(traits),
+            ComponentKind.State
+        );
+        // Decision 332: each stat's sums, then whether they changed this tick.
+        PassedMods = world.RegisterWords("Loum::PassedMods", (ModWords * stats) + 1, ComponentKind.State);
+        Thresholds = world.RegisterWords("Loum::TypeThresholds", TraitBits.WordsFor(traits), ComponentKind.State);
         Type = world.CreateRelationship("Loum::Type", RelationshipTraits.Exclusive);
         _scopes = new Relationship[scopes.Count];
         for (var i = 0; i < _scopes.Length; i++)
@@ -59,21 +76,30 @@ internal sealed class Companions
     /// </summary>
     public WordsComponent Live { get; }
 
+    /// <summary>
+    /// On a companion: the thresholds on its value that hold (decision 336), its own stat's or its
+    /// average's, by their hidden traits' bits; each one's margin kept by its bit. Its view holds them.
+    /// </summary>
+    public WordsComponent Thresholds { get; }
+
     /// <summary>On a companion: which of the <c>while</c>s running on its type hold, by type bit (<see cref="WhileRegistry.WhileInfo.TypeSlot"/>).</summary>
     public WordsComponent Holds { get; }
 
     /// <summary>
     /// On a companion: what passes down to the units below it (decisions 272 and 333), its
     /// <see cref="Live"/> with its chain's; then the bits of it that flipped since its units last
-    /// read it; then one word, not zero when its <see cref="PassedMods"/> changed this tick, so the
-    /// stats pass computes its units again whole. A unit's chunk reads its type's up the relationship.
+    /// read it; then, for each stat a type may hold as its own (decision 334), the traits of it whose
+    /// modifiers on that stat reach the units: those held below the first level of the chain owning
+    /// it (decision 332), every one where none does. A unit's chunk reads its type's up the relationship.
     /// </summary>
     public WordsComponent Passed { get; }
 
     /// <summary>
     /// On a companion: the modifier sums what passes down gives each stat (decision 332), one
     /// <see cref="StatMods"/> per stat by its key, <see cref="ModWords"/> words each, but those its
-    /// prefab counts already (decision 153): what the stats pass adds once per chunk.
+    /// prefab counts already (decision 153) and those on a stat a level of its chain holds as its
+    /// own, from that level up (decision 332): what the stats pass adds once per chunk; then one
+    /// word, not zero when they changed this tick, so the stats pass computes its units again whole.
     /// </summary>
     public WordsComponent PassedMods { get; }
 
@@ -105,3 +131,10 @@ internal sealed class Companions
         );
     }
 }
+
+/// <summary>
+/// On a companion holding stats (decisions 288 and 334): the type-stats pass computes and decays
+/// them; the units' stats and decay passes never match it.
+/// </summary>
+[Tag]
+internal readonly record struct TypeOwnStats;

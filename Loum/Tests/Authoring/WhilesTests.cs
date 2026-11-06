@@ -354,7 +354,7 @@ public sealed class WhilesTests
         false
     )]
     [InlineData("{ when: { has: fury, scope: faction }, grants: { include: [calm_down] } }", false)] // a template's scope (c1d)
-    [InlineData("{ when: { stat: calm.value, below: 20, scope: faction }, grants: { include: [fury] } }", true)] // a threshold there: no user yet (decision 242)
+    [InlineData("{ when: { stat: calm.value, below: 20, scope: faction }, grants: { include: [fury] } }", false)] // a threshold there: evaluated (decision 336)
     [InlineData("{ when: { stat: calm.value, below: 20 }, grants: { include: [fury] } }", false)] // a threshold (decision 217)
     [InlineData("{ when: { has: serene }, grants: { scope: faction, include: [fury] } }", true)] // another receiver: with buildings (decision 242)
     public void Only_a_while_the_sim_doesnt_evaluate_yet_is_reported_new(string item, bool reported)
@@ -418,11 +418,17 @@ public sealed class WhilesTests
     public void Baked_content_builds_every_form_of_while_the_YAML_does()
     {
         var text = Family(
-            """
-            { when: [ { is: units.grunt }, { any: [ { has: fury, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: calm.value, below: 20, margin: 2 } }, { stat: grit.value, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: calm.value, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
-            { when: { max: tense }, grants: { scope: family, include: [calm_down] } }
-            """.ReplaceLineEndings(" ")
-        );
+                """
+                { when: [ { is: units.grunt }, { any: [ { has: fury, scope: faction }, { min: tense, max: serene } ] }, { not: { stat: calm.value, below: 20, margin: 2 } }, { stat: grit.value, at_least: 50, scope: factions.orc } ], grants: [ { scope: type, include: [berserk], modifiers: [ { stat: calm.value, flat: 5 } ] }, { scope: factions.orc, include: [calm_down] } ] },
+                { when: { max: tense }, grants: { scope: family, include: [calm_down] } }
+                """.ReplaceLineEndings(" ")
+            )
+            // orc's grit at its scope: its average, with zones (decision 336).
+            .Replace(
+                "orc: { is: brute, traits: {} }",
+                "orc: { is: brute, traits: {}, shared: { average: [ grit.value ] } }",
+                StringComparison.Ordinal
+            );
         var loaded = TestSims.Load(text);
 
         Assert.Equal(loaded.Dump(), BakeTests.Baked(loaded).Dump());

@@ -20,6 +20,7 @@ public sealed class TraitBake
     private Entity _key;
     private bool _open;
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
+    private List<(Entity Key, Limits Limits, int Held)>? _typeStats; // set while writing to a type's companion
 
     internal TraitBake(World world) => _world = world;
 
@@ -91,6 +92,19 @@ public sealed class TraitBake
             );
         }
 
+        if (_typeStats is { } typeStats)
+        {
+            // Decision 334: on a type's companion, its own stat, held from load; its base kept by
+            // the type-stats pass. Set again by a nearer block: that one's, in its first place.
+            StatColumns.SetOwn(_world, _prefab, _key, start, limits);
+            var key = _key;
+            var at = typeStats.FindIndex(s => s.Key == key);
+            if (at < 0)
+                typeStats.Add((_key, limits, -1));
+            else
+                typeStats[at] = (_key, limits, -1);
+            return;
+        }
         StatColumns.Set(_world, _prefab, _key, start, limits);
         if (!_statKeys.Contains(_key))
             _statKeys.Add(_key);
@@ -116,5 +130,20 @@ public sealed class TraitBake
     }
 
     /// <summary>Makes <paramref name="prefab"/> the one the next <see cref="Run{T}"/> calls write to.</summary>
-    internal void Target(Entity prefab) => _prefab = prefab;
+    internal void Target(Entity prefab)
+    {
+        _prefab = prefab;
+        _typeStats = null;
+    }
+
+    /// <summary>
+    /// Makes a type's <paramref name="companion"/> the one the next <see cref="Run{T}"/> calls write
+    /// to (decision 289): each stat set there its own (decision 334), held from load, its key and
+    /// base added to <paramref name="stats"/> in the order first set.
+    /// </summary>
+    internal void TargetType(Entity companion, List<(Entity Key, Limits Limits, int Held)> stats)
+    {
+        _prefab = companion;
+        _typeStats = stats;
+    }
 }

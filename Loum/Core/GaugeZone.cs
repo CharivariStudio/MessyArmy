@@ -62,12 +62,14 @@ public readonly record struct TemplateAverage
 }
 
 /// <summary>
-/// A template's watched average changed zone in a gauge (decisions 197 and 239): published by the
-/// threshold pass after that gauge's units' <see cref="ZoneChanged"/> events, its own type so a
-/// reader of units' changes never meets a companion.
+/// A template changed zone in a gauge (decisions 197, 239 and 335): its value of the gauge's stat,
+/// its average or its own stat (decision 288), one value a level. An average's is published by the
+/// threshold pass after that gauge's units' <see cref="ZoneChanged"/> events; an own stat's by the
+/// type-stats pass, before them, or after the <c>while</c>s when it's lost with its trait (decision
+/// 334). Its own type, so a reader of units' changes never meets a companion.
 /// </summary>
 /// <param name="Template">The template's companion (decision 228).</param>
 /// <param name="Gauge">The gauge's place among the data's gauges.</param>
-/// <param name="From">The zone it left, -1 for none (its first, or back from no unit).</param>
-/// <param name="To">The zone it entered, -1 when the template lost its last unit (decision 239).</param>
-public readonly record struct AverageZoneChanged(Entity Template, int Gauge, int From, int To);
+/// <param name="From">The zone it left, -1 for none (its first, back from no unit, or from its own stat not held).</param>
+/// <param name="To">The zone it entered, -1 when the template lost its last unit (decision 239), or its own stat.</param>
+public readonly record struct TemplateZoneChanged(Entity Template, int Gauge, int From, int To);

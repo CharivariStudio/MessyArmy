@@ -465,8 +465,8 @@ internal sealed class DataReader
                     {
                         Diagnostics.NotImplemented(
                             rule.At,
-                            "while on another scope (no evaluation yet: read and checked, not in the sim)",
-                            "This `while` reads a threshold at another scope, or grants to another receiver: read and checked, and not evaluated by the sim yet"
+                            "while granting to another receiver (no evaluation yet: read and checked, not in the sim)",
+                            "This `while` grants to another receiver (decision 242): read and checked, and not evaluated by the sim yet"
                         );
                     }
                 }
@@ -531,12 +531,17 @@ internal sealed class DataReader
             }
             trait.Read(pair, traits, this);
             NotInSim(trait, pair.Key);
-
-            if (!_traits.TryGetValue(trait, out var all))
-                _traits.Add(trait, all = []);
-            if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
-                all.Add(traits);
+            Track(trait, traits);
         }
+    }
+
+    // Every block holding a trait, its keys numbered with every other's (TraitShape.NumberKeys).
+    private void Track(TraitShape trait, TraitsData traits)
+    {
+        if (!_traits.TryGetValue(trait, out var all))
+            _traits.Add(trait, all = []);
+        if (all.Count == 0 || !ReferenceEquals(all[^1], traits))
+            all.Add(traits);
     }
 
     /// <summary>
@@ -576,8 +581,8 @@ internal sealed class DataReader
                     {
                         Diagnostics.NotImplemented(
                             rule.At,
-                            "while on a type reading a threshold, or granting to another receiver (no evaluation yet)",
-                            "This `while` reads a threshold, a type's own stat coming with e1-0d (decision 288), or grants to another receiver (decision 242): read and checked, and not evaluated by the sim yet"
+                            "while on a type granting to another receiver (no evaluation yet)",
+                            "This `while` grants to another receiver (decision 242): read and checked, and not evaluated by the sim yet"
                         );
                     }
                 }
@@ -594,7 +599,11 @@ internal sealed class DataReader
             }
             if (!_traitShapes.TryGetValue(key.Text, out var trait))
             {
-                Diagnostics.NotImplemented(key.Range, $"{key.Text} in shared", key.Text, _sharedKeys);
+                // Decisions 283 and 288: a named trait's stats tuned, the type's own.
+                if (Table(typeof(TraitEntry)).TryIndex(key.Text, out var tuned))
+                    ReadTune(pair, tuned, traits);
+                else
+                    Diagnostics.NotImplemented(key.Range, $"{key.Text} in shared", key.Text, _sharedKeys);
                 continue;
             }
             switch (trait.Sharing)
@@ -605,15 +614,9 @@ internal sealed class DataReader
                         $"`{key.Text}` acts on each unit, never on a type as one (decision 289): write it in `traits`. It's left out (decision 281)."
                     );
                     break;
-                case Sharing.Yes when trait.ReadInShared:
-                    trait.Read(pair, traits, this);
-                    break;
                 case Sharing.Yes:
-                    Diagnostics.NotImplemented(
-                        key.Range,
-                        $"{trait.Key} in shared (a type's own traits, e1-0d, decision 288)",
-                        $"`{trait.Key}` in `shared` isn't implemented yet: a type's own traits are held by its companion from e1-0d (decision 288)"
-                    );
+                    trait.Read(pair, traits, this);
+                    Track(trait, traits); // a keyed one's keys numbered with the rest (decision 289)
                     break;
                 default:
                     Diagnostics.NotImplemented(

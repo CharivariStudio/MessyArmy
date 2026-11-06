@@ -82,10 +82,9 @@ public partial struct StatData
     private static TraitShape<T> Of<T>()
         where T : struct, ITraitData<T> => T.Shape;
 
-    // Decision 284: the bounds a stat has unless it writes them, the decay it has unless it decays.
-    private static void Bake(in StatData stat, TraitBake bake) =>
-        bake.SetStat(
-            stat.Start,
-            new Limits(stat.Min ?? 0, stat.Max ?? Limits.Bound, stat.Decay ?? Rate.Never, stat.Fixed ?? true)
-        );
+    /// <summary>A stat's limits (decision 284): the bounds it has unless it writes them, the decay it has unless it decays.</summary>
+    internal static Limits LimitsOf(in StatData stat) =>
+        new(stat.Min ?? 0, stat.Max ?? Limits.Bound, stat.Decay ?? Rate.Never, stat.Fixed ?? true);
+
+    private static void Bake(in StatData stat, TraitBake bake) => bake.SetStat(stat.Start, LimitsOf(stat));
 }

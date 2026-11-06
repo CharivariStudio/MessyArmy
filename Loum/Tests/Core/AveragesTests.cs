@@ -9,7 +9,7 @@ namespace Loum.Tests.Core;
 /// Templates' averages (decisions 239, 243, 310 and 313 to 315): declared in a <c>shared</c> block
 /// and given to every template below; each tick, on its companion, the average of its units'
 /// values as read, or of the templates directly below it, its zone moved as a unit's with the
-/// gauge's margin, to none with no unit, each change an <see cref="AverageZoneChanged"/> event.
+/// gauge's margin, to none with no unit, each change an <see cref="TemplateZoneChanged"/> event.
 /// </summary>
 public sealed class AveragesTests
 {
@@ -83,9 +83,9 @@ public sealed class AveragesTests
     // Each tick's average changes, read as a system does.
     private sealed class Changes(SystemSetup setup) : ISystem
     {
-        private readonly EventReader<AverageZoneChanged> _reader = setup.Events<AverageZoneChanged>();
+        private readonly EventReader<TemplateZoneChanged> _reader = setup.Events<TemplateZoneChanged>();
 
-        public List<AverageZoneChanged> Seen { get; } = [];
+        public List<TemplateZoneChanged> Seen { get; } = [];
 
         public void Run(in Tick tick) => Seen.AddRange(_reader.Read());
     }
@@ -155,7 +155,7 @@ public sealed class AveragesTests
     }
 
     // orc's own changes, its unit types' averages changing beside it (decision 314).
-    private static AverageZoneChanged[] OrcChanges(Sim sim, Changes changes) =>
+    private static TemplateZoneChanged[] OrcChanges(Sim sim, Changes changes) =>
         [.. changes.Seen.AsValueEnumerable().Where(c => c.Template == Orc(sim))];
 
     private static Changes Watch(Sim sim)
@@ -256,7 +256,7 @@ public sealed class AveragesTests
 
         Assert.True(left);
         Assert.Equal(
-            [new AverageZoneChanged(Orc(sim), 0, -1, Serene), new AverageZoneChanged(Orc(sim), 0, Serene, Tense)],
+            [new TemplateZoneChanged(Orc(sim), 0, -1, Serene), new TemplateZoneChanged(Orc(sim), 0, Serene, Tense)],
             OrcChanges(sim, changes)
         );
     }
@@ -281,7 +281,7 @@ public sealed class AveragesTests
         Assert.Equal((-1, 0, 0), (Average(sim).Zone, Average(sim).Value, Average(sim).Count));
         sim.Step(); // a system reads a tick's events at the start of the next
         Assert.Equal(
-            [new AverageZoneChanged(Orc(sim), 0, -1, Serene), new AverageZoneChanged(Orc(sim), 0, Serene, -1)],
+            [new TemplateZoneChanged(Orc(sim), 0, -1, Serene), new TemplateZoneChanged(Orc(sim), 0, Serene, -1)],
             OrcChanges(sim, changes)
         );
     }

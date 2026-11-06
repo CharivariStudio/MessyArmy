@@ -23,7 +23,6 @@ internal sealed class StatsSystem : ISystem, IPartJob
     private readonly Entity[] _keys;
     private readonly int[] _statIndex; // by key: its place among the data's stats, its sums' in a companion's PassedMods
     private readonly WordsComponent? _passedMods; // decision 332: null with no type's `shared` block
-    private readonly WordsComponent? _passed; // its last word: the type's sums changed this tick
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
     private readonly StatMarks _marks;
     private readonly bool _marksOnly;
@@ -63,14 +62,13 @@ internal sealed class StatsSystem : ISystem, IPartJob
         _keys = [.. keys];
         _statIndex = [.. _keys.AsValueEnumerable().Select(k => content?.StatIndex(k) ?? -1)];
         _passedMods = content?.TypeSide is not null ? content.Companions.PassedMods : null;
-        _passed = content?.TypeSide is not null ? content.Companions.Passed : null;
         _stats = new Query[keys.Count];
         for (var k = 0; k < keys.Count; k++)
         {
             var stat = keys[k];
             var query = world
                 .Query()
-                .With<Limits>(stat, Access.Read) // 0: on the prefab
+                .With<Limits>(stat, Access.Read) // 0: on the prefab; never a companion's, a type's own stat being the type-stats pass's (decision 334)
                 .With<StatAcc>(stat, Access.ReadWrite) // 1
                 .With<StatQ>(stat, Access.Write) // 2
                 .With<StatR>(stat, Access.Write) // 3
@@ -86,8 +84,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
                 .With<OwnMods>(stat, Access.Read); // 13: its zones' grants (decision 172)
             if (_passedMods is { } passed)
             {
-                query.Optional(passed, content!.Companions.Type); // 14: what its type passes down (decision 332); !: with its side
-                query.Optional(_passed!.Value, content.Companions.Type); // 15: whether its sums changed this tick; !: with them
+                query.Optional(passed, content!.Companions.Type); // 14: what its type passes down (decision 332), its last word whether it changed this tick; !: with its side
             }
             _stats[k] = query.Build();
         }
@@ -117,7 +114,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
     {
         var marks = chunk.Field<StatsDirty>(9);
         // Decision 332: its type's sums changed this tick: every unit of the chunk, marked or not.
-        var whole = _whole && _passed is { } passedNow && chunk.IsSet(15) && chunk.SharedWords(15, passedNow)[^1] != 0;
+        var whole = _whole && _passedMods is { } sums && chunk.IsSet(14) && chunk.SharedWords(14, sums)[^1] != 0;
         if (!whole && MemoryMarshal.AsBytes(marks).IndexOfAnyExcept((byte)0) < 0)
             return; // no unit marked here: one scan, before any chain or computation
         ref readonly var limits = ref chunk.Shared<Limits>(0);

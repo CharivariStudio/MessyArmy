@@ -25,7 +25,7 @@ namespace Loum.Core;
 /// it moves into its own slot for their type, the part's group; after the gauge's barrier the
 /// sim's thread adds each average's types up, and moves each template's zone in its companion's
 /// <see cref="TemplateAverage"/> as a unit's, with the gauge's margin, to none when it has no unit,
-/// each change an <see cref="AverageZoneChanged"/> event after the units'. The zone stays the
+/// each change an <see cref="TemplateZoneChanged"/> event after the units'. The zone stays the
 /// template's own: no trait bit flows down to its units (decision 247). A linked stat (decision 305),
 /// where the unit's template doesn't hold its trait from its data, counts only the units holding
 /// it, its trait's bit on: one without is in no zone, leaving the one it was in (decision 282), its
@@ -44,7 +44,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     private readonly ChunkSet _set = new();
     private readonly SimContent.AverageInfo[] _averages; // decision 197: empty in the placing pass and a bare world
     private readonly SimContent.AverageTypes? _types; // decision 258: with the averages; its slots looked up only (D2)
-    private readonly Events<AverageZoneChanged>? _averageChanges;
+    private readonly Events<TemplateZoneChanged>? _averageChanges;
 
     // S1: scratch, no sim state: each worker's sum and count per unit type, (sum, count) pairs,
     // zeroed before each gauge's pass and added after its barrier.
@@ -54,6 +54,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // takes them, deepest first, so a template's are read once those it's made of are taken.
     private readonly int[] _values;
     private readonly long[] _counts;
+    private readonly bool[] _placed; // S1: by average, this tick: it has a part to average, so a zone
+    private readonly TypeStats? _typeStats; // decisions 334 and 336: the types' own stats and template thresholds
     private readonly Companions? _companions; // what holds an average gained in play (decisions 317 and 328)
     private readonly ulong[] _live; // S1: one companion's traits, read to see a line held; no sim state
     private readonly ulong[] _holds; // S1: one companion's `while`s, likewise
@@ -95,9 +97,10 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         IReadOnlyList<SimContent.ThresholdInfo>? thresholds = null,
         IReadOnlyList<SimContent.AverageInfo>? averages = null,
         SimContent.AverageTypes? types = null,
-        Events<AverageZoneChanged>? averageChanges = null,
+        Events<TemplateZoneChanged>? averageChanges = null,
         Relationship? type = null,
-        Companions? companions = null
+        Companions? companions = null,
+        TypeStats? typeStats = null
     )
     {
         _world = world;
@@ -130,6 +133,15 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             _sums[w] = new long[(_types?.Slots.Count ?? 0) * 2];
         _values = new int[_averages.Length];
         _counts = new long[_averages.Length];
+        _placed = new bool[_averages.Length];
+        if (typeStats is not null && (placing || averageChanges is null))
+        {
+            throw new ArgumentException(
+                "A type's own stats are computed with the averages, each zone change an event: give the events, not to the placing pass.",
+                nameof(typeStats)
+            );
+        }
+        _typeStats = typeStats;
         _marks = marks;
         _placing = placing;
         _workers = workers;
@@ -158,6 +170,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         var stats = new List<(Entity Stat, List<Threshold> Thresholds, int Held)>();
         foreach (var info in thresholds ?? [])
         {
+            if (!info.Units)
+                continue; // a template's value only (decision 336): the type-stats pass's
             var at = stats.FindIndex(s => s.Stat == info.Stat);
             if (at < 0)
             {
@@ -227,6 +241,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             _seen = _world.Spawned;
         }
 
+        // Decisions 334 and 335: the types' own stats first, a parent counting a child's own value.
+        _typeStats?.Step(_world, _averageChanges!); // !: given with them
         for (var gauge = 0; gauge < _gauges.Length; gauge++)
         {
             var query = _gauges[gauge].Query;
@@ -244,6 +260,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             _workers.Run(_stats[s].Query, _gauges.Length + s, _set, this);
             Count();
         }
+        _typeStats?.Thresholds(_world); // decision 336: on the templates' values, settled
     }
 
     // The workers' counts of units changed, added to the marks' and zeroed.
@@ -385,9 +402,9 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // Decisions 239, 258 and 313, on the sim's thread after the gauge's barrier, each of its
     // averages deepest first: one counting every unit adds up the slots of the types below it; one
     // counting templates averages what it's made of, its own units and each template directly
-    // below it, once each, those with no living unit skipped. Truncated, and the template's zone
-    // moved as a unit's, with the gauge's margin; to none with no unit. Each change is an event,
-    // after the units' of the gauge.
+    // below it, once each, its average or its own stat's value (decision 335), those with neither
+    // skipped. Truncated, and the template's zone moved as a unit's, with the gauge's margin; to
+    // none with no part. Each change is an event, after the units' of the gauge.
     private void Settle(int gauge)
     {
         var info = _gauges[gauge].Info;
@@ -400,7 +417,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             // Decisions 317 and 328: one gained in play averages while a line of it is held, from no
             // zone; how it counts follows its own level's line held (decision 315).
             var (held, byUnits) = Held(average);
-            long count = 0;
+            long count = 0,
+                parts = 0;
             int value;
             if (!held)
             {
@@ -412,13 +430,14 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 foreach (var slot in types.Rollup[a])
                     (sum, count) = Add(slot, sum, count);
                 value = count == 0 ? 0 : (int)(sum / count); // within the stat's limits: an int
+                parts = count;
             }
             else
             {
-                // Each part once: the template's own units, then each template directly below.
+                // Each part once: the template's own units, then each template directly below,
+                // its average, or its own value when it holds the stat itself (decision 335).
                 var (ownSum, ownCount) = Add(types.Own[a], 0, 0);
-                long values = 0,
-                    parts = 0;
+                long values = 0;
                 if (ownCount > 0)
                 {
                     values += ownSum / ownCount;
@@ -427,22 +446,30 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
                 }
                 foreach (var child in types.Children[a])
                 {
-                    if (_counts[child] == 0)
-                        continue; // no living unit below it: no average to count (decision 239)
+                    if (!_placed[child])
+                        continue; // nothing to average below it: no unit, nothing held (decision 239)
                     values += _values[child];
                     parts++;
                     count += _counts[child];
+                }
+                foreach (var companion in types.OwnChildren?[a] ?? [])
+                {
+                    if (_typeStats?.TryValue(_world, companion, info.Stat, out var own) != true)
+                        continue; // not held now
+                    values += own;
+                    parts++;
                 }
                 value = parts == 0 ? 0 : (int)(values / parts);
             }
             _values[a] = value;
             _counts[a] = count;
+            _placed[a] = parts > 0;
             var from = _world.Get<TemplateAverage>(average.Companion, info.Gauge).Zone;
-            var to = count == 0 ? -1 : Zone(info.Bounds, info.Margin, from, value);
+            var to = parts == 0 ? -1 : Zone(info.Bounds, info.Margin, from, value);
             _world.Set(average.Companion, info.Gauge, new TemplateAverage(to, value, (int)count));
             if (to == from)
                 continue;
-            _averageChanges!.Publish(new AverageZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
+            _averageChanges!.Publish(new TemplateZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
         }
     }
 

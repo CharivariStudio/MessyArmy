@@ -24,7 +24,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, int> _firstEntry; // each section's first entry number (decision 216's entry bits)
     private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
-    private readonly List<(ThresholdKey Key, Stat Path)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
+    private readonly List<(ThresholdKey Key, Stat Path, bool Units, bool Templates)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
     private readonly Dictionary<(Entity Prefab, Entity Stat), int> _starts = []; // each linked stat's start on a prefab whose units can gain it; looked up only (D2)
 
     private SimContent(GameData data, TraitBits bits, Companions companions)
@@ -41,23 +41,42 @@ internal sealed class SimContent
     // A threshold as the data writes it: its stat, by trait and key, which side, its bound and margin in sim units.
     private readonly record struct ThresholdKey(TraitShape Trait, int Key, bool AtLeast, long Bound, long Margin);
 
-    // Decision 217: every distinct threshold the data's `while`s read on their subject, in the
-    // blocks' order (D2), shared by every `while` testing the same one.
-    private static List<(ThresholdKey Key, Stat Path)> ThresholdKeys(GameData data)
+    // Decisions 217 and 336: every distinct threshold the data's `while`s read, in the blocks' order
+    // (D2), shared by every `while` testing the same one: on a unit (its own stat, unscoped in a
+    // block units hold), on a template (at a scope, or unscoped where a type runs the `while`), or both.
+    private static List<(ThresholdKey Key, Stat Path, bool Units, bool Templates)> ThresholdKeys(GameData data)
     {
-        var keys = new List<(ThresholdKey Key, Stat Path)>();
-        foreach (var (_, _, own) in data.WrittenBlocks())
+        var keys = new List<(ThresholdKey Key, Stat Path, bool Units, bool Templates)>();
+        void Add(ConditionOp op, bool units)
         {
+            if (Key(op) is not { } key)
+                return;
+            var at = keys.FindIndex(k => k.Key == key);
+            if (at < 0)
+                keys.Add((key, op.Threshold.Stat!, units, !units)); // !: a key is of a resolved stat
+            else
+                keys[at] = keys[at] with { Units = keys[at].Units || units, Templates = keys[at].Templates || !units };
+        }
+        foreach (var (section, index, own) in data.WrittenBlocks())
+        {
+            var typeHeld = section == typeof(TraitEntry) && data.TypeHeld(index); // decision 331: run on types too
             foreach (var rule in own.Whiles)
             {
                 foreach (var op in rule.When)
                 {
-                    // Its subject's own stat only, as Compile reads it: another scope waits for c1d.
-                    if (op.Scope is { Kind: not WhileScope.ScopeKind.Self })
-                        continue;
-                    if (Key(op) is { } key && keys.FindIndex(k => k.Key == key) < 0)
-                        keys.Add((key, op.Threshold.Stat!)); // !: a key is of a resolved stat
+                    var scoped = op.Scope is { Kind: not WhileScope.ScopeKind.Self };
+                    Add(op, units: !scoped);
+                    if (!scoped && typeHeld)
+                        Add(op, units: false);
                 }
+            }
+        }
+        foreach (var (_, _, shared) in data.SharedBlocks())
+        {
+            foreach (var rule in shared.Whiles)
+            {
+                foreach (var op in rule.When)
+                    Add(op, units: false);
             }
         }
 
@@ -84,6 +103,12 @@ internal sealed class SimContent
     {
         /// <summary>The trait whose bit says a unit holds the stat, a linked one's (decision 305); -1 for a stat held as long as the unit.</summary>
         public int Held { get; init; } = -1;
+
+        /// <summary>True when a unit reads it on its own stat: the threshold pass sets its bit on units.</summary>
+        public bool Units { get; init; } = true;
+
+        /// <summary>True when a template's value is read with it (decision 336): the type-stats pass sets its bit on companions.</summary>
+        public bool Templates { get; init; }
     }
 
     /// <summary>Every threshold of the data, by its place: its bit is <see cref="TraitBits.NamedCount"/> plus it.</summary>
@@ -137,8 +162,27 @@ internal sealed class SimContent
             bits.Template.Words,
             ScopeSections(data),
             TypeWhileCount(data),
-            data.KeyCount(StatData.Trait)
+            data.KeyCount(StatData.Trait),
+            OwnableStats(data).Length
         );
+    }
+
+    // Decisions 332 and 334: every named stat some type may hold as its own, in the stats' order: a
+    // `shared` modifier on one acts on the type holding it, never on the units below.
+    private static int[] OwnableStats(GameData data)
+    {
+        var stats = new SortedSet<int>();
+        foreach (var table in data.Tables)
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                foreach (var (stat, _, _) in data.OwnStatsOf(table.Shape.Type, i))
+                    stats.Add(stat);
+            }
+        }
+        return [.. stats];
     }
 
     // Decision 287: the bits a type's `while`s take: every written one's (a named trait's may run on
@@ -259,6 +303,7 @@ internal sealed class SimContent
         var holds = new ulong[companions.Holds.Words];
         var passed = new ulong[companions.Passed.Words];
         var passedMods = new ulong[companions.PassedMods.Words];
+        var thresholds = new ulong[companions.Thresholds.Words];
         foreach (var table in data.Tables)
         {
             if (!HasCompanions(table))
@@ -274,6 +319,7 @@ internal sealed class SimContent
                 world.SetWords(made[i], companions.Holds, holds);
                 world.SetWords(made[i], companions.Passed, passed);
                 world.SetWords(made[i], companions.PassedMods, passedMods);
+                world.SetWords(made[i], companions.Thresholds, thresholds);
             }
             content._companions.Add(table.Shape.Type, made);
         }
@@ -309,6 +355,8 @@ internal sealed class SimContent
                         )
                         {
                             Held = content.HeldBy(content._keys[k.Key.Trait.Type][k.Key.Key]),
+                            Units = k.Units,
+                            Templates = k.Templates,
                         }
                 ),
         ];
@@ -335,10 +383,12 @@ internal sealed class SimContent
                 content.Prefab(world, bake, table.Shape.Type, i);
         }
 
+        content.BakeTypes(world, bake);
         content.StatKeys = bake.StatKeys;
         content.DeclareAverages(world);
         content.Views = content.BuildViews(world);
         content.TypeSide = content.BuildTypes();
+        content.TypeStats = content.BuildTypeStats();
 
         return content;
     }
@@ -349,11 +399,128 @@ internal sealed class SimContent
     /// <summary>The static part of the types' side of <c>shared</c> (decisions 287 and 331 to 333); null when no type has one.</summary>
     public TypeWhiles.Data? TypeSide { get; private set; }
 
+    /// <summary>The static part of the types' own stats and template thresholds (decisions 334 and 336); null with neither.</summary>
+    public TypeStats.Data? TypeStats { get; private set; }
+
+    // Each companion's own stats, as baked: the type-stats pass's; its Companion a place in _ownCompanions.
+    private readonly List<TypeStats.Own> _ownStats = [];
+    private Entity[] _ownCompanions = [];
+
+    // Every companion with its entry, in the data's order: the views' and the types' side's order.
+    private (List<Entity> Companions, List<(Type Section, int Index)> Entries) CompanionsInOrder()
+    {
+        var companions = new List<Entity>();
+        var entries = new List<(Type Section, int Index)>();
+        foreach (var table in _data.Tables)
+        {
+            if (!HasCompanions(table))
+                continue;
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                companions.Add(_companions[table.Shape.Type][i]);
+                entries.Add((table.Shape.Type, i));
+            }
+        }
+        return (companions, entries);
+    }
+
+    // Decisions 288, 289 and 334: each type's own stats on its companion, the columns a unit's stat
+    // has, a stat gained in play among them (started when gained); and the game's traits a type
+    // holds as one (`Sharing.Yes`), baked on it, the stats they set its own too. Each companion
+    // holding stats is marked so the units' passes never compute or decay them.
+    private void BakeTypes(World world, TraitBake bake)
+    {
+        var (companions, entries) = CompanionsInOrder();
+        _ownCompanions = [.. companions];
+        var keys = _keys[typeof(StatData)];
+        for (var c = 0; c < companions.Count; c++)
+        {
+            var (section, index) = entries[c];
+            var companion = companions[c];
+            // Its own stats, each with its base (a companion isn't a prefab, so the type-stats pass
+            // keeps it) and the trait it's held by in play, -1 from load: in the order set (D2).
+            var owned = new List<(Entity Key, Limits Limits, int Held)>();
+            foreach (var (stat, trait, held) in _data.OwnStatsOf(section, index)) // one trait declares each
+            {
+                var declared = _data.OwnStat(section, index, stat, trait);
+                var bounds = StatData.LimitsOf(declared);
+                StatColumns.SetOwn(world, companion, keys[stat], declared.Start, bounds);
+                owned.Add((keys[stat], bounds, held ? -1 : trait));
+            }
+            // Decision 289: the game's traits a type holds as one, baked on its companion, the stats
+            // they set its own: its section's `shared` block, the traits it holds from load, then its
+            // entry's, so a key written twice is the nearest block's.
+            bake.TargetType(companion, owned);
+            var blocks = new List<TraitsData>();
+            if (_data.SharedBlockOf(section) is { } sectionShared)
+                blocks.Add(sectionShared);
+            foreach (var trait in _data.TypeSharedOf(section, index)?.Static ?? [])
+            {
+                if (_data.OwnTraitsOf(typeof(TraitEntry), trait) is { } held)
+                    blocks.Add(held);
+            }
+            if (_data.SharedOf(section, index) is { } entryShared)
+                blocks.Add(entryShared);
+            foreach (var block in blocks)
+            {
+                foreach (var trait in _data.TraitShapes)
+                {
+                    if (!trait.Bakes || trait.Sharing != Sharing.Yes || !trait.Has(block))
+                        continue;
+                    var traitKeys = _keys.TryGetValue(trait.Type, out var found) ? found : [];
+                    trait.Bake(block, bake, traitKeys, only: block);
+                }
+            }
+            if (owned.Count == 0)
+                continue;
+            world.Add<TypeOwnStats>(companion);
+            foreach (var (key, bounds, held) in owned)
+            {
+                var gauge = -1;
+                for (var g = 0; g < GaugeInfos.Count && gauge < 0; g++)
+                {
+                    if (GaugeInfos[g].Stat == key)
+                        gauge = g;
+                }
+                if (gauge >= 0)
+                    world.Set(companion, GaugeInfos[gauge].Gauge, new GaugeZone(-1)); // none before its first tick (decision 161)
+                var start = world.Get<StatValue>(companion, key).Value;
+                _ownStats.Add(new TypeStats.Own(c, key, StatIndex(key), gauge, held, start, bounds));
+            }
+        }
+    }
+
+    // Decisions 334 and 336: the type-stats pass's data; null with no own stat and no template threshold.
+    private TypeStats.Data? BuildTypeStats()
+    {
+        ThresholdInfo[] thresholds = [.. Thresholds.AsValueEnumerable().Where(static t => t.Templates)];
+        if (_ownStats.Count == 0 && thresholds.Length == 0)
+            return null;
+        var keys = _keys[typeof(StatData)];
+        var gaugeOf = new int[keys.Length];
+        for (var stat = 0; stat < keys.Length; stat++)
+        {
+            gaugeOf[stat] = -1;
+            for (var g = 0; g < GaugeInfos.Count && gaugeOf[stat] < 0; g++)
+            {
+                if (GaugeInfos[g].Stat == keys[stat])
+                    gaugeOf[stat] = g;
+            }
+        }
+        return new TypeStats.Data([.. CompanionsInOrder().Companions], [.. _ownStats], thresholds, keys, gaugeOf);
+    }
+
     /// <summary>
     /// The stats what a type passes down can change in play (decision 332): those of the traits a
     /// type holds or gains through <c>shared</c>, of its blocks' lines and its <c>while</c>s' grants.
     /// </summary>
     public IReadOnlyList<Entity> PassedStats { get; private set; } = [];
+
+    /// <summary>
+    /// The stats a type may hold as its own (decision 334), by key, in their slots' order in
+    /// <see cref="Companions.Passed"/>: on each, what reaches the units below its first owner.
+    /// </summary>
+    public IReadOnlyList<Entity> OwnableKeys { get; private set; } = [];
 
     /// <summary>A stat's place among the data's stats, by its key's entity: its sums' in <see cref="Companions.PassedMods"/>; -1 for none.</summary>
     public int StatIndex(Entity stat) => Array.IndexOf(_keys[typeof(StatData)], stat);
@@ -441,13 +608,7 @@ internal sealed class SimContent
         foreach (var info in Whiles.Written.AsValueEnumerable().Concat(Whiles.Shared))
         {
             steps[info.TypeSlot] = info.TypeSteps;
-            // On a type, never a trait declaring stats: its own, from e1-0d (decision 288).
-            var typeGranted = granted.AsSpan(info.TypeSlot * own, own);
-            foreach (var trait in info.Rule is { } rule ? GameData.GrantedTraits(rule) : [])
-            {
-                if (!_data.ReachesStats(trait))
-                    Reach(trait, typeGranted);
-            }
+            info.Granted.AsSpan().CopyTo(granted.AsSpan(info.TypeSlot * own, own));
             slotMods[info.TypeSlot] = [.. info.Grants.AsValueEnumerable().Select(g => (StatIndex(g.Stat), g.Mods))];
             if (info.TypeSteps is not null && info.Writer.Section == typeof(TraitEntry))
                 TraitBits.Set(carried.AsSpan(info.Writer.Index * holds, holds), info.TypeSlot);
@@ -482,7 +643,22 @@ internal sealed class SimContent
             foreach (var (stat, _) in mods ?? [])
                 touched.Add(stat);
         }
+        // Decision 332: each stat a type may own, and where each companion owns it, held from load
+        // or by a trait gained in play: from there up, its lines act on the type.
+        var ownable = OwnableStats(_data);
+        var owned = new (int Slot, int Held)[count][];
+        for (var c = 0; c < count; c++)
+        {
+            owned[c] =
+            [
+                .. _ownStats
+                    .AsValueEnumerable()
+                    .Where(o => o.Companion == c && o.StatIndex >= 0)
+                    .Select(o => (Array.IndexOf(ownable, o.StatIndex), o.Held)),
+            ];
+        }
         PassedStats = [.. touched.AsValueEnumerable().Select(stat => _keys[typeof(StatData)][stat])];
+        OwnableKeys = [.. ownable.AsValueEnumerable().Select(stat => _keys[typeof(StatData)][stat])];
         return new TypeWhiles.Data(
             [.. companions],
             chains,
@@ -501,7 +677,9 @@ internal sealed class SimContent
             prefabs,
             stats,
             own,
-            holds
+            holds,
+            ownable,
+            owned
         );
     }
 
@@ -568,6 +746,18 @@ internal sealed class SimContent
                 }
             )
             .ToArray();
+        // Decision 288: each companion's own stats' zones.
+        var ownZones = new (Entity, ulong[][])[companions.Count][];
+        for (var c = 0; c < companions.Count; c++)
+        {
+            ownZones[c] =
+            [
+                .. _ownStats
+                    .AsValueEnumerable()
+                    .Where(o => o.Companion == c && o.Gauge >= 0)
+                    .Select(o => (GaugeInfos[o.Gauge].Gauge, GaugeInfos[o.Gauge].ZoneMasks)),
+            ];
+        }
         return new TemplateViews.Data(
             _views.Count,
             words,
@@ -578,7 +768,9 @@ internal sealed class SimContent
             reach,
             sources,
             Companions.View,
-            Companions.Live
+            Companions.Live,
+            ownZones,
+            Companions.Thresholds
         );
     }
 
@@ -624,12 +816,14 @@ internal sealed class SimContent
     /// <param name="Rollup">By place in <see cref="Averages"/>: the slots of the types whose chain holds its template, for one counting every unit.</param>
     /// <param name="Own">By place in <see cref="Averages"/>: its template's own slot, its own units (a unit type's), one of what it averages.</param>
     /// <param name="Children">By place in <see cref="Averages"/>: the averages of the same gauge of the templates directly below it, taken before it (decision 313).</param>
+    /// <param name="OwnChildren">By place in <see cref="Averages"/>: the companions (by their place in data order) of the templates directly below it holding the stat as their own, each one part (decision 335).</param>
     internal sealed record AverageTypes(
         IReadOnlyDictionary<Entity, int> Slots,
         bool[][] Feeding,
         int[][] Rollup,
         int[] Own,
-        int[][] Children
+        int[][] Children,
+        int[][]? OwnChildren = null
     );
 
     /// <summary>How the threshold pass sums the watched averages; null when none is watched.</summary>
@@ -775,7 +969,25 @@ internal sealed class SimContent
                     ),
             ];
         }
-        return new AverageTypes(slots, feeding, rollup, own, children);
+        // Decision 335: the templates directly below holding the stat as their own, each a part.
+        var (_, entries) = CompanionsInOrder();
+        var ownChildren = new int[averages.Length][];
+        for (var a = 0; a < averages.Length; a++)
+        {
+            var (stat, section, index) = (GaugeInfos[averages[a].Gauge].Stat, averages[a].Section, averages[a].Index);
+            ownChildren[a] =
+            [
+                .. _ownStats
+                    .AsValueEnumerable()
+                    .Where(o =>
+                        o.Stat == stat
+                        && _data.TryBase(entries[o.Companion].Section, entries[o.Companion].Index, out var above)
+                        && above == (section, index)
+                    )
+                    .Select(static o => o.Companion),
+            ];
+        }
+        return new AverageTypes(slots, feeding, rollup, own, children, ownChildren);
     }
 
     /// <summary>
@@ -950,7 +1162,38 @@ internal sealed class SimContent
             var at = world.Get<TemplateAverage>(companion, GaugeInfos[average.Gauge].Gauge);
             lines.Add(_data.AverageLine(average.Gauge, at.Zone, at.Value, at.Count));
         }
+        // Decision 334: its own stats, each as read with its zone; one gained in play while held.
+        foreach (var own in _ownStats)
+        {
+            if (_ownCompanions[own.Companion] != companion)
+                continue;
+            var holding = own.Held < 0 || TraitBits.Test(live, own.Held);
+            var zone =
+                holding && own.Gauge >= 0 ? world.Get<GaugeZone>(companion, GaugeInfos[own.Gauge].Gauge).Index : -1;
+            lines.Add(
+                _data.OwnStatLine(
+                    StatName(own.Stat),
+                    own.Gauge,
+                    zone,
+                    holding ? world.GetStat(companion, own.Stat).Value : null
+                )
+            );
+        }
         return lines;
+    }
+
+    // A stat's name as the data writes it: `happiness.value` for a named trait's, `moods.joy` for a game trait's.
+    private string StatName(Entity stat)
+    {
+        foreach (var shape in _data.TraitShapes)
+        {
+            if (!_keys.TryGetValue(shape.Type, out var keys))
+                continue;
+            var at = Array.IndexOf(keys, stat);
+            if (at >= 0)
+                return shape == StatData.Trait ? _data.KeyNames(shape)[at] : $"{shape.Key}.{_data.KeyNames(shape)[at]}";
+        }
+        throw new ArgumentException("Not a stat of this data.", nameof(stat));
     }
 
     /// <summary>
@@ -1193,8 +1436,6 @@ internal sealed class SimContent
         foreach (var op in rule.When)
         {
             var scoped = op.IsLeaf && op.Scope is { Kind: not WhileScope.ScopeKind.Self };
-            if (scoped && op.Code is ConditionCode.AtLeast or ConditionCode.Below)
-                return null; // no view registered for it: a `while` reading only that never holds
             var view = scoped ? View(op.Scope!) : -1; // !: scoped
             switch (op.Code)
             {
@@ -1232,9 +1473,9 @@ internal sealed class SimContent
                         items[i] = parts.Pop();
                     parts.Push(Fold(items, op.Code == ConditionCode.All ? StepCode.All : StepCode.Any));
                     break;
-                default: // AtLeast, Below: the threshold's hidden trait (decision 217)
+                default: // AtLeast, Below: the threshold's hidden trait (decision 217), a template's in its view (decision 336)
                     var at = Key(op) is { } key ? _thresholdKeys.FindIndex(k => k.Key == key) : -1;
-                    parts.Push([Leaf(at < 0 ? -1 : Bits.NamedCount + at)]);
+                    parts.Push([Leaf(at < 0 ? -1 : Bits.NamedCount + at, view)]);
                     break;
             }
         }

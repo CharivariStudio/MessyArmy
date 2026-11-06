@@ -53,7 +53,12 @@ public sealed class TypeWhilesTests
                 new ulong[2 * own],
                 1,
                 own,
-                holds
+                holds,
+                [],
+                [
+                    [],
+                    [],
+                ]
             ),
             companions,
             viewWords: 1

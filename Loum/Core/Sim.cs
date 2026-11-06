@@ -39,7 +39,7 @@ public sealed class Sim : IDisposable
     private readonly SimContent _content;
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
-    private readonly ISystem[] _after; // Loum's, after the game's (decisions 149 and 164): the stats, the new units' first zones, the decay, the zones, their grants, the stats again
+    private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly SimEvents _events; // decision 162
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
@@ -93,7 +93,7 @@ public sealed class Sim : IDisposable
             _content = SimContent.Build(_world, data, bits, companions);
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
-            var averageChanges = _events.Add<AverageZoneChanged>();
+            var averageChanges = _events.Add<TemplateZoneChanged>();
             var marks = new StatMarks();
             var views = new TemplateViews(_content.Views);
             var whileService = new WhileService(
@@ -110,10 +110,14 @@ public sealed class Sim : IDisposable
                     ? (
                         new TypeWhiles(side, _content.Companions, views.Words),
                         _content.Companions,
-                        _content.PassedStats
+                        _content.PassedStats,
+                        _content.OwnableKeys
                     )
                     : null
             );
+            var typeStats = _content.TypeStats is { } own
+                ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos) // !: own stats and template values come with `shared`
+                : null;
             _after =
             [
                 new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
@@ -141,10 +145,12 @@ public sealed class Sim : IDisposable
                     types: _content.Types,
                     averageChanges: averageChanges,
                     type: _content.Companions.Type,
-                    companions: _content.Companions
-                ), // and the watched averages (decision 197)
+                    companions: _content.Companions,
+                    typeStats: typeStats
+                ), // and the watched averages (decision 197), the types' own stats (decision 334)
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
+                .. (typeStats is null ? (ISystem[])[] : [typeStats.Settling(_world, averageChanges)]), // and the types' own (decision 334)
             ];
         }
         catch

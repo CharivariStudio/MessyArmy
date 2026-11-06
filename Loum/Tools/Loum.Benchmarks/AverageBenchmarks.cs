@@ -80,7 +80,7 @@ public class AverageBenchmarks
                     [],
                 ] // nothing below it
             ),
-            averageChanges: _events.Add<AverageZoneChanged>(),
+            averageChanges: _events.Add<TemplateZoneChanged>(),
             type: companions.Type
         );
         _thresholds.Run(default); // every unit placed, the average's zone entered: the ticks measured change nothing

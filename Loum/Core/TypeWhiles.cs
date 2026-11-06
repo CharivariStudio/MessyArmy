@@ -26,10 +26,14 @@ internal sealed class TypeWhiles
     private readonly ulong[] _nextLive;
     private readonly ulong[] _nextHolds;
     private readonly ulong[] _views;
-    private readonly ulong[] _passed; // by companion, Own words each: as last composed
+    private readonly ulong[] _passed; // by companion, (1 + ownable) * Own words each: as last composed, what reaches the units of each ownable stat after its bits
     private readonly ulong[] _last; // by companion: what its units last read
+    private readonly ulong[] _before; // one companion's _passed, before it's composed again
+    private readonly ulong[] _chainLive; // one companion's chain's Live, Own words a level
+    private readonly int[] _firstOwner; // by ownable slot: the first level of a chain owning it, the chain's length for none
+    private readonly int[] _cut; // by stat: the level of a chain from which its lines stop reaching the units
     private readonly StatMods[] _mods; // by companion and stat: as last composed
-    private readonly bool[] _sumsTick; // by companion: its sums changed in the last composition, said in its Passed
+    private readonly bool[] _sumsTick; // by companion: its sums changed in the last composition, said in its PassedMods' last word
     private readonly ulong[] _word; // one companion's Passed, as written
     private readonly ulong[] _modWords; // one companion's PassedMods, as written
     private readonly StatMods[] _sum; // one companion's sums, as composed
@@ -56,6 +60,8 @@ internal sealed class TypeWhiles
     /// <param name="Stats">How many stats the data declares.</param>
     /// <param name="OwnWords">A unit's traits' words: <see cref="TraitBits.Own"/>'s.</param>
     /// <param name="HoldsWords">A type's <c>while</c>s' words: <see cref="Companions.Holds"/>'.</param>
+    /// <param name="Ownable">Each stat some type may hold as its own (decision 334), by its place among the data's stats: its slot in <see cref="Companions.Passed"/>.</param>
+    /// <param name="Owned">By companion: the stats it may hold as its own, by slot in <paramref name="Ownable"/>, each with the trait it holds it by, -1 when held from load.</param>
     internal sealed record Data(
         Entity[] Companions,
         int[][] Chains,
@@ -74,7 +80,9 @@ internal sealed class TypeWhiles
         ulong[] Prefabs,
         int Stats,
         int OwnWords,
-        int HoldsWords
+        int HoldsWords,
+        int[] Ownable,
+        (int Slot, int Held)[][] Owned
     );
 
     /// <summary>The types' side over <paramref name="data"/>, its <paramref name="companions"/>' components.</summary>
@@ -91,8 +99,14 @@ internal sealed class TypeWhiles
         _nextLive = new ulong[data.OwnWords];
         _nextHolds = new ulong[data.HoldsWords];
         _views = new ulong[data.ViewCount * viewWords];
-        _passed = new ulong[count * data.OwnWords];
-        _last = new ulong[count * data.OwnWords];
+        var block = (1 + data.Ownable.Length) * data.OwnWords;
+        _passed = new ulong[count * block];
+        _last = new ulong[count * block];
+        _before = new ulong[block];
+        var longest = data.Chains.AsValueEnumerable().Select(static c => c.Length).DefaultIfEmpty(0).Max();
+        _chainLive = new ulong[longest * data.OwnWords];
+        _firstOwner = new int[data.Ownable.Length];
+        _cut = new int[data.Stats];
         _mods = new StatMods[count * data.Stats];
         _sumsTick = new bool[count];
         _word = new ulong[companions.Passed.Words];
@@ -166,7 +180,9 @@ internal sealed class TypeWhiles
     /// Composes what passes down from each companion, its <c>Live</c> with its chain's, and the
     /// sums it gives each stat: its chain's blocks' lines, each trait it passes down once (none its
     /// prefab counts already, decision 153), the lines of the <c>while</c>s holding up its chain;
-    /// written with what flipped since its units last read it (decision 246's rule).
+    /// on a stat a level of its chain holds as its own, only what's held below that level, the rest
+    /// acting on the type (decision 332); written with what flipped since its units last read it
+    /// (decision 246's rule).
     /// </summary>
     public void Pass(World world)
     {
@@ -174,29 +190,57 @@ internal sealed class TypeWhiles
         Any = false;
         SumsChanged = false;
         int own = _data.OwnWords,
-            stats = _data.Stats;
+            stats = _data.Stats,
+            block = (1 + _data.Ownable.Length) * own;
         for (var c = 0; c < _data.Companions.Length; c++)
         {
-            var passed = _passed.AsSpan(c * own, own);
-            var before = _word.AsSpan(0, own);
-            passed.CopyTo(before);
-            passed.Clear();
+            var chain = _data.Chains[c];
+            var composed = _passed.AsSpan(c * block, block);
+            composed.CopyTo(_before);
+            composed.Clear();
+            var passed = composed[..own];
             _sum.AsSpan().Clear();
             _sectionSeen.AsSpan().Clear();
             _slotSeen.AsSpan().Clear();
-            foreach (var level in _data.Chains[c])
+            // Decision 332: where each stat a type may own stops reaching the units, its first owner.
+            _cut.AsSpan().Fill(int.MaxValue);
+            _firstOwner.AsSpan().Fill(chain.Length);
+            for (var k = 0; k < chain.Length; k++)
             {
-                world.GetWords(_data.Companions[level], _companions.Live, _live);
-                Or(passed, _live);
+                var live = _chainLive.AsSpan(k * own, own);
+                world.GetWords(_data.Companions[chain[k]], _companions.Live, live);
+                foreach (var (slot, held) in _data.Owned[chain[k]])
+                {
+                    if (_firstOwner[slot] == chain.Length && (held < 0 || TraitBits.Test(live, held)))
+                        _firstOwner[slot] = k;
+                }
+            }
+            for (var j = 0; j < _data.Ownable.Length; j++)
+            {
+                _cut[_data.Ownable[j]] = _firstOwner[j];
+                var reaching = composed.Slice((1 + j) * own, own);
+                for (var k = 0; k < _firstOwner[j]; k++)
+                    Or(reaching, _chainLive.AsSpan(k * own, own));
+            }
+            for (var k = 0; k < chain.Length; k++)
+            {
+                var level = chain[k];
+                Or(passed, _chainLive.AsSpan(k * own, own));
                 for (var s = 0; s < stats; s++)
-                    _sum[s] += _data.Lines[(level * stats) + s];
+                {
+                    if (k < _cut[s])
+                        _sum[s] += _data.Lines[(level * stats) + s];
+                }
                 // A section's block and a `while`'s grant once in a chain, as their traits are (a union).
                 var section = _data.Sections[level];
                 if (stats > 0 && !_sectionSeen[section])
                 {
                     _sectionSeen[section] = true;
                     for (var s = 0; s < stats; s++)
-                        _sum[s] += _data.SectionLines[(section * stats) + s];
+                    {
+                        if (k < _cut[s])
+                            _sum[s] += _data.SectionLines[(section * stats) + s];
+                    }
                 }
                 world.GetWords(_data.Companions[level], _companions.Holds, _holds);
                 for (var slot = TraitBits.Next(_holds, 0); slot >= 0; slot = TraitBits.Next(_holds, slot + 1))
@@ -205,7 +249,10 @@ internal sealed class TypeWhiles
                         continue;
                     TraitBits.Set(_slotSeen, slot);
                     foreach (var (stat, line) in _data.SlotMods[slot])
-                        _sum[stat] += line;
+                    {
+                        if (k < _cut[stat])
+                            _sum[stat] += line;
+                    }
                 }
             }
             var prefab = _data.Prefabs.AsSpan(c * own, own);
@@ -213,28 +260,32 @@ internal sealed class TypeWhiles
             {
                 if (TraitBits.Test(prefab, t) || t >= _data.TraitMods.Length)
                     continue; // counted on the prefab: once (decision 219)
-                foreach (var (stat, trait) in _data.TraitMods[t])
-                    _sum[stat] += trait;
+                var lowest = 0; // the first level holding it: below a stat's owner, it reaches the units
+                while (!TraitBits.Test(_chainLive.AsSpan(lowest * own, own), t))
+                    lowest++;
+                foreach (var (stat, mods) in _data.TraitMods[t])
+                {
+                    if (lowest < _cut[stat])
+                        _sum[stat] += mods;
+                }
             }
-            var mods = _mods.AsSpan(c * stats, stats);
-            var sumsChanged = !_sum.AsSpan().SequenceEqual(mods);
-            if (sumsChanged)
+            var sums = _mods.AsSpan(c * stats, stats);
+            var sumsChanged = !_sum.AsSpan().SequenceEqual(sums);
+            // Written when they change, with their last word saying so this tick, and again the
+            // tick after to say they didn't (decision 332: the stats pass computes its units whole).
+            if (sumsChanged || _sumsTick[c] || _first)
             {
-                _sum.AsSpan().CopyTo(mods);
+                _sum.AsSpan().CopyTo(sums);
                 for (var stat = 0; stat < stats; stat++)
-                    mods[stat].WriteTo(_modWords.AsSpan(stat * Companions.ModWords, Companions.ModWords));
+                    sums[stat].WriteTo(_modWords.AsSpan(stat * Companions.ModWords, Companions.ModWords));
+                _modWords[^1] = sumsChanged ? 1UL : 0;
                 world.SetWords(_data.Companions[c], _companions.PassedMods, _modWords);
             }
-            var bitsChanged = !passed.SequenceEqual(before);
-            var flipped = false;
-            var last = _last.AsSpan(c * own, own);
-            for (var w = 0; w < own; w++)
-                flipped |= _first || passed[w] != last[w];
-            Any |= flipped;
+            var changed = !composed.SequenceEqual(_before);
+            Any |= _first || !composed.SequenceEqual(_last.AsSpan(c * block, block));
             SumsChanged |= sumsChanged;
-            // Written when it changes, and the tick after its sums did, to say they didn't again.
-            if (bitsChanged || sumsChanged || _sumsTick[c] || _first)
-                Write(world, c, sumsChanged);
+            if (changed || _first)
+                Write(world, c);
             _sumsTick[c] = sumsChanged;
         }
     }
@@ -248,20 +299,29 @@ internal sealed class TypeWhiles
         _passed.AsSpan().CopyTo(_last);
         _first = false;
         for (var c = 0; c < _data.Companions.Length; c++)
-            Write(world, c, _sumsTick[c]); // this tick's sums stay said: the stats pass reads them after
+            Write(world, c);
         Any = false;
     }
 
-    // A companion's Passed: what passes down, then what flipped since its units read it, then whether its sums changed this tick.
-    private void Write(World world, int companion, bool sumsChanged)
+    // A companion's Passed: what passes down, what flipped since its units read it (its bits, or
+    // whether it reaches them on a stat a type may own), then what reaches them of each such stat.
+    private void Write(World world, int companion)
     {
         var own = _data.OwnWords;
-        var passed = _passed.AsSpan(companion * own, own);
-        var last = _last.AsSpan(companion * own, own);
-        passed.CopyTo(_word);
+        var block = (1 + _data.Ownable.Length) * own;
+        var composed = _passed.AsSpan(companion * block, block);
+        var last = _last.AsSpan(companion * block, block);
+        composed[..own].CopyTo(_word);
+        var flipped = _word.AsSpan(own, own);
         for (var w = 0; w < own; w++)
-            _word[own + w] = _first ? ulong.MaxValue : passed[w] ^ last[w];
-        _word[2 * own] = sumsChanged ? 1UL : 0;
+            flipped[w] = _first ? ulong.MaxValue : composed[w] ^ last[w];
+        for (var j = 0; j < _data.Ownable.Length; j++)
+        {
+            var at = (1 + j) * own;
+            composed.Slice(at, own).CopyTo(_word.AsSpan(own + at, own));
+            for (var w = 0; w < own; w++)
+                flipped[w] |= composed[at + w] ^ last[at + w];
+        }
         world.SetWords(_data.Companions[companion], _companions.Passed, _word);
     }
 

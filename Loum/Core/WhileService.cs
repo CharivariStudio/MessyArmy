@@ -58,6 +58,7 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly TemplateViews? _refresh; // every companion's View kept for any reader (decision 267): null in a bare world
     private readonly TypeWhiles? _types; // decisions 287 and 331 to 333: null when no type has a `shared` block
     private readonly WordsComponent? _passed; // a companion's Passed, read up a unit's type
+    private readonly int[] _ownableSlot; // by stat: its slot in Passed among those a type may own, -1 for none
     private readonly Starts? _starts; // decision 305: null with no linked stat
     private readonly ChunkSet _set = new();
 
@@ -91,7 +92,8 @@ internal sealed class WhileService : ISystem, IPartJob
             IReadOnlyList<SimContent.LinkedStat> Stats,
             IReadOnlyDictionary<(Entity Prefab, Entity Stat), int> Starts
         )? linked = null,
-        (TypeWhiles Side, Companions Companions, IReadOnlyList<Entity> Stats)? types = null
+        (TypeWhiles Side, Companions Companions, IReadOnlyList<Entity> Stats, IReadOnlyList<Entity> Ownable)? types =
+            null
     )
     {
         _refresh = views;
@@ -172,6 +174,17 @@ internal sealed class WhileService : ISystem, IPartJob
                     _written[s][w] = mods;
                     TraitBits.Set(_writing[s], w);
                 }
+            }
+        }
+        IReadOnlyList<Entity> ownable = types?.Ownable ?? [];
+        _ownableSlot = new int[stats.Count];
+        for (var s = 0; s < stats.Count; s++)
+        {
+            _ownableSlot[s] = -1;
+            for (var j = 0; j < ownable.Count && _ownableSlot[s] < 0; j++)
+            {
+                if (ownable[j] == stats[s])
+                    _ownableSlot[s] = j;
             }
         }
         _stats = new Query[stats.Count]; // none when nothing held in play changes a stat: nothing to sum, ever
@@ -306,7 +319,12 @@ internal sealed class WhileService : ISystem, IPartJob
         // The traits that change this stat, less those the template counts and those its type
         // passes down (decision 333): once a part, each trait once.
         var template = part.SharedWords(4, _bits.Template);
-        var passed = _passed is { } p && part.IsSet(5) ? part.SharedWords(5, p)[..words] : default;
+        // Decision 332: on a stat a type may own, only what reaches the units below its owner.
+        var slot = _ownableSlot[tag];
+        var passed =
+            _passed is { } p && part.IsSet(5)
+                ? part.SharedWords(5, p).Slice(slot < 0 ? 0 : (2 + slot) * words, words)
+                : default;
         var mask = _masks[worker].AsSpan();
         var touching = _touching[tag];
         for (var w = 0; w < words; w++)

@@ -76,6 +76,7 @@ internal sealed class DecaySystem : ISystem, IPartJob
                     .Optional(bits!.Own, Access.Read) // 7: !: linked stats come with bits
                     .Optional(bits.Template, Access.Read); // 8: on the prefab
             }
+            query.Without<TypeOwnStats>(); // last, unread: a type's own, the type-stats pass's (decision 334)
             _stats[k] = query.Build();
         }
     }

@@ -5,10 +5,12 @@ namespace Loum.Tests.Authoring;
 
 /// <summary>
 /// A type's shared block (decision 327): <c>shared:</c> beside a section's <c>types:</c>, for every
-/// type of the section, or beside an entry's <c>traits:</c>, read for what's below the type. In
-/// e1-0b it holds averages (decisions 310 and 312 to 316); anything else there is new or never
-/// shared (decision 289). An average's checks: a stat no unit below holds (310), one outside a
-/// shared block (328), a zone read at a scope no level averages (329), a stat with no zones (330).
+/// type of the section, or beside an entry's <c>traits:</c>, read for what's below the type. It
+/// holds averages (decisions 310 and 312 to 316), includes, <c>while</c>s and modifiers (331 to
+/// 333), a type's own stats and the game's traits a type holds as one (288, 289 and 334); anything
+/// else there is new or never shared (289). An average's checks: a stat no unit below holds (310),
+/// one outside a shared block (328), a zone read at a scope no level averages (329), a stat with no
+/// zones (330); a threshold's, a type with no value of its stat (336).
 /// </summary>
 public sealed class SharedBlockTests
 {
@@ -200,12 +202,8 @@ public sealed class SharedBlockTests
     }
 
     [Theory]
-    // Decision 288: a trait declaring stats would be the type's own stats, coming with e1-0d.
-    [InlineData("include: [ calm ]", "a trait declaring stats in shared (a type's own stats, e1-0d, decision 288)")]
     // Decision 271: a type's own hooks come with e1-1.
     [InlineData("on_spawn: {}", "on_spawn in shared (hooks, e1-1, decision 271)")]
-    // Decision 288: a trait a type may hold as one, held by its companion from e1-0d.
-    [InlineData("moods: {}", "moods in shared (a type's own traits, e1-0d, decision 288)")]
     // Decision 289: a trait that doesn't say yet whether a type can hold it; one nobody declares.
     [InlineData("mobile: { speed: 2 }", "mobile in shared")]
     [InlineData("flying: {}", "flying in shared")]
@@ -224,6 +222,30 @@ public sealed class SharedBlockTests
         Assert.Empty(Of(load, Severity.Warning));
         Assert.Contains(load.Diagnostics, d => d.Severity == Severity.New && d.Subject == subject);
         Assert.Empty(load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)!.Includes); // !: no error, written; what's new is left out
+    }
+
+    [Theory]
+    // Decisions 288, 289 and 334: a trait declaring stats is the type's own stat; a game's trait a
+    // type may hold as one is baked on its companion, its stats the type's own.
+    [InlineData("include: [ calm ]")]
+    [InlineData("moods: { joy: { start: 40 } }")]
+    [InlineData("include: [ joyful ]")] // a named trait holding one
+    public void In_a_shared_block_a_types_own_stats_and_traits_are_read(string written)
+    {
+        var load = Load(
+            With(
+                (
+                    "orc: { is: brute, traits: {}, shared: { ",
+                    "orc: { is: brute, traits: {}, shared: { " + written + ", "
+                ),
+                Trait("joyful: { moods: { joy: { start: 40 } } }")
+            )
+        );
+
+        Assert.Empty(load.Diagnostics);
+        var orc = load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)!; // !: no error; written
+        Assert.Equal(written.StartsWith("moods", StringComparison.Ordinal), orc.Find<MoodData>() is not null);
+        Assert.Equal(written.StartsWith("include", StringComparison.Ordinal), orc.Includes.Count == 1);
     }
 
     [Fact]
@@ -505,24 +527,13 @@ public sealed class SharedBlockTests
     }
 
     [Fact]
-    public void A_shared_modifier_on_a_stat_its_type_would_hold_itself_is_new()
+    public void A_shared_modifier_on_its_types_own_stat_binds()
     {
-        // Decision 288: grit, included in `shared`, would be the type's own stat, coming with e1-0d.
+        // Decision 332: grit, included in `shared`, is orc's own stat, which no unit holds: the
+        // modifier acts there.
         var load = Load(With(OrcShared("include: [ grit ], modifiers: [ { stat: grit.value, flat: 1 } ]")));
 
-        Assert.Empty(Of(load, Severity.Warning));
-        Assert.Contains(
-            load.Diagnostics,
-            static d =>
-                d.Severity == Severity.New
-                && d.Subject == "a modifier on a type's own stat in shared (e1-0d, decision 288)"
-        );
-        Assert.Contains(
-            load.Diagnostics,
-            static d =>
-                d.Severity == Severity.New
-                && d.Subject.StartsWith("a trait declaring stats in shared", StringComparison.Ordinal)
-        );
+        Assert.Empty(load.Diagnostics);
     }
 
     [Fact]
@@ -546,23 +557,55 @@ public sealed class SharedBlockTests
     }
 
     [Theory]
-    // Decision 288: a threshold on a type waits for its own stats; in a shared block, or in a
-    // trait a type holds, which said once.
+    // Decision 336: a threshold on a type reads its value, its average of calm (with zones) or its
+    // own grit; in a shared block, or in a trait a type holds.
     [InlineData("while: [ { when: { stat: calm.value, at_least: 50 }, grants: { include: [ steady ] } } ]", "")]
     [InlineData(
         "include: [ edgy ]",
         "edgy: { while: [ { when: { stat: calm.value, at_least: 50 }, grants: { include: [ steady ] } } ] }"
     )]
-    public void A_threshold_on_a_type_is_new(string shared, string trait)
+    [InlineData(
+        "include: [ grit ], while: [ { when: { stat: grit.value, below: 20 }, grants: { include: [ steady ] } } ]",
+        ""
+    )]
+    public void A_threshold_on_a_type_reads_its_value(string shared, string trait)
     {
         var load = Load(With(trait.Length == 0 ? [OrcShared(shared)] : [OrcShared(shared), Trait(trait)]));
 
-        Assert.Single(
-            load.Diagnostics,
-            static d =>
-                d.Severity == Severity.New
-                && d.Subject.StartsWith("while on a type reading a threshold", StringComparison.Ordinal)
+        Assert.Empty(load.Diagnostics);
+        var orc = load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)!; // !: no error; written
+        Assert.Equal(trait.Length == 0 ? 1 : 0, orc.Whiles.Count);
+    }
+
+    [Theory]
+    // Decisions 330 and 336: grit has no zones, so no average of it, and orc doesn't own it; fury
+    // isn't averaged at all, at elf.
+    [InlineData("orc", "{ stat: grit.value, below: 20 }", "`grit.value`")]
+    [InlineData("elf", "{ stat: fury.value, at_least: 50 }", "`fury.value`")]
+    public void A_threshold_on_a_type_with_no_value_of_its_stat_is_left_out_with_a_warning(
+        string type,
+        string when,
+        string stat
+    )
+    {
+        var item = $"while: [ {{ when: {when}, grants: {{ include: [ steady ] }} }} ]";
+        var load = Load(
+            With(
+                type == "orc"
+                    ? OrcShared(item)
+                    : ("elf: { is: brute, traits: {} }", $"elf: {{ is: brute, traits: {{}}, shared: {{ {item} }} }}")
+            )
         );
-        Assert.Empty(Of(load, Severity.Warning));
+
+        var warning = Assert.Single(Of(load, Severity.Warning));
+        Assert.Contains(stat, warning.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "its own or an average of a stat with zones (decisions 330 and 336)",
+            warning.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(
+            load.Data!.SharedOf(typeof(FactionEntry), load.Data.Find<FactionEntry>(type).Index)!.Whiles // !: no error; written
+        );
     }
 }

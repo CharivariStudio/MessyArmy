@@ -2013,7 +2013,10 @@ back into C# everywhere.
   then the loader reads them and reports them as not in the sim yet, as now. Set aside: both flows
   in c1d (the up flow, its counts and the deaths and spawns they must get right, with no user in
   `run`: decision 147's set-aside) and a placeholder upward grant in `GD.yaml` (a rule invented
-  for the code, to remove when the market comes).
+  for the code, to remove when the market comes). Built in e1-0d: a threshold at a template's
+  scope, new until then, has its first user (decision 336), a unit's `{ stat: morale.value,
+  below: 40, scope: faction }` reading its faction's own stat or average; grants up still wait
+  for buildings.
 - **`run` shows templates as it shows units: table, events and a trait list** (decided
   2026-11-04, decision 243; extends decisions 157, 163 and 178, built in c1d). The table every
   few ticks gains one column per watched average, named by its template and stat (`skeleton
@@ -2028,7 +2031,13 @@ back into C# everywhere.
   `GD.yaml`'s happiness line giving one to every family, faction and unit type, so the table shows
   the averages of the factions the run plays and their families, in the data's order, and of
   `--template`'s template, and `--events` their zone changes only; a template asked for with
-  `--template` and not played shows `no units`.
+  `--template` and not played shows `no units`. Changed in e1-0d: `--template` lists each of the
+  template's own stats (decision 334) after its averages (`SimContent.TemplateTraitsOf`,
+  `GameData.OwnStatLine`): its zone's line with `own morale.value, 66` as its source,
+  `morale.value: 60` for a stat with no zones or before its first tick, `pride.value: not held`
+  for one gained in play while its trait isn't held. The table gains no column: a type's own stat
+  is no average (decision 335), its value counted in the level above's average and shown by
+  `--template`.
 - **Every entry with a prefab gets a companion, made when the sim is built** (decided 2026-11-04,
   decision 244; settles which templates decision 228 means). Every unit type, faction and family
   gets its companion, read or not, so the link (decision 238) is whole: each level up a chain has
@@ -2419,6 +2428,10 @@ back into C# everywhere.
   a stat the type doesn't share (each goblin's `joy`) is an error at its line. Set aside: shared
   modifiers acting on every unit too (the same as `traits`' for the units, and no way to touch the
   type's own mood alone) and on the units only (a block acting on someone other than its owner).
+  Built in e1-0d, as decision 332 amends it: a `shared` modifier on a stat its type holds as its
+  own acts on that stat and on no unit's, a chain's lines on a stat stopping at the first level
+  owning it (decision 332's note); one on a stat neither the type nor a unit below holds is left
+  out with decision 307's warning, not refused.
 - **A stat lives as long as what declares it, and a trait's stat is named with its trait** (decided
   2026-11-05, decision 276; d1's first question, Loum's data model; amends decisions 251 and 273's
   paths). A stat is Loum's, as it already is in the backend. An entry's `stats:` block declares the
@@ -2644,6 +2657,16 @@ back into C# everywhere.
   saved with the companion. Set aside: each holder's (`shared` including a trait meaning nearly
   what `traits` does, the faction and each orc with a morale) and refused in `shared` (no zones
   ever on a type's own stat, decision 286).
+  Built in e1-0d: a named trait declaring stats, included in a type's `shared` block or granted
+  by a `while` the type runs, gives the type its own stat (`GameData.OwnStatsOf`, by stat: one
+  held from load counting before the same gained in play). It starts, decays and is bounded as its trait declares it, with what the type's `shared`
+  blocks tune of it field by field, the entry's over its section's (`GameData.OwnStat`: `shared: {
+  include: [morale], morale: { stats: { value: { start: 60 } } } }`); a tune in a `shared` block
+  of a trait the block doesn't include doesn't bind, with a warning (`BindTunes`). One gained in
+  play starts from its start each time it's gained and leaves its zone when lost (decision 305's
+  rule). A unit type including the trait in its own `traits` keeps each unit's own stat beside
+  the type's. `shared: { stats: ... }` with no trait stays new. The sim's side is decision 334's
+  note.
 - **A word says whether it can be shared; until it does, a use in `shared` is the developer's
   to-do** (decided 2026-11-05, decision 289; e1-0's seventh question, kept data-driven at the
   user's request). `[Word]` gains a sharing setting beside `On`, with three states. Not set, the
@@ -2657,6 +2680,15 @@ back into C# everywhere.
   every word allowed in `shared` (unit systems running on a faction entity with no warning), no
   game words in `shared` (against decision 274) and a yes-or-no flag (a use not yet supported
   read as refused, no request reaching the developer).
+  Built in e1-0d: a `Sharing.Yes` word in a type's `shared` block, or in a named trait the type
+  holds from load, is read there and baked on the type's companion (`SimContent.BakeTypes`,
+  `TraitBake.TargetType`): a stat it sets is the type's own (`StatColumns.SetOwn`, decision 334),
+  decaying within its limits and never modified, since no data modifier names a word's stat. The
+  reader tracks the words a `shared` block holds as it does a `traits` block's
+  (`DataReader.Track`), so a keyed word's keys are numbered with the others'. The language server
+  offers them in `shared`. A `Bake` writing a prefab's shared component (`[SharedFixed]`,
+  `[SharedState]`) would fail on a companion, which isn't a prefab; no shareable word does yet.
+  The test game's `moods` is the first such word (`TypeStatsTests`); Messy's words don't say yet.
 - **The legacy checker retires with d1-1** (decided 2026-11-05, decision 290; d1-1's first
   question; done in d1-1). d1 rewrites `GD.yaml` step by step (sections under `types:`, stat paths, needs as
   traits, `gauges:` going), and the legacy checker reads the old shape: with families under
@@ -3116,7 +3148,7 @@ back into C# everywhere.
   `shared` or in a `shared` `while`'s grant, is a source of its templates' averages
   (`AverageSource`, `GameData.AverageEntriesOf`); the threshold pass takes such an average only
   while one of its lines is held (`AverageInfo.Holds`: the level's companion holding the trait, or
-  the `while` holding there), placed from no zone and back to none (`AverageZoneChanged`), the level
+  the `while` holding there), placed from no zone and back to none (`AverageZoneChanged`, renamed `TemplateZoneChanged` in e1-0d), the level
   above skipping it meanwhile; its `by` follows its own level's line held (`AverageInfo.Dynamic`,
   decision 315). `on_enter` and `on_exit` come with e1-1's hooks.
 - **Line words: `modifiers` and `average` are declared words whose lines add up** (decided
@@ -3321,7 +3353,9 @@ back into C# everywhere.
   stats with their users. Set aside: its value computed now (a second summing pass, about 0.2 ms
   a tick per stat at 1M units, read only by debugging tools). Built in e1-0b:
   `GameData.CheckAverageLines` lists such a line as new (`average of a stat with no zones (decision
-  330)`) and leaves it out, and `SimContent.DeclareAverages` takes the zoned stats only.
+  330)`) and leaves it out, and `SimContent.DeclareAverages` takes the zoned stats only. Kept in
+  e1-0d: template thresholds came (decision 336) reading an average with zones; one with none
+  stays new.
 - **A trait held through `shared` is one instance, the type's: its words run once on the type, its
   units pointing to it** (decided 2026-11-06, decision 331; e1-0c's first question, the user's
   principle: what `shared` holds, effects, traits and conditions, applies on the type, so it
@@ -3350,8 +3384,9 @@ back into C# everywhere.
   Built in e1-0c: `TypeShared` (`Static`, `Gainable`, `Rules`, taken by `GameData.TakeTypeShared`)
   says what each type holds through `shared` and which `while`s run on it, its blocks' and its
   traits'; the loader judges a named trait's `while`s on the types holding it too (`Holder.Type`,
-  `TypeHolders`), a threshold there new, said once. In the sim a unit's `while` asks for what
-  carries it with `StepCode.Carrier`, the unit's own and its prefab's bits only, so a shared trait's
+  `TypeHolders`), a threshold there new, said once (evaluated from e1-0d, decision 336). In the
+  sim a unit's `while` asks for what carries it with `StepCode.Carrier`, the unit's own and its
+  prefab's bits only, so a shared trait's
   `while`s never run on a unit; its companion runs them (decision 287's note). A trait reached both
   ways counts its modifiers once, as a held bit, and runs its `while`s both ways. The `traits`
   command shows each level's `shared` blocks (`shared`, `orc (factions) shared`, `all factions
@@ -3378,6 +3413,22 @@ back into C# everywhere.
   chunk, up the unit's `Type` relationship (`StatsSystem`), the value as read following; a unit's
   own sums skip a trait its type passes down. A type's own stat waits for e1-0d: today a line on a
   stat no unit below holds is left out with decision 307's warning.
+  Built in e1-0d: per stat, the first level of a chain owning it, from load or by a trait it holds
+  now, takes the `shared` lines on it of its own level and of each level above it up to the next
+  owner, with the modifiers of the traits held there and the grant lines of the `while`s holding
+  there. `TypeWhiles.Pass` puts into `PassedMods` only what's held below that level
+  (`TypeWhiles.Data.Ownable`, `Owned`), so `shared` lines on a stat a type owns never reach its
+  units, and `TypeStats` adds to the type's own stat what its level and those above it hold, up to
+  the next owner. `Companions.Passed` holds, after its bits and what flipped, for each stat a type
+  may own (`SimContent.OwnableKeys`), the passed traits whose modifiers on it still reach the
+  units; a unit's own sums skip those only (`WhileService`, by stat), so a trait a unit gains
+  itself counts once on it either way: its own copy while its type's stops above it, the type's
+  when it passes down. A change of that set flips those traits' bits, so a unit holding one has
+  its rows marked, as for any passed bit. A line on a stat neither the type nor a unit below holds
+  is still left out with decision 307's warning. `PassedMods`' last word now says its sums changed
+  this tick, no longer `Passed`'s: the flag sits with the sums the stats pass reads, which reads no
+  `Passed` (its query holds at most 16 terms). Tested by `TypeStatsTests` (a trait held both ways
+  as the type's owning changes in play, two levels owning a stat).
 - **Everything a type holds through `shared` lives on its companion, written or gained** (decided
   2026-11-06, decision 333; e1-0c's third question). A static `shared: { include: [riot] }` is
   held by the type's companion as a `shared` `while`'s grant is, never built into the prefabs below
@@ -3404,7 +3455,11 @@ back into C# everywhere.
   include left out (`GameData.CheckSharedTraits`); a `while` a type runs granting one is new and
   kept for the units holding its trait, the type never gaining it (`ReachesStats`, the type's
   granted bits built without it), said by the loader and passed over by the builder, which has
-  nothing to add (a kept note never fails a bake). A section's `shared` lines and a holding
+  nothing to add (a kept note never fails a bake). Changed in e1-0d: such a trait is read and
+  gives the type its own stat (decisions 288 and 334), a type's `while` granting it as any trait
+  (`ReachesStats` went); a game's `Sharing.Yes` word is read and baked on the companion (decision
+  289); only a `while` granting to another receiver stays new. `Passed` ends with what reaches the
+  units of each stat a type may own, and the sums' flag is `PassedMods`' (decision 332's note). A section's `shared` lines and a holding
   `while`'s grant lines count once in a chain, as the traits are a union (`TypeWhiles.Pass`, two
   levels of one section in it). A type's flip passing down to 1,000 units allocates nothing
   (`AllocationTests`, 1 and 4 threads); at 1M units it costs about 12.5 ms of a tick on one thread
@@ -3413,6 +3468,93 @@ back into C# everywhere.
   stats below are computed again, nothing else, as rarely as a type's state changes. Profiled
   first (perf, 22.5 and 10.4 ms): a third of it visited every unit for no `while`, a fifth
   computed again own sums nothing had changed.
+- **A type's own stat lives on its companion, computed by a pass of its own with the units' math**
+  (decided 2026-11-06, decision 334; e1-0d's first question). A type's own stat (decision 288: a
+  trait declaring stats held through `shared`, or `shared: { stats: ... }`) is the same columns a
+  unit's stat is (its value, its decay's remainder, its effective rate, limits and value
+  modifiers), on the type's companion, so the views, the inspector and a save read a stat as a
+  stat. A small pass on the sim's thread, before the types' `while`s are evaluated, computes them:
+  decay, limits and modifiers, then its zone with its margin, calling the functions the unit
+  passes use (`StatsSystem.Compute`, the decay step, `ThresholdsSystem.Zone`): one math, two loops,
+  a million units over the workers and a few dozen types on one thread, as `TemplateAverage`
+  (decision 197) and `TypeWhiles` (e1-0c) are. Set aside: the unit passes running on companions
+  too (each an instance of a prefab of its own: one loop, but every unit hot path telling a
+  companion from a unit, its zone into its view rather than its trait bits, its modifiers from what
+  it holds, the units' `while` evaluation and the per-type grouping of averages skipping it).
+  Built in e1-0d: `TypeStats`, one pass in two steps. `Step` runs in the second
+  `ThresholdsSystem`, before its gauges and averages: for each own stat held, its effective
+  columns from its limits and modifiers (`StatsSystem.Compute`), one tick of decay
+  (`DecaySystem.Decay`), then its zone with its margin (`ThresholdsSystem.Zone`) into the
+  companion's `GaugeZone`, published as a `TemplateZoneChanged` (an own stat's zone or an
+  average's). `Settle` runs last, after the `while`s and the units' second stats pass
+  (`TypeStats.Settling`): the columns again from what holds now, no decay and no zone, so a type's
+  own stat takes its new zone's traits and this tick's grants on the tick they change, as a unit's
+  second stats pass gives them; a stat gained in play starts there from its start, one lost leaves
+  its zone. Its modifiers: the `shared` lines of its chain up to the next owner (decision 332's
+  note), a section's once, the traits held there and its own zones' traits, which act on the type
+  and never pass down. Each own stat is a `TypeStats.Own`, holding its limits: `Limits` is a
+  prefab's shared component and a companion isn't a prefab, so `StatColumns.SetOwn` writes the
+  other columns only, at the build (`SimContent.BakeTypes`, after the prefabs). Whether a stat
+  gained in play has started is the companion's own state, saved with it: its `StatEvery`, 0
+  before its first computation (decision 150) and set back to 0 when the stat is lost, so it
+  starts from its start again when gained, after a load too. A companion holding one is tagged
+  `TypeOwnStats`, which the units' decay query excludes (a last, unread term, so the read terms
+  keep their places); the units' stats query never matches a companion, which holds no `Limits`.
+  A query over every holder of a stat's columns or a gauge's zone meets companions too, so one
+  meant for units reads `SimId` as well, which only units have: `run`'s stat and zone columns
+  count units alone. The stats a game word sets on a companion are listed in the order set
+  (`TraitBake.TargetType`), its blocks baked section, held traits, then entry, so a key written
+  twice is the nearest block's, whole. A type's own stat as its `shared` tunes leave it is checked
+  at load as a unit's is (decision 284, `GameData.CheckStats`): its bounds crossing, or its start
+  outside them, is an error at the tune; its limits are a unit's (`StatData.LimitsOf`, one place).
+  Tested by `TypeStatsTests` (start, decay and limits,
+  the lines, zones and their traits, a `shared` `while` on its zone, gained and lost in play, a
+  game word's stat, 1 and 4 threads); a type's own stat changing zone, its `while`'s grant leaving
+  1,000 units, allocates nothing (`AllocationTests`, 1 and 4 threads).
+- **A type's own stat replaces its average of that stat** (decided 2026-11-06, decision 335; e1-0d's
+  second question). A type holding a stat as its own (decision 288) has no average of it: an
+  `average` line reaching it is taken at no level where the type holds the stat itself, its own
+  value being what the type is. `has: furious, scope: faction` reads its own stat's zone, and the
+  level above counts its own value as its part, as it counts a child's average (decision 313).
+  Said nowhere as a warning, being meant; `traits` shows which one a level has. Set aside: refused
+  (a faction whose mood is its own, inside a family averaging its factions, left out with a
+  warning) and both kept, read apart (a word to name "the average", for a case nobody has asked for).
+  Built in e1-0d: `GameData.TakeAverages` takes no average of a stat a type may hold as its own
+  (gained in play too), so its companion has none of it. The level above, by templates, counts a
+  child owning the stat by its own value as read (`AverageTypes.OwnChildren`, `TypeStats.TryValue`)
+  as it counts a child's average, a child with no part yet skipped; by units it counts the units, as
+  before. `TemplateViews` adds each companion's own zones to its view, so `has: low, scope:
+  faction` reads them, never flowing down to a unit's own `has: low` (decision 247). The loader
+  counts a type owning a stat where a `shared` modifier or a zone read needs one (`Reaches`,
+  `UnaveragedZone`), and where an average needs a part: counting templates, a type below owning
+  the stat is one, so decision 310's warning ("nothing to average") stays for a line counting
+  units only (`CheckAverageStats`). The `traits` command lists an entry's own stats at its own level (`own stat:
+  morale.value`, its source the trait declaring it, `, while held` for one gained in play), and
+  marks `, replaced` the lines that don't act where they're shown: an average its own stat replaces,
+  a `shared` modifier on a stat a level between owns, and a level above's `shared` fields (its own
+  stats' tunes and words, what it includes declaring among them), which are that type's
+  (`GameData.TraitTree`, its `Unused`).
+- **A threshold at a template's scope reads the template's value, its own or its average** (decided
+  2026-11-06, decision 336; e1-0d's third question; gives decision 242's template thresholds their
+  first user). `{ stat: morale.value, below: 20, scope: faction }` from a unit, or unscoped in a
+  `shared` `while`, reads the one value the template has of the stat (decision 335): its own stat's
+  (decision 288), or its average's, which a stat with zones has computed every tick already. An
+  average of a stat with no zones stays new (decision 330): computing it would be a pass of its own
+  with no user. So a designer learns one rule, a scope reading the template's value. Set aside:
+  its own stats only (an average with zones, computed already, left unreadable) and every average
+  (a second summing pass, about 0.2 ms a tick per stat at 1M units, for no user yet).
+  Built in e1-0d: each threshold says whether units evaluate it (unscoped in a block units hold)
+  or templates do (scoped, or in a `while` a type runs), or both (unscoped in a trait both hold:
+  `SimContent.ThresholdKeys`, `ThresholdInfo.Units` and `Templates`), so a scoped one is compiled
+  as a leaf of its view, no longer left out. After the averages settle, `TypeStats.Thresholds`
+  sets each companion's `Companions.Thresholds`, by the thresholds' hidden bits, each keeping its
+  margin as a unit's does (decision 217), from `TypeStats.TryValue`: its own stat as read while
+  held, else its average when it has a part (a zone), else none, the bit off. `TemplateViews` adds
+  them to each view, so a unit reads its template's as a scoped `has:` does (decision 238), and a
+  `shared` `while` its type's own. The loader leaves out, with a warning, a threshold where no
+  holder's template has a value of the stat (`GameData.CanRead`, `ValueOf`: "no level gives the
+  `factions.orc` of any unit below `brute (families)` a value of `grit.value`, its own or an
+  average of a stat with zones (decisions 330 and 336)").
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -130,7 +130,7 @@ public partial struct FaultData
 // A keyed trait baking a stat through Loum's own SetStat, as vitals does: each unit its own value
 // from 0 to 100, for what reads a trait's values (merges, trees, the bake). A stat named in the
 // data is a named trait's (decision 304): `calm: { stats: { value: { ... } } }`, as the tests write it.
-// A type may hold its own (decision 288), new in `shared` until e1-0d.
+// A type may hold its own through `shared` (decisions 288, 289 and 334), baked on its companion.
 [TraitData("moods", KeyedBy = "mood", On = [typeof(UnitEntry), typeof(FactionEntry)], Sharing = Sharing.Yes)]
 public partial struct MoodData
 {

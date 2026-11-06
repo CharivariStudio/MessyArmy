@@ -8,12 +8,16 @@ using Messy.Game;
 
 namespace Messy.Cli;
 
-// One stat of every unit that has it: the stat's key is the fixed target (decision 46).
+// One stat of every unit that has it: the stat's key is the fixed target (decision 46). Units only,
+// by their SimId: a type's companion holds its own stats' columns too (decision 334).
 [Read<Bounded>("stat")]
+[Read<SimId>]
 internal readonly partial struct StatQuery;
 
 // Every unit's zone in one gauge: the gauge's entity is the fixed target (decisions 159 and 286).
+// Units only, as above: a type's own stat has its zone on its companion.
 [Read<GaugeZone>("gauge")]
+[Read<SimId>]
 internal readonly partial struct ZoneQuery;
 
 // Every template's watched average in one gauge, on its companion (decisions 197 and 243).
@@ -288,7 +292,7 @@ internal static class RunCommand
         private readonly Dictionary<Entity, string> _templates; // each companion's entry, `factions.skeleton`; looked up only
         private readonly UnitsQuery _units;
         private readonly EventReader<ZoneChanged> _changes;
-        private readonly EventReader<AverageZoneChanged> _averageChanges;
+        private readonly EventReader<TemplateZoneChanged> _averageChanges;
         private readonly long _every;
         private readonly long _last;
         private readonly bool _events;
@@ -380,7 +384,7 @@ internal static class RunCommand
                 }
             }
             _changes = setup.Events<ZoneChanged>();
-            _averageChanges = setup.Events<AverageZoneChanged>();
+            _averageChanges = setup.Events<TemplateZoneChanged>();
             _every = options.Every;
             _last = options.Ticks;
             _events = options.Events;

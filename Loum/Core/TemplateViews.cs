@@ -36,6 +36,8 @@ internal sealed class TemplateViews
     /// <param name="Sources">Where a chunk finds each view.</param>
     /// <param name="View">The companions' views (decision 268).</param>
     /// <param name="Live">The companions' live traits.</param>
+    /// <param name="OwnZones">Each companion's own stats' gauges (decision 288): the gauge's entity, its <see cref="GaugeZone"/>'s target, and each zone's trait with what it includes.</param>
+    /// <param name="Thresholds">The companions' thresholds on their values (decision 336), its view holding them; none without.</param>
     internal sealed record Data(
         int Count,
         int Words,
@@ -46,7 +48,9 @@ internal sealed class TemplateViews
         ulong[][] Reach,
         Source[] Sources,
         WordsComponent View,
-        WordsComponent Live
+        WordsComponent Live,
+        (Entity Gauge, ulong[][] Masks)[][]? OwnZones = null,
+        WordsComponent? Thresholds = null
     );
 
     /// <summary>The views over <paramref name="data"/>, every companion's flipped on the first refresh (decision 246).</summary>
@@ -125,12 +129,24 @@ internal sealed class TemplateViews
                     Or(view, _data.Reach[t]);
                 }
             }
-            // Decision 247: its own averages' zones, the template's alone.
+            // Decision 247: its own averages' zones, the template's alone; its own stats' too (decision 288).
             foreach (var (gauge, masks) in _data.Averages[c])
             {
                 var zone = world.Get<TemplateAverage>(_data.Companions[c], gauge).Zone;
                 if (zone >= 0)
                     Or(view, masks[zone]);
+            }
+            foreach (var (gauge, masks) in _data.OwnZones?[c] ?? [])
+            {
+                var zone = world.Get<GaugeZone>(_data.Companions[c], gauge).Index;
+                if (zone >= 0)
+                    Or(view, masks[zone]);
+            }
+            // Decision 336: the thresholds on its value.
+            if (_data.Thresholds is { } thresholds)
+            {
+                world.GetWords(_data.Companions[c], thresholds, _live);
+                Or(view, _live);
             }
             var current = Current.AsSpan(c * words, words);
             var flipped = Flipped.AsSpan(c * words, words);

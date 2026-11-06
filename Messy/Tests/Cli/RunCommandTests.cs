@@ -162,6 +162,52 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void A_types_own_stat_is_never_counted_among_its_units()
+    {
+        // Decision 334: `pride`, new, nothing else touching it: each goblin's own at 70, and the
+        // skeleton faction's own at 10, its companion carrying a stat's columns and its zone. The
+        // table counts the three goblins alone.
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            const string Shared =
+                "      shared:                        # the faction's own side, one for all its skeletons (decisions 271 and 287)\n";
+            const string Hunger = "    hunger:\n      look: { name: Hunger";
+            const string Goblin = "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat]";
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            foreach (var place in new[] { Shared, Hunger, Goblin })
+                Assert.Contains(place, text, StringComparison.Ordinal);
+            text = text.Replace(
+                    Shared,
+                    Shared + "        include: [ pride ]\n        pride: { stats: { value: { start: 10 } } }\n",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    Goblin,
+                    "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat, pride]",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    Hunger,
+                    "    pride: { look: { name: Pride, description: \"\" }, stats: { value: { start: 70, max: 100, zones: { meek: { from: 0, look: { name: Meek, description: \"\" } }, proud: { from: 50, look: { name: Proud, description: \"\" } } } } } }\n"
+                        + Hunger,
+                    StringComparison.Ordinal
+                );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "20", "--every", "20");
+
+            Assert.Equal(0, code);
+            Assert.Equal("70.0", Row(lines, 20)["pride.value"]);
+            Assert.Equal("proud 3", Row(lines, 20)["pride.value zones"]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_need_no_picked_unit_has_shows_a_dash()
     {
         // Goblins' heat swapped for chill: of goblins and skeletons, no unit has heat (orcs and trolls do).

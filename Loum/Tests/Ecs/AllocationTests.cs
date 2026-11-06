@@ -452,10 +452,77 @@ public class AllocationTests
         Assert.Equal((3_000, 2_000), (afraid, sim.World.GetStat(sage, grit).Value)); // `fear` went within the guarded ticks
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)]
+    public void A_tick_where_a_types_own_stat_changes_zone_and_its_grant_passes_down_allocates_nothing(
+        int threads,
+        int rowsPerWorker
+    )
+    {
+        // Decisions 332 and 334 to 336: orc's own morale, from 52 losing 1 a second, leaves high on
+        // tick 81 (below 48); while high orc holds `fear`, passed down to every sage's grit, its
+        // settling after the `while`s computing its columns again each tick. brute averages its
+        // factions, orc's own value its part; every sage reads orc's value at its faction's scope,
+        // `brave` from tick 85 (below 47.8).
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { shared: { average: [ morale.value ] }, types: { brute: { traits: {} } } }
+            factions:
+              types:
+                orc: { is: brute, traits: {}, shared: { include: [ morale ], morale: { stats: { value: { start: 52, decay: { amount: 1, every: 1s } } } }, while: [ { when: { has: high }, grants: { include: [fear] } } ] } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ grit ], grit: { stats: { value: { start: 20 } } }, while: [ { when: { stat: morale.value, below: 47.8, scope: faction }, grants: { include: [brave] } } ] } }
+            traits:
+              types:
+                morale: { stats: { value: { start: 0, max: 100, margin: 2, zones: { low: { from: 0 }, high: { from: 50 } } } } }
+                fear: { modifiers: [ { stat: grit.value, flat: 10 } ] }
+                brave: { modifiers: [ { stat: grit.value, flat: 1 } ] }
+                grit: { stats: { value: { start: 0, max: 100 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        for (var tick = 0; tick < 75; tick++)
+            sim.Step(); // the first tick places orc's zone and evaluates every unit, growing the buffers once
+        var grit = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("grit", "value")));
+        var orc = sim.Content.CompanionOf(data.Find<Loum.Tests.Authoring.FactionEntry>("orc"));
+        var zone = sim.Content.GaugeOf(data.Stat(new Loum.Authoring.StatKey("morale", "value")));
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        var sage = Entity.None;
+        foreach (var chunk in units)
+        {
+            sage = chunk.Entities[0];
+            break;
+        }
+        var brute = sim.Content.CompanionOf(data.Find<Loum.Tests.Authoring.FamilyEntry>("brute"));
+        var afraid = (
+            sim.World.Get<Loum.Core.GaugeZone>(orc, zone).Index,
+            sim.World.GetStat(sage, grit).Value,
+            sim.World.Get<Loum.Core.TemplateAverage>(brute, zone).Value
+        );
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        AllocationGuard.AssertNone(sim.Step); // then ticks with its stat decaying in low, nothing flipping
+
+        Assert.Equal((1, 3_000, 4_825), afraid); // brute: orc's 48.25 after 75 ticks
+        Assert.Equal(
+            (0, 2_100),
+            (sim.World.Get<Loum.Core.GaugeZone>(orc, zone).Index, sim.World.GetStat(sage, grit).Value)
+        ); // low, `fear` gone and `brave` come within the guarded ticks
+    }
+
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
-        private readonly Loum.Core.EventReader<Loum.Core.AverageZoneChanged> _changes =
-            setup.Events<Loum.Core.AverageZoneChanged>();
+        private readonly Loum.Core.EventReader<Loum.Core.TemplateZoneChanged> _changes =
+            setup.Events<Loum.Core.TemplateZoneChanged>();
 
         private int _ticks;
 

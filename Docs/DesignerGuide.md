@@ -391,8 +391,11 @@ factions:
 - **A scope a unit doesn't have is false** (its `not` true): a family's `while` reading
   `scope: faction` on a unit type with no faction. If no unit below has that level, the sim
   refuses it when it starts: it could never be true.
-- Not in the sim yet, read and checked: a threshold at another scope (`{ stat: happiness.value,
-  below: 20, scope: faction }`) and grants to another receiver (`grants: { scope: faction }`,
+- **A threshold at a scope reads that template's value.** `{ stat: happiness.value, below: 20,
+  scope: faction }` reads the unit's faction: its own `happiness` if it has one (`shared`,
+  below), else its average, for a stat with zones. If no level gives that faction a value of the
+  stat, the `while` is left out, with a warning.
+- Not in the sim yet, read and checked: grants to another receiver (`grants: { scope: faction }`,
   with buildings): those `while`s never hold. A unit's trait list (`run --unit`) shows each
   `while` that holds, what it gives and where it's written; `run --template factions.skeleton`
   shows a faction's, with its averages' zones.
@@ -401,8 +404,8 @@ factions:
 
 A family or a faction is more than its units: it has a side of its own, one for the whole type,
 written in `shared:`. It holds **averages** (the faction's mood as a whole, which a `while` reads
-with `scope: faction`), and **traits the type holds once for all its units**: `include`, `while`
-and `modifiers`, as `traits:` has them (below). Here's `GD.yaml`'s average:
+with `scope: faction`), **traits the type holds once for all its units**: `include`, `while`
+and `modifiers`, as `traits:` has them, and **its own stats** (below). Here's `GD.yaml`'s average:
 
 ```yaml
 families:
@@ -495,7 +498,7 @@ While the skeletons are furious on average, the faction holds `fear`, and every 
   | its modifiers on a unit's stat | every unit -10 | every unit -10: the same, worked out once |
   | a condition with a scope (`scope: faction`) | each unit reads the faction | the type reads it once: the same |
   | a `while` reading a zone (`has: starving`) | each unit's own hunger | the faction's hunger average: a group's starving, and with no `average` of hunger it's left out, with a warning |
-  | its own stats (`morale`) | one per unit | one for the type (not in the game yet) |
+  | its own stats (`morale`) | one per unit | one for the type, its own (below) |
   | an event (`on_enter_...`) | fires per unit | fires once for the type (not in the game yet) |
 
   So `shared` is the faster way when a part doesn't depend on each unit (the first two rows), and
@@ -503,17 +506,69 @@ While the skeletons are furious on average, the faction holds `fear`, and every 
 - **A trait counts once.** A unit holding `fear` both as its own and through its faction gets its
   bonus once.
 - **A modifier in `shared`** moves every unit's stat below: `shared: { modifiers: [ { stat:
-  happiness.value, flat: 5 } ] }` gives every goblin +5, their average rising with them. One on a
-  stat no unit below holds is left out, with a warning.
-- **Not in the game yet, in `shared`:** a trait that declares its own stats (it would be the
-  type's own: listed as not implemented, its include left out); events (`on_...`); a `while`
-  reading a stat's value (`at_least`, `below`) or granting to another `scope`: read and checked,
-  never holding; a trait the game says acts on each unit only, inside a trait you include in
-  `shared` (`needs`): a warning, the include left out (include it in `traits:`); another trait the
-  game hasn't said yet: listed as not implemented.
+  happiness.value, flat: 5 } ] }` gives every goblin +5, their average rising with them. On a stat
+  the type has as its own, it moves the type's instead (below). One on a stat neither the type nor
+  a unit below holds is left out, with a warning.
+- **Not in the game yet, in `shared`:** events (`on_...`); a `while` granting to another `scope`:
+  read and checked, never holding; a trait the game says acts on each unit only, inside a trait
+  you include in `shared` (`needs`): a warning, the include left out (include it in `traits:`);
+  another trait the game hasn't said yet: listed as not implemented.
 - `traits factions.skeleton` shows a faction's `shared` blocks (`shared`), and a unit type's
   shows those of the levels above it (`skeleton (factions) shared`). `run --unit 1` and
   `--template` show what a type's `while`s grant, `held by skeleton (factions)`.
+
+**A type's own stats.** A trait that declares a stat, included in `shared`, gives the type that
+stat, one for the whole faction: the faction's morale, not an average of its units'. It works as a
+unit's stat does: its start, decay, limits and zones, modifiers moving it. Side by side:
+
+```yaml
+factions:
+  types:
+    orc:
+      is: brute
+      traits: {}
+      shared:
+        include: [ morale ]                              # orc has a morale of its own
+        morale: { stats: { value: { start: 60 } } }      # tuned here: orc's starts at 60
+        modifiers: [ { stat: morale.value, flat: 5 } ]   # moves orc's morale, no grunt's
+        while:
+          - when: { has: low }                           # orc's own morale is low
+            grants: { include: [ rally ] }               # held by orc: rally lifts orc's morale
+units:
+  types:
+    grunt:
+      is: orc
+      traits:
+        include: [ morale ]                              # and each grunt its own
+        while:
+          - when: { stat: morale.value, below: 40, scope: faction }   # orc's value
+            grants: { include: [ panic ] }
+          - when: { has: low, scope: faction }           # orc's zone
+            grants: { include: [ gloom ] }
+```
+
+| `morale` | in a grunt's `traits:` | in orc's `shared:` |
+|---|---|---|
+| who has it | each grunt, its own value | orc, one value |
+| a tune (`morale: { stats: ... }`) | each grunt's start | orc's start |
+| a modifier on `morale.value` beside it | each grunt's | orc's only |
+| `has: low` | the grunt's own zone | in a `shared` `while`: orc's zone; from a grunt, with `scope: faction` |
+| the level above's average | counts the grunts | counts orc's own value |
+
+- **It replaces the type's average of that stat.** orc has its own morale, so it has no average
+  of morale; the family above, counting by templates, counts orc's own value as its part, as it
+  counts another faction's average (by units, it counts the units).
+- **`shared` lines on a stat the type owns stay with the type.** orc's +5 never reaches a
+  grunt's morale, nor a family's `shared` line on morale: it moves orc's, the first level that
+  owns it. A faction that doesn't own morale passes the family's line down to its units, as before.
+- **A trait gained by a `shared` `while`** that declares a stat gives the type that stat while
+  it's held, from its start each time.
+- **Its tune goes with its include.** A tune in `shared` of a trait the block doesn't include is
+  left out, with a warning: include the trait there.
+- `traits factions.orc` lists `own stat: morale.value`, and marks `replaced` what doesn't act
+  where it's shown: the average orc's own replaces; in a grunt's list, orc's tune and orc's
+  modifiers on morale. `run --template factions.orc` shows its value and zone (`own
+  morale.value, 66`).
 
 ### Walkthrough: add a new unit
 
@@ -736,7 +791,11 @@ still starts, without it:
 - a `while` reading a type's zone (`has: furious, scope: faction`) that no level averages, or in
   `shared` a zone its type doesn't average or a `scope` it doesn't have (a family's `scope:
   faction`): the whole `while` (section 2);
-- a modifier in `shared` on a stat no unit below holds: that modifier;
+- a modifier in `shared` on a stat neither the type nor a unit below holds: that modifier;
+- a tune in `shared` of a trait the block doesn't include: that tune;
+- a threshold at a scope (`{ stat: morale.value, below: 40, scope: faction }`) where no level
+  gives that template a value of the stat, its own or an average of a stat with zones: the whole
+  `while`;
 - an include in `shared` of a trait holding one the game says acts on each unit (`needs`): that
   include.
 

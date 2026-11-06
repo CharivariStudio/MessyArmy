@@ -210,7 +210,8 @@ public sealed class TemplateReadsTests
     [InlineData("{ has: serene, scope: factions.orc }", true, true)] // a named scope: the same entry for all
     [InlineData("{ is: units.sage, scope: type }", true, false)] // its own entry
     [InlineData("{ not: { has: raging, scope: faction } }", true, true)]
-    [InlineData("{ not: { stat: calm.value, below: 20, scope: faction } }", false, false)] // a threshold there: not evaluated yet (decision 242)
+    [InlineData("{ not: { stat: calm.value, below: 20, scope: faction } }", true, true)] // a threshold there: its average (decision 336)
+    [InlineData("{ stat: calm.value, at_least: 65, scope: faction }", false, true)] // orc's 61, elf's 70
     public void A_condition_reads_the_template_its_scope_reaches(string when, bool sage, bool scout)
     {
         var data = Load(brute: While(when));

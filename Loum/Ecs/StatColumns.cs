@@ -36,6 +36,25 @@ internal static class StatColumns
         world.Set(prefab, new StatsDirty { Value = true });
     }
 
+    /// <summary>
+    /// A type's own stat (decision 334) on its companion: the columns a unit's has, the value
+    /// started within <paramref name="limits"/>, without the base, a prefab's shared component:
+    /// the type-stats pass keeps it.
+    /// </summary>
+    public static void SetOwn(World world, Entity companion, Entity key, long start, in Limits limits)
+    {
+        Check(limits);
+        world.Set(companion, key, new StatValue { Value = (int)Bounded.Changed(start, 0, limits.Min, limits.Max) });
+        world.Set(companion, key, new StatAcc());
+        world.Set(companion, key, new StatQ());
+        world.Set(companion, key, new StatR());
+        world.Set(companion, key, new StatEvery());
+        world.Set(companion, key, new StatMin { Value = (int)limits.Min });
+        world.Set(companion, key, new StatMax { Value = (int)limits.Max });
+        world.Set(companion, key, new StatFlat());
+        world.Set(companion, key, new StatPercent());
+    }
+
     /// <summary>Refuses limits that cross, a decay under one tick, or numbers past <see cref="Limits.Bound"/>.</summary>
     /// <exception cref="InvalidOperationException">One of those.</exception>
     public static void Check(in Limits limits)

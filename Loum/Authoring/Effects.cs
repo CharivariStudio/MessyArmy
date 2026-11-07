@@ -412,8 +412,11 @@ public partial struct AddAmount
     /// <summary>The stat, by its value's name (decision 304).</summary>
     public Stat Stat;
 
-    /// <summary>How much, in the stat's units: a number, or <c>{ min, max }</c> drawn each time (decision 340).</summary>
-    [Decimal]
+    /// <summary>
+    /// How much, in the stat's units: a number, or <c>{ min, max }</c> drawn each time (decision
+    /// 340), within what a stat holds either way (decision 151), as a modifier's <c>flat</c> is.
+    /// </summary>
+    [Decimal(Min = -StatData.BoundWritten, Max = StatData.BoundWritten)]
     public Amount Amount;
 }
 

@@ -673,6 +673,18 @@ public sealed class RunCommandTests
         Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "0"]));
         Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "65536"]));
         Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "port"]));
+        // Decision 372: Flecs' statistics' clock, the wall's unless sim time is asked, with the Explorer only.
+        Assert.Null(RunCommand.Options.Parse(["folder", "--explorer"])!.StatsClock);
+        Assert.Equal(
+            Loum.Core.ExplorerClock.Sim,
+            RunCommand.Options.Parse(["folder", "--explorer", "--stats-clock", "sim"])!.StatsClock
+        );
+        Assert.Equal(
+            Loum.Core.ExplorerClock.Wall,
+            RunCommand.Options.Parse(["folder", "--explorer", "27751", "--stats-clock", "wall"])!.StatsClock
+        );
+        Assert.Null(RunCommand.Options.Parse(["folder", "--stats-clock", "sim"])); // a clock serves nothing alone
+        Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "--stats-clock", "game"]));
     }
 
     [Fact]
@@ -690,7 +702,7 @@ public sealed class RunCommandTests
             port = FreePort();
             output = new StringWriter();
             code = RunCommand.Run(
-                [GameDataFileTests.Folder, "--ticks", "5", "--explorer", $"{port}"],
+                [GameDataFileTests.Folder, "--ticks", "5", "--explorer", $"{port}", "--stats-clock", "sim"],
                 Assets,
                 output,
                 stop.Token
@@ -700,7 +712,7 @@ public sealed class RunCommandTests
 #if LOUM_NAMES && LOUM_EXPLORER
         Assert.Equal(0, code);
         Assert.Contains(
-            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only",
+            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only, its statistics on sim time",
             output.ToString(),
             StringComparison.Ordinal
         );

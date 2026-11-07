@@ -21,15 +21,19 @@ public sealed partial class World
     /// <summary>
     /// Serves the Flecs Explorer on 127.0.0.1:<paramref name="port"/>, read-only (decision 359):
     /// Loum's front listens at once (decision 362), and each GET waits for <see cref="AnswerExplorer"/>.
+    /// Flecs' statistics' windows turn on the wall clock, or, given <paramref name="frameMicroseconds"/>,
+    /// by that much a frame: a sim's tick (decision 372).
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The port isn't 1 to 65535.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The port isn't 1 to 65535, or the frame 0 to <see cref="Native.ExplorerMaxFrameUs"/> µs.</exception>
     /// <exception cref="InvalidOperationException">The world serves already, or the port can't be listened on.</exception>
     /// <exception cref="NotSupportedException">A release build's library: it has no REST server (decision 363).</exception>
-    internal void OpenExplorer(int port)
+    internal void OpenExplorer(int port, int frameMicroseconds = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, ushort.MaxValue);
-        var status = Native.loum_ecs_explorer_open(Handle);
+        ArgumentOutOfRangeException.ThrowIfNegative(frameMicroseconds);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(frameMicroseconds, Native.ExplorerMaxFrameUs);
+        var status = Native.loum_ecs_explorer_open(Handle, frameMicroseconds);
         if (status == LoumStatus.AlreadyExists)
             throw new InvalidOperationException("This world serves the Explorer already.");
         if (status == LoumStatus.Unavailable)
@@ -56,7 +60,16 @@ public sealed partial class World
     /// <summary>Answers the Explorer's requests waiting, each read from the world now: between two ticks, outside any loop.</summary>
     internal void AnswerExplorer() => _front?.Answer(_request ??= RequestExplorer);
 
-    /// <summary>Stops serving the Explorer.</summary>
+    /// <summary>
+    /// Opens Flecs' frame before a tick's passes, while serving (decisions 358 and 364): its
+    /// statistics' ticks per second and windows on the wall clock.
+    /// </summary>
+    internal void BeginFrame() => Status.Check(Native.loum_ecs_explorer_frame_begin(Handle), "Opening Flecs' frame");
+
+    /// <summary>Runs Flecs' statistics and closes its frame after a tick's passes: its frame time is the tick's.</summary>
+    internal void EndFrame() => Status.Check(Native.loum_ecs_explorer_frame_end(Handle), "Closing Flecs' frame");
+
+    /// <summary>Stops serving the Explorer, a frame still open closed first.</summary>
     internal void CloseExplorer()
     {
         if (_front is null)

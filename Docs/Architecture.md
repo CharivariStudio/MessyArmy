@@ -188,7 +188,8 @@ Messy/                             the repo, and the Godot project root (res://)
   and they never ship.
 - **`dotnet build` builds the native library** (decided 2026-10-28), so it always matches its
   sources: `Loum/Native/Native.targets`, imported by `Loum.csproj`, runs CMake's `clang` preset
-  (`clang-release` for a Release build, without Flecs' REST and HTTP code, decision 363) before
+  (`clang-release` for a Release build: what a release ships, Flecs' core, OS layer and
+  reflection only, stripped, decisions 363, 365 and 366) before
   the C# compile and copies `loum_native` next to every project that references Loum
   (tests, the CLI, Godot's output). An unchanged library costs CMake's up-to-date check.
   `-p:LoumBuildNative=false` skips it, `-p:LoumNativePreset=` picks another preset; the `msvc`
@@ -2330,10 +2331,11 @@ back into C# everywhere.
   snapshot tests. Built right after e1, before the movement slice. Set aside: the Explorer
   without reflection (values as raw bytes) and no live inspector until Godot's (`run --unit` and
   `--template` only).
-  Built in x1: the Explorer, read-only and opened per sim (decisions 357 to 363); its statistics
-  come with x2, Tracy with x3 (decision 358). It is served in dev builds, where names exist
-  (`LOUM_NAMES`: Debug, later the profiling build): a release build's C# has no `Sim.ServeExplorer`
-  body, and its library no Flecs REST or HTTP code (decision 363).
+  Built in x1: the Explorer, read-only and opened per sim (decisions 357 to 363); in x2, Flecs'
+  statistics around each tick while serving (decisions 358 and 364 to 368); Tracy comes with x3.
+  It is served in dev builds, where names exist (`LOUM_NAMES`: Debug, later the profiling build):
+  a release build's C# has no `Sim.ServeExplorer` body, and its library no Flecs REST, HTTP or
+  statistics code (decisions 363 and 365).
 - **The Flecs audit confirms decision 254's trait storage** (decided 2026-11-05, decision 262). For
   data traits, which flip by the million in a famine, no Flecs feature beats a bit: plain tags cost
   10 to 100 times more, `DontFragment` 3 to 9 times, `CanToggle` was slow even as marks. Traits
@@ -4071,7 +4073,10 @@ back into C# everywhere.
   world only (no statistics, Tracy left for the tick loop), Flecs' statistics from one
   `ecs_progress` between ticks (its frame time only the Explorer's own work) and statistics
   recorded by Loum by hand (more code than Flecs' own, and less shown).
-  Built in x1: x1 itself (decisions 357, 359 to 361); x2 and x3 follow.
+  Built in x1: x1 itself (decisions 357, 359 to 361). Built in x2: the statistics (decisions 364
+  to 368): native `loum_ecs_explorer_frame_begin` and `_frame_end` (ABI 20), `Sim.Step` opening the
+  frame before Loum's passes and closing it after them while serving, `stats/` answered. x3
+  follows.
 - **The Explorer is read-only** (decided 2026-11-07, decision 359; x1's first question). Loum
   listens with its own HTTP server, which answers GET only, and hands each request to a Flecs REST
   server that opens no socket of its own (`ecs_rest_server_init`, `ecs_http_server_request`), on
@@ -4161,6 +4166,125 @@ back into C# everywhere.
   its REST code dormant in the shipped game).
   Built in x1: `Loum/Native/Native.props` picks the preset by configuration; the Release tests run
   against it.
+- **Flecs' statistics run on the wall clock** (decided 2026-11-07, decision 364; x2's first
+  question; its facts corrected the same day, building x2). While a sim serves the Explorer, each
+  tick opens Flecs' frame with no length of its own (`ecs_frame_begin(world, 0)`): Flecs measures
+  the time since the last one, so its 1 s to 1 week windows and its timers are real time. Its
+  ticks per second and frame time are real time whatever length a frame is given: once its
+  statistics are on, Flecs measures each frame itself (`world_time_total_raw`). A run paced at 20
+  ticks a second reads about 20, and less when a tick costs more than the sim can afford; Godot at
+  ×4 later reads about 80. Nothing of the sim reads Flecs' clock, so a run's results don't change.
+  Frames are ticks: a paused sim, or one serving after its last tick, shows its last statistics as
+  they stood. Set aside: sim time (1/20 s a tick: windows of exactly 1200 ticks a minute and the
+  same samples run to run, but an unpaced run's "1 s" window over in a fraction of a real second;
+  game time is the runner's own reports', `run --every`). First written with sim time's ticks per
+  second "always the data's speed": wrong, they're measured either way. Built in x2: the
+  statistics test counts a 1 s window's filled slots, which only the clock decides. The wall
+  clock is the default; sim time is a choice since decision 372.
+- **Flecs' statistics' clock is chosen when serving starts** (decided 2026-11-07, decision 372;
+  after decision 364's correction). `Sim.ServeExplorer(port, ExplorerClock.Sim)`, or `run
+  --explorer --stats-clock sim`, makes every frame a tick of the data's (1/20 s at 20 a second),
+  so Flecs' windows and timers turn by game time: a "1 min" window is 1200 ticks, its samples the
+  same run to run. At a rate whose tick isn't a whole number of microseconds (30 a second: 33,333
+  µs), Flecs' timer now and then takes a tick more to turn, the same way every run. A tick under a
+  microsecond can't be timed: sim time is refused there, never turned into the wall clock. `ExplorerClock.Wall`, the default, keeps decision 364. The Explorer keeps its
+  frame length from `loum_ecs_explorer_open(world, frame_us)` (0 for the wall clock, 1 µs to a
+  second else; ABI 21), so a tick's calls don't change. Ticks per second and a tick's time are
+  the wall clock's either way, and nothing of the sim reads Flecs' clock. Set aside: the wall
+  clock only (a run's game time read from Loum's own reports, `run --every`) and a switch from the
+  Explorer's UI (a value edited in its inspector is a write, which decision 359 refuses and keeps
+  open: the first path writing into the world from outside, opened for a statistics setting);
+  switching mid-run (each window mixing the two clocks until it turns over).
+- **A release library keeps Flecs' core, its OS layer and reflection only** (decided 2026-11-07,
+  decision 365; x2's second question; amends decision 363's "no REST or HTTP code"). The
+  `clang-release` preset builds Flecs as a custom build, `FLECS_CUSTOM_BUILD` with
+  `FLECS_OS_API_IMPL` and `FLECS_META`, the same for Flecs and every source including its header;
+  dev builds keep all of Flecs (built in x2: CMake's `LOUM_SHIPPED`, on in `clang-release`; a
+  release library measures 1.90 MB, against x1's 2.98). Loum runs no Flecs system, pipeline or
+  timer, and Flecs' JSON,
+  script and statistics are for debugging (the trials' rules), so the shipped game carries none
+  of them, and `ecs_init` imports none into each world. Measured with the pinned clang at -O2:
+  Flecs' object code 4.0 MB to 2.0 MB, a world at start 352 entities and 208 tables to 268 and
+  119, making and freeing one 1.06 ms to 0.57 ms. A list of what's kept, since Flecs' addons
+  depend on each other (a list of removals doesn't compile: alerts and metrics need the
+  pipeline); a Flecs upgrade's new addon stays out until chosen. Reflection stays: the
+  description exports work and are tested in every build, about 200 dormant entities a world.
+  Set aside: core and the OS layer alone (1.6 MB, 65 entities, 0.12 ms, but the reflection code
+  split out behind a release stub, as the Explorer's is) and the library as decision 363 left it
+  (statistics, script, JSON and units shipped, never run).
+- **A release library is stripped, its paths mapped** (decided 2026-11-07, decision 366; x2's
+  third question). The `clang-release` preset links with every symbol but the exports stripped
+  (Linux `--strip-all`, macOS the linker's local strip; a Windows DLL keeps only its exports, its
+  `.pdb` not shipped) and maps the sources' paths away (`-ffile-prefix-map`), so the shipped
+  library names none of our C++ and no build machine's folder (built in x2, with `LOUM_SHIPPED`;
+  `Native.targets` now configures a preset again when `CMakePresets.json` changes, so a changed
+  setting reaches a build folder made before it). Measured on x1's library: 2.98 MB
+  to 2.53 MB, 6,859 symbols to none, its 35 exports kept. No symbols file is kept: a sim bug is
+  reproduced from what the player sends, a save or a replay (seed, data, start and commands, "Save
+  and load"), on a dev build that has every name, the sim giving the same state on every build
+  ("Determinism": the checksum tests on every runtime and compiler shipped, Release against Debug
+  among them). What a replay can't reach, the engine's own crashes or one before the file is
+  written, is crash reporting's, designed with shipping. Set aside: a symbols file per build
+  (`llvm-objcopy` added to the pinned toolchain and a file stored per build, for addresses only)
+  and the library unstripped (every internal name and signature shipped).
+- **Flecs' stats module is in every dev world from its creation** (decided 2026-11-07, decision
+  367; x2's fourth question; amends decision 358's "its stats module, only while serving", which
+  now means its statistics run only while serving). Flecs keeps a module's ids in process-wide
+  variables and defines a later world's with the same ones (`ECS_COMPONENT_DEFINE` passes
+  `ecs_id(...)` as the new entity's id): a module imported at different moments in two worlds
+  would take, in the second, an id one of its own entities already has, which Flecs then names
+  and reads as the module's component. So every dev world imports `FlecsStats` right after
+  `ecs_init`, before any entity of ours, and every world's ids are the same; its systems run only
+  in the frames of a sim serving the Explorer. Measured with the pinned clang: making a world
+  1.13 ms to 1.84 ms, its memory 800 KB more, a frame's statistics about 12 µs (a tick at 20 a
+  second has 50 ms). Release builds have no stats module (decision 365). Built in x2:
+  `Explorer::prepare`, called by the world registry right after `ecs_init`. Set aside: importing it
+  only in a world created to serve (a flag on the world and on `new Sim`, any other sim refusing
+  to serve) and importing it when serving starts (unsafe, as above).
+- **Flecs' pipeline monitor is off: a served tick allocates nothing** (decided 2026-11-07,
+  decision 368; x2's fifth question; keeps decision 49 whole while serving). Measured over 64 s,
+  a frame every 4 ms: with all of Flecs' statistics, about 3 frames in 4 allocate, a 4.8 KB
+  scratch copy of the pipeline's statistics (`ecs_pipeline_stats_copy_last`) freed in the same
+  frame, for as long as the sim serves. That monitor times the sync points between Flecs'
+  systems, and the only ones in our world are its statistics' own (Loum's passes are no Flecs
+  systems; their time is Tracy's, x3). So each dev world disables its five systems
+  (`flecs.stats.PipelineStats`'s children) when it imports the module; the systems' own
+  timings, from another monitor, stay. A served tick then allocates nothing, but for each
+  window's first turn (31 allocations at 1 s, 93 at 1 min, the hour's, day's and week's once) and
+  Flecs sorting its pipeline again at the first frame (51): `AllocationTests` has a served case.
+  Built in x2, in `Explorer::prepare`: the systems listed under `ecs_id(EcsPipelineStats)`.
+  Set aside: keeping it, as an exception to decision 49 while serving (no served case, the rule
+  written with "except"), and a patch to Flecs keeping the scratch between frames (carried
+  through every upgrade).
+- **Tracy is the profiling build's: `-c Profile`** (decided 2026-11-07, decision 369; x3's first
+  question; the profiling build `LOUM_NAMES` foresaw). A third C# configuration, optimised like
+  Release with names kept (`LOUM_NAMES`), on a native preset of its own, `clang-profile`:
+  RelWithDebInfo (`-O2 -g`, so Tracy resolves sampled call stacks and shows source lines), all of
+  Flecs (the Explorer serves there too), Tracy's client and Flecs' perf trace. Debug and Release
+  stay as they are, without Tracy. A profiler's numbers are worth what they match: Debug's C# is
+  unoptimised, its hot loops several times slower than what ships; `-O2` against `-O3` changes
+  little. Godot's profiling export maps to `Profile` when it comes. Set aside: Tracy in every dev
+  build (Debug's C# timings misleading, the native `clang` preset without debug info, every dev
+  build carrying Tracy's client and its thread).
+- **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
+  second question). Tracy's viewer and the client in our library must be the same version: a tool,
+  like Format and Sanitize, builds the viewer from the very submodule the client comes from, with
+  the pinned toolchain, and opens it. The two match by construction, a Tracy upgrade is the
+  submodule's bump alone, and the viewer runs on X11 as on Wayland. Linux needs the system's GUI
+  development libraries, which `setup.sh` checks as it checks the C library; a build of a few
+  minutes a machine. Whether Tracy's viewer builds with the pinned llvm-mingw on Windows is
+  checked when x3 is built. Set aside: the release's viewer fetched like the toolchain (Tracy
+  publishes Windows, Linux and macOS binaries since 0.14.0, checksums pinned, nothing to build; but
+  Linux's is an AppImage that needs Wayland) and each developer installing it (a distribution's or
+  Homebrew's version following upstream, not our pin).
+- **Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
+  x3's third question). Loum zones each tick, each of its passes, each worker's share and each
+  game system, named by its type, on its own. Inside a system, `using (Profile.Zone()) { ... }`
+  adds one, named by its method and line from the call site (`Run:42`): no string written by
+  hand. Tracy's sampling can't see into JIT-compiled C# (it reads no symbols for it), so a slow
+  system's parts are found only this way, and game systems are where most of the C# time goes.
+  Outside `-c Profile` the call is empty and the JIT removes it; it adds no source path to the IL.
+  Set aside: Loum's automatic zones only (a slow system seen, not where its time goes).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -6005,4 +6129,6 @@ the language server (decision 81). To decide when
 the code needs it: how condition and effect trees are stored; with the map layout, how a start gives each spawn
 its own starting values (an owner, a position: the camp start, and the RTS's "player 2's town
 hall at (40, 12)"), or a system places them at tick 1. Later, when the code needs them: the
-avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83).
+avoidance and collision trial, and how mod files combine (with mods overriding our entries, decision 83). With shipping: how the shipped C# is protected, its assemblies being IL a
+decompiler reads back with every name (NativeAOT, an obfuscator, or the engine's own export), and
+crash reporting for what a replay can't reach (decision 366).

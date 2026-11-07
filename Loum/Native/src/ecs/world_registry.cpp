@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "allocations.hpp"
+#include "explorer.hpp"
 #include "loum_ecs.h"
 #include "status.hpp"
 #include "world_state.hpp"
@@ -23,6 +24,7 @@ auto WorldRegistry::create(std::int32_t max_loops, std::int32_t max_pending_dele
         count_flecs_allocations();   // before Flecs starts: it takes its allocator then
         OwnedWorld world{ecs_init()};
         if (!world) { return Status::out_of_memory; }
+        Explorer::prepare(*world);                              // before any entity of ours (decision 367)
         attach_state(*world, max_loops, max_pending_deletes);   // on bad_alloc, `world` is freed on the way out
         entry.world.store(world.release(), std::memory_order_release);
         out = encode(slot, entry.generation.load(std::memory_order_relaxed));

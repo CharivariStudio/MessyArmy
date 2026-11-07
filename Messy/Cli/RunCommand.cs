@@ -37,7 +37,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--explorer [<port>]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -112,7 +112,7 @@ internal static class RunCommand
             );
             return 1;
         }
-        if (options.Explorer is { } port && !Serve(sim, port, output))
+        if (options.Explorer is { } port && !Serve(sim, port, options.StatsClock ?? ExplorerClock.Wall, output))
             return 1;
         var clock = Stopwatch.StartNew();
         census!.WriteHeader(); // !: Add ran the factory
@@ -154,11 +154,11 @@ internal static class RunCommand
     }
 
     // Decision 357: serving on `port`, said with where to look; false, said, when it can't.
-    private static bool Serve(Sim sim, int port, TextWriter output)
+    private static bool Serve(Sim sim, int port, ExplorerClock clock, TextWriter output)
     {
         try
         {
-            sim.ServeExplorer(port);
+            sim.ServeExplorer(port, clock);
         }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
         {
@@ -166,7 +166,7 @@ internal static class RunCommand
             return false;
         }
         output.WriteLine(
-            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only: open https://www.flecs.dev/explorer and connect it to localhost:{port}."
+            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only, its statistics on {(clock == ExplorerClock.Sim ? "sim time" : "the wall clock")}: open https://www.flecs.dev/explorer and connect it to localhost:{port}."
         );
         return true;
     }
@@ -203,7 +203,8 @@ internal static class RunCommand
         long? Unit = null,
         int? Threads = null,
         string? Template = null,
-        int? Explorer = null
+        int? Explorer = null,
+        ExplorerClock? StatsClock = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -273,13 +274,16 @@ internal static class RunCommand
                     {
                         Threads = (int)threads,
                     },
+                    // Decision 372: the clock of Flecs' statistics, with the Explorer.
+                    "--stats-clock" when value == "wall" => options with { StatsClock = ExplorerClock.Wall },
+                    "--stats-clock" when value == "sim" => options with { StatsClock = ExplorerClock.Sim },
                     _ => null,
                 };
                 if (options is null)
                     return null;
             }
 
-            return options;
+            return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
         }
 
         /// <summary>The most threads <c>--threads</c> takes.</summary>

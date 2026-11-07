@@ -19,7 +19,7 @@ public sealed class ExplorerFrontTests
     {
         var world = new World();
         world.SealComponents();
-        return (world, ExplorerHttp.Open(world.OpenExplorer));
+        return (world, ExplorerHttp.Open(p => world.OpenExplorer(p)));
     }
 
     // Sends `request` as bytes, answering until its reply has come whole; the reply as text.

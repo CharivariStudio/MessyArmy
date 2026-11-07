@@ -19,9 +19,9 @@
     {
       "name": "clang-release",
       "inherits": "clang",
-      "displayName": "Clang, pinned, as `clang` but without Flecs' REST and HTTP code: what a release build ships (decision 363)",
+      "displayName": "Clang, pinned, as `clang` but what a release build ships: Flecs' core, OS layer and reflection only, stripped (decisions 363, 365 and 366)",
       "cacheVariables": {
-        "LOUM_EXPLORER": "OFF"
+        "LOUM_SHIPPED": "ON"
       }
     },
     {

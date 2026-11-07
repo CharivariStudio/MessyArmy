@@ -68,13 +68,22 @@ endif()
 add_library(flecs_objects OBJECT ${FLECS_DIR}/flecs.c)
 target_include_directories(flecs_objects PRIVATE ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
 
-# Decision 363: Flecs' REST server, behind the Explorer's front, and its HTTP code, in dev builds
-# only. A release build's library has neither (its preset, clang-release, turns this off): every
-# loum_ecs_explorer_* is LOUM_UNAVAILABLE there. flecs.h is read with the same switches everywhere.
-option(LOUM_EXPLORER "Keep Flecs' REST and HTTP code, for the Explorer (dev builds)" ON)
-if(NOT LOUM_EXPLORER)
+# What a release build ships (its preset, clang-release, turns this on; dev builds keep all of
+# Flecs for the Explorer). Decision 365: Flecs' core, its OS layer and reflection only, named
+# rather than removed, since Flecs' addons depend on each other; no REST, HTTP or statistics, so
+# every loum_ecs_explorer_* is LOUM_UNAVAILABLE there. flecs.h is read with the same switches
+# everywhere. Decision 366: no build machine's path in the library (Flecs' asserts name their
+# file), and, below, no symbol but the exports.
+option(LOUM_SHIPPED "Build the library a release ships: Flecs' core, OS layer and reflection, stripped" OFF)
+if(LOUM_SHIPPED)
   foreach(target loum_sources loum_test_sources flecs_objects)
-    target_compile_definitions(${target} PRIVATE FLECS_NO_REST FLECS_NO_HTTP)
+    target_compile_definitions(${target} PRIVATE FLECS_CUSTOM_BUILD FLECS_OS_API_IMPL FLECS_META)
+    if(NOT MSVC)
+      target_compile_options(${target} PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=)
+      if(LOUM_LLVM_DIR)   # the pinned toolchain's headers (libc++'s checks name theirs on Windows)
+        target_compile_options(${target} PRIVATE -ffile-prefix-map=${LOUM_LLVM_DIR}/=llvm/)
+      endif()
+    endif()
   endforeach()
 endif()
 
@@ -108,6 +117,17 @@ elseif(UNIX AND NOT APPLE)
   # process, which keeps its own (a DLL gets this by itself: it exports only LOUM_API).
   target_link_options(loum_native PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
   set_target_properties(loum_native PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
+endif()
+
+# Decision 366: a shipped library names none of our C++, every symbol but its exports stripped as
+# it links. A sim bug is reproduced from the player's save or replay on a dev build, which has
+# them all. An MSVC DLL keeps only its exports already, its .pdb not shipped.
+if(LOUM_SHIPPED)
+  if(APPLE)
+    target_link_options(loum_native PRIVATE -Wl,-x)
+  elseif(NOT MSVC)
+    target_link_options(loum_native PRIVATE -Wl,--strip-all)
+  endif()
 endif()
 
 # Coverage (the clang-coverage preset): Clang's source-based coverage on our sources only. Each

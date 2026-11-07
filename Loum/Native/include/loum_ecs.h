@@ -251,17 +251,23 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_next(loum_world world, uint64_
                                                        bool* more);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t query);
 
-/* The Flecs Explorer (decisions 261 and 357 to 363): a read-only window on the world, for
+/* The Flecs Explorer (decisions 261 and 357 to 367): a read-only window on the world, for
  * debugging. loum_ecs_explorer_open makes the world's Flecs REST server, which opens no socket:
  * Loum's own front (C#, decision 362) listens and hands each GET to loum_ecs_explorer_request. A
  * world serving already is LOUM_ALREADY_EXISTS. A release build has no REST server, nor Flecs'
- * HTTP code (decision 363): every loum_ecs_explorer_* is LOUM_UNAVAILABLE there, before anything
- * but the world's check. Opening, answering and closing aren't done while a loop runs (LOUM_ITERATING): the REST
- * server reads the world; copying a reply out is. Answering allocates; it is never part of a tick
- * (A1). Freeing the world closes it. */
+ * HTTP code or statistics (decisions 363 and 365): every loum_ecs_explorer_* is LOUM_UNAVAILABLE
+ * there, before anything but the world's check. Opening, answering, a frame's start and end and
+ * closing aren't done while a loop runs (LOUM_ITERATING): the REST server reads the world;
+ * copying a reply out is. Answering allocates; it is never part of a tick (A1). Freeing the world
+ * closes it. */
 #define LOUM_EXPLORER_MAX_REQUEST 8192   /* a request's target, in bytes */
 #define LOUM_EXPLORER_MAX_PARAMS 32      /* its '?', '&' and '=' in all: what Flecs' parser holds */
-LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_open(loum_world world);
+#define LOUM_EXPLORER_MAX_FRAME_US 1000000 /* a frame's length on sim time: a tick is at most a second */
+/* Starts serving. `frame_us` is the clock of Flecs' statistics' windows and timers (decisions 364
+ * and 372): 0 for the wall clock, Flecs measuring each frame; else every frame is that long, the
+ * sim's tick in microseconds, 1 to LOUM_EXPLORER_MAX_FRAME_US (LOUM_BAD_ARGUMENT otherwise). Ticks
+ * per second and frame time are measured on the wall clock either way. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_open(loum_world world, int32_t frame_us);
 /* Answers one GET. `request` (`request_length` bytes, 1 to LOUM_EXPLORER_MAX_REQUEST) is its target
  * as the client wrote it: "/" and a path, then its parameters, at most LOUM_EXPLORER_MAX_PARAMS of
  * '?', '&' and '=' in all, every byte printable ASCII but a space (LOUM_BAD_ARGUMENT otherwise).
@@ -274,7 +280,13 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_request(loum_world world, 
 /* Copies the last reply's body into `out` (`capacity` bytes, at least its length: LOUM_BAD_ARGUMENT
  * otherwise) and forgets it. None waiting is LOUM_NOT_FOUND. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_reply(loum_world world, char* out, int32_t capacity);
-/* Stops serving. A world not serving is LOUM_NOT_FOUND. */
+/* Flecs' statistics around a tick (decisions 358, 364 and 367): _frame_begin opens Flecs' frame,
+ * its length the time since the last one, on the wall clock; _frame_end runs Flecs' statistics
+ * systems and closes it, so its frame time is the tick's. A world not serving is LOUM_NOT_FOUND; a
+ * frame begun while one is open LOUM_ALREADY_EXISTS, one ended with none open LOUM_NOT_FOUND. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_frame_begin(loum_world world);
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_frame_end(loum_world world);
+/* Stops serving, a frame still open closed first. A world not serving is LOUM_NOT_FOUND. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_close(loum_world world);
 
 /* Reflection, so the Explorer shows a component's values field by field (decision 360). A type is

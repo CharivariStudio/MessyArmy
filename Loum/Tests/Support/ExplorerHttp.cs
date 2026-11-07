@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
@@ -80,6 +81,27 @@ internal static class ExplorerHttp
         var (code, body) = Send(port, HttpMethod.Get, path, answer);
         Assert.True(code == HttpStatusCode.OK, $"{path}: {code} {body}");
         return body;
+    }
+
+    /// <summary>The last average of statistic <paramref name="name"/> in a <c>/stats/world</c> reply (decision 358).</summary>
+    public static double LastAverage(string body, string name) => Averages(body, name)[^1];
+
+    /// <summary>How many of a window's slots hold a sample of <paramref name="name"/>: Flecs' timers fill them.</summary>
+    public static int Sampled(string body, string name) =>
+        Averages(body, name).AsValueEnumerable().Count(static average => average != 0);
+
+    private static double[] Averages(string body, string name)
+    {
+        var from = $"\"{name}\":{{\"avg\":[";
+        var at = body.IndexOf(from, StringComparison.Ordinal);
+        Assert.True(at >= 0, $"{name} in {body}");
+        return
+        [
+            .. body[(at + from.Length)..body.IndexOf(']', at)]
+                .Split(',')
+                .AsValueEnumerable()
+                .Select(static value => double.Parse(value, CultureInfo.InvariantCulture)),
+        ];
     }
 
     /// <summary>

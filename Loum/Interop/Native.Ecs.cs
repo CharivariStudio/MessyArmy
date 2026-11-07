@@ -223,7 +223,7 @@ internal static partial class Native
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_explorer_open(ulong world);
+    internal static partial LoumStatus loum_ecs_explorer_open(ulong world, int frameUs);
 
     /// <summary>Answers one GET, <paramref name="request"/> its target as the client wrote it (ASCII); its body waits for <see cref="ExplorerReply"/>.</summary>
     internal static LoumStatus ExplorerRequest(ulong world, ReadOnlySpan<byte> request, out int code, out int length) =>
@@ -247,6 +247,12 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_explorer_close(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_frame_begin(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_frame_end(ulong world);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, out ulong type);

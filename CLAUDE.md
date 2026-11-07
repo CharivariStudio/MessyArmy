@@ -65,14 +65,17 @@ below is under `Legacy/`. This file gets rewritten for the new layout once the c
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--explorer [27750]]` (decisions 157, 163, 178 and 182:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178 and 182:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
   that template's, its averages' zones among them;
   `--threads`, how many threads Loum's passes split over, 1 for none: the result is the same;
   `--explorer`, dev builds only, serves the Flecs Explorer read-only on 127.0.0.1 (decisions 261
-  and 357 to 361): open https://www.flecs.dev/explorer and connect it to localhost and the port;
+  and 357 to 368): open https://www.flecs.dev/explorer and connect it to localhost and the port;
+  its statistics pane shows ticks per second, the tick's time and the world's counts, its windows
+  on the wall clock, or on sim time with `--stats-clock sim` (decision 372), frozen once the run
+  stops ticking;
   the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C. Every
   component shows field by field, every bitset by its bits' names, companions as
   `factions::orc::companion`, stats as `stats::hunger::value`; in its query box, a name's colons

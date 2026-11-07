@@ -14,6 +14,7 @@
 
 #include "flecs.h"
 
+#include "explorer.hpp"
 #include "loum_ecs.h"
 #include "status.hpp"
 #include "world_state.hpp"
@@ -57,8 +58,11 @@ private:
     struct Fini {
         void operator()(ecs_world_t* world) const noexcept {
             if (has_state(*world)) {
-                state_of(*world).explorer.reset();        // its server reads the world: it stops first
-                state_of(*world).loops.end_all(*world);   // loops end before their world
+                WorldState& state = state_of(*world);
+                const bool framing = state.explorer && state.explorer->framing();
+                state.explorer.reset();                             // its server reads the world: it stops first
+                state.loops.end_all(*world);                        // loops end before their world
+                if (framing) { Explorer::abandon_frame(*world); }   // O5: a failed tick's frame ends too
             }
             ecs_fini(world);
         }

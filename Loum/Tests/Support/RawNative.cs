@@ -147,7 +147,7 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_ecs_explorer_open(ulong world);
+    internal static partial LoumStatus loum_ecs_explorer_open(ulong world, int frameUs);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_explorer_request(
@@ -163,6 +163,12 @@ internal static unsafe partial class RawNative
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_explorer_close(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_frame_begin(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_frame_end(ulong world);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, ulong* type);

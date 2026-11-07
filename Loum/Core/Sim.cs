@@ -40,6 +40,7 @@ public sealed class Sim : IDisposable
 #if LOUM_NAMES
     private readonly GameDefinition _game; // its components described when the Explorer first serves (decision 360)
     private bool _described; // S1: reflection is Flecs' state, kept with the world
+    private readonly int _tickMicroseconds; // a tick's length, for Flecs' statistics on sim time (decision 372)
 #endif
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
@@ -86,6 +87,7 @@ public sealed class Sim : IDisposable
         _seed = seed;
 #if LOUM_NAMES
         _game = data.Game;
+        _tickMicroseconds = 1_000_000 / data.TicksPerSecond;
 #endif
         _world = new World();
         try
@@ -324,6 +326,22 @@ public sealed class Sim : IDisposable
     public void Step()
     {
         Claim();
+        // Decisions 358 and 364: while serving, Flecs' statistics around the tick, its frame time
+        // the tick's. Outside the faulting try, as answering is: a frame's error leaves the sim
+        // whole. A faulting tick leaves its frame open, which closing the Explorer closes.
+        var framed = _world.Serving;
+        if (framed)
+        {
+            try
+            {
+                _world.BeginFrame();
+            }
+            catch
+            {
+                Release();
+                throw;
+            }
+        }
         try
         {
             var tick = new Tick(++Tick);
@@ -342,6 +360,8 @@ public sealed class Sim : IDisposable
         }
         try
         {
+            if (framed)
+                _world.EndFrame();
             if (_world.Serving)
                 _world.AnswerExplorer(); // decision 357: between this tick and the next; its error leaves the tick whole
         }
@@ -358,10 +378,11 @@ public sealed class Sim : IDisposable
     /// Serves the Flecs Explorer, opened at flecs.dev/explorer, on 127.0.0.1:<paramref name="port"/>
     /// (decisions 261 and 357 to 361): read-only, every component shown field by field and every
     /// bitset by its bits' names. Each <see cref="Step"/> answers its requests at its end, and
-    /// <see cref="AnswerExplorer"/> between ticks, while the sim waits. Dev builds only: a release
-    /// build opens no port.
+    /// <see cref="AnswerExplorer"/> between ticks, while the sim waits. Flecs' statistics' windows
+    /// turn on <paramref name="clock"/> (decisions 364 and 372). Dev builds only: a release build
+    /// opens no port.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The port isn't 1 to 65535.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The port isn't 1 to 65535, or the clock isn't one of <see cref="ExplorerClock"/>'s.</exception>
     /// <exception cref="InvalidOperationException">The sim serves already, or the port can't be listened on.</exception>
     /// <exception cref="NotSupportedException">A release build: the Explorer is a dev build's.</exception>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -369,11 +390,27 @@ public sealed class Sim : IDisposable
         "CA1822",
         Justification = "The sim's in every build; a release build compiles its body out, leaving nothing of the instance."
     )]
-    public void ServeExplorer(int port = ExplorerPort)
+    public void ServeExplorer(int port = ExplorerPort, ExplorerClock clock = ExplorerClock.Wall)
     {
 #if LOUM_NAMES
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(port, ushort.MaxValue);
+        var frame = clock switch
+        {
+            ExplorerClock.Wall => 0, // Flecs measures each frame
+            // 0 would be the wall clock: a tick under a microsecond can't be timed (decision 372).
+            ExplorerClock.Sim when _tickMicroseconds == 0 => throw new ArgumentOutOfRangeException(
+                nameof(clock),
+                clock,
+                "This data's tick is under a microsecond: sim time can't time Flecs' frames."
+            ),
+            ExplorerClock.Sim => _tickMicroseconds,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(clock),
+                clock,
+                "The Explorer's clock is the wall's or the sim's."
+            ),
+        };
         Claim();
         try
         {
@@ -386,14 +423,14 @@ public sealed class Sim : IDisposable
                 _content.DescribeBits(_world);
                 _described = true;
             }
-            _world.OpenExplorer(port);
+            _world.OpenExplorer(port, frame);
         }
         finally
         {
             Release();
         }
 #else
-        _ = port;
+        _ = (port, clock);
         throw new NotSupportedException("The Explorer is a dev build's (decision 357): a release build opens no port.");
 #endif
     }

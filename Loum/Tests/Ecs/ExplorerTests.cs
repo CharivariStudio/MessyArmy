@@ -71,7 +71,7 @@ public sealed class ExplorerTests
         );
         world.Set(probe, new Shy { Value = 3 });
         world.Describe<Gauge>(GaugeFields);
-        var port = ExplorerHttp.Open(world.OpenExplorer);
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
 
         var body = ExplorerHttp.Get(port, ExplorerHttp.Entity(probe.Id), world.AnswerExplorer);
 
@@ -100,7 +100,7 @@ public sealed class ExplorerTests
         // Flecs decodes a path and its values before the front sees them: the GET handed on is
         // encoded again, so a query's spaces, commas and brackets arrive whole.
         using var world = NewWorld();
-        var port = ExplorerHttp.Open(world.OpenExplorer);
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
 
         var body = ExplorerHttp.Get(
             port,
@@ -112,10 +112,7 @@ public sealed class ExplorerTests
     }
 
     [Theory]
-    // Decision 359: only what reads. `stats/` reads a module the world doesn't import (Flecs
-    // would crash on it), the commands' capture writes the world through a GET.
-    [InlineData("/stats/world")]
-    [InlineData("/stats/pipeline")]
+    // Decision 359: only what reads. The commands' capture writes the world through a GET.
     [InlineData("/commands/capture")]
     [InlineData("/commands/frame/1")]
     [InlineData("/nothing")]
@@ -125,7 +122,7 @@ public sealed class ExplorerTests
         var probe = world.CreateEntity();
         world.Set(probe, new Gauge { Value = 4 });
         world.Describe<Gauge>(GaugeFields);
-        var port = ExplorerHttp.Open(world.OpenExplorer);
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
 
         var (code, body) = ExplorerHttp.Send(port, HttpMethod.Get, path, world.AnswerExplorer);
 
@@ -149,8 +146,8 @@ public sealed class ExplorerTests
         var two = second.CreateEntity();
         first.Set(one, new Gauge { Value = 1 });
         second.Set(two, new Gauge { Value = 2 });
-        var a = ExplorerHttp.Open(first.OpenExplorer);
-        var b = ExplorerHttp.Open(second.OpenExplorer);
+        var a = ExplorerHttp.Open(p => first.OpenExplorer(p));
+        var b = ExplorerHttp.Open(p => second.OpenExplorer(p));
 
         Assert.Contains(
             "\"Value\":1,",
@@ -193,12 +190,72 @@ public sealed class ExplorerTests
     }
 
     [Fact]
+    public void A_serving_world_shows_flecs_statistics_of_its_frames_on_the_wall_clock()
+    {
+        // Decisions 358, 364 and 367: the module is the world's from its creation, so it's read
+        // before any frame; its systems run in each frame, timed on the wall clock.
+        using var world = NewWorld();
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
+        var before = ExplorerHttp.Get(port, "/stats/world", world.AnswerExplorer);
+
+        for (var frame = 0; frame < 20; frame++)
+        {
+            world.BeginFrame();
+            Thread.Sleep(3); // a tick's work
+            world.EndFrame();
+        }
+        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
+        var pipeline = ExplorerHttp.Get(port, "/stats/pipeline?name=all", world.AnswerExplorer);
+        var (code, _) = ExplorerHttp.Send(port, HttpMethod.Get, "/stats/world?period=1y", world.AnswerExplorer);
+
+        Assert.Contains("\"entities.count\":{\"avg\":[0,", before, StringComparison.Ordinal);
+        Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 0, stats);
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.frame_time"), 0.0029, 1.0); // the frame's own time
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0); // frames 3 ms apart
+        // Decision 364: the window's 60 slots turn on the wall clock, so 20 frames of about 3 ms
+        // fill a few; at a sim's 1/20 s a frame, they'd be 1 s and fill them all.
+        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 1, 45);
+        Assert.Contains(
+            "\"name\":\"flecs.stats.WorldStats.Monitor1s\",\"disabled\":false",
+            pipeline,
+            StringComparison.Ordinal
+        );
+        // Decision 368: the pipeline monitor, which allocates every frame, is off.
+        Assert.DoesNotContain("flecs.stats.PipelineStats", pipeline, StringComparison.Ordinal); // a system off isn't listed
+        Assert.Equal(HttpStatusCode.BadRequest, code);
+    }
+
+    [Fact]
+    public void A_world_serving_on_sim_time_turns_its_windows_by_the_frame()
+    {
+        // Decision 372: every frame a 1/20 s tick long, whatever it takes; its time and the
+        // frames per second are still measured on the wall clock.
+        using var world = NewWorld();
+        Assert.Throws<ArgumentOutOfRangeException>(() => world.OpenExplorer(ExplorerHttp.FreePort(), -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            world.OpenExplorer(ExplorerHttp.FreePort(), Native.ExplorerMaxFrameUs + 1)
+        );
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p, 50_000));
+
+        for (var frame = 0; frame < 20; frame++)
+        {
+            world.BeginFrame();
+            Thread.Sleep(3);
+            world.EndFrame();
+        }
+        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
+
+        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 55, 60); // 20 frames of 1/20 s: the whole second
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0);
+    }
+
+    [Fact]
     public void A_flag_of_a_reflection_type_lives_as_long_as_its_world()
     {
         // Flecs makes each flag a child of its type, which the structs using the type point into.
         using var world = NewWorld();
         _ = world.DescribeBits("Probe::Kept", ["calm"]);
-        var port = ExplorerHttp.Open(world.OpenExplorer);
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
 
         var flag = Number(
             ExplorerHttp.Get(port, "/entity/Probe::Kept/calm?entity_id=true", world.AnswerExplorer),
@@ -217,6 +274,47 @@ public sealed class ExplorerTests
         return ulong.Parse(rest[..rest.IndexOfAnyExceptInRange('0', '9')], CultureInfo.InvariantCulture);
     }
 #endif
+
+    [Fact]
+    public void The_native_side_frames_a_serving_world_outside_its_loops()
+    {
+        using var world = NewWorld();
+        var handle = world.Handle;
+#if LOUM_EXPLORER
+        Assert.Equal(LoumStatus.NotFound, RawNative.loum_ecs_explorer_frame_begin(handle)); // not serving
+        Assert.Equal(LoumStatus.NotFound, RawNative.loum_ecs_explorer_frame_end(handle));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_open(handle, 0));
+        Assert.Equal(LoumStatus.NotFound, RawNative.loum_ecs_explorer_frame_end(handle)); // none open
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_frame_begin(handle));
+        Assert.Equal(LoumStatus.AlreadyExists, RawNative.loum_ecs_explorer_frame_begin(handle));
+        world.Set(world.CreateEntity(), new Gauge { Value = 1 });
+        using var query = world.Query().With<Gauge>(Access.Read).Build();
+        LoumStatus ending = default;
+        foreach (var _ in query)
+            ending = RawNative.loum_ecs_explorer_frame_end(handle);
+        Assert.Equal(LoumStatus.Iterating, ending); // Flecs' systems read the world
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_frame_end(handle));
+        LoumStatus beginning = default;
+        foreach (var _ in query)
+            beginning = RawNative.loum_ecs_explorer_frame_begin(handle);
+        Assert.Equal(LoumStatus.Iterating, beginning);
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_frame_begin(handle));
+        LoumStatus closing = default;
+        foreach (var _ in query)
+            closing = RawNative.loum_ecs_explorer_close(handle);
+        Assert.Equal(LoumStatus.Iterating, closing); // its frame stays open
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_close(handle)); // its frame closed first
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_open(handle, 0));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_frame_begin(handle));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_frame_end(handle));
+#else
+        // Decision 365: no statistics in a release build's library.
+        Assert.Equal(LoumStatus.Unavailable, RawNative.loum_ecs_explorer_frame_begin(handle));
+        Assert.Equal(LoumStatus.Unavailable, RawNative.loum_ecs_explorer_frame_end(handle));
+#endif
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_explorer_frame_begin(0));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_explorer_frame_end(0));
+    }
 
     [Fact]
     public unsafe void The_native_side_answers_a_valid_get_of_a_world_serving_outside_its_loops()
@@ -258,10 +356,15 @@ public sealed class ExplorerTests
         Assert.Equal(LoumStatus.NotFound, Request("/world"));
         Assert.Equal(LoumStatus.NotFound, RawNative.loum_ecs_explorer_close(handle));
 #endif
-        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_explorer_open(0));
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_explorer_open(0, 0));
 #if LOUM_EXPLORER
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_open(handle));
-        Assert.Equal(LoumStatus.AlreadyExists, RawNative.loum_ecs_explorer_open(handle));
+        // Decision 372: a frame on sim time is 1 µs to a second long.
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_explorer_open(handle, -1));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_explorer_open(handle, Native.ExplorerMaxFrameUs + 1));
+#endif
+#if LOUM_EXPLORER
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_open(handle, 0));
+        Assert.Equal(LoumStatus.AlreadyExists, RawNative.loum_ecs_explorer_open(handle, 0));
         Assert.Equal(LoumStatus.NotFound, Reply([])); // nothing asked yet
         string[] bad =
         [
@@ -279,7 +382,7 @@ public sealed class ExplorerTests
             Request("/query?" + string.Join("&", ValueEnumerable.Range(0, 16).Select(static i => $"k{i}=v")))
         ); // 32 marks: whole
         Assert.Equal(LoumStatus.Ok, Request("/" + new string('a', Native.ExplorerMaxRequest - 1))); // as long as it may be
-        Assert.Equal(LoumStatus.Ok, Request("/stats/world"));
+        Assert.Equal(LoumStatus.Ok, Request("/commands/capture"));
         Assert.Equal(404, code);
         Assert.Equal(LoumStatus.BadArgument, Reply(new byte[length - 1])); // too small: kept
         var body = new byte[length];
@@ -303,7 +406,7 @@ public sealed class ExplorerTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_explorer_close(handle));
         LoumStatus opening = default;
         foreach (var _ in query)
-            opening = RawNative.loum_ecs_explorer_open(handle);
+            opening = RawNative.loum_ecs_explorer_open(handle, 0);
         Assert.Equal(LoumStatus.Iterating, opening); // Flecs writes its build info onto the world
         Assert.Equal(LoumStatus.BadWorld, Request("/world", 0));
 #else
@@ -311,7 +414,7 @@ public sealed class ExplorerTests
         Assert.Equal(LoumStatus.Unavailable, Reply([]));
         Assert.Equal(LoumStatus.Unavailable, Request("/world"));
         Assert.Equal(LoumStatus.Unavailable, RawNative.loum_ecs_explorer_close(handle));
-        Assert.Equal(LoumStatus.Unavailable, RawNative.loum_ecs_explorer_open(handle));
+        Assert.Equal(LoumStatus.Unavailable, RawNative.loum_ecs_explorer_open(handle, 0));
         Assert.Throws<NotSupportedException>(() => world.OpenExplorer(ExplorerHttp.FreePort()));
 #endif
     }

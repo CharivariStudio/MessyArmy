@@ -898,12 +898,13 @@ auto loum_ecs_iter_end(loum_world handle, std::uint64_t query) -> loum_status {
     });
 }
 
-auto loum_ecs_explorer_open(loum_world handle) -> loum_status {
+auto loum_ecs_explorer_open(loum_world handle, std::int32_t frame_us) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
+        if (!in_range(frame_us, 0, LOUM_EXPLORER_MAX_FRAME_US)) { return Status::bad_argument; }
         if (state.explorer) { return Status::already_exists; }
         if (state.loops.any()) { return Status::iterating; }   // Flecs writes its build info onto the world
-        return loum::ecs::Explorer::open(world, state.explorer);
+        return loum::ecs::Explorer::open(world, frame_us, state.explorer);
     });
 }
 
@@ -940,11 +941,32 @@ auto loum_ecs_explorer_reply(loum_world handle, char* out, std::int32_t capacity
     });
 }
 
+auto loum_ecs_explorer_frame_begin(loum_world handle) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 365
+        if (!state.explorer) { return Status::not_found; }
+        if (state.loops.any()) { return Status::iterating; }
+        return state.explorer->begin_frame(world);
+    });
+}
+
+auto loum_ecs_explorer_frame_end(loum_world handle) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 365
+        if (!state.explorer) { return Status::not_found; }
+        if (state.loops.any()) { return Status::iterating; }   // Flecs' systems read the world
+        return state.explorer->end_frame(world);
+    });
+}
+
 auto loum_ecs_explorer_close(loum_world handle) -> loum_status {
-    return with_world(handle, [&](const ecs_world_t& /*world*/, WorldState& state) -> Status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
         if (!state.explorer) { return Status::not_found; }
         if (state.loops.any()) { return Status::iterating; }
+        if (state.explorer->framing()) {
+            if (const Status status = state.explorer->end_frame(world); status != Status::ok) { return status; }
+        }
         state.explorer.reset();
         return Status::ok;
     });

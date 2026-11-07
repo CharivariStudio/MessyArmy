@@ -5,6 +5,7 @@ using Loum.Tests.Support;
 #if LOUM_NAMES && LOUM_EXPLORER
 using System.Net;
 using System.Net.Sockets;
+using Loum.Interop;
 #endif
 
 namespace Loum.Tests.Core;
@@ -80,7 +81,7 @@ public sealed class SimExplorerTests
         sim.Step();
         Calm(sim, 5_000); // tense: a stack of `scarred`
         sim.Step();
-        var port = ExplorerHttp.Open(sim.ServeExplorer);
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
         var unit = Units(sim)[0];
 
         var body = ExplorerHttp.Get(port, ExplorerHttp.Entity(unit.Id), sim.AnswerExplorer);
@@ -116,7 +117,7 @@ public sealed class SimExplorerTests
         // escaped in Flecs' query language, which reads `::` as nothing it knows.
         using var served = New(grunts: 40, threads);
         using var plain = New(grunts: 40, threads);
-        var port = ExplorerHttp.Open(served.ServeExplorer);
+        var port = ExplorerHttp.Open(p => served.ServeExplorer(p));
         foreach (var sim in new[] { served, plain })
         {
             for (var tick = 0; tick < 60; tick++)
@@ -167,7 +168,7 @@ public sealed class SimExplorerTests
                 )
         );
         using var sim = new Sim(7, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1), 1);
-        var port = ExplorerHttp.Open(sim.ServeExplorer);
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
 
         var orc = View(ExplorerHttp.Get(port, "/entity/factions::orc::companion?values=true", sim.AnswerExplorer));
         var grunt = View(ExplorerHttp.Get(port, "/entity/units::grunt::companion?values=true", sim.AnswerExplorer));
@@ -206,7 +207,7 @@ public sealed class SimExplorerTests
                 )
         );
         using var sim = new Sim(7, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1), 1);
-        var port = ExplorerHttp.Open(sim.ServeExplorer);
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
 
         var body = ExplorerHttp.Get(port, ExplorerHttp.Entity(Units(sim)[0].Id), sim.AnswerExplorer);
 
@@ -218,7 +219,7 @@ public sealed class SimExplorerTests
     {
         // Decision 357: a runner that only ticks still answers, between this tick and the next.
         using var sim = New();
-        var port = ExplorerHttp.Open(sim.ServeExplorer);
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
 
         var (code, body) = ExplorerHttp.Send(port, HttpMethod.Get, "/entity/units::grunt", sim.Step);
 
@@ -244,13 +245,100 @@ public sealed class SimExplorerTests
             taken.Stop();
         }
 
-        var other = ExplorerHttp.Open(sim.ServeExplorer); // described on the first try: not again
+        var other = ExplorerHttp.Open(p => sim.ServeExplorer(p)); // described on the first try: not again
 
         Assert.Contains(
             "\"Loum::Core::SimId\":{\"Value\":1}",
             ExplorerHttp.Get(other, ExplorerHttp.Entity(Units(sim)[0].Id), sim.AnswerExplorer),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public void A_serving_sims_ticks_are_flecs_frames()
+    {
+        // Decisions 358 and 364: each tick of a serving sim is one of Flecs' frames, on the wall
+        // clock; a sim not serving runs none.
+        using var sim = New(grunts: 10);
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
+        for (var tick = 0; tick < 40; tick++)
+        {
+            sim.Step();
+            Thread.Sleep(3);
+        }
+
+        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", sim.AnswerExplorer);
+
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0); // ticks 3 ms apart
+        Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 10, stats);
+    }
+
+    [Fact]
+    public void A_sim_on_sim_time_turns_flecs_windows_by_its_ticks()
+    {
+        // Decision 372: each tick is 1/20 s of the data's, whatever it takes.
+        using var sim = New(grunts: 10);
+        Assert.Throws<ArgumentOutOfRangeException>(() => sim.ServeExplorer(ExplorerHttp.FreePort(), (ExplorerClock)7));
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p, ExplorerClock.Sim));
+        for (var tick = 0; tick < 20; tick++)
+        {
+            sim.Step();
+            Thread.Sleep(3);
+        }
+
+        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", sim.AnswerExplorer);
+
+        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 55, 60); // 20 ticks: the whole second
+    }
+
+    [Fact]
+    public void A_tick_under_a_microsecond_cant_time_flecs_frames()
+    {
+        // Decision 372: 0 µs would read as the wall clock, so sim time is refused rather than lost.
+        var data = TestSims.Load(
+            Text.Replace("ticks_per_second: 20", "ticks_per_second: 2000000", StringComparison.Ordinal)
+                .Replace("every: 2s", "every: 1s", StringComparison.Ordinal)
+        );
+        using var sim = new Sim(7, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1), 1);
+
+        var refused = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            sim.ServeExplorer(ExplorerHttp.FreePort(), ExplorerClock.Sim)
+        );
+
+        Assert.Contains("under a microsecond", refused.Message, StringComparison.Ordinal);
+        Assert.False(sim.Serving);
+    }
+
+    [Fact]
+    public void A_serving_sim_whose_tick_fails_is_disposed_all_the_same()
+    {
+        // The failed tick leaves Flecs' frame open: freeing the world with it is fine.
+        using var sim = New();
+        sim.Add(static _ => new Thrower());
+        _ = ExplorerHttp.Open(p => sim.ServeExplorer(p));
+
+        Assert.Throws<TimeoutException>(sim.Step);
+    }
+
+    [Fact]
+    public void A_frame_that_cant_open_leaves_the_sim_whole()
+    {
+        // A frame's error isn't the tick's: the sim isn't faulted, and ticks once the frame can open.
+        using var sim = New();
+        _ = ExplorerHttp.Open(p => sim.ServeExplorer(p));
+        sim.World.BeginFrame(); // a frame open already: the tick's can't be
+
+        Assert.Throws<LoumNativeException>(sim.Step);
+        Assert.Equal(0, sim.Tick);
+
+        sim.World.EndFrame();
+        sim.Step();
+        Assert.Equal(1, sim.Tick);
+    }
+
+    private sealed class Thrower : ISystem
+    {
+        public void Run(in Tick tick) => throw new TimeoutException("a system failed");
     }
 
     [Fact]

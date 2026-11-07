@@ -120,6 +120,47 @@ public class AllocationTests
         AllocationGuard.AssertNone(sim.Step, times: 200);
     }
 
+#if LOUM_NAMES && LOUM_EXPLORER
+    [Fact]
+    public void A_served_sim_step_allocates_nothing_once_flecs_statistics_have_their_windows()
+    {
+        // Decision 358: while serving, Flecs' statistics run around each tick. Their windows are
+        // made in the first second; a tick after that, a window's turn included, allocates nothing.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                walker:
+                  is: orc
+                  traits:
+                    vitals:
+                      stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("walker"), 1_000)
+        );
+        _ = ExplorerHttp.Open(p => sim.ServeExplorer(p));
+        var warm = System.Diagnostics.Stopwatch.StartNew();
+        while (warm.Elapsed < TimeSpan.FromSeconds(1.2))
+            sim.Step(); // past the first second: every window made
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                sim.Step();
+                Thread.Sleep(4); // a second and more of ticks: a window turns
+            },
+            times: 300
+        );
+    }
+#endif
+
     [Fact]
     public void A_sim_step_with_gauges_allocates_nothing()
     {

@@ -122,8 +122,9 @@ jobs:
         run: dotnet test Messy.slnx
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
-      # Both runs above load an optimised native library (`clang`, and `clang-release` without
-      # Flecs' REST and HTTP code, decision 363), where Flecs' own asserts are compiled out and only
+      # Both runs above load an optimised native library (`clang`, and `clang-release`, what a
+      # release ships: Flecs' core, OS layer and reflection, stripped, decisions 363, 365 and 366),
+      # where Flecs' own asserts are compiled out and only
       # our checks guard it. This one loads the debug one: a call our checks let through but Flecs
       # rejects aborts the run.
       - name: Test, native debug (Flecs asserts on)

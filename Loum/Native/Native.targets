@@ -14,7 +14,9 @@
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">loum_native.dll</LoumNativeFile>
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('Linux'))">loum_native.so</LoumNativeFile>
     <LoumNativeFile Condition="$([MSBuild]::IsOSPlatform('OSX'))">loum_native.dylib</LoumNativeFile>
-    <!-- What the configure step was run with; a change (a toolchain bump) reconfigures from scratch. -->
+    <!-- What the configure step was run with; a change (a toolchain bump, a preset's settings: the
+         presets' hash joins it in LoumBuildNative) reconfigures from scratch, since CMake reads a
+         preset's cache variables only then. -->
     <_LoumNativeConfig>$(LoumCMake)|$(LoumNinja)|$(LoumLlvmDir)</_LoumNativeConfig>
     <_LoumNativeConfigStamp>$(LoumNativeBuildDir)/.loum-configured</_LoumNativeConfigStamp>
     <_LoumNativeHint Condition="$([MSBuild]::IsOSPlatform('Linux'))"> On Linux, clang also needs the system's C library and libstdc++: ./setup.sh checks them and names the packages for your distro.</_LoumNativeHint>
@@ -63,19 +65,25 @@
 
   <Target Name="LoumBuildNative" BeforeTargets="CoreCompile" DependsOnTargets="LoumFetchToolchain;LoumLinkTools"
           Condition="'$(LoumBuildNative)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+    <GetFileHash Files="$(LoumNativeSourceDir)CMakePresets.json">
+      <Output TaskParameter="Hash" PropertyName="_LoumPresetsHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_LoumNativeConfigNow>$(_LoumNativeConfig)|$(_LoumPresetsHash)</_LoumNativeConfigNow>
+    </PropertyGroup>
     <ReadLinesFromFile File="$(_LoumNativeConfigStamp)" Condition="Exists('$(_LoumNativeConfigStamp)')">
       <Output TaskParameter="Lines" PropertyName="_LoumNativeConfigured" />
     </ReadLinesFromFile>
 
-    <Exec Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfig)'"
+    <Exec Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfigNow)'"
           Command="&quot;$(LoumCMake)&quot; --preset $(LoumNativePreset) --fresh -DLOUM_LLVM_DIR=&quot;$(LoumLlvmDir)&quot; -DCMAKE_MAKE_PROGRAM=&quot;$(LoumNinja)&quot;"
           WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">
       <Output TaskParameter="ExitCode" PropertyName="_LoumConfigureExit" />
     </Exec>
     <Error Condition="'$(_LoumConfigureExit)' != '' and '$(_LoumConfigureExit)' != '0'"
            Text="loum_native: configuring the '$(LoumNativePreset)' preset failed (see CMake's output above).$(_LoumNativeHint)" />
-    <WriteLinesToFile Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfig)'"
-                      File="$(_LoumNativeConfigStamp)" Lines="$(_LoumNativeConfig)" Overwrite="true" />
+    <WriteLinesToFile Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfigNow)'"
+                      File="$(_LoumNativeConfigStamp)" Lines="$(_LoumNativeConfigNow)" Overwrite="true" />
 
     <Exec Command="&quot;$(LoumCMake)&quot; --build --preset $(LoumNativePreset)"
           WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">

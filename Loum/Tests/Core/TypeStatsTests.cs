@@ -157,6 +157,19 @@ public sealed class TypeStatsTests
     }
 
     [Fact]
+    public void A_types_own_stat_tuned_in_its_shared_block_bakes_to_the_same_data()
+    {
+        // Decisions 288 and 334: orc's `shared` tunes `morale`, which the builder takes as the load does.
+        var loaded = Load();
+        var baked = BakeTests.Baked(loaded);
+
+        Assert.Equal(loaded.Dump(), baked.Dump());
+        using var sim = New(baked);
+        sim.Step();
+        Assert.Equal(6_600, Own(sim, baked));
+    }
+
+    [Fact]
     public void A_types_own_stat_decays_within_its_limits()
     {
         var data = Load((" DECAY", ", decay: { amount: 10, every: 1s }"));

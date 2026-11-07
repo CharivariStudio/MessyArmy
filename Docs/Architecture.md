@@ -2199,6 +2199,15 @@ back into C# everywhere.
   Built in e1-2a: the count's store, for named traits first (decision 349): `Loum::Stacks`, a
   `(Stacks, source)` pair in Flecs' `DontFragment` storage (decision 259), its source a line and a
   trait (decision 350). The permanent modifier's hidden line traits come with e1-2b.
+  Built in e1-2b: each `add: { stat, flat | percent }` line of the hooks is a hidden trait after
+  the thresholds' (`TraitBits.FirstLine`, numbered in the hooks' order by `SimContent`), holding
+  its one modifier (`AddModifier.Modifier`); the line compiles as an `add` of it, with one source,
+  so e1-2a's store, passing down, sums and listing count it (decision 351: only effects give it,
+  so once per stack). The tables an effect's trait indexes (sources, caps, reach) run by trait bit.
+  Nothing names it, so nothing takes it back. A save holds its bit and its `(Stacks, source)` pair,
+  the source keyed by its line (decision 340). Tested by `PermanentModifierTests`, and a tick of
+  1,000 units gaining stacks of two lines allocates nothing (`AllocationTests`, 1 and 4 threads).
+  Every line's bit is among what effects give, so its stat is summed in play wherever it lands.
 - **Traits have no limit: the data's in a bitmap sized by the bake, invented ones in shared sets**
   (decided 2026-11-05, decision 254; replaces decision 225; reviewed after the Flecs audit and
   confirmed, decision 262). Every trait the data declares (named, zones', thresholds', and each
@@ -3921,6 +3930,8 @@ back into C# everywhere.
   alone first (built with no user, against decisions 259 and 260).
   Built in e1-2a: the binding's sparse components and stacks of named traits (decisions 350 to
   352); e1-2b follows.
+  Built in e1-2b: the permanent modifier (decisions 253, 355 and 356). Its two lines in `GD.yaml`
+  (orc's `on_die`, the troll's `on_used`) wait for their events, so its tests use a test event.
 - **A stack count belongs to a line and a trait** (decided 2026-11-07, decision 350; e1-2a's second
   question; amends decision 265's key). An entity's stacks are `(Stacks, source)` pairs, a source
   being one effect line and one trait it gives: made at load for each `add: { traits }` line and
@@ -4008,6 +4019,23 @@ back into C# everywhere.
   what else holds it; the trait lists note a trait whose stacks counting there reach its cap
   (`SimContent.Capped`), a type's own list counting its chain's above it unlisted: its whole passes
   the cap only then. Tested by `StacksTests`.
+- **A permanent modifier's line has no cap** (decided 2026-11-07, decision 355; e1-2b's first
+  question; follows decision 264's "without it, stacks are unbounded"). `add: { stat, flat |
+  percent }` is the short form for an uncapped effect: each application counts once more, forever.
+  A capped effect is a named trait with `stacks: N`, as the famine scar is (decision 352), which
+  also gives the list a name: `on_die: [ add: { traits: [vengeance], scope: faction } ]` with
+  `vengeance: { stacks: 10, modifiers: [ { stat: combatant.attack, flat: 1 } ] }`. No word is added.
+  Set aside: an optional `stacks: N` on the line (the word in a second place) and one required on
+  every line, as decision 211 requires of a grants block (the safest, the wordiest).
+  Built in e1-2b: a line's cap is 0, none (`HookTable.Caps`, by trait bit).
+- **A permanent modifier is listed as a held modifier** (decided 2026-11-07, decision 356; e1-2b's
+  second question). `run --unit` and `--template` show it in the form the trait tree gives a
+  `modifiers` line, with its count and its sources: `modifiers: { stat: combatant.attack, flat: 1 }
+  ×3  on_die ×3, held by orc (factions)`. What the unit holds is a modifier, written as the list
+  writes every other; the source keeps "per death" visible. Set aside: the effect line as written
+  (`add: ...`, an action shown as held) and its sum (`combatant.attack +3`, hiding each death's +1).
+  Built in e1-2b: `GameData.ModifierLine`, from `SimContent`'s effect lines. Tested by
+  `PermanentModifierTests`.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

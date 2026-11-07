@@ -646,10 +646,14 @@ units:
   once the faction's are gone. A `remove` takes every stack. `run --unit` shows `famine_scar ×3
   on_enter_starving ×3`: how many, and from which hooks; `famine_scar ×4 (at most 5)` when the
   stacks kept are more than count.
+- **A permanent modifier counts once per add, forever.** `add: { stat: combatant.attack, flat: 1,
+  scope: faction }` in orc's `on_die` makes every orc one stronger per death, with no cap: to
+  cap it, give a named trait with `stacks: N` instead (`add: { traits: [vengeance] }`), which
+  also gives the list a name. `run --unit` shows it as the modifier held, with its count and
+  sources: `modifiers: { stat: combatant.attack, flat: 1 } ×3  on_die ×3, held by orc (factions)`.
+  Nothing takes it back.
 - **Not in the game yet:** the game's own events (`on_die`, `on_shit`, `on_harvested`, ...) and its
-  verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented. A
-  permanent modifier (`add: { stat: happiness.value.max, flat: -1 }`) comes with stacks: read and
-  checked, listed as not implemented for now.
+  verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented.
 - `traits units.goblin` lists each hook with its effects below it; a level above's `shared` hook
   is marked `replaced`, since it fires on that type, not on the goblin. `run --events` lists each
   effect that applied, after the tick's zone changes: `tick 1  unit 1  add: { stat:

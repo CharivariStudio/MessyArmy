@@ -55,7 +55,7 @@ internal sealed class TypeWhiles
     /// <param name="Companions">Every companion, in the data's order: the views' order.</param>
     /// <param name="Chains">Each companion's chain, as places in <paramref name="Companions"/>, its own first.</param>
     /// <param name="Named">Each companion's traits its <c>shared</c> blocks include by name (decision 346), <paramref name="OwnWords"/> each.</param>
-    /// <param name="Reach">By named trait, <paramref name="OwnWords"/> each: it with what it includes.</param>
+    /// <param name="Reach">By trait an effect can give, a named one or a permanent modifier's line (decision 253), <paramref name="OwnWords"/> each: it with what it includes.</param>
     /// <param name="Present">Each companion's <c>shared</c> blocks' <c>while</c>s, <paramref name="HoldsWords"/> each, by type bit.</param>
     /// <param name="Carried">By named trait, <paramref name="HoldsWords"/> each: the <c>while</c>s it carries that run on a type.</param>
     /// <param name="Steps">By type bit: the condition on a type; null where it never holds there.</param>

@@ -624,7 +624,7 @@ internal sealed class WhileService : ISystem, IPartJob
         private readonly ulong[] _every; // every slot: a spawned unit's first evaluation
         private readonly ulong[] _zones; // every zone's and threshold's trait: the bits the threshold pass sets
         private readonly ulong[] _reach; // by trait bit, Own.Words each: a zone's trait and what it includes
-        private readonly ulong[] _named; // by named trait, Own.Words each: it and what it includes (decision 348)
+        private readonly ulong[] _named; // by trait an effect can give, Own.Words each: it and what it includes (decisions 253 and 348)
         private readonly ulong[] _traits; // every trait's bit: not Seen's last, which says it was evaluated
         private readonly ulong[] _read; // every trait some `while` reads: a flip of one is a chain's next step
         private readonly bool _includes; // a zone's trait includes another: a unit's bits made whole on each visit
@@ -687,10 +687,10 @@ internal sealed class WhileService : ISystem, IPartJob
             }
             _zones = new ulong[own];
             _reach = new ulong[bits.TraitCount * own];
-            _named = named ?? new ulong[bits.NamedCount * own];
+            _named = named ?? new ulong[bits.TraitCount * own];
             if (named is null)
             {
-                for (var trait = 0; trait < bits.NamedCount; trait++)
+                for (var trait = 0; trait < bits.TraitCount; trait++)
                     TraitBits.Set(_named.AsSpan(trait * own, own), trait); // a bare world's: each trait alone
             }
             _traits = new ulong[own];
@@ -702,8 +702,8 @@ internal sealed class WhileService : ISystem, IPartJob
                     TraitBits.Set(_read, trait);
             }
             // A threshold's hidden trait (decision 217) is the threshold pass's as a zone's is: kept
-            // whole, including nothing.
-            for (var trait = bits.NamedCount; trait < bits.TraitCount; trait++)
+            // whole, including nothing. A permanent modifier's (decision 253) comes from effects.
+            for (var trait = bits.NamedCount; trait < bits.FirstLine; trait++)
             {
                 TraitBits.Set(_zones, trait);
                 TraitBits.Set(_reach.AsSpan(trait * own, own), trait);

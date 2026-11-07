@@ -25,6 +25,7 @@ internal sealed class SimContent
     private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
     private readonly List<(ThresholdKey Key, Stat Path, bool Units, bool Templates)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
+    private readonly List<Effect<AddModifier>> _modifierLines; // each permanent modifier's line, its hidden trait's bit FirstLine + its place (decision 253)
     private readonly Dictionary<(Entity Prefab, Entity Stat), int> _starts = []; // each linked stat's start on a prefab whose units can gain it; looked up only (D2)
 
     private SimContent(GameData data, TraitBits bits, Companions companions)
@@ -36,6 +37,26 @@ internal sealed class SimContent
         _firstEntry = FirstEntries(data);
         _sectionNumber = SectionNumbers(data);
         _thresholdKeys = ThresholdKeys(data);
+        _modifierLines = ModifierLines(data);
+    }
+
+    // Decision 253: every permanent modifier's line the hooks write, in BuildHooks' order (D2), each
+    // a hidden trait after the thresholds', holding its one modifier.
+    private static List<Effect<AddModifier>> ModifierLines(GameData data)
+    {
+        var lines = new List<Effect<AddModifier>>();
+        foreach (var (_, _, block, _) in data.HookBlocks())
+        {
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect is Effect<AddModifier> line)
+                        lines.Add(line);
+                }
+            }
+        }
+        return lines;
     }
 
     // A threshold as the data writes it: its stat, by trait and key, which side, its bound and margin in sim units.
@@ -136,7 +157,8 @@ internal sealed class SimContent
             whiles,
             ThresholdKeys(data).Count,
             SectionNumbers(data).Count,
-            LinkedOf(data).Count
+            LinkedOf(data).Count,
+            ModifierLines(data).Count
         );
     }
 
@@ -363,10 +385,13 @@ internal sealed class SimContent
                         }
                 ),
         ];
-        if (bits.TraitCount != bits.NamedCount + content._thresholdKeys.Count)
+        if (
+            bits.FirstLine != bits.NamedCount + content._thresholdKeys.Count
+            || bits.TraitCount != bits.FirstLine + content._modifierLines.Count
+        )
         {
             throw new ArgumentException(
-                $"The bits hold {bits.TraitCount - bits.NamedCount} threshold(s), the data {content._thresholdKeys.Count}: register them with RegisterBits on this data.",
+                $"The bits hold {bits.FirstLine - bits.NamedCount} threshold(s) and {bits.TraitCount - bits.FirstLine} permanent modifier(s), the data {content._thresholdKeys.Count} and {content._modifierLines.Count}: register them with RegisterBits on this data.",
                 nameof(bits)
             );
         }
@@ -376,7 +401,11 @@ internal sealed class SimContent
         [
             .. ValueEnumerable
                 .Range(0, bits.TraitCount)
-                .Select(t => content.Sums(ModifiersOf(data.OwnTraitsOf(typeof(TraitEntry), t)))),
+                .Select(t =>
+                    t >= bits.FirstLine
+                        ? content.Sums([content._modifierLines[t - bits.FirstLine].Data.Modifier]) // decision 253: its line's one
+                        : content.Sums(ModifiersOf(data.OwnTraitsOf(typeof(TraitEntry), t)))
+                ),
         ];
         foreach (var table in data.Tables)
         {
@@ -504,7 +533,7 @@ internal sealed class SimContent
                     all.Add(effect);
                     hookOf.Add($"{Hook.Prefix}{hook.Event}");
                     compiled.Add(effect);
-                    if (written.StatNamed is { } stat)
+                    if (written is Effect<AddAmount> && written.StatNamed is { } stat)
                         typeStats.Add(stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
                 }
                 if (!shared)
@@ -558,14 +587,19 @@ internal sealed class SimContent
             TypeStats = [.. typeStats.AsValueEnumerable().Select(s => keys[s])],
             SourcesOf = SourcesOf(all),
             SourceHooks = SourceHooks(all, hookOf),
-            Caps = [.. ValueEnumerable.Range(0, Bits.NamedCount).Select(t => (int)(_data.TraitCap(t) ?? 0))],
+            Caps =
+            [
+                .. ValueEnumerable
+                    .Range(0, Bits.TraitCount)
+                    .Select(t => t < Bits.NamedCount ? (int)(_data.TraitCap(t) ?? 0) : 0), // decision 355: a line has none
+            ],
         };
     }
 
-    // By named trait, as SourcesOf: each source's hook as written.
+    // By trait bit, as SourcesOf: each source's hook as written.
     private string[][] SourceHooks(List<CompiledEffect> effects, List<string> hookOf)
     {
-        var hooks = new List<string>[Bits.NamedCount];
+        var hooks = new List<string>[Bits.TraitCount];
         for (var t = 0; t < hooks.Length; t++)
             hooks[t] = [];
         foreach (var effect in effects)
@@ -576,10 +610,11 @@ internal sealed class SimContent
         return [.. hooks.AsValueEnumerable().Select(static h => h.ToArray())];
     }
 
-    // Decision 350: by named trait, the sources of the effects adding it, in the effects' order.
+    // Decision 350: by trait bit, the sources of the effects adding it, in the effects' order: a
+    // named trait's, or a permanent modifier's line's, its own (decision 253).
     private Entity[][] SourcesOf(List<CompiledEffect> effects)
     {
-        var sources = new List<Entity>[Bits.NamedCount];
+        var sources = new List<Entity>[Bits.TraitCount];
         for (var t = 0; t < sources.Length; t++)
             sources[t] = [];
         foreach (var effect in effects)
@@ -619,6 +654,8 @@ internal sealed class SimContent
                 Array.Empty<int>()
             ),
             { TraitsAdded: { } added } => (EffectKind.AddTraits, Entity.None, 0L, 0L, BitsOf(added)),
+            // Decision 253: a permanent modifier adds its line's hidden trait, a stack each time.
+            Effect<AddModifier> modifier => (EffectKind.AddTraits, Entity.None, 0L, 0L, [LineBit(modifier)]),
             { TraitsRemoved: { } removed } => (EffectKind.RemoveTraits, Entity.None, 0L, 0L, BitsOf(removed)),
             _ => throw new InvalidOperationException(
                 $"`{effect.Text(_data)}` is of a form the effects pass doesn't run: only what runs is kept (decision 337)."
@@ -643,6 +680,19 @@ internal sealed class SimContent
             SimRandom.StreamOf(line),
             effect.Text(_data)
         );
+    }
+
+    // Decision 253: a permanent modifier's line's hidden trait, numbered with the bits (ModifierLines).
+    private int LineBit(Effect<AddModifier> line)
+    {
+        var at = _modifierLines.IndexOf(line);
+        if (at < 0)
+        {
+            throw new InvalidOperationException(
+                $"`{line.Text(_data)}` wasn't numbered with the bits: the hooks changed after RegisterBits read them."
+            );
+        }
+        return Bits.FirstLine + at;
     }
 
     // A traits' effect's traits, by bit: a named trait's bit is its index (TraitBits).
@@ -779,14 +829,17 @@ internal sealed class SimContent
 
     // Decisions 287 and 331 to 333: what each companion holds from its blocks, the `while`s running
     // on it and where they read, what they grant, and the sums of what passes down.
-    // Each named trait with what it includes, Own's words each: what an entity holds of a trait an
-    // effect gave it, or of a `shared` include (decisions 346 and 348).
+    // Each trait an effect can give with what it includes, by bit, Own's words each: what an entity
+    // holds of a trait an effect gave it, or of a `shared` include (decisions 346 and 348); a
+    // permanent modifier's line its own alone (decision 253), a threshold's nothing.
     private ulong[] BuildNamedReach()
     {
         var own = Bits.Own.Words;
-        var reach = new ulong[Bits.NamedCount * own];
+        var reach = new ulong[Bits.TraitCount * own];
         for (var t = 0; t < Bits.NamedCount; t++)
             Reach(t, reach.AsSpan(t * own, own));
+        for (var t = Bits.FirstLine; t < Bits.TraitCount; t++)
+            TraitBits.Set(reach.AsSpan(t * own, own), t);
         return reach;
     }
 
@@ -797,6 +850,8 @@ internal sealed class SimContent
         var given = new ulong[Bits.Own.Words];
         foreach (var trait in _data.AddedInPlay())
             TraitBits.Set(given, trait);
+        for (var t = Bits.FirstLine; t < Bits.TraitCount; t++)
+            TraitBits.Set(given, t); // decision 253: a permanent modifier's, wherever it lands, its stat summed in play for a type's too
         return given;
     }
 
@@ -1593,7 +1648,10 @@ internal sealed class SimContent
             sources.Add($"{Hooks!.SourceHooks[trait][i]} ×{count}"); // !: a source comes with the hooks
         }
         var source = sources.Count == 0 ? $"effect{held}" : $"{string.Join(", ", sources)}{held}";
-        var line = _data.GrantedLine(trait, [source]);
+        var line =
+            trait >= Bits.FirstLine
+                ? _data.ModifierLine(_modifierLines[trait - Bits.FirstLine], [source]) // decision 356
+                : _data.GrantedLine(trait, [source]);
         stacked.Add((lines.Count, trait, total));
         lines.Add(total > 1 ? line with { Text = $"{line.Text} ×{total}" } : line);
     }

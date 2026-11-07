@@ -928,8 +928,8 @@ public sealed class GameData
                 return true;
             diagnostics.NotImplemented(
                 effect.At,
-                $"{effect.Shape.Form} ({effect.Shape.Later})",
-                $"{effect.Shape.Form} isn't implemented yet: it comes with {effect.Shape.Later} (decision 337). This effect is left out"
+                $"{effect.Shape.Form} ({EffectShape.Later})",
+                $"{effect.Shape.Form} isn't implemented yet: it comes with {EffectShape.Later} (decision 337). This effect is left out"
             );
             return false;
         }
@@ -2907,7 +2907,8 @@ public sealed class GameData
 
         // A block's `add: { traits }` at the type its holder reaches: a type holder's own when
         // unscoped, else the level at the scope; a unit's unscoped adds are its own (AddedTo), its
-        // scoped ones at its level. True when a type gained something new.
+        // scoped ones at its level; a permanent modifier's the same, its line's hidden trait no
+        // named one (decision 253). True when a type gained something new.
         bool GainAt(TraitsData block, Holder holder, bool unit)
         {
             var any = false;
@@ -2915,13 +2916,15 @@ public sealed class GameData
             {
                 foreach (var effect in hook.Effects)
                 {
-                    if (effect.TraitsAdded is not { } traits)
+                    if (effect.TraitsAdded is null && effect is not Effect<AddModifier>)
                         continue;
                     if (unit && effect.Scope.Kind == WhileScope.ScopeKind.Self)
                         continue;
                     if (TemplateAt(holder, effect.Scope) is not { } type)
                         continue; // a level its chain lacks (decision 241): nothing there
                     TypesGain = true;
+                    if (effect.TraitsAdded is not { } traits)
+                        continue;
                     foreach (var id in traits)
                         any |= Gain(type, id.Index);
                 }
@@ -3886,6 +3889,13 @@ public sealed class GameData
             .SelectMany(static g => g.Traits.Includes)
             .Select(static include => include.Trait)
             .ToArray();
+
+    /// <summary>
+    /// A permanent modifier's line as a trait list shows it held (decision 356), in the form a
+    /// <c>modifiers</c> line takes, <c>modifiers: { stat: combatant.attack, flat: 1 }</c>, with its sources.
+    /// </summary>
+    internal TraitLine ModifierLine(Effect<AddModifier> line, IEnumerable<string> sources) =>
+        new(ModifiersText((line.Data.Modifier, line.Written, line.At)), string.Join("; ", sources), [], false);
 
     /// <summary>
     /// A trait a unit holds through <c>while</c>s (decision 219): its key once, its sources

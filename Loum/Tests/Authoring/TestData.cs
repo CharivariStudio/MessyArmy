@@ -278,3 +278,12 @@ public readonly record struct Poked(Entity Target) : IHookEvent
     /// <summary>The entity poked.</summary>
     public Entity Subject => Target;
 }
+
+// A game's own effect form (decision 337): read and checked, left to the game's system, never run
+// by Loum's effects pass, so reported new and left out.
+[EffectData("shout")]
+public partial struct Shout
+{
+    [Count(Min = 1)]
+    public long Times;
+}

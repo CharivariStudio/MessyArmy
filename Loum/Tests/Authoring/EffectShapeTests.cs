@@ -101,12 +101,8 @@ public sealed class EffectShapeTests
         var calm = builder.Stat(stats[0]);
         var add = new AddAmount { Stat = calm, Amount = Amount.Of(100) };
 
-        // A form not run yet (decision 337), a required field not written, a chance past 100.
-        Assert.Throws<ArgumentException>(() =>
-            builder.Effect(
-                new AddModifier { Stat = builder.StatPath(calm, StatPart.Value), Amount = new(AmountKind.Flat, 100) }
-            )
-        );
+        // A game's form, not Loum's to run (decision 337), a required field not written, a chance past 100.
+        Assert.Throws<ArgumentException>(() => builder.Effect(new Shout { Times = 1 }));
         Assert.Throws<ArgumentException>(() => builder.Effect(add, 0x1UL, WhileScope.Self, 100));
         Assert.Throws<ArgumentOutOfRangeException>(() => builder.Effect(add, 0x3UL, WhileScope.Self, 150));
         var effect = builder.Effect(add);

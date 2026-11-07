@@ -15,7 +15,8 @@ namespace Loum.Core;
 /// chain, which <c>is</c> reads, then one bit per section whose own block its chain holds
 /// (decision 285), carrying that block's <c>while</c>s. A named trait's bit is its index among the
 /// data's named traits; a threshold's hidden trait (decision 217) follows them, from
-/// <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its number. With linked
+/// <see cref="NamedCount"/>, then a permanent modifier's line's (decision 253), from
+/// <see cref="FirstLine"/>; an entry's is <see cref="TraitCount"/> plus its number. With linked
 /// stats (decision 305), <see cref="Started"/> on each unit too, one bit per linked stat. Made
 /// before the world's components are sealed.
 /// </summary>
@@ -29,6 +30,7 @@ internal sealed class TraitBits
     /// <param name="thresholds">How many distinct thresholds the data's <c>while</c>s read: hidden traits after the named ones.</param>
     /// <param name="sections">How many sections have prefabs: one bit each after the entries' (decision 285).</param>
     /// <param name="linked">How many stats a trait gained in play declares (decision 305): one bit each in <see cref="Started"/>, none without.</param>
+    /// <param name="lines">How many permanent modifiers' lines the data's hooks write (decision 253): hidden traits after the thresholds'.</param>
     public TraitBits(
         World world,
         int traits,
@@ -36,7 +38,8 @@ internal sealed class TraitBits
         int whiles,
         int thresholds = 0,
         int sections = 0,
-        int linked = 0
+        int linked = 0,
+        int lines = 0
     )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(traits);
@@ -45,8 +48,11 @@ internal sealed class TraitBits
         ArgumentOutOfRangeException.ThrowIfNegative(thresholds);
         ArgumentOutOfRangeException.ThrowIfNegative(sections);
         ArgumentOutOfRangeException.ThrowIfNegative(linked);
+        ArgumentOutOfRangeException.ThrowIfNegative(lines);
         NamedCount = traits;
         traits += thresholds;
+        FirstLine = traits;
+        traits += lines;
         TraitCount = traits;
         EntryCount = entries;
         SectionCount = sections;
@@ -80,9 +86,13 @@ internal sealed class TraitBits
 
     /// <summary>
     /// The bits of <see cref="Own"/>: the named traits, then each threshold's hidden trait, set by
-    /// the threshold pass (decision 217) and never shown.
+    /// the threshold pass (decision 217) and never shown, then each permanent modifier's line's,
+    /// given by effects (decision 253).
     /// </summary>
     public int TraitCount { get; }
+
+    /// <summary>The first permanent modifier's line's bit (decision 253): the thresholds' end; <see cref="TraitCount"/> with none.</summary>
+    public int FirstLine { get; }
 
     /// <summary>How many entries have a prefab: the bits of <see cref="Template"/> after its traits'.</summary>
     public int EntryCount { get; }

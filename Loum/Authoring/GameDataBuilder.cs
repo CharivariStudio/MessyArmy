@@ -427,7 +427,7 @@ public sealed class GameDataBuilder
         if (!shape.Runs)
         {
             throw new ArgumentException(
-                $"{shape.Form} isn't run yet: it comes with {shape.Later} (decision 337), as the loader leaves it out.",
+                $"{shape.Form} isn't run yet: it comes with {EffectShape.Later} (decision 337), as the loader leaves it out.",
                 nameof(value)
             );
         }

@@ -371,9 +371,9 @@ public sealed class HooksTests
     )]
     [InlineData(
         " GRUNT ",
-        ", on_enter_raging: [ add: { stat: grit.value, flat: 1 } ] ",
+        ", on_enter_raging: [ shout: { times: 2 } ] ",
         Severity.New,
-        "`add: { stat, flat | percent }` isn't implemented yet: it comes with e1-2, decision 253 (decision 337)"
+        "`shout: { times }` isn't implemented yet: it comes with its system (decision 337)"
     )]
     // Every effect's own: a chance a whole percent, a range in order.
     [InlineData(
@@ -680,14 +680,15 @@ public sealed class HooksTests
         var text = Written()
             .Replace(
                 "fiery: { on_enter_raging: [ add: { stat: grit.value, amount: 5 } ] }",
-                "fiery: { on_enter_raging: [ add: { stat: grit.value, flat: 1 } ] }",
+                "fiery: { on_enter_raging: [ shout: { times: 2 } ] }",
                 StringComparison.Ordinal
             );
         var load = Loaded(text);
 
         Assert.Contains(
             load.Diagnostics,
-            static d => d.Severity == Severity.New && d.Message.Contains("comes with e1-2", StringComparison.Ordinal)
+            static d =>
+                d.Severity == Severity.New && d.Message.Contains("comes with its system", StringComparison.Ordinal)
         );
         using var sim = New(load.Data!); // !: no error
         sim.Step();

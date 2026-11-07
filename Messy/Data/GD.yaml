@@ -248,7 +248,10 @@
 #                                    camp storage; relation: a faction id or `chosen` (the issuer
 #                                    of the option picked instead)
 #     add: Modifier                  { stat, flat } or { stat, percent }: a permanent modifier,
-#                                    stacked like any other. Works on every stat.
+#                                    stacked like any other. Works on every stat. Each add is one
+#                                    more, never capped (decisions 253 and 355): a named trait with
+#                                    `stacks: N` is the capped form. At a type (its `scope`), the
+#                                    type's own: every unit below holds it.
 #     add: { traits: [ids] }         gives named traits, held until an effect removes them, whatever
 #                                    else gives them (decision 348). At a type (in `shared`, or a
 #                                    type's `scope`), the type's own: every unit below holds them.

@@ -52,15 +52,16 @@ internal sealed class HookTable
     public required Entity[] TypeStats { get; init; }
 
     /// <summary>
-    /// By named trait: the sources an entity counts its stacks from (decision 350), one per
-    /// <c>add: { traits }</c> line naming it, in the effects' order; empty for a trait no effect adds.
+    /// By trait bit: the sources an entity counts its stacks from (decision 350), one per
+    /// <c>add: { traits }</c> line naming it, in the effects' order, a permanent modifier's line its
+    /// one (decision 253); empty for a trait no effect adds.
     /// </summary>
     public required Entity[][] SourcesOf { get; init; }
 
-    /// <summary>By named trait, as <see cref="SourcesOf"/>: each source's hook as written, <c>on_enter_starving</c>, for what's shown.</summary>
+    /// <summary>By trait bit, as <see cref="SourcesOf"/>: each source's hook as written, <c>on_enter_starving</c>, for what's shown.</summary>
     public required string[][] SourceHooks { get; init; }
 
-    /// <summary>By named trait: its <c>stacks</c> cap (decision 264), 0 for none.</summary>
+    /// <summary>By trait bit: its <c>stacks</c> cap (decision 264), 0 for none, a permanent modifier's line's among them (decision 355).</summary>
     public required int[] Caps { get; init; }
 }
 

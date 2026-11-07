@@ -650,6 +650,61 @@ public class AllocationTests
         Assert.Equal(1_000 * 4_100L, Total()); // serene again after the 11 guarded swings
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)]
+    public void A_tick_where_a_thousand_units_gain_permanent_modifiers_allocates_nothing(int threads, int rowsPerWorker)
+    {
+        // Decision 253: every sage swings between serene and tense each tick; entering serene, it
+        // gains a permanent +1 of its own and gives orc +0.01, a stack more of each line every time.
+        // Once each has happened, the pairs and buffers grown.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions:
+              types:
+                orc: { is: brute, traits: {} }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70 } } }, on_enter_serene: [ add: { stat: grit.value, flat: 1 }, add: { stat: grit.value, flat: 0.01, scope: faction } ] } }
+            traits:
+              types:
+                calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+                grit: { stats: { value: { start: 20, max: 100000 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        var calm = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("calm", "value")));
+        sim.Add(setup => new Swing(setup, calm));
+        for (var tick = 0; tick < 20; tick++)
+            sim.Step(); // ten swings each way: every pair and buffer at its size
+        var grit = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("grit", "value")));
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        long Total()
+        {
+            long total = 0;
+            foreach (var chunk in units)
+            {
+                foreach (var unit in chunk.Entities)
+                    total += sim.World.GetStat(unit, grit).Value;
+            }
+            return total;
+        }
+        sim.Step();
+        var tense = Total();
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+
+        Assert.Equal(tense + (1_000L * 6 * (100 + 1_000)), Total()); // the 11 guarded swings enter serene 6 times: its own +1, orc's +10 each
+    }
+
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
         private readonly Loum.Core.EventReader<Loum.Core.TemplateZoneChanged> _changes =

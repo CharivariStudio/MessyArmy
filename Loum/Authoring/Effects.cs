@@ -129,13 +129,17 @@ public abstract class EffectShape
 
     /// <summary>
     /// True for a form Loum's effects pass runs (decision 337: the one-shot <c>add</c> since e1-1a,
-    /// the named traits' <c>add</c> and <c>remove</c> since e1-1b); any other is read, checked and
-    /// reported new.
+    /// the named traits' <c>add</c> and <c>remove</c> since e1-1b, the permanent modifier since
+    /// e1-2b); any other, a game's, is read, checked and reported new.
     /// </summary>
-    internal bool Runs => Type == typeof(AddAmount) || Type == typeof(AddTraits) || Type == typeof(RemoveTraits);
+    internal bool Runs =>
+        Type == typeof(AddAmount)
+        || Type == typeof(AddTraits)
+        || Type == typeof(RemoveTraits)
+        || Type == typeof(AddModifier);
 
-    /// <summary>What a form not run yet waits for, in messages: its step.</summary>
-    internal string Later => Type == typeof(AddModifier) ? "e1-2, decision 253" : "its system";
+    /// <summary>What a form not run yet waits for, in messages: a game's form, its system.</summary>
+    internal const string Later = "its system";
 
     /// <summary>
     /// True when <paramref name="keys"/>, an effect's written keys less <c>scope</c> and
@@ -271,7 +275,13 @@ internal sealed class Effect<T>(
 
     private EffectShape<T> Typed { get; } = shape;
 
-    internal override Stat? StatNamed => _data is AddAmount amount ? amount.Stat : null; // what runs (decision 337)
+    internal override Stat? StatNamed =>
+        _data switch // what runs (decision 337)
+        {
+            AddAmount amount => amount.Stat,
+            AddModifier modifier => modifier.Stat.Stat,
+            _ => null,
+        };
 
     internal override IdList<TraitEntry>? TraitsAdded => _data is AddTraits add ? add.Traits : null;
 
@@ -408,8 +418,10 @@ public partial struct AddAmount
 }
 
 /// <summary>
-/// The permanent modifier (decision 253): <c>add: { stat: combatant.attack, flat: 1 }</c>. Read and
-/// checked now; it runs with e1-2 (decision 337), each line a data trait counted on its holders.
+/// The permanent modifier (decision 253): <c>add: { stat: combatant.attack, flat: 1 }</c>, each line
+/// a hidden trait holding this one modifier, each application one more stack of it on the subject,
+/// or at its scope's level (decision 272), never capped (decision 355) and never taken back: nothing
+/// names it.
 /// </summary>
 [EffectData("add")]
 public partial struct AddModifier
@@ -419,6 +431,9 @@ public partial struct AddModifier
 
     /// <summary>How much: <c>flat</c> or <c>percent</c>, one of them.</summary>
     public Choice<AmountKind, long> Amount;
+
+    /// <summary>The modifier its line's hidden trait holds, as a <c>modifiers</c> line writes it (the same fields).</summary>
+    internal readonly ModifierData Modifier => new() { Stat = Stat, Amount = Amount };
 }
 
 /// <summary>

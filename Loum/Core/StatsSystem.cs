@@ -156,11 +156,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
             }
             var (effective, low, high, valueFlat, valuePercent) = last;
             // Every number fits an int: SetStat bounds the base by Limits.Bound (decision 151).
-            acc[i] = (int)(
-                every[i] == 0
-                    ? Phase(effective, ids.IsEmpty ? default : ids[i]) // the first time: where in the cycle this unit starts
-                    : Rescaled(acc[i], every[i], effective.Every) // the rate changed: the same place in it
-            );
+            acc[i] = (int)Remainder(acc[i], every[i], effective, ids.IsEmpty ? default : ids[i]);
             q[i] = (int)effective.Q;
             r[i] = (int)effective.R;
             every[i] = (int)effective.Every;
@@ -250,6 +246,17 @@ internal sealed class StatsSystem : ISystem, IPartJob
     /// </summary>
     internal static long Phase(EffectiveRate rate, SimId id) =>
         (long)((Int128)rate.R * (id.Value % rate.Every) % rate.Every);
+
+    /// <summary>
+    /// A unit's remainder once its rate is <paramref name="rate"/>, from <paramref name="acc"/> out
+    /// of its period so far, <paramref name="from"/> (decisions 143 and 145): the phase the first
+    /// time (a period of 0, never computed) or after a period of 1, where there was no place in a
+    /// cycle to keep (a whole rate, 0 among them, reduces to it, and its remainder is always 0:
+    /// rescaled, every unit would start the new cycle at 0, identical units losing their points
+    /// together for good); else the same place in the new cycle.
+    /// </summary>
+    internal static long Remainder(long acc, long from, EffectiveRate rate, SimId id) =>
+        from <= 1 ? Phase(rate, id) : Rescaled(acc, from, rate.Every);
 
     /// <summary>A remainder out of <paramref name="from"/> moved to the same fraction of <paramref name="to"/>.</summary>
     internal static long Rescaled(long acc, long from, long to) => from == to ? acc : (long)((Int128)acc * to / from);

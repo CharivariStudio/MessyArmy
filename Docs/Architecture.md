@@ -856,7 +856,9 @@ back into C# everywhere.
   still reaches saves. With a rate per lane, decision 143's chunk-wide `c` becomes a running
   remainder in `Bounded` (`Value`, `Acc`): `Acc += R`, and past `Every` it loses `Every` and the
   unit one more point; the same decrements, division-free; the phase is `Acc`'s first value, from
-  `SimId`, and a rate change rescales it once (`Acc × new Every / old Every`). Measured at 1M
+  `SimId`, and a rate change rescales it once (`Acc × new Every / old Every`), except from a
+  period of 1, a whole rate's (0 among them), whose remainder is always 0: there the phase is
+  taken again, else identical units would leave it in step for good. Measured at 1M
   units: 1.1 ms per need against 0.18 ms for one shared rate (memory-bound, 56 bytes a unit
   against 16), identical results for equal rates; narrower fields can come later behind the same
   tests. Sketched in the needs slice's notes, to settle in their own questions: how a unit is
@@ -873,7 +875,8 @@ back into C# everywhere.
   every prefab, so each instance starts marked whatever spawned it, and a load does too
   (`Effective` isn't saved). The modifier service marks by setting the byte and counting; the
   stats system returns at once when the count is 0 (most ticks), otherwise makes one pass over the
-  bytes, recomputes the units marked (the first time: `Acc` from `SimId`'s phase; after: rescaled)
+  bytes, recomputes the units marked (the first time and after a period of 1: `Acc` from
+  `SimId`'s phase; after another: rescaled)
   and clears them. Marking every goblin for a faction's research is one pass writing bytes; no
   unit changes table. Set aside: a Flecs tag (a unit moves tables when marked and again when
   cleared, every component copied: 2M row moves for 1M goblins, and tables split for no gameplay

@@ -280,6 +280,17 @@ public sealed class StatsTests
         Assert.Equal(7, StatsSystem.Rescaled(7, 9, 9));
     }
 
+    [Fact]
+    public void A_remainder_is_the_phase_the_first_time_and_after_a_whole_rate_else_rescaled()
+    {
+        var quarter = StatsSystem.Effective(new Rate(1, 4)); // (0, 1, 4)
+
+        Assert.Equal(3, StatsSystem.Remainder(0, 0, quarter, new SimId(3))); // first time: the phase
+        Assert.Equal(3, StatsSystem.Remainder(0, 1, quarter, new SimId(3))); // from a whole rate: the phase again
+        Assert.Equal(2, StatsSystem.Remainder(1, 2, quarter, new SimId(3))); // half way stays half way
+        Assert.Equal(0, StatsSystem.Remainder(3, 4, StatsSystem.Effective(Rate.Never), new SimId(3))); // to a whole rate: 0
+    }
+
     // The plain math the decay is checked against: one unit, one tick, in longs, no tricks.
     private static void Oracle(ref long value, ref long acc, long q, long r, long every, long min, long max)
     {

@@ -48,6 +48,14 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_entity_new(ulong world, ulong* entity);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_entity_new_named(
+        ulong world,
+        byte* name,
+        int nameLength,
+        ulong* entity
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_delete(ulong world, ulong entity);
 
     [LibraryImport(LoumNative.Library)]
@@ -137,4 +145,52 @@ internal static unsafe partial class RawNative
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_open(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_request(
+        ulong world,
+        byte* request,
+        int requestLength,
+        int* code,
+        int* length
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_reply(ulong world, byte* into, int capacity);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_close(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, ulong* type);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_meta_bits(
+        ulong world,
+        byte* name,
+        int nameLength,
+        byte* names,
+        int namesLength,
+        int* nameLengths,
+        int count,
+        ulong* type
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_meta_struct(
+        ulong world,
+        ulong component,
+        byte* name,
+        int nameLength,
+        byte* names,
+        int namesLength,
+        int* nameLengths,
+        ulong* types,
+        int* counts,
+        int count,
+        ulong* type
+    );
 }

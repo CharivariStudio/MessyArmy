@@ -275,6 +275,8 @@ public class NativeSignatureTests
         ["void *"] = p => p.ParameterType == typeof(Span<byte>),
         ["const loum_term *"] = p => p.ParameterType == typeof(ReadOnlySpan<LoumTerm>),
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakeByRefType() && !p.IsOut,
+        ["const int32_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<int>),
+        ["const uint64_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<ulong>),
     };
 
     // C type -> the raw mirror's pointer type.
@@ -294,6 +296,8 @@ public class NativeSignatureTests
         ["void *"] = p => p.ParameterType == typeof(void).MakePointerType(),
         ["const loum_term *"] = p => p.ParameterType == typeof(LoumTerm).MakePointerType(),
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakePointerType(),
+        ["const int32_t *"] = p => p.ParameterType == typeof(int).MakePointerType(),
+        ["const uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
     };
 
     private static readonly Dictionary<string, Type> Returns = new()

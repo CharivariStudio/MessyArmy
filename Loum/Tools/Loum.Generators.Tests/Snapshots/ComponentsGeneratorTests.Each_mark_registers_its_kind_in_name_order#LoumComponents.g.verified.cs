@@ -19,5 +19,16 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Speed>(world, global::Loum.Ecs.ComponentKind.Fixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Stacks>(world, global::Loum.Ecs.ComponentKind.Sparse);
         }
+
+        /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>
+        public static void Describe(global::Loum.Ecs.World world)
+        {
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Holder.Timer>(world, [new("Ticks", global::Loum.Ecs.FieldKind.I32)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Morale>(world, [new("Bonus", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Needs.NeedLimits>(world, [new("Min", global::Loum.Ecs.FieldKind.I64), new("Max", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Needs.NeedValue>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Speed>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Stacks>(world, [new("Count", global::Loum.Ecs.FieldKind.I32)]);
+        }
     }
 }

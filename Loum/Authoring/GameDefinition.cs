@@ -19,16 +19,24 @@ namespace Loum.Authoring;
 public sealed class GameDefinition
 {
     private readonly Action<World> _registerComponents;
+    private readonly Action<World> _describeComponents;
 
     /// <summary>One assembly's declarations and components; built by generated code.</summary>
     /// <param name="origin">The generated class holding this definition (<c>LoumGame</c>), which baked content names; null when combined.</param>
+    /// <param name="describeComponents">Describes the components' fields for the Explorer (decision 360): <c>LoumComponents.Describe</c>; none when null.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public GameDefinition(DataShapes shapes, Action<World> registerComponents, Type? origin = null)
+    public GameDefinition(
+        DataShapes shapes,
+        Action<World> registerComponents,
+        Type? origin = null,
+        Action<World>? describeComponents = null
+    )
     {
         ArgumentNullException.ThrowIfNull(shapes);
         ArgumentNullException.ThrowIfNull(registerComponents);
         Shapes = shapes;
         _registerComponents = registerComponents;
+        _describeComponents = describeComponents ?? (static _ => { });
         Origin = origin;
     }
 
@@ -40,6 +48,9 @@ public sealed class GameDefinition
 
     /// <summary>Registers the game's components in a sim's world, once, before its prefabs are built.</summary>
     internal void RegisterComponents(World world) => _registerComponents(world);
+
+    /// <summary>Describes the game's components' fields to a world's reflection, once, when it starts serving the Explorer (decision 360).</summary>
+    internal void DescribeComponents(World world) => _describeComponents(world);
 
     /// <summary>A game spread over several assemblies: their declarations combined, their components registered in order.</summary>
     /// <exception cref="ArgumentException">Two declarations share a key (see <see cref="DataShapes.Combine"/>).</exception>
@@ -55,6 +66,12 @@ public sealed class GameDefinition
             {
                 foreach (var part in all)
                     part.RegisterComponents(world);
+            },
+            null,
+            world =>
+            {
+                foreach (var part in all)
+                    part.DescribeComponents(world);
             }
         );
     }

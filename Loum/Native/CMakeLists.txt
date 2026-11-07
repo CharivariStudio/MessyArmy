@@ -23,6 +23,7 @@ add_library(loum_sources OBJECT
   src/ecs/iterations.cpp
   src/ecs/links.cpp
   src/ecs/world_state.cpp
+  src/ecs/explorer.cpp
   src/ecs/loum_ecs.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
@@ -66,6 +67,16 @@ endif()
 # Flecs, compiled once for the library and the tests.
 add_library(flecs_objects OBJECT ${FLECS_DIR}/flecs.c)
 target_include_directories(flecs_objects PRIVATE ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
+
+# Decision 363: Flecs' REST server, behind the Explorer's front, and its HTTP code, in dev builds
+# only. A release build's library has neither (its preset, clang-release, turns this off): every
+# loum_ecs_explorer_* is LOUM_UNAVAILABLE there. flecs.h is read with the same switches everywhere.
+option(LOUM_EXPLORER "Keep Flecs' REST and HTTP code, for the Explorer (dev builds)" ON)
+if(NOT LOUM_EXPLORER)
+  foreach(target loum_sources loum_test_sources flecs_objects)
+    target_compile_definitions(${target} PRIVATE FLECS_NO_REST FLECS_NO_HTTP)
+  endforeach()
+endif()
 
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:flecs_objects>)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler

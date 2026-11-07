@@ -13,5 +13,11 @@ namespace Game.Rules
         {
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Fine>(world, global::Loum.Ecs.ComponentKind.State);
         }
+
+        /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>
+        public static void Describe(global::Loum.Ecs.World world)
+        {
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Fine>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+        }
     }
 }

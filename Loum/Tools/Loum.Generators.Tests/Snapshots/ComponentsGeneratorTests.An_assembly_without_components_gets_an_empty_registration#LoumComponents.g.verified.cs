@@ -12,5 +12,10 @@ namespace Game.Rules
         public static void Register(global::Loum.Ecs.World world)
         {
         }
+
+        /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>
+        public static void Describe(global::Loum.Ecs.World world)
+        {
+        }
     }
 }

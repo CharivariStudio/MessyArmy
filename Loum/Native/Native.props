@@ -6,7 +6,12 @@
        picks another. -->
 
   <PropertyGroup>
+    <!-- Decision 363: a release build's library has no Flecs REST or HTTP code; a dev build's keeps
+         them for the Explorer. -->
+    <LoumNativePreset Condition="'$(LoumNativePreset)' == '' and ('$(Configuration)' == 'Release' or '$(Configuration)' == 'ExportRelease')">clang-release</LoumNativePreset>
     <LoumNativePreset Condition="'$(LoumNativePreset)' == ''">clang</LoumNativePreset>
+    <!-- What the library has, for C# to say so: every preset but clang-release keeps the Explorer. -->
+    <DefineConstants Condition="'$(LoumNativePreset)' != 'clang-release'">$(DefineConstants);LOUM_EXPLORER</DefineConstants>
     <LoumNativeBuildDir>$(MSBuildThisFileDirectory)../../artifacts/native/$(LoumNativePreset)</LoumNativeBuildDir>
     <LoumNativeTestsFile>loum_native_tests</LoumNativeTestsFile>
     <LoumNativeTestsFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">loum_native_tests.exe</LoumNativeTestsFile>

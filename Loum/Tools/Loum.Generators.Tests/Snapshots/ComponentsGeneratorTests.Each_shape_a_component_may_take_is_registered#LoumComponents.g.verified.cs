@@ -23,5 +23,18 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Rules.InClass>(world, global::Loum.Ecs.ComponentKind.Fixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Split>(world, global::Loum.Ecs.ComponentKind.SharedFixed);
         }
+
+        /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>
+        public static void Describe(global::Loum.Ecs.World world)
+        {
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Capacity>(world, [new("Value", global::Loum.Ecs.FieldKind.I32)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Facing>(world, [new("X", global::Loum.Ecs.FieldKind.I64), new("Y", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Holder.InStruct>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Hunger>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Owner.InRecord>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Position>(world, [new("X", global::Loum.Ecs.FieldKind.I64), new("Y", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Rules.InClass>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+            global::Loum.Ecs.ComponentRegistration.Describe<global::Game.Rules.Split>(world, [new("Value", global::Loum.Ecs.FieldKind.I64)]);
+        }
     }
 }

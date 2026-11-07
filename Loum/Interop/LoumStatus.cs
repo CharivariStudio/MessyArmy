@@ -67,6 +67,8 @@ internal static class Status
                 "a live query uses this entity (dispose the query first), or the component to make sparse is held, or was (register it before anything holds it).",
             LoumStatus.AlreadySpawned =>
                 "this prefab, or one built on it, has spawned: its list of per-unit components is fixed (add them before its first spawn; values may still change).",
+            LoumStatus.Unavailable =>
+                "not in this build: the Flecs Explorer is a dev build's (a release build's library has no REST or HTTP code).",
             _ => $"unknown status {(int)status}.",
         };
 }

@@ -9,7 +9,7 @@ namespace Loum.Core;
 /// <c>Bake</c> of each trait declared in C# run on the prefab of the entry it's on. Built once,
 /// when the sim is made.
 /// </summary>
-internal sealed class SimContent
+internal sealed partial class SimContent
 {
     private readonly GameData _data;
     private readonly Dictionary<Type, SectionTable> _tables;
@@ -307,8 +307,9 @@ internal sealed class SimContent
             if (trait.KeyedBy is null)
                 continue;
             var keys = new Entity[data.KeyCount(trait)];
+            var names = data.KeyNames(trait);
             for (var i = 0; i < keys.Length; i++)
-                keys[i] = world.CreateEntity();
+                keys[i] = world.CreateEntity(KeyPath(trait.Key, names[i])); // decision 361: a stat's pairs read by name
             content._keys.Add(trait.Type, keys);
         }
         foreach (var table in data.Tables)
@@ -334,7 +335,7 @@ internal sealed class SimContent
             var made = new Entity[table.Keys.Count];
             for (var i = 0; i < made.Length; i++)
             {
-                made[i] = world.CreateEntity();
+                made[i] = world.CreateEntity(CompanionPath(table.Shape.Key, table.Keys[i])); // decision 361: found by name in the Explorer
                 live.AsSpan().Clear();
                 foreach (var trait in data.TypeSharedOf(table.Shape.Type, i)?.Static ?? [])
                     TraitBits.Set(live, trait);
@@ -664,7 +665,7 @@ internal sealed class SimContent
         var scope = effect.Scope;
         var sources = kind == EffectKind.AddTraits ? new Entity[traits.Length] : [];
         for (var i = 0; i < sources.Length; i++)
-            sources[i] = world.CreateEntity();
+            sources[i] = world.CreateEntity(SourcePath(traits[i])); // named for the Explorer: `(Stacks, famine_scar::source_0)`
         return new CompiledEffect(
             number,
             kind,
@@ -694,6 +695,28 @@ internal sealed class SimContent
         }
         return Bits.FirstLine + at;
     }
+
+    // Each trait's sources made so far, by bit, numbering the next (SourcePath).
+    private int[] _sourcesMade = [];
+
+    // A stack source's name (decisions 350 and 361): its trait's key, or its permanent modifier's line, and its number.
+    private string SourcePath(int trait)
+    {
+        if (_sourcesMade.Length != Bits.TraitCount)
+            _sourcesMade = new int[Bits.TraitCount];
+        var number = _sourcesMade[trait]++;
+        var key =
+            trait < Bits.NamedCount ? _data.KeyAt(typeof(TraitEntry), trait) : $"modifier_{trait - Bits.FirstLine}";
+        return IsPlainSegment(key) ? $"{key}::source_{number}" : "";
+    }
+
+    // A data key's name (decision 361): its trait's key, then its own with its dots as "::", "" when not plain.
+    private static string KeyPath(string trait, string key) =>
+        Name(trait, key.Replace(".", "::", StringComparison.Ordinal));
+
+    // A companion's name (decision 361): its entry's path and `companion`, "" when the path isn't plain.
+    private static string CompanionPath(string section, string key) =>
+        Name(section, key) is { Length: > 0 } path ? $"{path}::companion" : "";
 
     // A traits' effect's traits, by bit: a named trait's bit is its index (TraitBits).
     private static int[] BitsOf(IdList<TraitEntry> traits)
@@ -1432,8 +1455,9 @@ internal sealed class SimContent
                 masks[zone] = new ulong[Bits.Own.Words];
                 Reach(trait, masks[zone]); // its trait and what it includes (decision 209)
             }
+            var path = KeyPath(StatData.Trait.Key, _data.KeyNames(StatData.Trait)[stat.Index]);
             gauges[i] = new GaugeInfo(
-                world.CreateEntity(),
+                world.CreateEntity(path.Length == 0 ? "" : $"{path}::gauge"),
                 _keys[typeof(StatData)][stat.Index],
                 bounds,
                 (int)_data.GaugeMargin(i),

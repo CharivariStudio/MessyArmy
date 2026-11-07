@@ -16,7 +16,10 @@ namespace Loum.Generators.Components;
 /// [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259), through the door generated code
 /// uses, <c>Loum.Ecs.ComponentRegistration</c> (decision 43). Components are registered in order of
 /// their full name, so every world gets the same ids whatever the order of the files. A mark that
-/// breaks a rule is an error on the struct, and the struct isn't registered.
+/// breaks a rule is an error on the struct, and the struct isn't registered. Each component's fields
+/// are written too, for the Flecs Explorer's reflection (decision 360): <c>LoumComponents.Describe(World)</c>;
+/// one it can't describe (a generic or pointer field, a fixed buffer, an explicit layout) is left
+/// out, shown without its values.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ComponentsGenerator : IIncrementalGenerator
@@ -71,8 +74,13 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         string Display,
         string Kind,
         Place Place,
-        EquatableArray<Problem> Problems
+        EquatableArray<Problem> Problems,
+        EquatableArray<Field>? Fields
     );
+
+    // One field for reflection: its name, its kind (Loum.Ecs.FieldKind's), and for a struct its type's
+    // "::" path and fields.
+    private sealed record Field(string Name, string Kind, string? TypeName, EquatableArray<Field> Fields);
 
     private sealed record Problem(string Id, string Argument);
 
@@ -108,9 +116,80 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             display,
             kind,
             place,
-            new EquatableArray<Problem>(problems.ToImmutable())
+            new EquatableArray<Problem>(problems.ToImmutable()),
+            kind == "Tag" ? null : FieldsOf(type, 0)
         );
     }
+
+    // A struct's instance fields in declaration order, as C lays them out; null when one can't be
+    // described. A property's backing field goes by the property's name.
+    private static EquatableArray<Field>? FieldsOf(INamedTypeSymbol type, int depth)
+    {
+        const int deepest = 8;
+        if (depth > deepest || !IsSequential(type))
+            return null;
+        var fields = ImmutableArray.CreateBuilder<Field>();
+        foreach (var member in type.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (member.IsStatic || member.IsConst)
+                continue;
+            if (
+                member.IsFixedSizeBuffer
+                || FieldOf(member.AssociatedSymbol?.Name ?? member.Name, member.Type, depth) is not { } field
+            )
+            {
+                return null;
+            }
+            fields.Add(field);
+        }
+        return fields.Count == 0 ? null : new EquatableArray<Field>(fields.ToImmutable());
+    }
+
+    private static Field? FieldOf(string name, ITypeSymbol type, int depth)
+    {
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
+            return FieldOf(name, underlying, depth);
+        var kind = type.SpecialType switch
+        {
+            SpecialType.System_Boolean => "Bool",
+            SpecialType.System_SByte => "I8",
+            SpecialType.System_Byte => "U8",
+            SpecialType.System_Int16 => "I16",
+            SpecialType.System_UInt16 or SpecialType.System_Char => "U16",
+            SpecialType.System_Int32 => "I32",
+            SpecialType.System_UInt32 => "U32",
+            SpecialType.System_Int64 => "I64",
+            SpecialType.System_UInt64 => "U64",
+            SpecialType.System_Single => "F32",
+            SpecialType.System_Double => "F64",
+            _ => null,
+        };
+        if (kind != null)
+            return new Field(name, kind, null, new EquatableArray<Field>(ImmutableArray<Field>.Empty));
+        if (type.ToDisplayString() == "Loum.Ecs.Entity")
+            return new Field(name, "Entity", null, new EquatableArray<Field>(ImmutableArray<Field>.Empty));
+        if (
+            type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsGenericType: false } nested
+            && FieldsOf(nested, depth + 1) is { } inner
+        )
+        {
+            return new Field(name, "Struct", nested.ToDisplayString().Replace(".", "::"), inner);
+        }
+        return null;
+    }
+
+    // C's layout, the one Flecs computes: no [StructLayout] but a plain sequential one.
+    private static bool IsSequential(INamedTypeSymbol type) =>
+        type.GetAttributes()
+            .Where(attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "System.Runtime.InteropServices.StructLayoutAttribute"
+            )
+            .All(attribute =>
+                attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is int layout
+                && layout == (int)System.Runtime.InteropServices.LayoutKind.Sequential
+                && attribute.NamedArguments.Length == 0
+            );
 
     private static bool IsGeneric(INamedTypeSymbol type)
     {
@@ -213,10 +292,33 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         }
 
         code.AppendLine("        }");
+        code.AppendLine();
+        code.AppendLine(
+            "        /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>"
+        );
+        code.AppendLine("        public static void Describe(global::Loum.Ecs.World world)");
+        code.AppendLine("        {");
+        foreach (var component in components)
+        {
+            if (component.Fields is not { } fields)
+                continue;
+            code.AppendLine(
+                $"            global::Loum.Ecs.ComponentRegistration.Describe<{component.FullName}>(world, {Fields(fields)});"
+            );
+        }
+        code.AppendLine("        }");
         code.AppendLine("    }");
         code.AppendLine("}");
         return code.ToString();
     }
+
+    private static string Fields(EquatableArray<Field> fields) =>
+        "[" + string.Join(", ", fields.Items.Select(FieldCode)) + "]";
+
+    private static string FieldCode(Field field) =>
+        field.Kind == "Struct"
+            ? $"new(\"{field.Name}\", global::Loum.Ecs.FieldKind.Struct, 1, \"{field.TypeName}\", {Fields(field.Fields)})"
+            : $"new(\"{field.Name}\", global::Loum.Ecs.FieldKind.{field.Kind})";
 
     // The assembly's name as a namespace: Messy.Game gives Messy.Game.LoumComponents.
     internal static string Namespace(string assemblyName)

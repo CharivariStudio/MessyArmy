@@ -89,6 +89,39 @@ public class ComponentsGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 360: each kind of field reflection knows, and the shapes it leaves out (shown without values).
+    private const string FieldShapes = """
+        using System.Runtime.InteropServices;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        public enum Mood : byte { Calm, Wild }
+        public enum Side { Left, Right }
+        public struct Rate { public long PerTick; public Mood Mood; }
+        public struct Inner { public Rate Rate; public bool On; }
+        [State] public struct Kinds { public bool On; public sbyte I8; public byte U8; public short I16; public ushort U16; public char Letter; public int I32; public uint U32; public long I64; public ulong U64; public float F32; public double F64; }
+        [State] public struct Typed { public Mood Mood; public Side Side; public Entity Target; }
+        [State] public struct Nested { public Inner Inner; public int After; }
+        [State] public struct Property { public long Value { get; } }
+        [Fixed] public readonly record struct Positional(Entity Prefab, int Count);
+        public struct Box<T> where T : unmanaged { public T Value; }
+        [State] public struct GenericField { public Box<int> Box; }
+        [State, StructLayout(LayoutKind.Explicit)] public struct Explicit { [FieldOffset(0)] public long Value; }
+        [State, StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Packed { public byte A; public long B; }
+        [State] public struct ExplicitInside { public Explicit Inner; }
+        """;
+
+    [Fact]
+    public Task Each_field_kind_is_described_and_a_shape_reflection_cannot_take_is_left_out() =>
+        Verify(Generate.Run(new ComponentsGenerator(), FieldShapes));
+
+    [Fact]
+    public void The_generated_descriptions_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(new ComponentsGenerator(), FieldShapes);
+        Assert.Equal(1, files);
+        Assert.Empty(problems);
+    }
+
     [Fact]
     public Task More_broken_shapes_are_errors_on_their_struct() =>
         Verify(

@@ -2,6 +2,24 @@
 // the folder Messy.Content's bake also watches (`LoumBakeAssets`): the two name the same folder; and
 // Messy's own `run` (decision 157).
 const string Assets = "Messy/Art";
-return args is ["run", .. var rest]
-    ? Messy.Cli.RunCommand.Run(rest, Assets, Console.Out)
-    : Loum.Authoring.DataCommands.Run(args, Messy.Game.LoumGame.Definition, Assets, Messy.Cli.RunCommand.Command);
+if (args is not ["run", .. var rest])
+    return Loum.Authoring.DataCommands.Run(args, Messy.Game.LoumGame.Definition, Assets, Messy.Cli.RunCommand.Command);
+
+// `run` stops after its tick on the first Ctrl+C, closing the Explorer it serves (decision 357); a
+// second ends it at once.
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += OnCancel;
+try
+{
+    return Messy.Cli.RunCommand.Run(rest, Assets, Console.Out, stop.Token);
+}
+finally
+{
+    Console.CancelKeyPress -= OnCancel; // before `stop` is disposed
+}
+
+void OnCancel(object? sender, ConsoleCancelEventArgs press)
+{
+    press.Cancel = !stop.IsCancellationRequested;
+    stop.Cancel();
+}

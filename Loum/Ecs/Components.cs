@@ -77,4 +77,74 @@ public static class ComponentRegistration
         ArgumentNullException.ThrowIfNull(world);
         world.Register<T>(kind);
     }
+
+    /// <summary>
+    /// Describes <typeparamref name="T"/>'s fields to <paramref name="world"/>'s reflection, so the
+    /// Flecs Explorer shows its values field by field (decision 360): each assembly's
+    /// <c>LoumComponents.Describe(World)</c> calls it once per component it can describe.
+    /// </summary>
+    public static void Describe<T>(World world, IReadOnlyList<ComponentField> fields)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(fields);
+        world.Describe<T>(fields);
+    }
 }
+
+/// <summary>What a component's field holds, for its reflection (decision 360).</summary>
+public enum FieldKind
+{
+    /// <summary>A <c>bool</c>.</summary>
+    Bool,
+
+    /// <summary>An <c>sbyte</c>.</summary>
+    I8,
+
+    /// <summary>A <c>byte</c>.</summary>
+    U8,
+
+    /// <summary>A <c>short</c>.</summary>
+    I16,
+
+    /// <summary>A <c>ushort</c> or a <c>char</c>.</summary>
+    U16,
+
+    /// <summary>An <c>int</c>, or an enum over one.</summary>
+    I32,
+
+    /// <summary>A <c>uint</c>.</summary>
+    U32,
+
+    /// <summary>A <c>long</c>.</summary>
+    I64,
+
+    /// <summary>A <c>ulong</c>.</summary>
+    U64,
+
+    /// <summary>A <c>float</c>.</summary>
+    F32,
+
+    /// <summary>A <c>double</c>.</summary>
+    F64,
+
+    /// <summary>An <see cref="Entity"/>: the Explorer shows it by its name.</summary>
+    Entity,
+
+    /// <summary>A struct of its own fields.</summary>
+    Struct,
+}
+
+/// <summary>
+/// One field of a component, for its reflection (decision 360), as the components generator
+/// writes it: its name, what it holds, how many (more than one for a fixed buffer), and for a
+/// struct its type's name and fields.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed record ComponentField(
+    string Name,
+    FieldKind Kind,
+    int Count = 1,
+    string? TypeName = null,
+    IReadOnlyList<ComponentField>? Fields = null
+);

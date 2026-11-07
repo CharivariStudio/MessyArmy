@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 18
+#define LOUM_ABI_VERSION 19
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The
@@ -60,7 +60,8 @@ enum {
     LOUM_ITERATING = 15,          /* not while a query of this world is iterated: after the loop */
     LOUM_TOO_MANY_LOOPS = 16,     /* the world's max_loops loops already run */
     LOUM_IN_USE = 17,             /* a live query uses the entity, or a component to make sparse is or was held */
-    LOUM_ALREADY_SPAWNED = 18     /* adding or removing a per-unit component on a prefab that has spawned */
+    LOUM_ALREADY_SPAWNED = 18,    /* adding or removing a per-unit component on a prefab that has spawned */
+    LOUM_UNAVAILABLE = 19         /* not in this build: the Explorer is a dev build's */
 };
 
 /* How many allocations loum_native's own C++ has made in this process: every operator new, the

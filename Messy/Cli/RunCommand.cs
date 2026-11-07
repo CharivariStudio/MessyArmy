@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Loum.Authoring;
@@ -36,7 +37,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--explorer [<port>]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -55,9 +56,19 @@ internal static class RunCommand
         return shown;
     }
 
-    /// <summary>Runs <c>run</c> with <paramref name="args"/>, the words after it, writing to <paramref name="output"/>.</summary>
+    /// <summary>
+    /// Runs <c>run</c> with <paramref name="args"/>, the words after it, writing to
+    /// <paramref name="output"/>. With <c>--explorer</c> (decision 357), the sim serves the Flecs
+    /// Explorer, ticks at the data's speed, and keeps serving after its last tick until
+    /// <paramref name="stop"/> (Ctrl+C).
+    /// </summary>
     /// <returns>The exit code: 0 when the sim ran.</returns>
-    public static int Run(IReadOnlyList<string> args, string assets, TextWriter output)
+    public static int Run(
+        IReadOnlyList<string> args,
+        string assets,
+        TextWriter output,
+        CancellationToken stop = default
+    )
     {
         if (Options.Parse(args) is not { } options)
         {
@@ -101,6 +112,9 @@ internal static class RunCommand
             );
             return 1;
         }
+        if (options.Explorer is { } port && !Serve(sim, port, output))
+            return 1;
+        var clock = Stopwatch.StartNew();
         census!.WriteHeader(); // !: Add ran the factory
         // The census reads at the start of each tick what the ticks before left: one step more
         // than the ticks asked for, so the last row is after the last of them.
@@ -114,6 +128,10 @@ internal static class RunCommand
                 traits = sim.TraitsOf(entity);
             if (step == options.Ticks && template is not null)
                 templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
+            if (stop.IsCancellationRequested)
+                break; // Ctrl+C: stopped after the tick that ran
+            if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
+                break;
             sim.Step();
         }
         if (traits is not null)
@@ -126,7 +144,52 @@ internal static class RunCommand
             output.WriteLine($"{options.Template}, after tick {options.Ticks}:");
             DataCommands.WriteTraits(templateTraits, output);
         }
+        if (options.Explorer is not null && !stop.IsCancellationRequested)
+        {
+            output.WriteLine("Still serving the Explorer, its last tick as it stands: Ctrl+C to stop.");
+            while (!stop.IsCancellationRequested)
+                Answer(sim, stop);
+        }
         return 0;
+    }
+
+    // Decision 357: serving on `port`, said with where to look; false, said, when it can't.
+    private static bool Serve(Sim sim, int port, TextWriter output)
+    {
+        try
+        {
+            sim.ServeExplorer(port);
+        }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
+        {
+            output.WriteLine($"No Explorer: {e.Message}");
+            return false;
+        }
+        output.WriteLine(
+            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only: open https://www.flecs.dev/explorer and connect it to localhost:{port}."
+        );
+        return true;
+    }
+
+    // Ticks at the data's speed, so the world can be watched changing (decision 357): answers the
+    // Explorer until `step`'s time comes; false once stopped.
+    private static bool Wait(Sim sim, Stopwatch clock, long step, long ticksPerSecond, CancellationToken stop)
+    {
+        var due = TimeSpan.FromSeconds((double)step / ticksPerSecond);
+        while (clock.Elapsed < due)
+        {
+            if (stop.IsCancellationRequested)
+                return false;
+            Answer(sim, stop);
+        }
+        return !stop.IsCancellationRequested;
+    }
+
+    // One round of answering, then a short wait: the Explorer's requests come a few times a second.
+    private static void Answer(Sim sim, CancellationToken stop)
+    {
+        sim.AnswerExplorer();
+        _ = stop.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(10));
     }
 
     /// <summary>What the command line asks for.</summary>
@@ -139,7 +202,8 @@ internal static class RunCommand
         bool Events,
         long? Unit = null,
         int? Threads = null,
-        string? Template = null
+        string? Template = null,
+        int? Explorer = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -154,6 +218,20 @@ internal static class RunCommand
                 {
                     options = options with { Events = true };
                     i--; // a flag: no value follows
+                    continue;
+                }
+                // Decision 357: the Explorer, on its port when one follows, else Flecs' own.
+                if (args[i] == "--explorer")
+                {
+                    if (i + 1 < args.Count && !IsOption(args[i + 1]))
+                    {
+                        if (Count(args[i + 1], 1) is not { } port || port > ushort.MaxValue)
+                            return null;
+                        options = options with { Explorer = (int)port };
+                        continue;
+                    }
+                    options = options with { Explorer = Sim.ExplorerPort };
+                    i--; // no port: no value follows
                     continue;
                 }
 

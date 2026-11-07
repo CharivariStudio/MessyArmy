@@ -9,11 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "flecs.h"
 
+#include "explorer.hpp"
 #include "iterations.hpp"
 #include "loum_ecs.h"
 #include "status.hpp"
@@ -82,12 +84,14 @@ private:
 
 // A plain aggregate: its parts guard their own state. `spawned` is the internal tag a prefab gets
 // at its first spawn (decision 45): Flecs caches how it builds an instance, so a per-unit
-// component changed on the prefab afterwards would never reach later instances.
+// component changed on the prefab afterwards would never reach later instances. `explorer` is
+// the world's Flecs Explorer REST server while it serves (decision 357), closed before the world goes.
 struct WorldState {
     Iterations loops;
     QueryUses uses;
     PendingDeletes deletes;
     std::uint64_t spawned = 0;
+    std::unique_ptr<Explorer> explorer;
 };
 
 // Gives a new world its state, with `max_loops` loop slots and room for `max_pending_deletes`

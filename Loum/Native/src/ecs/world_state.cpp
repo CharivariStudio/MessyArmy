@@ -89,6 +89,7 @@ void attach_state(ecs_world_t& world, std::int32_t max_loops, std::int32_t max_p
     // The spawned mark: under Flecs' own scope, so C# never reaches it, and never copied from a
     // prefab to its instances.
     owned->spawned = ecs_new_w_pair(&world, EcsChildOf, EcsFlecs);
+    ecs_set_name(&world, owned->spawned, "loum_spawned");   // the Explorer shows it by name (decision 361)
     ecs_add_pair(&world, owned->spawned, EcsOnInstantiate, EcsDontInherit);
     // Flecs owns it from here, and frees it in ecs_fini through this callback.
     ecs_set_ctx(&world, owned.release(), [](void* context) -> void {

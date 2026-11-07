@@ -50,6 +50,18 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_new(ulong world, out ulong entity);
 
+    /// <summary>An entity named <paramref name="name"/> (UTF-8, not empty).</summary>
+    internal static LoumStatus EntityNewNamed(ulong world, ReadOnlySpan<byte> name, out ulong entity) =>
+        loum_ecs_entity_new_named(world, name, name.Length, out entity);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_entity_new_named(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        out ulong entity
+    );
+
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_delete(ulong world, ulong entity);
 
@@ -209,6 +221,96 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_iter_end(ulong world, ulong query);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_open(ulong world);
+
+    /// <summary>Answers one GET, <paramref name="request"/> its target as the client wrote it (ASCII); its body waits for <see cref="ExplorerReply"/>.</summary>
+    internal static LoumStatus ExplorerRequest(ulong world, ReadOnlySpan<byte> request, out int code, out int length) =>
+        loum_ecs_explorer_request(world, request, request.Length, out code, out length);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_explorer_request(
+        ulong world,
+        ReadOnlySpan<byte> request,
+        int requestLength,
+        out int code,
+        out int length
+    );
+
+    /// <summary>Copies the last reply's body into <paramref name="into"/>, at least as long, and forgets it.</summary>
+    internal static LoumStatus ExplorerReply(ulong world, Span<byte> into) =>
+        loum_ecs_explorer_reply(world, into, into.Length);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_explorer_reply(ulong world, Span<byte> into, int capacity);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_explorer_close(ulong world);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, out ulong type);
+
+    /// <summary>A flags type named <paramref name="name"/>, bit i named by the i-th of <paramref name="nameLengths"/>' slices of <paramref name="names"/>.</summary>
+    internal static LoumStatus MetaBits(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        ReadOnlySpan<byte> names,
+        ReadOnlySpan<int> nameLengths,
+        out ulong type
+    ) => loum_ecs_meta_bits(world, name, name.Length, names, names.Length, nameLengths, nameLengths.Length, out type);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_meta_bits(
+        ulong world,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        ReadOnlySpan<byte> names,
+        int namesLength,
+        ReadOnlySpan<int> nameLengths,
+        int count,
+        out ulong type
+    );
+
+    /// <summary>A struct of members, each a slice of <paramref name="names"/>, a type and a count; <paramref name="component"/> described in place, or 0 for a new type.</summary>
+    internal static LoumStatus MetaStruct(
+        ulong world,
+        ulong component,
+        ReadOnlySpan<byte> name,
+        ReadOnlySpan<byte> names,
+        ReadOnlySpan<int> nameLengths,
+        ReadOnlySpan<ulong> types,
+        ReadOnlySpan<int> counts,
+        out ulong type
+    ) =>
+        loum_ecs_meta_struct(
+            world,
+            component,
+            name,
+            name.Length,
+            names,
+            names.Length,
+            nameLengths,
+            types,
+            counts,
+            types.Length,
+            out type
+        );
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_meta_struct(
+        ulong world,
+        ulong component,
+        ReadOnlySpan<byte> name,
+        int nameLength,
+        ReadOnlySpan<byte> names,
+        int namesLength,
+        ReadOnlySpan<int> nameLengths,
+        ReadOnlySpan<ulong> types,
+        ReadOnlySpan<int> counts,
+        int count,
+        out ulong type
+    );
 }
 
 /// <summary><c>loum_term</c>: one term of a query, 40 bytes.</summary>

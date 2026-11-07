@@ -26,7 +26,9 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The exceptions are Loum's
   worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows,
   and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
-  tool beside the sim that only waits on the editor's input.
+  tool beside the sim that only waits on the editor's input, and the Explorer's front
+  (`Loum/Ecs/ExplorerFront.cs`, decision 362), another, whose threads only read requests and
+  wait: the world is read on the sim's thread alone.
   *(analyzer, planned)*
 - **D5.** Every sort breaks every tie: `SortBySimId()`, never LINQ `OrderBy` in the sim.
   *(analyzer, planned)*

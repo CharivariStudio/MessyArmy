@@ -660,4 +660,81 @@ public sealed class RunCommandTests
         Assert.Equal(4, RunCommand.Options.Parse(["folder", "--threads", "4"])!.Threads); // !: a command line it reads
         Assert.Null(RunCommand.Options.Parse(["folder"])!.Threads);
     }
+
+    [Fact]
+    public void The_explorer_takes_its_port_or_flecs_own()
+    {
+        // Decision 357: `--explorer`, `--explorer <port>`; a port outside 1 to 65535 is the usage.
+        Assert.Null(RunCommand.Options.Parse(["folder"])!.Explorer); // !: command lines it reads
+        Assert.Equal(27_750, RunCommand.Options.Parse(["folder", "--explorer"])!.Explorer);
+        Assert.Equal(27_751, RunCommand.Options.Parse(["folder", "--explorer", "27751"])!.Explorer);
+        var flags = RunCommand.Options.Parse(["folder", "--explorer", "--events"])!;
+        Assert.Equal((27_750, true), (flags.Explorer, flags.Events));
+        Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "0"]));
+        Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "65536"]));
+        Assert.Null(RunCommand.Options.Parse(["folder", "--explorer", "port"]));
+    }
+
+    [Fact]
+    public void A_run_serving_the_explorer_stops_when_asked()
+    {
+        // Decision 357: stopped before its first tick, it said where to look; a release build has none.
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        int port,
+            code;
+        StringWriter output;
+        var attempt = 0;
+        do // a port FreePort freed may be taken before the run takes it: another one then
+        {
+            port = FreePort();
+            output = new StringWriter();
+            code = RunCommand.Run(
+                [GameDataFileTests.Folder, "--ticks", "5", "--explorer", $"{port}"],
+                Assets,
+                output,
+                stop.Token
+            );
+        } while (++attempt < 5 && output.ToString().Contains($"Port {port} can't", StringComparison.Ordinal));
+
+#if LOUM_NAMES && LOUM_EXPLORER
+        Assert.Equal(0, code);
+        Assert.Contains(
+            $"Serving the Flecs Explorer on 127.0.0.1:{port}, read-only",
+            output.ToString(),
+            StringComparison.Ordinal
+        );
+#else
+        Assert.Equal(1, code);
+        Assert.Contains("No Explorer: The Explorer is a dev build's", output.ToString(), StringComparison.Ordinal);
+#endif
+    }
+
+    [Fact]
+    public void A_taken_port_is_said_and_the_run_ends()
+    {
+        var port = FreePort();
+        var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        taken.Start();
+        try
+        {
+            var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--explorer", $"{port}");
+
+            Assert.Equal(1, code);
+            Assert.Contains(lines, static l => l.StartsWith("No Explorer: ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            taken.Stop();
+        }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
 }

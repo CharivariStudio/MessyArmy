@@ -10,7 +10,7 @@ namespace Loum.Ecs;
 /// gameplay never creates or frees a world. Every call is checked on the native side too: a dead
 /// entity or a wrong size throws <see cref="LoumNativeException"/>, in every build.
 /// </summary>
-public sealed class World : IDisposable
+public sealed partial class World : IDisposable
 {
     private ulong _handle; // a checked handle; 0 once disposed
     private int _runningLoops; // query loops started and not yet ended: Dispose waits for them
@@ -128,6 +128,26 @@ public sealed class World : IDisposable
     internal Entity CreateEntity()
     {
         Status.Check(Native.loum_ecs_entity_new(Handle, out var entity), "Creating an entity");
+        return new Entity(entity);
+    }
+
+    /// <summary>
+    /// An entity named <paramref name="name"/>, a "::" path kept in dev builds only, for the
+    /// Explorer (decision 361); anonymous in release builds, as every name is, and when another
+    /// entity has the name already: a name is for debugging, so it never fails a dev build where
+    /// a release build runs.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name isn't a "::" path, or "" for none.</exception>
+    internal Entity CreateEntity(string name)
+    {
+        CheckName(name, "an entity's");
+        var bytes = NameBytes(name);
+        if (bytes.Length == 0)
+            return CreateEntity();
+        var status = Native.EntityNewNamed(Handle, bytes, out var entity);
+        if (status == LoumStatus.AlreadyExists)
+            return CreateEntity();
+        Status.Check(status, $"Creating entity {name}");
         return new Entity(entity);
     }
 
@@ -569,6 +589,8 @@ public sealed class World : IDisposable
             );
         }
 
+        _front?.Dispose(); // decision 362: its threads stop before the world they hand requests to goes
+        _front = null;
         Free();
     }
 

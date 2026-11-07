@@ -37,6 +37,10 @@ public sealed class Sim : IDisposable
     private readonly World _world;
     private readonly ulong _seed;
     private readonly SimContent _content;
+#if LOUM_NAMES
+    private readonly GameDefinition _game; // its components described when the Explorer first serves (decision 360)
+    private bool _described; // S1: reflection is Flecs' state, kept with the world
+#endif
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
@@ -80,6 +84,9 @@ public sealed class Sim : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
         SimContent.Check(data, start);
         _seed = seed;
+#if LOUM_NAMES
+        _game = data.Game;
+#endif
         _world = new World();
         try
         {
@@ -333,7 +340,83 @@ public sealed class Sim : IDisposable
             Volatile.Write(ref _state, Faulted);
             throw;
         }
-        Release();
+        try
+        {
+            if (_world.Serving)
+                _world.AnswerExplorer(); // decision 357: between this tick and the next; its error leaves the tick whole
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>The port the Flecs Explorer looks for first (Flecs' own default).</summary>
+    public const int ExplorerPort = 27750;
+
+    /// <summary>
+    /// Serves the Flecs Explorer, opened at flecs.dev/explorer, on 127.0.0.1:<paramref name="port"/>
+    /// (decisions 261 and 357 to 361): read-only, every component shown field by field and every
+    /// bitset by its bits' names. Each <see cref="Step"/> answers its requests at its end, and
+    /// <see cref="AnswerExplorer"/> between ticks, while the sim waits. Dev builds only: a release
+    /// build opens no port.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The port isn't 1 to 65535.</exception>
+    /// <exception cref="InvalidOperationException">The sim serves already, or the port can't be listened on.</exception>
+    /// <exception cref="NotSupportedException">A release build: the Explorer is a dev build's.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822",
+        Justification = "The sim's in every build; a release build compiles its body out, leaving nothing of the instance."
+    )]
+    public void ServeExplorer(int port = ExplorerPort)
+    {
+#if LOUM_NAMES
+        ArgumentOutOfRangeException.ThrowIfLessThan(port, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(port, ushort.MaxValue);
+        Claim();
+        try
+        {
+            if (_world.Serving)
+                throw new InvalidOperationException("This sim serves the Explorer already.");
+            if (!_described)
+            {
+                LoumComponents.Describe(_world); // Loum's own, then the game's, then the bits by name
+                _game.DescribeComponents(_world);
+                _content.DescribeBits(_world);
+                _described = true;
+            }
+            _world.OpenExplorer(port);
+        }
+        finally
+        {
+            Release();
+        }
+#else
+        _ = port;
+        throw new NotSupportedException("The Explorer is a dev build's (decision 357): a release build opens no port.");
+#endif
+    }
+
+    /// <summary>True while the sim serves the Explorer (<see cref="ServeExplorer"/>).</summary>
+    public bool Serving => _world.Serving;
+
+    /// <summary>
+    /// Answers the Explorer's requests waiting, between two ticks (decision 357): for a runner
+    /// waiting on the clock, or paused. Nothing to do when the sim doesn't serve.
+    /// </summary>
+    public void AnswerExplorer()
+    {
+        Claim();
+        try
+        {
+            if (_world.Serving)
+                _world.AnswerExplorer();
+        }
+        finally
+        {
+            Release();
+        }
     }
 
     /// <summary>

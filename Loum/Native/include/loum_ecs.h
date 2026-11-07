@@ -65,11 +65,19 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, con
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_sparse(loum_world world, uint64_t component);
 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_new(loum_world world, uint64_t* out);
+/* As loum_ecs_entity_new, named `name` (`name_length` bytes): plain segments joined by "::", each
+ * of ASCII letters, digits, '_' and '-', only for debugging (decision 44), shown by the Explorer
+ * (decision 361). A name in use is LOUM_ALREADY_EXISTS; an empty or bad one, LOUM_BAD_ARGUMENT;
+ * while a loop runs, LOUM_ITERATING (a name is looked up). */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_new_named(loum_world world, const char* name,
+                                                              int32_t name_length, uint64_t* out);
 /* LOUM_IN_USE while a live query uses the entity (a term's component or target, or a
  * relationship it reads up or groups by): free the query first. Deleting a query's entity frees
  * the query. While a loop runs the delete waits for the last loop to end (the entity stays alive
  * until then), and the entity can't be used as a component id or pair target meanwhile
- * (LOUM_DEAD_ENTITY); past the world's max_pending_deletes, LOUM_ITERATING: delete after the loop. */
+ * (LOUM_DEAD_ENTITY); past the world's max_pending_deletes, LOUM_ITERATING: delete after the loop.
+ * A reflection type (loum_ecs_meta_*), its flags and a component it described live as long as
+ * their world: LOUM_IN_USE. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uint64_t entity);
 /* `out` is false for a dead entity, and for Flecs' own entities, which every function refuses;
  * only a bad world is an error. */
@@ -209,9 +217,10 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_str(loum_world world, uint64_
  * A world runs at most the `max_loops` it was made with at once, else LOUM_TOO_MANY_LOOPS;
  * looping never allocates. While any loop of the world runs, values the entities already have
  * are written at once, while adds, removes and deletes wait and apply in order when the last
- * loop ends; spawning, adding a relationship's pair, creating components, prefabs,
- * relationships or queries, and making a component sparse, are LOUM_ITERATING. Freeing the query
- * or its world ends its loop first. */
+ * loop ends; spawning, adding a relationship's pair, creating components, prefabs, named entities,
+ * relationships or queries, making a component sparse, describing a type (loum_ecs_meta_bits and
+ * loum_ecs_meta_struct) and serving the Explorer are LOUM_ITERATING. Freeing the query or its
+ * world ends its loop first. */
 typedef struct loum_chunk {
     int32_t count;              /* rows */
     uint32_t set_mask;          /* bit i: term i matched (an Optional term may not, a Not never) */
@@ -241,6 +250,74 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_begin_group(loum_world world, 
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_next(loum_world world, uint64_t query, loum_chunk* out,
                                                        bool* more);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_iter_end(loum_world world, uint64_t query);
+
+/* The Flecs Explorer (decisions 261 and 357 to 363): a read-only window on the world, for
+ * debugging. loum_ecs_explorer_open makes the world's Flecs REST server, which opens no socket:
+ * Loum's own front (C#, decision 362) listens and hands each GET to loum_ecs_explorer_request. A
+ * world serving already is LOUM_ALREADY_EXISTS. A release build has no REST server, nor Flecs'
+ * HTTP code (decision 363): every loum_ecs_explorer_* is LOUM_UNAVAILABLE there, before anything
+ * but the world's check. Opening, answering and closing aren't done while a loop runs (LOUM_ITERATING): the REST
+ * server reads the world; copying a reply out is. Answering allocates; it is never part of a tick
+ * (A1). Freeing the world closes it. */
+#define LOUM_EXPLORER_MAX_REQUEST 8192   /* a request's target, in bytes */
+#define LOUM_EXPLORER_MAX_PARAMS 32      /* its '?', '&' and '=' in all: what Flecs' parser holds */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_open(loum_world world);
+/* Answers one GET. `request` (`request_length` bytes, 1 to LOUM_EXPLORER_MAX_REQUEST) is its target
+ * as the client wrote it: "/" and a path, then its parameters, at most LOUM_EXPLORER_MAX_PARAMS of
+ * '?', '&' and '=' in all, every byte printable ASCII but a space (LOUM_BAD_ARGUMENT otherwise).
+ * Only what reads (decision 359): another path is answered 404 without the REST server. `code` is
+ * the reply's HTTP status and `length` its body's size in bytes, waiting for
+ * loum_ecs_explorer_reply. A world not serving is LOUM_NOT_FOUND. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_request(loum_world world, const char* request,
+                                                              int32_t request_length, int32_t* code,
+                                                              int32_t* length);
+/* Copies the last reply's body into `out` (`capacity` bytes, at least its length: LOUM_BAD_ARGUMENT
+ * otherwise) and forgets it. None waiting is LOUM_NOT_FOUND. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_reply(loum_world world, char* out, int32_t capacity);
+/* Stops serving. A world not serving is LOUM_NOT_FOUND. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_explorer_close(loum_world world);
+
+/* Reflection, so the Explorer shows a component's values field by field (decision 360). A type is
+ * an entity: a primitive's (loum_ecs_meta_primitive), a flags type's (loum_ecs_meta_bits) or a
+ * struct's (loum_ecs_meta_struct). Names are lists: `count` of them, each `name_lengths[i]` bytes of
+ * `names` in turn (`names_length` bytes in all), each a plain segment (loum_ecs_entity_new_named's)
+ * and never twice. Making a type isn't done while a loop runs (LOUM_ITERATING). */
+#define LOUM_META_BOOL 1
+#define LOUM_META_I8 2
+#define LOUM_META_U8 3
+#define LOUM_META_I16 4
+#define LOUM_META_U16 5
+#define LOUM_META_I32 6
+#define LOUM_META_U32 7
+#define LOUM_META_I64 8
+#define LOUM_META_U64 9
+#define LOUM_META_F32 10
+#define LOUM_META_F64 11
+#define LOUM_META_ENTITY 12   /* an entity id, shown by its name */
+#define LOUM_META_MAX_MEMBERS 32   /* a struct's members, or a flags type's named bits */
+
+/* The type of a primitive, one of LOUM_META_*. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_meta_primitive(loum_world world, int32_t kind, uint64_t* out);
+/* A new 32-bit flags type named `name`, its bit i named by the i-th of `count` names (at most
+ * LOUM_META_MAX_MEMBERS); an empty name leaves its bit unnamed, and at least one is named (Flecs
+ * makes no flags type of none: LOUM_BAD_ARGUMENT). A name in use is LOUM_ALREADY_EXISTS. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_meta_bits(loum_world world, const char* name,
+                                                       int32_t name_length, const char* names,
+                                                       int32_t names_length, const int32_t* name_lengths,
+                                                       int32_t count, uint64_t* out);
+/* A struct of `count` members (1 to LOUM_META_MAX_MEMBERS), laid out as C lays them out: member i
+ * named by the i-th name (none empty), of the type `types[i]`, `counts[i]` of it (1 for one, up to
+ * 65535 for an array). `component` is one of this world's components, described in place, or 0
+ * for a new struct type named `name` (ignored for a component); `out` is the type either way. A
+ * component is only described when the members' size is exactly its own and their alignment at
+ * most its own (LOUM_WRONG_SIZE otherwise, the component untouched), and only once
+ * (LOUM_ALREADY_EXISTS after). Members laid out past LOUM_MAX_COMPONENT_SIZE bytes are
+ * LOUM_BAD_ARGUMENT. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_meta_struct(loum_world world, uint64_t component,
+                                                         const char* name, int32_t name_length,
+                                                         const char* names, int32_t names_length,
+                                                         const int32_t* name_lengths, const uint64_t* types,
+                                                         const int32_t* counts, int32_t count, uint64_t* out);
 
 #ifdef __cplusplus
 }

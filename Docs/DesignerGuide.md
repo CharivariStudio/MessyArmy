@@ -307,6 +307,11 @@ traits:
   a unit has it only while in the zone.
 - `dotnet run --project Messy/Cli -- run Messy/Data --unit 1` shows unit 1's traits at the end of
   the run, the zone traits it holds among them.
+- `run Messy/Data --explorer` lets you watch the world while it runs: open
+  https://www.flecs.dev/explorer, connect it to `localhost:27750`, and click through the units,
+  their stats (`stats::hunger::value`), their traits by name and each faction's state
+  (`factions::goblin::companion`). It only looks: nothing you do there changes the run. Ctrl+C
+  ends it.
 
 ### `while`: traits held while a condition is true
 

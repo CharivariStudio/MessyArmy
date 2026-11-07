@@ -17,8 +17,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "allocations.hpp"
+#include "explorer.hpp"
 #include "iterations.hpp"
 #include "links.hpp"
 #include "loum_native.h"
@@ -352,6 +354,128 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
     return is_inherited(world, component) ? Status::bad_argument : Status::ok;   // shared: it lives on the prefab
 }
 
+// Reflection's name lists (loum_ecs_meta_bits, loum_ecs_meta_struct): `count` names (at most
+// LOUM_META_MAX_MEMBERS), each `name_lengths[i]` bytes of `names` in turn, every byte used, each a
+// plain segment, empty only where `empty` allows it, none twice. Throws std::bad_alloc: only
+// called inside `boundary`.
+[[nodiscard]] auto read_names(const char* names, std::int32_t names_length, const std::int32_t* name_lengths,
+                              std::int32_t count, bool empty, std::vector<std::string>& out) -> Status {
+    if (!in_range(count, 0, LOUM_META_MAX_MEMBERS) || !is_valid_name(names, names_length) ||
+        (count > 0 && name_lengths == nullptr)) {
+        return Status::bad_argument;
+    }
+    const std::string_view all{names == nullptr ? "" : names, static_cast<std::size_t>(names_length)};
+    const std::span lengths{name_lengths, static_cast<std::size_t>(count)};
+    std::size_t offset = 0;
+    for (const std::int32_t length : lengths) {
+        if (length < 0 || static_cast<std::size_t>(length) > all.size() - offset) { return Status::bad_argument; }
+        const std::string_view name = all.substr(offset, static_cast<std::size_t>(length));
+        offset += name.size();
+        if (name.empty() ? !empty : !is_plain_segment(name)) { return Status::bad_argument; }
+        if (!name.empty() && std::ranges::find(out, name) != out.end()) { return Status::bad_argument; }
+        out.emplace_back(name);
+    }
+    return offset == all.size() ? Status::ok : Status::bad_argument;
+}
+
+// The type entity of a primitive (LOUM_META_*), 0 for no such kind.
+[[nodiscard]] auto primitive_of(std::int32_t kind) noexcept -> ecs_entity_t {
+    switch (kind) {
+        case LOUM_META_BOOL:
+            return ecs_id(ecs_bool_t);
+        case LOUM_META_I8:
+            return ecs_id(ecs_i8_t);
+        case LOUM_META_U8:
+            return ecs_id(ecs_u8_t);
+        case LOUM_META_I16:
+            return ecs_id(ecs_i16_t);
+        case LOUM_META_U16:
+            return ecs_id(ecs_u16_t);
+        case LOUM_META_I32:
+            return ecs_id(ecs_i32_t);
+        case LOUM_META_U32:
+            return ecs_id(ecs_u32_t);
+        case LOUM_META_I64:
+            return ecs_id(ecs_i64_t);
+        case LOUM_META_U64:
+            return ecs_id(ecs_u64_t);
+        case LOUM_META_F32:
+            return ecs_id(ecs_f32_t);
+        case LOUM_META_F64:
+            return ecs_id(ecs_f64_t);
+        case LOUM_META_ENTITY:
+            return ecs_id(ecs_entity_t);
+        default:
+            return 0;
+    }
+}
+
+// A member's type: a primitive's (Flecs' own) or one reflection made here, with a size.
+[[nodiscard]] auto is_meta_type(const ecs_world_t& world, std::uint64_t type) noexcept -> bool {
+    constexpr std::int32_t first = LOUM_META_BOOL;
+    constexpr std::int32_t last = LOUM_META_ENTITY;
+    for (std::int32_t kind = first; kind <= last; ++kind) {
+        if (primitive_of(kind) == type) { return true; }
+    }
+    if (!is_ours(world, type) || !ecs_has(&world, type, EcsType)) { return false; }
+    const EcsComponent* component = ecs_get(&world, type, EcsComponent);
+    return component != nullptr && component->size > 0;
+}
+
+// loum_ecs_meta_struct's members, and the component it describes in place (0 for a new type):
+// each member's type one reflection knows, 1 to 65535 of it; the component one of ours with data,
+// not described yet.
+[[nodiscard]] auto check_members(const ecs_world_t& world, std::uint64_t component,
+                                 std::span<const std::uint64_t> types, std::span<const std::int32_t> counts) noexcept
+    -> Status {
+    constexpr std::int32_t most = std::numeric_limits<std::uint16_t>::max();   // an array's elements
+    // Laid out as C does, in 64 bits: Flecs multiplies a member's size by its count in 32, which
+    // nested arrays would overflow; past the largest component, refused.
+    std::int64_t size = 0;
+    for (std::size_t i = 0; i < types.size() && i < counts.size(); ++i) {   // I1: both bounds
+        if (!is_meta_type(world, types[i]) || !in_range(counts[i], 1, most)) { return Status::bad_argument; }
+        const EcsComponent* member = ecs_get(&world, types[i], EcsComponent);   // is_meta_type: one with a size
+        const std::int64_t alignment = member->alignment > 0 ? member->alignment : 1;
+        size = ((size + alignment - 1) / alignment * alignment) + (std::int64_t{member->size} * counts[i]);
+        if (size > LOUM_MAX_COMPONENT_SIZE) { return Status::bad_argument; }
+    }
+    if (component == 0) { return Status::ok; }
+    if (!is_ours(world, component) || !is_component_or_tag(world, component)) { return Status::unknown_component; }
+    if (ecs_get_type_info(&world, component) == nullptr) { return Status::bad_argument; }   // a tag
+    return ecs_has(&world, component, EcsStruct) ? Status::already_exists : Status::ok;
+}
+
+// A struct's description for ecs_struct_init, its members' names held by `names`.
+[[nodiscard]] auto struct_desc(std::span<const std::string> names, std::span<const std::uint64_t> types,
+                               std::span<const std::int32_t> counts) noexcept -> ecs_struct_desc_t {
+    ecs_struct_desc_t desc{};
+    const std::span members{desc.members};
+    for (std::size_t i = 0; i < names.size() && i < members.size(); ++i) {   // I1: both bounds
+        members[i].name = names[i].c_str();
+        members[i].type = types[i];
+        members[i].count = counts[i] == 1 ? 0 : counts[i];   // Flecs reads 0 as one value, 1 as an array of one
+    }
+    return desc;
+}
+
+// Describes `component` with `desc`'s members once they're known to fit it. Flecs deletes the type
+// whose description fails, a component with every value of it: so the same members are laid out
+// on a scratch type first, by Flecs' own rule, and the component only described when their size is
+// exactly its own and their alignment at most its own (Status::wrong_size otherwise, untouched).
+[[nodiscard]] auto describe_component(ecs_world_t& world, std::uint64_t component, ecs_struct_desc_t desc) noexcept
+    -> Status {
+    const ecs_type_info_t* info = ecs_get_type_info(&world, component);
+    desc.entity = ecs_new(&world);   // an ordinary id: 0 would take one of the few kept for components
+    const ecs_entity_t scratch = ecs_struct_init(&world, &desc);
+    if (scratch == 0) { return Status::bad_argument; }   // Flecs deleted it
+    const EcsComponent* laid = ecs_get(&world, scratch, EcsComponent);
+    const bool fits = laid != nullptr && laid->size == info->size && laid->alignment <= info->alignment;
+    ecs_delete(&world, scratch);
+    if (!fits) { return Status::wrong_size; }
+    desc.entity = component;
+    return ecs_struct_init(&world, &desc) == component ? Status::ok : Status::failed;
+}
+
 }   // namespace
 
 extern "C" {
@@ -440,10 +564,27 @@ auto loum_ecs_entity_new(loum_world handle, std::uint64_t* out) -> loum_status {
     });
 }
 
+auto loum_ecs_entity_new_named(loum_world handle, const char* name, std::int32_t name_length, std::uint64_t* out)
+    -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (out == nullptr || !is_valid_name(name, name_length) || name_length == 0) { return Status::bad_argument; }
+        if (state.loops.any()) { return Status::iterating; }   // a name is looked up: none may wait in a loop
+        ecs_entity_t entity = 0;
+        if (const Status status = new_entity(world, to_path(name, name_length), entity); status != Status::ok) {
+            return status;
+        }
+        *out = entity;
+        return Status::ok;
+    });
+}
+
 auto loum_ecs_entity_delete(loum_world handle, std::uint64_t entity) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!is_ours(world, entity)) { return Status::dead_entity; }
         if (state.uses.is_used(entity)) { return Status::in_use; }   // a query would keep a dead id (B2)
+        // A reflection type, or one of its flags (a child of it), lives as long as its world: the
+        // structs using it keep pointers into it, and the Explorer reads them (decision 360).
+        if (ecs_has(&world, entity, EcsType) || ecs_get_parent(&world, entity) != 0) { return Status::in_use; }
         if (is_query(world, state, entity)) {
             free_query(world, state, entity);
             return Status::ok;
@@ -754,6 +895,141 @@ auto loum_ecs_iter_end(loum_world handle, std::uint64_t query) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!is_query(world, state, query)) { return Status::not_a_query; }
         return end_loop(world, state, query);
+    });
+}
+
+auto loum_ecs_explorer_open(loum_world handle) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
+        if (state.explorer) { return Status::already_exists; }
+        if (state.loops.any()) { return Status::iterating; }   // Flecs writes its build info onto the world
+        return loum::ecs::Explorer::open(world, state.explorer);
+    });
+}
+
+auto loum_ecs_explorer_request(loum_world handle, const char* request, std::int32_t request_length, std::int32_t* code,
+                               std::int32_t* length) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& /*world*/, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
+        if (code == nullptr || length == nullptr || !is_valid_name(request, request_length) ||
+            !loum::ecs::Explorer::is_valid(
+                {request == nullptr ? "" : request, static_cast<std::size_t>(request_length)})) {
+            return Status::bad_argument;
+        }
+        if (!state.explorer) { return Status::not_found; }
+        if (state.loops.any()) { return Status::iterating; }   // a reply reads the world
+        std::size_t size = 0;
+        state.explorer->request({request, static_cast<std::size_t>(request_length)}, *code, size);
+        if (std::cmp_greater(size, std::numeric_limits<std::int32_t>::max())) {
+            state.explorer->take({});   // more than C# can hold in one buffer: forgotten
+            return Status::out_of_memory;
+        }
+        *length = static_cast<std::int32_t>(size);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_explorer_reply(loum_world handle, char* out, std::int32_t capacity) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& /*world*/, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
+        if (capacity < 0 || (out == nullptr && capacity > 0)) { return Status::bad_argument; }
+        if (!state.explorer || !state.explorer->waiting()) { return Status::not_found; }
+        if (std::cmp_greater(*state.explorer->waiting(), capacity)) { return Status::bad_argument; }
+        state.explorer->take({out, static_cast<std::size_t>(capacity)});
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_explorer_close(loum_world handle) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& /*world*/, WorldState& state) -> Status {
+        if (!loum::ecs::explorer_built) { return Status::unavailable; }   // decision 363
+        if (!state.explorer) { return Status::not_found; }
+        if (state.loops.any()) { return Status::iterating; }
+        state.explorer.reset();
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_meta_primitive(loum_world handle, std::int32_t kind, std::uint64_t* out) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& /*world*/, const WorldState& /*state*/) -> Status {
+        if (out == nullptr || primitive_of(kind) == 0) { return Status::bad_argument; }
+        *out = primitive_of(kind);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_meta_bits(loum_world handle, const char* name, std::int32_t name_length, const char* names,
+                        std::int32_t names_length, const std::int32_t* name_lengths, std::int32_t count,
+                        std::uint64_t* out) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (out == nullptr || !is_valid_name(name, name_length) || name_length == 0) { return Status::bad_argument; }
+        std::vector<std::string> bits;
+        if (const Status status = read_names(names, names_length, name_lengths, count, true, bits);
+            status != Status::ok) {
+            return status;
+        }
+        // Flecs makes no flags type of no flag: it would log, and delete the type.
+        if (std::ranges::all_of(bits, [](const std::string& bit) -> bool { return bit.empty(); })) {
+            return Status::bad_argument;
+        }
+        if (state.loops.any()) { return Status::iterating; }
+        ecs_entity_t type = 0;
+        if (const Status status = new_entity(world, to_path(name, name_length), type); status != Status::ok) {
+            return status;
+        }
+        ecs_bitmask_desc_t desc{};
+        desc.entity = type;
+        const std::span constants{desc.constants};
+        std::size_t named = 0;
+        for (std::size_t bit = 0; bit < bits.size() && named < constants.size(); ++bit) {   // I1: both bounds
+            if (bits[bit].empty()) { continue; }
+            constants[named].name = bits[bit].c_str();
+            constants[named].value = std::uint64_t{1} << bit;
+            ++named;
+        }
+        if (ecs_bitmask_init(&world, &desc) != type) { return Status::failed; }   // Flecs deleted its entity
+        *out = type;
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_meta_struct(loum_world handle, std::uint64_t component, const char* name, std::int32_t name_length,
+                          const char* names, std::int32_t names_length, const std::int32_t* name_lengths,
+                          const std::uint64_t* types, const std::int32_t* counts, std::int32_t count,
+                          std::uint64_t* out) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (out == nullptr || !is_valid_name(name, name_length) || types == nullptr || counts == nullptr ||
+            !in_range(count, 1, LOUM_META_MAX_MEMBERS)) {
+            return Status::bad_argument;
+        }
+        std::vector<std::string> members;
+        if (const Status status = read_names(names, names_length, name_lengths, count, false, members);
+            status != Status::ok) {
+            return status;
+        }
+        const std::span member_types{types, static_cast<std::size_t>(count)};
+        const std::span member_counts{counts, static_cast<std::size_t>(count)};
+        if (const Status status = check_members(world, component, member_types, member_counts); status != Status::ok) {
+            return status;
+        }
+        if (state.loops.any()) { return Status::iterating; }
+        const ecs_struct_desc_t desc = struct_desc(members, member_types, member_counts);
+        if (component != 0) {
+            if (const Status status = describe_component(world, component, desc); status != Status::ok) {
+                return status;
+            }
+            *out = component;
+            return Status::ok;
+        }
+        ecs_entity_t type = 0;
+        if (const Status status = new_entity(world, to_path(name, name_length), type); status != Status::ok) {
+            return status;
+        }
+        ecs_struct_desc_t named = desc;
+        named.entity = type;
+        if (ecs_struct_init(&world, &named) != type) { return Status::bad_argument; }   // Flecs deleted it
+        *out = type;
+        return Status::ok;
     });
 }
 

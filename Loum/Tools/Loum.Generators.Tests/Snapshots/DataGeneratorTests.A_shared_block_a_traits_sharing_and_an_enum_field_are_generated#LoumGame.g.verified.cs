@@ -9,6 +9,6 @@ namespace Game.Rules
     public static class LoumGame
     {
         /// <summary>This assembly's <c>LoumData.Shapes</c> and <c>LoumComponents.Register</c>.</summary>
-        public static global::Loum.Authoring.GameDefinition Definition { get; } = new(LoumData.Shapes, LoumComponents.Register, typeof(LoumGame));
+        public static global::Loum.Authoring.GameDefinition Definition { get; } = new(LoumData.Shapes, LoumComponents.Register, typeof(LoumGame), LoumComponents.Describe);
     }
 }

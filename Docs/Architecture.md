@@ -188,7 +188,8 @@ Messy/                             the repo, and the Godot project root (res://)
   and they never ship.
 - **`dotnet build` builds the native library** (decided 2026-10-28), so it always matches its
   sources: `Loum/Native/Native.targets`, imported by `Loum.csproj`, runs CMake's `clang` preset
-  before the C# compile and copies `loum_native` next to every project that references Loum
+  (`clang-release` for a Release build, without Flecs' REST and HTTP code, decision 363) before
+  the C# compile and copies `loum_native` next to every project that references Loum
   (tests, the CLI, Godot's output). An unchanged library costs CMake's up-to-date check.
   `-p:LoumBuildNative=false` skips it, `-p:LoumNativePreset=` picks another preset; the `msvc`
   and `gcc` presets stay for the checksum tests, run by hand.
@@ -2329,6 +2330,10 @@ back into C# everywhere.
   snapshot tests. Built right after e1, before the movement slice. Set aside: the Explorer
   without reflection (values as raw bytes) and no live inspector until Godot's (`run --unit` and
   `--template` only).
+  Built in x1: the Explorer, read-only and opened per sim (decisions 357 to 363); its statistics
+  come with x2, Tracy with x3 (decision 358). It is served in dev builds, where names exist
+  (`LOUM_NAMES`: Debug, later the profiling build): a release build's C# has no `Sim.ServeExplorer`
+  body, and its library no Flecs REST or HTTP code (decision 363).
 - **The Flecs audit confirms decision 254's trait storage** (decided 2026-11-05, decision 262). For
   data traits, which flip by the million in a famine, no Flecs feature beats a bit: plain tags cost
   10 to 100 times more, `DontFragment` 3 to 9 times, `CanToggle` was slow even as marks. Traits
@@ -4036,6 +4041,126 @@ back into C# everywhere.
   (`add: ...`, an action shown as held) and its sum (`combatant.attack +3`, hiding each death's +1).
   Built in e1-2b: `GameData.ModifierLine`, from `SimContent`'s effect lines. Tested by
   `PermanentModifierTests`.
+- **The Explorer is opened per sim, by `run --explorer`** (decided 2026-11-07, decision 357; the
+  Explorer's first question; refines decision 261). A Debug sim serves only when asked: one method
+  on the sim, called by `run Messy/Data --explorer [port]` (27750 by default) and later by Godot's
+  Debug build. With it, `run` ticks at the data's speed, so the world can be watched changing, and
+  keeps serving after its last tick until Ctrl+C, for its final state. It's opened at
+  flecs.dev/explorer, which connects to localhost. No test opens a port, and two sims never share
+  one. Set aside: every Debug sim serving (parallel tests fighting over the port, a socket per
+  test) and an environment variable (a hidden switch that reaches tests too).
+  Built in x1: `Sim.ServeExplorer(port)` (27750, Flecs' own, `Sim.ExplorerPort`),
+  `Sim.AnswerExplorer()`, and each `Step` answering at its end while serving, an Explorer error
+  never faulting the tick; `run --explorer [port]`, paced by a clock, serving after its last tick
+  until Ctrl+C (a first Ctrl+C stops any `run` after its tick, a second at once). A port taken is
+  refused at once by Loum's front (decision 362). Tested by `ExplorerTests`, `ExplorerFrontTests`,
+  `SimExplorerTests` and `RunCommandTests`.
+- **The Explorer comes with Flecs' statistics around the tick, and Tracy, in three steps** (decided
+  2026-11-07, decision 358; the Explorer's second question; amends decision 261's "with their
+  timings" and brings decision 49's frame profiler forward). x1, the Explorer: the REST server
+  answering between ticks, reflection written by the component generator, `run --explorer`;
+  Release compiles it out. x2, Flecs' statistics, only while serving: its stats module, its frame
+  opened before Loum's passes and closed after them (`ecs_frame_begin`, `ecs_frame_end`), its
+  stats and REST systems run in between (`ecs_run_pipeline`): counts over 1 s to 1 week, ticks
+  per second, a frame time that is the whole tick. x3, Tracy: its client pinned as a submodule
+  (C++, BSD), a small C ABI for zones, frame marks and plots, a zone per tick, per pass and per
+  worker's share, Flecs' own work inside them through its perf trace hooks (`FLECS_PERF_TRACE`),
+  collecting only while its viewer is connected. Each reviewed and committed on its own: what the
+  world is (the Explorer), how it changes over time (its statistics), where the time goes
+  (Tracy); a pass's time is Tracy's alone, Loum's passes being no Flecs systems. Set aside: the
+  world only (no statistics, Tracy left for the tick loop), Flecs' statistics from one
+  `ecs_progress` between ticks (its frame time only the Explorer's own work) and statistics
+  recorded by Loum by hand (more code than Flecs' own, and less shown).
+  Built in x1: x1 itself (decisions 357, 359 to 361); x2 and x3 follow.
+- **The Explorer is read-only** (decided 2026-11-07, decision 359; x1's first question). Loum
+  listens with its own HTTP server, which answers GET only, and hands each request to a Flecs REST
+  server that opens no socket of its own (`ecs_rest_server_init`, `ecs_http_server_request`), on
+  the sim's thread between ticks; an edit from the Explorer is refused. A run inspected behaves as
+  one that isn't, and replays from its seed.
+  Kept open, not set aside, to reconsider: edits between ticks (a value set, a component added or
+  removed, an entity deleted, applied on the sim's thread between two ticks). Handy for trying a
+  case live, but an edit can break what Loum's passes rely on (removing `OwnMods` makes the next
+  tick throw), and a run with edits can't be replayed from its seed. A change worth keeping goes
+  through the game's commands (the boundary's first rule, "Commands are the only way in"),
+  checked and recorded, so an edit would come as a Debug command rather than a raw Flecs write.
+  Built in x1: Loum's front (decision 362) refuses every method but GET (405); the native side
+  answers only REST paths that read (`entity/`, `component/`, `type_info/`, `query`, `world`,
+  `components`, `queries`, `tables`), every other one 404: Flecs' `stats/` would crash on a world
+  without its stats module (x2 imports it), and its `commands/capture` writes the world through a
+  GET. A GET is answered on the sim's thread between ticks, never inside a loop (`LOUM_ITERATING`).
+  A sim served and answering ticks exactly as one that isn't, queries made and freed by the
+  Explorer included (`SimExplorerTests`, 1 and 4 threads): a Flecs id made afterwards may be a
+  recycled one, which nothing of the sim keys on (decision 139's `SimId`).
+- **The Explorer shows a bitset's bits by name** (decided 2026-11-07, decision 360; x1's second
+  question). Each component of words (a unit's traits, what it last evaluated against, its
+  `while`s, its effects, its template's bits, a type's live, passed and view bits) is described to
+  Flecs, while serving, as 32-bit flag fields, two per word, each flag named after its bit: a named
+  trait, an entry or a section by its key; a hidden bit by its kind and number (`threshold_3`,
+  `modifier_0`, `while_2`), since a flag's name can't hold Flecs' path separator. A goblin's
+  traits read `{ bits_0: calm | raging | grit, bits_1: hunger | starving, bits_2: famine_scar }`.
+  Set aside: raw numbers (`[41, 0, 8]`, the values of the stats shown but not why they are so).
+  Built in x1: the components generator writes `LoumComponents.Describe(World)`, each component's
+  fields in declaration order (primitives, an enum as its underlying type, `Entity`, nested plain
+  structs, a property's backing field by the property's name); a generic or pointer field, a fixed
+  buffer or an explicit layout leaves its component out, shown without values. `GameDefinition`
+  carries it. Native: `loum_ecs_meta_primitive`, `_bits` and `_struct`. Flecs deletes a type whose
+  description fails, so a component with all its values: its members are first laid out on a
+  scratch type by Flecs' own rule, and it is only described when they fill it exactly
+  (`LOUM_WRONG_SIZE` otherwise, untouched); their layout is checked in 64 bits first, Flecs
+  multiplying sizes in 32, and a reflection type lives as long as its world (deleting one is
+  `LOUM_IN_USE`: the structs using it point into it). `SimContent.DescribeBits` describes each
+  component of words as 32-bit flag fields, one with no named bit a plain number (Flecs makes no
+  flags type of none). Flecs shows no value holding a bit it has no name for (the whole entity
+  fails), and names each bit once: a bit whose name an earlier one in its field has is numbered
+  after it (a trait keyed `is_factions_orc` beside the orc's entry bit: `is_factions_orc_2`), and
+  one without a name is `bit_40` (`SimContent.FlagNames`). A type's
+  passed block by slice and its sums by stat; all once, when the sim first serves. Flecs writes a
+  64-bit integer as a JSON string.
+- **In the Explorer, units are anonymous and companions named** (decided 2026-11-07, decision
+  361; x1's third question). A unit shows by its Flecs id, with its `SimId`, its prefab (`IsA
+  units::goblin`) and its components. The few dozen companions are named once, as the sim is built
+  (`factions::orc::companion`), so a type's state in play is found by name. A run inspected keeps
+  the tables of one that isn't. Set aside: units named while serving (`goblin_12`: a name
+  component per unit, putting every unit in other tables than an uninspected run's, and a name
+  index holding them all).
+  Built in x1: `World.CreateEntity(name)`, native `loum_ecs_entity_new_named`. Named with the
+  companions, the few entities a pair names, so it reads by name: the data's keys
+  (`stats::hunger::value`), the gauges (`stats::hunger::value::gauge`), the stack sources
+  (`famine_scar::source_0`) and Loum's spawned mark (`flecs.loum_spawned`), all in dev builds only
+  as every name is (decision 44); a name another entity has already leaves the new one anonymous,
+  so a name never fails a dev build where a release build runs. Flecs' query language reads `::`
+  as nothing it knows: in the Explorer's query box a name's colons are escaped,
+  `Loum\:\:Core\:\:SimId`.
+- **Loum's own front listens for the Explorer, Flecs' REST server behind it** (decided 2026-11-07,
+  decision 362; x1's fourth question, after the C++ review; amends how decision 359 listened: Flecs'
+  HTTP server with Loum's reply). Flecs' HTTP parser writes each query parameter into an array of 32
+  unchecked, on its receive thread, before any code of Loum's sees the request: a GET with more
+  than 32 corrupts memory. So the socket is Loum's: a small HTTP/1.1 listener in C# on 127.0.0.1,
+  GET only, its parsing bounded and memory-safe (a request's head at most 16 KiB, its target at
+  most 8 KiB with 32 of `?`, `&` and `=`, printable ASCII), one request a connection. Its threads
+  only read, refuse and wait (CSharpRules D4's third exception); each GET is handed to a Flecs
+  REST server with no socket, on the sim's thread between ticks, and the native side checks the
+  target again before Flecs parses it. A browser page may read the world from the Explorer's site
+  (`https://www.flecs.dev`) or this machine only, where Flecs' answers every origin; and a request
+  must name this machine as its host (`127.0.0.1:<port>` or `localhost:<port>`, the bare names
+  too on port 80, which a browser leaves out; else 421), so a
+  page rebinding its own name to 127.0.0.1, its requests sending no `Origin`, is refused too. A port taken
+  fails at once, where Flecs' server binds on its own thread and quietly moves to the next one.
+  Set aside: a patched Flecs parser (a patch carried through every upgrade, every site still
+  reading) and the risk written down (a known memory corruption left in a dev tool).
+  Built in x1: `ExplorerFront` (`Loum/Ecs/ExplorerFront.cs`), `World.OpenExplorer`, native
+  `loum_ecs_explorer_open`, `_request`, `_reply` and `_close` (ABI 19), a process-wide lock around
+  each REST call (Flecs' `/query` swaps the process' log function). Tested by `ExplorerFrontTests`
+  and `ExplorerTests`.
+- **A release build's library has no Flecs REST or HTTP code** (decided 2026-11-07, decision 363;
+  x1's seventh question; amends decision 261's "Release builds compile it out" from C# alone). A
+  Release build runs CMake's `clang-release` preset (`LOUM_EXPLORER` off: `FLECS_NO_REST`,
+  `FLECS_NO_HTTP`), so the shipped library carries no HTTP code at all; every
+  `loum_ecs_explorer_*` is `LOUM_UNAVAILABLE` there. loum_native is built twice, once a
+  configuration, CI included. Set aside: compiling it out of the C# alone (one library for both,
+  its REST code dormant in the shipped game).
+  Built in x1: `Loum/Native/Native.props` picks the preset by configuration; the Release tests run
+  against it.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

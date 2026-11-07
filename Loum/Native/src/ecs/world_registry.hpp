@@ -56,7 +56,10 @@ private:
 
     struct Fini {
         void operator()(ecs_world_t* world) const noexcept {
-            if (has_state(*world)) { state_of(*world).loops.end_all(*world); }   // loops end before their world
+            if (has_state(*world)) {
+                state_of(*world).explorer.reset();        // its server reads the world: it stops first
+                state_of(*world).loops.end_all(*world);   // loops end before their world
+            }
             ecs_fini(world);
         }
     };

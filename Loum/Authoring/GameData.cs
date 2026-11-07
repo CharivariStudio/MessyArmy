@@ -3669,13 +3669,7 @@ public sealed class GameData
                 continue;
             if (100 + basePercent <= 0)
                 continue; // the value as read is 0 whatever the grant: nothing moves
-            // Decision 152's value as read, the grant in or out.
-            long Read(long raw, bool holding) =>
-                (raw + baseFlat + (holding ? flat : 0))
-                * (100 + Math.Max(-100, basePercent + (holding ? percent : 0)))
-                / 100;
-            bool On(bool on, long value) =>
-                sw.Upward ? value >= (on ? sw.Stay : sw.Enter) : value < (on ? sw.Stay : sw.Enter);
+            var check = new FlickerCheck(sw.Upward, sw.Enter, sw.Stay, baseFlat, basePercent, flat, percent, negated);
             var center = (sw.Enter * 100 / (100 + basePercent)) - baseFlat;
             var reach =
                 (
@@ -3691,22 +3685,91 @@ public sealed class GameData
                         )
                     )
                 ) + 4;
-            for (var raw = center - reach; raw <= center + reach; raw++)
+            if (check.Lowest(center - reach, center + reach) is { } raw)
             {
-                // From either state, a few ticks at this value: still switching at the end is a flicker.
-                foreach (var start in new[] { false, true })
-                {
-                    var on = start;
-                    for (var tick = 0; tick < 4; tick++)
-                        on = On(on, Read(raw, on ^ negated));
-                    if (On(on, Read(raw, on ^ negated)) == on)
-                        continue;
-                    return $"`{rule.Text(this, design: true)}`: its grants move `{sw.Stat}` by {DesignUnits.Stat(Read(raw, true) - Read(raw, false))} at {DesignUnits.Stat(Read(raw, false))}, past its margin of {DesignUnits.Stat(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
-                }
+                return $"`{rule.Text(this, design: true)}`: its grants move `{sw.Stat}` by {DesignUnits.Stat(FlickerCheck.Long(check.Read(raw, true) - check.Read(raw, false)))} at {DesignUnits.Stat(FlickerCheck.Long(check.Read(raw, false)))}, past its margin of {DesignUnits.Stat(sw.Margin)}: it would switch every tick (decision 221). Widen the margin or change the grant.";
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Decision 221's numbers for one bound of a `while`'s condition, on one holder: the value as
+    /// read with the grant in or out (decision 152), the chain's own modifiers on the stat
+    /// (<paramref name="BaseFlat"/>, <paramref name="BasePercent"/>) and what the grants add.
+    /// </summary>
+    internal readonly record struct FlickerCheck(
+        bool Upward,
+        long Enter,
+        long Stay,
+        long BaseFlat,
+        long BasePercent,
+        long Flat,
+        long Percent,
+        bool Negated
+    )
+    {
+        /// <summary>The value as read at <paramref name="raw"/>, the grant in or out; in Int128, as the search reads its window's far ends.</summary>
+        public Int128 Read(long raw, bool holding) =>
+            ((Int128)raw + BaseFlat + (holding ? Flat : 0))
+            * (100 + Math.Max(-100, BasePercent + (holding ? Percent : 0)))
+            / 100;
+
+        /// <summary>Whether the `while` holds after a tick at <paramref name="raw"/>, from <paramref name="on"/>: its grant in while it holds (out, under a `not`).</summary>
+        public bool Next(long raw, bool on)
+        {
+            var value = Read(raw, on ^ Negated);
+            var bound = on ? Stay : Enter;
+            return Upward ? value >= bound : value < bound;
+        }
+
+        /// <summary>
+        /// The lowest raw value from <paramref name="low"/> to <paramref name="high"/> at which the
+        /// `while` switches every tick, null when none does. It does exactly when a tick turns it on
+        /// from off and off from on: a two-tick cycle, whichever state it starts in. Each of those is
+        /// monotone in the raw value (the value as read never falls as it grows, its multiplier being
+        /// at least 0, and each is one comparison of it with a bound), so each holds on a run that
+        /// reaches an end of the window, and the values that flicker are one run: its ends are found
+        /// by halving, in steps of the window's log, not one per value (a `percent: 1000000` grant
+        /// took the loader 6 s, the most the reader takes a minute).
+        /// </summary>
+        public long? Lowest(long low, long high)
+        {
+            var check = this; // a struct's lambdas can't read `this`
+            if (Run(low, high, raw => check.Next(raw, false)) is not var (lowOn, highOn))
+                return null;
+            if (Run(low, high, raw => !check.Next(raw, true)) is not var (lowOff, highOff))
+                return null;
+            var first = Math.Max(lowOn, lowOff);
+            return first <= Math.Min(highOn, highOff) ? first : null;
+        }
+
+        /// <summary>A value of the message, within a long whatever the window read.</summary>
+        public static long Long(Int128 value) => (long)Int128.Clamp(value, long.MinValue, long.MaxValue);
+
+        // Where a predicate monotone in the raw value holds from low to high: a run that reaches one
+        // end of the window, all of it, or none (null).
+        private static (long Low, long High)? Run(long low, long high, Func<long, bool> holds)
+        {
+            bool atLow = holds(low),
+                atHigh = holds(high);
+            if (atLow == atHigh)
+                return atLow ? (low, high) : null;
+            // One end holds and the other not: the edge is between them, halved down to two
+            // neighbours, `last` as the low end, `next` as the high end.
+            long last = low,
+                next = high;
+            while (next - last > 1)
+            {
+                var middle = last + ((next - last) / 2);
+                if (holds(middle) == atLow)
+                    last = middle;
+                else
+                    next = middle;
+            }
+            return atLow ? (low, last) : (next, high);
+        }
     }
 
     /// <summary>The most `while` steps a chain may take: all settle within the tick (decision 223).</summary>

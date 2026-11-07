@@ -307,6 +307,72 @@ public sealed class WhilesTests
         Assert.Contains(error, Errors(Family($"{{ when: {condition}, grants: {{ include: [berserk] }} }}")));
 
     [Fact]
+    public void The_flicker_check_finds_the_value_trying_each_one_would()
+    {
+        // Decision 221's check halves its window: on random numbers, the lowest value it finds is
+        // the one the first form found trying every value, a few ticks from either state at each.
+        var random = new Random(221);
+        for (var i = 0; i < 2_000; i++)
+        {
+            var check = new GameData.FlickerCheck(
+                Upward: random.Next(2) == 0,
+                Enter: random.Next(-200, 201),
+                Stay: random.Next(-200, 201),
+                BaseFlat: random.Next(-100, 101),
+                BasePercent: random.Next(-99, 301),
+                Flat: random.Next(-300, 301),
+                Percent: random.Next(-200, 401),
+                Negated: random.Next(2) == 0
+            );
+            long low = random.Next(-2_000, 1),
+                high = random.Next(0, 2_001);
+
+            Assert.Equal(TryingEach(check, low, high), check.Lowest(low, high));
+        }
+    }
+
+    [Fact]
+    public void A_grant_of_millions_of_percent_is_checked_at_once()
+    {
+        // The most the reader takes, granted below 20 % of grit: out of its condition at once. Its
+        // window holds about 10⁹ values: trying each one took the loader about a minute.
+        var text = Family("{ when: { stat: grit.value, below: 20, margin: 2 }, grants: { include: [fury] } }")
+            .Replace(
+                "fury: { modifiers: [ { stat: grit.value, flat: 1 } ] }",
+                "fury: { modifiers: [ { stat: grit.value, percent: 10000000 } ] }",
+                StringComparison.Ordinal
+            );
+        Assert.NotEqual(
+            Family("{ when: { stat: grit.value, below: 20, margin: 2 }, grants: { include: [fury] } }"),
+            text
+        ); // the grant is the one replaced
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var errors = Errors(text);
+
+        Assert.Contains(errors, e => e.Contains("it would switch every tick (decision 221)", StringComparison.Ordinal));
+        // Halving takes a millisecond: ten seconds is far from either form, even on a busy machine.
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"The load took {watch.Elapsed}.");
+    }
+
+    // The check as first written: every value of the window, a few ticks from either state.
+    private static long? TryingEach(GameData.FlickerCheck check, long low, long high)
+    {
+        for (var raw = low; raw <= high; raw++)
+        {
+            foreach (var start in new[] { false, true })
+            {
+                var on = start;
+                for (var tick = 0; tick < 4; tick++)
+                    on = check.Next(raw, on);
+                if (check.Next(raw, on) != on)
+                    return raw;
+            }
+        }
+        return null;
+    }
+
+    [Fact]
     public void A_while_grants_neither_a_zone_nor_a_trait_holding_a_trait()
     {
         var text = Family("{ when: { has: berserk }, grants: { include: [serene, strider] } }")

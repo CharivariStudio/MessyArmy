@@ -626,15 +626,25 @@ units:
 - **`chance`**, a whole percent: the effect only happens that often, `add: { stat: joy.value,
   amount: -5, chance: 50 }`. Each subject draws its own, every time, so a goblin's luck doesn't
   depend on the others, and a line you add elsewhere doesn't change it.
+- **`add: { traits: [riot] }` and `remove: { traits: [riot] }`** give and take named traits, always
+  a list, `[riot]` for one. What an effect gives stays until an effect removes it, whatever else
+  gives the trait too: a goblin given `famished` by a poke keeps it after the `while` that also
+  gave it stops. A `remove` takes back only what effects gave, never what a unit's data or a
+  `while` gives. At a type (a `shared` hook, or `scope: faction`), the trait is the type's own and
+  every unit below has it, as the goblin faction's riot drains every goblin's joy; there a `remove`
+  also takes what its `shared` block includes, never what its `traits:` give its units. Both
+  count once the tick's hooks have run: a trait added on a tick doesn't hear that tick's other
+  events, only the next tick's. A trait a unit can't gain in play (a zone's, one holding
+  `mobile`) can't be added; a `remove` of a trait nothing can give is left out with a warning.
 - **Not in the game yet:** the game's own events (`on_die`, `on_shit`, `on_harvested`, ...) and its
-  verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented. Adding
-  and removing named traits (`add: { traits: [riot] }`, `remove`) comes next; a permanent modifier
-  (`add: { stat: happiness.value.max, flat: -1 }`) after: read and checked, listed as not
-  implemented for now.
+  verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented. A
+  permanent modifier (`add: { stat: happiness.value.max, flat: -1 }`) comes with stacks: read and
+  checked, listed as not implemented for now.
 - `traits units.goblin` lists each hook with its effects below it; a level above's `shared` hook
   is marked `replaced`, since it fires on that type, not on the goblin. `run --events` lists each
   effect that applied, after the tick's zone changes: `tick 1  unit 1  add: { stat:
-  happiness.value, amount: -10 }  -10`.
+  happiness.value, amount: -10 }  -10`, and `tick 40  factions.goblin  add: { traits: [riot] }`;
+  `run --unit` and `--template` list a trait effects gave with `effect` as its source.
 
 ### Walkthrough: add a new unit
 

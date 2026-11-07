@@ -271,6 +271,27 @@ public sealed class GameDataBuilder
         _looks.Set(T.Shape.Key, id.Index, looks);
     }
 
+    /// <summary>An id list's value (decision 249), in the order of the ids.</summary>
+    /// <exception cref="ArgumentException">It's empty, or an id isn't this builder's, or is there twice.</exception>
+    public IdList<T> IdList<T>(Id<T>[] ids)
+        where T : struct, ISectionData<T>
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        Open();
+        if (ids.Length == 0)
+            throw new ArgumentException($"An id list of `{T.Shape.Key}` names at least one entry.", nameof(ids));
+        foreach (var id in ids)
+            Own(id);
+        Id<T>[] sorted = [.. ids];
+        Array.Sort(sorted, static (a, b) => a.Index.CompareTo(b.Index));
+        for (var i = 1; i < sorted.Length; i++)
+        {
+            if (sorted[i] == sorted[i - 1])
+                throw new ArgumentException($"An id list of `{T.Shape.Key}` names an entry twice.", nameof(ids));
+        }
+        return new IdList<T>(sorted);
+    }
+
     /// <summary>An id map's value, in the order of the ids.</summary>
     /// <exception cref="ArgumentException">An id isn't this builder's, or is there twice.</exception>
     public IdMap<T, long> IdMap<T>((Id<T> Id, long Value)[] items)

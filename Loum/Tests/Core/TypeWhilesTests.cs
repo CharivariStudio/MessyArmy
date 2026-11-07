@@ -37,6 +37,7 @@ public sealed class TypeWhilesTests
                     [1],
                 ], // the first `is` the second, both of one section
                 new ulong[2 * own],
+                new ulong[4 * own], // each trait alone: none included
                 new ulong[2 * holds],
                 [],
                 [null],

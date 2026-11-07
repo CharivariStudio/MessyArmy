@@ -202,6 +202,17 @@ public static class Field
         where TTarget : struct, ISectionData<TTarget> =>
         new IdMapField<T, TTarget>(name, member, required, new Bounds(min, max, exclusive), set, get);
 
+    /// <summary>A list of ids of <typeparamref name="TTarget"/>'s section, at least one, each once (decision 249): <c>traits: [riot]</c>.</summary>
+    public static FieldShape<T> IdList<T, TTarget>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, IdList<TTarget>> set,
+        Getter<T, IdList<TTarget>?> get
+    )
+        where T : struct
+        where TTarget : struct, ISectionData<TTarget> => new IdListField<T, TTarget>(name, member, required, set, get);
+
     /// <summary>A stat and its part, <c>hunger.value.decay</c> (decision 322): resolved once every key is known.</summary>
     public static FieldShape<T> StatPath<T>(
         string name,
@@ -741,6 +752,98 @@ internal sealed class IdField<T, TTarget>(
         set(ref target, id);
         if (chain)
             reader.Link(typeof(TTarget), id.Index, value.Range);
+    }
+}
+
+/// <summary>A list of ids of <typeparamref name="TTarget"/>'s section.</summary>
+internal sealed class IdListField<T, TTarget>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, IdList<TTarget>> set,
+    Getter<T, IdList<TTarget>?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+    where TTarget : struct, ISectionData<TTarget>
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    // A list is one value: the nearer's whole (its effects never merge, decision 341).
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind => $"a list of ids in `{TTarget.Shape.Key}`";
+
+    internal override Type Target => typeof(TTarget);
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } list)
+            return;
+        var keys = new List<string>();
+        foreach (var id in list)
+            keys.Add(DataDump.Key(dump.Data.Key(id)));
+        dump.Line($"{path}.{Name}", $"[{string.Join(", ", keys)}]");
+    }
+
+    internal override string? Code(in T source, ContentCode code)
+    {
+        if (get(in source) is not { } list)
+            return null;
+        var ids = new List<string>();
+        foreach (var id in list)
+            ids.Add(code.Id(id));
+        return $"{ContentCode.Builder}.IdList<{ContentCode.TypeName(typeof(TTarget))}>([{string.Join(", ", ids)}])";
+    }
+
+    internal override bool IdsOwned(in T source, Func<Type, int, object, bool> owns)
+    {
+        if (get(in source) is not { } list)
+            return true;
+        foreach (var id in list)
+        {
+            if (!owns(typeof(TTarget), id.Index, id))
+                return false;
+        }
+        return true;
+    }
+
+    // Decision 249: always a list, `[riot]` for one. A name leading nowhere leaves the line out
+    // (decision 306), said; one named twice is an error.
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataList { Items.Count: > 0 } list)
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` is a list of ids in `{TTarget.Shape.Key}`, at least one: `{Name}: [a, b]`."
+            );
+            return;
+        }
+        var ids = new List<Id<TTarget>>();
+        var whole = true;
+        foreach (var item in list.Items)
+        {
+            if (reader.Resolve<TTarget>(Name, item, Required ? reader.LineLeftOut : "This field") is not { } id)
+            {
+                whole = false;
+                continue;
+            }
+            if (ids.Contains(id))
+            {
+                reader.Diagnostics.Error(item.Range, $"`{((DataValue)item).Text}` is named twice in `{Name}`.");
+                whole = false;
+                continue;
+            }
+            ids.Add(id);
+        }
+        if (!whole)
+            return;
+        ids.Sort(static (a, b) => a.Index.CompareTo(b.Index));
+        set(ref target, new IdList<TTarget>([.. ids]));
     }
 }
 

@@ -365,9 +365,9 @@ public sealed class HooksTests
     )]
     [InlineData(
         " GRUNT ",
-        ", on_enter_raging: [ add: { traits: [ fiery ] } ] ",
+        ", on_enter_raging: [ add: { stat: grit.value, traits: [ fiery ] } ] ",
         Severity.Error,
-        "`add: { traits }` is none of `add`'s forms (decision 341): `add: { stat, amount }`, `add: { stat, flat | percent }`."
+        "`add: { stat, traits }` is none of `add`'s forms (decision 341): `add: { stat, amount }`, `add: { stat, flat | percent }`, `add: { traits }`."
     )]
     [InlineData(
         " GRUNT ",

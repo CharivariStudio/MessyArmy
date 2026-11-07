@@ -24,6 +24,8 @@ internal sealed class TypeWhiles
     private readonly ulong[] _holds;
     private readonly ulong[] _present;
     private readonly ulong[] _nextLive;
+    private readonly ulong[] _effects; // one companion's Effects
+    private readonly ulong[] _removed; // one companion's Removed
     private readonly ulong[] _nextHolds;
     private readonly ulong[] _views;
     private readonly ulong[] _passed; // by companion, (1 + ownable) * Own words each: as last composed, what reaches the units of each ownable stat after its bits
@@ -44,7 +46,8 @@ internal sealed class TypeWhiles
     /// <summary>The static part of the types' side, built with the sim from the data.</summary>
     /// <param name="Companions">Every companion, in the data's order: the views' order.</param>
     /// <param name="Chains">Each companion's chain, as places in <paramref name="Companions"/>, its own first.</param>
-    /// <param name="Static">Each companion's traits from its blocks, <paramref name="OwnWords"/> each.</param>
+    /// <param name="Named">Each companion's traits its <c>shared</c> blocks include by name (decision 346), <paramref name="OwnWords"/> each.</param>
+    /// <param name="Reach">By named trait, <paramref name="OwnWords"/> each: it with what it includes.</param>
     /// <param name="Present">Each companion's <c>shared</c> blocks' <c>while</c>s, <paramref name="HoldsWords"/> each, by type bit.</param>
     /// <param name="Carried">By named trait, <paramref name="HoldsWords"/> each: the <c>while</c>s it carries that run on a type.</param>
     /// <param name="Steps">By type bit: the condition on a type; null where it never holds there.</param>
@@ -65,7 +68,8 @@ internal sealed class TypeWhiles
     internal sealed record Data(
         Entity[] Companions,
         int[][] Chains,
-        ulong[] Static,
+        ulong[] Named,
+        ulong[] Reach,
         ulong[] Present,
         ulong[] Carried,
         ConditionStep[]?[] Steps,
@@ -97,6 +101,8 @@ internal sealed class TypeWhiles
         _holds = new ulong[data.HoldsWords];
         _present = new ulong[data.HoldsWords];
         _nextLive = new ulong[data.OwnWords];
+        _effects = new ulong[companions.Effects.Words];
+        _removed = new ulong[companions.Removed.Words];
         _nextHolds = new ulong[data.HoldsWords];
         _views = new ulong[data.ViewCount * viewWords];
         var block = (1 + data.Ownable.Length) * data.OwnWords;
@@ -162,12 +168,23 @@ internal sealed class TypeWhiles
                 if (_data.Steps[slot] is { } steps && Conditions.Evaluate(steps, own, [], [], _views, words))
                     TraitBits.Set(_nextHolds, slot);
             }
-            _data.Static.AsSpan(c * _data.OwnWords, _data.OwnWords).CopyTo(_nextLive);
+            // Decision 175's rule, as a unit's: made whole from its sources, its `shared` includes but
+            // those an effect removed (decision 346), what its holding `while`s grant, and what
+            // effects gave it (decision 348), each with what it includes.
+            world.GetWords(companion, _companions.Effects, _effects);
+            world.GetWords(companion, _companions.Removed, _removed);
+            _nextLive.AsSpan().Clear();
+            var named = _data.Named.AsSpan(c * _data.OwnWords, _data.OwnWords);
+            for (var t = TraitBits.Next(named, 0); t >= 0; t = TraitBits.Next(named, t + 1))
+            {
+                if (!TraitBits.Test(_removed, t))
+                    Or(_nextLive, _data.Reach.AsSpan(t * _data.OwnWords, _data.OwnWords));
+            }
+            for (var t = TraitBits.Next(_effects, 0); t >= 0; t = TraitBits.Next(_effects, t + 1))
+                Or(_nextLive, _data.Reach.AsSpan(t * _data.OwnWords, _data.OwnWords));
             for (var slot = TraitBits.Next(_nextHolds, 0); slot >= 0; slot = TraitBits.Next(_nextHolds, slot + 1))
                 Or(_nextLive, _data.Granted.AsSpan(slot * _data.OwnWords, _data.OwnWords));
-            // Decision 175's rule, as a unit's: made whole from its sources when a `while` flips, an
-            // effect's trait (e1-1) a source of its own then.
-            if (_nextHolds.AsSpan().SequenceEqual(_holds))
+            if (_nextHolds.AsSpan().SequenceEqual(_holds) && _nextLive.AsSpan().SequenceEqual(_live))
                 continue;
             world.SetWords(companion, _companions.Holds, _nextHolds);
             world.SetWords(companion, _companions.Live, _nextLive);

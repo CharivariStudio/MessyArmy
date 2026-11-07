@@ -609,9 +609,36 @@ public sealed class GameData
                         Reach(trait, granted);
                 }
             }
+            AddedTo(block, granted);
         }
         granted.RemoveWhere(t => DeclaredStats(t).Count == 0);
         return granted;
+    }
+
+    /// <summary>The named traits effects can give a unit (decision 348), each with what it includes, in the traits' order.</summary>
+    internal SortedSet<int> AddedInPlay()
+    {
+        var added = new SortedSet<int>();
+        foreach (var block in OrderedBlocks())
+            AddedTo(block, added);
+        return added;
+    }
+
+    // Decision 348: the named traits a block's hooks add to their subject (`add: { traits }`,
+    // unscoped), each with what it includes, as a `while`'s grants to its subject are: what the
+    // block's holders can gain in play.
+    private void AddedTo(TraitsData block, SortedSet<int> into)
+    {
+        foreach (var hook in block.Hooks)
+        {
+            foreach (var effect in hook.Effects)
+            {
+                if (effect is not { TraitsAdded: { } traits, Scope.Kind: WhileScope.ScopeKind.Self })
+                    continue;
+                foreach (var id in traits)
+                    Reach(id.Index, into);
+            }
+        }
     }
 
     /// <summary>
@@ -786,6 +813,63 @@ public sealed class GameData
                 : HoldersText(section, index);
             foreach (var hook in block.Hooks)
                 hook.Effects.RemoveAll(effect => !Keep(effect, holders, who));
+        }
+        // Decisions 154, 250 and 346: what an `add` gives can be gained in play, as a grant's; a
+        // `remove` takes what an effect's `add` gives or a type's `shared` includes.
+        var added = new SortedSet<int>();
+        foreach (var (_, _, block, _) in HookBlocks())
+        {
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect.TraitsAdded is not { } gives)
+                        continue;
+                    foreach (var id in gives)
+                    {
+                        added.Add(id.Index);
+                        CheckGranted(id.Index, effect.At, self: true, diagnostics.Error, effect: true);
+                    }
+                }
+            }
+        }
+        foreach (var (_, _, block, _) in HookBlocks())
+        {
+            foreach (var hook in block.Hooks)
+                hook.Effects.RemoveAll(effect => !Takes(effect));
+        }
+
+        // A `remove` of a zone's trait is refused: only its zone gives it (decision 180). One of a
+        // trait nothing gives that a `remove` can take can never apply: said, and the effect left
+        // out when none of its traits can be.
+        bool Takes(Effect effect)
+        {
+            if (effect.TraitsRemoved is not { } takes)
+                return true;
+            var never = new List<string>();
+            foreach (var id in takes)
+            {
+                var key = KeyAt(typeof(TraitEntry), id.Index);
+                if (ZoneOf(id.Index, out var zone))
+                {
+                    diagnostics.Error(
+                        effect.At,
+                        $"`{key}` is a zone of `{GaugeKey(zone.Gauge)}`: a unit has its trait only while in that zone (decision 180), so an effect can't remove it."
+                    );
+                }
+                else if (!added.Contains(id.Index) && !IncludedInShared(id.Index))
+                {
+                    never.Add($"`{key}`");
+                }
+            }
+            if (never.Count == 0)
+                return true;
+            var all = never.Count == takes.Count;
+            diagnostics.Warning(
+                effect.At,
+                $"`{effect.Text(this)}`: nothing gives {string.Join(", ", never)} that a `remove` can take, an effect's `add` or a type's `shared` include (decisions 250 and 346): {(never.Count == 1 ? "it" : "they")} can never apply. {(all ? "This effect is left out (decision 281)." : "The rest is kept.")}"
+            );
+            return !all;
         }
 
         bool Bind(Hook hook)
@@ -2107,14 +2191,21 @@ public sealed class GameData
     // stats a trait declares (decision 305), which start when it's gained (decision 279); never a
     // zone's trait (held only through its zone, decision 180), nor a trait tuning another's stat
     // (a tune is the data's, decision 283), through every trait it includes.
-    private void CheckGranted(int trait, SourceRange at, bool self, Action<SourceRange, string> error)
+    // An effect's `add: { traits }` follows the same rule (decision 348), said in its words.
+    private void CheckGranted(
+        int trait,
+        SourceRange at,
+        bool self,
+        Action<SourceRange, string> error,
+        bool effect = false
+    )
     {
         var traitTable = _tables[typeof(TraitEntry)];
         if (ZoneOf(trait, out var zone))
         {
             error(
                 at,
-                $"`{traitTable.Keys[trait]}` is a zone of `{GaugeKey(zone.Gauge)}`: a unit has its trait only while in that zone (decision 180), so a `while` can't grant it."
+                $"`{traitTable.Keys[trait]}` is a zone of `{GaugeKey(zone.Gauge)}`: a unit has its trait only while in that zone (decision 180), so {(effect ? "an effect can't add it" : "a `while` can't grant it")}."
             );
             return;
         }
@@ -2128,7 +2219,7 @@ public sealed class GameData
             {
                 error(
                     at,
-                    $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which can't be gained in play yet (decision 154): a `while` grants traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now."
+                    $"`{traitTable.Keys[trait]}` holds `{shape.Key}`, which can't be gained in play yet (decision 154): {(effect ? "an effect adds" : "a `while` grants")} traits holding line traits (`modifiers`), and stats to its subject (decision 305), for now."
                 );
             }
         }
@@ -2145,7 +2236,7 @@ public sealed class GameData
                     continue;
                 error(
                     at,
-                    $"`{traitTable.Keys[r]}` tunes `{names[key.Index]}`, which a grant can't carry: tune it where its trait is included (decision 283)."
+                    $"`{traitTable.Keys[r]}` tunes `{names[key.Index]}`, which {(effect ? "an effect" : "a grant")} can't carry: tune it where its trait is included (decision 283)."
                 );
             }
         }
@@ -2394,7 +2485,7 @@ public sealed class GameData
     }
 
     // The traits a unit can gain in play wherever it is, so any entry may hold what they carry:
-    // grants' and zones', with what they include.
+    // grants', effects' (decision 348) and zones', with what they include.
     private SortedSet<int> Gainable()
     {
         var traits = new SortedSet<int>();
@@ -2405,6 +2496,7 @@ public sealed class GameData
                 foreach (var trait in GrantedTraits(rule))
                     Reach(trait, traits);
             }
+            AddedTo(block, traits);
         }
         foreach (var gauge in _gauges)
         {
@@ -2658,16 +2750,16 @@ public sealed class GameData
     }
 
     // Decision 305: each linked trait, with the entries whose units can gain it in play: those
-    // holding a `while` that grants it to its subject.
+    // holding a `while` that grants it to its subject, or a hook adding it to its subject (decision 348).
     private Dictionary<int, HashSet<(Type Section, int Index)>> Gains(SortedSet<int> anywhere)
     {
         var gains = new Dictionary<int, HashSet<(Type, int)>>(); // looked up only (D2)
         var linked = LinkedTraits();
         foreach (var (section, index, own) in WrittenBlocks())
         {
+            var granted = new SortedSet<int>();
             foreach (var rule in own.Whiles)
             {
-                var granted = new SortedSet<int>();
                 foreach (var grant in rule.Grants)
                 {
                     if (grant.Receiver.Kind != WhileScope.ScopeKind.Self)
@@ -2675,17 +2767,18 @@ public sealed class GameData
                     foreach (var (trait, _) in grant.Traits.Includes)
                         Reach(trait, granted);
                 }
-                granted.IntersectWith(linked);
-                if (granted.Count == 0)
-                    continue;
-                var holders = Holders(section, index, anywhere, prefabs: true);
-                foreach (var trait in granted)
-                {
-                    if (!gains.TryGetValue(trait, out var entries))
-                        gains.Add(trait, entries = []);
-                    foreach (var holder in holders)
-                        entries.Add(holder.Entry);
-                }
+            }
+            AddedTo(own, granted);
+            granted.IntersectWith(linked);
+            if (granted.Count == 0)
+                continue;
+            var holders = Holders(section, index, anywhere, prefabs: true);
+            foreach (var trait in granted)
+            {
+                if (!gains.TryGetValue(trait, out var entries))
+                    gains.Add(trait, entries = []);
+                foreach (var holder in holders)
+                    entries.Add(holder.Entry);
             }
         }
         return gains;
@@ -2742,6 +2835,7 @@ public sealed class GameData
     private void TakeTypeShared()
     {
         _typeShared.Clear();
+        TypesGain = false;
         foreach (var (section, index, shared) in SharedBlocks())
         {
             foreach (var type in TypesHolding(section, index))
@@ -2749,44 +2843,99 @@ public sealed class GameData
                 if (!_typeShared.TryGetValue(type, out var held))
                     _typeShared.Add(type, held = new TypeShared([], [], []));
                 foreach (var (trait, _) in shared.Includes)
+                {
+                    held.Named.Add(trait);
                     Reach(trait, held.Static);
+                }
                 foreach (var rule in shared.Whiles)
                     held.Rules.Add((section, index, rule));
             }
         }
-        foreach (var table in _ordered) // D2: the data's order
+        // Decision 348: what effects add at a type, it can gain in play as a grant (decisions 346
+        // and 272): a `shared` hook's on the type; a hook with a type's scope at its holders' level;
+        // a named trait's hook on a type holding it. Until nothing more is gained.
+        var anywhere = Gainable();
+        var units = UnitHolders(anywhere, Gains(anywhere));
+        var taken = new Dictionary<(Type, int), SortedSet<int>>(); // the traits whose `while`s and hooks are taken; looked up only (D2)
+        bool grew;
+        do
         {
-            for (var i = 0; i < table.Keys.Count; i++)
+            grew = false;
+            foreach (var (section, index, own) in WrittenBlocks())
             {
-                if (_typeShared.GetValueOrDefault((table.Shape.Type, i)) is not { } held)
-                    continue;
-                var taken = new SortedSet<int>(); // the traits whose `while`s run on it already
-                bool grew;
-                do
+                foreach (var entry in BlockUnits(section, index, units))
+                    grew |= GainAt(own, new Holder(entry, []), unit: true);
+            }
+            foreach (var (section, index, shared) in SharedBlocks())
+            {
+                foreach (var type in TypesHolding(section, index))
+                    grew |= GainAt(shared, new Holder(type, [], Type: true), unit: false);
+            }
+            foreach (var table in _ordered) // D2: the data's order
+            {
+                for (var i = 0; i < table.Keys.Count; i++)
                 {
-                    grew = false;
+                    if (_typeShared.GetValueOrDefault((table.Shape.Type, i)) is not { } held)
+                        continue;
+                    if (!taken.TryGetValue((table.Shape.Type, i), out var done))
+                        taken.Add((table.Shape.Type, i), done = []);
                     foreach (var trait in held.Static.AsValueEnumerable().Concat(held.Gainable).ToArray())
                     {
-                        if (!taken.Add(trait))
+                        if (!done.Add(trait))
                             continue;
-                        foreach (var rule in OwnTraitsOf(typeof(TraitEntry), trait)?.Whiles ?? [])
+                        if (OwnTraitsOf(typeof(TraitEntry), trait) is not { } own)
+                            continue;
+                        foreach (var rule in own.Whiles)
                             held.Rules.Add((typeof(TraitEntry), trait, rule));
+                        grew |= GainAt(own, new Holder((table.Shape.Type, i), [], Type: true), unit: false);
                     }
                     foreach (var (_, _, rule) in held.Rules)
                     {
                         if (!WhileRule.EvaluatedOnType(rule))
                             continue; // never holds on a type: grants nothing
                         foreach (var trait in GrantedTraits(rule))
-                        {
-                            var count = held.Gainable.Count;
-                            if (!held.Static.Contains(trait))
-                                Reach(trait, held.Gainable);
-                            grew |= held.Gainable.Count != count;
-                        }
+                            grew |= Gain((table.Shape.Type, i), trait);
                     }
-                } while (grew);
-                held.Gainable.ExceptWith(held.Static);
+                }
             }
+        } while (grew);
+        foreach (var held in _typeShared.Values) // D2: each set on its own, whatever the order
+            held.Gainable.ExceptWith(held.Static);
+
+        // A block's `add: { traits }` at the type its holder reaches: a type holder's own when
+        // unscoped, else the level at the scope; a unit's unscoped adds are its own (AddedTo), its
+        // scoped ones at its level. True when a type gained something new.
+        bool GainAt(TraitsData block, Holder holder, bool unit)
+        {
+            var any = false;
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect.TraitsAdded is not { } traits)
+                        continue;
+                    if (unit && effect.Scope.Kind == WhileScope.ScopeKind.Self)
+                        continue;
+                    if (TemplateAt(holder, effect.Scope) is not { } type)
+                        continue; // a level its chain lacks (decision 241): nothing there
+                    TypesGain = true;
+                    foreach (var id in traits)
+                        any |= Gain(type, id.Index);
+                }
+            }
+            return any;
+        }
+
+        // The type can gain the trait, with what it includes, unless it holds it from load.
+        bool Gain((Type Section, int Index) type, int trait)
+        {
+            if (!_typeShared.TryGetValue(type, out var held))
+                _typeShared.Add(type, held = new TypeShared([], [], []));
+            if (held.Static.Contains(trait))
+                return false;
+            var count = held.Gainable.Count;
+            Reach(trait, held.Gainable);
+            return held.Gainable.Count != count;
         }
     }
 
@@ -2905,6 +3054,96 @@ public sealed class GameData
         }
         return holders;
     }
+
+    // True when some type's `shared` block includes the named trait by name (decision 346): one it
+    // holds only through another's include, a `remove` there can't take.
+    private bool IncludedInShared(int trait) =>
+        _typeShared.Values.AsValueEnumerable().Any(held => held.Named.Contains(trait)); // D2: whether any, whatever the order
+
+    // Decision 348: the entries whose units can hold each named trait, never every unit as
+    // `anywhere` counts them for what a trait carries: their data's (its chain's includes), a
+    // zone's and what it includes (the units holding its gauge's stat), and what a block's grants or
+    // hooks give its subject (the units holding that block), until nothing more is held.
+    private Dictionary<int, HashSet<(Type Section, int Index)>> UnitHolders(
+        SortedSet<int> anywhere,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains
+    )
+    {
+        var who = new Dictionary<int, HashSet<(Type, int)>>(); // looked up only (D2)
+        for (var t = 0; t < _tables[typeof(TraitEntry)].Keys.Count; t++)
+            who[t] = [.. Holders(typeof(TraitEntry), t, []).AsValueEnumerable().Select(static h => h.Entry)];
+        for (var g = 0; g < _gauges.Length; g++)
+        {
+            if (_gauges[g].ZoneTraits.Length == 0)
+                continue; // a gauge written with no zone, said where it's written
+            var stat = GaugeStat(g);
+            (Type, int)[] holding =
+            [
+                .. Holders(typeof(TraitEntry), _gauges[g].ZoneTraits[0], anywhere)
+                    .AsValueEnumerable()
+                    .Where(h => HoldsStat(h, stat, gains))
+                    .Select(static h => h.Entry),
+            ];
+            foreach (var zone in _gauges[g].ZoneTraits)
+            {
+                var reach = new SortedSet<int>();
+                Reach(zone, reach);
+                foreach (var trait in reach)
+                    who[trait].UnionWith(holding);
+            }
+        }
+        bool grew;
+        do
+        {
+            grew = false;
+            foreach (var (section, index, own) in WrittenBlocks())
+            {
+                var given = new SortedSet<int>();
+                foreach (var rule in own.Whiles)
+                {
+                    foreach (var trait in GrantedTraits(rule))
+                        Reach(trait, given);
+                }
+                AddedTo(own, given);
+                if (given.Count == 0)
+                    continue;
+                var holders = BlockUnits(section, index, who);
+                foreach (var trait in given)
+                {
+                    var count = who[trait].Count;
+                    who[trait].UnionWith(holders);
+                    grew |= who[trait].Count != count;
+                }
+            }
+        } while (grew);
+        return who;
+    }
+
+    // The entries whose units hold a block, in the data's order (D2): a named trait's, those that can
+    // hold it (UnitHolders); another's, those below its entry or of its section.
+    private List<(Type Section, int Index)> BlockUnits(
+        Type section,
+        int index,
+        Dictionary<int, HashSet<(Type Section, int Index)>> units
+    )
+    {
+        if (section != typeof(TraitEntry))
+            return [.. Holders(section, index, []).AsValueEnumerable().Select(static h => h.Entry)];
+        var holding = units[index];
+        var ordered = new List<(Type, int)>();
+        foreach (var table in _ordered)
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (holding.Contains((table.Shape.Type, i)))
+                    ordered.Add((table.Shape.Type, i));
+            }
+        }
+        return ordered;
+    }
+
+    /// <summary>True when an effect can add a trait at a type (decision 348): the sim keeps the types' side even with no `shared` block.</summary>
+    internal bool TypesGain { get; private set; }
 
     // True for a named trait some type holds through `shared` (decision 331).
     internal bool TypeHeld(int trait)

@@ -12,7 +12,7 @@ namespace Game.Rules
         public static global::Loum.Authoring.DataShapes Shapes { get; } = new(
             [global::Loum.Authoring.DataShapes.Section<global::Game.Rules.MapObjectEntry>()],
             [],
-            effects: [global::Loum.Authoring.DataShapes.Effect<global::Game.Rules.DropAll>(), global::Loum.Authoring.DataShapes.Effect<global::Game.Rules.DropAmount>()],
+            effects: [global::Loum.Authoring.DataShapes.Effect<global::Game.Rules.DropAll>(), global::Loum.Authoring.DataShapes.Effect<global::Game.Rules.DropAmount>(), global::Loum.Authoring.DataShapes.Effect<global::Game.Rules.Scatter>()],
             events: [global::Loum.Authoring.DataShapes.Event<global::Game.Rules.Crumbled>("crumble")]);
     }
 }

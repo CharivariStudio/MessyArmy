@@ -101,6 +101,17 @@ public sealed class SystemSetup
             : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
 
     /// <summary>
+    /// True for an effect that changes a stat's value by an amount, the one-shot <c>add</c>: its
+    /// <see cref="EffectApplied.Amount"/> is what it added. A named traits' <c>add</c> or
+    /// <c>remove</c> (decision 249) has none: 0.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
+    public bool EffectHasAmount(int effect) =>
+        _content.Hooks is { } hooks && effect >= 0 && effect < hooks.Effects.Length
+            ? hooks.Effects[effect].Kind == EffectKind.Amount
+            : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
+
+    /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
     /// <see cref="ZoneChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
     /// now on, each event once.

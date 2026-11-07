@@ -13,6 +13,9 @@ internal sealed record TypeShared(
     List<(Type Section, int Index, WhileRule Rule)> Rules
 )
 {
+    /// <summary>The named traits its <c>shared</c> blocks include by name, without what they include: what a <c>remove</c> at the type takes (decision 346).</summary>
+    public SortedSet<int> Named { get; } = [];
+
     /// <summary>True when the type holds <paramref name="trait"/> from load or can gain it in play.</summary>
     public bool Holds(int trait) => Static.Contains(trait) || Gainable.Contains(trait);
 }

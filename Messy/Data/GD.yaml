@@ -249,6 +249,13 @@
 #                                    of the option picked instead)
 #     add: Modifier                  { stat, flat } or { stat, percent }: a permanent modifier,
 #                                    stacked like any other. Works on every stat.
+#     add: { traits: [ids] }         gives named traits, held until an effect removes them, whatever
+#                                    else gives them (decision 348). At a type (in `shared`, or a
+#                                    type's `scope`), the type's own: every unit below holds them.
+#     remove: { traits: [ids] }      takes back what effects gave; at a type, what its `shared`
+#                                    includes too (decision 346); never a unit's data nor a
+#                                    `while`'s grant (decision 250). Both count once the tick's hooks
+#                                    have run: none of that tick hears them (decision 347).
 #     drop: { resource | map_object, amount: Amount }   puts it on the map at the subject's
 #                                    position. A dropped resource has to be carried to storage.
 #                                    `amount` defaults to 1.
@@ -452,6 +459,10 @@ traits:                           # named traits (decisions 165 to 167); a zone'
       look: { name: Cheerful, description: "" }
       modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value
 
+    riot:                           # the goblin faction's from its average turning furious until it calms (factions.goblin's shared, decision 251)
+      look: { name: Riot, description: "" }
+      modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster
+
     fear:                           # the skeleton faction's while it's furious, every skeleton's through it (factions.skeleton's shared)
       look: { name: Afraid, description: "" }
       modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster
@@ -552,6 +563,9 @@ factions:
       shared:
         on_enter_furious:            # once on the faction (decision 271); TODO: which faction does what
           - kill: { building: any, count: 2, scope: camp }   # they break stuff
+          - add: { traits: [riot] }  # the faction riots, every goblin with it (decisions 251 and 272)
+        on_exit_furious:
+          - remove: { traits: [riot] }
 
     orc:
       look:

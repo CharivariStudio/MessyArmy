@@ -773,6 +773,10 @@ public sealed class LanguageServerTests : IDisposable
         Assert.Contains("scope", fields);
         Assert.Contains("chance", fields);
         Assert.Contains("faction", Labels("traits:\n        on_enter_sad:\n          - add: { scope: | }"));
+        // Decision 249: the named traits' `add` and `remove`, their list of traits.
+        Assert.Contains("remove", Labels("traits:\n        on_enter_sad:\n          - |"));
+        Assert.Contains("traits", fields);
+        Assert.Contains("joy", Labels("traits:\n        on_enter_sad:\n          - remove: { traits: [ | ] }"));
     }
 
     [Fact]

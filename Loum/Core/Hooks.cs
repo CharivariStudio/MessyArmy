@@ -52,14 +52,29 @@ internal sealed class HookTable
     public required Entity[] TypeStats { get; init; }
 }
 
+/// <summary>What an effect the pass runs does (decision 337).</summary>
+internal enum EffectKind
+{
+    /// <summary>The one-shot <c>add: { stat, amount }</c> (decision 248).</summary>
+    Amount,
+
+    /// <summary><c>add: { traits }</c> (decision 249).</summary>
+    AddTraits,
+
+    /// <summary><c>remove: { traits }</c> (decision 249).</summary>
+    RemoveTraits,
+}
+
 /// <summary>
-/// One effect as the pass runs it: the one-shot <c>add</c> (decision 248), the only form run in
-/// e1-1a (decision 337).
+/// One effect as the pass runs it (decision 337): the one-shot <c>add</c> (decision 248), or a
+/// named traits' <c>add</c> or <c>remove</c> (decision 249).
 /// </summary>
 /// <param name="Number">Its place among the data's effects.</param>
-/// <param name="Stat">The stat's key entity.</param>
-/// <param name="Min">Its amount's least, in sim units.</param>
-/// <param name="Max">Its amount's most: the same for a number (decision 340).</param>
+/// <param name="Kind">What it does.</param>
+/// <param name="Stat">The one-shot's stat's key entity; <see cref="Entity.None"/> for another kind.</param>
+/// <param name="Min">The one-shot's amount's least, in sim units.</param>
+/// <param name="Max">Its most: the same for a number (decision 340).</param>
+/// <param name="Traits">The named traits a traits' effect gives or takes, by bit; empty for a one-shot.</param>
 /// <param name="Scope">Where it applies.</param>
 /// <param name="Named">For a named template's scope, its companion's place; -1 otherwise.</param>
 /// <param name="Section">For a relative scope, its section; null otherwise.</param>
@@ -68,9 +83,11 @@ internal sealed class HookTable
 /// <param name="Text">The effect as written, for what's shown.</param>
 internal sealed record CompiledEffect(
     int Number,
+    EffectKind Kind,
     Entity Stat,
     long Min,
     long Max,
+    int[] Traits,
     WhileScope.ScopeKind Scope,
     int Named,
     Type? Section,

@@ -206,6 +206,34 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void Events_prints_a_traits_effect_as_written_with_no_amount()
+    {
+        // Decision 251: the goblins start furious, so their faction riots on its first tick.
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            const string Needs = "        include: [hunger, sleep, heat]\n        hunger:";
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            Assert.Contains(Needs, text, StringComparison.Ordinal);
+            text = text.Replace(
+                Needs,
+                "        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 5 } } }\n        hunger:",
+                StringComparison.Ordinal
+            );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
+
+            Assert.Equal(0, code);
+            Assert.Contains("  tick 1  factions.goblin  add: { traits: [riot] }", lines);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_types_own_stat_is_never_counted_among_its_units()
     {
         // Decision 334: `pride`, new, nothing else touching it: each goblin's own at 70, and the

@@ -304,6 +304,7 @@ internal sealed class SimContent
         var passed = new ulong[companions.Passed.Words];
         var passedMods = new ulong[companions.PassedMods.Words];
         var thresholds = new ulong[companions.Thresholds.Words];
+        var none = new ulong[companions.Effects.Words]; // decisions 346 and 348: nothing added or removed yet
         foreach (var table in data.Tables)
         {
             if (!HasCompanions(table))
@@ -320,6 +321,8 @@ internal sealed class SimContent
                 world.SetWords(made[i], companions.Passed, passed);
                 world.SetWords(made[i], companions.PassedMods, passedMods);
                 world.SetWords(made[i], companions.Thresholds, thresholds);
+                world.SetWords(made[i], companions.Effects, none);
+                world.SetWords(made[i], companions.Removed, none);
             }
             content._companions.Add(table.Shape.Type, made);
         }
@@ -387,6 +390,8 @@ internal sealed class SimContent
         content.StatKeys = bake.StatKeys;
         content.DeclareAverages(world);
         content.Views = content.BuildViews(world);
+        content.NamedReach = content.BuildNamedReach();
+        content.EffectGiven = content.BuildEffectGiven();
         content.TypeSide = content.BuildTypes();
         content.TypeStats = content.BuildTypeStats();
         content.Hooks = content.BuildHooks();
@@ -479,19 +484,25 @@ internal sealed class SimContent
                 var same = new Dictionary<string, int>(StringComparer.Ordinal); // looked up only (D2): a line's text met before in its hook
                 for (var e = 0; e < hook.Effects.Count; e++)
                 {
-                    var add = (Effect<AddAmount>)hook.Effects[e]; // only what runs is kept, at load and by the builder (decision 337)
+                    var written = hook.Effects[e]; // only what runs is kept, at load and by the builder (decision 337)
                     // Decision 340: a line keyed by its block, event and own canonical dump (decision 119,
                     // sim units: stable, unlike what's shown), a twin by its count, so a line added or
                     // edited changes no other line's draws.
                     var dump = new DataDump(_data, design: false);
-                    add.Dump("", dump);
+                    written.Dump("", dump);
                     var text = dump.ToString();
                     var twin = same.GetValueOrDefault(text);
                     same[text] = twin + 1;
-                    var effect = Compile(add, $"{path}.{Hook.Prefix}{hook.Event}/{text}#{twin}", all.Count, placeOf);
+                    var effect = Compile(
+                        written,
+                        $"{path}.{Hook.Prefix}{hook.Event}/{text}#{twin}",
+                        all.Count,
+                        placeOf
+                    );
                     all.Add(effect);
                     compiled.Add(effect);
-                    typeStats.Add(add.Data.Stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
+                    if (written.StatNamed is { } stat)
+                        typeStats.Add(stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
                 }
                 if (!shared)
                 {
@@ -554,20 +565,32 @@ internal sealed class SimContent
         return shared ? $"{path}.shared" : path;
     }
 
-    private CompiledEffect Compile(
-        Effect<AddAmount> effect,
-        string line,
-        int number,
-        Dictionary<(Type, int), int> placeOf
-    )
+    // One effect of a form the pass runs (decision 337).
+    private CompiledEffect Compile(Effect effect, string line, int number, Dictionary<(Type, int), int> placeOf)
     {
-        var add = effect.Data;
+        var (kind, stat, min, max, traits) = effect switch
+        {
+            Effect<AddAmount> add => (
+                EffectKind.Amount,
+                _keys[typeof(StatData)][add.Data.Stat.Index],
+                add.Data.Amount.Min,
+                add.Data.Amount.Max,
+                Array.Empty<int>()
+            ),
+            { TraitsAdded: { } added } => (EffectKind.AddTraits, Entity.None, 0L, 0L, BitsOf(added)),
+            { TraitsRemoved: { } removed } => (EffectKind.RemoveTraits, Entity.None, 0L, 0L, BitsOf(removed)),
+            _ => throw new InvalidOperationException(
+                $"`{effect.Text(_data)}` is of a form the effects pass doesn't run: only what runs is kept (decision 337)."
+            ),
+        };
         var scope = effect.Scope;
         return new CompiledEffect(
             number,
-            _keys[typeof(StatData)][add.Stat.Index],
-            add.Amount.Min,
-            add.Amount.Max,
+            kind,
+            stat,
+            min,
+            max,
+            traits,
             scope.Kind,
             scope.Kind == WhileScope.ScopeKind.Named ? placeOf[(scope.Section!, scope.Index)] : -1, // !: a named scope names its template
             scope.Kind == WhileScope.ScopeKind.Relative ? scope.Section : null,
@@ -575,6 +598,15 @@ internal sealed class SimContent
             SimRandom.StreamOf(line),
             effect.Text(_data)
         );
+    }
+
+    // A traits' effect's traits, by bit: a named trait's bit is its index (TraitBits).
+    private static int[] BitsOf(IdList<TraitEntry> traits)
+    {
+        var bits = new int[traits.Count];
+        for (var t = 0; t < bits.Length; t++)
+            bits[t] = traits.Items[t].Index;
+        return bits;
     }
 
     // Each companion's own stats, as baked: the type-stats pass's; its Companion a place in _ownCompanions.
@@ -702,10 +734,31 @@ internal sealed class SimContent
 
     // Decisions 287 and 331 to 333: what each companion holds from its blocks, the `while`s running
     // on it and where they read, what they grant, and the sums of what passes down.
+    // Each named trait with what it includes, Own's words each: what an entity holds of a trait an
+    // effect gave it, or of a `shared` include (decisions 346 and 348).
+    private ulong[] BuildNamedReach()
+    {
+        var own = Bits.Own.Words;
+        var reach = new ulong[Bits.NamedCount * own];
+        for (var t = 0; t < Bits.NamedCount; t++)
+            Reach(t, reach.AsSpan(t * own, own));
+        return reach;
+    }
+
+    // The traits effects can give a unit (decision 348), each with what it includes, Own's words:
+    // what its stats' second pass sums in play beside zones and grants.
+    private ulong[] BuildEffectGiven()
+    {
+        var given = new ulong[Bits.Own.Words];
+        foreach (var trait in _data.AddedInPlay())
+            TraitBits.Set(given, trait);
+        return given;
+    }
+
     private TypeWhiles.Data? BuildTypes()
     {
-        if (_data.SharedBlocks().Count == 0)
-            return null;
+        if (_data.SharedBlocks().Count == 0 && !_data.TypesGain)
+            return null; // no type holds anything of its own, nor can an effect give it (decision 348)
         int own = Bits.Own.Words,
             holds = Companions.Holds.Words,
             stats = _keys[typeof(StatData)].Length,
@@ -724,7 +777,7 @@ internal sealed class SimContent
         }
         var count = companions.Count;
         var chains = new int[count][];
-        var statics = new ulong[count * own];
+        var named = new ulong[count * own];
         var present = new ulong[count * holds];
         var sources = new int[count * views];
         var lines = new StatMods[count * stats];
@@ -737,8 +790,8 @@ internal sealed class SimContent
             var (section, index) = entries[c];
             var chain = Chain(_data, section, index);
             chains[c] = [.. chain.AsValueEnumerable().Select(e => entries.IndexOf(e))];
-            foreach (var trait in _data.TypeSharedOf(section, index)?.Static ?? [])
-                TraitBits.Set(statics.AsSpan(c * own, own), trait);
+            foreach (var trait in _data.TypeSharedOf(section, index)?.Named ?? [])
+                TraitBits.Set(named.AsSpan(c * own, own), trait);
             foreach (var info in Whiles.Shared)
             {
                 if (info.Writer == (section, index) || info.Writer == (section, -1))
@@ -837,7 +890,8 @@ internal sealed class SimContent
         return new TypeWhiles.Data(
             [.. companions],
             chains,
-            statics,
+            named,
+            NamedReach,
             present,
             carried,
             steps,
@@ -1004,7 +1058,8 @@ internal sealed class SimContent
     /// <summary>How the threshold pass sums the watched averages; null when none is watched.</summary>
     public AverageTypes? Types { get; private set; }
 
-    // The traits a unit can gain in play, so held on any prefab: grants' and zones', with what they include.
+    // The traits a unit can gain in play, so held on any prefab: grants', effects' (decision 348)
+    // and zones', with what they include.
     private ulong[] Grantable()
     {
         var grantable = new ulong[Bits.Own.Words];
@@ -1013,6 +1068,8 @@ internal sealed class SimContent
             for (var w = 0; w < grantable.Length; w++)
                 grantable[w] |= info.Granted[w];
         }
+        foreach (var trait in _data.AddedInPlay())
+            TraitBits.Set(grantable, trait);
         foreach (var gauge in GaugeInfos)
         {
             foreach (var mask in gauge.ZoneMasks)
@@ -1320,15 +1377,17 @@ internal sealed class SimContent
         var lines = new List<TraitLine>(_data.TraitTree(table.Shape.Type, index));
         var companion = _companions[table.Shape.Type][index];
         // What it gained in play, its blocks' own in its tree already: what its `while`s grant
-        // (decision 287), then anything else live (an effect's, e1-1).
+        // (decision 287), then what effects gave it (decision 348), then anything else live.
         var live = new ulong[Companions.Live.Words];
         world.GetWords(companion, Companions.Live, live);
+        var effects = new ulong[Companions.Effects.Words];
+        world.GetWords(companion, Companions.Effects, effects);
         var granted = TypeGrants(world, table.Shape.Type, index, lines, mine: true);
         var held = _data.TypeSharedOf(table.Shape.Type, index)?.Static;
         for (var t = TraitBits.Next(live, 0); t >= 0; t = TraitBits.Next(live, t + 1))
         {
             if (!granted.Contains(t) && held?.Contains(t) != true)
-                lines.Add(_data.GrantedLine(t, ["live"]));
+                lines.Add(_data.GrantedLine(t, [TraitBits.Test(effects, t) ? "effect" : "live"]));
         }
         foreach (var average in Averages)
         {
@@ -1429,11 +1488,29 @@ internal sealed class SimContent
         }
         foreach (var (trait, sources) in granted)
             lines.Add(_data.GrantedLine(trait, sources));
+        // Decision 348: what effects gave it, until an effect takes it.
+        var effects = new ulong[Bits.Effects.Words];
+        world.GetWords(entity, Bits.Effects, effects);
+        for (var t = TraitBits.Next(effects, 0); t >= 0; t = TraitBits.Next(effects, t + 1))
+            lines.Add(_data.GrantedLine(t, ["effect"]));
         // Decisions 272 and 288: what its types gained in play through `shared`, as theirs.
         foreach (var level in Chain(_data, entry.Section, entry.Index))
         {
-            if (_companions.ContainsKey(level.Section))
-                TypeGrants(world, level.Section, level.Index, lines, mine: false);
+            if (!_companions.ContainsKey(level.Section))
+                continue;
+            TypeGrants(world, level.Section, level.Index, lines, mine: false);
+            world.GetWords(_companions[level.Section][level.Index], Companions.Effects, effects);
+            for (var t = TraitBits.Next(effects, 0); t >= 0; t = TraitBits.Next(effects, t + 1))
+            {
+                lines.Add(
+                    _data.GrantedLine(
+                        t,
+                        [
+                            $"effect, held by {_data.KeyAt(level.Section, level.Index)} ({_data.Shape(level.Section).Key})",
+                        ]
+                    )
+                );
+            }
         }
 
         return lines;
@@ -1489,6 +1566,12 @@ internal sealed class SimContent
     /// summed per stat, by trait bit (decision 219): what a trait held in play gives, once.
     /// </summary>
     public IReadOnlyList<(Entity Stat, StatMods Mods)[]> TraitGrants { get; private set; } = [];
+
+    /// <summary>Each named trait with what it includes, <see cref="TraitBits.Own"/>'s words each (decisions 346 and 348).</summary>
+    public ulong[] NamedReach { get; private set; } = [];
+
+    /// <summary>The traits effects can give a unit, with what they include (decision 348), <see cref="TraitBits.Own"/>'s words.</summary>
+    public ulong[] EffectGiven { get; private set; } = [];
 
     private void Add(List<(Entity Stat, StatMods Mods)> sums, in ModifierData modifier)
     {
@@ -1782,22 +1865,45 @@ internal sealed class SimContent
     }
 
     // Decision 220's holders: a prefab whose template carries a written `while` granting the trait
-    // its subject, or any prefab when that `while`'s named trait can itself be granted.
+    // its subject, or a hook adding it to its subject (decision 348); or any prefab when that
+    // `while`'s or hook's named trait can itself be gained.
     private bool CanGain(ulong[] template, int trait)
     {
         var grantable = Grantable();
         foreach (var info in Whiles.Written)
         {
-            if (!TraitBits.Test(info.Granted, trait))
-                continue;
-            var (section, index) = info.Writer;
-            if (section == typeof(TraitEntry) && TraitBits.Test(grantable, index))
+            if (TraitBits.Test(info.Granted, trait) && Carried(info.Writer.Section!, info.Writer.Index)) // !: a written one has its writer
                 return true;
-            var carrier = Carrier(section, index);
-            if (carrier >= 0 && TraitBits.Test(template, carrier))
+        }
+        var added = new ulong[Bits.Own.Words];
+        foreach (var (section, index, block, shared) in _data.HookBlocks())
+        {
+            if (shared)
+                continue; // a type's: its own, never a unit's
+            added.AsSpan().Clear();
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect is not { TraitsAdded: { } traits, Scope.Kind: WhileScope.ScopeKind.Self })
+                        continue;
+                    foreach (var id in traits)
+                        Reach(id.Index, added);
+                }
+            }
+            if (TraitBits.Test(added, trait) && Carried(section, index))
                 return true;
         }
         return false;
+
+        // The block's carrier on this template, or its named trait gainable anywhere.
+        bool Carried(Type section, int index)
+        {
+            if (section == typeof(TraitEntry) && TraitBits.Test(grantable, index))
+                return true;
+            var carrier = Carrier(section, index);
+            return carrier >= 0 && TraitBits.Test(template, carrier);
+        }
     }
 
     // Decision 255: the prefab's pairs, copied to its units at spawn: its own entry's companion as
@@ -1861,6 +1967,7 @@ internal sealed class SimContent
         world.SetWords(prefab, Bits.Own, new ulong[Bits.Own.Words]);
         world.SetWords(prefab, Bits.Seen, new ulong[Bits.Seen.Words]);
         world.SetWords(prefab, Bits.Holds, new ulong[Bits.Holds.Words]);
+        world.SetWords(prefab, Bits.Effects, new ulong[Bits.Effects.Words]); // decision 348: no effect's trait yet
         if (Bits.Started is { } started)
             world.SetWords(prefab, started, new ulong[started.Words]); // decision 305: no linked stat started yet
     }

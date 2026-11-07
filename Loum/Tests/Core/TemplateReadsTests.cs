@@ -348,13 +348,17 @@ public sealed class TemplateReadsTests
     [InlineData("chief")] // a trait including it
     public void A_scope_reads_the_live_traits_up_its_templates_chain_with_what_they_include(string live)
     {
-        // Nothing writes a live trait in c1d (effects will: a decree, decision 238): written here
-        // on the family's companion, read at each faction's scope, up its chain.
+        // A live trait an effect gave the family (a decree, decisions 238 and 348), as the effects
+        // pass writes it on the family's companion: read at each faction's scope, up its chain.
         var data = Load(brute: While("{ has: mark, scope: faction }"));
         using var sim = New(data);
-        var bits = new ulong[sim.Content.Companions.Live.Words];
+        var bits = new ulong[sim.Content.Companions.Effects.Words];
         TraitBits.Set(bits, data.Find<TraitEntry>(live).Index);
-        sim.World.SetWords(sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")), sim.Content.Companions.Live, bits);
+        sim.World.SetWords(
+            sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")),
+            sim.Content.Companions.Effects,
+            bits
+        );
 
         sim.Step();
 

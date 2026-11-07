@@ -2117,6 +2117,14 @@ back into C# everywhere.
   `scope` and `chance` as every effect does. Set aside: `include` and `exclude` as effects (one
   word for static composition and for "gain it now, until removed") and `grant` and `revoke` (two
   new words, and `grant` already the name of what a `while` gives while its condition holds).
+  Built in e1-1b: `AddTraits` and `RemoveTraits`, Loum's forms (decision 341), their `traits` an
+  `IdList<TraitEntry>`, a new field kind: a list of a section's ids, at least one, each once, in the
+  ids' order (`Field.IdList`, the builder's `IdList`). A name leading nowhere leaves the effect out
+  with a warning (decision 306); an empty list, a single name or one named twice is an error. What
+  an `add` gives follows a grant's rule (decision 154): never a zone's trait, nor one holding what
+  can't be gained in play or tuning another's stat. Both are applied at the end of the effects pass
+  (decision 347); `run --events` lists each as written, `tick 40  factions.goblin  add: { traits:
+  [riot] }`.
 - **`remove` takes a level's own traits, never inherited ones and never a condition's** (decided
   2026-11-04, decision 250; with decision 249, the user's rule). Each level of a chain (family,
   faction, unit type, unit) has its own traits, its data's plus what effects added there less what
@@ -2135,6 +2143,12 @@ back into C# everywhere.
   Set aside: `remove` taking back only what effects gave (a template's data trait never removable
   at its level) and `remove` beating whatever source (a suppressed set every check honours,
   conditions overridden, precedence between levels to settle).
+  Built in e1-1b: a unit's `Loum::EffectTraits` words hold what effects gave it, and `remove`
+  clears them only, so a trait its data or a `while` gives stays; a type's side is decision 346's. A
+  `remove` naming a trait nothing removable gives (no `add` names it, no `shared` block includes it
+  by name) can never apply: a warning, the effect left out when none of its traits can be taken. A
+  zone's trait can't be removed (an error). The later effect wins at one level: the pass applies
+  what it noted in order.
 - **e1's user in `GD.yaml`: a goblin's famine scar and the goblin faction's riot** (decided
   2026-11-04, decision 251). `units.goblin` gets `on_enter_starving: [ add: { stat:
   needs.happiness, amount: -10 }, add: { stat: needs.happiness.max, flat: -1 } ]`, a one-shot
@@ -2149,6 +2163,10 @@ back into C# everywhere.
   permanent part with e1-2 (decision 337). The factions' `on_faction_enter_furious` lines are now
   `shared: { on_enter_furious: [...] }` (decision 271), their `kill` and `leave` reported new; the
   riot comes with e1-1b.
+  Built in e1-1b: the riot. `factions.goblin`'s `shared` adds `riot` on `on_enter_furious`, beside
+  its `kill`, and removes it on `on_exit_furious`; `riot` makes joy drain faster (`joy.value.decay`
+  +50 %, a placeholder, as `fear`'s). A run of goblins and orcs shows it on the tick the faction's
+  average turns furious (tick 16403 with seed 1), every goblin holding it.
 - **Effects run in the tick, after the threshold pass and before the `while` service** (decided
   2026-11-05, decision 252; e1). The threshold pass publishes the tick's zone events, units' and
   templates'; the effects pass then runs each event's hooks on the sim's thread, in the events'
@@ -2334,6 +2352,10 @@ back into C# everywhere.
   its traits, decision 215, beside zones and grants that `Own` is rebuilt from). Set aside: listing
   the hooks that can give the trait (vague when several do, no count per source) and remembering
   the last effect only (stacks from different hooks misattributed).
+  Built in e1-1b: `Loum::EffectTraits` (`TraitBits.Effects`) on each unit, a bit per named trait
+  effects gave, and `Loum::TypeEffectTraits` on each companion: the while service makes a unit's
+  `Own` whole from its zones, its grants and these, each with what it includes
+  (`WhileService.Whole`). The `(Stacks, line)` pairs come with e1-2.
 - **The scopes' relationships are `Exclusive`: a unit has one type, one faction, one family**
   (decided 2026-11-05, decision 266; r2's first question; decision 260's `Exclusive` with its
   first user). The `type` relationship and each scope section's (decision 255) take one target an
@@ -2432,6 +2454,9 @@ back into C# everywhere.
   relationship: a `has:` sees it (`StepCode.Bit`), and its modifiers reach each unit's stats through
   one sum per stat, `PassedMods` (decision 332). A unit's `has: furious` without a scope stays its
   own zone. What effects add to a type is e1-1's.
+  Built in e1-1b: what effects add at a type (decision 348) is in its companion's `Live`, so it
+  passes down as its `shared` includes do, `has:` and modifiers alike: the riot drains every
+  goblin's joy.
 - **A shared average is written under its stat's own path** (decided 2026-11-05, decision 273;
   e1-0's second question). `shared: { needs: { happiness: average } }` gives the type a
   `needs.happiness` of its own, its instances' values averaged (decisions 197 and 239's rules: the
@@ -3612,6 +3637,8 @@ back into C# everywhere.
   follow decisions 338 to 340. Tested by `HooksTests` and `EffectShapeTests`; a tick where 1,000
   units fire hooks, with a range, a chance and a faction-wide one-shot, allocates nothing once the
   event buffers have grown (`AllocationTests`, 1 and 4 threads).
+  Built in e1-1b: the named traits' `add` and `remove` on units and types, the riot (decisions 346
+  to 348).
 - **A one-shot `add` aimed at a type changes its stat where it lives** (decided 2026-11-07, decision
   338; e1-1a's first question; settles decision 271's "an effect writes it" against `GD.yaml`'s
   header, keeping decision 312). `add: { stat, amount }` in a `shared` hook (its subject the type),
@@ -3805,6 +3832,68 @@ back into C# everywhere.
   trait's own block: a `while` not evaluated yet (a grant to another receiver, decision 242) or
   not needing the zone, any other source, or a type holding the trait through `shared` leaves the
   hook alone. Tested by `HooksTests`.
+- **At a type, `remove` takes its `shared` level, never its units' data** (decided 2026-11-07,
+  decision 346; e1-1b's first question; states decision 250 in decisions 271 and 272's terms). A
+  type's own traits are those its `shared` block includes and those effects add there: `remove: {
+  traits: [proud], scope: faction }` takes `proud` from the faction's own, data included, so every
+  goblin below loses it unless it holds it itself. Its `traits:` block is its units' data, baked in
+  their prefabs (decision 228), which `remove` never takes, as on a unit (decision 250): a designer
+  who wants a faction-wide trait removable writes it in `shared`. The companion keeps the traits
+  removed from its `shared` includes; its `Live` is those includes less them, with its grants and
+  what effects added. Set aside: the units' `traits:` data too (a removed set that every unit's
+  template bits and every prefab's baked sums subtract, "prefab = data, entity = play" broken) and
+  what effects added only (a type's `shared` data never removable, against decision 250).
+  Built in e1-1b: `Companions.Removed` (`Loum::RemovedTraits`), set by a `remove` at a type and
+  cleared by an `add`. `TypeWhiles` rebuilds a companion's `Live` from its sources each round: what
+  its `shared` blocks include by name (`TypeShared.Named`) less what's removed, each with what it
+  includes (`SimContent.NamedReach`), what effects gave it, and its `while`s' grants. So removing
+  `loud` takes `bold`, which only `loud` includes; a `remove` of `bold` at a type holding it only
+  through `loud` can never apply, said at load. Tested by `TraitEffectsTests`.
+- **What effects add or remove counts at the end of the effects pass** (decided 2026-11-07,
+  decision 347; e1-1b's second question; decision 345's rule, for effects). Within a tick every
+  hook sees the traits as the tick began: each `add: { traits }` and `remove` is noted in the
+  pass's order and applied once its last hook has run, the later one winning at one level
+  (decision 250); the `while` service sees them the same tick (decision 252). So a trait never
+  hears an event of the tick that gave it, whatever the event's kind: with `on_enter_starving: [
+  add: { traits: [famished] } ]` and `famished: { on_poke: [ add: { stat: joy.value, amount: -5 }
+  ] }`, a goblin starving and poked on tick 10 keeps joy 50 that tick and drops to 45 at tick 11's
+  poke. Set aside: applied at once (a trait added by a zone hook hearing that tick's declared
+  events, one added by a declared hook never hearing that tick's zone events: an order inside the
+  pass the designer never sees).
+  Built in e1-1b: `EffectsSystem` notes each traits' effect as it fires, with the unit or the
+  companion its scope reaches, and applies them in order once the declared events have run
+  (`Settle`): on a unit, its effect bits, then its own bits made whole, the unit marked for the
+  `while` service and the stats' second pass (`StatMarks`), or, holding no stat and so no mark,
+  every unit visited that tick (`WhileService.VisitEvery`: a pass over every row, about a scoped
+  flip's cost at 1M units, rare while only bare template entities hold no stat; a game whose
+  stat-less entities hear events each tick would want them listed instead); on a companion, its
+  effect and removed bits, its `Live` rebuilt by the types' side that tick. Each applied effect is published
+  (`EffectApplied`, with no amount: `SystemSetup.EffectHasAmount`). The buffer is grown once: a tick
+  where 1,000 units add and remove traits allocates nothing (`AllocationTests`, 1 and 4 threads).
+- **An effect's `add` is a source of its own, whatever else holds the trait** (decided
+  2026-11-07, decision 348; e1-1b's third question; decision 175's rule with decision 194's third
+  source). `add: { traits: [famished] }` records that an effect gave the trait, even while its data,
+  a zone or a `while` already gives it: when that other source ends, the trait stays until a
+  `remove` takes the effect's part. A goblin starving from tick 10 to 20, a `while` granting it
+  `famished` while starving, poked on tick 12 (`on_poke: [ add: { traits: [famished] } ]`), keeps
+  `famished` after tick 20, as it would if poked on tick 8, before starving. `remove` never beats a
+  condition (decision 250): while the `while` holds, it takes the effect's part only. How many
+  stacks such an add makes, and its modifiers counted once (decision 331), are e1-2's (decision
+  264). Set aside: an add ignored while another source holds the trait (the outcome depending on
+  what held it at that moment: poked on tick 8 the goblin keeps it, on tick 12 it loses it).
+  Built in e1-1b: the effect bits are a source beside zones and grants, so a grant ending keeps a
+  trait an effect gave. What effects can give counts as gainable in play for the loader
+  (`GameData.AddedTo` and `AddedInPlay`; at a type, `TakeTypeShared`'s fixed point, `GainAt`): a
+  trait's own `while`s run on its holders, its linked stats get their columns (decision 305,
+  `SimContent.CanGain`), a type's own stats (decision 334) theirs. A scoped add reaches the levels
+  of the units that can hold its block (`GameData.UnitHolders`: their data, a zone of a stat they
+  hold, what a grant or a hook gives them), a `shared` hook's or a type's trait's every add the
+  type or its level at the scope. A hook the load leaves out once zones are bound (decisions 339,
+  344 and 345) still counts its adds there: such data is reported, new or a warning. The types'
+  side is kept when an effect can add at a type though no `shared` block exists
+  (`GameData.TypesGain`). `run --unit`
+  and `--template` list a trait effects gave with `effect` as its source (`effect, held by orc
+  (factions)` when it's a type's above).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

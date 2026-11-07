@@ -127,8 +127,12 @@ public abstract class EffectShape
     /// <summary>Its fields, in declaration order.</summary>
     public IReadOnlyList<FieldShape> Fields { get; }
 
-    /// <summary>True for a form Loum's effects pass runs (decision 337: the one-shot <c>add</c> in e1-1a); any other is read, checked and reported new.</summary>
-    internal bool Runs => Type == typeof(AddAmount);
+    /// <summary>
+    /// True for a form Loum's effects pass runs (decision 337: the one-shot <c>add</c> since e1-1a,
+    /// the named traits' <c>add</c> and <c>remove</c> since e1-1b); any other is read, checked and
+    /// reported new.
+    /// </summary>
+    internal bool Runs => Type == typeof(AddAmount) || Type == typeof(AddTraits) || Type == typeof(RemoveTraits);
 
     /// <summary>What a form not run yet waits for, in messages: its step.</summary>
     internal string Later => Type == typeof(AddModifier) ? "e1-2, decision 253" : "its system";
@@ -241,6 +245,12 @@ public abstract class Effect
 
     /// <summary>The stat it names, for the loader's checks; null for a form naming none.</summary>
     internal abstract Stat? StatNamed { get; }
+
+    /// <summary>The named traits it gives (decision 249, <c>add: { traits }</c>); null for another form.</summary>
+    internal abstract IdList<TraitEntry>? TraitsAdded { get; }
+
+    /// <summary>The named traits it takes back (<c>remove: { traits }</c>); null for another form.</summary>
+    internal abstract IdList<TraitEntry>? TraitsRemoved { get; }
 }
 
 /// <summary>An effect of the form <typeparamref name="T"/>.</summary>
@@ -262,6 +272,10 @@ internal sealed class Effect<T>(
     private EffectShape<T> Typed { get; } = shape;
 
     internal override Stat? StatNamed => _data is AddAmount amount ? amount.Stat : null; // what runs (decision 337)
+
+    internal override IdList<TraitEntry>? TraitsAdded => _data is AddTraits add ? add.Traits : null;
+
+    internal override IdList<TraitEntry>? TraitsRemoved => _data is RemoveTraits remove ? remove.Traits : null;
 
     internal override string Text(GameData data)
     {
@@ -405,4 +419,29 @@ public partial struct AddModifier
 
     /// <summary>How much: <c>flat</c> or <c>percent</c>, one of them.</summary>
     public Choice<AmountKind, long> Amount;
+}
+
+/// <summary>
+/// Gives named traits (decision 249): <c>add: { traits: [riot] }</c> on the subject, or at its
+/// scope's level, each held until an effect takes it, whatever else gives it (decision 348). At a
+/// type it's the type's own, every unit below holding it (decisions 272 and 346). Counted at the end
+/// of the effects pass (decision 347).
+/// </summary>
+[EffectData("add")]
+public partial struct AddTraits
+{
+    /// <summary>The named traits, at least one.</summary>
+    public IdList<TraitEntry> Traits;
+}
+
+/// <summary>
+/// Takes named traits back (decisions 249 and 250): <c>remove: { traits: [riot] }</c>, what effects
+/// gave the level, and at a type what its <c>shared</c> block includes (decision 346); never a
+/// condition's, nor a unit's data.
+/// </summary>
+[EffectData("remove")]
+public partial struct RemoveTraits
+{
+    /// <summary>The named traits, at least one.</summary>
+    public IdList<TraitEntry> Traits;
 }

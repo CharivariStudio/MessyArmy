@@ -109,6 +109,28 @@ public sealed class IdMap<TKey, TValue>
 }
 
 /// <summary>
+/// A list of entries of a section, <c>traits: [riot, proud]</c> (decision 249), each once, in the
+/// order of the entries' ids, so its order never depends on how the data writes it. A class, as
+/// <see cref="Id{T}"/> is (decision 103).
+/// </summary>
+public sealed class IdList<T>
+    where T : struct, ISectionData<T>
+{
+    private readonly Id<T>[] _items;
+
+    internal IdList(Id<T>[] items) => _items = items;
+
+    /// <summary>How many entries it lists, at least one.</summary>
+    public int Count => _items.Length;
+
+    /// <summary>The entries, in the order of their ids.</summary>
+    public ReadOnlySpan<Id<T>> Items => _items;
+
+    /// <summary>Iterates the entries, in the order of their ids.</summary>
+    public ReadOnlySpan<Id<T>>.Enumerator GetEnumerator() => Items.GetEnumerator();
+}
+
+/// <summary>
 /// A stat named in the data (decisions 276 and 304): a named trait's stat, by the trait's name and
 /// its own, <c>hunger.value</c>. The reader resolves it once every key is known, reporting a name
 /// that names no stat at its line; at bake it becomes the key's entity, so no name reaches the sim. A class, as

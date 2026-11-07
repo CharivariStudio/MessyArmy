@@ -116,7 +116,8 @@ public sealed class Sim : IDisposable
                         _content.PassedStats,
                         _content.OwnableKeys
                     )
-                    : null
+                    : null,
+                (_content.NamedReach, _content.EffectGiven)
             );
             var typeStats = _content.TypeStats is { } own
                 ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos) // !: own stats and template values come with `shared`
@@ -160,6 +161,7 @@ public sealed class Sim : IDisposable
                                 hooks,
                                 bits,
                                 whileService,
+                                marks,
                                 _content.Companions,
                                 typeStats,
                                 _content.GaugeInfos,

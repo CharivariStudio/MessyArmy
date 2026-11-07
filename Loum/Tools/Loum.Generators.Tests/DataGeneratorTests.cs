@@ -111,7 +111,7 @@ public sealed class DataGeneratorTests
     }
 
     // Decisions 340 to 342: two forms of one verb told apart by their fields, an amount, and a
-    // declared event listed with its name.
+    // declared event listed with its name; decision 249: a list of ids, an effect's `Traits` a field as any.
     private const string EffectShapes = """
         using Loum.Authoring;
         using Loum.Ecs;
@@ -120,6 +120,7 @@ public sealed class DataGeneratorTests
         [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; }
         [EffectData("drop")] public partial struct DropAmount { public Stat Stat; [Count(Min = 0)] public Amount Amount; }
         [EffectData("drop")] public partial struct DropAll { public Stat Stat; public bool All; }
+        [EffectData("scatter")] public partial struct Scatter { public IdList<MapObjectEntry> Traits; }
         [HookEvent("crumble")] public readonly record struct Crumbled(Entity Thing) : IHookEvent { public Entity Subject => Thing; }
         """;
 
@@ -135,18 +136,21 @@ public sealed class DataGeneratorTests
             EffectShapes
         );
 
-        Assert.Equal(6, files); // two forms, the section, the list, the game, the components
+        Assert.Equal(7, files); // three forms, the section, the list, the game, the components
         Assert.Empty(problems);
     }
 
-    // Decisions 341 and 342: an effect's field taking every effect's key, an event not saying its
-    // subject, an event named as a zone's, an event holding a managed field.
+    // Decisions 341 and 342: an effect's field taking every effect's key, an effect holding a block
+    // of traits, a list of ids of no section, an event not saying its subject, an event named as a
+    // zone's, an event holding a managed field.
     private const string BrokenEffects = """
         using Loum.Authoring;
         using Loum.Ecs;
         namespace Game.Rules;
         [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; }
         [EffectData("drop")] public partial struct DropAt { public Stat Stat; public bool? Scope; }
+        [EffectData("spill")] public partial struct Spilt { public TraitBlock Traits; }
+        [EffectData("strew")] public partial struct Strewn { public IdList<Strewn> Things; }
         [HookEvent("crumble")] public readonly record struct Crumbled(Entity Thing);
         [HookEvent("enter_ruin")] public readonly record struct Ruined(Entity Thing) : IHookEvent { public Entity Subject => Thing; }
         [HookEvent("chat")] public readonly record struct Chatted(Entity Thing, string Line) : IHookEvent { public Entity Subject => Thing; }

@@ -5,7 +5,8 @@ namespace Loum.Core;
 /// <summary>
 /// The templates' companions (decisions 228, 238 and 244): one plain entity per entry with a
 /// prefab, a gauge's aside, made when the sim is built, holding the template's state in play in
-/// <see cref="Live"/> and its composed view in <see cref="View"/>; and the relationships from a
+/// <see cref="Live"/> (from its <c>shared</c> blocks, its <c>while</c>s, <see cref="Effects"/> and
+/// <see cref="Removed"/>) and its composed view in <see cref="View"/>; and the relationships from a
 /// prefab to them (decision 255), copied to its units at spawn: <see cref="Type"/> to its own
 /// entry's companion, and one per scope the game declares (decision 208) to the nearest entry of
 /// that section up its chain, none when the chain has none (decision 241). Each relationship is
@@ -57,6 +58,8 @@ internal sealed class Companions
         // Decision 332: each stat's sums, then whether they changed this tick.
         PassedMods = world.RegisterWords("Loum::PassedMods", (ModWords * stats) + 1, ComponentKind.State);
         Thresholds = world.RegisterWords("Loum::TypeThresholds", TraitBits.WordsFor(traits), ComponentKind.State);
+        Effects = world.RegisterWords("Loum::TypeEffectTraits", TraitBits.WordsFor(traits), ComponentKind.State);
+        Removed = world.RegisterWords("Loum::RemovedTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         Type = world.CreateRelationship("Loum::Type", RelationshipTraits.Exclusive);
         _scopes = new Relationship[scopes.Count];
         for (var i = 0; i < _scopes.Length; i++)
@@ -81,6 +84,19 @@ internal sealed class Companions
     /// average's, by their hidden traits' bits; each one's margin kept by its bit. Its view holds them.
     /// </summary>
     public WordsComponent Thresholds { get; }
+
+    /// <summary>
+    /// On a companion: the named traits effects gave its type (decision 348), until an effect takes
+    /// them; each held with what it includes. Only the trait named.
+    /// </summary>
+    public WordsComponent Effects { get; }
+
+    /// <summary>
+    /// On a companion: the named traits an effect took from what its <c>shared</c> blocks include
+    /// (decision 346), until an effect adds them again: its <see cref="Live"/> holds them no more,
+    /// nor what it holds only through them.
+    /// </summary>
+    public WordsComponent Removed { get; }
 
     /// <summary>On a companion: which of the <c>while</c>s running on its type hold, by type bit (<see cref="WhileRegistry.WhileInfo.TypeSlot"/>).</summary>
     public WordsComponent Holds { get; }

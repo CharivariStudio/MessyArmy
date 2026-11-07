@@ -136,4 +136,17 @@ public sealed class EffectShapeTests
             Assert.Throws<InvalidOperationException>(builder.Build).Message
         );
     }
+
+    [Fact]
+    public void A_builders_id_list_refuses_none_another_builders_id_and_one_named_twice()
+    {
+        var builder = Started();
+        var traits = builder.Section<TraitEntry>(["calm", "riled"]);
+        var elsewhere = Started().Section<TraitEntry>(["x"]);
+
+        Assert.Throws<ArgumentException>(() => builder.IdList<TraitEntry>([]));
+        Assert.Throws<ArgumentException>(() => builder.IdList([elsewhere[0]]));
+        Assert.Throws<ArgumentException>(() => builder.IdList([traits[0], traits[0]]));
+        Assert.Equal([traits[0], traits[1]], builder.IdList([traits[1], traits[0]]).Items.ToArray()); // the ids' order
+    }
 }

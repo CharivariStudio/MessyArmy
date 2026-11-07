@@ -342,7 +342,16 @@ public sealed class DataGenerator : IIncrementalGenerator
             // An effect reads as a line does (decision 341): a required stat naming nothing leaves it out.
             var asLine = lines || mark == Mark.Effect;
             var traitLike = isTrait || mark == Mark.Effect;
-            var code = FieldCode(field, full, traitLike, single, asLine, out var problem, out var target);
+            var code = FieldCode(
+                field,
+                full,
+                traitLike,
+                single,
+                asLine,
+                mark == Mark.Effect,
+                out var problem,
+                out var target
+            );
             if (code is not null)
                 fields.Add(code);
             else if (target is not null)
@@ -425,6 +434,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool isTrait,
         bool single,
         bool lines,
+        bool effect,
         out DiagnosticDescriptor? problem,
         out string? target
     )
@@ -463,10 +473,13 @@ public sealed class DataGenerator : IIncrementalGenerator
         string Set(string valueType) => $"static (ref {owner} d, {valueType} v) => d.{member} = v";
         string Get() => $"static (in {owner} d) => d.{member}"; // read back for the dump and the bake (decisions 114, 119)
 
+        // An effect holds no block of traits: its `Traits` is a field as any, `add: { traits: [riot] }` (decision 249).
         if (
             field.Name == "Is" && !(type is INamedTypeSymbol { Name: "Id" } && !isTrait && !single)
-            || field.Name is "Traits" or "Shared" && !(IsAuthoring(type, "TraitBlock") && !isTrait && !single)
-            || field.Name is not ("Traits" or "Shared") && IsAuthoring(type, "TraitBlock")
+            || !effect
+                && field.Name is "Traits" or "Shared"
+                && !(IsAuthoring(type, "TraitBlock") && !isTrait && !single)
+            || (effect || field.Name is not ("Traits" or "Shared")) && IsAuthoring(type, "TraitBlock")
             || field.Name == "Shared" && !HasTraits(field.ContainingType)
         )
         {
@@ -542,6 +555,19 @@ public sealed class DataGenerator : IIncrementalGenerator
             return member == "Is"
                 ? $"{Ns}Field.Is<{owner}, {targetName}>({req}, {set})"
                 : $"{Ns}Field.Id<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {set})";
+        }
+        if (type is INamedTypeSymbol { Name: "IdList", TypeArguments.Length: 1 } list && IsAuthoring(list, "IdList"))
+        {
+            if (unit is not null)
+                return null;
+            if (list.TypeArguments[0] is not INamedTypeSymbol section || !IsEntrySection(section))
+            {
+                problem = Diagnostics.NotASection;
+                target = list.TypeArguments[0].Name;
+                return null;
+            }
+            var targetName = section.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            return $"{Ns}Field.IdList<{owner}, {targetName}>(\"{name}\", \"{member}\", {req}, {Set($"{Ns}IdList<{targetName}>")}, {Get()})";
         }
         if (type is INamedTypeSymbol { Name: "IdMap", TypeArguments.Length: 2 } map && IsAuthoring(map, "IdMap"))
         {

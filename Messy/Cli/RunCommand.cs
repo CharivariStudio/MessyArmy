@@ -499,10 +499,14 @@ internal static class RunCommand
                         effect.Unit != default
                             ? $"unit {effect.Unit.Value}"
                             : _setup.CompanionName(effect.Subject) ?? "?";
+                    // A one-shot with what it added; a traits' effect as written (decision 348).
+                    var amount = _setup.EffectHasAmount(effect.Effect)
+                        ? string.Create(CultureInfo.InvariantCulture, $"  {effect.Amount / (double)PerUnit:0.##}")
+                        : "";
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"  tick {elapsed}  {who}  {_setup.EffectText(effect.Effect)}  {effect.Amount / (double)PerUnit:0.##}"
+                            $"  tick {elapsed}  {who}  {_setup.EffectText(effect.Effect)}{amount}"
                         )
                     );
                 }

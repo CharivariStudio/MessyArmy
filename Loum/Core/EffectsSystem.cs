@@ -4,15 +4,19 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// An effect that applied (decisions 248 and 338): its subject, the effect by its number among the
-/// data's, and the amount it added, drawn when ranged (decision 340). Published by the effects pass
-/// when the effect reached a holder of its stat, for what shows them (<c>run --events</c>), after
-/// the tick's zone events.
+/// An effect that applied (decisions 248, 338 and 348): its subject, the effect by its number among
+/// the data's, and the amount it added, drawn when ranged (decision 340). Published by the effects
+/// pass when a one-shot reached a holder of its stat, and when a traits' effect is applied at the end
+/// of the pass, on the unit or the type's companion it changed (decision 347), for what shows them
+/// (<c>run --events</c>), after the tick's zone events.
 /// </summary>
 /// <param name="Subject">Whom the hook fired on: a unit, or a type's companion.</param>
 /// <param name="Unit">The unit's stable id, for a presenter; <c>default</c> for a type's.</param>
 /// <param name="Effect">Its place among the data's effects: its text is <c>SystemSetup.EffectText</c>.</param>
-/// <param name="Amount">What it added, in sim units: the amount written, or the one drawn.</param>
+/// <param name="Amount">
+/// What a one-shot added, in sim units: the amount written, or the one drawn; 0 for a traits'
+/// effect (<c>SystemSetup.EffectHasAmount</c>).
+/// </param>
 public readonly record struct EffectApplied(Entity Subject, SimId Unit, int Effect, long Amount);
 
 /// <summary>
@@ -27,9 +31,12 @@ public readonly record struct EffectApplied(Entity Subject, SimId Unit, int Effe
 /// ChaCha8 block keyed by its seed, line, subject and tick (decision 340), and applies at its
 /// scope: a unit's stat, or at a type where the stat lives (decision 338), its own or every unit
 /// below once, the owner nearest it taking it instead of the units below that owner. A linked stat
-/// asleep on a unit (decision 305) takes nothing. A few events a tick: no pass over the units
-/// unless an effect aims at a type. Holds no sim state: what it changes is the stats' own columns,
-/// saved with them.
+/// asleep on a unit (decision 305) takes nothing. A named traits' <c>add</c> or <c>remove</c> is
+/// noted in the pass's order and applied once the pass's last hook has run (decision 347): a unit's
+/// effect bits and its own bits made whole, marked for the <c>while</c> service; a type's effect
+/// and removed bits, its <c>Live</c> rebuilt by the types' side (decisions 346 and 348). A few
+/// events a tick: no pass over the units unless an effect aims at a type. Holds no sim state: what
+/// it changes is the stats' own columns and the traits' bits, saved with them.
 /// </summary>
 internal sealed class EffectsSystem : ISystem
 {
@@ -37,6 +44,7 @@ internal sealed class EffectsSystem : ISystem
     private readonly HookTable _hooks;
     private readonly TraitBits _bits;
     private readonly WhileService _whiles;
+    private readonly StatMarks _marks;
     private readonly Companions _companions;
     private readonly TypeStats? _typeStats;
     private readonly IReadOnlyList<SimContent.GaugeInfo> _gauges;
@@ -56,7 +64,13 @@ internal sealed class EffectsSystem : ISystem
     private readonly ulong[] _own; // its own bits as stored
     private readonly ulong[] _view; // its own bits in the zone of the change
     private readonly ulong[] _holds;
+    private readonly ulong[] _effects; // the traits effects gave it, or a type
+    private readonly ulong[] _removed; // what effects took from a type's `shared` includes
     private readonly ulong[] _whole; // its view made whole
+
+    // S1: the tick's traits' effects, noted in the pass's order and applied at its end (decision
+    // 347): empty between ticks, grown once, never per tick.
+    private readonly List<(Entity Subject, SimId Unit, int Place, CompiledEffect Effect)> _noted = new(64);
     private readonly ulong[] _live;
     private readonly bool[] _below; // by companion place: a unit type reached by the current one-shot
     private readonly bool[] _owners; // by companion place: an owner below taking it, reached once
@@ -68,6 +82,7 @@ internal sealed class EffectsSystem : ISystem
         HookTable hooks,
         TraitBits bits,
         WhileService whiles,
+        StatMarks marks,
         Companions companions,
         TypeStats? typeStats,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
@@ -80,11 +95,13 @@ internal sealed class EffectsSystem : ISystem
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(hooks);
         ArgumentNullException.ThrowIfNull(whiles);
+        ArgumentNullException.ThrowIfNull(marks);
         ArgumentNullException.ThrowIfNull(events);
         _world = world;
         _hooks = hooks;
         _bits = bits;
         _whiles = whiles;
+        _marks = marks;
         _companions = companions;
         _typeStats = typeStats;
         _gauges = gauges;
@@ -118,6 +135,8 @@ internal sealed class EffectsSystem : ISystem
         _own = new ulong[bits.Own.Words];
         _view = new ulong[bits.Own.Words];
         _holds = new ulong[bits.Holds.Words];
+        _effects = new ulong[bits.Effects.Words];
+        _removed = new ulong[companions.Removed.Words];
         _whole = new ulong[bits.Own.Words];
         _live = new ulong[companions.Live.Words];
         _below = new bool[hooks.Companions.Length];
@@ -154,6 +173,7 @@ internal sealed class EffectsSystem : ISystem
         }
         foreach (var declared in _declared)
             declared.Fire(this);
+        Settle();
     }
 
     // A declared event (decision 342) on its subject: a type's companion, or an entity holding
@@ -184,11 +204,8 @@ internal sealed class EffectsSystem : ISystem
                 TraitBits.Clear(_view, trait);
             TraitBits.Set(_view, zone);
         }
-        if (_world.HasWords(unit, _bits.Holds))
-            _world.GetWords(unit, _bits.Holds, _holds);
-        else
-            _holds.AsSpan().Clear(); // an entity holding traits but no `while`s
-        _whiles.Whole(_view, _holds, _whole);
+        Sources(unit);
+        _whiles.Whole(_view, _holds, _effects, _whole);
         _template.AsSpan().CopyTo(_words);
         for (var w = 0; w < _whole.Length; w++)
             _words[w] |= _whole[w];
@@ -232,8 +249,23 @@ internal sealed class EffectsSystem : ISystem
         }
     }
 
+    // A unit's `while`s holding and the traits effects gave it, the sources beside its zones its own
+    // bits are made whole from; none for an entity holding traits without them.
+    private void Sources(Entity unit)
+    {
+        if (_world.HasWords(unit, _bits.Holds))
+            _world.GetWords(unit, _bits.Holds, _holds);
+        else
+            _holds.AsSpan().Clear();
+        if (_world.HasWords(unit, _bits.Effects))
+            _world.GetWords(unit, _bits.Effects, _effects);
+        else
+            _effects.AsSpan().Clear();
+    }
+
     // One effect on its subject (`place` its companion's for a type, -1 for a unit): its draws, then
-    // the stat at its scope; published when it reached a holder.
+    // the stat at its scope, published when it reached a holder; a traits' effect noted, for the end
+    // of the pass (decision 347).
     private void Apply(CompiledEffect effect, Entity subject, SimId id, ulong key, int place)
     {
         var draws = new Draws(_seed, effect.Line ^ (key * 0x9E3779B97F4A7C15UL), _tick, _block);
@@ -248,6 +280,14 @@ internal sealed class EffectsSystem : ISystem
             _ => Level(place >= 0 ? place : TypeOf(subject), effect.Section!), // !: a relative scope has its section
         };
         // At -1, a scope the subject's chain lacks (decision 241): nothing there.
+        if (effect.Kind != EffectKind.Amount)
+        {
+            if (effect.Scope == WhileScope.ScopeKind.Self && place < 0)
+                _noted.Add((subject, id, -1, effect));
+            else if (at >= 0)
+                _noted.Add((_hooks.Companions[at], default, at, effect));
+            return;
+        }
         var reached =
             effect.Scope == WhileScope.ScopeKind.Self && place < 0
                 ? AddTo(subject, effect.Stat, amount, _template, _own)
@@ -257,6 +297,77 @@ internal sealed class EffectsSystem : ISystem
     }
 
     private int TypeOf(Entity unit) => _hooks.TypeOf.GetValueOrDefault(_world.Get<OwnPrefab>(unit).Prefab, -1);
+
+    // Decision 347: the tick's traits' effects, in the pass's order, the later one winning at one
+    // level (decision 250); each published as it's applied.
+    private void Settle()
+    {
+        foreach (var (subject, id, place, effect) in _noted)
+        {
+            var add = effect.Kind == EffectKind.AddTraits;
+            if (place >= 0)
+            {
+                // A type's own (decisions 346 and 348): the types' side rebuilds its Live this tick.
+                _world.GetWords(subject, _companions.Effects, _effects);
+                _world.GetWords(subject, _companions.Removed, _removed);
+                foreach (var trait in effect.Traits)
+                {
+                    if (add)
+                    {
+                        TraitBits.Set(_effects, trait);
+                        TraitBits.Clear(_removed, trait);
+                    }
+                    else
+                    {
+                        TraitBits.Clear(_effects, trait);
+                        TraitBits.Set(_removed, trait);
+                    }
+                }
+                _world.SetWords(subject, _companions.Effects, _effects);
+                _world.SetWords(subject, _companions.Removed, _removed);
+            }
+            else
+            {
+                if (!_world.IsAlive(subject) || !_world.HasWords(subject, _bits.Effects))
+                    continue; // gone, or holding no traits: nothing to give
+                Sources(subject);
+                foreach (var trait in effect.Traits)
+                {
+                    if (add)
+                        TraitBits.Set(_effects, trait);
+                    else
+                        TraitBits.Clear(_effects, trait); // only what effects gave a unit (decision 250)
+                }
+                _world.SetWords(subject, _bits.Effects, _effects);
+                // Its own bits whole from their sources now (decision 175), so the while service sees
+                // what flipped this tick (decisions 216 and 252) and starts a linked stat (decision 305).
+                _world.GetWords(subject, _bits.Own, _own);
+                _whiles.Whole(_own, _holds, _effects, _whole);
+                if (!_whole.AsSpan().SequenceEqual(_own))
+                {
+                    _world.SetWords(subject, _bits.Own, _whole);
+                    Mark(subject);
+                }
+            }
+            _applied.Publish(new EffectApplied(subject, id, effect.Number, 0));
+        }
+        _noted.Clear();
+    }
+
+    // Marks a unit for the while service and the stats' second pass (decision 181), counted once;
+    // one with no stat holds no mark, so the service visits every unit this tick instead.
+    private void Mark(Entity unit)
+    {
+        if (!_world.Has<StatsDirty>(unit))
+        {
+            _whiles.VisitEvery();
+            return;
+        }
+        if (_world.Get<StatsDirty>(unit).Value)
+            return;
+        _world.Set(unit, new StatsDirty { Value = true });
+        _marks.Count++;
+    }
 
     // The level of `section` in the chain of the companion at `place`; -1 for none.
     private int Level(int place, Type section)

@@ -8,15 +8,16 @@ namespace Loum.Core;
 /// components the bake sizes. On each unit: <see cref="Own"/>, the traits it holds in play (its
 /// zones', set by the threshold pass, and its grants', by the <c>while</c> service);
 /// <see cref="Seen"/>, those bits with its template's traits as the service last evaluated
-/// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per <c>while</c> of the data that isn't a zone's, set while it
-/// holds. On each prefab, shared by its units: <see cref="Template"/>, the traits its chain's
-/// entries include, then one bit per entry of the chain, which <c>is</c> reads, then one bit per
-/// section whose own block its chain holds (decision 285), carrying that block's <c>while</c>s.
-/// A named trait's
-/// bit is its index among the data's named traits; a threshold's hidden trait (decision 217)
-/// follows them, from <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its
-/// number. With linked stats (decision 305), <see cref="Started"/> on each unit too, one bit per
-/// linked stat. Made before the world's components are sealed.
+/// them (decision 224), and one more bit once it has; <see cref="Holds"/>, one bit per
+/// <c>while</c> of the data that isn't a zone's, set while it holds; <see cref="Effects"/>, the
+/// named traits effects gave it (decision 348). On each prefab, shared by its units:
+/// <see cref="Template"/>, the traits its chain's entries include, then one bit per entry of the
+/// chain, which <c>is</c> reads, then one bit per section whose own block its chain holds
+/// (decision 285), carrying that block's <c>while</c>s. A named trait's bit is its index among the
+/// data's named traits; a threshold's hidden trait (decision 217) follows them, from
+/// <see cref="NamedCount"/>; an entry's is <see cref="TraitCount"/> plus its number. With linked
+/// stats (decision 305), <see cref="Started"/> on each unit too, one bit per linked stat. Made
+/// before the world's components are sealed.
 /// </summary>
 internal sealed class TraitBits
 {
@@ -53,6 +54,7 @@ internal sealed class TraitBits
         Own = world.RegisterWords("Loum::Traits", WordsFor(traits), ComponentKind.State);
         Seen = world.RegisterWords("Loum::SeenTraits", WordsFor(traits + 1), ComponentKind.State);
         Holds = world.RegisterWords("Loum::WhileHolds", WordsFor(whiles), ComponentKind.State);
+        Effects = world.RegisterWords("Loum::EffectTraits", WordsFor(traits), ComponentKind.State);
         Template = world.RegisterWords(
             "Loum::TemplateTraits",
             WordsFor(traits + entries + sections),
@@ -102,6 +104,13 @@ internal sealed class TraitBits
 
     /// <summary>One bit per <c>while</c> that isn't a zone's, set while it holds.</summary>
     public WordsComponent Holds { get; }
+
+    /// <summary>
+    /// The named traits effects gave the unit (decisions 265 and 348), until an effect takes them:
+    /// the third source <see cref="Own"/> is made whole from, beside its zones and its grants, each
+    /// with what it includes. Only the trait named, never what it includes.
+    /// </summary>
+    public WordsComponent Effects { get; }
 
     /// <summary>On a prefab: the traits its chain includes, then its chain's entries, then the sections whose blocks it holds.</summary>
     public WordsComponent Template { get; }

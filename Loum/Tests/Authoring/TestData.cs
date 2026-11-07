@@ -51,6 +51,15 @@ public partial struct UnitEntry
     public long? Cost;
 }
 
+// Things in the world whose entries inherit from each other, as a game's unit types may: `is`
+// within the section, so the data can write a cycle the loader must report (and not walk forever).
+[SectionData("critters", Spawns = true)]
+public partial struct CritterEntry
+{
+    public Id<CritterEntry>? Is;
+    public TraitBlock? Traits;
+}
+
 [SectionData("templates")]
 public partial struct TemplateEntry
 {

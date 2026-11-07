@@ -402,6 +402,20 @@ public sealed class WhilesTests
         Assert.Contains("`berserk` grants itself back through `while`s: berserk → rage → berserk.", Errors(text));
     }
 
+    [Fact]
+    public void An_is_cycle_among_things_in_the_world_is_an_error_with_a_while_to_check()
+    {
+        // The flicker check walks the `is` chain of every entry that can hold the `while`: through
+        // a cycle it never ended, and `check`, the bake and the language server hung.
+        var errors = Errors(
+            Family("{ when: { min: serene }, grants: { include: [calm_down] } }")
+                + "\ncritters:\n  types:\n    a: { is: b }\n    b: { is: a }\n"
+        );
+
+        Assert.Contains("`a` is in its own `is` chain: a → b → a.", errors);
+        Assert.Contains("`b` is in its own `is` chain: b → a → b.", errors);
+    }
+
     [Theory]
     [InlineData("{ held: true }", "held")]
     [InlineData("{ recruited: orc }", "recruited")]

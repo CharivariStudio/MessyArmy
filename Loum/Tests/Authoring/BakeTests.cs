@@ -180,6 +180,7 @@ public sealed class BakeTests
             [
                 "BakedContent",
                 "Calm",
+                "Critters",
                 "Factions",
                 "Families",
                 "Grit",

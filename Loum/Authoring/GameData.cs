@@ -2527,6 +2527,22 @@ public sealed class GameData
             Reach(included, into);
     }
 
+    // An entry and those up its `is` chain, nearest first, each once: the checks after
+    // ReportCycles still run on data with a cycle, reported there, and must end, without counting
+    // a cycle's entries twice. At most as many steps as there are links, as ChainContains takes.
+    private List<(Type Section, int Index)> Chain((Type Section, int Index) entry)
+    {
+        var chain = new List<(Type Section, int Index)> { entry };
+        for (var at = entry; chain.Count <= _links.Count && _links.TryGetValue(at, out var link); )
+        {
+            at = (link.Section, link.Index);
+            if (chain.Contains(at))
+                break; // back on the chain: a cycle
+            chain.Add(at);
+        }
+        return chain;
+    }
+
     // True for a section whose entries are things in the world (decision 109): its struct is an ISpawnData.
     internal static bool Spawns(Type section) =>
         section
@@ -3532,15 +3548,13 @@ public sealed class GameData
             {
                 var traits = new SortedSet<int>();
                 var below = false;
-                (Type Section, int Index)? at = (table.Shape.Type, i);
-                for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle, reported, ends
+                foreach (var level in Chain((table.Shape.Type, i)))
                 {
                     below |= level == (section, index) || (index < 0 && level.Section == section);
                     foreach (var (trait, _) in OwnTraitsOf(level.Section, level.Index)?.Includes ?? [])
                         Reach(trait, traits);
                     foreach (var (trait, _) in BlockOf(level.Section)?.Includes ?? [])
                         Reach(trait, traits);
-                    at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
                 }
                 var holds = section == typeof(TraitEntry) ? traits.Contains(index) || anywhere.Contains(index) : below;
                 if (holds)
@@ -3621,8 +3635,7 @@ public sealed class GameData
             // The holder's chain's own value modifiers on the stat, then what the grants add.
             long baseFlat = 0,
                 basePercent = 0;
-            (Type Section, int Index)? at = holder.Entry;
-            while (at is { } level)
+            foreach (var level in Chain(holder.Entry))
             {
                 foreach (var (modifier, _, _) in TraitsOf(level.Section, level.Index)?.LinesOf<ModifierData>() ?? [])
                 {
@@ -3632,7 +3645,6 @@ public sealed class GameData
                         basePercent += modifier.Percent;
                     }
                 }
-                at = _links.TryGetValue(level, out var link) ? (link.Section, link.Index) : null;
             }
             long flat = 0,
                 percent = 0;
@@ -4003,7 +4015,7 @@ public sealed class GameData
         // `shared` modifier on a stat a level above it holds as its own, from load, acts there.
         var ownStats = OwnStatsOf(table.Shape.Type, index);
         var unused = new Unused([.. ownStats.AsValueEnumerable().Select(static s => s.Stat)], [], Fields: false);
-        while (at is { } level)
+        for (var steps = 0; at is { } level && steps <= _links.Count; steps++) // an `is` cycle ends, as everywhere
         {
             if (!first)
             {

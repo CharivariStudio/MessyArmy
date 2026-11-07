@@ -4320,6 +4320,15 @@ back into C# everywhere.
   runs, with 16 frames of call stack. The plots: the managed heap, the bytes allocated in the tick,
   and each generation's collections; a plot of the units alive was left out, having no count
   without a query each tick.
+- **A unit is sent somewhere by a command, from Godot** (decided 2026-11-08, decision 374; before
+  the movement slice's questions). The player selects a unit and clicks a point: the presenter
+  sends `MoveUnit { unit, to }`, the unit by its `SimId` and the point in milli-tiles, converted
+  once on the clicking machine ("Space and the map"), in the command envelope (tick, player,
+  sequence). The sim checks it again when it runs: the unit alive and `mobile`, the point
+  reachable, else the nearest reachable one or `CommandRejected` ("Exact destinations"). It is
+  Messy's first command, so the command queue, the envelope and the command log a replay reads
+  come with it; replays wait for it. How a sent unit's walk combines with its own goals (its work,
+  a need to eat) is the movement slice's to settle.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -5364,6 +5373,7 @@ runs and answers `CommandRejected` if it no longer holds.
 | `PickRequest` | offer, request | the other options are declined |
 | `AbandonRequest` | accepted request | counts as `fail` |
 | `SetSpeed` | 0 (pause) to 3 | a command, so it works in multiplayer |
+| `MoveUnit` | unit, point (milli-tiles) | `mobile`; a point not reachable is moved to the nearest reachable one or rejected; the movement slice's first command (decision 374) |
 
 ### Presentation events
 

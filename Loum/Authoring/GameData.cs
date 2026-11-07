@@ -2395,7 +2395,9 @@ public sealed class GameData
 
     /// <summary>
     /// The traits of a range of one gauge's zones, by trait index, lowest first (decision 176): an
-    /// end of -1 is the gauge's first or last zone; nothing when neither end names a zone.
+    /// end of -1 is the gauge's first or last zone; nothing when neither end names a zone, or when
+    /// the two ends are zones of two gauges (an error of <see cref="CheckWhiles"/>, which the flicker
+    /// check still reads past).
     /// </summary>
     internal int[] ZoneRange((int Min, int Max) range)
     {
@@ -2404,7 +2406,13 @@ public sealed class GameData
             return [];
         var traits = _gauges[at.Gauge].ZoneTraits;
         var low = range.Min >= 0 && ZoneOf(range.Min, out var min) ? min.Zone : 0;
-        var high = range.Max >= 0 && ZoneOf(range.Max, out var max) ? max.Zone : traits.Length - 1;
+        var high = traits.Length - 1;
+        if (range.Max >= 0 && ZoneOf(range.Max, out var max))
+        {
+            if (max.Gauge != at.Gauge)
+                return []; // its zone number is of another gauge, maybe past this one's last
+            high = max.Zone;
+        }
         return high < low ? [] : traits[low..(high + 1)];
     }
 

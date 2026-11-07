@@ -53,55 +53,62 @@ public static partial class DesignUnits
             _ => kind.ToString(),
         };
 
-    /// <summary>Converts a design value to sim units; false if it isn't a whole number of them.</summary>
-    public static bool TryConvert(decimal value, UnitKind kind, int ticksPerSecond, out long simValue)
-    {
-        var scaled = kind switch
-        {
-            UnitKind.Integer => value,
-            UnitKind.Percent => value * 100m,
-            UnitKind.Tiles => value * 1000m,
-            UnitKind.TilesPerSecond => value * 1000m / ticksPerSecond,
-            UnitKind.Decimal => value * 100m,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
-        simValue = 0;
-        if (scaled != decimal.Truncate(scaled))
-            return false;
-        simValue = (long)scaled;
-        return true;
-    }
+    /// <summary>
+    /// Converts a design value to sim units; false if it isn't a whole number of them, or if it's past
+    /// what a <see cref="long"/> holds (<see cref="Fits"/> tells the two apart).
+    /// </summary>
+    public static bool TryConvert(decimal value, UnitKind kind, int ticksPerSecond, out long simValue) =>
+        TryWhole(Scaled(value, kind, ticksPerSecond), out simValue);
 
-    /// <summary>Parses `500ms`, `30s` or `5m` into seconds.</summary>
+    /// <summary>True when a design value, in sim units, is within what a <see cref="long"/> holds, whole or not.</summary>
+    internal static bool Fits(decimal value, UnitKind kind, int ticksPerSecond) =>
+        Scaled(value, kind, ticksPerSecond) is { } scaled && InLong(scaled);
+
+    /// <summary>
+    /// Parses `500ms`, `30s` or `5m` into seconds; false if it isn't one, or if it's past what a
+    /// <see cref="decimal"/> holds.
+    /// </summary>
     public static bool TryParseDuration(string? text, out decimal seconds)
     {
         seconds = 0;
         if (text is null)
             return false;
         var match = DurationPattern().Match(text);
-        if (!match.Success)
-            return false;
-        var number = decimal.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-        seconds = match.Groups[2].Value switch
+        if (
+            !match.Success
+            || !decimal.TryParse(
+                match.Groups[1].Value,
+                NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture,
+                out var number
+            )
+        )
         {
-            "ms" => number / 1000m,
+            return false;
+        }
+        var inSeconds = match.Groups[2].Value switch
+        {
+            "ms" => Scale(number, 1m, 1000),
             "s" => number,
-            "m" => number * 60m,
-            _ => 0,
+            "m" => Scale(number, 60m, 1),
+            _ => null,
         };
+        if (inSeconds is not { } exact)
+            return false;
+        seconds = exact;
         return true;
     }
 
-    /// <summary>Converts seconds to ticks; false if it isn't a whole number of ticks.</summary>
-    public static bool TryToTicks(decimal seconds, int ticksPerSecond, out long ticks)
-    {
-        var scaled = seconds * ticksPerSecond;
-        ticks = 0;
-        if (scaled != decimal.Truncate(scaled))
-            return false;
-        ticks = (long)scaled;
-        return true;
-    }
+    /// <summary>
+    /// Converts seconds to ticks; false if it isn't a whole number of ticks, or if it's past what a
+    /// <see cref="long"/> holds (<see cref="FitsInTicks"/> tells the two apart).
+    /// </summary>
+    public static bool TryToTicks(decimal seconds, int ticksPerSecond, out long ticks) =>
+        TryWhole(Scale(seconds, ticksPerSecond, 1), out ticks);
+
+    /// <summary>True when a duration, in ticks, is within what a <see cref="long"/> holds, whole or not.</summary>
+    internal static bool FitsInTicks(decimal seconds, int ticksPerSecond) =>
+        Scale(seconds, ticksPerSecond, 1) is { } ticks && InLong(ticks);
 
     /// <summary>
     /// A value in sim units as the designer writes it, with its unit (decision 226): <c>90 %</c>,
@@ -170,6 +177,44 @@ public static partial class DesignUnits
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
 
+    // A design value in sim units, unrounded; null past what a decimal holds.
+    private static decimal? Scaled(decimal value, UnitKind kind, int ticksPerSecond) =>
+        kind switch
+        {
+            UnitKind.Integer => Scale(value, 1m, 1),
+            UnitKind.Percent => Scale(value, 100m, 1),
+            UnitKind.Tiles => Scale(value, 1000m, 1),
+            UnitKind.TilesPerSecond => Scale(value, 1000m, ticksPerSecond),
+            UnitKind.Decimal => Scale(value, 100m, 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+
+    // value × factor ÷ divisor, exact, in that order (a speed's ÷ ticks per second last, so it stays
+    // exact); null past what a decimal holds: a Try never throws on data.
+    private static decimal? Scale(decimal value, decimal factor, int divisor)
+    {
+        try
+        {
+            return value * factor / divisor;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private static bool InLong(decimal value) => value >= long.MinValue && value <= long.MaxValue;
+
+    // A scaled value as a long; false when there's none, it's past a long or it isn't whole: never rounded.
+    private static bool TryWhole(decimal? scaled, out long whole)
+    {
+        whole = 0;
+        if (scaled is not { } exact || !InLong(exact) || exact != decimal.Truncate(exact))
+            return false;
+        whole = (long)exact;
+        return true;
+    }
+
     // What follows a value of the kind: ` %`, ` tiles`; nothing after a plain number.
     private static string Suffix(UnitKind kind) =>
         kind switch
@@ -183,6 +228,7 @@ public static partial class DesignUnits
     // A decimal without trailing zeros, the same on every machine.
     private static string Written(decimal value) => value.ToString("0.############", CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"^(\d+(?:\.\d+)?)(ms|s|m)$")]
+    // [0-9], not \d: \d matches every script's digits, which decimal.TryParse refuses.
+    [GeneratedRegex(@"^([0-9]+(?:\.[0-9]+)?)(ms|s|m)$")]
     private static partial Regex DurationPattern();
 }

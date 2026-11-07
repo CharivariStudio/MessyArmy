@@ -1442,7 +1442,12 @@ internal sealed class DataReader
             return null; // `sim:` is wrong, and reported
         if (!DesignUnits.TryConvert(value, kind, TicksPerSecond ?? 1, out var sim))
         {
-            Diagnostics.Error(node.Range, $"`{name}` is {Text(value)}: write {DesignUnits.Describe(kind)}.");
+            Diagnostics.Error(
+                node.Range,
+                DesignUnits.Fits(value, kind, TicksPerSecond ?? 1)
+                    ? $"`{name}` is {Text(value)}: write {DesignUnits.Describe(kind)}."
+                    : $"`{name}` is {Text(value)}: that's past what the sim holds, {DesignUnits.Format(long.MaxValue, kind, TicksPerSecond ?? 1)} either way."
+            );
             return null;
         }
         return sim;
@@ -1465,7 +1470,9 @@ internal sealed class DataReader
         {
             Diagnostics.Error(
                 node.Range,
-                $"`{name}` is {value.Text}: at {tps} ticks per second that isn't a whole number of ticks."
+                DesignUnits.FitsInTicks(seconds, tps)
+                    ? $"`{name}` is {value.Text}: at {tps} ticks per second that isn't a whole number of ticks."
+                    : $"`{name}` is {value.Text}: that's past what the sim holds, {DesignUnits.Duration(long.MaxValue, tps)}."
             );
             return null;
         }

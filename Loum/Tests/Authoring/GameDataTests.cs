@@ -222,6 +222,10 @@ public sealed class GameDataTests
     [InlineData("0.33s", "isn't a whole number of ticks")]
     [InlineData("0s", "a period is at least one tick")]
     [InlineData("soon", "is a duration")]
+    [InlineData("\uFF13\uFF10s", "is a duration")] // full-width digits: not a number .NET parses
+    [InlineData("99999999999999999999999999999s", "is a duration")] // past what a decimal holds
+    [InlineData("9999999999999999999999999999m", "is a duration")] // in seconds, past what a decimal holds
+    [InlineData("1000000000000000000s", "that's past what the sim holds")] // past a long in ticks
     public void A_period_is_a_whole_number_of_ticks(string every, string expected)
     {
         var error = Only(
@@ -231,6 +235,18 @@ public sealed class GameDataTests
 
         Assert.Contains(expected, error.Message);
     }
+
+    [Theory]
+    [InlineData( // in %: past a long once in basis points
+        "units:\n  types:\n    grunt: { is: orc, traits: { needs: { joy: { start: 1, decay: { amount: 100000000000000000, every: 1s } } } } }\n",
+        "`amount` is 100000000000000000: that's past what the sim holds, 92233720368547758.07 % either way."
+    )]
+    [InlineData( // a plain number past a long
+        "units:\n  types:\n    grunt: { is: orc, traits: {}, cost: 10000000000000000000 }\n",
+        "`cost` is 10000000000000000000: that's past what the sim holds, 9223372036854775807 either way."
+    )]
+    public void A_number_past_what_the_sim_holds_is_an_error(string yaml, string expected) =>
+        Assert.Equal(expected, Only(Severity.Error, yaml).Message);
 
     [Fact]
     public void A_quoted_number_is_text_and_an_error()

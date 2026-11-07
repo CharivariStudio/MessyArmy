@@ -3805,7 +3805,8 @@ back into C# everywhere.
   with `SystemSetup.Publisher<T>()` (`EventPublisher<T>.Publish`), and its hooks fire on its subject
   the same tick, a type's companion or a unit; a subject gone by then, or holding no traits (a
   building), fires none. The reader binds `on_<name>` to a declared event at
-  once, and a zone's `enter_`/`exit_` once every zone is known (`GameData.BindHooks`). An
+  once, and a zone's `enter_`/`exit_` once every zone is known (`GameData.BindEvents`, before
+  the includes are expanded, so what a hook left out would add is no source of a trait). An
   undeclared one is reported new, its effects not read, with the closest declared event; one naming
   no zone is reported new with the closest zone. The builder makes hooks bound (`OnEnter`, `OnExit`,
   `On<TEvent>`), and `Build` refuses a zone hook on a trait that is no zone. The effects pass
@@ -3841,7 +3842,8 @@ back into C# everywhere.
   on a stat a type averages (most zone hooks, the legitimate ones among them; a data warning fails
   a Release build, so noise the team learns to ignore) and the guide only (a hook that can never
   fire silent).
-  Built in e1-1a: `GameData.OnlyTypesHold`, run by `BindHooks` on a zone's own block: when no unit
+  Built in e1-1a: `GameData.OnlyTypesHold`, run on a zone's own block in each of `CheckHolders`'
+  turns (`LeaveOutDeafHooks`, so what a hook left out would add is gained no more): when no unit
   (`Holders`: every unit, a zone being gainable anywhere) holds the zone's stat, from its data or
   in play (`HoldsStat`), and some type owns it (`OwnsStat`), each of the block's hooks is a warning
   and left out. A stat nothing holds isn't judged: unused, not wrong (decision 292's rule).
@@ -3862,8 +3864,8 @@ back into C# everywhere.
   Set aside: re-evaluating the subject's `while`s in the event's view before its hooks (a second
   evaluation per event, decision 223's chain settling copied out of the `while` service: two
   places for one rule) and the order said only (a line that silently never fires).
-  Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run by `BindHooks` on each named
-  trait's own block: a `while` not evaluated yet (a grant to another receiver, decision 242) or
+  Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run on each named trait's own
+  block in each of `CheckHolders`' turns (`LeaveOutDeafHooks`): a `while` not evaluated yet (a grant to another receiver, decision 242) or
   not needing the zone, any other source, or a type holding the trait through `shared` leaves the
   hook alone; a hook's `add: { traits }` in another block is such a source (decision 348,
   `AddedElsewhere`). Tested by `HooksTests`.

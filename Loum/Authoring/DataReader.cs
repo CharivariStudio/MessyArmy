@@ -1105,7 +1105,7 @@ internal sealed class DataReader
 
     // `self`, `type`, a section's scope word (`faction`), or a template with its section (`factions.goblin`).
     // Decisions 248, 270, 271 and 341: `on_<event>: [ effects ]`, each a one-key map of its verb and
-    // fields. A zone's event is resolved once every zone is known (GameData.BindHooks); a game's
+    // fields. A zone's event is resolved once every zone is known (GameData.BindEvents); a game's
     // event names a declared one, else it's new and its effects aren't read.
     private void ReadHook(DataPair pair, TraitsData traits)
     {

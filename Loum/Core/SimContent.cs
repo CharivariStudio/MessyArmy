@@ -20,7 +20,7 @@ internal sealed class SimContent
     private GaugeInfo[]? _gauges; // null until every gauge's entity is made: then each prefab baked gets its zones
     private readonly Dictionary<(Entity Prefab, Entity Stat), StatMods> _ownMods = []; // looked up only (D2)
     private readonly Dictionary<Entity, Entity> _bases = []; // each prefab's `is`, None at the top; looked up only
-    private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; looked up only
+    private readonly Dictionary<Entity, (Type Section, int Index)> _entries = []; // each prefab's entry; iterated only to fill maps looked up only (D2)
     private readonly Dictionary<Type, int> _firstEntry; // each section's first entry number (decision 216's entry bits)
     private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
@@ -389,6 +389,7 @@ internal sealed class SimContent
         content.Views = content.BuildViews(world);
         content.TypeSide = content.BuildTypes();
         content.TypeStats = content.BuildTypeStats();
+        content.Hooks = content.BuildHooks();
 
         return content;
     }
@@ -401,6 +402,180 @@ internal sealed class SimContent
 
     /// <summary>The static part of the types' own stats and template thresholds (decisions 334 and 336); null with neither.</summary>
     public TypeStats.Data? TypeStats { get; private set; }
+
+    /// <summary>The data's hooks, for the effects pass (decisions 248 and 270); null when none is written.</summary>
+    public HookTable? Hooks { get; private set; }
+
+    // Decisions 248, 270, 271 and 340: every bound hook by its event, a unit's by its block's carrier
+    // (decision 216's), a type's `shared` one by its companion, its section's block's before its
+    // entry's; each effect compiled, its line keyed by its block, event and place for its draws.
+    private HookTable? BuildHooks()
+    {
+        var blocks = _data.HookBlocks();
+        if (!blocks.AsValueEnumerable().Any(static b => b.Block.Hooks.Count > 0))
+            return null;
+        var (companions, entries) = CompanionsInOrder();
+        var count = companions.Count;
+        var placeOf = new Dictionary<(Type, int), int>(); // looked up only (D2)
+        var places = new Dictionary<Entity, int>(); // looked up only (D2)
+        for (var c = 0; c < count; c++)
+        {
+            placeOf[entries[c]] = c;
+            places[companions[c]] = c;
+        }
+        var chains = new int[count][];
+        var below = new List<int>[count];
+        for (var c = 0; c < count; c++)
+        {
+            chains[c] =
+            [
+                .. Chain(_data, entries[c].Section, entries[c].Index).AsValueEnumerable().Select(e => placeOf[e]),
+            ];
+            below[c] = [];
+        }
+        for (var u = 0; u < count; u++)
+        {
+            if (!GameData.Spawns(entries[u].Section))
+                continue;
+            foreach (var c in chains[u])
+                below[c].Add(u); // D2: the units' types in the data's order
+        }
+        var typeOf = new Dictionary<Entity, int>(); // looked up only (D2)
+        foreach (var (prefab, entry) in _entries) // D2: fills a map looked up only, whatever the order
+        {
+            if (placeOf.TryGetValue(entry, out var place))
+                typeOf[prefab] = place;
+        }
+        var carriers = Bits.Template.Words * 64;
+        var sets =
+            new Dictionary<
+                HookKey,
+                (
+                    ulong[] Mask,
+                    CompiledEffect[]?[] ByCarrier,
+                    List<CompiledEffect>?[] Section,
+                    List<CompiledEffect>?[] Entry
+                )
+            >();
+        var all = new List<CompiledEffect>();
+        var typeStats = new SortedSet<int>(); // stats a one-shot names, by their place (D2): each one's units reachable from a type
+        foreach (var (section, index, block, shared) in blocks)
+        {
+            var path = BlockPath(section, index, shared);
+            foreach (var hook in block.Hooks)
+            {
+                var key = hook.Key!.Value; // !: bound at load, or by the builder
+                if (!sets.TryGetValue(key, out var set))
+                {
+                    set = (
+                        new ulong[Bits.Template.Words],
+                        new CompiledEffect[]?[carriers],
+                        new List<CompiledEffect>?[count],
+                        new List<CompiledEffect>?[count]
+                    );
+                    sets[key] = set;
+                }
+                var compiled = new List<CompiledEffect>();
+                var same = new Dictionary<string, int>(StringComparer.Ordinal); // looked up only (D2): a line's text met before in its hook
+                for (var e = 0; e < hook.Effects.Count; e++)
+                {
+                    var add = (Effect<AddAmount>)hook.Effects[e]; // only what runs is kept, at load and by the builder (decision 337)
+                    // Decision 340: a line keyed by its block, event and own canonical dump (decision 119,
+                    // sim units: stable, unlike what's shown), a twin by its count, so a line added or
+                    // edited changes no other line's draws.
+                    var dump = new DataDump(_data, design: false);
+                    add.Dump("", dump);
+                    var text = dump.ToString();
+                    var twin = same.GetValueOrDefault(text);
+                    same[text] = twin + 1;
+                    var effect = Compile(add, $"{path}.{Hook.Prefix}{hook.Event}/{text}#{twin}", all.Count, placeOf);
+                    all.Add(effect);
+                    compiled.Add(effect);
+                    typeStats.Add(add.Data.Stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
+                }
+                if (!shared)
+                {
+                    var carrier = Carrier(section, index);
+                    if (carrier < 0)
+                        continue; // a block nothing holds in the world
+                    TraitBits.Set(set.Mask, carrier);
+                    set.ByCarrier[carrier] = [.. compiled];
+                    continue;
+                }
+                // Decision 271: on the type, its section's own block's for every type of the section.
+                for (var c = 0; c < count; c++)
+                {
+                    if (entries[c].Section != section || index >= 0 && entries[c].Index != index)
+                        continue;
+                    var into = index < 0 ? set.Section : set.Entry;
+                    (into[c] ??= []).AddRange(compiled);
+                }
+            }
+        }
+        var keys = _keys[typeof(StatData)];
+        return new HookTable
+        {
+            Events = sets.AsValueEnumerable() // D2: a map looked up only, whatever the order
+                .ToDictionary(
+                    static pair => pair.Key,
+                    pair => new HookTable.HookSet(
+                        pair.Value.Mask,
+                        pair.Value.ByCarrier,
+                        [
+                            .. ValueEnumerable
+                                .Range(0, count)
+                                .Select(c =>
+                                    pair.Value.Section[c] is null && pair.Value.Entry[c] is null
+                                        ? null
+                                        : (CompiledEffect[])
+                                            [.. pair.Value.Section[c] ?? [], .. pair.Value.Entry[c] ?? []]
+                                ),
+                        ]
+                    )
+                ),
+            Effects = [.. all],
+            Companions = [.. companions],
+            Places = places,
+            Chains = chains,
+            Sections = [.. entries.AsValueEnumerable().Select(static e => e.Section)],
+            UnitTypesBelow = [.. below.AsValueEnumerable().Select(static b => b.ToArray())],
+            TypeOf = typeOf,
+            Subjects = [.. companions.AsValueEnumerable().Select(c => SimRandom.StreamOf(CompanionName(c)!))], // !: every companion has a name
+            TypeStats = [.. typeStats.AsValueEnumerable().Select(s => keys[s])],
+        };
+    }
+
+    // Where a block is written, for its lines' keys (decision 340): `units.goblin`, `traits.riot`,
+    // a section's own block by its key alone, a `shared` one with `.shared` after it.
+    private string BlockPath(Type section, int index, bool shared)
+    {
+        var key = _tables[section].Shape.Key;
+        var path = index < 0 ? key : $"{key}.{_tables[section].Keys[index]}";
+        return shared ? $"{path}.shared" : path;
+    }
+
+    private CompiledEffect Compile(
+        Effect<AddAmount> effect,
+        string line,
+        int number,
+        Dictionary<(Type, int), int> placeOf
+    )
+    {
+        var add = effect.Data;
+        var scope = effect.Scope;
+        return new CompiledEffect(
+            number,
+            _keys[typeof(StatData)][add.Stat.Index],
+            add.Amount.Min,
+            add.Amount.Max,
+            scope.Kind,
+            scope.Kind == WhileScope.ScopeKind.Named ? placeOf[(scope.Section!, scope.Index)] : -1, // !: a named scope names its template
+            scope.Kind == WhileScope.ScopeKind.Relative ? scope.Section : null,
+            effect.Chance,
+            SimRandom.StreamOf(line),
+            effect.Text(_data)
+        );
+    }
 
     // Each companion's own stats, as baked: the type-stats pass's; its Companion a place in _ownCompanions.
     private readonly List<TypeStats.Own> _ownStats = [];

@@ -8,7 +8,7 @@ namespace Game.Rules
     /// <summary>This assembly's data declarations, for loading the data.</summary>
     public static class LoumData
     {
-        /// <summary>Every [SectionData] and [TraitData] of this assembly, in order of full name.</summary>
+        /// <summary>Every [SectionData], [TraitData], [EffectData] and [HookEvent] of this assembly, in order of full name.</summary>
         public static global::Loum.Authoring.DataShapes Shapes { get; } = new(
             [global::Loum.Authoring.DataShapes.Section<global::Game.Rules.CampEntry>(), global::Loum.Authoring.DataShapes.Section<global::Game.Rules.MapObjectEntry>()],
             [global::Loum.Authoring.DataShapes.Trait<global::Game.Rules.AuraData>(), global::Loum.Authoring.DataShapes.Trait<global::Game.Rules.HumData>(), global::Loum.Authoring.DataShapes.Trait<global::Game.Rules.TallyData>()]);

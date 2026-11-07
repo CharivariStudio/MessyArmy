@@ -93,12 +93,12 @@
     },
     {
       Location: File0.cs: (16,62)-(16,66),
-      Message: SpanData.Span: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Message: SpanData.Span: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

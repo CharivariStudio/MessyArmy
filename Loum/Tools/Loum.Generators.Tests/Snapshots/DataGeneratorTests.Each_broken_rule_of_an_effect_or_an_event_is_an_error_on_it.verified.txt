@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (7,50)-(7,57),
+      Message: Chatted is a [HookEvent] holding a managed field: an event is published as unmanaged values, as ZoneChanged is (decision 342), so give it numbers, ids and entities only,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1231,
+        Title: A hook's event is unmanaged,
+        MessageFormat: {0} is a [HookEvent] holding a managed field: an event is published as unmanaged values, as ZoneChanged is (decision 342), so give it numbers, ids and entities only,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (5,53)-(5,61),
+      Message: Crumbled is a [HookEvent] but doesn't implement Loum.Authoring.IHookEvent: give it a Subject, the entity its hooks fire on (decision 342),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1229,
+        Title: A hook's event implements IHookEvent,
+        MessageFormat: {0} is a [HookEvent] but doesn't implement Loum.Authoring.IHookEvent: give it a Subject, the entity its hooks fire on (decision 342),
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (4,83)-(4,88),
+      Message: DropAt.Scope is written `scope`, which every effect takes from Loum (decision 341): name the field otherwise,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1228,
+        Title: An effect's fields leave scope and chance to Loum,
+        MessageFormat: {0}.{1} is written `{2}`, which every effect takes from Loum (decision 341): name the field otherwise,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (6,56)-(6,62),
+      Message: Ruined is the event `enter_ruin`: `enter_` and `exit_` start Loum's zone events (decision 342), name it otherwise,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1230,
+        Title: A game's event isn't named as a zone's,
+        MessageFormat: {0} is the event `{1}`: `enter_` and `exit_` start Loum's zone events (decision 342), name it otherwise,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

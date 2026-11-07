@@ -270,3 +270,11 @@ public partial struct ProbeEntry
             check.Error(nameof(Units), self, "never reported"); // ids of units, not probes
     }
 }
+
+// A game's own event (decision 342): `on_poke` hooks fire on the entity poked, raised by a test's system.
+[HookEvent("poke")]
+public readonly record struct Poked(Entity Target) : IHookEvent
+{
+    /// <summary>The entity poked.</summary>
+    public Entity Subject => Target;
+}

@@ -88,6 +88,14 @@ internal sealed class DataDump(GameData data, bool design)
                 Traits(grant.Traits, $"{path}.while[{i}].grants[{g}]");
             }
         }
+        // Decision 248: each hook under its key, its effects in order (decision 341).
+        foreach (var hook in traits.Hooks)
+        {
+            var at = $"{path}.{Hook.Prefix}{hook.Event}";
+            Entry(at);
+            for (var e = 0; e < hook.Effects.Count; e++)
+                hook.Effects[e].Dump($"{at}[{e}]", this);
+        }
         foreach (var trait in Data.TraitShapes)
             trait.Dump(traits, $"{path}.{trait.Key}", this);
     }

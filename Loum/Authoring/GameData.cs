@@ -46,6 +46,8 @@ public sealed class GameData
     {
         Game = game;
         TraitShapes = shapes.TraitShapes;
+        Effects = shapes.Effects;
+        Events = shapes.Events;
         _ordered = tables;
         _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _traitKeys = traitKeys;
@@ -66,6 +68,12 @@ public sealed class GameData
 
     /// <summary>Every trait, Loum's and the game's, in order of their keys.</summary>
     internal IReadOnlyList<TraitShape> TraitShapes { get; }
+
+    /// <summary>Every effect's form, Loum's and the game's, by verb (decision 341).</summary>
+    internal IReadOnlyList<EffectShape> Effects { get; }
+
+    /// <summary>Every declared event, by name (decision 342): a hook's <see cref="HookKind.Declared"/> index is its place here.</summary>
+    internal IReadOnlyList<HookEventShape> Events { get; }
 
     /// <summary>Every section, in order of their keys: what's reported, and what's baked, comes in that order.</summary>
     internal IReadOnlyList<SectionTable> Tables => _ordered;
@@ -127,7 +135,7 @@ public sealed class GameData
             );
         }
 
-        var reader = new DataReader(diagnostics, tables, shapes.TraitShapes);
+        var reader = new DataReader(diagnostics, tables, shapes.TraitShapes, shapes.Effects, shapes.Events);
         var looks = new Looks(diagnostics, assets);
         var blocks = new Dictionary<Type, TraitsData>();
         var sharedBlocks = new Dictionary<Type, TraitsData>();
@@ -203,6 +211,7 @@ public sealed class GameData
         data.BindTunes(diagnostics);
         data.GuardLinkedReads(diagnostics);
         data.ExpandIncludes(diagnostics.Error, diagnostics.Warning, diagnostics.NotImplemented);
+        data.BindHooks(diagnostics);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
         foreach (var table in tables)
         {
@@ -714,8 +723,300 @@ public sealed class GameData
                         shape.Unbind(grant.Traits);
                 }
             }
+            // Decision 306 for effects: one whose required stat names nothing goes, said where it's written.
+            foreach (var hook in block.Hooks)
+                hook.Effects.RemoveAll(static effect => effect.Unbind());
         }
     }
+
+    /// <summary>
+    /// Binds each hook's event once every zone is known (decisions 339 and 342): <c>enter_&lt;zone&gt;</c>
+    /// and <c>exit_&lt;zone&gt;</c> a zone of the data, else a declared event. A hook naming no zone is
+    /// new, left out. Each effect of a form not run yet is new, left out (decision 337); a one-shot
+    /// whose stat nothing it applies to can hold doesn't bind (decisions 281 and 338).
+    /// </summary>
+    private void BindHooks(Diagnostics diagnostics)
+    {
+        var traits = _tables[typeof(TraitEntry)];
+        var anywhere = Gainable();
+        var gains = Gains(anywhere);
+        string[] zones =
+        [
+            .. _gauges
+                .AsValueEnumerable()
+                .SelectMany(static g => g.ZoneTraits)
+                .Select(z => traits.Keys[z])
+                .Order(StringComparer.Ordinal),
+        ];
+        foreach (var (section, index, block, shared) in HookBlocks())
+        {
+            block.Hooks.RemoveAll(hook => !Bind(hook));
+            // Decision 337: what doesn't run is left out of every block, held or not.
+            foreach (var hook in block.Hooks)
+                hook.Effects.RemoveAll(effect => !Runs(effect));
+            if (block.Hooks.Count == 0)
+                continue;
+            if (
+                !shared
+                && section == typeof(TraitEntry)
+                && OnlyTypesHold(index, anywhere, gains) is { Count: > 0 } types
+            )
+            {
+                foreach (var hook in block.Hooks)
+                {
+                    diagnostics.Warning(
+                        hook.At,
+                        $"`{Hook.Prefix}{hook.Event}`: no unit holds `{GaugeStat(_zoneOf[index].Gauge).Key}`, and a zone's own hooks fire on units only (decision 343): it can never fire. Write it in the `shared` block of {string.Join(" or ", types)}. This hook is left out (decision 281)."
+                    );
+                }
+                block.Hooks.Clear();
+                continue;
+            }
+            if (!shared && section == typeof(TraitEntry))
+            {
+                block.Hooks.RemoveAll(hook => !Hears(hook, index));
+                if (block.Hooks.Count == 0)
+                    continue;
+            }
+            var holders = HooksHolders(section, index, shared, anywhere);
+            if (holders.Count == 0)
+                continue; // a named trait nothing holds yet: unused, not wrong, judged once something does
+            var who = shared
+                ? $"`{(index < 0 ? AllOf(section) : $"{KeyAt(section, index)} ({Shape(section).Key})")}`"
+                : HoldersText(section, index);
+            foreach (var hook in block.Hooks)
+                hook.Effects.RemoveAll(effect => !Keep(effect, holders, who));
+        }
+
+        bool Bind(Hook hook)
+        {
+            if (Hook.ZoneEvent(hook.Event) is var (enters, zone))
+            {
+                if (traits.TryIndex(zone, out var trait) && ZoneOf(trait, out _))
+                {
+                    hook.Key = new HookKey(enters ? HookKind.Enter : HookKind.Exit, trait);
+                    return true;
+                }
+                var closest = Suggestions.Closest(zone, zones);
+                diagnostics.NotImplemented(
+                    hook.At,
+                    $"{Hook.Prefix}{hook.Event}",
+                    $"`{Hook.Prefix}{hook.Event}` isn't implemented yet: `{zone}` is no zone of the data (decision 339){(closest is null ? "" : $"; did you mean `{Hook.Prefix}{(enters ? Hook.Enter : Hook.Exit)}{closest}`?")}"
+                );
+                return false;
+            }
+            for (var e = 0; e < Events.Count; e++)
+            {
+                if (Events[e].Name == hook.Event)
+                {
+                    hook.Key = new HookKey(HookKind.Declared, e);
+                    return true;
+                }
+            }
+            return false; // the reader kept only declared events and zones' (DataReader.ReadHook)
+        }
+
+        // Decision 345: a named trait's hook on entering a zone it comes with only through a
+        // `while`, granted after the zone's hooks ran, can never fire.
+        bool Hears(Hook hook, int trait)
+        {
+            if (
+                hook.Key is not { Kind: HookKind.Enter } key
+                || OnlyGrantedIn(trait, key.Index) is not { Count: > 0 } where
+            )
+            {
+                return true;
+            }
+            var zone = KeyAt(typeof(TraitEntry), key.Index);
+            diagnostics.Warning(
+                hook.At,
+                $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), trait)}` comes only from `while`s needing `{zone}`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in {string.Join(" or ", where)}, or in the zone `{zone}`. This hook is left out (decision 281)."
+            );
+            return false;
+        }
+
+        bool Runs(Effect effect)
+        {
+            if (effect.Shape.Runs)
+                return true;
+            diagnostics.NotImplemented(
+                effect.At,
+                $"{effect.Shape.Form} ({effect.Shape.Later})",
+                $"{effect.Shape.Form} isn't implemented yet: it comes with {effect.Shape.Later} (decision 337). This effect is left out"
+            );
+            return false;
+        }
+
+        bool Keep(Effect effect, List<Holder> holders, string who)
+        {
+            if (
+                effect.StatNamed is not { } stat
+                || holders.AsValueEnumerable().Any(h => CanWrite(h, effect.Scope, stat, gains, anywhere))
+            )
+            {
+                return true;
+            }
+            diagnostics.Warning(
+                effect.At,
+                $"`{effect.Text(this)}`: `{stat}` is on nothing it applies to {who}: it can never apply (decisions 307 and 338). This effect is left out (decision 281)."
+            );
+            return false;
+        }
+    }
+
+    /// <summary>For built data: each zone hook names a zone (decision 339), as the loader's resolving makes sure.</summary>
+    /// <exception cref="InvalidOperationException">One names a trait that is no zone.</exception>
+    internal void CheckBuiltHooks()
+    {
+        foreach (var (_, _, block, _) in HookBlocks())
+        {
+            foreach (var hook in block.Hooks)
+            {
+                if (hook.Key is { Kind: HookKind.Enter or HookKind.Exit } key && !ZoneOf(key.Index, out _))
+                {
+                    throw new InvalidOperationException(
+                        $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), key.Index)}` is no zone (decision 339)."
+                    );
+                }
+            }
+        }
+    }
+
+    // Every block that may hold hooks, with whether it's a type's `shared` one: the blocks written
+    // for units and named traits, then the `shared` ones (decision 271).
+    internal List<(Type Section, int Index, TraitsData Block, bool Shared)> HookBlocks() =>
+        [
+            .. WrittenBlocks().AsValueEnumerable().Select(static b => (b.Section, b.Index, b.Own, false)),
+            .. SharedBlocks().AsValueEnumerable().Select(static b => (b.Section, b.Index, b.Shared, true)),
+        ];
+
+    // Decision 345: the blocks whose `while`s give the named trait to a unit, as a message names
+    // them, when each of those needs the zone and nothing else gives it (a chain's include, a
+    // zone's, a type's `shared`): its hooks on entering the zone can never fire, the grant coming
+    // after them. Empty otherwise. (e1-1b's `add: { traits }` will be a source of its own.)
+    private List<string> OnlyGrantedIn(int trait, int zone)
+    {
+        if (TypeHeld(trait) || Holders(typeof(TraitEntry), trait, []).Count > 0)
+            return [];
+        foreach (var gauge in _gauges)
+        {
+            foreach (var each in gauge.ZoneTraits)
+            {
+                var reach = new SortedSet<int>();
+                Reach(each, reach);
+                if (reach.Contains(trait))
+                    return []; // a zone's include follows its zone (decision 339)
+            }
+        }
+        var where = new List<string>();
+        foreach (var (section, index, own) in WrittenBlocks())
+        {
+            foreach (var rule in own.Whiles)
+            {
+                var gives = new SortedSet<int>();
+                foreach (var granted in GrantedTraits(rule))
+                    Reach(granted, gives);
+                if (!gives.Contains(trait))
+                    continue;
+                if (!WhileRule.Evaluated(rule) || !Needs(rule.When, zone))
+                    return [];
+                var name = $"`{(index < 0 ? AllOf(section) : $"{KeyAt(section, index)} ({Shape(section).Key})")}`";
+                if (!where.Contains(name))
+                    where.Add(name);
+            }
+        }
+        return where;
+    }
+
+    // True when the condition holds only while its subject is in the zone: `has: <zone>` on
+    // itself, alone or in an `all` (each of an `any`'s needing it), never through `not`.
+    private static bool Needs(IReadOnlyList<ConditionOp> when, int zone)
+    {
+        var needs = new Stack<bool>();
+        foreach (var op in when)
+        {
+            if (op.IsLeaf)
+            {
+                needs.Push(
+                    op is { Code: ConditionCode.Has, Scope.Kind: WhileScope.ScopeKind.Self } && op.Trait == zone
+                );
+                continue;
+            }
+            var count = op.Code == ConditionCode.Not ? 1 : op.Count;
+            bool every = true,
+                some = false;
+            for (var i = 0; i < count; i++)
+            {
+                var one = needs.Pop();
+                every &= one;
+                some |= one;
+            }
+            needs.Push(op.Code == ConditionCode.All ? some : op.Code == ConditionCode.Any && every);
+        }
+        return needs.Count == 1 && needs.Pop();
+    }
+
+    // Decision 343: a zone's own hooks fire on units only. The types owning the zone's stat, as a
+    // message names them, when no unit can hold it, so its hooks can never fire; empty when a unit
+    // can, when nothing holds the stat (a trait nothing includes: unused, not wrong), or for no zone.
+    private List<string> OnlyTypesHold(
+        int zone,
+        SortedSet<int> anywhere,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains
+    )
+    {
+        if (!ZoneOf(zone, out var at))
+            return [];
+        var stat = GaugeStat(at.Gauge);
+        if (Holders(typeof(TraitEntry), zone, anywhere).AsValueEnumerable().Any(h => HoldsStat(h, stat, gains)))
+            return [];
+        var types = new List<string>();
+        foreach (var table in _ordered) // D2: the data's order
+        {
+            for (var i = 0; i < table.Keys.Count; i++)
+            {
+                if (OwnsStat((table.Shape.Type, i), stat.Index))
+                    types.Add($"`{table.Keys[i]} ({table.Shape.Key})`");
+            }
+        }
+        return types;
+    }
+
+    // Whose a block's hooks fire on (decision 271): a `shared` block's, its type (each of its
+    // section's for a section's own); another's, each unit holding it, and for a named trait each
+    // type holding it through `shared` too (decision 331).
+    private List<Holder> HooksHolders(Type section, int index, bool shared, SortedSet<int> anywhere)
+    {
+        if (shared)
+        {
+            return index >= 0
+                ? [new Holder((section, index), [], Type: true)]
+                :
+                [
+                    .. ValueEnumerable
+                        .Range(0, _tables[section].Keys.Count)
+                        .Select(i => new Holder((section, i), [], Type: true)),
+                ];
+        }
+        List<Holder> holders = [.. Holders(section, index, anywhere)];
+        if (section == typeof(TraitEntry))
+            holders.AddRange(TypeHolders(index));
+        return holders;
+    }
+
+    // Decision 338: a one-shot reaches its stat: a unit's own, unscoped; else at the template its
+    // scope names, the template's own stat or a unit below holding it.
+    private bool CanWrite(
+        Holder holder,
+        WhileScope scope,
+        Stat stat,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        SortedSet<int> anywhere
+    ) =>
+        scope.Kind == WhileScope.ScopeKind.Self && !holder.Type
+            ? HoldsStat(holder, stat, gains)
+            : TemplateAt(holder, scope) is { } template
+                && Reaches(new Holder(template, [], Type: true), stat, gains, anywhere);
 
     // Every block holding `while`s: those written for units, then the `shared` ones (decision 287).
     private List<TraitsData> WhileBlocks() =>
@@ -2123,7 +2424,7 @@ public sealed class GameData
     }
 
     // True for a section whose entries are things in the world (decision 109): its struct is an ISpawnData.
-    private static bool Spawns(Type section) =>
+    internal static bool Spawns(Type section) =>
         section
             .GetInterfaces()
             .AsValueEnumerable()
@@ -3476,6 +3777,17 @@ public sealed class GameData
                     granted.Add(new TraitLine($"to {grant.Receiver.Text(this)}", source, block, false));
             }
             lines.Add(new TraitLine($"while: {rule.Text(this, design: true)}", source, granted, false));
+        }
+        // Decision 248: each hook, its effects below it in order; a level above's `shared` hook fires
+        // on that type, never on the entry (decision 271).
+        foreach (var hook in traits.Hooks)
+        {
+            var off = unused is { Fields: true };
+            List<TraitLine> effects =
+            [
+                .. hook.Effects.AsValueEnumerable().Select(e => new TraitLine(e.Text(this), source, [], off)),
+            ];
+            lines.Add(new TraitLine($"{Hook.Prefix}{hook.Event}", source, effects, off));
         }
         var ids = Ids<TraitEntry>().ToArray();
         foreach (var (trait, _) in traits.MergeOrder ?? traits.Includes) // as they merge (decision 298)

@@ -202,8 +202,8 @@ public sealed class SharedBlockTests
     }
 
     [Theory]
-    // Decision 271: a type's own hooks come with e1-1.
-    [InlineData("on_spawn: {}", "on_spawn in shared (hooks, e1-1, decision 271)")]
+    // Decision 342: a hook names a declared event or a zone's; `spawn` is no event yet.
+    [InlineData("on_spawn: {}", "on_spawn")]
     // Decision 289: a trait that doesn't say yet whether a type can hold it; one nobody declares.
     [InlineData("mobile: { speed: 2 }", "mobile in shared")]
     [InlineData("flying: {}", "flying in shared")]

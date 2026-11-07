@@ -274,16 +274,32 @@ internal sealed partial class ContentCode
                 parts.Add(part);
         }
 
-        if (traits.Includes.Count == 0 && traits.Whiles.Count == 0)
+        if (traits.Includes.Count == 0 && traits.Whiles.Count == 0 && traits.Hooks.Count == 0)
             return $"{Builder}.Traits([{string.Join(", ", parts)}])";
         var includes = traits
             .Includes.AsValueEnumerable()
             .Select(include => $"{Ids(TraitEntry.Section.Key)}[{include.Trait}]")
             .JoinToString(", ");
-        if (traits.Whiles.Count == 0)
+        if (traits.Whiles.Count == 0 && traits.Hooks.Count == 0)
             return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}])";
         var whiles = traits.Whiles.AsValueEnumerable().Select(While).JoinToString(", ");
-        return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{whiles}])";
+        if (traits.Hooks.Count == 0)
+            return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{whiles}])";
+        var hooks = traits.Hooks.AsValueEnumerable().Select(HookCode).JoinToString(", ");
+        return $"{Builder}.Traits([{string.Join(", ", parts)}], [{includes}], [{whiles}], [{hooks}])";
+    }
+
+    // A hook (decision 248) as the builder makes it, its event bound: OnEnter, OnExit or On.
+    private string HookCode(Hook hook)
+    {
+        var effects = hook.Effects.AsValueEnumerable().Select(e => e.Code(this)).JoinToString(", ");
+        var key = hook.Key!.Value; // !: only bound hooks load
+        return key.Kind switch
+        {
+            HookKind.Enter => $"{Builder}.OnEnter({Ids(TraitEntry.Section.Key)}[{key.Index}], [{effects}])",
+            HookKind.Exit => $"{Builder}.OnExit({Ids(TraitEntry.Section.Key)}[{key.Index}], [{effects}])",
+            _ => $"{Builder}.On<{TypeName(_data.Events[key.Index].Type)}>([{effects}])",
+        };
     }
 
     // A `while` (decision 196) as the builder makes it: its operations in postfix order, then one
@@ -306,7 +322,7 @@ internal sealed partial class ContentCode
 
     private static string Zone(int trait) => trait < 0 ? "null" : $"{Ids(TraitEntry.Section.Key)}[{trait}]";
 
-    private string Scope(WhileScope scope) =>
+    internal string Scope(WhileScope scope) =>
         scope.Kind switch
         {
             WhileScope.ScopeKind.Self => "global::Loum.Authoring.WhileScope.Self",

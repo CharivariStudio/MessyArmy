@@ -519,6 +519,60 @@ public class AllocationTests
         ); // low, `fear` gone and `brave` come within the guarded ticks
     }
 
+    [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)]
+    public void A_tick_where_a_thousand_units_fire_hooks_allocates_nothing(int threads, int rowsPerWorker)
+    {
+        // Decisions 248 and 338 to 340: every sage leaves serene on tick 61 (below 58), and so does
+        // orc's average: each sage's `on_exit_serene` draws a range, its `on_enter_tense` a chance;
+        // orc's `shared` one adds to every sage's grit, a pass over its units.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions:
+              types:
+                orc: { is: brute, traits: {}, shared: { average: [ calm.value ], on_exit_serene: [ add: { stat: grit.value, amount: 1 } ] } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } }, on_enter_serene: [ add: { stat: grit.value, amount: 0 }, add: { stat: grit.value, amount: 0 } ], on_exit_serene: [ add: { stat: grit.value, amount: { min: 1, max: 5 } } ], on_enter_tense: [ add: { stat: grit.value, amount: 1, chance: 50 } ] } }
+            traits:
+              types:
+                calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+                grit: { stats: { value: { start: 20, max: 100 } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        for (var tick = 0; tick < 55; tick++)
+            sim.Step(); // the first tick places every sage in serene, two effects each: the buffers grown once
+        var grit = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("grit", "value")));
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        long Total()
+        {
+            long total = 0;
+            foreach (var chunk in units)
+            {
+                foreach (var unit in chunk.Entities)
+                    total += sim.World.GetStat(unit, grit).Value;
+            }
+            return total;
+        }
+        var before = Total();
+
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        AllocationGuard.AssertNone(sim.Step); // then ticks with nothing to fire
+
+        Assert.Equal(2_000L * 1_000, before);
+        Assert.InRange(Total() - before, 1_000L * 300, 1_000L * 700); // each sage +1 from orc, +1 to +5, half +1
+    }
+
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {
         private readonly Loum.Core.EventReader<Loum.Core.TemplateZoneChanged> _changes =

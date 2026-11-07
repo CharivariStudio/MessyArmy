@@ -1,0 +1,459 @@
+using Loum.Authoring;
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// An effect that applied (decisions 248 and 338): its subject, the effect by its number among the
+/// data's, and the amount it added, drawn when ranged (decision 340). Published by the effects pass
+/// when the effect reached a holder of its stat, for what shows them (<c>run --events</c>), after
+/// the tick's zone events.
+/// </summary>
+/// <param name="Subject">Whom the hook fired on: a unit, or a type's companion.</param>
+/// <param name="Unit">The unit's stable id, for a presenter; <c>default</c> for a type's.</param>
+/// <param name="Effect">Its place among the data's effects: its text is <c>SystemSetup.EffectText</c>.</param>
+/// <param name="Amount">What it added, in sim units: the amount written, or the one drawn.</param>
+public readonly record struct EffectApplied(Entity Subject, SimId Unit, int Effect, long Amount);
+
+/// <summary>
+/// The effects pass (decisions 248, 252, 270, 271 and 337 to 343), on the sim's thread after the
+/// threshold passes and before the <c>while</c>s: each zone event of the tick, placements and
+/// losses included (decision 339), then each declared event, runs the hooks its subject holds, in
+/// their carriers' order (decision 270): a unit's template and own bits, a type's <c>shared</c>
+/// blocks then its live traits. A unit's own bits are read made whole, as the while service makes
+/// them later in the tick: each zone with what it includes, each change seen on its own (an exit
+/// in the zone left, an enter in the zone entered), so a zone's own hooks fire on it; never on a
+/// type, which reacts through its <c>shared</c> blocks (decision 343). Each effect draws from one
+/// ChaCha8 block keyed by its seed, line, subject and tick (decision 340), and applies at its
+/// scope: a unit's stat, or at a type where the stat lives (decision 338), its own or every unit
+/// below once, the owner nearest it taking it instead of the units below that owner. A linked stat
+/// asleep on a unit (decision 305) takes nothing. A few events a tick: no pass over the units
+/// unless an effect aims at a type. Holds no sim state: what it changes is the stats' own columns,
+/// saved with them.
+/// </summary>
+internal sealed class EffectsSystem : ISystem
+{
+    private readonly World _world;
+    private readonly HookTable _hooks;
+    private readonly TraitBits _bits;
+    private readonly WhileService _whiles;
+    private readonly Companions _companions;
+    private readonly TypeStats? _typeStats;
+    private readonly IReadOnlyList<SimContent.GaugeInfo> _gauges;
+    private readonly ulong _seed;
+    private readonly EventReader<ZoneChanged> _zones;
+    private readonly EventReader<TemplateZoneChanged> _types;
+    private readonly Events<EffectApplied> _applied;
+    private readonly IDeclared[] _declared;
+    private readonly Dictionary<Entity, Query> _units; // by stat a one-shot names: its holders, looked up only (D2)
+
+    // By linked stat: the trait whose bit says a unit holds it (decision 305); looked up only (D2).
+    private readonly Dictionary<Entity, int> _heldBy;
+
+    // S1: scratch only.
+    private readonly ulong[] _words; // a subject's carriers
+    private readonly ulong[] _template; // a unit's template bits
+    private readonly ulong[] _own; // its own bits as stored
+    private readonly ulong[] _view; // its own bits in the zone of the change
+    private readonly ulong[] _holds;
+    private readonly ulong[] _whole; // its view made whole
+    private readonly ulong[] _live;
+    private readonly bool[] _below; // by companion place: a unit type reached by the current one-shot
+    private readonly bool[] _owners; // by companion place: an owner below taking it, reached once
+    private readonly uint[] _block = new uint[16];
+    private long _tick;
+
+    public EffectsSystem(
+        World world,
+        HookTable hooks,
+        TraitBits bits,
+        WhileService whiles,
+        Companions companions,
+        TypeStats? typeStats,
+        IReadOnlyList<SimContent.GaugeInfo> gauges,
+        IReadOnlyList<SimContent.LinkedStat> linked,
+        ulong seed,
+        SimEvents events,
+        IReadOnlyList<HookEventShape> declared
+    )
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(hooks);
+        ArgumentNullException.ThrowIfNull(whiles);
+        ArgumentNullException.ThrowIfNull(events);
+        _world = world;
+        _hooks = hooks;
+        _bits = bits;
+        _whiles = whiles;
+        _companions = companions;
+        _typeStats = typeStats;
+        _gauges = gauges;
+        _seed = seed;
+        _zones = events.Of<ZoneChanged>().Reader();
+        _types = events.Of<TemplateZoneChanged>().Reader();
+        _applied = events.Of<EffectApplied>();
+        var readers = new Readers(events);
+        for (var e = 0; e < declared.Count; e++)
+            declared[e].Accept(readers, e);
+        _declared = [.. readers.Made];
+        _heldBy = [];
+        foreach (var stat in linked)
+            _heldBy[stat.Stat] = stat.Trait;
+        _units = [];
+        foreach (var stat in hooks.TypeStats)
+        {
+            _units[stat] = world
+                .Query()
+                .With<StatValue>(stat, Access.ReadWrite) // 0
+                .With<StatMin>(stat, Access.Read) // 1
+                .With<StatMax>(stat, Access.Read) // 2
+                .With<SimId>(Access.Read) // 3: units only, never a companion (decision 334)
+                .With<OwnPrefab>(Access.Read) // 4: on the prefab
+                .With(bits.Own, Access.Read) // 5: whether a linked stat is held
+                .With(bits.Template, Access.Read) // 6: on the prefab
+                .Build();
+        }
+        _words = new ulong[bits.Template.Words];
+        _template = new ulong[bits.Template.Words];
+        _own = new ulong[bits.Own.Words];
+        _view = new ulong[bits.Own.Words];
+        _holds = new ulong[bits.Holds.Words];
+        _whole = new ulong[bits.Own.Words];
+        _live = new ulong[companions.Live.Words];
+        _below = new bool[hooks.Companions.Length];
+        _owners = new bool[hooks.Companions.Length];
+    }
+
+    public void Run(in Tick tick)
+    {
+        _tick = tick.Number;
+        foreach (var change in _zones.Read())
+        {
+            // Decision 339: each side in its zone, the exit in the one left, the enter in the one
+            // entered, whatever else the gauge did this tick (placed, then moved).
+            var zones = _gauges[change.Gauge].ZoneTraits;
+            if (change.From >= 0)
+            {
+                var from = zones[change.From];
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Exit, from), change.Gauge, from);
+            }
+            if (change.To >= 0)
+            {
+                var to = zones[change.To];
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Enter, to), change.Gauge, to);
+            }
+        }
+        foreach (var change in _types.Read())
+        {
+            // A type's hooks only: its `shared` blocks' and its traits', never the zone's (decision 343).
+            var zones = _gauges[change.Gauge].ZoneTraits;
+            if (change.From >= 0)
+                FireType(change.Template, new HookKey(HookKind.Exit, zones[change.From]));
+            if (change.To >= 0)
+                FireType(change.Template, new HookKey(HookKind.Enter, zones[change.To]));
+        }
+        foreach (var declared in _declared)
+            declared.Fire(this);
+    }
+
+    // A declared event (decision 342) on its subject: a type's companion, or an entity holding
+    // traits; one gone, or holding none, has no hook to fire.
+    private void FireDeclared(Entity subject, int index)
+    {
+        var key = new HookKey(HookKind.Declared, index);
+        if (_hooks.Places.ContainsKey(subject))
+            FireType(subject, key);
+        else if (_world.IsAlive(subject) && _world.HasWords(subject, _bits.Own))
+            Fire(subject, _world.Has<SimId>(subject) ? _world.Get<SimId>(subject) : default, key);
+    }
+
+    // A unit's hooks for the event: those its template and own bits carry (decision 270), in bit
+    // order, its own made whole as the while service makes them only later in the tick (each zone
+    // with what it includes, what its holding `while`s grant), `gauge` in `zone`'s trait for a
+    // zone's event, as stored for -1.
+    private void Fire(Entity unit, SimId id, HookKey key, int gauge = -1, int zone = -1)
+    {
+        if (!_hooks.Events.TryGetValue(key, out var set))
+            return; // no hook answers it: most events
+        _world.GetWords(unit, _bits.Template, _template);
+        _world.GetWords(unit, _bits.Own, _own);
+        _own.AsSpan().CopyTo(_view);
+        if (gauge >= 0)
+        {
+            foreach (var trait in _gauges[gauge].ZoneTraits)
+                TraitBits.Clear(_view, trait);
+            TraitBits.Set(_view, zone);
+        }
+        if (_world.HasWords(unit, _bits.Holds))
+            _world.GetWords(unit, _bits.Holds, _holds);
+        else
+            _holds.AsSpan().Clear(); // an entity holding traits but no `while`s
+        _whiles.Whole(_view, _holds, _whole);
+        _template.AsSpan().CopyTo(_words);
+        for (var w = 0; w < _whole.Length; w++)
+            _words[w] |= _whole[w];
+        var subject = (ulong)id.Value;
+        for (var w = 0; w < _words.Length; w++)
+        {
+            for (var bits = _words[w] & set.Carriers[w]; bits != 0; bits &= bits - 1)
+            {
+                foreach (
+                    var effect in set.ByCarrier[(w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits)] ?? []
+                )
+                {
+                    Apply(effect, unit, id, subject, -1);
+                }
+            }
+        }
+    }
+
+    // A type's hooks for the event (decision 271): its `shared` blocks', then those of the named
+    // traits it holds through `shared` (decision 331); never a zone's own, nor what it includes
+    // (decision 343): a unit's, reaching each unit once.
+    private void FireType(Entity companion, HookKey key)
+    {
+        if (!_hooks.Events.TryGetValue(key, out var set) || !_hooks.Places.TryGetValue(companion, out var place))
+            return;
+        var subject = _hooks.Subjects[place];
+        foreach (var effect in set.ByCompanion[place] ?? [])
+            Apply(effect, companion, default, subject, place);
+        _world.GetWords(companion, _companions.Live, _live);
+        for (var w = 0; w < _live.Length; w++)
+        {
+            for (var bits = _live[w] & set.Carriers[w]; bits != 0; bits &= bits - 1)
+            {
+                foreach (
+                    var effect in set.ByCarrier[(w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits)] ?? []
+                )
+                {
+                    Apply(effect, companion, default, subject, place);
+                }
+            }
+        }
+    }
+
+    // One effect on its subject (`place` its companion's for a type, -1 for a unit): its draws, then
+    // the stat at its scope; published when it reached a holder.
+    private void Apply(CompiledEffect effect, Entity subject, SimId id, ulong key, int place)
+    {
+        var draws = new Draws(_seed, effect.Line ^ (key * 0x9E3779B97F4A7C15UL), _tick, _block);
+        if (effect.Chance < 100 && !draws.Chance(effect.Chance))
+            return;
+        var amount = effect.Min == effect.Max ? effect.Min : draws.Range(effect.Min, effect.Max);
+        var at = effect.Scope switch
+        {
+            WhileScope.ScopeKind.Self => place,
+            WhileScope.ScopeKind.Type => place >= 0 ? place : TypeOf(subject),
+            WhileScope.ScopeKind.Named => effect.Named,
+            _ => Level(place >= 0 ? place : TypeOf(subject), effect.Section!), // !: a relative scope has its section
+        };
+        // At -1, a scope the subject's chain lacks (decision 241): nothing there.
+        var reached =
+            effect.Scope == WhileScope.ScopeKind.Self && place < 0
+                ? AddTo(subject, effect.Stat, amount, _template, _own)
+                : at >= 0 && AddAt(at, effect.Stat, amount);
+        if (reached)
+            _applied.Publish(new EffectApplied(subject, id, effect.Number, amount));
+    }
+
+    private int TypeOf(Entity unit) => _hooks.TypeOf.GetValueOrDefault(_world.Get<OwnPrefab>(unit).Prefab, -1);
+
+    // The level of `section` in the chain of the companion at `place`; -1 for none.
+    private int Level(int place, Type section)
+    {
+        if (place < 0)
+            return -1;
+        foreach (var level in _hooks.Chains[place])
+        {
+            if (_hooks.Sections[level] == section)
+                return level;
+        }
+        return -1;
+    }
+
+    // An entity's own stat, kept within its limits: a unit's, `template` and `own` its bits as
+    // stored; a type's own, both empty. False when it has none. Decision 305: a unit's linked stat
+    // asleep takes nothing; awake is its trait stored now, never the view a hook reads, so a trait
+    // coming with the event (a zone's include holding stats, once decision 154 allows it) starts its
+    // stat later in the tick, at its start, the one-shot taking nothing.
+    private bool AddTo(Entity entity, Entity stat, long amount, ReadOnlySpan<ulong> template, ReadOnlySpan<ulong> own)
+    {
+        if (!_world.Has<StatValue>(entity, stat))
+            return false;
+        if (
+            !template.IsEmpty
+            && _heldBy.TryGetValue(stat, out var trait)
+            && !TraitBits.Test(template, trait)
+            && !TraitBits.Test(own, trait)
+        )
+        {
+            return false;
+        }
+        var value = _world.Get<StatValue>(entity, stat).Value;
+        var next = Math.Clamp(
+            value + amount,
+            _world.Get<StatMin>(entity, stat).Value,
+            _world.Get<StatMax>(entity, stat).Value
+        );
+        _world.Set(entity, stat, new StatValue { Value = (int)next });
+        return true;
+    }
+
+    // Decision 338: at a type, its own stat when it holds it; else every unit below holding the
+    // stat, once each, the owner nearest the type on the way down taking it instead of the units
+    // below that owner (decision 332's rule). True when it reached one.
+    private bool AddAt(int place, Entity stat, long amount)
+    {
+        if (_typeStats?.Owns(_world, place, stat) == true)
+            return AddTo(_hooks.Companions[place], stat, amount, [], []);
+        if (!_units.TryGetValue(stat, out var units))
+            return false; // no one-shot names it: none here
+        var any = false;
+        foreach (var type in _hooks.UnitTypesBelow[place])
+        {
+            if (Owner(type, place, stat) is var owner and >= 0)
+                _owners[owner] = true; // reached once, whatever the unit types below it
+            else
+                _below[type] = true;
+        }
+        foreach (var chunk in units)
+        {
+            if (!_hooks.TypeOf.TryGetValue(chunk.Shared<OwnPrefab>(4).Prefab, out var type) || !_below[type])
+                continue;
+            var values = chunk.Ints<StatValue>(0);
+            var min = chunk.Ints<StatMin>(1);
+            var max = chunk.Ints<StatMax>(2);
+            var linked = _heldBy.TryGetValue(stat, out var trait) ? trait : -1;
+            var asleep = linked >= 0 && !TraitBits.Test(chunk.SharedWords(6, _bits.Template), linked);
+            var own = chunk.Words(5, _bits.Own);
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (asleep && !TraitBits.Test(own.Slice(i * _bits.Own.Words, _bits.Own.Words), linked))
+                    continue; // decision 305: a linked stat asleep takes nothing
+                values[i] = (int)Math.Clamp(values[i] + amount, min[i], max[i]);
+                any = true;
+            }
+        }
+        foreach (var type in _hooks.UnitTypesBelow[place])
+            _below[type] = false;
+        for (var level = 0; level < _owners.Length; level++) // D2: the companions' order
+        {
+            if (!_owners[level])
+                continue;
+            _owners[level] = false;
+            any |= AddTo(_hooks.Companions[level], stat, amount, [], []);
+        }
+        return any;
+    }
+
+    // The level below `place` in `type`'s chain owning the stat now, the nearest `place` first
+    // (decision 332's rule: a line acts on the next owner down); -1 for none.
+    private int Owner(int type, int place, Entity stat)
+    {
+        if (_typeStats is null)
+            return -1;
+        var chain = _hooks.Chains[type];
+        for (var k = Array.IndexOf(chain, place) - 1; k >= 0; k--)
+        {
+            if (_typeStats.Owns(_world, chain[k], stat))
+                return chain[k];
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Lemire's method on one word (decision 340): its value in [0, <paramref name="range"/>), or
+    /// false when the word is one of the few that would bias it and the next must be read.
+    /// </summary>
+    internal static bool Scaled(uint word, uint range, out uint value)
+    {
+        var m = (ulong)word * range;
+        value = (uint)(m >> 32);
+        var low = (uint)m;
+        return low >= range || low >= unchecked(0u - range) % range;
+    }
+
+    /// <summary>A firing's draws (decision 340): the words of its blocks, read in order, each draw unbiased.</summary>
+    private ref struct Draws
+    {
+        private const int Blocks = 4; // a firing's room: 64 words
+        private readonly ulong _seed;
+        private readonly ulong _stream;
+        private readonly ulong _first;
+        private readonly Span<uint> _words;
+        private int _next;
+
+        public Draws(ulong seed, ulong stream, long tick, Span<uint> words)
+        {
+            _seed = seed;
+            _stream = stream;
+            _first = (ulong)tick * Blocks;
+            _words = words;
+            _next = 0;
+        }
+
+        private uint Next()
+        {
+            if (_next % 16 == 0)
+            {
+                if (_next == Blocks * 16)
+                    throw new InvalidOperationException("A firing drew past its blocks.");
+                SimRandom.Block(_seed, _stream, _first + (ulong)(_next / 16), _words);
+            }
+            return _words[_next++ % 16];
+        }
+
+        // A value in [0, range) with no bias, a word refused now and then.
+        private ulong Below(ulong range)
+        {
+            if (range <= 1)
+                return 0;
+            if (range > uint.MaxValue)
+                return (((ulong)Next() << 32) | Next()) % range; // past 2^32 sim units: no stat's range
+            uint value;
+            while (!Scaled(Next(), (uint)range, out value)) { }
+            return value;
+        }
+
+        public bool Chance(long percent) => percent >= 100 || (percent > 0 && (long)Below(100) < percent);
+
+        public long Range(long min, long max) => min + (long)Below((ulong)(max - min) + 1);
+    }
+
+    // A declared event's reader (decision 342), made through the event's struct with no reflection.
+    private interface IDeclared
+    {
+        void Fire(EffectsSystem system);
+    }
+
+    private sealed class Declared<T> : IDeclared
+        where T : unmanaged, IHookEvent
+    {
+        private readonly EventReader<T> _reader;
+        private readonly int _index;
+
+        public Declared(EventReader<T> reader, int index)
+        {
+            _reader = reader;
+            _index = index;
+        }
+
+        public void Fire(EffectsSystem system)
+        {
+            foreach (var happened in _reader.Read())
+                system.FireDeclared(happened.Subject, _index);
+        }
+    }
+
+    private sealed class Readers : IHookEventVisitor
+    {
+        private readonly SimEvents _events;
+
+        public Readers(SimEvents events) => _events = events;
+
+        public List<IDeclared> Made { get; } = [];
+
+        public void Visit<T>(int index)
+            where T : unmanaged, IHookEvent => Made.Add(new Declared<T>(_events.Of<T>().Reader(), index));
+    }
+}

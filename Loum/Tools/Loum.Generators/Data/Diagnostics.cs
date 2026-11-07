@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -239,6 +239,41 @@ internal static class Diagnostics
         "LOUM1226",
         "A line trait has no Bake",
         "{0} is written as lines and has a Bake: a Bake runs once on each entry's prefab, where a level's lines would overwrite each other and a zone's or a grant's never land; a line trait's lines reach the sim through the traits a unit holds, built with its first user (decision 326), so remove the Bake",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+    public static readonly DiagnosticDescriptor EffectReserved = new(
+        "LOUM1228",
+        "An effect's fields leave scope and chance to Loum",
+        "{0}.{1} is written `{2}`, which every effect takes from Loum (decision 341): name the field otherwise",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor NotHookEvent = new(
+        "LOUM1229",
+        "A hook's event implements IHookEvent",
+        "{0} is a [HookEvent] but doesn't implement Loum.Authoring.IHookEvent: give it a Subject, the entity its hooks fire on (decision 342)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ZoneEventName = new(
+        "LOUM1230",
+        "A game's event isn't named as a zone's",
+        "{0} is the event `{1}`: `enter_` and `exit_` start Loum's zone events (decision 342), name it otherwise",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor ManagedEvent = new(
+        "LOUM1231",
+        "A hook's event is unmanaged",
+        "{0} is a [HookEvent] holding a managed field: an event is published as unmanaged values, as ZoneChanged is (decision 342), so give it numbers, ids and entities only",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

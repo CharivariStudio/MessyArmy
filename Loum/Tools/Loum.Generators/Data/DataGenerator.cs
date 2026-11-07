@@ -30,6 +30,17 @@ public sealed class DataGenerator : IIncrementalGenerator
     private const string Ns = "global::Loum.Authoring.";
     private const string SectionDataAttribute = "Loum.Authoring.SectionDataAttribute";
     private const string TraitDataAttribute = "Loum.Authoring.TraitDataAttribute";
+    private const string EffectDataAttribute = "Loum.Authoring.EffectDataAttribute";
+    private const string HookEventAttribute = "Loum.Authoring.HookEventAttribute";
+
+    // What a declaration declares: a section, a trait, an effect's form (decision 341) or an event (decision 342).
+    private enum Mark
+    {
+        Section,
+        Trait,
+        Effect,
+        Event,
+    }
 
     private static readonly Regex KeyPattern = new(@"\A[a-z][a-z0-9]*(_[a-z0-9]+)*\z"); // \z: `$` lets a final line break through
 
@@ -40,17 +51,37 @@ public sealed class DataGenerator : IIncrementalGenerator
             .SyntaxProvider.ForAttributeWithMetadataName(
                 SectionDataAttribute,
                 static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
-                static (attributed, token) => Describe(attributed, isTrait: false, token)
+                static (attributed, token) => Describe(attributed, Mark.Section, token)
             )
             .Collect();
         var traits = context
             .SyntaxProvider.ForAttributeWithMetadataName(
                 TraitDataAttribute,
                 static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
-                static (attributed, token) => Describe(attributed, isTrait: true, token)
+                static (attributed, token) => Describe(attributed, Mark.Trait, token)
             )
             .Collect();
-        var found = sections.Combine(traits).Select(static (pair, _) => pair.Left.AddRange(pair.Right));
+        var effects = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                EffectDataAttribute,
+                static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
+                static (attributed, token) => Describe(attributed, Mark.Effect, token)
+            )
+            .Collect();
+        var events = context
+            .SyntaxProvider.ForAttributeWithMetadataName(
+                HookEventAttribute,
+                static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax,
+                static (attributed, token) => Describe(attributed, Mark.Event, token)
+            )
+            .Collect();
+        var found = sections
+            .Combine(traits)
+            .Select(static (pair, _) => pair.Left.AddRange(pair.Right))
+            .Combine(effects)
+            .Select(static (pair, _) => pair.Left.AddRange(pair.Right))
+            .Combine(events)
+            .Select(static (pair, _) => pair.Left.AddRange(pair.Right));
 
         var assembly = context.CompilationProvider.Select(
             static (compilation, _) =>
@@ -72,7 +103,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         string Display,
         string Namespace,
         string Name,
-        bool IsTrait,
+        Mark Kind,
         string Key,
         bool Single,
         bool Spawns,
@@ -86,7 +117,10 @@ public sealed class DataGenerator : IIncrementalGenerator
         bool HasBake,
         Place Place,
         EquatableArray<Problem> Problems
-    );
+    )
+    {
+        public bool IsTrait => Kind == Mark.Trait;
+    }
 
     private sealed record Problem(string Id, EquatableArray<string> Arguments, Place Place);
 
@@ -112,12 +146,10 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
     }
 
-    private static Declaration Describe(
-        GeneratorAttributeSyntaxContext attributed,
-        bool isTrait,
-        CancellationToken token
-    )
+    private static Declaration Describe(GeneratorAttributeSyntaxContext attributed, Mark mark, CancellationToken token)
     {
+        var isTrait = mark == Mark.Trait;
+        var isSection = mark == Mark.Section;
         token.ThrowIfCancellationRequested();
         var type = (INamedTypeSymbol)attributed.TargetSymbol;
         var full = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -159,7 +191,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             reference.GetSyntax(token) is StructDeclarationSyntax syntax
             && syntax.Modifiers.Any(SyntaxKind.PartialKeyword)
         );
-        if (!partial)
+        if (!partial && mark != Mark.Event) // an event's struct is listed, never added to
             Report(Diagnostics.NotPartial, place, display);
         if (
             type.ContainingType != null
@@ -172,12 +204,37 @@ public sealed class DataGenerator : IIncrementalGenerator
         }
 
         if (!KeyPattern.IsMatch(key))
+        {
             Report(Diagnostics.BadKey, place, key);
-        else if (ExpectedName(key, isTrait, single) is var expected && type.Name != expected)
+        }
+        else if (
+            mark is Mark.Section or Mark.Trait
+            && ExpectedName(key, isTrait, single) is var expected
+            && type.Name != expected
+        )
+        {
             Report(Diagnostics.Name, place, display, key, expected);
+        }
+        if (mark == Mark.Event)
+        {
+            if (key.StartsWith("enter_", StringComparison.Ordinal) || key.StartsWith("exit_", StringComparison.Ordinal))
+            {
+                Report(Diagnostics.ZoneEventName, place, display, key);
+            }
+            if (
+                !type.AllInterfaces.Any(i =>
+                    i.Name == "IHookEvent" && i.ContainingNamespace?.ToDisplayString() == "Loum.Authoring"
+                )
+            )
+            {
+                Report(Diagnostics.NotHookEvent, place, display);
+            }
+            if (!type.IsUnmanagedType)
+                Report(Diagnostics.ManagedEvent, place, display);
+        }
 
         // Decision 129: the handles of a section of entries are a class beside BakedContent.
-        if (!isTrait && !single && key is "baked_content" or "stats")
+        if (isSection && !single && key is "baked_content" or "stats")
             Report(Diagnostics.BakedKey, place, display, key, key == "stats" ? "Stats" : "BakedContent");
         if (spawns && single)
             Report(Diagnostics.SingleSpawns, place, display);
@@ -187,7 +244,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         // Spawning is the attribute's to say (decision 109): ISpawnData written by hand would let a
         // template be spawned with no Spawns anywhere.
         if (
-            !isTrait
+            isSection
             && !spawns
             && type.AllInterfaces.Any(i =>
                 i.Name == "ISpawnData" && i.ContainingNamespace?.ToDisplayString() == "Loum.Authoring"
@@ -216,7 +273,7 @@ public sealed class DataGenerator : IIncrementalGenerator
         var hasCheck = false;
         foreach (var method in type.GetMembers("Check").OfType<IMethodSymbol>())
         {
-            if (!isTrait && !single && IsCheck(method, type))
+            if (isSection && !single && IsCheck(method, type))
                 hasCheck = true;
             else
                 Report(Diagnostics.CheckSignature, Place.Of(method, place, token), display);
@@ -237,7 +294,8 @@ public sealed class DataGenerator : IIncrementalGenerator
 
         var fields = new List<string>();
         var keys = new Dictionary<string, string>(); // a field's data key → its member, to find two on one key
-        foreach (var member in type.GetMembers())
+        // An event's fields are its own, read by its effects' systems, never by the loader.
+        foreach (var member in mark == Mark.Event ? [] : type.GetMembers())
         {
             if (member.IsStatic || member.IsImplicitlyDeclared)
                 continue;
@@ -256,8 +314,13 @@ public sealed class DataGenerator : IIncrementalGenerator
             }
             // A choice is written with its keys, its enum's members (decision 324); any other field with its name.
             var fieldKeys = ChoiceKeys(field.Type) ?? [Snake(field.Name)];
+            if (mark == Mark.Effect && fieldKeys.FirstOrDefault(static k => k is "scope" or "chance") is { } every)
+            {
+                Report(Diagnostics.EffectReserved, at, display, field.Name, every);
+                continue;
+            }
             var taken = fieldKeys.FirstOrDefault(k =>
-                !isTrait && !single && k is "look" or "look_schema" || keys.ContainsKey(k)
+                isSection && !single && k is "look" or "look_schema" || keys.ContainsKey(k)
             );
             if (taken is not null)
             {
@@ -276,7 +339,11 @@ public sealed class DataGenerator : IIncrementalGenerator
             // Decision 318: a scalar line is the short form of the first field, so that field takes one.
             if (lines && fields.Count == 0 && !ShortForm(field.Type))
                 Report(Diagnostics.LineFirstField, at, display, field.Name);
-            if (FieldCode(field, full, isTrait, single, lines, out var problem, out var target) is { } code)
+            // An effect reads as a line does (decision 341): a required stat naming nothing leaves it out.
+            var asLine = lines || mark == Mark.Effect;
+            var traitLike = isTrait || mark == Mark.Effect;
+            var code = FieldCode(field, full, traitLike, single, asLine, out var problem, out var target);
+            if (code is not null)
                 fields.Add(code);
             else if (target is not null)
                 Report(problem!, at, $"{display}.{field.Name}", target); // !: set whenever there's no code
@@ -292,7 +359,7 @@ public sealed class DataGenerator : IIncrementalGenerator
             display,
             type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString(),
             type.Name,
-            isTrait,
+            mark,
             key,
             single,
             spawns,
@@ -444,6 +511,21 @@ public sealed class DataGenerator : IIncrementalGenerator
             }
 
             return $"{Ns}Field.Rate<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Rate")}, {Get()})";
+        }
+        // Decision 340: a number, or `{ min, max }` drawn each time, in its unit's terms.
+        if (
+            type is INamedTypeSymbol { Name: "Amount" } amount
+            && amount.ContainingNamespace.ToDisplayString() == "Loum.Values"
+        )
+        {
+            if (unit is null)
+            {
+                problem = Diagnostics.NoUnit;
+                return null;
+            }
+            if (UnitKindOf(unit) is not { } kind)
+                return null;
+            return $"{Ns}Field.Amount<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Amount")}, {Get()})";
         }
         if (type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } id && IsAuthoring(id, "Id"))
         {
@@ -767,6 +849,10 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.ChoiceEmpty,
         Diagnostics.EnumEmpty,
         Diagnostics.LineBake,
+        Diagnostics.EffectReserved,
+        Diagnostics.NotHookEvent,
+        Diagnostics.ZoneEventName,
+        Diagnostics.ManagedEvent,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
@@ -776,8 +862,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         var shared = new HashSet<Declaration>();
         // A key is declared once among sections, and once among traits.
         var sameKeys = ordered
-            .Where(d => d.Problems.Items.IsEmpty)
-            .GroupBy(d => (d.IsTrait, d.Key))
+            .Where(d => d.Problems.Items.IsEmpty && d.Kind != Mark.Effect) // a verb has several forms (decision 341)
+            .GroupBy(d => (d.Kind, d.Key))
             .Where(g => g.Count() > 1);
         foreach (var same in sameKeys)
         {
@@ -813,6 +899,8 @@ public sealed class DataGenerator : IIncrementalGenerator
             if (!declaration.Problems.Items.IsEmpty || shared.Contains(declaration))
                 continue;
             written.Add(declaration);
+            if (declaration.Kind == Mark.Event)
+                continue; // listed only
             output.AddSource(
                 $"{declaration.FullName.Replace("global::", "")}.LoumData.g.cs",
                 SourceText.From(WriteShape(declaration), Encoding.UTF8)
@@ -843,15 +931,24 @@ public sealed class DataGenerator : IIncrementalGenerator
             code.AppendLine($"namespace {d.Namespace}");
             code.AppendLine("{");
         }
-        var kind = d.IsTrait ? "Trait" : "Section";
+        var kind = d.Kind switch
+        {
+            Mark.Trait => "Trait",
+            Mark.Effect => "Effect",
+            _ => "Section",
+        };
         var shape = $"{Ns}{kind}Shape<{d.FullName}>";
         code.AppendLine(
             $"{indent}partial struct {d.Name} : {Ns}I{kind}Data<{d.FullName}>{(d.Spawns ? $", {Ns}ISpawnData<{d.FullName}>" : "")}"
         );
         code.AppendLine($"{indent}{{");
-        var head = d.IsTrait
-            ? $"\"{d.Key}\", {(d.KeyedBy is null ? "null" : SymbolDisplay.FormatLiteral(d.KeyedBy, quote: true))}, [{string.Join(", ", d.On.Select(t => $"typeof({t})"))}]"
-            : $"\"{d.Key}\", {(d.Single ? "true" : "false")}";
+        var head = d.Kind switch
+        {
+            Mark.Trait =>
+                $"\"{d.Key}\", {(d.KeyedBy is null ? "null" : SymbolDisplay.FormatLiteral(d.KeyedBy, quote: true))}, [{string.Join(", ", d.On.Select(t => $"typeof({t})"))}]",
+            Mark.Effect => $"\"{d.Key}\"",
+            _ => $"\"{d.Key}\", {(d.Single ? "true" : "false")}",
+        };
         code.AppendLine($"{indent}    private static readonly {shape} __LoumShape = new({head},");
         code.AppendLine($"{indent}    [");
         foreach (var field in d.Fields)
@@ -907,14 +1004,27 @@ public sealed class DataGenerator : IIncrementalGenerator
         code.AppendLine($"    {access} static class LoumData");
         code.AppendLine("    {");
         code.AppendLine(
-            "        /// <summary>Every [SectionData] and [TraitData] of this assembly, in order of full name.</summary>"
+            "        /// <summary>Every [SectionData], [TraitData], [EffectData] and [HookEvent] of this assembly, in order of full name.</summary>"
         );
         code.AppendLine($"        public static {Ns}DataShapes Shapes {{ get; }} = new(");
         code.AppendLine(
-            $"            [{string.Join(", ", written.Where(d => !d.IsTrait).Select(d => $"{Ns}DataShapes.Section<{d.FullName}>()"))}],"
+            $"            [{string.Join(", ", written.Where(d => d.Kind == Mark.Section).Select(d => $"{Ns}DataShapes.Section<{d.FullName}>()"))}],"
         );
+        var effects = written
+            .Where(d => d.Kind == Mark.Effect)
+            .Select(d => $"{Ns}DataShapes.Effect<{d.FullName}>()")
+            .ToList();
+        var events = written
+            .Where(d => d.Kind == Mark.Event)
+            .Select(d => $"{Ns}DataShapes.Event<{d.FullName}>({SymbolDisplay.FormatLiteral(d.Key, quote: true)})")
+            .ToList();
+        // Effects and events only when there are some, so a game declaring none reads as before.
+        var tail =
+            effects.Count + events.Count == 0
+                ? ""
+                : $",\n            effects: [{string.Join(", ", effects)}],\n            events: [{string.Join(", ", events)}]";
         code.AppendLine(
-            $"            [{string.Join(", ", written.Where(d => d.IsTrait).Select(d => $"{Ns}DataShapes.Trait<{d.FullName}>()"))}]);"
+            $"            [{string.Join(", ", written.Where(d => d.IsTrait).Select(d => $"{Ns}DataShapes.Trait<{d.FullName}>()"))}]{tail});"
         );
         code.AppendLine("    }");
         code.AppendLine("}");

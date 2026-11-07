@@ -1,3 +1,4 @@
+using System.Numerics;
 using RandN.Distributions;
 using RandN.Rngs;
 
@@ -59,6 +60,60 @@ public sealed class SimRandom
     {
         get => (_rng.Position.Block, _rng.Position.Word);
         set => _rng.Position = new ChaCha.Counter(value.Block, value.Word);
+    }
+
+    /// <summary>
+    /// One ChaCha8 block, without a stream to keep (decision 340): the 16 words the stream
+    /// <paramref name="stream"/> of <paramref name="seed"/> gives at block <paramref name="block"/>,
+    /// the same words a <see cref="SimRandom"/> of that pair reads there. A pure function: what
+    /// an effect draws from depends on its seed, line, subject and tick only.
+    /// </summary>
+    internal static void Block(ulong seed, ulong stream, ulong block, Span<uint> words)
+    {
+        if (words.Length < 16)
+            throw new ArgumentException("A block is 16 words.", nameof(words));
+        Span<uint> state = stackalloc uint[16];
+        state[0] = 0x61707865; // "expand 32-byte k"
+        state[1] = 0x3320646E;
+        state[2] = 0x79622D32;
+        state[3] = 0x6B206574;
+        var x = seed;
+        for (var i = 4; i < 12; i += 2)
+        {
+            var z = Next64(ref x);
+            state[i] = (uint)z;
+            state[i + 1] = (uint)(z >> 32);
+        }
+        state[12] = (uint)block;
+        state[13] = (uint)(block >> 32);
+        state[14] = (uint)stream;
+        state[15] = (uint)(stream >> 32);
+        state.CopyTo(words);
+        for (var round = 0; round < ChaCha8; round++)
+        {
+            Quarter(words, 0, 4, 8, 12);
+            Quarter(words, 1, 5, 9, 13);
+            Quarter(words, 2, 6, 10, 14);
+            Quarter(words, 3, 7, 11, 15);
+            Quarter(words, 0, 5, 10, 15);
+            Quarter(words, 1, 6, 11, 12);
+            Quarter(words, 2, 7, 8, 13);
+            Quarter(words, 3, 4, 9, 14);
+        }
+        for (var i = 0; i < 16; i++)
+            words[i] += state[i];
+    }
+
+    private static void Quarter(Span<uint> s, int a, int b, int c, int d)
+    {
+        s[a] += s[b];
+        s[d] = BitOperations.RotateLeft(s[d] ^ s[a], 16);
+        s[c] += s[d];
+        s[b] = BitOperations.RotateLeft(s[b] ^ s[c], 12);
+        s[a] += s[b];
+        s[d] = BitOperations.RotateLeft(s[d] ^ s[a], 8);
+        s[c] += s[d];
+        s[b] = BitOperations.RotateLeft(s[b] ^ s[c], 7);
     }
 
     /// <summary>A stable 64-bit key for a stream name, the same in every process (FNV-1a over UTF-16).</summary>

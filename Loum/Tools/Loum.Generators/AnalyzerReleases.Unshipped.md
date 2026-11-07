@@ -46,3 +46,7 @@ LOUM1224 | Loum.Data | Error | Each key of a choice has its unit
 LOUM1225 | Loum.Data | Error | A choice has a key at least
 LOUM1226 | Loum.Data | Error | A line trait has no Bake
 LOUM1227 | Loum.Data | Error | An enum field has a member at least
+LOUM1228 | Loum.Data | Error | An effect's fields leave scope and chance to Loum
+LOUM1229 | Loum.Data | Error | A hook's event implements IHookEvent
+LOUM1230 | Loum.Data | Error | A game's event isn't named as a zone's
+LOUM1231 | Loum.Data | Error | A hook's event is unmanaged

@@ -180,10 +180,20 @@ internal sealed class DataReader
     private string _shown = ""; // the entry's path in messages: `traits.glutton`, a zone's where it's written
     private bool _atEntry; // reading an entry's own fields, not a trait's or a one-block section's
     private bool _inGrant; // reading a `while`'s grant: a line naming nothing leaves the whole `while` out
+    private readonly IReadOnlyList<EffectShape> _effects; // every effect's forms, by verb (decision 341)
+    private readonly IReadOnlyList<HookEventShape> _events; // the declared events (decision 342)
 
-    public DataReader(Diagnostics diagnostics, IReadOnlyList<SectionTable> tables, IReadOnlyList<TraitShape> traits)
+    public DataReader(
+        Diagnostics diagnostics,
+        IReadOnlyList<SectionTable> tables,
+        IReadOnlyList<TraitShape> traits,
+        IReadOnlyList<EffectShape>? effects = null,
+        IReadOnlyList<HookEventShape>? events = null
+    )
     {
         Diagnostics = diagnostics;
+        _effects = effects ?? [];
+        _events = events ?? [];
         _tables = tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
         _ordered = tables;
         _traitShapes = traits.AsValueEnumerable().ToDictionary(static trait => trait.Key, StringComparer.Ordinal);
@@ -453,6 +463,11 @@ internal sealed class DataReader
                 ReadIncludes(pair.Value, traits, "This `include`");
                 continue;
             }
+            if (pair.Key.Text.StartsWith(Hook.Prefix, StringComparison.Ordinal))
+            {
+                ReadHook(pair, traits);
+                continue;
+            }
             if (pair.Key.Text == While)
             {
                 var read = traits.Whiles.Count;
@@ -588,13 +603,9 @@ internal sealed class DataReader
                 }
                 continue;
             }
-            if (key.Text.StartsWith("on_", StringComparison.Ordinal))
+            if (key.Text.StartsWith(Hook.Prefix, StringComparison.Ordinal))
             {
-                Diagnostics.NotImplemented(
-                    key.Range,
-                    $"{key.Text} in shared (hooks, e1-1, decision 271)",
-                    $"`{key.Text}` in `shared` isn't implemented yet: a type's own hooks come with e1-1 (decision 271)"
-                );
+                ReadHook(pair, traits); // fires once on the type (decision 271)
                 continue;
             }
             if (!_traitShapes.TryGetValue(key.Text, out var trait))
@@ -1091,6 +1102,137 @@ internal sealed class DataReader
     }
 
     // `self`, `type`, a section's scope word (`faction`), or a template with its section (`factions.goblin`).
+    // Decisions 248, 270, 271 and 341: `on_<event>: [ effects ]`, each a one-key map of its verb and
+    // fields. A zone's event is resolved once every zone is known (GameData.BindHooks); a game's
+    // event names a declared one, else it's new and its effects aren't read.
+    private void ReadHook(DataPair pair, TraitsData traits)
+    {
+        var name = pair.Key.Text[Hook.Prefix.Length..];
+        if (!DataKeys.IsSnakeCase(name))
+        {
+            Diagnostics.Error(
+                pair.Key.Range,
+                $"`{pair.Key.Text}` names an event after `on_`, in snake_case: `on_enter_starving`."
+            );
+            return;
+        }
+        if (_inGrant)
+        {
+            Diagnostics.NotImplemented(
+                pair.Key.Range,
+                "a hook in a `while`'s grant",
+                $"`{pair.Key.Text}` in a grant isn't implemented yet: a hook belongs to a trait, a block's or a named one (decision 270)"
+            );
+            return;
+        }
+        if (Hook.ZoneEvent(name) is null && !_events.AsValueEnumerable().Any(e => e.Name == name))
+        {
+            string[] known = [.. _events.AsValueEnumerable().Select(static e => $"{Hook.Prefix}{e.Name}")];
+            var closest = Suggestions.Closest(pair.Key.Text, known);
+            Diagnostics.NotImplemented(
+                pair.Key.Range,
+                pair.Key.Text,
+                $"`{pair.Key.Text}` isn't implemented yet: no event `{name}` is declared (decision 342), so its effects aren't read{(closest is null ? "" : $"; did you mean `{closest}`?")}"
+            );
+            return;
+        }
+        var hook = new Hook(name, pair.Key.Range);
+        traits.Hooks.Add(hook);
+        if (pair.Value is DataValue { IsNull: true })
+            return; // `on_enter_happy:` with nothing: a hook with no effect
+        if (pair.Value is not DataList list)
+        {
+            Diagnostics.Error(
+                pair.Value.Range,
+                $"`{pair.Key.Text}` is a list of effects, run in order: `{pair.Key.Text}: [ add: {{ stat: happiness.value, amount: 5 }} ]`."
+            );
+            return;
+        }
+        foreach (var item in list.Items)
+        {
+            if (item is not DataMap { Pairs.Count: 1 } effect)
+            {
+                Diagnostics.Error(
+                    item.Range,
+                    "An effect is a map of one key, its verb: `add: { stat: happiness.value, amount: 5 }`."
+                );
+                continue;
+            }
+            var (verb, body) = effect.Pairs[0];
+            if (ReadEffect(verb, body, verb.Range) is { } read) // its verb's place: a flow item has none of its own
+                hook.Effects.Add(read);
+        }
+    }
+
+    // Decision 341: the verb's form whose fields are written, `scope` and `chance` every effect's.
+    private Effect? ReadEffect(DataValue verb, DataNode body, SourceRange at)
+    {
+        EffectShape[] forms = [.. _effects.AsValueEnumerable().Where(e => e.Verb == verb.Text)];
+        if (forms.Length == 0)
+        {
+            string[] verbs = [.. _effects.AsValueEnumerable().Select(static e => e.Verb).Distinct()];
+            var closest = Suggestions.Closest(verb.Text, verbs);
+            Diagnostics.NotImplemented(
+                verb.Range,
+                verb.Text,
+                $"`{verb.Text}` isn't implemented yet: no effect has that verb (decision 341){(closest is null ? "" : $"; did you mean `{closest}`?")}"
+            );
+            return null;
+        }
+        var map = body switch
+        {
+            DataMap written => written,
+            DataValue { IsNull: true } => new DataMap(body.Range, []),
+            _ => null,
+        };
+        if (map is null)
+        {
+            Diagnostics.Error(body.Range, $"`{verb.Text}` is a map of its fields: `{verb.Text}: {{ ... }}`.");
+            return null;
+        }
+        var scope = WhileScope.Self;
+        long chance = 100;
+        var fields = new List<DataPair>();
+        foreach (var pair in map.Pairs)
+        {
+            if (pair.Key.Text == EffectShape.Scope)
+            {
+                if (ReadScope(pair.Value) is not { } read)
+                    return null; // said
+                scope = read;
+            }
+            else if (pair.Key.Text == EffectShape.Chance)
+            {
+                if (
+                    Number(EffectShape.Chance, pair.Value, UnitKind.Integer, new Bounds(0, 100, false))
+                    is not { } percent
+                )
+                {
+                    return null; // said
+                }
+                chance = percent;
+            }
+            else
+            {
+                fields.Add(pair);
+            }
+        }
+        string[] keys = [.. fields.AsValueEnumerable().Select(static p => p.Key.Text)];
+        EffectShape[] matching = [.. forms.AsValueEnumerable().Where(f => f.Matches(keys))];
+        if (matching.Length != 1)
+        {
+            var listed = forms.AsValueEnumerable().Select(static f => f.Form).JoinToString(", ");
+            Diagnostics.Error(
+                map.Range,
+                matching.Length == 0
+                    ? $"`{verb.Text}: {{ {string.Join(", ", keys)} }}` is none of `{verb.Text}`'s forms (decision 341): {listed}."
+                    : $"`{verb.Text}: {{ {string.Join(", ", keys)} }}` is more than one of `{verb.Text}`'s forms: {listed}."
+            );
+            return null;
+        }
+        return matching[0].Read(verb, new DataMap(map.Range, fields), this, scope, chance, at);
+    }
+
     private WhileScope? ReadScope(DataNode node)
     {
         if (node is not DataValue { IsNull: false, Quoted: false } value)

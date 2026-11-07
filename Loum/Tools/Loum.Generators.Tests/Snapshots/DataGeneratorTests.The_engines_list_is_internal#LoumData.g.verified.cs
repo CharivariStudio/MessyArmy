@@ -8,7 +8,7 @@ namespace Loum
     /// <summary>This assembly's data declarations, for loading the data.</summary>
     internal static class LoumData
     {
-        /// <summary>Every [SectionData] and [TraitData] of this assembly, in order of full name.</summary>
+        /// <summary>Every [SectionData], [TraitData], [EffectData] and [HookEvent] of this assembly, in order of full name.</summary>
         public static global::Loum.Authoring.DataShapes Shapes { get; } = new(
             [global::Loum.Authoring.DataShapes.Section<global::Loum.Authoring.Probe.ProbeEntry>()],
             []);

@@ -20,6 +20,8 @@ public sealed class GameDataBuilder
     private readonly HashSet<ConditionOp> _ops = new(ReferenceEqualityComparer.Instance); // the condition operations made
     private readonly HashSet<WhileScope> _scopes = new(ReferenceEqualityComparer.Instance); // the scopes made, beside Self and Type
     private readonly HashSet<WhileRule> _whiles = new(ReferenceEqualityComparer.Instance); // those While made
+    private readonly HashSet<Effect> _effects = new(ReferenceEqualityComparer.Instance); // those Effect made
+    private readonly HashSet<Hook> _hooks = new(ReferenceEqualityComparer.Instance); // those OnEnter, OnExit and On made
     private readonly HashSet<WhileGrant> _grants = new(ReferenceEqualityComparer.Instance); // the blocks Grant made
     private readonly Dictionary<(Type Section, int Index), (Type Section, int Index, SourceRange At)> _links = [];
     private readonly Dictionary<(Type Section, int Index), TraitsData> _traits = [];
@@ -367,6 +369,111 @@ public sealed class GameDataBuilder
         return Made(_scopes, WhileScope.Named(typeof(T), template.Index));
     }
 
+    /// <summary>
+    /// One effect of the form <typeparamref name="T"/> (decision 341), its fields as given: every
+    /// field it holds written, applying to its subject, always.
+    /// </summary>
+    /// <exception cref="ArgumentException">The form isn't the game's or Loum's, or a field names an id that isn't this builder's.</exception>
+    public Effect Effect<T>(T value)
+        where T : struct, IEffectData<T> => Effect(value, Held(in value, T.Shape.TypedFields), WhileScope.Self, 100);
+
+    // The fields a value given whole holds, a bit each.
+    private static ulong Held<T>(in T value, IReadOnlyList<FieldShape<T>> fields)
+        where T : struct
+    {
+        ulong written = 0;
+        for (var f = 0; f < fields.Count; f++)
+        {
+            if (fields[f].IsSet(in value))
+                written |= 1UL << f;
+        }
+        return written;
+    }
+
+    /// <summary>One effect of the form <typeparamref name="T"/>: <paramref name="written"/> its fields, a bit each, applying at <paramref name="scope"/> <paramref name="chance"/> times in 100.</summary>
+    /// <exception cref="ArgumentException">
+    /// The form isn't the game's or Loum's or isn't run yet, a field names an id that isn't this
+    /// builder's, a required field isn't written, the scope isn't this builder's, or the chance is
+    /// outside 0 to 100.
+    /// </exception>
+    public Effect Effect<T>(T value, ulong written, WhileScope scope, long chance)
+        where T : struct, IEffectData<T>
+    {
+        Open();
+        var shape = T.Shape;
+        if (!_shapes.Effects.AsValueEnumerable().Contains(shape))
+            throw new ArgumentException($"{typeof(T).Name} isn't among the game's effects.", nameof(value));
+        if (!shape.Runs)
+        {
+            throw new ArgumentException(
+                $"{shape.Form} isn't run yet: it comes with {shape.Later} (decision 337), as the loader leaves it out.",
+                nameof(value)
+            );
+        }
+        OwnsIds(in value, shape.TypedFields, shape.Verb);
+        for (var f = 0; f < shape.TypedFields.Count; f++)
+        {
+            if (shape.TypedFields[f].Required && (written & (1UL << f)) == 0)
+                throw new ArgumentException($"`{shape.Verb}` needs `{shape.TypedFields[f].Name}`.", nameof(written));
+        }
+        if (chance is < 0 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(chance), "A chance is a whole percent from 0 to 100.");
+        return Made(_effects, (Effect)new Effect<T>(shape, value, written, default, Scoped(scope), chance));
+    }
+
+    /// <summary>A hook on entering <paramref name="zone"/> (decisions 248 and 339): <c>on_enter_&lt;zone&gt;</c>.</summary>
+    /// <exception cref="ArgumentException">The zone or an effect isn't this builder's. A trait that is no zone is refused by <see cref="Build"/>.</exception>
+    public Hook OnEnter(Id<TraitEntry> zone, Effect[] effects) => Zone(zone, HookKind.Enter, effects);
+
+    /// <summary>A hook on leaving <paramref name="zone"/>: <c>on_exit_&lt;zone&gt;</c>.</summary>
+    /// <exception cref="ArgumentException">The zone or an effect isn't this builder's. A trait that is no zone is refused by <see cref="Build"/>.</exception>
+    public Hook OnExit(Id<TraitEntry> zone, Effect[] effects) => Zone(zone, HookKind.Exit, effects);
+
+    /// <summary>A hook on the declared event <typeparamref name="TEvent"/> (decision 342): <c>on_&lt;name&gt;</c>.</summary>
+    /// <exception cref="ArgumentException">The event isn't the game's, or an effect isn't this builder's.</exception>
+    public Hook On<TEvent>(Effect[] effects)
+        where TEvent : struct, IHookEvent
+    {
+        Open();
+        for (var e = 0; e < _shapes.Events.Count; e++)
+        {
+            if (_shapes.Events[e].Type == typeof(TEvent))
+            {
+                return Hooked(
+                    new Hook(_shapes.Events[e].Name, default) { Key = new HookKey(HookKind.Declared, e) },
+                    effects
+                );
+            }
+        }
+        throw new ArgumentException($"{typeof(TEvent).Name} isn't among the game's events.", nameof(effects));
+    }
+
+    private Hook Zone(Id<TraitEntry> zone, HookKind kind, Effect[] effects)
+    {
+        Open();
+        Own(zone);
+        var key = _tables[typeof(TraitEntry)].Keys[zone.Index];
+        var name = $"{(kind == HookKind.Enter ? Hook.Enter : Hook.Exit)}{key}";
+        return Hooked(new Hook(name, default) { Key = new HookKey(kind, zone.Index) }, effects);
+    }
+
+    private Hook Hooked(Hook hook, Effect[] effects)
+    {
+        ArgumentNullException.ThrowIfNull(effects);
+        foreach (var effect in effects)
+        {
+            if (effect is null || !_effects.Contains(effect))
+            {
+                throw new ArgumentException(
+                    "An effect isn't this builder's: make it with its Effect.",
+                    nameof(effects)
+                );
+            }
+            hook.Effects.Add(effect);
+        }
+        return Made(_hooks, hook);
+    }
+
     /// <summary>A condition's leaf (decision 204): true when <paramref name="scope"/> has <paramref name="trait"/>.</summary>
     /// <exception cref="ArgumentException">The trait or the scope isn't this builder's.</exception>
     public ConditionOp Has(Id<TraitEntry> trait, WhileScope scope)
@@ -573,13 +680,37 @@ public sealed class GameDataBuilder
     /// (decision 318).
     /// </summary>
     /// <exception cref="ArgumentException">A trait is there twice, or a named trait or a <c>while</c> isn't this builder's.</exception>
-    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, WhileRule[] whiles)
+    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, WhileRule[] whiles) =>
+        Traits(traits, include, whiles, []);
+
+    /// <summary>An entry's traits, its named traits, its <c>while</c>s and its hooks (decision 248).</summary>
+    /// <exception cref="ArgumentException">A trait is there twice, a part isn't this builder's, or two hooks answer one event.</exception>
+    public TraitBlock Traits(BakedTrait[] traits, Id<TraitEntry>[] include, WhileRule[] whiles, Hook[] hooks)
     {
         ArgumentNullException.ThrowIfNull(traits);
         ArgumentNullException.ThrowIfNull(include);
         ArgumentNullException.ThrowIfNull(whiles);
+        ArgumentNullException.ThrowIfNull(hooks);
         Open();
         var built = new TraitsData { Owner = this };
+        foreach (var hook in hooks)
+        {
+            if (hook is null || !_hooks.Contains(hook))
+            {
+                throw new ArgumentException(
+                    "A hook isn't this builder's: make it with its OnEnter, OnExit or On.",
+                    nameof(hooks)
+                );
+            }
+            if (built.Hooks.AsValueEnumerable().Any(h => h.Event == hook.Event))
+            {
+                throw new ArgumentException(
+                    $"A block answers `{Hook.Prefix}{hook.Event}` once: one hook a key.",
+                    nameof(hooks)
+                );
+            }
+            built.Hooks.Add(hook);
+        }
         foreach (var rule in whiles)
         {
             if (rule is null || !_whiles.Contains(rule))
@@ -796,6 +927,7 @@ public sealed class GameDataBuilder
             (int)sim.TicksPerSecond
         );
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
+        data.CheckBuiltHooks();
         return data;
     }
 

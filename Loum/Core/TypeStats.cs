@@ -89,7 +89,7 @@ internal sealed class TypeStats
         foreach (var own in _data.Stats)
         {
             var entity = _data.Companions[own.Companion];
-            if (!Hold(world, changes, own, entity))
+            if (!Hold(world, changes, own, entity, leave: true))
                 continue;
             var (value, flat, percent, low, high) = Columns(world, own, entity, decay: true);
             if (own.Gauge < 0)
@@ -112,8 +112,9 @@ internal sealed class TypeStats
     /// <summary>
     /// After the <c>while</c>s, as a unit's second stats pass (decision 334): each held own stat's
     /// effective columns computed again from what holds now, its new zone's traits and this
-    /// tick's grants among them, with no decay and no zone; one gained this tick started, one lost
-    /// leaving its zone.
+    /// tick's grants among them, with no decay and no zone; one gained this tick started. One lost
+    /// leaves its zone at the next <see cref="Step"/>, so every zone event of a tick comes before the
+    /// effects pass (decision 339).
     /// </summary>
     public void Settle(World world, Events<TemplateZoneChanged> changes)
     {
@@ -122,7 +123,7 @@ internal sealed class TypeStats
         foreach (var own in _data.Stats)
         {
             var entity = _data.Companions[own.Companion];
-            if (Hold(world, changes, own, entity))
+            if (Hold(world, changes, own, entity, leave: false))
                 _ = Columns(world, own, entity, decay: false);
         }
     }
@@ -148,7 +149,9 @@ internal sealed class TypeStats
 
     // Whether the stat is held now. One lost leaves its zone and reads as not computed (decision
     // 305's rule); one gained in play, still not computed, starts from its start.
-    private bool Hold(World world, Events<TemplateZoneChanged> changes, Own own, Entity entity)
+    // Only a Step leaves (decision 339's events): every zone event of a tick comes from the
+    // threshold passes, before the effects pass; one lost in this tick's `while`s leaves at the next.
+    private bool Hold(World world, Events<TemplateZoneChanged> changes, Own own, Entity entity, bool leave)
     {
         if (own.Held < 0)
             return true; // from load: always
@@ -156,7 +159,7 @@ internal sealed class TypeStats
         var started = world.Get<StatEvery>(entity, own.Stat).Value != 0;
         if (!TraitBits.Test(_live, own.Held))
         {
-            if (started)
+            if (started && leave)
             {
                 Leave(world, changes, own, entity);
                 world.Set(entity, own.Stat, new StatEvery());
@@ -207,6 +210,21 @@ internal sealed class TypeStats
         world.Set(entity, own.Stat, new StatFlat { Value = flat });
         world.Set(entity, own.Stat, new StatPercent { Value = percent });
         return (value[0], flat, percent, low, high);
+    }
+
+    /// <summary>
+    /// True when the companion at <paramref name="companion"/> holds <paramref name="stat"/> as its
+    /// own now (decision 338): from load, or gained in play and started.
+    /// </summary>
+    public bool Owns(World world, int companion, Entity stat)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        foreach (var own in _data.Stats)
+        {
+            if (own.Companion == companion && own.Stat == stat)
+                return own.Held < 0 || world.Get<StatEvery>(_data.Companions[companion], stat).Value != 0;
+        }
+        return false;
     }
 
     // Its zone left with its trait: none, the change published.

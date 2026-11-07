@@ -874,13 +874,36 @@ public sealed class TraitShape<T> : TraitShape
 /// </summary>
 public sealed class DataShapes
 {
-    /// <summary>The sections and traits of one assembly; built by generated code.</summary>
+    /// <summary>The sections, traits, effects' forms and events of one assembly; built by generated code.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public DataShapes(IReadOnlyList<SectionShape> sections, IReadOnlyList<TraitShape> traits)
+    public DataShapes(
+        IReadOnlyList<SectionShape> sections,
+        IReadOnlyList<TraitShape> traits,
+        IReadOnlyList<EffectShape>? effects = null,
+        IReadOnlyList<HookEventShape>? events = null
+    )
     {
         Sections = sections;
         TraitShapes = traits;
+        Effects = effects ?? [];
+        Events = events ?? [];
     }
+
+    /// <summary>The effects' forms (decision 341), by verb then struct once combined.</summary>
+    public IReadOnlyList<EffectShape> Effects { get; }
+
+    /// <summary>The events hooks answer (decision 342), by name once combined; Loum's zone events aren't listed.</summary>
+    public IReadOnlyList<HookEventShape> Events { get; }
+
+    /// <summary>The shape of <typeparamref name="T"/>, for the generated list.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static EffectShape Effect<T>()
+        where T : struct, IEffectData<T> => T.Shape;
+
+    /// <summary>The event <paramref name="name"/>, published as <typeparamref name="T"/>, for the generated list.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static HookEventShape Event<T>(string name)
+        where T : unmanaged, IHookEvent => new HookEventShape<T>(name);
 
     /// <summary>The sections, in order of their keys once combined.</summary>
     public IReadOnlyList<SectionShape> Sections { get; }
@@ -906,6 +929,20 @@ public sealed class DataShapes
     {
         List<SectionShape> sections = [.. parts.AsValueEnumerable().SelectMany(part => part.Sections)];
         List<TraitShape> traits = [.. parts.AsValueEnumerable().SelectMany(part => part.TraitShapes)];
+        List<EffectShape> effects = [.. parts.AsValueEnumerable().SelectMany(part => part.Effects)];
+        List<HookEventShape> events = [.. parts.AsValueEnumerable().SelectMany(part => part.Events)];
+        effects.Sort(
+            static (a, b) =>
+                string.CompareOrdinal(a.Verb, b.Verb) is var order and not 0
+                    ? order
+                    : string.CompareOrdinal(a.Type.FullName, b.Type.FullName)
+        );
+        events.Sort(
+            static (a, b) =>
+                string.CompareOrdinal(a.Name, b.Name) is var order and not 0
+                    ? order
+                    : string.CompareOrdinal(a.Type.FullName, b.Type.FullName)
+        );
         // By key, then type: two declarations of one key are named in the same order every time (D5).
         sections.Sort(
             static (a, b) =>
@@ -956,6 +993,49 @@ public sealed class DataShapes
             }
         }
 
-        return new DataShapes(sections, traits);
+        for (var i = 1; i < events.Count; i++)
+        {
+            if (events[i].Name == events[i - 1].Name)
+            {
+                throw new ArgumentException(
+                    $"The event `{events[i].Name}` is declared by both {events[i - 1].Type} and {events[i].Type}: declare each name once.",
+                    nameof(parts)
+                );
+            }
+        }
+        // Decision 341: a verb's forms are told apart by their fields: two that some keys would both
+        // match, each one's required fields all among the other's, can't be.
+        for (var i = 0; i < effects.Count; i++)
+        {
+            for (var j = i + 1; j < effects.Count && effects[j].Verb == effects[i].Verb; j++)
+            {
+                if (Overlap(effects[i], effects[j]) && Overlap(effects[j], effects[i]))
+                {
+                    throw new ArgumentException(
+                        $"`{effects[i].Verb}`'s forms {effects[i].Type} and {effects[j].Type} take the same fields: the loader couldn't tell them apart (decision 341).",
+                        nameof(parts)
+                    );
+                }
+            }
+        }
+        return new DataShapes(sections, traits, effects, events);
+    }
+
+    // True when every required field of `form` is a field of `other`.
+    private static bool Overlap(EffectShape form, EffectShape other)
+    {
+        foreach (var field in form.Fields)
+        {
+            if (
+                field.Required
+                && !field
+                    .Names.AsValueEnumerable()
+                    .Any(n => other.Fields.AsValueEnumerable().Any(f => f.Names.AsValueEnumerable().Contains(n)))
+            )
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }

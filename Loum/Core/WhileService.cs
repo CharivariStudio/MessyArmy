@@ -247,6 +247,18 @@ internal sealed class WhileService : ISystem, IPartJob
     /// </summary>
     public IReadOnlyList<Entity> Stats { get; }
 
+    /// <summary>
+    /// A unit's traits made whole from their sources (decision 175's rule), as its next visit here
+    /// makes them: each zone's trait in <paramref name="traits"/> with what the zone includes, then
+    /// what each <c>while</c> in <paramref name="holds"/> grants. For the effects pass, which runs
+    /// before this service writes a zone's includes (decisions 252 and 339).
+    /// </summary>
+    /// <param name="traits">The unit's own bits, <see cref="TraitBits.Own"/>'s words.</param>
+    /// <param name="holds">Its <c>while</c>s holding, <see cref="TraitBits.Holds"/>'s words.</param>
+    /// <param name="into">Its bits made whole, as many words as <paramref name="traits"/>.</param>
+    internal void Whole(ReadOnlySpan<ulong> traits, ReadOnlySpan<ulong> holds, Span<ulong> into) =>
+        _evaluation.Whole(traits, holds, into);
+
     public void Run(in Tick tick)
     {
         var spawned = _world.Spawned != _seen;
@@ -871,7 +883,7 @@ internal sealed class WhileService : ISystem, IPartJob
             var next = scratch.Slice(words, unit.Traits.Length);
             if (_includes)
             {
-                Whole(unit, next);
+                Whole(unit.Traits, unit.Holds, next);
                 next.CopyTo(unit.Traits); // a zone's includes come with it, this tick
             }
             if (!TraitBits.Test(unit.Seen, _bits.TraitCount))
@@ -914,7 +926,7 @@ internal sealed class WhileService : ISystem, IPartJob
             if (!changed)
                 return false;
 
-            Whole(unit, next);
+            Whole(unit.Traits, unit.Holds, next);
             for (var w = 0; w < next.Length; w++)
             {
                 if (((next[w] ^ unit.Traits[w]) & _read[w]) != 0)
@@ -948,23 +960,23 @@ internal sealed class WhileService : ISystem, IPartJob
             return flipped;
         }
 
-        // The unit's bits from their sources: each zone's trait it's in with what it includes, then
+        // A unit's bits from their sources: each zone's trait it's in with what it includes, then
         // what every holding `while` grants. Anything else is dropped (effects will be a source of
         // their own, decision 215).
-        private void Whole(Unit unit, Span<ulong> next)
+        internal void Whole(ReadOnlySpan<ulong> traits, ReadOnlySpan<ulong> holds, Span<ulong> next)
         {
             var own = next.Length;
             next.Clear();
             for (var w = 0; w < own; w++)
             {
-                for (var zones = unit.Traits[w] & _zones[w]; zones != 0; zones &= zones - 1)
+                for (var zones = traits[w] & _zones[w]; zones != 0; zones &= zones - 1)
                 {
                     var reach = _reach.AsSpan(((w << 6) + BitOperations.TrailingZeroCount(zones)) * own, own);
                     for (var r = 0; r < own; r++)
                         next[r] |= reach[r];
                 }
             }
-            for (var slot = TraitBits.Next(unit.Holds, 0); slot >= 0; slot = TraitBits.Next(unit.Holds, slot + 1))
+            for (var slot = TraitBits.Next(holds, 0); slot >= 0; slot = TraitBits.Next(holds, slot + 1))
             {
                 var granted = _granted.AsSpan(slot * own, own);
                 for (var w = 0; w < own; w++)

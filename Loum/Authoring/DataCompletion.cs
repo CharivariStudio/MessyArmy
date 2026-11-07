@@ -200,6 +200,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 }
                 foreach (var key in BlockKeys)
                     items.Add(Keyword(key, BlockKeyDetail(key)));
+                items.AddRange(HookKeys("once on the type (decision 271)"));
             }
             else if (valueOf == DataReader.Include)
             {
@@ -215,6 +216,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             case DataReader.While:
                 While(rest[1..], valueOf, items);
                 return;
+        }
+        if (rest[0].StartsWith(Hook.Prefix, StringComparison.Ordinal))
+        {
+            Effects(rest[1..], valueOf, items);
+            return;
         }
         if (Trait(rest[0]) is { ReadInShared: true } shape)
             TraitFields(shape, rest[1..], valueOf, items);
@@ -282,7 +288,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             if (rest.Length > 2 && rest[2] == StatData.FieldName(nameof(StatData.Zones)))
             {
                 if (rest.Length > 3)
-                    Block(rest[4..], valueOf, null, [StatData.From, DataReader.Look], items, tunes: null);
+                    Block(rest[4..], valueOf, null, [StatData.From, DataReader.Look], items, tunes: null, zone: true);
                 return;
             }
             if (rest.Length > 1)
@@ -295,14 +301,16 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
     // A block of traits: an entry's `traits:`, a named trait, a zone. `on` is the section the traits
     // must be declared on (decision 95); null where any trait goes (a named trait, a zone). Every
     // named trait's stat may be tuned there (decision 283) but `tunes`, the trait being written,
-    // which writes its own; none in a zone (null), which holds no stat.
+    // which writes its own; none in a zone (null), which holds no stat. A zone's hooks fire on
+    // units only (decision 343), said by `zone`.
     private void Block(
         string[] rest,
         string? valueOf,
         Type? on,
         string[] extras,
         List<CompletionItem> items,
-        string? tunes = ""
+        string? tunes = "",
+        bool zone = false
     )
     {
         if (rest.Length == 0)
@@ -318,6 +326,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 }
                 foreach (var key in BlockKeys)
                     items.Add(Keyword(key, BlockKeyDetail(key)));
+                items.AddRange(HookKeys(zone ? ZoneHooks : "on each unit holding it (decision 271)"));
                 foreach (var key in extras)
                     items.Add(Keyword(key, ExtraDetail(key)));
                 // Decision 283: a level tunes a named trait's stats by the trait's name.
@@ -341,6 +350,11 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             case DataReader.While:
                 While(rest[1..], valueOf, items);
                 return;
+        }
+        if (rest[0].StartsWith(Hook.Prefix, StringComparison.Ordinal))
+        {
+            Effects(rest[1..], valueOf, items);
+            return;
         }
         if (index.StatsOf(rest[0]).AsValueEnumerable().Any())
         {
@@ -393,6 +407,60 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
             fields = fields[1..];
         }
         Fields(shape.Type, shape.Fields, fields, valueOf, items);
+    }
+
+    // Decision 343: whom a zone's own hooks fire on, said where they're written.
+    private const string ZoneHooks =
+        "on each unit holding it, never on a type whose average or own stat enters it: a type's are written in its `shared` block (decision 343)";
+
+    // Decisions 339 and 342: a hook for each zone's entering and leaving, and each declared event.
+    private List<CompletionItem> HookKeys(string fires)
+    {
+        var items = new List<CompletionItem>();
+        foreach (var zone in index.Zones)
+        {
+            items.Add(Keyword($"{Hook.Prefix}{Hook.Enter}{zone}", $"effects run on entering `{zone}`, {fires}"));
+            items.Add(Keyword($"{Hook.Prefix}{Hook.Exit}{zone}", $"effects run on leaving `{zone}`, {fires}"));
+        }
+        foreach (var declared in shapes.Events)
+            items.Add(Keyword($"{Hook.Prefix}{declared.Name}", $"effects run when `{declared.Name}` happens, {fires}"));
+        return items;
+    }
+
+    // A hook's effects (decision 341): each a verb, then the fields of its forms with `scope` and `chance`.
+    private void Effects(string[] rest, string? valueOf, List<CompletionItem> items)
+    {
+        if (rest.Length == 0)
+        {
+            if (valueOf is null)
+            {
+                foreach (var verb in shapes.Effects.AsValueEnumerable().Select(static e => e.Verb).Distinct())
+                {
+                    var listed = shapes
+                        .Effects.AsValueEnumerable()
+                        .Where(e => e.Verb == verb)
+                        .Select(static e => e.Form)
+                        .JoinToString(", ");
+                    items.Add(Keyword(verb, $"an effect: {listed}"));
+                }
+            }
+            return;
+        }
+        EffectShape[] forms = [.. shapes.Effects.AsValueEnumerable().Where(e => e.Verb == rest[0])];
+        if (forms.Length == 0)
+            return;
+        if (rest.Length == 1 && valueOf is null)
+        {
+            items.Add(Keyword(EffectShape.Scope, "where it applies: `self` by default (decision 338)"));
+            items.Add(Keyword(EffectShape.Chance, "how often it happens, a whole percent (decision 340)"));
+        }
+        if (rest.Length == 1 && valueOf == EffectShape.Scope)
+        {
+            items.AddRange(Scopes());
+            return;
+        }
+        foreach (var form in forms)
+            Fields(form.Type, form.Fields, rest[1..], valueOf, items);
     }
 
     private void While(string[] rest, string? valueOf, List<CompletionItem> items)

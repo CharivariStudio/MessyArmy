@@ -152,6 +152,23 @@ public static class Field
     )
         where T : struct => new RateField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
 
+    /// <summary>
+    /// An <see cref="Values.Amount"/> in <paramref name="kind"/>: a number, or <c>{ min, max }</c> drawn
+    /// each time (decision 340), each bounded.
+    /// </summary>
+    public static FieldShape<T> Amount<T>(
+        string name,
+        string member,
+        UnitKind kind,
+        bool required,
+        long min,
+        long max,
+        bool exclusive,
+        Setter<T, Amount> set,
+        Getter<T, Amount?> get
+    )
+        where T : struct => new AmountField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
+
     /// <summary>An id of an entry of <typeparamref name="TTarget"/>'s section (decision 92).</summary>
     public static FieldShape<T> Id<T, TTarget>(
         string name,
@@ -443,6 +460,84 @@ internal sealed class RateField<T>(
         }
         if (amount is { } a && every is { } ticks)
             set(ref target, new Rate(a, ticks));
+    }
+}
+
+/// <summary>An amount: a number, or a range <c>{ min, max }</c> drawn each time it applies (decision 340).</summary>
+internal sealed class AmountField<T>(
+    string name,
+    string member,
+    UnitKind kind,
+    bool required,
+    Bounds bounds,
+    Setter<T, Amount> set,
+    Getter<T, Amount?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind =>
+        Bounded($"{DesignUnits.Describe(kind)}, or `{{ min, max }}` drawn each time", bounds);
+
+    internal override IReadOnlyList<string> SubKeys => ["min", "max"];
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is not { } amount)
+            return;
+        if (amount.Ranged)
+        {
+            dump.Line($"{path}.{Name}.min", dump.Value(amount.Min, kind));
+            dump.Line($"{path}.{Name}.max", dump.Value(amount.Max, kind));
+        }
+        else
+        {
+            dump.Line($"{path}.{Name}", dump.Value(amount.Min, kind));
+        }
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } amount
+            ? $"new global::Loum.Values.Amount({ContentCode.Long(amount.Min)}, {ContentCode.Long(amount.Max)})"
+            : null;
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataMap map)
+        {
+            if (reader.Number(Name, value, kind, bounds) is { } number)
+                set(ref target, global::Loum.Values.Amount.Of(number));
+            return;
+        }
+        reader.ReportUnknown(map, ["min", "max"], reader.Subject);
+        long? min = null,
+            max = null;
+        if (map.Get("min") is { } minNode)
+            min = reader.Number("min", minNode, kind, bounds);
+        else
+            reader.Diagnostics.Error(key.Range, $"`{Name}` as a range needs `min`: `{{ min: 3, max: 6 }}`.");
+        if (map.Get("max") is { } maxNode)
+            max = reader.Number("max", maxNode, kind, bounds);
+        else
+            reader.Diagnostics.Error(key.Range, $"`{Name}` as a range needs `max`: `{{ min: 3, max: 6 }}`.");
+        if (min is not { } low || max is not { } high)
+            return;
+        if (high < low)
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` runs from `min` to `max`: its `max`, {DesignUnits.Format(high, kind, reader.TicksPerSecond ?? 1)}, is below its `min`, {DesignUnits.Format(low, kind, reader.TicksPerSecond ?? 1)}."
+            );
+            return;
+        }
+        set(ref target, new Amount(low, high));
     }
 }
 

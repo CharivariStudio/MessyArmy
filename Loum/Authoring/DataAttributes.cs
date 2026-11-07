@@ -42,6 +42,33 @@ public sealed class SectionDataAttribute(string key) : Attribute
 }
 
 /// <summary>
+/// Declares one form of an effect (decision 341), an item of a hook's list (<c>on_enter_starving:
+/// [ add: { stat: happiness.value, amount: -10 } ]</c>), as the struct its fields are read into.
+/// A verb may have several forms, each a struct of its own: the loader picks the one whose required
+/// fields are written. <c>scope</c> and <c>chance</c> are every effect's, Loum's, never a field here.
+/// </summary>
+/// <param name="verb">The effect's verb in the data, in snake_case: <c>add</c>, <c>drop</c>.</param>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class EffectDataAttribute(string verb) : Attribute
+{
+    /// <summary>The effect's verb in the data.</summary>
+    public string Verb { get; } = verb;
+}
+
+/// <summary>
+/// Declares an event hooks answer (decision 342): a struct the sim publishes, whose subject the
+/// hooks of <c>on_&lt;name&gt;</c> fire on. Loum's zone events give <c>enter_&lt;zone&gt;</c> and
+/// <c>exit_&lt;zone&gt;</c>; a game declares its own with the system raising them.
+/// </summary>
+/// <param name="name">The event's name in the data, in snake_case, written <c>on_&lt;name&gt;</c>: <c>die</c>.</param>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class HookEventAttribute(string name) : Attribute
+{
+    /// <summary>The event's name in the data.</summary>
+    public string Name { get; } = name;
+}
+
+/// <summary>
 /// Declares a trait, a key under an entry's <c>traits:</c> (<c>needs:</c>), as the struct its value
 /// is read into (decision 88), named after it, <c>needs</c> → <c>NeedData</c> (decision 91).
 /// </summary>

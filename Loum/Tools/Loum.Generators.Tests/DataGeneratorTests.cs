@@ -110,6 +110,52 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decisions 340 to 342: two forms of one verb told apart by their fields, an amount, and a
+    // declared event listed with its name.
+    private const string EffectShapes = """
+        using Loum.Authoring;
+        using Loum.Ecs;
+        using Loum.Values;
+        namespace Game.Rules;
+        [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; }
+        [EffectData("drop")] public partial struct DropAmount { public Stat Stat; [Count(Min = 0)] public Amount Amount; }
+        [EffectData("drop")] public partial struct DropAll { public Stat Stat; public bool All; }
+        [HookEvent("crumble")] public readonly record struct Crumbled(Entity Thing) : IHookEvent { public Entity Subject => Thing; }
+        """;
+
+    [Fact]
+    public Task Effects_forms_and_declared_events_are_generated() =>
+        Verify(Generate.Run(new DataGenerator(), EffectShapes));
+
+    [Fact]
+    public void Effects_forms_and_declared_events_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            EffectShapes
+        );
+
+        Assert.Equal(6, files); // two forms, the section, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    // Decisions 341 and 342: an effect's field taking every effect's key, an event not saying its
+    // subject, an event named as a zone's, an event holding a managed field.
+    private const string BrokenEffects = """
+        using Loum.Authoring;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        [SectionData("map_objects", Spawns = true)] public partial struct MapObjectEntry { public TraitBlock Traits; }
+        [EffectData("drop")] public partial struct DropAt { public Stat Stat; public bool? Scope; }
+        [HookEvent("crumble")] public readonly record struct Crumbled(Entity Thing);
+        [HookEvent("enter_ruin")] public readonly record struct Ruined(Entity Thing) : IHookEvent { public Entity Subject => Thing; }
+        [HookEvent("chat")] public readonly record struct Chatted(Entity Thing, string Line) : IHookEvent { public Entity Subject => Thing; }
+        """;
+
+    [Fact]
+    public Task Each_broken_rule_of_an_effect_or_an_event_is_an_error_on_it() =>
+        Verify(Generate.Run(new DataGenerator(), BrokenEffects));
+
     // Decisions 315, 316 and 327: an entry's shared block beside its traits, each sharing a trait
     // can say, an enum field read by its members' names, a line's required stat.
     private const string SharedShapes = """

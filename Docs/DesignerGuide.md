@@ -137,9 +137,9 @@ game knows from its code (`mobile`, `builder`), or a named trait written in the 
       include: [ hunger ]              # a named trait, here a need (below)
 ```
 
-A host has at most one of each trait. Keys starting with `on_` (`on_die`, `on_shit`,
-`on_faction_enter_furious`) are events: a list of effects that run when it happens. Never write a
-bare `on:` key: YAML reads it as `true`.
+A host has at most one of each trait. Keys starting with `on_` (`on_enter_starving`, `on_die`)
+are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).
+Never write a bare `on:` key: YAML reads it as `true`.
 
 ### Named traits and `include`
 
@@ -499,7 +499,7 @@ While the skeletons are furious on average, the faction holds `fear`, and every 
   | a condition with a scope (`scope: faction`) | each unit reads the faction | the type reads it once: the same |
   | a `while` reading a zone (`has: starving`) | each unit's own hunger | the faction's hunger average: a group's starving, and with no `average` of hunger it's left out, with a warning |
   | its own stats (`morale`) | one per unit | one for the type, its own (below) |
-  | an event (`on_enter_...`) | fires per unit | fires once for the type (not in the game yet) |
+  | a hook (`on_enter_...`) | fires per unit, on its own zone | fires once for the type, on the type's zone |
 
   So `shared` is the faster way when a part doesn't depend on each unit (the first two rows), and
   the group's version when it does: write a trait in `traits:` for each unit to react on its own.
@@ -509,7 +509,7 @@ While the skeletons are furious on average, the faction holds `fear`, and every 
   happiness.value, flat: 5 } ] }` gives every goblin +5, their average rising with them. On a stat
   the type has as its own, it moves the type's instead (below). One on a stat neither the type nor
   a unit below holds is left out, with a warning.
-- **Not in the game yet, in `shared`:** events (`on_...`); a `while` granting to another `scope`:
+- **Not in the game yet, in `shared`:** a `while` granting to another `scope`:
   read and checked, never holding; a trait the game says acts on each unit only, inside a trait
   you include in `shared` (`needs`): a warning, the include left out (include it in `traits:`);
   another trait the game hasn't said yet: listed as not implemented.
@@ -569,6 +569,72 @@ units:
   where it's shown: the average orc's own replaces; in a grunt's list, orc's tune and orc's
   modifiers on morale. `run --template factions.orc` shows its value and zone (`own
   morale.value, 66`).
+
+### Hooks and effects: what happens when
+
+A hook is a key starting with `on_`, holding a list of effects run once, in order, when its event
+happens to whoever holds it:
+
+```yaml
+units:
+  types:
+    goblin:
+      traits:
+        on_enter_starving:                               # the famine scar
+          - add: { stat: happiness.value, amount: -10 }   # happiness drops by 10, once
+```
+
+- **Zone events.** Every zone gives two: `on_enter_<zone>` when the subject is now in the zone and
+  wasn't, `on_exit_<zone>` when it no longer is. Its first zone counts: a goblin spawned starving
+  gets its scar on its first tick. A zone lost counts too (a stat gone with its trait, a
+  faction's last goblin gone), so an `on_exit` can always undo what its `on_enter` did.
+- **In `traits` or in `shared`.** A hook in `traits` fires on each unit, on that unit's own zone; one
+  in `shared` fires once on the type, on the type's zone (its average's, or its own stat's).
+  Side by side, three goblins at 5, 8 and 60 happiness, furious from 0 to 10:
+
+  | | `traits: { on_enter_furious: [...] }` | `shared: { on_enter_furious: [...] }` |
+  |---|---|---|
+  | fires when | that goblin's own happiness turns furious | the faction's average turns furious |
+  | here | the goblins at 5 and 8, each at its own moment | nothing: the average is 24 |
+  | meaning | a goblin reacting to its own state | the group reacting to the group's |
+
+- **In a zone's own definition.** A hook written in the zone itself, `zones: { furious: { from: 0,
+  on_enter_furious: [...] } }`, is every unit's that holds the stat: it fires on each unit entering
+  the zone, never on a faction whose average enters it. A faction's reaction goes in its `shared`
+  block, so one line never hits a goblin twice (once for its own entry, once from its faction's).
+  The editor's hover on such a hook says so. A zone hook on a stat only factions hold, no unit
+  having it, can never fire: it's left out with a warning naming the faction to write it in.
+- **What a `while` gives comes after.** Hooks run before the `while`s react, so a trait a `while`
+  gives with the event doesn't hear it, and one it takes away with the event still does. With
+  `while: [ { when: { has: furious }, grants: { include: [ riot ] } } ]`, `riot`'s
+  `on_exit_furious` fires each time the goblin calms down, but its `on_enter_furious` never does:
+  it's left out with a warning. Write that reaction beside the `while` (the goblin's `traits`) or
+  in the zone `furious`. A zone's own `include` is different: it comes with the zone, in time for
+  its `on_enter`.
+- **Hooks add up.** Every trait the subject holds fires its own: its family's, its faction's, its
+  own entry's and the named traits it includes, all of them. A nearer one never replaces another,
+  as fields do.
+- **`add: { stat, amount }`** changes the stat's current value once, within its limits; it then
+  moves on its own (decay, modifiers). `amount` is a number, or a range drawn each time:
+  `amount: { min: -12, max: -8 }`.
+- **`scope`** says where it applies: `self` (the default), `type`, `faction`, `family`, or one
+  template, `factions.elf`. At a type (a `shared` hook, or `scope: faction`), it changes the stat
+  where it lives: the type's own stat if it has one, else every unit below once. That's how a
+  request's outcome reaches a whole faction: `faction_wish`'s `on_success: [ add: { stat:
+  happiness.value, amount: 15 } ]` gives every goblin of it +15. An average is never written: its
+  units move and it follows. A stat nothing it applies to holds is left out, with a warning.
+- **`chance`**, a whole percent: the effect only happens that often, `add: { stat: joy.value,
+  amount: -5, chance: 50 }`. Each subject draws its own, every time, so a goblin's luck doesn't
+  depend on the others, and a line you add elsewhere doesn't change it.
+- **Not in the game yet:** the game's own events (`on_die`, `on_shit`, `on_harvested`, ...) and its
+  verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented. Adding
+  and removing named traits (`add: { traits: [riot] }`, `remove`) comes next; a permanent modifier
+  (`add: { stat: happiness.value.max, flat: -1 }`) after: read and checked, listed as not
+  implemented for now.
+- `traits units.goblin` lists each hook with its effects below it; a level above's `shared` hook
+  is marked `replaced`, since it fires on that type, not on the goblin. `run --events` lists each
+  effect that applied, after the tick's zone changes: `tick 1  unit 1  add: { stat:
+  happiness.value, amount: -10 }  -10`.
 
 ### Walkthrough: add a new unit
 

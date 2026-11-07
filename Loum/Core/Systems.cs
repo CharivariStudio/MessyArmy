@@ -91,6 +91,16 @@ public sealed class SystemSetup
     public string? CompanionName(Entity companion) => _content.CompanionName(companion);
 
     /// <summary>
+    /// An effect as the data writes it, by its number in an <see cref="EffectApplied"/>:
+    /// <c>add: { stat: happiness.value, amount: -10 }</c> (decision 325's text).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
+    public string EffectText(int effect) =>
+        _content.Hooks is { } hooks && effect >= 0 && effect < hooks.Effects.Length
+            ? hooks.Effects[effect].Text
+            : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
+
+    /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
     /// <see cref="ZoneChanged"/>: made at setup, read in <c>Run</c>, it sees what's published from
     /// now on, each event once.
@@ -98,4 +108,25 @@ public sealed class SystemSetup
     /// <exception cref="InvalidOperationException">The sim has no events of that kind.</exception>
     public EventReader<T> Events<T>()
         where T : unmanaged => _events.Of<T>().Reader();
+
+    /// <summary>
+    /// What raises a declared event (decision 342), <typeparamref name="T"/> marked
+    /// <c>[HookEvent]</c>: made at setup, published in <c>Run</c>, its hooks fired on its subject
+    /// by the effects pass in the same tick.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The event isn't declared in the data's game.</exception>
+    public EventPublisher<T> Publisher<T>()
+        where T : unmanaged, IHookEvent => new(_events.Of<T>());
+}
+
+/// <summary>Publishes a declared event (decision 342): its hooks fire on its subject this tick.</summary>
+public sealed class EventPublisher<T>
+    where T : unmanaged, IHookEvent
+{
+    private readonly Events<T> _stream;
+
+    internal EventPublisher(Events<T> stream) => _stream = stream;
+
+    /// <summary>Raises <paramref name="happened"/>, on the sim's thread.</summary>
+    public void Publish(in T happened) => _stream.Publish(happened);
 }

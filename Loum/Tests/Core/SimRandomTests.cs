@@ -116,4 +116,23 @@ public class SimRandomTests
 
         Assert.Equal(expected, ValueEnumerable.Range(0, 10).Select(_ => loaded.Next(1_000)).ToArray());
     }
+
+    [Theory]
+    [InlineData(42UL, 7UL, 5UL)]
+    [InlineData(1UL, 0UL, 0UL)]
+    [InlineData(ulong.MaxValue, 0x9E3779B97F4A7C15UL, 1UL << 40)]
+    public void A_block_is_the_words_a_stream_reads_there(ulong seed, ulong stream, ulong block)
+    {
+        // Decision 340: the stateless block is ChaCha8's, word for word what a stream of the pair gives.
+        var random = new SimRandom(seed, stream) { Position = (block, 0) };
+        var expected = new uint[16];
+        for (var i = 0; i < 16; i++)
+            expected[i] = random.NextUInt();
+        var words = new uint[16];
+
+        SimRandom.Block(seed, stream, block, words);
+
+        Assert.Equal(expected, words);
+        Assert.Throws<ArgumentException>(() => SimRandom.Block(seed, stream, block, new uint[15]));
+    }
 }

@@ -321,6 +321,12 @@ internal sealed class TraitsData
     public List<(int Trait, SourceRange At)> Includes { get; } = [];
 
     /// <summary>
+    /// Its hooks (decisions 248, 270 and 271), in the order written: this block's own, never merged
+    /// down a chain, each firing on whoever holds the block.
+    /// </summary>
+    public List<Hook> Hooks { get; } = [];
+
+    /// <summary>
     /// Its includes in the order they merged, once expanded (decision 298): what the trait tree
     /// lists them in, so its replaced marks match; null until then.
     /// </summary>

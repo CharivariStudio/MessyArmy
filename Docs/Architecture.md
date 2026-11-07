@@ -2102,6 +2102,12 @@ back into C# everywhere.
   their systems exist. Its user in `GD.yaml` is written with it (the next questions). Set aside:
   requests first (the director, offers and choices before any effect runs, a far larger step) and
   death first (health and something that kills, combat or `kill` itself, before its users run).
+  Built in e1-1a (decision 337): the zone events' hooks and the one-shot `add: { stat, amount }`,
+  on units and on types; a template's own events are `on_enter_<zone>` and `on_exit_<zone>` in its
+  `shared` block (decision 271), `on_faction_enter_<zone>` gone. A verb no form has yet (`leave`,
+  `kill`, `drop`, ...) is reported new by name, and a game's event no system declares yet (`on_die`,
+  `on_shit`) is reported new, its effects not read (decision 342). `add: { traits }` and `remove`
+  come with e1-1b, the permanent modifier with e1-2.
 - **An effect gives or takes named traits with `add` and `remove`, several at once** (decided
   2026-11-04, decision 249; e1's vocabulary). `add: { traits: [decree_of_iron, proud] }` gives the
   subject (or its `scope`) each named trait, until an effect takes it: `remove: { traits:
@@ -2138,6 +2144,11 @@ back into C# everywhere.
   scope: faction } ]`; a named trait `riot` drains joy faster (`needs.joy.decay` +50 %). Values
   are placeholders (TODO). Each of e1's three effects shows in `run`. Set aside: a one-shot `add`
   alone (the permanent modifier and the decree seen in tests only, against decision 147).
+  Built in e1-1a: the scar's one-shot is written on `units.goblin`, `on_enter_starving: [ add: {
+  stat: happiness.value, amount: -10 } ]` (stats named by their trait since decision 304), its
+  permanent part with e1-2 (decision 337). The factions' `on_faction_enter_furious` lines are now
+  `shared: { on_enter_furious: [...] }` (decision 271), their `kill` and `leave` reported new; the
+  riot comes with e1-1b.
 - **Effects run in the tick, after the threshold pass and before the `while` service** (decided
   2026-11-05, decision 252; e1). The threshold pass publishes the tick's zone events, units' and
   templates'; the effects pass then runs each event's hooks on the sim's thread, in the events'
@@ -2150,6 +2161,13 @@ back into C# everywhere.
   units and faction disagreeing at each flip, against decision 237) and events and effects settled
   in a loop within the tick (a threshold pass per turn, a limit, and a loader check for loops
   between events and effects).
+  Built in e1-1a: `EffectsSystem` runs between the second `ThresholdsSystem` and the while
+  service. It reads the tick's `ZoneChanged` (each unit's exit, then its enter), its
+  `TemplateZoneChanged`, then each declared event (decision 342), in their published order. A
+  type's own stat lost in the `while`s now leaves its zone at the next `TypeStats.Step`, no longer
+  in its settle step, so every zone event of a tick is published before the effects pass. Its
+  `on_exit` fires the tick after the loss either way: published after the pass, the event was read
+  by the next one. What an effect changes is a stat's own column: the next threshold pass zones it.
 - **A permanent modifier is a data trait per effect line, its repeats a count on its holders**
   (decided 2026-11-05, decision 253; e1, under decision 254). The bake knows every `add: Modifier`
   line of the data, so each is a hidden data trait, numbered at load as thresholds are (decision
@@ -2366,6 +2384,14 @@ back into C# everywhere.
   (`on_faction_enter_furious`) consult the template's own traits, never its units'. Set aside: its
   data's hooks only (a trait gained in play could never react) and its own entry's block only
   (nothing inherited, against `is` everywhere else).
+  Built in e1-1a: each block keeps its own hooks (`TraitsData.Hooks`), never merged down a chain,
+  so a family's, a faction's, a unit type's and a named trait's `on_enter_starving` all run. A
+  block's hooks are carried where its `while`s are (decision 216): a named trait's bit, an entry's
+  bit, a section block's bit, in each prefab's template words. `HookTable` holds, per event, a
+  mask of those carriers and each carrier's effects. A unit's hooks for an event are those its own
+  and template bits hold under the mask, in bit order: named traits (zones' among them), then the
+  chain's entries, then section blocks. A trait its type holds through `shared` isn't in a unit's
+  bits, so its hooks fire on the type (decision 331).
 - **A type's block says what is instanced and what is shared: `traits` and `shared`** (decided
   2026-11-05, decision 271; from e1-1's second question; amends decisions 197, 248 and 270). What
   an entry writes in `traits` is instanced: each unit of the type gets its own (its stats and
@@ -2383,6 +2409,12 @@ back into C# everywhere.
   `scope` with an `effects` list (a map form and a word for the list), and distinct zone names
   for averages (a second gauge per averaged stat, and the same question left for everything else
   a type shares).
+  Built in e1-1a: an `on_` key in `shared` is read as a hook (`DataReader.ReadShared`), fired by
+  the type's own `TemplateZoneChanged`, its average's zone or its own stat's (decision 334). A
+  type's hooks for an event are its section's `shared` block's, then its entry's, then those of
+  the named traits in its `Live` (`HookTable.HookSet.ByCompanion`, then its carriers). In a unit's
+  `traits` tree, a level above's `shared` hook is marked `, replaced`: it fires on that type, never
+  on the entry. `GD.yaml`'s four factions write theirs as `shared: { on_enter_furious }`.
 - **A type shares its traits with its units; its stats' zones stay its own** (decided 2026-11-05,
   decision 272; e1-0's first question; states decisions 238, 247 and 250 in decision 271's terms).
   Every instance holds its type's shared traits: those its `shared` block includes and those
@@ -3555,6 +3587,224 @@ back into C# everywhere.
   holder's template has a value of the stat (`GameData.CanRead`, `ValueOf`: "no level gives the
   `factions.orc` of any unit below `brute (families)` a value of `grit.value`, its own or an
   average of a stat with zones (decisions 330 and 336)").
+- **e1-1 is built in two steps, the permanent modifier with e1-2's stacks** (decided 2026-11-07,
+  decision 337; e1-1's third question; amends decision 309's split). e1-1a: the hooks read in
+  `traits` and `shared` (decisions 270 and 271), the effects pass between the thresholds and the
+  `while`s (decision 252), on units' and types' zone events at once, and the one-shot `add: {
+  stat, amount }` with `scope` and `chance`; `GD.yaml`'s `on_faction_enter_<zone>` hooks move into
+  their `shared` blocks as `on_enter_<zone>`, and the famine scar's one-shot change is written.
+  e1-1b: `add` and `remove` of named traits (decisions 249 and 250), on units and on types, what a
+  type gains passing down (decision 272), saved; the riot (decision 251). e1-2: what counts per
+  effect line, the permanent modifier `add: Modifier` (a data trait per line, decision 253) and the
+  stacks (decisions 264 and 265), with the scar's permanent part. Until e1-2 a named trait added
+  again is held once. Each reviewed, checked and committed on its own. Set aside: three steps (the
+  permanent modifier held once in e1-1c, then reopened in e1-2 for its count: one structure built
+  twice) and one step (the largest review yet).
+  Built in e1-1a: the hooks are read, bound and checked; the effects pass runs the one-shot on
+  units and types, its draws stateless (decisions 338 to 342). Loum declares the permanent
+  modifier's form already, `AddModifier`, so `add: { stat, flat }` is read and checked, reported new
+  until e1-2 (`EffectShape.Runs`, `EffectShape.Later`); the builder refuses a form not run yet, as
+  the loader leaves it out. `add: { traits }` and `remove` have no form yet: the first is an error
+  listing `add`'s forms, the second a verb reported new. `GD.yaml`: the four
+  `on_faction_enter_<zone>` hooks are in their factions' `shared` as `on_enter_<zone>`, their
+  `kill` and `leave` reported new, and `units.goblin` writes the scar's one-shot, `on_enter_starving:
+  [ add: { stat: happiness.value, amount: -10 } ]`; the header's events, `scope` and `chance` lines
+  follow decisions 338 to 340. Tested by `HooksTests` and `EffectShapeTests`; a tick where 1,000
+  units fire hooks, with a range, a chance and a faction-wide one-shot, allocates nothing once the
+  event buffers have grown (`AllocationTests`, 1 and 4 threads).
+- **A one-shot `add` aimed at a type changes its stat where it lives** (decided 2026-11-07, decision
+  338; e1-1a's first question; settles decision 271's "an effect writes it" against `GD.yaml`'s
+  header, keeping decision 312). `add: { stat, amount }` in a `shared` hook (its subject the type),
+  or with a type's `scope` (`scope: faction`), follows decision 332's rule for modifiers: the
+  type's own stat when it owns it (decision 288), `shared: { on_enter_furious: [ add: { stat:
+  morale.value, amount: 10 } ] }` raising the faction's morale once; else every unit below holding
+  the stat, once each, a level between owning it taking it instead of the units below that level.
+  An average is never written (decision 312): its units move and it follows. Its users are in
+  `GD.yaml` already: a `faction_wish`'s outcomes, its issuer a faction (`on_success: [ add: { stat:
+  happiness.value, amount: 15 } ]`, every goblin of it once), and `scope: camp` lines, which follow
+  the same rule once the camp exists. A stat neither the type nor a unit below can hold doesn't
+  bind (decision 281). The units below are reached on the event's tick, one pass over the type's
+  chunks: about a passing flip's cost (12.5 ms at 1M units on one thread), on that tick only.
+  `GD.yaml`'s header line "On a template or the camp, a stat change or a modifier applies to each
+  of its units" becomes: a stat change or a modifier acts where its stat lives, the template's own
+  stat or each of its units. A lasting change to every unit stays a trait the type holds
+  (decisions 272 and 332). Set aside: the type's own stat only (an average refused: the request
+  outcomes would have no form but a trait added and removed, a state for what is a reaction) and
+  each unit always (the header as written: a type's own stat out of an effect's reach).
+  Built in e1-1a: `EffectsSystem.AddAt`. At a type, its own stat when it owns it now
+  (`TypeStats.Owns`: from load, or gained in play and started), kept within its limits. Otherwise
+  every unit below holding the stat, through one query per stat a one-shot names (`HookTable.TypeStats`,
+  units only: `SimId`). Each unit type below whose chain has a level between owning the stat gives
+  it to the owner nearest the type on the way down (decision 332's rule: a line acts on the next
+  owner down, `EffectsSystem.Owner`), once however many unit types are below it. A unit's one-shot
+  keeps its value within its effective limits (`StatMin`, `StatMax`); a linked stat asleep on a
+  unit (decision 305) takes nothing. `EffectApplied` is published only when the effect reached a
+  holder of its stat. At load, a one-shot whose stat
+  nothing it applies to can reach is a warning, left out (`GameData.CanWrite`; its holders from
+  `HooksHolders`: a `shared` block's types, else the units holding the block and, for a named
+  trait, the types holding it through `shared`). A block nothing holds yet isn't judged: a trait
+  nothing includes is unused, not wrong; a form not run yet is left out of every block, held or
+  not. A stat that doesn't resolve leaves its effect out (decision 306's rule, `Effect.Unbind`).
+- **Every zone event fires its hooks, placements and losses included** (decided 2026-11-07, decision
+  339; e1-1a's second question). `on_enter_<zone>` fires whenever a subject is now in the zone and
+  wasn't: a change between zones, and a placement from no zone (a unit's first tick, decision 161;
+  a stat gained in play, decision 305; a type's average getting its first part, decision 239; a
+  type's own stat gained, decision 334). `on_exit_<zone>` fires whenever it no longer is: a change,
+  and a loss to no zone (a stat lost with its trait, a type's last part gone). The hooks follow
+  the zone events the sim already publishes, one to one, so `on_enter` and `on_exit` always pair
+  and an `on_exit` can undo its `on_enter`: a faction whose average starts furious riots from its
+  first tick, and its riot ends with `on_exit_furious` when its last goblin goes. Each unit placed
+  at spawn runs its `on_enter_<zone>`, one mask test per event, only a unit holding a trait with
+  that hook doing anything. Set aside: crossings between zones only (a goblin spawned starving
+  never scarred until it starves again, a riot outliving its faction) and placements firing,
+  losses not (half of each rule, the riot outliving its faction).
+  Built in e1-1a: a `ZoneChanged` fires its subject's `on_exit_<from>`, then its `on_enter_<to>`,
+  each side skipped at no zone; a `TemplateZoneChanged` does the same on the type. A unit's bits
+  are read as the `while` service makes them later in the tick (`WhileService.Whole`, decision
+  175's rule: each zone it's in with what the zone includes, then its holding `while`s' grants),
+  each side of a change in its own zone: an exit in the zone left, an enter in the zone entered,
+  whatever else that gauge did this tick (a unit placed, then moved by the decay, hears both);
+  its other gauges, and a declared event, as they are now. So a zone's own block's hooks fire too
+  (`zones: { starving: { on_exit_starving: [...] } }`), and a trait only the zone left includes
+  fires on that exit, never on the next zone's enter. A linked stat (decision 305) is awake when
+  its trait is stored, never from that view. A `while`'s grants are as its last evaluation left
+  them: a grant reacts after the event (decision 345). A type fires its `shared` hooks only
+  (decision 343).
+  A type's own
+  stat lost in the `while`s leaves its zone at the next `TypeStats.Step` rather than in its settle
+  step, so all of a tick's zone events come before the effects pass; its `on_exit` fires on the
+  same tick as before, the tick after the loss. The famine scar shows it in
+  `run --events`: a goblin spawned starving is scarred on its first tick.
+- **An effect's random draws are computed from the seed, its line, its subject and the tick**
+  (decided 2026-11-07, decision 340; e1-1a's third question; carries decision 62 to effects). An
+  effect's `chance` and a ranged `amount` (`{ min: 3, max: 6 }`) take no stream: each firing reads
+  one ChaCha8 block, the generator `SimRandom` already uses (decision 63), keyed from the sim's
+  seed, its stream from the effect line's key and the subject's (a unit's `SimId`, a type's entry),
+  its position from the tick; its words are the firing's draws, `chance` first, then each ranged
+  field in order. So a draw never depends on another: a line added or edited changes no other
+  line's draws, a unit spawned or events met in another order change no other subject's, and
+  effects could later run on workers unchanged. A save holds nothing for it. About 50 ns a firing
+  with a draw, none without. Set aside: one stream for the effects pass (decision 62 as is: any line
+  added shifting every later draw of the game, and the event order with it) and a stream per
+  effect line (stable across lines but not across subjects, one position per line to save).
+  Built in e1-1a: `SimRandom.Block(seed, stream, block, words)`, ChaCha8 as a pure function, the
+  same words a `SimRandom` of the pair reads at that block (tested against RandN's stream). An
+  effect line's key is `SimRandom.StreamOf` of its block's path, its event and its canonical dump
+  (decision 119, in sim units: what the line is, never how it's spaced or which units it's
+  written in), a twin by its count (`units.goblin.on_enter_starving/` then the line's dump, `#0`),
+  so a line added or edited, anywhere, changes no other line's draws; an edited line draws anew. A
+  firing's stream is that key xor its subject's (a unit's `SimId`, a type's entry name) times a
+  constant; it reads four blocks from tick × 4, each draw unbiased (Lemire's method with its
+  rejection, `EffectsSystem.Scaled`: `chance` from [0, 100), a range inclusive).
+- **An effect is declared as a word is, one struct per form** (decided 2026-11-07, decision 341;
+  e1-1a's fourth question; carries decision 320 to effects). `[EffectData("add")] public partial
+  struct AddAmount { StatPath Stat; Amount Amount; }` is `add: { stat, amount }`; e1-1b's
+  `add: { traits }` and e1-2's `add: { stat, flat }` are structs of their own under the same verb,
+  and a game's verbs (`drop`, `kill`, `leave`, `unlock`, `offer`) are its structs. Their field
+  lists are generated as a word's (decisions 88 to 103), each field typed and required unless
+  nullable. The loader picks a verb's form by the fields written, the one whose required fields
+  are all there; none or two is an error at the effect listing the verb's forms. `scope` and
+  `chance` are Loum's, read on every effect. Loum runs its own forms in the effects pass; a game's
+  form runs through a static method of its struct, as a word bakes through `Bake`, and one with
+  none is read, checked and reported new (decision 108's rule). Set aside: one struct per verb with
+  every form's fields nullable (which go together said only by its `Check`, every reader switching
+  on what's set, each new form reopening the verb).
+  Built in e1-1a: `[EffectData(verb)]` and `IEffectData<T>`, the generator writing an
+  `EffectShape<T>` as it writes a trait's shape (`DataShapes.Effects`); an effect's fields read as a
+  line's are (decision 318), a required stat naming nothing leaving it out. The generator refuses a
+  field named `scope` or `chance` (LOUM1228). `amount` is a field kind of its own,
+  `Loum.Values.Amount` (`Field.Amount`, with a unit attribute): a number, or `{ min, max }` drawn
+  each time. Loum's forms are `AddAmount` (`Stat Stat; [Decimal] Amount Amount`, the stat's value)
+  and `AddModifier` (`StatPath Stat; Choice<AmountKind, long> Amount`). The reader takes an effect as
+  a map of one key, its verb (`DataReader.ReadEffect`), takes out `scope` and `chance` (a whole
+  percent), and picks the form whose fields the rest are (`EffectShape.Matches`). Two forms of one
+  verb that some keys would both match (each one's required fields all among the other's) are
+  refused when the game's parts are combined (`DataShapes.Combine`). The builder refuses a form not
+  run yet, as the loader leaves it out. A verb no form has is
+  reported new with the closest verb. In the dump an effect is written under its hook
+  (`units.grunt.traits.on_enter_raging[0].add.stat`), baked as `builder.Effect(...)`, and the
+  `traits` tree shows it under its hook as written (`add: { stat: grit.value, amount: 10, chance:
+  50 }`). No game form runs yet: its static method comes with its first one.
+- **An event is a struct the sim publishes, declared with its name** (decided 2026-11-07, decision
+  342; e1-1a's fifth question). `[HookEvent("die")] public readonly record struct UnitDied(Entity
+  Unit) : IHookEvent { public Entity Subject => Unit; }` declares `on_die`; its system raises it as
+  any event is (`events.Publish(new UnitDied(unit))`, decision 149's events), and the effects pass
+  fires the hooks on its subject. Loum's zone events are its own: `ZoneChanged` and
+  `TemplateZoneChanged` give `enter_<zone>` and `exit_<zone>` for each zone of the data. What an
+  event carries is typed, for its effects to read with their systems (the eater of `eaten`, a
+  request's issuer). A hook naming no declared event is reported new with the closest one (an
+  unknown trait's rule), so a game declares its events with the systems raising them; the language
+  server completes every declared event. Set aside: names listed by the game and fired by string
+  (strings in code, nothing typed carried) and nothing declared (a typo of a game's event unseen,
+  no completion).
+  Built in e1-1a: `[HookEvent(name)]` on a struct implementing `IHookEvent`, listed by the
+  generator (`DataShapes.Events`, `HookEventShape<T>`); one not implementing it (LOUM1229), named
+  `enter_` or `exit_` (LOUM1230) or holding a managed field (LOUM1231) is refused. The sim makes each declared event's stream, and the
+  effects pass its reader, through `IHookEventVisitor`, with no reflection. A system raises one
+  with `SystemSetup.Publisher<T>()` (`EventPublisher<T>.Publish`), and its hooks fire on its subject
+  the same tick, a type's companion or a unit; a subject gone by then, or holding no traits (a
+  building), fires none. The reader binds `on_<name>` to a declared event at
+  once, and a zone's `enter_`/`exit_` once every zone is known (`GameData.BindHooks`). An
+  undeclared one is reported new, its effects not read, with the closest declared event; one naming
+  no zone is reported new with the closest zone. The builder makes hooks bound (`OnEnter`, `OnExit`,
+  `On<TEvent>`), and `Build` refuses a zone hook on a trait that is no zone. The effects pass
+  publishes `EffectApplied` (subject, unit id, effect number, amount); `SystemSetup.EffectText`
+  gives an effect as written, and `run --events` lists each one after the tick's zone changes
+  (`tick 1  unit 1  add: { stat: happiness.value, amount: -10 }  -10`). The language server
+  completes `on_enter_<zone>`, `on_exit_<zone>` and the declared events in a block and in `shared`,
+  a hook's verbs, and a verb's fields with `scope` and `chance`. A hook in a `while`'s grant is
+  refused by the grant's own rule (decision 154). The test game declares `on_poke`.
+- **A zone's own hooks fire on the units entering it, never on a type** (decided 2026-11-07,
+  decision 343; e1-1a's sixth question; narrows decision 339 for types, keeping decisions 271 and
+  338). The hooks written in a zone's own definition (`zones: { furious: { from: 0,
+  on_enter_furious: [...] } }`), and those of the traits it includes, fire on each unit whose stat
+  enters or leaves the zone. A type whose average or own stat enters it fires only its `shared`
+  blocks' hooks and those of the named traits it holds through `shared` (decision 331), written
+  for it: `shared: { on_enter_furious: [...] }`. A stat's zones are shared by every unit holding
+  the stat, and decision 271 gives a type a block of its own for its reactions; fired on the type
+  too, one hook would reach each unit twice, once for its own entry and once from its type's
+  average through decision 338 (each grunt +5 for entering `raging`, +5 again from orc's average
+  entering it). Set aside: units and types both (a type's reaction written in the zone definitions
+  of every stat it averages, a unit hit twice by one line).
+  Built in e1-1a: `EffectsSystem.FireType` holds no zone; the loader judged a zone's own block over
+  the units already (`GameData.HooksHolders`).
+- **A zone's own hook that can never fire is a warning; one that fires says whom, where it's written**
+  (decided 2026-11-07, decision 344; e1-1a's seventh question; with decision 343). A zone's own
+  hook on a stat no unit holds, the stat owned by types only (decision 334), can never fire: it's a
+  warning at the hook, left out (decision 281), naming the types whose `shared` block it belongs
+  in (`on_enter_rich`: no unit holds `wealth.value` ... Write it in the `shared` block of `goblin
+  (factions)`). One that fires, on a stat a type also averages or owns, is legitimate (the famine
+  scar), so the language server says it where it's written: the completion and hover of a hook key
+  in a zone's definition read "on each unit holding it, never on a type whose average or own stat
+  enters it: a type's are written in its `shared` block". Set aside: a warning on every zone hook
+  on a stat a type averages (most zone hooks, the legitimate ones among them; a data warning fails
+  a Release build, so noise the team learns to ignore) and the guide only (a hook that can never
+  fire silent).
+  Built in e1-1a: `GameData.OnlyTypesHold`, run by `BindHooks` on a zone's own block: when no unit
+  (`Holders`: every unit, a zone being gainable anywhere) holds the zone's stat, from its data or
+  in play (`HoldsStat`), and some type owns it (`OwnsStat`), each of the block's hooks is a warning
+  and left out. A stat nothing holds isn't judged: unused, not wrong (decision 292's rule).
+  `DataCompletion.ZoneHooks` is the zone's hook keys' text. Tested by `HooksTests` and
+  `LanguageServerTests`.
+- **A `while`'s grant reacts after the event; a hook that can never fire because of it is a
+  warning** (decided 2026-11-07, decision 345; e1-1a's eighth question; keeps decision 252's
+  order). The effects pass runs before the `while`s, so a trait a `while` gains with the event
+  doesn't hear it, and one it loses with the event still does: with `while: [ { when: { has:
+  furious }, grants: { include: [ riot ] } } ]`, `riot`'s `on_exit_furious` fires each time the
+  goblin leaves furious, its `on_enter_furious` only when something else gave it `riot` first. A
+  zone's includes are the zone's own and follow it exactly (decision 339). e1-1b's `add: { traits
+  }` follows the same order: what reacts to an event comes after its hooks. Where it's provable,
+  the hook is a warning, left out (decision 281): a named trait's `on_enter_<zone>`, the trait
+  coming only from `while`s needing that zone (`has: <zone>` on the subject, alone or in an
+  `all`, or in each of an `any`'s parts) and from nothing else (no chain's include, no zone's, no
+  type's `shared`); the warning names those `while`s' blocks and the zone as where to write it.
+  Set aside: re-evaluating the subject's `while`s in the event's view before its hooks (a second
+  evaluation per event, decision 223's chain settling copied out of the `while` service: two
+  places for one rule) and the order said only (a line that silently never fires).
+  Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run by `BindHooks` on each named
+  trait's own block: a `while` not evaluated yet (a grant to another receiver, decision 242) or
+  not needing the zone, any other source, or a type holding the trait through `shared` leaves the
+  hook alone. Tested by `HooksTests`.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

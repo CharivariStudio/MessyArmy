@@ -1,0 +1,80 @@
+using Loum.Authoring;
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// The data's hooks as the effects pass reads them (decisions 248, 270, 271 and 339 to 342),
+/// built with the sim. Each event answered somewhere has a <see cref="HookSet"/>: the carriers of
+/// its hooks a unit may hold, one bit each where its <c>while</c>s are carried (a named trait's
+/// bit, an entry's, a section block's: decision 216), and each type's own, its <c>shared</c>
+/// blocks', by companion. A unit's hooks for an event are those of its own and template bits under
+/// the mask; a type's, its <c>shared</c> blocks' then those of the named traits it holds through
+/// <c>shared</c> (decision 331). Read-only once built; every effect numbered for what the pass
+/// publishes.
+/// </summary>
+internal sealed class HookTable
+{
+    /// <summary>One event's hooks.</summary>
+    /// <param name="Carriers">The carrier bits holding a hook for it, <see cref="TraitBits.Template"/>'s words.</param>
+    /// <param name="ByCarrier">By carrier bit: its hook's effects, in order; null where it has none.</param>
+    /// <param name="ByCompanion">By companion place: its type's <c>shared</c> hooks' effects, its section's block's then its entry's; null where it has none.</param>
+    internal sealed record HookSet(ulong[] Carriers, CompiledEffect[]?[] ByCarrier, CompiledEffect[]?[] ByCompanion);
+
+    /// <summary>The events answered, each with its hooks: looked up only (D2).</summary>
+    public required Dictionary<HookKey, HookSet> Events { get; init; }
+
+    /// <summary>Every effect, by its number.</summary>
+    public required CompiledEffect[] Effects { get; init; }
+
+    /// <summary>Every companion, in the data's order: a companion's place is its index here.</summary>
+    public required Entity[] Companions { get; init; }
+
+    /// <summary>By companion: its place.</summary>
+    public required Dictionary<Entity, int> Places { get; init; }
+
+    /// <summary>By companion place: its chain's places, its own first.</summary>
+    public required int[][] Chains { get; init; }
+
+    /// <summary>By companion place: its section.</summary>
+    public required Type[] Sections { get; init; }
+
+    /// <summary>By companion place: the places of the unit types whose chain holds it, its own when it is one (decision 338).</summary>
+    public required int[][] UnitTypesBelow { get; init; }
+
+    /// <summary>By prefab: the place of its own entry's companion, the type a unit spawned from it reads (decision 255).</summary>
+    public required Dictionary<Entity, int> TypeOf { get; init; }
+
+    /// <summary>By companion place: its key for draws (decision 340), from its entry's name.</summary>
+    public required ulong[] Subjects { get; init; }
+
+    /// <summary>The stats a one-shot names: each one's units, reached from a type, by a query of their own.</summary>
+    public required Entity[] TypeStats { get; init; }
+}
+
+/// <summary>
+/// One effect as the pass runs it: the one-shot <c>add</c> (decision 248), the only form run in
+/// e1-1a (decision 337).
+/// </summary>
+/// <param name="Number">Its place among the data's effects.</param>
+/// <param name="Stat">The stat's key entity.</param>
+/// <param name="Min">Its amount's least, in sim units.</param>
+/// <param name="Max">Its amount's most: the same for a number (decision 340).</param>
+/// <param name="Scope">Where it applies.</param>
+/// <param name="Named">For a named template's scope, its companion's place; -1 otherwise.</param>
+/// <param name="Section">For a relative scope, its section; null otherwise.</param>
+/// <param name="Chance">A whole percent, 100 for always.</param>
+/// <param name="Line">The line's key for draws (decision 340): its block, event and place, hashed.</param>
+/// <param name="Text">The effect as written, for what's shown.</param>
+internal sealed record CompiledEffect(
+    int Number,
+    Entity Stat,
+    long Min,
+    long Max,
+    WhileScope.ScopeKind Scope,
+    int Named,
+    Type? Section,
+    long Chance,
+    ulong Line,
+    string Text
+);

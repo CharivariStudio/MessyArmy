@@ -94,6 +94,9 @@ public sealed class Sim : IDisposable
             _nextSimId = _content.Spawn(_world, start, _nextSimId);
             var zoneChanges = _events.Add<ZoneChanged>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
+            _events.Add<EffectApplied>();
+            for (var e = 0; e < data.Events.Count; e++)
+                data.Events[e].Accept(new EventStreams(_events), e); // decision 342: each declared event's stream
             var marks = new StatMarks();
             var views = new TemplateViews(_content.Views);
             var whileService = new WhileService(
@@ -148,6 +151,26 @@ public sealed class Sim : IDisposable
                     companions: _content.Companions,
                     typeStats: typeStats
                 ), // and the watched averages (decision 197), the types' own stats (decision 334)
+                .. (
+                    _content.Hooks is { } hooks
+                        ?
+                        [
+                            new EffectsSystem(
+                                _world,
+                                hooks,
+                                bits,
+                                whileService,
+                                _content.Companions,
+                                typeStats,
+                                _content.GaugeInfos,
+                                _content.Linked,
+                                seed,
+                                _events,
+                                data.Events
+                            ),
+                        ]
+                        : (ISystem[])[]
+                ), // decisions 248 and 252: the tick's hooks, before the `while`s see what they changed
                 whileService, // decisions 173, 175 and 198: the grants of the `while`s holding this tick
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
                 .. (typeStats is null ? (ISystem[])[] : [typeStats.Settling(_world, averageChanges)]), // and the types' own (decision 334)
@@ -394,5 +417,16 @@ public sealed class Sim : IDisposable
                     + "The runner hands it over with MoveToCurrentThread, between ticks."
             );
         }
+    }
+
+    // Decision 342: a declared event's stream, made through its struct with no reflection.
+    private sealed class EventStreams : IHookEventVisitor
+    {
+        private readonly SimEvents _events;
+
+        public EventStreams(SimEvents events) => _events = events;
+
+        public void Visit<T>(int index)
+            where T : unmanaged, IHookEvent => _events.Add<T>();
     }
 }

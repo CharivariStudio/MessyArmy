@@ -277,7 +277,8 @@ internal static class RunCommand
     /// <summary>
     /// Writes a row of each stat's average, each gauge's units per zone, and each watched
     /// template's average with its zone (decision 243), every few ticks and after the last; with
-    /// <c>--events</c>, each zone change as it's read, units' and templates'.
+    /// <c>--events</c>, each zone change as it's read, units' and templates', then each effect a
+    /// hook applied (decision 248), with the amount it added.
     /// </summary>
     internal sealed class Census : ISystem
     {
@@ -293,6 +294,8 @@ internal static class RunCommand
         private readonly UnitsQuery _units;
         private readonly EventReader<ZoneChanged> _changes;
         private readonly EventReader<TemplateZoneChanged> _averageChanges;
+        private readonly EventReader<EffectApplied> _effects;
+        private readonly SystemSetup _setup; // each effect's text, each companion's name
         private readonly long _every;
         private readonly long _last;
         private readonly bool _events;
@@ -385,6 +388,8 @@ internal static class RunCommand
             }
             _changes = setup.Events<ZoneChanged>();
             _averageChanges = setup.Events<TemplateZoneChanged>();
+            _effects = setup.Events<EffectApplied>();
+            _setup = setup;
             _every = options.Every;
             _last = options.Ticks;
             _events = options.Events;
@@ -481,6 +486,23 @@ internal static class RunCommand
                         string.Create(
                             CultureInfo.InvariantCulture,
                             $"  tick {elapsed}  {template}  {name}  {from} → {to}"
+                        )
+                    );
+                }
+            }
+            var effects = _effects.Read(); // decision 248: what the tick's hooks did, after its zone changes
+            if (_events)
+            {
+                foreach (var effect in effects)
+                {
+                    var who =
+                        effect.Unit != default
+                            ? $"unit {effect.Unit.Value}"
+                            : _setup.CompanionName(effect.Subject) ?? "?";
+                    _output.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  tick {elapsed}  {who}  {_setup.EffectText(effect.Effect)}  {effect.Amount / (double)PerUnit:0.##}"
                         )
                     );
                 }

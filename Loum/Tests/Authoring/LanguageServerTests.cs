@@ -718,10 +718,10 @@ public sealed class LanguageServerTests : IDisposable
     [Fact]
     public void A_shared_block_completes_only_the_traits_read_there()
     {
-        // Decisions 287, 289, 327 and 332: averages, modifiers, includes, `while`s and the traits a
-        // type holds as one (the test game's moods) are read there; any other trait is new there or
-        // never shared.
-        string[] read = ["average", "modifiers", "moods", "include", "while"];
+        // Decisions 287, 289, 327, 332 and 342: averages, modifiers, includes, `while`s, the traits a
+        // type holds as one (the test game's moods) and hooks (its declared `poke`) are read there;
+        // any other trait is new there or never shared.
+        string[] read = ["average", "modifiers", "moods", "include", "while", "on_poke"];
         Assert.Equal(read, Complete("factions:\n  shared:\n    |\n"));
         Assert.Equal(read, Complete("factions:\n  types:\n    orc:\n      shared:\n        |\n"));
         Assert.Contains("when", Complete("factions:\n  shared:\n    while:\n      - |\n"));
@@ -741,6 +741,41 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
+    public void A_block_completes_its_hooks_their_verbs_and_each_verbs_fields()
+    {
+        // Decisions 339, 341 and 342: a hook for each zone's entering and leaving and each declared
+        // event, in a block and in `shared`; a hook's verbs; a verb's fields with `scope` and `chance`.
+        const string Data = """
+            traits:
+              types:
+                joy:
+                  stats:
+                    value:
+                      start: 0
+                      zones: { sad: { from: 0 }, glad: { from: 50 } }
+            families:
+              types:
+                brute:
+                  POINT
+            """;
+        string[] Labels(string point) => [.. Complete(Data.Replace("POINT", point, StringComparison.Ordinal))];
+
+        var keys = Labels("traits:\n        |");
+        Assert.Contains("on_enter_sad", keys);
+        Assert.Contains("on_exit_glad", keys);
+        Assert.Contains("on_poke", keys); // the test game's declared event
+        Assert.Contains("on_enter_glad", Labels("shared:\n        |"));
+        Assert.Contains("add", Labels("traits:\n        on_enter_sad:\n          - |"));
+        var fields = Labels("traits:\n        on_enter_sad:\n          - add: { | }");
+        Assert.Contains("stat", fields);
+        Assert.Contains("amount", fields);
+        Assert.Contains("flat", fields); // e1-2's form, read now
+        Assert.Contains("scope", fields);
+        Assert.Contains("chance", fields);
+        Assert.Contains("faction", Labels("traits:\n        on_enter_sad:\n          - add: { scope: | }"));
+    }
+
+    [Fact]
     public void Nothing_is_completed_in_a_comment()
     {
         Assert.Empty(Complete("units:\n  types:\n    grunt: # a |\n"));
@@ -755,6 +790,23 @@ public sealed class LanguageServerTests : IDisposable
 
         var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
         Assert.StartsWith("**is**: the entry it is, in `factions`", contents, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Hover_on_a_zones_own_hook_says_whom_it_fires_on()
+    {
+        // Decision 343: units only, a type reacting through its `shared` block.
+        Open(
+            "traits:\n  types:\n    joy:\n      stats:\n        value:\n          zones:\n            sad:\n              from: 0\n              on_enter_sad: []\n"
+        );
+
+        _server.Handle(Request(4, "textDocument/hover", Position(8, 16)));
+
+        var contents = (string?)Assert.Single(Sent())["result"]!["contents"]!["value"];
+        Assert.Equal(
+            "**on_enter_sad**: effects run on entering `sad`, on each unit holding it, never on a type whose average or own stat enters it: a type's are written in its `shared` block (decision 343)",
+            contents
+        );
     }
 
     [Fact]

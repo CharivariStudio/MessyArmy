@@ -162,6 +162,50 @@ public sealed class RunCommandTests
     }
 
     [Fact]
+    public void Events_prints_each_effect_a_hook_applied_with_its_amount()
+    {
+        // Decision 251: the famine scar, on each goblin starting starving (hunger 10).
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            const string Hunger =
+                "        include: [hunger, sleep, heat]\n        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        joy:";
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            Assert.Contains(Hunger, text, StringComparison.Ordinal);
+            text = text.Replace(
+                Hunger,
+                Hunger.Replace(
+                    "hunger: { stats: { value: { decay:",
+                    "hunger: { stats: { value: { start: 10, decay:",
+                    StringComparison.Ordinal
+                ),
+                StringComparison.Ordinal
+            );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
+
+            Assert.Equal(0, code);
+            string[] scars =
+            [
+                .. lines.AsValueEnumerable().Where(static l => l.Contains("add: {", StringComparison.Ordinal)),
+            ];
+            Assert.Equal(
+                [
+                    "  tick 1  unit 1  add: { stat: happiness.value, amount: -10 }  -10",
+                    "  tick 1  unit 2  add: { stat: happiness.value, amount: -10 }  -10",
+                    "  tick 1  unit 3  add: { stat: happiness.value, amount: -10 }  -10",
+                ],
+                scars
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_types_own_stat_is_never_counted_among_its_units()
     {
         // Decision 334: `pride`, new, nothing else touching it: each goblin's own at 70, and the

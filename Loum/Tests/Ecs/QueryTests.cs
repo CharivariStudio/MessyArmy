@@ -190,6 +190,18 @@ public class QueryTests
     }
 
     [Fact]
+    public void A_pair_term_refuses_none_for_its_target()
+    {
+        // Its id 0 would cross as "not a pair": the term would quietly be the component alone,
+        // `Without` letting every unit holding the pair through, `With` matching none of them.
+        using var world = NewWorld(out _, out _);
+
+        Assert.Throws<ArgumentException>(() => world.Query().With<NeedValue>(Entity.None));
+        Assert.Throws<ArgumentException>(() => world.Query().Optional<NeedValue>(Entity.None));
+        Assert.Throws<ArgumentException>(() => world.Query().Without<NeedValue>(Entity.None));
+    }
+
+    [Fact]
     public void The_builder_keeps_to_the_limits()
     {
         using var world = NewWorld(out _, out _);

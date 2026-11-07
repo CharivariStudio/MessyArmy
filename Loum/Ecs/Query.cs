@@ -84,7 +84,7 @@ public sealed class QueryBuilder
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, access, Oper.And, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), TargetOf(target), Native.NoVar, access, Oper.And, (TermSource)source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="var"/>): one match per value.</summary>
     public QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
@@ -96,7 +96,8 @@ public sealed class QueryBuilder
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Optional<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, access, Oper.Optional, (TermSource)source);
+        where T : unmanaged =>
+        Add(Term<T>(), TargetOf(target), Native.NoVar, access, Oper.Optional, (TermSource)source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Optional<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
@@ -188,7 +189,8 @@ public sealed class QueryBuilder
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Without<T>(Entity target, Source source = Source.Default)
-        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
+        where T : unmanaged =>
+        Add(Term<T>(), TargetOf(target), Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default)
@@ -222,6 +224,16 @@ public sealed class QueryBuilder
             .With<StatFlat>(target, Access.Read)
             .With<StatPercent>(target, Access.Read);
     }
+
+    // A pair's target crosses as its id, and 0 means "not a pair" (loum_ecs.h): Entity.None would
+    // quietly make the term the component alone. The world's pair calls refuse it too.
+    private static ulong TargetOf(Entity target) =>
+        target.IsNone
+            ? throw new ArgumentException(
+                "A pair's target is an entity, not Entity.None: for the component alone, leave the target out.",
+                nameof(target)
+            )
+            : target.Id;
 
     private static void CheckStatAccess(Access access)
     {

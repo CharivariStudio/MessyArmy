@@ -26,6 +26,25 @@ public class ComponentTests
         public long Value;
     }
 
+    // A name C# takes and Flecs' paths don't (a letter outside ASCII).
+    private struct Santé
+    {
+        public long Value;
+    }
+
+    [Fact]
+    public void A_component_whose_name_flecs_refuses_works_in_every_build()
+    {
+        // Names exist in dev builds only and can't change behaviour: release would take it anyway.
+        using var world = new World();
+        world.Register<Santé>(ComponentKind.State);
+        var unit = world.CreateEntity();
+
+        world.Set(unit, new Santé { Value = 3 });
+
+        Assert.Equal(3, world.Get<Santé>(unit).Value);
+    }
+
     [Fact]
     public void A_set_value_is_read_back()
     {

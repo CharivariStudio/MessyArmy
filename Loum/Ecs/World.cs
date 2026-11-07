@@ -90,7 +90,7 @@ public sealed partial class World : IDisposable
         Status.Check(
             Native.ComponentNew(
                 Handle,
-                NameBytes(PathOf(typeof(T))),
+                NameBytes(NameOf(typeof(T))),
                 tag ? 0 : Unsafe.SizeOf<T>(),
                 tag ? 0 : AlignmentOf<T>(),
                 shared ? Native.InstantiateInherit : Native.InstantiateOverride,
@@ -620,10 +620,17 @@ public sealed partial class World : IDisposable
         _handle = 0;
     }
 
-    private static string PathOf(Type type) =>
-        type.FullName! // !: a registered component is a declared type, which has one
-            .Replace(".", "::", StringComparison.Ordinal)
-            .Replace("+", "::", StringComparison.Ordinal);
+    // A type's path as its Flecs name, `Messy::Game::NeedValue`, or none when Flecs' paths refuse
+    // it (a letter outside ASCII, `Santé`): names exist in dev builds only and can't change
+    // behaviour, so a name release would drop never fails a dev build (as SimContent.Name).
+    private static string NameOf(Type type)
+    {
+        var path =
+            type.FullName! // !: a registered component is a declared type, which has one
+                .Replace(".", "::", StringComparison.Ordinal)
+                .Replace("+", "::", StringComparison.Ordinal);
+        return IsPlainName(path) ? path : "";
+    }
 
     // Flecs names exist in dev builds only (Messy::Game::NeedValue); release entities are anonymous.
     private static byte[] NameBytes(string name)

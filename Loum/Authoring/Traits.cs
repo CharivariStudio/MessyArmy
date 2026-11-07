@@ -21,6 +21,15 @@ public partial struct TraitEntry
     /// <summary>Its traits, and the traits it includes: read from the entry itself, not from a `traits:` key.</summary>
     public TraitBlock Traits;
 
+    /// <summary>
+    /// The most times its modifiers count on an entity (decisions 264, 351 and 353), its types'
+    /// stacks included: every source but effects counting once, each stack effects added once more;
+    /// each entity keeping that many stacks of its own (decision 354); unbounded when unwritten.
+    /// Written beside its <c>look</c>.
+    /// </summary>
+    [Count(Min = 1)]
+    public long? Stacks;
+
     /// <summary>A field's key in the data, by its member: <c>FieldName(nameof(Traits))</c> is <c>traits</c>.</summary>
     internal static string FieldName(string member) =>
         Section.Fields.AsValueEnumerable().First(field => field.Member == member).Name;

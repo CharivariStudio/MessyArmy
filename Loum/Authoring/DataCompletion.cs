@@ -295,7 +295,7 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
                 Fields(typeof(StatData), StatData.Trait.Fields, rest[2..], valueOf, items);
             return;
         }
-        Block(rest, valueOf, null, [DataReader.Look, StatData.Trait.Key], items, tunes: self);
+        Block(rest, valueOf, null, [DataReader.Look, StatData.Trait.Key, TraitStacks], items, tunes: self);
     }
 
     // A block of traits: an entry's `traits:`, a named trait, a zone. `on` is the section the traits
@@ -620,11 +620,16 @@ internal sealed class DataCompletion(DataShapes shapes, DataIndex index, DocComm
         return items;
     }
 
+    // A named trait's own `stacks` (decision 264).
+    private static string TraitStacks => TraitEntry.FieldName(nameof(TraitEntry.Stacks));
+
     private static string ExtraDetail(string key) =>
         key switch
         {
             StatData.From => "the zone's lower bound, on its stat",
             _ when key == StatData.Trait.Key => "the trait's stats, each named (decision 304)",
+            _ when key == TraitStacks =>
+                "the most times its modifiers count on an entity, its types' stacks included: every source but effects once, each stack once more (decisions 264, 351 and 353)",
             _ => "what it shows",
         };
 

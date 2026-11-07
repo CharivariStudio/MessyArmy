@@ -36,6 +36,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
+        ("Loum.Ecs.SparseAttribute", "Sparse"),
     ];
 
     private const int MaxTerms = 16; // LOUM_MAX_TERMS
@@ -187,9 +188,11 @@ public sealed class QueriesGenerator : IIncrementalGenerator
 
             if (kind == null)
                 problems.Add(new Problem(Diagnostics.Unmarked.Id, name, componentName));
+            if (kind == "Sparse")
+                problems.Add(new Problem(Diagnostics.SparseTerm.Id, name, componentName));
             if (stat && (op is not (Op.Read or Op.Write) || optional || target == null))
                 problems.Add(new Problem(Diagnostics.StatTerm.Id, name));
-            if (op == Op.Write && kind != null && kind is not ("State" or "Stat"))
+            if (op == Op.Write && kind is not (null or "State" or "Stat" or "Sparse"))
                 problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
             if (op is Op.Read or Op.Write && kind == "Tag")
                 problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));
@@ -373,6 +376,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     {
         Diagnostics.NotReadonlyPartialStruct,
         Diagnostics.Unmarked,
+        Diagnostics.SparseTerm,
         Diagnostics.WriteNotState,
         Diagnostics.ReadsTag,
         Diagnostics.BadName,

@@ -1,7 +1,7 @@
 ﻿{
   Diagnostics: [
     {
-      Location: File1.cs: (19,75)-(19,82),
+      Location: File1.cs: (20,75)-(20,82),
       Message: BadName uses "1x": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
       Severity: Error,
       Descriptor: {
@@ -14,7 +14,7 @@
       }
     },
     {
-      Location: File1.cs: (8,83)-(8,93),
+      Location: File1.cs: (9,83)-(9,93),
       Message: BadTargets uses "$": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
       Severity: Error,
       Descriptor: {
@@ -27,7 +27,7 @@
       }
     },
     {
-      Location: File1.cs: (8,83)-(8,93),
+      Location: File1.cs: (9,83)-(9,93),
       Message: BadTargets uses "bad name": a target is "$name" (a variable) or "name" (a fixed target), and a Name is an identifier, letters, digits and _,
       Severity: Error,
       Descriptor: {
@@ -40,7 +40,7 @@
       }
     },
     {
-      Location: File1.cs: (8,83)-(8,93),
+      Location: File1.cs: (9,83)-(9,93),
       Message: BadTargets would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -53,7 +53,7 @@
       }
     },
     {
-      Location: File1.cs: (13,43)-(13,52),
+      Location: File1.cs: (14,43)-(14,52),
       Message: FileLocal declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
@@ -66,7 +66,7 @@
       }
     },
     {
-      Location: File1.cs: (16,45)-(16,52),
+      Location: File1.cs: (17,45)-(17,52),
       Message: Generic declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
@@ -79,7 +79,7 @@
       }
     },
     {
-      Location: File1.cs: (9,85)-(9,97),
+      Location: File1.cs: (10,85)-(10,97),
       Message: LoneVariable uses $nede in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
       Severity: Error,
       Descriptor: {
@@ -92,7 +92,7 @@
       }
     },
     {
-      Location: File1.cs: (9,85)-(9,97),
+      Location: File1.cs: (10,85)-(10,97),
       Message: LoneVariable uses $need in one term only: a variable makes several terms match the same target; check its spelling, or use a fixed target,
       Severity: Error,
       Descriptor: {
@@ -105,7 +105,7 @@
       }
     },
     {
-      Location: File1.cs: (25,61)-(25,71),
+      Location: File1.cs: (26,61)-(26,71),
       Message: NamedChunk would have two chunk members or Build parameters named Chunk (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -118,7 +118,7 @@
       }
     },
     {
-      Location: File1.cs: (26,64)-(26,77),
+      Location: File1.cs: (27,64)-(27,77),
       Message: NamedToString would have two chunk members or Build parameters named ToString (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -157,7 +157,7 @@
       }
     },
     {
-      Location: File1.cs: (11,79)-(11,95),
+      Location: File1.cs: (12,79)-(12,95),
       Message: NothingMustMatch has only optional and Without terms: it would match every entity with no component; add a Read, Write or With term,
       Severity: Error,
       Descriptor: {
@@ -170,7 +170,7 @@
       }
     },
     {
-      Location: File1.cs: (21,31)-(21,51),
+      Location: File1.cs: (22,31)-(22,51),
       Message: OptionalOnlyVariable uses $v only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
       Severity: Error,
       Descriptor: {
@@ -183,7 +183,7 @@
       }
     },
     {
-      Location: File1.cs: (36,95)-(36,107),
+      Location: File1.cs: (37,95)-(37,107),
       Message: OptionalStat uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -196,13 +196,26 @@
       }
     },
     {
-      Location: File1.cs: (12,66)-(12,78),
+      Location: File1.cs: (13,66)-(13,78),
       Message: InNonPartial declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
         Id: LOUM1101,
         Title: A query is a readonly partial struct,
         MessageFormat: {0} declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
+        Category: Loum.Queries,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File1.cs: (8,58)-(8,71),
+      Message: QueriesSparse names Tally, a [Sparse] component: it's kept apart from the tables and looked up on its entity, on the sim's thread, never queried (decisions 182 and 259),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1112,
+        Title: A query never names a sparse component,
+        MessageFormat: {0} names {1}, a [Sparse] component: it's kept apart from the tables and looked up on its entity, on the sim's thread, never queried (decisions 182 and 259),
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -223,19 +236,19 @@
     },
     {
       Location: File1.cs: (4,48)-(4,61),
-      Message: Unmarked, a term of ReadsUnmarked, carries none of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42): mark it,
+      Message: Unmarked, a term of ReadsUnmarked, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1102,
         Title: A query's component is marked,
-        MessageFormat: {1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42): mark it,
+        MessageFormat: {1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File1.cs: (14,52)-(14,63),
+      Location: File1.cs: (15,52)-(15,63),
       Message: RecordQuery declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
@@ -248,7 +261,7 @@
       }
     },
     {
-      Location: File1.cs: (15,49)-(15,57),
+      Location: File1.cs: (16,49)-(16,57),
       Message: RefQuery declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
@@ -261,7 +274,7 @@
       }
     },
     {
-      Location: File1.cs: (10,76)-(10,84),
+      Location: File1.cs: (11,76)-(11,84),
       Message: SameName would have two chunk members or Build parameters named NeedValue (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -274,7 +287,7 @@
       }
     },
     {
-      Location: File1.cs: (34,78)-(34,88),
+      Location: File1.cs: (35,78)-(35,88),
       Message: StatAsWith uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -287,7 +300,7 @@
       }
     },
     {
-      Location: File1.cs: (35,72)-(35,89),
+      Location: File1.cs: (36,72)-(36,89),
       Message: StatWithoutTarget uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key ("$need" or "hunger"), as its columns are pairs (decision 150),
       Severity: Error,
       Descriptor: {
@@ -300,7 +313,7 @@
       }
     },
     {
-      Location: File1.cs: (23,54)-(23,70),
+      Location: File1.cs: (24,54)-(24,70),
       Message: TargetNamedWorld would have two chunk members or Build parameters named world (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -313,7 +326,7 @@
       }
     },
     {
-      Location: File1.cs: (24,83)-(24,96),
+      Location: File1.cs: (25,83)-(25,96),
       Message: TargetsByCase would have two chunk members or Build parameters named food (Chunk, Count, Entities, world and object's own members are taken): give one term a Name, or rename the target,
       Severity: Error,
       Descriptor: {
@@ -326,7 +339,7 @@
       }
     },
     {
-      Location: File1.cs: (33,31)-(33,38),
+      Location: File1.cs: (34,31)-(34,38),
       Message: TooMany has 19 terms: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
@@ -339,7 +352,7 @@
       }
     },
     {
-      Location: File1.cs: (33,31)-(33,38),
+      Location: File1.cs: (34,31)-(34,38),
       Message: TooMany has 9 variables: a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
@@ -352,7 +365,7 @@
       }
     },
     {
-      Location: File1.cs: (40,31)-(40,43),
+      Location: File1.cs: (41,31)-(41,43),
       Message: TooManyStats has 30 native terms (a Bounded is 5): a query has at most 16 terms and 8 variables (LOUM_MAX_TERMS, LOUM_MAX_VARS),
       Severity: Error,
       Descriptor: {
@@ -365,7 +378,7 @@
       }
     },
     {
-      Location: File1.cs: (17,45)-(17,53),
+      Location: File1.cs: (18,45)-(18,53),
       Message: TwoParts declares a query: make it a readonly partial struct, not generic, with its terms on one part, nested only in partial non-generic types (decision 48),
       Severity: Error,
       Descriptor: {
@@ -378,7 +391,7 @@
       }
     },
     {
-      Location: File1.cs: (22,98)-(22,117),
+      Location: File1.cs: (23,98)-(23,117),
       Message: WithoutOnlyVariable uses $v only in optional or Without terms: Flecs binds a variable only through a term that must match (Read, Write or With); add one, or use a fixed target,
       Severity: Error,
       Descriptor: {

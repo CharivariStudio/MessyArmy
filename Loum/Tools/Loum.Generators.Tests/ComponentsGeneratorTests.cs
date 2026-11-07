@@ -26,6 +26,7 @@ public class ComponentsGeneratorTests
                 namespace Game.Rules;
                 [Fixed] public struct Speed { public long Value; }
                 [SharedState] public struct Morale { public long Bonus; }
+                [Sparse] public struct Stacks { public int Count; }
                 public static class Holder { [State] internal struct Timer { public int Ticks; } }
                 """
             )

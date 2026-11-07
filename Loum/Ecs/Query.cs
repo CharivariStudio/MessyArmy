@@ -80,27 +80,27 @@ public sealed class QueryBuilder
 
     /// <summary>The component <typeparamref name="T"/>.</summary>
     public QueryBuilder With<T>(Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.And, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, Native.NoVar, access, Oper.And, (TermSource)source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder With<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.And, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, access, Oper.And, (TermSource)source);
 
     /// <summary>The pair (<typeparamref name="T"/>, <paramref name="var"/>): one match per value.</summary>
     public QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.And, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, var.Index, access, Oper.And, (TermSource)source);
 
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
     public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, access, Oper.Optional, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, Native.NoVar, access, Oper.Optional, (TermSource)source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Optional<T>(Entity target, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), target.Id, Native.NoVar, access, Oper.Optional, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, access, Oper.Optional, (TermSource)source);
 
     /// <summary>Matches with or without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Optional<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, access, Oper.Optional, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, var.Index, access, Oper.Optional, (TermSource)source);
 
     /// <summary>The component of words <paramref name="component"/> (decision 203).</summary>
     internal QueryBuilder With(WordsComponent component, Access access = Access.Default, Source source = Source.Default)
@@ -116,7 +116,7 @@ public sealed class QueryBuilder
     /// </summary>
     internal QueryBuilder With<T>(Relationship up)
         where T : unmanaged =>
-        Add(_world.Id<T>(), 0, Native.NoVar, Access.Read, Oper.And, TermSource.Up, words: 0, Checked(up));
+        Add(Term<T>(), 0, Native.NoVar, Access.Read, Oper.And, TermSource.Up, words: 0, Checked(up));
 
     /// <summary>
     /// The component of words <paramref name="component"/> on the target of each entity's
@@ -184,16 +184,15 @@ public sealed class QueryBuilder
 
     /// <summary>Matches only entities without <typeparamref name="T"/>.</summary>
     public QueryBuilder Without<T>(Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="target"/>).</summary>
     public QueryBuilder Without<T>(Entity target, Source source = Source.Default)
-        where T : unmanaged =>
-        Add(_world.Id<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), target.Id, Native.NoVar, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>Matches only entities without the pair (<typeparamref name="T"/>, <paramref name="var"/>).</summary>
     public QueryBuilder Without<T>(QueryVar var, Source source = Source.Default)
-        where T : unmanaged => Add(_world.Id<T>(), 0, var.Index, Access.Default, Oper.Not, (TermSource)source);
+        where T : unmanaged => Add(Term<T>(), 0, var.Index, Access.Default, Oper.Not, (TermSource)source);
 
     /// <summary>
     /// The stat (decision 150) paired with <paramref name="var"/>, as five terms: its value, read
@@ -245,6 +244,20 @@ public sealed class QueryBuilder
         var groupBy = _groupBy?.Entity.Id ?? 0;
         Status.Check(Native.QueryNew(_world.Handle, terms, groupBy, out var query), "Creating a query");
         return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0);
+    }
+
+    // A component a query may name: never a sparse one (decision 259), looked up on its entity.
+    private ulong Term<T>()
+        where T : unmanaged
+    {
+        var id = _world.Id<T>();
+        if (_world.KindOf<T>() == ComponentKind.Sparse)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is sparse (decision 259): look it up on its entity, never in a query."
+            );
+        }
+        return id;
     }
 
     private QueryBuilder Add(

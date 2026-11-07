@@ -780,6 +780,13 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
+    public void A_named_trait_completes_its_cap_on_stacks()
+    {
+        // Decision 264: `stacks` beside its `look`.
+        Assert.Contains("stacks", Complete("traits:\n  types:\n    scar:\n      |\n"));
+    }
+
+    [Fact]
     public void Nothing_is_completed_in_a_comment()
     {
         Assert.Empty(Complete("units:\n  types:\n    grunt: # a |\n"));

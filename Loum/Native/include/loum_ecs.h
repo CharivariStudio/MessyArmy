@@ -55,6 +55,15 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, con
                                                            int32_t alignment, int32_t on_instantiate,
                                                            uint64_t* out);
 
+/* Keeps a component made by loum_ecs_component_new in Flecs' sparse storage, never fragmenting
+ * tables (DontFragment, decisions 253 and 259): an entity taking or losing it, or a pair of it,
+ * moves no row, for data few entities hold that changes often (a trait's stacks); no query names
+ * it (loum_ecs_query_new). Anything but such a component is LOUM_UNKNOWN_COMPONENT; a tag or
+ * a relationship, LOUM_BAD_ARGUMENT. Before any entity has ever held it or a pair of it, and
+ * before a query uses it (LOUM_IN_USE): Flecs keeps a component's storage as it first is. Not
+ * while a loop runs (LOUM_ITERATING). Again on a sparse one, LOUM_OK. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_sparse(loum_world world, uint64_t component);
+
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_new(loum_world world, uint64_t* out);
 /* LOUM_IN_USE while a live query uses the entity (a term's component or target, or a
  * relationship it reads up or groups by): free the query first. Deleting a query's entity frees
@@ -173,7 +182,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_relationship_new(loum_world world, 
                                                               uint64_t* out);
 
 /* At least one term is LOUM_OPER_AND: a query of only Not and Optional terms would match every
- * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). `group_by`, 0 or a
+ * entity with no component, Flecs' own included (LOUM_BAD_ARGUMENT). A sparse component
+ * (loum_ecs_component_sparse), as a term or as either half of its pair, is LOUM_BAD_ARGUMENT. `group_by`, 0 or a
  * relationship (decision 256), groups the matched tables by the target of the entities'
  * (group_by, target) pair, in no promised order: each chunk then says its group, and
  * loum_ecs_iter_begin_group visits one group alone. An entity with several targets is in the
@@ -199,9 +209,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_str(loum_world world, uint64_
  * A world runs at most the `max_loops` it was made with at once, else LOUM_TOO_MANY_LOOPS;
  * looping never allocates. While any loop of the world runs, values the entities already have
  * are written at once, while adds, removes and deletes wait and apply in order when the last
- * loop ends; spawning, adding a relationship's pair, and creating components, prefabs,
- * relationships or queries, are LOUM_ITERATING. Freeing the query or its world ends its loop
- * first. */
+ * loop ends; spawning, adding a relationship's pair, creating components, prefabs,
+ * relationships or queries, and making a component sparse, are LOUM_ITERATING. Freeing the query
+ * or its world ends its loop first. */
 typedef struct loum_chunk {
     int32_t count;              /* rows */
     uint32_t set_mask;          /* bit i: term i matched (an Optional term may not, a Not never) */

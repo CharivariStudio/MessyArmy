@@ -45,6 +45,7 @@ internal sealed class EffectsSystem : ISystem
     private readonly TraitBits _bits;
     private readonly WhileService _whiles;
     private readonly StatMarks _marks;
+    private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
     private readonly Companions _companions;
     private readonly TypeStats? _typeStats;
     private readonly IReadOnlyList<SimContent.GaugeInfo> _gauges;
@@ -83,6 +84,7 @@ internal sealed class EffectsSystem : ISystem
         TraitBits bits,
         WhileService whiles,
         StatMarks marks,
+        StackCounts? stacks,
         Companions companions,
         TypeStats? typeStats,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
@@ -102,6 +104,7 @@ internal sealed class EffectsSystem : ISystem
         _bits = bits;
         _whiles = whiles;
         _marks = marks;
+        _stacks = stacks;
         _companions = companions;
         _typeStats = typeStats;
         _gauges = gauges;
@@ -307,11 +310,13 @@ internal sealed class EffectsSystem : ISystem
             var add = effect.Kind == EffectKind.AddTraits;
             if (place >= 0)
             {
-                // A type's own (decisions 346 and 348): the types' side rebuilds its Live this tick.
-                _world.GetWords(subject, _companions.Effects, _effects);
-                _world.GetWords(subject, _companions.Removed, _removed);
-                foreach (var trait in effect.Traits)
+                // A type's own (decisions 346 and 348): the types' side rebuilds its Live this tick,
+                // and its sums from its stacks (decision 351).
+                for (var i = 0; i < effect.Traits.Length; i++)
                 {
+                    var trait = effect.Traits[i];
+                    _world.GetWords(subject, _companions.Effects, _effects);
+                    _world.GetWords(subject, _companions.Removed, _removed);
                     if (add)
                     {
                         TraitBits.Set(_effects, trait);
@@ -322,36 +327,79 @@ internal sealed class EffectsSystem : ISystem
                         TraitBits.Clear(_effects, trait);
                         TraitBits.Set(_removed, trait);
                     }
+                    _world.SetWords(subject, _companions.Effects, _effects);
+                    _world.SetWords(subject, _companions.Removed, _removed);
+                    if (add)
+                        _ = Stack(subject, effect.Sources[i], trait);
+                    else
+                        _ = Unstack(subject, trait);
                 }
-                _world.SetWords(subject, _companions.Effects, _effects);
-                _world.SetWords(subject, _companions.Removed, _removed);
             }
             else
             {
                 if (!_world.IsAlive(subject) || !_world.HasWords(subject, _bits.Effects))
                     continue; // gone, or holding no traits: nothing to give
                 Sources(subject);
-                foreach (var trait in effect.Traits)
+                var stacked = false;
+                for (var i = 0; i < effect.Traits.Length; i++)
                 {
+                    var trait = effect.Traits[i];
                     if (add)
+                    {
                         TraitBits.Set(_effects, trait);
+                        stacked |= Stack(subject, effect.Sources[i], trait);
+                    }
                     else
+                    {
                         TraitBits.Clear(_effects, trait); // only what effects gave a unit (decision 250)
+                        stacked |= Unstack(subject, trait);
+                    }
                 }
                 _world.SetWords(subject, _bits.Effects, _effects);
                 // Its own bits whole from their sources now (decision 175), so the while service sees
-                // what flipped this tick (decisions 216 and 252) and starts a linked stat (decision 305).
+                // what flipped this tick (decisions 216 and 252) and starts a linked stat (decision 305);
+                // marked, its sums computed again with its stacks.
                 _world.GetWords(subject, _bits.Own, _own);
                 _whiles.Whole(_own, _holds, _effects, _whole);
-                if (!_whole.AsSpan().SequenceEqual(_own))
-                {
+                var flipped = !_whole.AsSpan().SequenceEqual(_own);
+                if (flipped)
                     _world.SetWords(subject, _bits.Own, _whole);
+                if (flipped || stacked)
                     Mark(subject);
-                }
             }
             _applied.Publish(new EffectApplied(subject, id, effect.Number, 0));
         }
         _noted.Clear();
+    }
+
+    // Decisions 264, 350 and 354: one more stack from the line's source, unless the entity's own
+    // stacks reach the trait's cap; what else holds it is the sums' to bound (decision 353), so a
+    // stack is never lost when another source goes. True when it counted.
+    private bool Stack(Entity subject, Entity source, int trait)
+    {
+        if (_stacks is not { } counts)
+            return false;
+        var cap = counts.Caps[trait];
+        if (cap > 0 && counts.Of(subject, trait) >= cap)
+            return false; // at its cap: the effect still gives it (decision 348), no stack more
+        _world.Set(subject, source, new Stacks { Count = counts.From(subject, source) + 1 });
+        return true;
+    }
+
+    // Decision 264: a `remove` takes every stack, each source's (decision 350). True when one had any.
+    private bool Unstack(Entity subject, int trait)
+    {
+        if (_stacks is not { } counts)
+            return false;
+        var any = false;
+        foreach (var source in counts.SourcesOf(trait))
+        {
+            if (!_world.Has<Stacks>(subject, source))
+                continue;
+            _world.Remove<Stacks>(subject, source);
+            any = true;
+        }
+        return any;
     }
 
     // Marks a unit for the while service and the stats' second pass (decision 181), counted once;

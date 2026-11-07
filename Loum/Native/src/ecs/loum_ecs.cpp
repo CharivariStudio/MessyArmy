@@ -201,9 +201,14 @@ template <class Fn>
     // entities: refused rather than silently empty. A prefab as a term's component means nothing
     // (C# can't name IsA), and Flecs locks a queried id: a later spawn of it aborts (debug builds).
     // A prefab as a pair's target is fine.
+    // A sparse component (loum_ecs_component_sparse) is in no table: Flecs would hand its field
+    // row by row, which a chunk doesn't read. Refused as either half of a pair: one whose first is
+    // a tag keeps its target's storage, and a component's own pair with a sparse target means nothing.
     if (ecs_query_get(&world, term.first) != nullptr ||
         (term.second != 0 && ecs_query_get(&world, term.second) != nullptr) ||
-        ecs_has_id(&world, term.first, EcsSingleton) || ecs_has_id(&world, term.first, EcsPrefab)) {
+        ecs_has_id(&world, term.first, EcsSingleton) || ecs_has_id(&world, term.first, EcsPrefab) ||
+        ecs_has_id(&world, term.first, EcsDontFragment) ||
+        (term.second != 0 && ecs_has_id(&world, term.second, EcsDontFragment))) {
         return Status::bad_argument;
     }
 
@@ -405,6 +410,24 @@ auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t na
         ecs_add_pair(&world, component, EcsOnInstantiate,
                      on_instantiate == LOUM_INSTANTIATE_INHERIT ? EcsInherit : EcsOverride);
         *out = component;
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_component_sparse(loum_world handle, std::uint64_t sparse) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (!is_ours(world, sparse) || !is_component_or_tag(world, sparse)) { return Status::unknown_component; }
+        // A tag or a relationship: no data of its own to keep.
+        if (ecs_get_type_info(&world, sparse) == nullptr) { return Status::bad_argument; }
+        if (ecs_has_id(&world, sparse, EcsDontFragment)) { return Status::ok; }
+        if (state.loops.any()) { return Status::iterating; }
+        // Flecs' rule (flecs_assert_relation_unused): no table has ever held it, as itself or as
+        // (it, *), a table emptied by a remove or a delete still counting, and no query matches it.
+        if (state.uses.is_used(sparse) || ecs_id_in_use(&world, sparse) ||
+            ecs_id_in_use(&world, ecs_pair(sparse, EcsWildcard))) {
+            return Status::in_use;
+        }
+        ecs_add_id(&world, sparse, EcsDontFragment);
         return Status::ok;
     });
 }

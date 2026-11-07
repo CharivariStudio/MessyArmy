@@ -188,7 +188,7 @@ public sealed class RunCommandTests
             Assert.Equal(0, code);
             string[] scars =
             [
-                .. lines.AsValueEnumerable().Where(static l => l.Contains("add: {", StringComparison.Ordinal)),
+                .. lines.AsValueEnumerable().Where(static l => l.Contains("add: { stat:", StringComparison.Ordinal)),
             ];
             Assert.Equal(
                 [
@@ -197,6 +197,40 @@ public sealed class RunCommandTests
                     "  tick 1  unit 3  add: { stat: happiness.value, amount: -10 }  -10",
                 ],
                 scars
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Unit_lists_the_famine_scar_with_its_source_and_stacks()
+    {
+        // Decision 352: the goblins start starving, each scarred on its first tick.
+        var folder = Directory.CreateTempSubdirectory("messy-run-");
+        try
+        {
+            const string Hunger =
+                "        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        sleep:";
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            Assert.Contains(Hunger, text, StringComparison.Ordinal);
+            text = text.Replace(
+                Hunger,
+                Hunger.Replace("value: { decay:", "value: { start: 10, decay:", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+
+            var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--unit", "1");
+
+            Assert.Equal(0, code);
+            Assert.Contains(
+                lines,
+                static l =>
+                    l.TrimStart().StartsWith("famine_scar ", StringComparison.Ordinal)
+                    && l.EndsWith("on_enter_starving ×1", StringComparison.Ordinal)
             );
         }
         finally

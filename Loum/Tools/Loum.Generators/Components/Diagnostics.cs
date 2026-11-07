@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoMarks = new(
         "LOUM1001",
         "A component has one mark",
-        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42)",
+        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

@@ -251,7 +251,7 @@ public sealed class TraitEffectsTests
     {
         // Decision 346: orc's `shared` includes `bold`; the grunts' data does too, the brawlers'
         // doesn't. Taken from orc on a grunt's poke, the brawlers lose it, the grunts keep theirs;
-        // given back on the next poke.
+        // given back in tense with a stack: `shared`'s once and the add's (decision 351).
         var data = Load(
             (" ORC ", ", include: [ bold ] "),
             (" INCLUDE ", ", bold "),
@@ -274,7 +274,7 @@ public sealed class TraitEffectsTests
 
         Assert.Equal((3_000, 3_000), before);
         Assert.Equal((3_000, 2_000), removed);
-        Assert.Equal((3_000, 3_000), (Grits(sim, data, "grunt")[0], Grits(sim, data, "brawler")[0]));
+        Assert.Equal((4_000, 4_000), (Grits(sim, data, "grunt")[0], Grits(sim, data, "brawler")[0]));
     }
 
     [Fact]
@@ -463,10 +463,10 @@ public sealed class TraitEffectsTests
         Steps(sim, 2);
 
         var unit = sim.Content.TraitsOf(sim.World, grunt);
-        Assert.Contains(unit, static l => l.Text == "bold" && l.Source == "effect");
-        Assert.Contains(unit, static l => l.Text == "loud" && l.Source == "effect, held by orc (factions)");
+        Assert.Contains(unit, static l => l.Text == "bold" && l.Source == "on_poke ×1");
+        Assert.Contains(unit, static l => l.Text == "loud" && l.Source == "on_enter_raging ×1, held by orc (factions)");
         var orc = sim.Content.TemplateTraitsOf(sim.World, "factions", "orc")!; // !: orc has a companion
-        Assert.Contains(orc, static l => l.Text == "loud" && l.Source == "effect");
+        Assert.Contains(orc, static l => l.Text == "loud" && l.Source == "on_enter_raging ×1");
     }
 
     [Fact]
@@ -599,7 +599,7 @@ public sealed class TraitEffectsTests
     public void A_zones_scoped_add_reaches_the_level_of_the_units_holding_its_stat()
     {
         // Decisions 343 and 348: tense's own hook, on each grunt entering it, gives orc `bold`,
-        // every grunt below then holding it.
+        // every grunt below then holding it, once a stack: two grunts, two (decision 351).
         var text = Written()
             .Replace(
                 "tense: { from: 40 }",
@@ -613,7 +613,7 @@ public sealed class TraitEffectsTests
         Calm(sim, data, "grunt", 5_000);
         Steps(sim, 2);
 
-        Assert.Equal([3_000, 3_000], Grits(sim, data, "grunt"));
+        Assert.Equal([4_000, 4_000], Grits(sim, data, "grunt"));
     }
 
     [Fact]

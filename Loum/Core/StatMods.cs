@@ -80,6 +80,19 @@ internal readonly record struct StatMods(
             own.MaxPercent
         );
 
+    /// <summary>The sums <paramref name="count"/> times: a trait's modifiers once per stack (decision 351), or taken back for a negative count (decision 353's cap).</summary>
+    public StatMods Times(long count) =>
+        new(
+            ValueFlat * count,
+            ValuePercent * count,
+            DecayFlat * count,
+            DecayPercent * count,
+            MinFlat * count,
+            MinPercent * count,
+            MaxFlat * count,
+            MaxPercent * count
+        );
+
     /// <summary>Two prefabs' sums, added: a unit's are its chain's (decision 153).</summary>
     public static StatMods operator +(StatMods a, StatMods b) =>
         new(

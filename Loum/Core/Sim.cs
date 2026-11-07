@@ -99,6 +99,8 @@ public sealed class Sim : IDisposable
                 data.Events[e].Accept(new EventStreams(_events), e); // decision 342: each declared event's stream
             var marks = new StatMarks();
             var views = new TemplateViews(_content.Views);
+            // Decision 351: the units' and types' stacks, read on the sim's thread.
+            var stacks = _content.Hooks is { } stacked ? new StackCounts(_world, stacked) : null;
             var whileService = new WhileService(
                 _world,
                 _content.GaugeInfos,
@@ -111,16 +113,16 @@ public sealed class Sim : IDisposable
                 (_content.Linked, _content.Starts),
                 _content.TypeSide is { } side
                     ? (
-                        new TypeWhiles(side, _content.Companions, views.Words),
+                        new TypeWhiles(side, _content.Companions, views.Words, stacks),
                         _content.Companions,
                         _content.PassedStats,
                         _content.OwnableKeys
                     )
                     : null,
-                (_content.NamedReach, _content.EffectGiven)
+                (_content.NamedReach, _content.EffectGiven, stacks)
             );
             var typeStats = _content.TypeStats is { } own
-                ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos) // !: own stats and template values come with `shared`
+                ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos, stacks) // !: own stats and template values come with `shared`
                 : null;
             _after =
             [
@@ -162,6 +164,7 @@ public sealed class Sim : IDisposable
                                 bits,
                                 whileService,
                                 marks,
+                                stacks,
                                 _content.Companions,
                                 typeStats,
                                 _content.GaugeInfos,

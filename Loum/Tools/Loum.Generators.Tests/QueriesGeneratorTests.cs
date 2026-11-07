@@ -16,6 +16,7 @@ public class QueriesGeneratorTests
         [Fixed] public struct Speed { public long Value; }
         [SharedState] public struct Morale { public long Bonus; }
         [Tag] public struct Asleep;
+        [Sparse] public struct Tally { public int Count; }
         public struct Unmarked { public long Value; }
         """;
 
@@ -78,6 +79,7 @@ public class QueriesGeneratorTests
                 [Write<Speed>] public readonly partial struct WritesFixed;
                 [Write<Morale>] public readonly partial struct WritesSharedState;
                 [Read<Asleep>] public readonly partial struct ReadsTag;
+                [Read<Speed>, Read<Tally>] public readonly partial struct QueriesSparse;
                 [Read<NeedValue>("$"), Read<NeedValue>("bad name")] public readonly partial struct BadTargets;
                 [Read<NeedValue>("$nede"), Read<NeedLimits>("$need")] public readonly partial struct LoneVariable;
                 [Read<NeedValue>("a"), Read<NeedValue>("b")] public readonly partial struct SameName;

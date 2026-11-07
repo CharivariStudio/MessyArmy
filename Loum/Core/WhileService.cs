@@ -50,6 +50,18 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly StatMarks _marks;
     private readonly StatMods[][] _traits; // by stat and trait bit: each trait's own modifiers on it
     private readonly ulong[][] _touching; // by stat, Own.Words each: the traits whose modifiers change it
+    private readonly ulong[][] _stacking; // by stat, Own.Words each: those of them an effect can stack (decision 351)
+    private readonly Entity[] _statKeys; // by stat: its key entity, its own sums' pair target
+    private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
+
+    // S1: by worker, the marked units whose stacks the sim's thread adds after the barrier (decision
+    // 182), each with the stat and its sum without them; empty between ticks, grown once.
+    private readonly List<(Entity Unit, int Stat, StatMods Sum)>[] _stacked;
+    private readonly ulong[] _held = []; // one unit's bits, made whole without effects
+    private readonly ulong[] _ownWords = [];
+    private readonly ulong[] _holdsWords = [];
+    private readonly ulong[] _templateWords = [];
+    private readonly ulong[] _effectWords = [];
     private readonly StatMods[][] _written; // by stat and written `while`: its grant blocks' own modifiers on it
     private readonly ulong[][] _writing; // by stat, Holds.Words each: the written `while`s whose blocks change it
     private readonly Evaluation _evaluation;
@@ -62,8 +74,9 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly Starts? _starts; // decision 305: null with no linked stat
     private readonly ChunkSet _set = new();
 
-    // S1: a mask per worker, reused by every pass; no sim state.
+    // S1: masks per worker, reused by every pass; no sim state.
     private readonly ulong[][] _masks;
+    private readonly ulong[][] _alone; // the traits of a stat its type passes as stacks only (decision 353)
 
     // S1: outside Flecs on purpose: it only says whether to visit every unit. Lost on a load, the
     // pass after it visits every unit anyway (a load spawns), so nothing is missed.
@@ -86,8 +99,9 @@ internal sealed class WhileService : ISystem, IPartJob
     /// <param name="types">The types' side: its <c>while</c>s, its companions, the stats what passes down changes and those a type may own; null with none.</param>
     /// <param name="effects">
     /// Decision 348: each named trait with what it includes, <see cref="TraitBits.Own"/>'s words
-    /// each, what a unit holds of an effect's trait; and the traits effects can give a unit, the
-    /// same words. Null with neither: an effect's trait then holds itself alone.
+    /// each, what a unit holds of an effect's trait; the traits effects can give a unit, the same
+    /// words; and the units' stacks (decision 351), null when no effect adds a trait. Null with
+    /// none: an effect's trait then holds itself alone.
     /// </param>
     public WhileService(
         World world,
@@ -104,7 +118,7 @@ internal sealed class WhileService : ISystem, IPartJob
         )? linked = null,
         (TypeWhiles Side, Companions Companions, IReadOnlyList<Entity> Stats, IReadOnlyList<Entity> Ownable)? types =
             null,
-        (ulong[] Reach, ulong[] Given)? effects = null
+        (ulong[] Reach, ulong[] Given, StackCounts? Stacks)? effects = null
     )
     {
         _refresh = views;
@@ -160,6 +174,9 @@ internal sealed class WhileService : ISystem, IPartJob
 
         _traits = new StatMods[stats.Count][];
         _touching = new ulong[stats.Count][];
+        _stacking = new ulong[stats.Count][];
+        _statKeys = [.. stats];
+        _stacks = effects?.Stacks;
         _written = new StatMods[stats.Count][];
         _writing = new ulong[stats.Count][];
         for (var s = 0; s < stats.Count; s++)
@@ -209,14 +226,33 @@ internal sealed class WhileService : ISystem, IPartJob
                 .With<StatsDirty>(Access.Read) // 1
                 .With(bits.Own, Access.Read) // 2: on every unit of the data
                 .With(bits.Holds, Access.Read) // 3
-                .With(bits.Template, Access.Read); // 4: on the prefab
+                .With(bits.Template, Access.Read) // 4: on the prefab
+                .Optional(bits.Effects, Access.Read); // 5: what effects gave it, whose stacks count (decision 351)
             if (types is { } typed)
-                query.Optional(typed.Companions.Passed, typed.Companions.Type); // 5: what its type passes down (decision 333)
+                query.Optional(typed.Companions.Passed, typed.Companions.Type); // 6: what its type passes down (decision 333)
             _stats[s] = query.Build();
+            _stacking[s] = new ulong[bits.Own.Words];
+            for (var w = 0; w < bits.Own.Words && _stacks is { } counts; w++)
+                _stacking[s][w] = _touching[s][w] & (w < counts.Stackable.Length ? counts.Stackable[w] : 0);
+        }
+        _stacked = new List<(Entity, int, StatMods)>[workers.Count];
+        for (var w = 0; w < workers.Count; w++)
+            _stacked[w] = [];
+        if (_stacks is not null)
+        {
+            _held = new ulong[bits.Own.Words];
+            _ownWords = new ulong[bits.Own.Words];
+            _holdsWords = new ulong[bits.Holds.Words];
+            _templateWords = new ulong[bits.Template.Words];
+            _effectWords = new ulong[bits.Effects.Words];
         }
         _masks = new ulong[workers.Count][];
+        _alone = new ulong[workers.Count][];
         for (var w = 0; w < workers.Count; w++)
+        {
             _masks[w] = new ulong[bits.Own.Words];
+            _alone[w] = new ulong[bits.Own.Words];
+        }
         _evaluation = new Evaluation(
             world,
             bits,
@@ -346,6 +382,53 @@ internal sealed class WhileService : ISystem, IPartJob
                 _workers.Run(_starts.Queries[l], l, _set, _starts);
         }
         _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
+        AddStacks();
+    }
+
+    // Decisions 351 and 353, on the sim's thread after the barrier (decision 182): each unit the
+    // workers set aside gets each trait of the stat it holds that can stack counted whole, its type's
+    // stacks with its own, at most its cap, less what its template, its type and its own sums
+    // counted of it already; its own sums written again.
+    private void AddStacks()
+    {
+        if (_stacks is not { } counts)
+            return;
+        foreach (var list in _stacked)
+        {
+            foreach (var (unit, stat, without) in list)
+            {
+                var sum = without;
+                _world.GetWords(unit, _bits.Own, _ownWords);
+                _world.GetWords(unit, _bits.Holds, _holdsWords);
+                _world.GetWords(unit, _bits.Template, _templateWords);
+                _evaluation.Whole(_ownWords, _holdsWords, [], _held); // what holds it but effects
+                var type =
+                    _types is { } types && counts.TypeOf(unit) is { IsNone: false } companion
+                        ? types.PlaceOf(companion)
+                        : -1;
+                var slice = _ownableSlot[stat] + 1;
+                var stacking = _stacking[stat];
+                for (var w = 0; w < _ownWords.Length; w++)
+                {
+                    for (var bits = _ownWords[w] & stacking[w]; bits != 0; bits &= bits - 1)
+                    {
+                        var trait = (w << 6) + BitOperations.TrailingZeroCount(bits);
+                        var passing = _types?.PassingOf(type, trait, slice) ?? default;
+                        var template = TraitBits.Test(_templateWords, trait);
+                        var counted = (template ? 1 : 0) + passing.Times + (template || passing.Counted ? 0 : 1);
+                        var whole = counts.Times(
+                            trait,
+                            template || passing.Counted || TraitBits.Test(_held, trait),
+                            passing.Stacks + counts.Of(unit, trait)
+                        );
+                        if (whole != counted)
+                            sum += _traits[stat][trait].Times(whole - counted);
+                    }
+                }
+                _world.Set(unit, _statKeys[stat], Own(sum));
+            }
+            list.Clear();
+        }
     }
 
     void IPartJob.Run(Query.Chunk part, int tag, int worker)
@@ -359,14 +442,18 @@ internal sealed class WhileService : ISystem, IPartJob
         var traits = part.Words(2, _bits.Own);
         var holds = part.Words(3, _bits.Holds);
         // The traits that change this stat, less those the template counts and those its type
-        // passes down (decision 333): once a part, each trait once.
+        // passes down (decision 333): once a part, each trait once. Decision 332: on a stat a type
+        // may own, only what reaches the units below its owner; decision 353: not what it passes as
+        // stacks only, whose once a unit holding it otherwise counts.
         var template = part.SharedWords(4, _bits.Template);
-        // Decision 332: on a stat a type may own, only what reaches the units below its owner.
-        var slot = _ownableSlot[tag];
-        var passed =
-            _passed is { } p && part.IsSet(5)
-                ? part.SharedWords(5, p).Slice(slot < 0 ? 0 : (2 + slot) * words, words)
-                : default;
+        ReadOnlySpan<ulong> passed = default,
+            alone = default;
+        if (_passed is { } p && part.IsSet(6))
+        {
+            var at = Companions.PassedAt(_ownableSlot[tag] + 1, words);
+            passed = part.SharedWords(6, p).Slice(at, words);
+            alone = part.SharedWords(6, p).Slice(at + words, words);
+        }
         var mask = _masks[worker].AsSpan();
         var touching = _touching[tag];
         for (var w = 0; w < words; w++)
@@ -374,6 +461,18 @@ internal sealed class WhileService : ISystem, IPartJob
         var mods = _traits[tag];
         var written = _written[tag];
         var writing = _writing[tag];
+        // Decisions 351 and 353: a unit an effect stacked a trait of this stat on, or holding one its
+        // type passes as stacks only, is finished on the sim's thread.
+        var stacking = _stacking[tag];
+        var effects =
+            part.IsSet(5) && stacking.AsSpan().IndexOfAnyExcept(0UL) >= 0 ? part.Words(5, _bits.Effects) : default;
+        var lone = _alone[worker].AsSpan();
+        var anyAlone = false;
+        for (var w = 0; w < words; w++)
+        {
+            lone[w] = (w < alone.Length ? alone[w] : 0) & stacking[w];
+            anyAlone |= lone[w] != 0;
+        }
         for (var i = 0; i < own.Length; i++)
         {
             if (!marks[i].Value)
@@ -390,7 +489,24 @@ internal sealed class WhileService : ISystem, IPartJob
                     sum += written[(w << 6) + BitOperations.TrailingZeroCount(bits)];
             }
             own[i] = Own(sum);
+            if (
+                (!effects.IsEmpty && Intersects(effects.Slice(i * words, words), stacking))
+                || (anyAlone && Intersects(traits.Slice(i * words, words), lone))
+            )
+            {
+                _stacked[worker].Add((part.Entities[i], tag, sum));
+            }
         }
+    }
+
+    private static bool Intersects(ReadOnlySpan<ulong> a, ReadOnlySpan<ulong> b)
+    {
+        for (var w = 0; w < a.Length && w < b.Length; w++)
+        {
+            if ((a[w] & b[w]) != 0)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>

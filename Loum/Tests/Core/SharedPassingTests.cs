@@ -235,8 +235,10 @@ public sealed class SharedPassingTests
             passed
         );
 
-        Assert.True(TraitBits.Test(passed, data.Find<TraitEntry>("flag").Index)); // what passes down
-        Assert.All(passed.AsSpan(own).ToArray(), static word => Assert.Equal(0UL, word)); // no flip
+        var flag = data.Find<TraitEntry>("flag").Index;
+        Assert.True(TraitBits.Test(passed, flag)); // what passes down
+        Assert.All(passed.AsSpan(own, own).ToArray(), static word => Assert.Equal(0UL, word)); // no flip
+        Assert.True(TraitBits.Test(passed.AsSpan(Companions.PassedAt(0, own), own), flag)); // counted with its once (decision 353)
     }
 
     [Fact]

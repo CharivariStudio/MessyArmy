@@ -22,7 +22,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor Unmarked = new(
         "LOUM1102",
         "A query's component is marked",
-        "{1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState] or [Tag] (decision 42): mark it",
+        "{1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -95,6 +95,15 @@ internal static class Diagnostics
         "LOUM1111",
         "A stat is read or written, with its target",
         "{0} uses Bounded in a With, Without or optional term, or without a target: a stat is a Read or a Write, paired with its key (\"$need\" or \"hunger\"), as its columns are pairs (decision 150)",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor SparseTerm = new(
+        "LOUM1112",
+        "A query never names a sparse component",
+        "{0} names {1}, a [Sparse] component: it's kept apart from the tables and looked up on its entity, on the sim's thread, never queried (decisions 182 and 259)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

@@ -13,7 +13,7 @@ namespace Loum.Generators.Components;
 
 /// <summary>
 /// Writes each assembly's <c>LoumComponents.Register(World)</c> from the structs marked [Fixed],
-/// [State], [SharedFixed], [SharedState] or [Tag] (decision 42), through the door generated code
+/// [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259), through the door generated code
 /// uses, <c>Loum.Ecs.ComponentRegistration</c> (decision 43). Components are registered in order of
 /// their full name, so every world gets the same ids whatever the order of the files. A mark that
 /// breaks a rule is an error on the struct, and the struct isn't registered.
@@ -28,13 +28,14 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
+        ("Loum.Ecs.SparseAttribute", "Sparse"),
     ];
 
     /// <summary>Sets up the pipeline: the marked structs, then the assembly's registration.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // One pipeline per mark: Roslyn finds attributed declarations by name without binding the
-        // rest of the code, then the five are put together.
+        // rest of the code, then the six are put together.
         var found = Marks
             .Select(mark =>
                 context

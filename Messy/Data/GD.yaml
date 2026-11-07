@@ -252,6 +252,10 @@
 #     add: { traits: [ids] }         gives named traits, held until an effect removes them, whatever
 #                                    else gives them (decision 348). At a type (in `shared`, or a
 #                                    type's `scope`), the type's own: every unit below holds them.
+#                                    Each add is one more stack: the trait's modifiers count once
+#                                    for every source but effects, then once per stack, up to the
+#                                    trait's `stacks: N`, its types' stacks included (decisions 264,
+#                                    351 and 353).
 #     remove: { traits: [ids] }      takes back what effects gave; at a type, what its `shared`
 #                                    includes too (decision 346); never a unit's data nor a
 #                                    `while`'s grant (decision 250). Both count once the tick's hooks
@@ -459,6 +463,11 @@ traits:                           # named traits (decisions 165 to 167); a zone'
       look: { name: Cheerful, description: "" }
       modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value
 
+    famine_scar:                    # each famine a goblin lives through, up to five (units.goblin, decisions 251 and 352)
+      look: { name: Famine scar, description: "" }
+      stacks: 5                     # TODO: value
+      modifiers: [ { stat: happiness.value.max, flat: -1 } ]          # TODO: value; the ceiling lower for good
+
     riot:                           # the goblin faction's from its average turning furious until it calms (factions.goblin's shared, decision 251)
       look: { name: Riot, description: "" }
       modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster
@@ -634,8 +643,9 @@ units:
         heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }     # TODO: rate
         carrier: { weight: 20 }
         digests: { after: 1m, waste: poop }         # TODO: value
-        on_enter_starving:           # the famine scar (decision 251): each famine costs happiness now
-          - add: { stat: happiness.value, amount: -10 }   # TODO: value; its permanent part, `happiness.value.max` -1, with e1-2
+        on_enter_starving:           # the famine scar (decisions 251 and 352): each famine costs happiness now, and scars
+          - add: { stat: happiness.value, amount: -10 }   # TODO: value
+          - add: { traits: [famine_scar] }
 
     orc:                            # TODO: a placeholder, the troll's values, for `recruits`
       look:

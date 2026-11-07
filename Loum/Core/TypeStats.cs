@@ -25,7 +25,10 @@ internal sealed class TypeStats
     // with it: its StatEvery, 0 before its first computation (decision 150) and again once lost.
     private readonly ulong[] _live;
     private readonly ulong[] _holds;
+    private readonly ulong[] _removed; // one companion's Removed, for HeldOtherwise
+    private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
     private readonly ulong[] _traits;
+    private readonly ulong[] _zoned; // its own zones' traits: held otherwise than by effects (decision 351)
     private readonly ulong[] _thresholds;
     private readonly bool[] _sectionSeen;
     private readonly ulong[] _slotSeen;
@@ -63,7 +66,14 @@ internal sealed class TypeStats
     );
 
     /// <summary>The pass over <paramref name="data"/>, the modifiers from the types' side <paramref name="side"/>.</summary>
-    public TypeStats(Data data, TypeWhiles.Data side, Companions companions, IReadOnlyList<SimContent.GaugeInfo> gauges)
+    /// <param name="stacks">The types' stacks (decision 351), null when no effect adds a trait.</param>
+    public TypeStats(
+        Data data,
+        TypeWhiles.Data side,
+        Companions companions,
+        IReadOnlyList<SimContent.GaugeInfo> gauges,
+        StackCounts? stacks = null
+    )
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(side);
@@ -73,9 +83,12 @@ internal sealed class TypeStats
         _side = side;
         _companions = companions;
         _gauges = gauges;
+        _stacks = stacks;
+        _removed = new ulong[companions.Removed.Words];
         _live = new ulong[companions.Live.Words];
         _holds = new ulong[companions.Holds.Words];
         _traits = new ulong[companions.Live.Words];
+        _zoned = new ulong[companions.Live.Words];
         _thresholds = new ulong[companions.Thresholds.Words];
         _sectionSeen = new bool[side.Stats == 0 ? 0 : side.SectionLines.Length / side.Stats];
         _slotSeen = new ulong[companions.Holds.Words];
@@ -249,15 +262,18 @@ internal sealed class TypeStats
         var sum = default(StatMods);
         var stats = _side.Stats;
         _traits.AsSpan().Clear();
+        _zoned.AsSpan().Clear();
         _sectionSeen.AsSpan().Clear();
         _slotSeen.AsSpan().Clear();
         var chain = _side.Chains[own.Companion];
+        var reached = 0; // the levels acting on it: up to the next owning it
         for (var k = 0; k < chain.Length; k++)
         {
             var level = chain[k];
             world.GetWords(_side.Companions[level], _companions.Live, _live);
             if (k > 0 && Owns(level, own.Stat, _live))
                 break; // its lines act on that level's own (decision 332)
+            reached = k + 1;
             for (var w = 0; w < _traits.Length; w++)
                 _traits[w] |= _live[w];
             sum += _side.Lines[(level * stats) + own.StatIndex];
@@ -291,9 +307,11 @@ internal sealed class TypeStats
             if (zone >= 0 && zone < gauge.ZoneMasks.Length)
             {
                 for (var w = 0; w < _traits.Length && w < gauge.ZoneMasks[zone].Length; w++)
-                    _traits[w] |= gauge.ZoneMasks[zone][w];
+                    _zoned[w] |= gauge.ZoneMasks[zone][w];
             }
         }
+        for (var w = 0; w < _traits.Length; w++)
+            _traits[w] |= _zoned[w];
         for (
             var t = TraitBits.Next(_traits, 0);
             t >= 0 && t < _side.TraitMods.Length;
@@ -302,11 +320,31 @@ internal sealed class TypeStats
         {
             foreach (var (stat, mods) in _side.TraitMods[t])
             {
-                if (stat == own.StatIndex)
-                    sum += mods;
+                if (stat != own.StatIndex)
+                    continue;
+                var times = Times(world, chain.AsSpan(0, reached), t, TraitBits.Test(_zoned, t));
+                sum += times == 1 ? mods : mods.Times(times);
             }
         }
         return sum;
+    }
+
+    // Decisions 351 and 353: a trait the levels hold, once for every source but effects (its own
+    // zone, when `zoned`, among them), then once per stack they hold of it, at most its cap; once
+    // with no stack.
+    private int Times(World world, ReadOnlySpan<int> levels, int trait, bool zoned)
+    {
+        if (_stacks is not { } counts || !TraitBits.Test(counts.Stackable, trait))
+            return 1;
+        var stacks = 0;
+        foreach (var level in levels)
+            stacks += counts.Of(_side.Companions[level], trait);
+        if (stacks == 0)
+            return 1;
+        var otherwise = zoned;
+        foreach (var level in levels)
+            otherwise |= !otherwise && _side.HeldOtherwise(world, _companions, level, trait, _removed, _holds);
+        return counts.Times(trait, otherwise, stacks);
     }
 
     // Whether the companion at `level` holds `stat` as its own now, its Live in `live`.

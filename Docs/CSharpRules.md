@@ -60,8 +60,10 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   (decision 162: a reader's place is the sim's, saved with it).
   *(analyzer, planned)*
 - **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
-  `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), registered by the generator.
-  *(compiler: the generator's LOUM1001-1005)*
+  `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), or `[Sparse]` for data few entities
+  hold that changes often, kept apart from the tables and never queried (decision 259),
+  registered by the generator. *(compiler: the generator's LOUM1001-1005; a sparse one in a
+  query, LOUM1112)*
 - **S3.** `[Fixed]` and `[SharedFixed]` are never written after the data built them; a
   `[SharedState]` changes only through `World.SetShared`; never write a shared value from a query.
   *(test: SetShared refuses; query generator, planned)*

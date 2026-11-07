@@ -573,24 +573,41 @@ public class AllocationTests
         Assert.InRange(Total() - before, 1_000L * 300, 1_000L * 700); // each sage +1 from orc, +1 to +5, half +1
     }
 
+    // Swings every unit's calm between serene (70) and tense (50), a tick each: a game's system.
+    private sealed class Swing(Loum.Core.SystemSetup setup, Entity calm) : Loum.Core.ISystem
+    {
+        private readonly Query _units = setup.World.Query().With<Loum.Ecs.StatValue>(calm, Access.ReadWrite).Build();
+        private bool _serene = true; // the units start serene: the first swing is down
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            _serene = !_serene;
+            foreach (var chunk in _units)
+            {
+                foreach (ref var value in chunk.Ints<Loum.Ecs.StatValue>(0))
+                    value = _serene ? 7_000 : 5_000;
+            }
+        }
+    }
+
     [Theory]
     [InlineData(1, 16_384)]
     [InlineData(4, 50)]
     public void A_tick_where_a_thousand_units_add_and_remove_traits_allocates_nothing(int threads, int rowsPerWorker)
     {
-        // Decisions 347 and 348: every sage takes `bold` twice on entering serene (the buffers grown
-        // once on tick 1) and loses it leaving it on tick 61, within the guarded ticks; orc's average
-        // leaving serene gives orc `steady`, every sage holding it.
+        // Decisions 347, 348 and 351: every sage swings between serene and tense each tick, taking
+        // `bold` twice (two stacks) entering serene and losing it leaving; orc's average with them,
+        // orc taking `steady` and losing it. Once each has happened, the pairs and buffers grown.
         var data = Loum.Tests.Core.TestSims.Load(
             """
             sim: { ticks_per_second: 20 }
             families: { types: { brute: { traits: {} } } }
             factions:
               types:
-                orc: { is: brute, traits: {}, shared: { average: [ calm.value ], on_exit_serene: [ add: { traits: [ steady ] } ] } }
+                orc: { is: brute, traits: {}, shared: { average: [ calm.value ], on_enter_serene: [ add: { traits: [ steady ] } ], on_exit_serene: [ remove: { traits: [ steady ] } ] } }
             units:
               types:
-                sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 61, decay: { amount: 1, every: 1s } } } }, on_enter_serene: [ add: { traits: [ bold ] }, add: { traits: [ bold ] } ], on_exit_serene: [ remove: { traits: [ bold ] } ] } }
+                sage: { is: orc, traits: { include: [ calm, grit ], calm: { stats: { value: { start: 70 } } }, on_enter_serene: [ add: { traits: [ bold ] }, add: { traits: [ bold ] } ], on_exit_serene: [ remove: { traits: [ bold ] } ] } }
             traits:
               types:
                 calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
@@ -606,8 +623,10 @@ public class AllocationTests
             threads,
             rowsPerWorker
         );
-        for (var tick = 0; tick < 55; tick++)
-            sim.Step(); // the first tick gives every sage `bold`, twice: the buffers grown once
+        var calm = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("calm", "value")));
+        sim.Add(setup => new Swing(setup, calm));
+        for (var tick = 0; tick < 20; tick++)
+            sim.Step(); // ten swings each way: every pair and buffer at its size
         var grit = sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("grit", "value")));
         using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
         long Total()
@@ -620,13 +639,15 @@ public class AllocationTests
             }
             return total;
         }
-        var before = Total();
+        var serene = Total(); // the 20th swing, up
+        sim.Step();
+        var tense = Total();
 
         AllocationGuard.AssertNone(sim.Step, times: 10);
-        AllocationGuard.AssertNone(sim.Step); // then ticks with nothing to add or remove
 
-        Assert.Equal(1_000 * 3_000L, before); // `bold`'s 10 on each sage's 20
-        Assert.Equal(1_000 * 2_100L, Total()); // `bold` gone, orc's `steady` come
+        Assert.Equal(1_000 * 4_100L, serene); // `bold` twice, 20, and orc's `steady`, 1
+        Assert.Equal(1_000 * 2_000L, tense); // nothing held
+        Assert.Equal(1_000 * 4_100L, Total()); // serene again after the 11 guarded swings
     }
 
     private sealed class AverageReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem

@@ -636,6 +636,16 @@ units:
   count once the tick's hooks have run: a trait added on a tick doesn't hear that tick's other
   events, only the next tick's. A trait a unit can't gain in play (a zone's, one holding
   `mobile`) can't be added; a `remove` of a trait nothing can give is left out with a warning.
+- **Each `add` is a stack.** Adding a trait again counts once more: its modifiers apply once
+  for whatever else gives it (its data, a zone, a `while`, its faction), then once per add.
+  `famine_scar: { stacks: 5, modifiers: [ { stat: happiness.value.max, flat: -1 } ] }`, added at
+  each famine, lowers a goblin's happiness ceiling by one each time, up to five; `stacks: N`
+  caps the whole, its faction's and family's stacks and whatever else gives it included, in
+  whichever order they came: `stacks: 5` is never more than five. Each keeps its own stacks, up to
+  five: a goblin whose faction holds three scars keeps all four of its famines, and counts four
+  once the faction's are gone. A `remove` takes every stack. `run --unit` shows `famine_scar ×3
+  on_enter_starving ×3`: how many, and from which hooks; `famine_scar ×4 (at most 5)` when the
+  stacks kept are more than count.
 - **Not in the game yet:** the game's own events (`on_die`, `on_shit`, `on_harvested`, ...) and its
   verbs (`drop`, `kill`, `leave`, `unlock`, `offer`): read and listed as not implemented. A
   permanent modifier (`add: { stat: happiness.value.max, flat: -1 }`) comes with stacks: read and

@@ -99,6 +99,8 @@ public sealed class World : IDisposable
             "Registering",
             typeof(T)
         );
+        if (kind == ComponentKind.Sparse)
+            Status.Check(Native.loum_ecs_component_sparse(Handle, id), "Making sparse", typeof(T)); // decision 259
         _ids[index] = id;
         _kinds[index] = kind;
     }

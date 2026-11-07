@@ -24,11 +24,19 @@ internal sealed class TypeWhiles
     private readonly ulong[] _holds;
     private readonly ulong[] _present;
     private readonly ulong[] _nextLive;
+    private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
     private readonly ulong[] _effects; // one companion's Effects
     private readonly ulong[] _removed; // one companion's Removed
     private readonly ulong[] _nextHolds;
     private readonly ulong[] _views;
-    private readonly ulong[] _passed; // by companion, (1 + ownable) * Own words each: as last composed, what reaches the units of each ownable stat after its bits
+    private readonly ulong[] _passed; // by companion, Block words each: as last composed, its bits then its slices' (Companions.PassedAt) without the flips
+    private readonly Passing[] _passing; // by companion, trait that can stack and slice: as last composed (decision 353)
+    private readonly Passing[] _lastPassing; // by companion: what its units last read
+    private readonly Passing[] _passingBefore; // one companion's _passing, before it's composed again
+    private readonly int _slices; // Passed's slices: one for every stat, one for each a type may own
+    private readonly int[] _sliceOf; // by stat: its slice of Passed
+    private readonly int[] _levelStacks; // one chain's stacks of one trait, by level
+    private readonly bool[] _levelOtherwise; // and whether each level holds it otherwise
     private readonly ulong[] _last; // by companion: what its units last read
     private readonly ulong[] _before; // one companion's _passed, before it's composed again
     private readonly ulong[] _chainLive; // one companion's chain's Live, Own words a level
@@ -87,15 +95,50 @@ internal sealed class TypeWhiles
         int HoldsWords,
         int[] Ownable,
         (int Slot, int Held)[][] Owned
-    );
+    )
+    {
+        /// <summary>
+        /// Whether anything but effects gives the companion at <paramref name="c"/> the named trait
+        /// now (decision 351): what its <c>shared</c> blocks include, unless removed (decision 346),
+        /// or what its holding <c>while</c>s grant. On the sim's thread; the scratch is the caller's.
+        /// </summary>
+        public bool HeldOtherwise(
+            World world,
+            Companions companions,
+            int c,
+            int trait,
+            Span<ulong> removed,
+            Span<ulong> holds
+        )
+        {
+            world.GetWords(Companions[c], companions.Removed, removed);
+            var named = Named.AsSpan(c * OwnWords, OwnWords);
+            for (var t = TraitBits.Next(named, 0); t >= 0; t = TraitBits.Next(named, t + 1))
+            {
+                if (!TraitBits.Test(removed, t) && TraitBits.Test(Reach.AsSpan(t * OwnWords, OwnWords), trait))
+                    return true;
+            }
+            world.GetWords(Companions[c], companions.Holds, holds);
+            for (var slot = TraitBits.Next(holds, 0); slot >= 0; slot = TraitBits.Next(holds, slot + 1))
+            {
+                if (TraitBits.Test(Granted.AsSpan(slot * OwnWords, OwnWords), trait))
+                    return true;
+            }
+            return false;
+        }
+    }
 
-    /// <summary>The types' side over <paramref name="data"/>, its <paramref name="companions"/>' components.</summary>
-    public TypeWhiles(Data data, Companions companions, int viewWords)
+    /// <summary>
+    /// The types' side over <paramref name="data"/>, its <paramref name="companions"/>' components,
+    /// <paramref name="stacks"/> the types' stacks (decision 351), null when no effect adds a trait.
+    /// </summary>
+    public TypeWhiles(Data data, Companions companions, int viewWords, StackCounts? stacks = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(companions);
         _data = data;
         _companions = companions;
+        _stacks = stacks;
         var count = data.Companions.Length;
         _live = new ulong[data.OwnWords];
         _holds = new ulong[data.HoldsWords];
@@ -105,11 +148,21 @@ internal sealed class TypeWhiles
         _removed = new ulong[companions.Removed.Words];
         _nextHolds = new ulong[data.HoldsWords];
         _views = new ulong[data.ViewCount * viewWords];
-        var block = (1 + data.Ownable.Length) * data.OwnWords;
+        _slices = 1 + data.Ownable.Length;
+        var block = Block;
         _passed = new ulong[count * block];
         _last = new ulong[count * block];
         _before = new ulong[block];
+        var stacking = stacks?.Count ?? 0;
+        _passing = new Passing[count * stacking * _slices];
+        _lastPassing = new Passing[_passing.Length];
+        _passingBefore = new Passing[stacking * _slices];
+        _sliceOf = new int[data.Stats];
+        for (var j = 0; j < data.Ownable.Length; j++)
+            _sliceOf[data.Ownable[j]] = 1 + j;
         var longest = data.Chains.AsValueEnumerable().Select(static c => c.Length).DefaultIfEmpty(0).Max();
+        _levelStacks = new int[longest];
+        _levelOtherwise = new bool[longest];
         _chainLive = new ulong[longest * data.OwnWords];
         _firstOwner = new int[data.Ownable.Length];
         _cut = new int[data.Stats];
@@ -121,6 +174,18 @@ internal sealed class TypeWhiles
         _sectionSeen = new bool[data.Stats == 0 ? 0 : data.SectionLines.Length / data.Stats];
         _slotSeen = new ulong[data.HoldsWords];
     }
+
+    /// <summary>
+    /// What a type passes down of a trait that can stack, on one slice of stats (decisions 332, 351
+    /// and 353), from the levels of its chain reaching them: the stacks they hold, the times its
+    /// modifiers count in the type's sums, at most its cap, and whether those count its once (a
+    /// level, or the prefab, holds it otherwise, or it's held with no stack). None where no level
+    /// reaching them holds it.
+    /// </summary>
+    internal readonly record struct Passing(int Stacks, int Times, bool Counted);
+
+    // A companion's words in _passed: its bits, then each slice's two (Companions.PassedAt, less the flips).
+    private int Block => (1 + (2 * _slices)) * _data.OwnWords;
 
     /// <summary>True when the last <see cref="Pass"/> found what passes down flipped somewhere since the units read it.</summary>
     public bool Any { get; private set; }
@@ -208,13 +273,17 @@ internal sealed class TypeWhiles
         SumsChanged = false;
         int own = _data.OwnWords,
             stats = _data.Stats,
-            block = (1 + _data.Ownable.Length) * own;
+            block = Block,
+            stacking = (_stacks?.Count ?? 0) * _slices;
         for (var c = 0; c < _data.Companions.Length; c++)
         {
             var chain = _data.Chains[c];
             var composed = _passed.AsSpan(c * block, block);
             composed.CopyTo(_before);
             composed.Clear();
+            var passing = _passing.AsSpan(c * stacking, stacking);
+            passing.CopyTo(_passingBefore);
+            passing.Clear();
             var passed = composed[..own];
             _sum.AsSpan().Clear();
             _sectionSeen.AsSpan().Clear();
@@ -235,7 +304,7 @@ internal sealed class TypeWhiles
             for (var j = 0; j < _data.Ownable.Length; j++)
             {
                 _cut[_data.Ownable[j]] = _firstOwner[j];
-                var reaching = composed.Slice((1 + j) * own, own);
+                var reaching = composed.Slice(Counted(1 + j), own);
                 for (var k = 0; k < _firstOwner[j]; k++)
                     Or(reaching, _chainLive.AsSpan(k * own, own));
             }
@@ -272,18 +341,31 @@ internal sealed class TypeWhiles
                     }
                 }
             }
+            passed.CopyTo(composed.Slice(Counted(0), own));
             var prefab = _data.Prefabs.AsSpan(c * own, own);
             for (var t = TraitBits.Next(passed, 0); t >= 0; t = TraitBits.Next(passed, t + 1))
             {
-                if (TraitBits.Test(prefab, t) || t >= _data.TraitMods.Length)
-                    continue; // counted on the prefab: once (decision 219)
+                if (t >= _data.TraitMods.Length)
+                    continue;
                 var lowest = 0; // the first level holding it: below a stat's owner, it reaches the units
                 while (!TraitBits.Test(_chainLive.AsSpan(lowest * own, own), t))
                     lowest++;
+                // Once, the prefab's data counted there already (decision 219); one that can stack as
+                // its slice says (decision 353).
+                var held = TraitBits.Test(prefab, t);
+                var index = _stacks?.IndexOf(t) ?? -1;
+                if (index >= 0)
+                    Passes(world, chain, t, lowest, held, composed, passing.Slice(index * _slices, _slices));
                 foreach (var (stat, mods) in _data.TraitMods[t])
                 {
-                    if (lowest < _cut[stat])
-                        _sum[stat] += mods;
+                    if (lowest >= _cut[stat])
+                        continue;
+                    var times =
+                        index >= 0 ? passing[(index * _slices) + _sliceOf[stat]].Times
+                        : held ? 0
+                        : 1;
+                    if (times != 0)
+                        _sum[stat] += times == 1 ? mods : mods.Times(times);
                 }
             }
             var sums = _mods.AsSpan(c * stats, stats);
@@ -298,13 +380,88 @@ internal sealed class TypeWhiles
                 _modWords[^1] = sumsChanged ? 1UL : 0;
                 world.SetWords(_data.Companions[c], _companions.PassedMods, _modWords);
             }
-            var changed = !composed.SequenceEqual(_before);
-            Any |= _first || !composed.SequenceEqual(_last.AsSpan(c * block, block));
+            var changed = !composed.SequenceEqual(_before) || !passing.SequenceEqual(_passingBefore);
+            Any |=
+                _first
+                || !composed.SequenceEqual(_last.AsSpan(c * block, block))
+                || !passing.SequenceEqual(_lastPassing.AsSpan(c * stacking, stacking));
             SumsChanged |= sumsChanged;
             if (changed || _first)
                 Write(world, c);
             _sumsTick[c] = sumsChanged;
         }
+    }
+
+    // Decisions 332, 351 and 353: what the chain passes down of a trait that can stack, on each
+    // slice of stats, from the levels reaching it: on a stat a level holds as its own, those below
+    // it. Where it passes as stacks only, the type's slice says so, for the units holding it
+    // otherwise to count its once themselves.
+    private void Passes(
+        World world,
+        int[] chain,
+        int trait,
+        int lowest,
+        bool prefab,
+        Span<ulong> composed,
+        Span<Passing> into
+    )
+    {
+        var counts = _stacks!; // !: a trait can stack only with stacks
+        var own = _data.OwnWords;
+        var any = false;
+        for (var k = 0; k < chain.Length; k++)
+        {
+            _levelStacks[k] = counts.Of(_data.Companions[chain[k]], trait);
+            any |= _levelStacks[k] > 0;
+        }
+        for (var k = 0; k < chain.Length; k++)
+            _levelOtherwise[k] = any && HeldOtherwise(world, chain[k], trait); // with no stack, once either way
+        for (var x = 0; x < _slices; x++)
+        {
+            var cut = x == 0 ? chain.Length : _firstOwner[x - 1];
+            if (lowest >= cut)
+                continue; // held from the owner up only: it acts on the owner (decision 332)
+            var stacks = 0;
+            var based = prefab;
+            for (var k = 0; k < cut; k++)
+            {
+                stacks += _levelStacks[k];
+                based |= _levelOtherwise[k];
+            }
+            into[x] = new Passing(stacks, counts.Times(trait, based, stacks) - (prefab ? 1 : 0), based || stacks == 0);
+            if (into[x].Counted)
+                continue;
+            TraitBits.Clear(composed.Slice(Counted(x), own), trait);
+            TraitBits.Set(composed.Slice(Counted(x) + own, own), trait);
+        }
+    }
+
+    // Where a slice's counted traits start in a companion's _passed: Companions.PassedAt less the flips.
+    private int Counted(int slice) => Companions.PassedAt(slice, _data.OwnWords) - _data.OwnWords;
+
+    /// <summary>
+    /// What the type at <paramref name="c"/> passes down of <paramref name="trait"/> on the stats
+    /// of <paramref name="slice"/>, as last composed (decision 353); none for a trait that can't stack.
+    /// </summary>
+    internal Passing PassingOf(int c, int trait, int slice)
+    {
+        var index = _stacks?.IndexOf(trait) ?? -1;
+        return index < 0 || c < 0 ? default : _passing[(((c * _stacks!.Count) + index) * _slices) + slice]; // !: an index only with stacks
+    }
+
+    /// <summary>Whether anything but effects gives the companion at <paramref name="c"/> the named trait now (<see cref="Data.HeldOtherwise"/>).</summary>
+    internal bool HeldOtherwise(World world, int c, int trait) =>
+        _data.HeldOtherwise(world, _companions, c, trait, _removed, _holds);
+
+    /// <summary>The place among the companions of <paramref name="companion"/>, -1 for none: a few dozen, looked at in turn.</summary>
+    internal int PlaceOf(Entity companion)
+    {
+        for (var c = 0; c < _data.Companions.Length; c++)
+        {
+            if (_data.Companions[c] == companion)
+                return c;
+        }
+        return -1;
     }
 
     /// <summary>After the units' evaluation: they read what passes down as it is now.</summary>
@@ -314,30 +471,42 @@ internal sealed class TypeWhiles
         if (!Any && !_first)
             return; // nothing flipped: most ticks
         _passed.AsSpan().CopyTo(_last);
+        _passing.AsSpan().CopyTo(_lastPassing);
         _first = false;
         for (var c = 0; c < _data.Companions.Length; c++)
             Write(world, c);
         Any = false;
     }
 
-    // A companion's Passed: what passes down, what flipped since its units read it (its bits, or
-    // whether it reaches them on a stat a type may own), then what reaches them of each such stat.
+    // A companion's Passed: what passes down, what flipped since its units read it (its bits, a
+    // slice's, or what it counts of a trait that can stack, decision 353), then its slices.
     private void Write(World world, int companion)
     {
         var own = _data.OwnWords;
-        var block = (1 + _data.Ownable.Length) * own;
+        var block = Block;
         var composed = _passed.AsSpan(companion * block, block);
         var last = _last.AsSpan(companion * block, block);
         composed[..own].CopyTo(_word);
+        composed[own..].CopyTo(_word.AsSpan(2 * own));
         var flipped = _word.AsSpan(own, own);
         for (var w = 0; w < own; w++)
             flipped[w] = _first ? ulong.MaxValue : composed[w] ^ last[w];
-        for (var j = 0; j < _data.Ownable.Length; j++)
+        for (var at = own; at < block; at += own)
         {
-            var at = (1 + j) * own;
-            composed.Slice(at, own).CopyTo(_word.AsSpan(own + at, own));
             for (var w = 0; w < own; w++)
                 flipped[w] |= composed[at + w] ^ last[at + w];
+        }
+        if (_stacks is { Count: > 0 } counts)
+        {
+            var stacking = counts.Count * _slices;
+            var passing = _passing.AsSpan(companion * stacking, stacking);
+            var read = _lastPassing.AsSpan(companion * stacking, stacking);
+            for (var t = TraitBits.Next(counts.Stackable, 0); t >= 0; t = TraitBits.Next(counts.Stackable, t + 1))
+            {
+                var at = counts.IndexOf(t) * _slices;
+                if (!passing.Slice(at, _slices).SequenceEqual(read.Slice(at, _slices)))
+                    TraitBits.Set(flipped, t); // its units' sums again: the cap may count their stacks otherwise
+            }
         }
         world.SetWords(_data.Companions[companion], _companions.Passed, _word);
     }

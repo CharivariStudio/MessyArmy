@@ -50,6 +50,18 @@ internal sealed class HookTable
 
     /// <summary>The stats a one-shot names: each one's units, reached from a type, by a query of their own.</summary>
     public required Entity[] TypeStats { get; init; }
+
+    /// <summary>
+    /// By named trait: the sources an entity counts its stacks from (decision 350), one per
+    /// <c>add: { traits }</c> line naming it, in the effects' order; empty for a trait no effect adds.
+    /// </summary>
+    public required Entity[][] SourcesOf { get; init; }
+
+    /// <summary>By named trait, as <see cref="SourcesOf"/>: each source's hook as written, <c>on_enter_starving</c>, for what's shown.</summary>
+    public required string[][] SourceHooks { get; init; }
+
+    /// <summary>By named trait: its <c>stacks</c> cap (decision 264), 0 for none.</summary>
+    public required int[] Caps { get; init; }
 }
 
 /// <summary>What an effect the pass runs does (decision 337).</summary>
@@ -75,6 +87,7 @@ internal enum EffectKind
 /// <param name="Min">The one-shot's amount's least, in sim units.</param>
 /// <param name="Max">Its most: the same for a number (decision 340).</param>
 /// <param name="Traits">The named traits a traits' effect gives or takes, by bit; empty for a one-shot.</param>
+/// <param name="Sources">An <c>add: { traits }</c>'s source for each of its traits (decision 350), the entity its stacks pair with; empty for another kind.</param>
 /// <param name="Scope">Where it applies.</param>
 /// <param name="Named">For a named template's scope, its companion's place; -1 otherwise.</param>
 /// <param name="Section">For a relative scope, its section; null otherwise.</param>
@@ -88,6 +101,7 @@ internal sealed record CompiledEffect(
     long Min,
     long Max,
     int[] Traits,
+    Entity[] Sources,
     WhileScope.ScopeKind Scope,
     int Named,
     Type? Section,

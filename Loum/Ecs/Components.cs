@@ -22,6 +22,13 @@ public enum ComponentKind
 
     /// <summary>No data, only presence.</summary>
     Tag,
+
+    /// <summary>
+    /// Per entity, held by few and changed often, mostly as pairs (a trait's stacks, decision 253):
+    /// kept in Flecs' sparse storage (decision 259), so taking or losing it moves no row; looked up
+    /// on the entity, never queried. Saved.
+    /// </summary>
+    Sparse,
 }
 
 /// <summary>A per-unit value from the data, read-only: a speed, a capacity.</summary>
@@ -46,6 +53,13 @@ public sealed class SharedStateAttribute : Attribute;
 /// <summary>Presence only, no fields: asleep, selected.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
 public sealed class TagAttribute : Attribute;
+
+/// <summary>
+/// A value few entities hold, changed often, mostly as pairs: a trait's stacks. Kept apart from the
+/// tables (decision 259), looked up on the entity, never queried. Saved.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SparseAttribute : Attribute;
 
 /// <summary>
 /// The door generated code uses to register an assembly's components (decision 43): each

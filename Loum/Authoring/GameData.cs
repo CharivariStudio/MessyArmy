@@ -615,6 +615,9 @@ public sealed class GameData
         return granted;
     }
 
+    /// <summary>A named trait's <c>stacks</c> cap (decision 264); null when it has none.</summary>
+    internal long? TraitCap(int trait) => ((SectionTable<TraitEntry>)_tables[typeof(TraitEntry)]).Entries[trait].Stacks;
+
     /// <summary>The named traits effects can give a unit (decision 348), each with what it includes, in the traits' order.</summary>
     internal SortedSet<int> AddedInPlay()
     {

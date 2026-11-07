@@ -17,6 +17,7 @@ namespace Game.Rules
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedValue>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.Starving>(world, global::Loum.Ecs.ComponentKind.Tag);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Speed>(world, global::Loum.Ecs.ComponentKind.Fixed);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Stacks>(world, global::Loum.Ecs.ComponentKind.Sparse);
         }
     }
 }

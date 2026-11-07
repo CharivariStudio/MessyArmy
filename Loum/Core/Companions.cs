@@ -48,11 +48,11 @@ internal sealed class Companions
         Live = world.RegisterWords("Loum::LiveTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         View = world.RegisterWords("Loum::TemplateView", 2 * view, ComponentKind.State);
         Holds = world.RegisterWords("Loum::TypeHolds", TraitBits.WordsFor(whiles), ComponentKind.State);
-        // Decisions 272, 332 and 333: what passes down, what flipped since the units read it, then
-        // for each stat a type may own the traits whose modifiers on it still reach the units.
+        // Decisions 272, 332, 333 and 353: what passes down, what flipped since the units read it,
+        // then for every stat and for each stat a type may own what the type counts of it.
         Passed = world.RegisterWords(
             "Loum::PassedTraits",
-            (2 + ownable) * TraitBits.WordsFor(traits),
+            PassedAt(1 + ownable, TraitBits.WordsFor(traits)),
             ComponentKind.State
         );
         // Decision 332: each stat's sums, then whether they changed this tick.
@@ -104,11 +104,21 @@ internal sealed class Companions
     /// <summary>
     /// On a companion: what passes down to the units below it (decisions 272 and 333), its
     /// <see cref="Live"/> with its chain's; then the bits of it that flipped since its units last
-    /// read it; then, for each stat a type may hold as its own (decision 334), the traits of it whose
-    /// modifiers on that stat reach the units: those held below the first level of the chain owning
-    /// it (decision 332), every one where none does. A unit's chunk reads its type's up the relationship.
+    /// read it, or whose count did; then a slice for every stat and one for each stat a type may hold
+    /// as its own (decision 334), at <see cref="PassedAt"/>: the traits whose modifiers on it the
+    /// type counts with their once (decision 351), held below the first level of the chain owning it
+    /// (decision 332), every level where none does; then those it passes as stacks only, which a
+    /// unit holding them otherwise counts its once of (decision 353). A unit's chunk reads its
+    /// type's up the relationship.
     /// </summary>
     public WordsComponent Passed { get; }
+
+    /// <summary>
+    /// Where a slice of <see cref="Passed"/> starts, in words: slice 0 for every stat, 1 + its slot
+    /// for a stat a type may own; the traits the type counts with their once there, then
+    /// <paramref name="words"/> on, those it passes as stacks only. The slice past the last is the size.
+    /// </summary>
+    public static int PassedAt(int slice, int words) => (2 + (2 * slice)) * words;
 
     /// <summary>
     /// On a companion: the modifier sums what passes down gives each stat (decision 332), one

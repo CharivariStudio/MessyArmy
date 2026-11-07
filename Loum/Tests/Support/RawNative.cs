@@ -42,6 +42,9 @@ internal static unsafe partial class RawNative
     );
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_component_sparse(ulong world, ulong component);
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_entity_new(ulong world, ulong* entity);
 
     [LibraryImport(LoumNative.Library)]

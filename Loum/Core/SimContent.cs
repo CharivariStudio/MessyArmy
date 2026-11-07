@@ -394,7 +394,7 @@ internal sealed class SimContent
         content.EffectGiven = content.BuildEffectGiven();
         content.TypeSide = content.BuildTypes();
         content.TypeStats = content.BuildTypeStats();
-        content.Hooks = content.BuildHooks();
+        content.Hooks = content.BuildHooks(world);
 
         return content;
     }
@@ -414,7 +414,7 @@ internal sealed class SimContent
     // Decisions 248, 270, 271 and 340: every bound hook by its event, a unit's by its block's carrier
     // (decision 216's), a type's `shared` one by its companion, its section's block's before its
     // entry's; each effect compiled, its line keyed by its block, event and place for its draws.
-    private HookTable? BuildHooks()
+    private HookTable? BuildHooks(World world)
     {
         var blocks = _data.HookBlocks();
         if (!blocks.AsValueEnumerable().Any(static b => b.Block.Hooks.Count > 0))
@@ -463,6 +463,7 @@ internal sealed class SimContent
                 )
             >();
         var all = new List<CompiledEffect>();
+        var hookOf = new List<string>(); // by effect number: its hook as written
         var typeStats = new SortedSet<int>(); // stats a one-shot names, by their place (D2): each one's units reachable from a type
         foreach (var (section, index, block, shared) in blocks)
         {
@@ -494,12 +495,14 @@ internal sealed class SimContent
                     var twin = same.GetValueOrDefault(text);
                     same[text] = twin + 1;
                     var effect = Compile(
+                        world,
                         written,
                         $"{path}.{Hook.Prefix}{hook.Event}/{text}#{twin}",
                         all.Count,
                         placeOf
                     );
                     all.Add(effect);
+                    hookOf.Add($"{Hook.Prefix}{hook.Event}");
                     compiled.Add(effect);
                     if (written.StatNamed is { } stat)
                         typeStats.Add(stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
@@ -553,7 +556,38 @@ internal sealed class SimContent
             TypeOf = typeOf,
             Subjects = [.. companions.AsValueEnumerable().Select(c => SimRandom.StreamOf(CompanionName(c)!))], // !: every companion has a name
             TypeStats = [.. typeStats.AsValueEnumerable().Select(s => keys[s])],
+            SourcesOf = SourcesOf(all),
+            SourceHooks = SourceHooks(all, hookOf),
+            Caps = [.. ValueEnumerable.Range(0, Bits.NamedCount).Select(t => (int)(_data.TraitCap(t) ?? 0))],
         };
+    }
+
+    // By named trait, as SourcesOf: each source's hook as written.
+    private string[][] SourceHooks(List<CompiledEffect> effects, List<string> hookOf)
+    {
+        var hooks = new List<string>[Bits.NamedCount];
+        for (var t = 0; t < hooks.Length; t++)
+            hooks[t] = [];
+        foreach (var effect in effects)
+        {
+            for (var i = 0; i < effect.Sources.Length; i++)
+                hooks[effect.Traits[i]].Add(hookOf[effect.Number]);
+        }
+        return [.. hooks.AsValueEnumerable().Select(static h => h.ToArray())];
+    }
+
+    // Decision 350: by named trait, the sources of the effects adding it, in the effects' order.
+    private Entity[][] SourcesOf(List<CompiledEffect> effects)
+    {
+        var sources = new List<Entity>[Bits.NamedCount];
+        for (var t = 0; t < sources.Length; t++)
+            sources[t] = [];
+        foreach (var effect in effects)
+        {
+            for (var i = 0; i < effect.Sources.Length; i++)
+                sources[effect.Traits[i]].Add(effect.Sources[i]);
+        }
+        return [.. sources.AsValueEnumerable().Select(static s => s.ToArray())];
     }
 
     // Where a block is written, for its lines' keys (decision 340): `units.goblin`, `traits.riot`,
@@ -565,8 +599,15 @@ internal sealed class SimContent
         return shared ? $"{path}.shared" : path;
     }
 
-    // One effect of a form the pass runs (decision 337).
-    private CompiledEffect Compile(Effect effect, string line, int number, Dictionary<(Type, int), int> placeOf)
+    // One effect of a form the pass runs (decision 337); an `add: { traits }`'s sources made, one
+    // plain entity per trait it names (decision 350), the same on every run of the same data.
+    private CompiledEffect Compile(
+        World world,
+        Effect effect,
+        string line,
+        int number,
+        Dictionary<(Type, int), int> placeOf
+    )
     {
         var (kind, stat, min, max, traits) = effect switch
         {
@@ -584,6 +625,9 @@ internal sealed class SimContent
             ),
         };
         var scope = effect.Scope;
+        var sources = kind == EffectKind.AddTraits ? new Entity[traits.Length] : [];
+        for (var i = 0; i < sources.Length; i++)
+            sources[i] = world.CreateEntity();
         return new CompiledEffect(
             number,
             kind,
@@ -591,6 +635,7 @@ internal sealed class SimContent
             min,
             max,
             traits,
+            sources,
             scope.Kind,
             scope.Kind == WhileScope.ScopeKind.Named ? placeOf[(scope.Section!, scope.Index)] : -1, // !: a named scope names its template
             scope.Kind == WhileScope.ScopeKind.Relative ? scope.Section : null,
@@ -1384,11 +1429,25 @@ internal sealed class SimContent
         world.GetWords(companion, Companions.Effects, effects);
         var granted = TypeGrants(world, table.Shape.Type, index, lines, mine: true);
         var held = _data.TypeSharedOf(table.Shape.Type, index)?.Static;
+        var stacked = new List<(int Line, int Trait, int Stacks)>();
         for (var t = TraitBits.Next(live, 0); t >= 0; t = TraitBits.Next(live, t + 1))
         {
-            if (!granted.Contains(t) && held?.Contains(t) != true)
-                lines.Add(_data.GrantedLine(t, [TraitBits.Test(effects, t) ? "effect" : "live"]));
+            if (TraitBits.Test(effects, t))
+                AddEffectLine(world, companion, t, "", lines, stacked); // decision 350: its stacks, whatever else holds it
+            else if (!granted.Contains(t) && held?.Contains(t) != true)
+                lines.Add(_data.GrantedLine(t, ["live"]));
         }
+        // Decision 353: the stacks of the levels above count on it too, unlisted here.
+        foreach (var level in Chain(_data, table.Shape.Type, index).AsValueEnumerable().Skip(1))
+        {
+            if (!_companions.ContainsKey(level.Section))
+                continue;
+            var above = _companions[level.Section][level.Index];
+            world.GetWords(above, Companions.Effects, effects);
+            for (var t = TraitBits.Next(effects, 0); t >= 0; t = TraitBits.Next(effects, t + 1))
+                stacked.Add((-1, t, StacksOf(world, above, t)));
+        }
+        Capped(lines, stacked);
         foreach (var average in Averages)
         {
             if (average.Companion != companion)
@@ -1488,32 +1547,85 @@ internal sealed class SimContent
         }
         foreach (var (trait, sources) in granted)
             lines.Add(_data.GrantedLine(trait, sources));
-        // Decision 348: what effects gave it, until an effect takes it.
+        // Decision 348: what effects gave it, until an effect takes it, with its stacks (decision 350).
         var effects = new ulong[Bits.Effects.Words];
         world.GetWords(entity, Bits.Effects, effects);
+        var stacked = new List<(int Line, int Trait, int Stacks)>();
         for (var t = TraitBits.Next(effects, 0); t >= 0; t = TraitBits.Next(effects, t + 1))
-            lines.Add(_data.GrantedLine(t, ["effect"]));
+            AddEffectLine(world, entity, t, "", lines, stacked);
         // Decisions 272 and 288: what its types gained in play through `shared`, as theirs.
         foreach (var level in Chain(_data, entry.Section, entry.Index))
         {
             if (!_companions.ContainsKey(level.Section))
                 continue;
             TypeGrants(world, level.Section, level.Index, lines, mine: false);
-            world.GetWords(_companions[level.Section][level.Index], Companions.Effects, effects);
+            var companion = _companions[level.Section][level.Index];
+            var holder = $", held by {_data.KeyAt(level.Section, level.Index)} ({_data.Shape(level.Section).Key})";
+            world.GetWords(companion, Companions.Effects, effects);
             for (var t = TraitBits.Next(effects, 0); t >= 0; t = TraitBits.Next(effects, t + 1))
-            {
-                lines.Add(
-                    _data.GrantedLine(
-                        t,
-                        [
-                            $"effect, held by {_data.KeyAt(level.Section, level.Index)} ({_data.Shape(level.Section).Key})",
-                        ]
-                    )
-                );
-            }
+                AddEffectLine(world, companion, t, holder, lines, stacked);
         }
-
+        Capped(lines, stacked);
         return lines;
+    }
+
+    // A trait effects gave an entity (decision 348): `famine_scar ×3`, its sources each with what it
+    // gave (decision 350), `on_enter_starving ×3`; `effect` when it holds no stack, `held` saying
+    // whose when it's a type's above the reader. Noted in `stacked` for its cap (Capped).
+    private void AddEffectLine(
+        World world,
+        Entity entity,
+        int trait,
+        string held,
+        List<TraitLine> lines,
+        List<(int Line, int Trait, int Stacks)> stacked
+    )
+    {
+        var sources = new List<string>();
+        var total = 0;
+        var of = Hooks?.SourcesOf[trait] ?? [];
+        for (var i = 0; i < of.Length; i++)
+        {
+            if (!world.Has<Stacks>(entity, of[i]))
+                continue;
+            var count = world.Get<Stacks>(entity, of[i]).Count;
+            total += count;
+            sources.Add($"{Hooks!.SourceHooks[trait][i]} ×{count}"); // !: a source comes with the hooks
+        }
+        var source = sources.Count == 0 ? $"effect{held}" : $"{string.Join(", ", sources)}{held}";
+        var line = _data.GrantedLine(trait, [source]);
+        stacked.Add((lines.Count, trait, total));
+        lines.Add(total > 1 ? line with { Text = $"{line.Text} ×{total}" } : line);
+    }
+
+    // What every source gave an entity of a trait, summed (decision 350).
+    private int StacksOf(World world, Entity entity, int trait)
+    {
+        var total = 0;
+        foreach (var source in Hooks?.SourcesOf[trait] ?? [])
+            total += world.Has<Stacks>(entity, source) ? world.Get<Stacks>(entity, source).Count : 0;
+        return total;
+    }
+
+    // Decisions 353 and 354: a trait whose stacks counting on the entity reach its cap says so on
+    // each of its lines, `famine_scar ×4 (at most 5)`: the stacks kept may be more than count. Its
+    // whole passes the cap only then, one other source at most counting with them. A line of -1 is
+    // a level's above the reader, counted but not listed.
+    private void Capped(List<TraitLine> lines, List<(int Line, int Trait, int Stacks)> stacked)
+    {
+        if (Hooks is not { } hooks)
+            return;
+        foreach (var (line, trait, _) in stacked)
+        {
+            if (line < 0)
+                continue;
+            var cap = hooks.Caps[trait];
+            var stacks = 0;
+            foreach (var other in stacked)
+                stacks += other.Trait == trait ? other.Stacks : 0;
+            if (cap > 0 && stacks >= cap)
+                lines[line] = lines[line] with { Text = $"{lines[line].Text} (at most {cap})" };
+        }
     }
 
     // The lines a type's holding `while`s grant (decision 287), each with its condition and the

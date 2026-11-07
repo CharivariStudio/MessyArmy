@@ -2196,6 +2196,9 @@ back into C# everywhere.
   (every unit paying for every line, held or not: about 400 MB for 100 lines at 1M units) and each
   application its own invented trait (sets churning at every famine, nine scars listed as nine
   traits).
+  Built in e1-2a: the count's store, for named traits first (decision 349): `Loum::Stacks`, a
+  `(Stacks, source)` pair in Flecs' `DontFragment` storage (decision 259), its source a line and a
+  trait (decision 350). The permanent modifier's hidden line traits come with e1-2b.
 - **Traits have no limit: the data's in a bitmap sized by the bake, invented ones in shared sets**
   (decided 2026-11-05, decision 254; replaces decision 225; reviewed after the Flecs audit and
   confirmed, decision 262). Every trait the data declares (named, zones', thresholds', and each
@@ -2289,6 +2292,12 @@ back into C# everywhere.
   for ordinary components (0.4 to 2 s for a million moves). Set aside: ordinary components (rows
   moving at every pickup, tables multiplying) and choosing per feature (the same question reopened
   by each system).
+  Built in e1-2a: its first user, stacks (decisions 349 to 351). `[Sparse]` marks a component
+  (`ComponentKind.Sparse`, the components generator registering it), made sparse once at
+  registration (`loum_ecs_component_sparse`: Flecs' `DontFragment`, refused for a tag, and for a
+  component something holds or a query uses); a pair of it is set, read and removed as any pair
+  and moves no row (`SparseComponentTests`). A query refuses one (`QueryBuilder`): it's looked up
+  on its entity, on the sim's thread only (decision 182).
 - **`Exclusive`, `CanToggle`, wildcards and hierarchies are Loum's tools for their gameplay,
   exposed with their first user** (decided 2026-11-05, decision 260; the audit's sixth question,
   decision 259's rule for the rest). An `Exclusive` relationship for what an entity has one of at a
@@ -2342,6 +2351,10 @@ back into C# everywhere.
   Anonymous `add: Modifier` lines stay as decision 253 has them, for effects nobody needs to name.
   Set aside: named traits given once (nothing that stacks with a name or a look) and named traits
   only (a one-off permanent modifier needing a trait declared for it, against few words).
+  Built in e1-2a: a named trait's `stacks: N` (`TraitEntry.Stacks`, a count of at least 1) caps
+  the whole (decision 351), `run --unit` showing `famine_scar ×3  on_enter_starving ×3`; an `add`
+  at the entity's own cap still gives the trait (decision 348) with no stack more (decision 354); a
+  `remove` takes every source's.
 - **Stacks are kept per effect line, so the trait list names every source** (decided 2026-11-05,
   decision 265; refines decisions 253 and 264). Each `add` effect line of the data is numbered at
   load (decision 253); an entity's stacks are kept as `(Stacks, line)` sparse pairs, one per line
@@ -2356,6 +2369,8 @@ back into C# everywhere.
   effects gave, and `Loum::TypeEffectTraits` on each companion: the while service makes a unit's
   `Own` whole from its zones, its grants and these, each with what it includes
   (`WhileService.Whole`). The `(Stacks, line)` pairs come with e1-2.
+  Built in e1-2a: kept per line and trait (decision 350); a save holds the pairs as any Flecs
+  component.
 - **The scopes' relationships are `Exclusive`: a unit has one type, one faction, one family**
   (decided 2026-11-05, decision 266; r2's first question; decision 260's `Exclusive` with its
   first user). The `type` relationship and each scope section's (decision 255) take one target an
@@ -3894,6 +3909,105 @@ back into C# everywhere.
   (`GameData.TypesGain`). `run --unit`
   and `--template` list a trait effects gave with `effect` as its source (`effect, held by orc
   (factions)` when it's a type's above).
+- **e1-2 is built in two steps, the binding's sparse pairs with their first user** (decided
+  2026-11-07, decision 349; e1-2's first question; decision 337's rule for e1-2). e1-2a: Loum's
+  binding exposes Flecs' `DontFragment` pairs (decisions 253 and 259), with stacks of named traits
+  as their first user: what effects add again counts per source line (decisions 264 and 265), the
+  `stacks: N` cap, the sums taking a trait's modifiers once per stack, `Famine scar ×5` with its
+  sources, `remove` taking every stack. e1-2b: the permanent modifier `add: { stat, flat |
+  percent }`, a hidden trait per effect line (decision 253) counted by e1-2a's store, and the famine
+  scar's permanent part in `GD.yaml` (decision 251). Each reviewed, checked and committed on its
+  own. Set aside: one step (C++ and C# in the largest review yet) and three, the binding's pairs
+  alone first (built with no user, against decisions 259 and 260).
+  Built in e1-2a: the binding's sparse components and stacks of named traits (decisions 350 to
+  352); e1-2b follows.
+- **A stack count belongs to a line and a trait** (decided 2026-11-07, decision 350; e1-2a's second
+  question; amends decision 265's key). An entity's stacks are `(Stacks, source)` pairs, a source
+  being one effect line and one trait it gives: made at load for each `add: { traits }` line and
+  each trait it names, so a line naming one trait (the usual case) has one, as decision 265 planned.
+  `remove` takes a trait's every source and only its: a goblin poked three times by `on_poke: [ add:
+  { traits: [famished, scarred] } ]`, then fed by `on_eat: [ remove: { traits: [famished] } ]`, keeps
+  `scarred ×3`. The list shows each source: `Scarred ×3  on_poke ×3`. A save holds (line key, trait,
+  count). Set aside: a count per line (one count shared by the traits a line gives, so removing
+  one takes the others' stacks with it).
+  Built in e1-2a: a source is a plain entity made with the hooks (`HookTable.SourcesOf`, by named
+  trait, with each source's hook for what's shown), one per `add: { traits }` line and trait; the
+  effects pass sets `(Stacks, source)` one higher at the end of the pass (decision 347), `remove`
+  takes each source's pair (`EffectsSystem.Stack`, `Unstack`). A type's own list shows what
+  effects gave it with its sources, beside what its `shared` holds. Tested by `StacksTests`.
+- **A trait's modifiers count once for every source but effects, plus once per stack** (decided
+  2026-11-07, decision 351; e1-2a's third question; settles what decision 348 left to e1-2, amends
+  decision 264's "doesn't start counting"). While anything but an effect gives the trait (its
+  data, a zone, a `while`, its type's `shared`), those count once together (decision 331's rule);
+  each stack effects added counts once more: `1 + stacks`, or `stacks` when only effects give it.
+  So every `add` adds exactly one, up to the trait's `stacks: N`, which bounds the whole: a goblin
+  starving, a `while` giving it `famished` (−5 happiness), poked twice, is at −15, and at −10 once
+  it stops starving. Set aside: the larger of the two (`max(1, stacks)`, a poke changing nothing
+  while the `while` holds) and no stack while another source holds the trait (decision 264 as
+  written: the pokes lost, −5 throughout).
+  Built in e1-2a: a unit's own sums count a held trait once, as before; a unit an effect stacked a
+  trait of the stat on is set aside by its worker, from its effect bits, and finished on the sim's
+  thread after the barrier (decision 182, `WhileService.AddStacks`): each stacking trait's
+  modifiers once more per stack, one less when effects alone give it (`HeldOtherwise`: its data,
+  what its type passes down, a zone, a `while`). A type's sums take each trait its chain holds
+  `1 + stacks` times while a level holds it otherwise, `stacks` when only effects do, its prefab's
+  data counted there (`TypeWhiles.Pass`). The cap counts the same whole. A tick where 1,000 units
+  swing in and out of a zone, taking two stacks and losing them, their type one, allocates nothing
+  once each has happened (`AllocationTests`, 1 and 4 threads): a pair's storage grows with its
+  holders once, as a buffer does. Three holes fixed with decision 353's cap, before e1-2a's commit:
+  a type holding a trait from effects alone passed its stacks down while its units' own sums
+  skipped the trait, so a unit's `while` giving it counted nothing (the larger of the two, set
+  aside above: now its once and the type's stacks, `StacksTests`); and a type's stacks counted its
+  whole chain's on every stat, a stat's owner's included, which decision 332 has act on the owner
+  only (now each slice of stats counts the levels reaching it); and a type's own stat didn't count
+  its own zone (decision 288) as holding a trait otherwise, so the zone's once was lost to its
+  stacks (now `TypeStats` counts it).
+- **The famine scar is a named trait that stacks** (decided 2026-11-07, decision 352; e1-2a's fourth
+  question; amends decision 251's form, follows decision 264's example). `units.goblin`'s
+  `on_enter_starving` gives `add: { traits: [famine_scar] }` beside its one-shot, and `famine_scar:
+  { look: { name: Famine scar }, stacks: 5, modifiers: [ { stat: happiness.value.max, flat: -1 } ]
+  }`: each famine lowers the goblin's happiness ceiling by one, up to five, and `run --unit` shows
+  `Famine scar ×3  on_enter_starving ×3`. It is e1-2a's user in `GD.yaml`; e1-2b's anonymous
+  modifier has orc's `on_die` (decision 251), waiting for its event, and its tests. Set aside: the
+  scar as decision 251's anonymous modifier (e1-2a with no user in `GD.yaml`, the scar listed as
+  its modifier's text, with no look and no cap).
+  Built in e1-2a: `GD.yaml`'s `famine_scar` and `units.goblin`'s `on_enter_starving` adding it;
+  the header's `add: { traits }` line says each add is a stack. `run --unit` shows it (tested by
+  `RunCommandTests`).
+- **A trait's cap bounds a unit's whole count, its type's stacks included** (decided 2026-11-07,
+  decision 353; e1-2a's fifth question; settles what decision 351's "bounds the whole" left open).
+  `stacks: N` is the most times a trait's modifiers count on an entity, whatever holds its stacks
+  and in whichever order its sources came: a goblin's own stacks, its faction's and its family's
+  passing down, and the once of what holds it otherwise, together. So `stacks: 5` always means at
+  most five: a `while` arriving after five stacks changes nothing, and a goblin with three stacks
+  under a faction holding two is at five. The cap guards against an event the designer doesn't
+  count (a goblin on the edge of its food living through sixty famines would otherwise never be
+  `satisfied` again); without `stacks`, stacks are unbounded (decision 264). Set aside: each
+  entity's own count bounded alone (a goblin and its faction together past the cap) and only what
+  an `add` gives bounded (a `while` arriving after the cap making one more).
+  Built in e1-2a: `StackCounts.Times`, the one rule for how many times a held trait counts (at
+  least once, at most its cap). A type's `Passed` has a slice for every stat and one for each stat
+  a type may own (`Companions.PassedAt`), each saying what it counts of a trait with its once and
+  what it passes as stacks only; a unit holding one of those otherwise counts its once itself
+  (decision 351). `TypeWhiles.Pass` counts a trait that can stack per slice, from the levels
+  reaching it (decision 332), at most its cap (`TypeWhiles.Passing`); a unit holding a trait of the
+  stat that it or its type stacked is finished on the sim's thread (`WhileService.AddStacks`), its
+  whole capped less what its template, its type and its own sums counted, one taken back where
+  they reach past the cap. A change of what a type counts flips the trait for its units, whose
+  sums are computed again. A type's own stats count its chain's stacks at most its cap
+  (`TypeStats`). Tested by `StacksTests`.
+- **An `add` keeps its stack up to the entity's own cap, whatever else holds the trait** (decided
+  2026-11-07, decision 354; e1-2a's sixth question; follows decision 353). Each entity keeps its own
+  stacks, at most `stacks: N` of them; the sums bound the whole (decision 353). So a stack is never
+  lost when another source goes: `stacks: 5`, a goblin's faction holding three, the goblin living
+  through four famines keeps four, five counting, and four once the faction's are taken. The trait
+  list says when the stacks kept are more than count: `famine_scar ×4 (at most 5)`. Set aside: a
+  stack refused while the whole is at the cap (the list adding up, but the goblin forgetting two
+  famines when the faction's scars go; decision 264's rule as first built).
+  Built in e1-2a: `EffectsSystem.Stack` checks the entity's own stacks only, with no lookup of
+  what else holds it; the trait lists note a trait whose stacks counting there reach its cap
+  (`SimContent.Capped`), a type's own list counting its chain's above it unlisted: its whole passes
+  the cap only then. Tested by `StacksTests`.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

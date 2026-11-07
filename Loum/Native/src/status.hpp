@@ -36,6 +36,7 @@ enum class Status : std::int32_t {   // NOLINT(performance-enum-size)
     in_use = LOUM_IN_USE,
     already_spawned = LOUM_ALREADY_SPAWNED,
     unavailable = LOUM_UNAVAILABLE,
+    too_deep = LOUM_TOO_DEEP,
 };
 
 // The body of an extern "C" function: runs `body` (a callable returning Status) and hands its

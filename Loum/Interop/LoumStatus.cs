@@ -68,7 +68,8 @@ internal static class Status
             LoumStatus.AlreadySpawned =>
                 "this prefab, or one built on it, has spawned: its list of per-unit components is fixed (add them before its first spawn; values may still change).",
             LoumStatus.Unavailable =>
-                "not in this build: the Flecs Explorer is a dev build's (a release build's library has no REST or HTTP code).",
+                "not in this build: the Flecs Explorer is a dev build's (a release build's library has no REST or HTTP code), Tracy the Profile build's (-c Profile).",
+            LoumStatus.TooDeep => "Tracy's zones nest too deep on this thread (a zone begun and never ended?).",
             _ => $"unknown status {(int)status}.",
         };
 }

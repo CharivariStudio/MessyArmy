@@ -1,4 +1,9 @@
 <Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="Profile" />
+  </Configurations>
   <Project Path="Messy.csproj" />
   <Folder Name="/Loum/">
     <Project Path="Loum/Loum.csproj" />

@@ -9,6 +9,8 @@
     <!-- Decision 363: a release build's library has no Flecs REST or HTTP code; a dev build's keeps
          them for the Explorer. -->
     <LoumNativePreset Condition="'$(LoumNativePreset)' == '' and ('$(Configuration)' == 'Release' or '$(Configuration)' == 'ExportRelease')">clang-release</LoumNativePreset>
+    <!-- Decision 369: the profiling build's, with Tracy. -->
+    <LoumNativePreset Condition="'$(LoumNativePreset)' == '' and '$(Configuration)' == 'Profile'">clang-profile</LoumNativePreset>
     <LoumNativePreset Condition="'$(LoumNativePreset)' == ''">clang</LoumNativePreset>
     <!-- What the library has, for C# to say so: every preset but clang-release keeps the Explorer. -->
     <DefineConstants Condition="'$(LoumNativePreset)' != 'clang-release'">$(DefineConstants);LOUM_EXPLORER</DefineConstants>

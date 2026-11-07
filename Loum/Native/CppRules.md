@@ -9,6 +9,10 @@ and 34 in `Docs/Architecture.md`). Two things check them:
   such as ownership, lifetime and the ABI's promises. Run it after any change here: in Claude Code,
   "review my native changes with cpp-reviewer".
 
+Flecs and Tracy (`extern/`, pinned submodules) are third-party: they get neither our warnings, nor
+clang-tidy, nor these rules, and our code reaches them through their C APIs only (`flecs.h`,
+`tracy/TracyC.h`).
+
 Each rule has an id, so a review can name the one a line breaks. A rule is only broken on purpose
 with a comment at the line saying which and why (`// B3: ...`), plus `NOLINT(check)` when tidy
 would refuse it.

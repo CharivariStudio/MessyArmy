@@ -41,6 +41,15 @@
     <DefineConstants>$(DefineConstants);LOUM_NAMES</DefineConstants>
   </PropertyGroup>
 
+  <!-- Decision 369: the profiling build, -c Profile. Optimised like Release, so Tracy's numbers are
+       what ships; names kept (above); Tracy's zones and plots (LOUM_PROFILE), on the native
+       clang-profile preset (Loum/Native/Native.props). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Profile'">
+    <Optimize>true</Optimize>
+    <DebugType>portable</DebugType>
+    <DefineConstants>$(DefineConstants);LOUM_PROFILE</DefineConstants>
+  </PropertyGroup>
+
   <!-- Every build output goes to artifacts/ (hidden from Godot by its .gdignore). Godot's own
        project keeps its default output, where the editor looks for the game assembly. -->
   <PropertyGroup Condition="'$(MSBuildProjectFullPath)' != '$(MSBuildThisFileDirectory)Messy.csproj'">

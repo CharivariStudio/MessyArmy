@@ -171,6 +171,24 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_explorer_frame_end(ulong world);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_location(byte* name, int nameLength, ulong* location);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_zone_begin(ulong location);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_zone_end();
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_frame();
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_plot(ulong location, long value);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_thread_name(byte* name, int nameLength);
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, ulong* type);
 
     [LibraryImport(LoumNative.Library)]

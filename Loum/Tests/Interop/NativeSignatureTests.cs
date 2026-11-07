@@ -260,6 +260,7 @@ public class NativeSignatureTests
     private static readonly Dictionary<string, Func<ParameterInfo, bool>> Safe = new()
     {
         ["uint64_t"] = p => p.ParameterType == typeof(ulong),
+        ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
@@ -283,6 +284,7 @@ public class NativeSignatureTests
     private static readonly Dictionary<string, Func<ParameterInfo, bool>> Raw = new()
     {
         ["uint64_t"] = p => p.ParameterType == typeof(ulong),
+        ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),

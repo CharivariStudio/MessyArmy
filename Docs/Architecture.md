@@ -4075,8 +4075,8 @@ back into C# everywhere.
   recorded by Loum by hand (more code than Flecs' own, and less shown).
   Built in x1: x1 itself (decisions 357, 359 to 361). Built in x2: the statistics (decisions 364
   to 368): native `loum_ecs_explorer_frame_begin` and `_frame_end` (ABI 20), `Sim.Step` opening the
-  frame before Loum's passes and closing it after them while serving, `stats/` answered. x3
-  follows.
+  frame before Loum's passes and closing it after them while serving, `stats/` answered. Built in
+  x3: Tracy (decisions 369 to 371 and 373), Tracy v0.14.1 pinned as `Loum/Native/extern/tracy`.
 - **The Explorer is read-only** (decided 2026-11-07, decision 359; x1's first question). Loum
   listens with its own HTTP server, which answers GET only, and hands each request to a Flecs REST
   server that opens no socket of its own (`ecs_rest_server_init`, `ecs_http_server_request`), on
@@ -4266,6 +4266,15 @@ back into C# everywhere.
   little. Godot's profiling export maps to `Profile` when it comes. Set aside: Tracy in every dev
   build (Debug's C# timings misleading, the native `clang` preset without debug info, every dev
   build carrying Tracy's client and its thread).
+  Built in x3: `Messy.slnx` declares `Profile`; `Directory.Build.props` sets it optimised with
+  `LOUM_PROFILE`; `Native.props` picks `clang-profile`, whose CMake `LOUM_PROFILE` compiles Tracy's
+  client apart from our flags, on demand, on localhost only, broadcasting nothing, without its
+  crash handler (installed as a viewer connects, it would take .NET's SIGSEGV, its null
+  references, for a crash and abort the very run being profiled; a test checks the library holds
+  none of it) and started by the first
+  `loum_profile_*` call, never while the library loads (`loum_profile.h`, ABI 22). Each thread's
+  zones live on the heap: a library loaded with `dlopen` gets little static thread storage, which
+  Tracy's allocator already takes. CI tests `-c Profile` on Linux.
 - **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
   second question). Tracy's viewer and the client in our library must be the same version: a tool,
   like Format and Sanitize, builds the viewer from the very submodule the client comes from, with
@@ -4277,6 +4286,10 @@ back into C# everywhere.
   publishes Windows, Linux and macOS binaries since 0.14.0, checksums pinned, nothing to build; but
   Linux's is an AppImage that needs Wayland) and each developer installing it (a distribution's or
   Homebrew's version following upstream, not our pin).
+  Built in x3: `dotnet run --file Loum/Tools/Tracy/Tracy.cs` builds the clang-profile library for
+  the toolchain's paths, then the viewer (without link-time optimisation, whose linker plugin the
+  pinned LLVM lacks), and opens it on 127.0.0.1; `setup.sh` warns when its GUI libraries are
+  missing. Checked on Linux with Wayland: a Profile run's ticks, systems and Flecs' steps captured.
 - **Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
   x3's third question). Loum zones each tick, each of its passes, each worker's share and each
   game system, named by its type, on its own. Inside a system, `using (Profile.Zone()) { ... }`
@@ -4285,6 +4298,25 @@ back into C# everywhere.
   system's parts are found only this way, and game systems are where most of the C# time goes.
   Outside `-c Profile` the call is empty and the JIT removes it; it adds no source path to the IL.
   Set aside: Loum's automatic zones only (a slow system seen, not where its time goes).
+  Built in x3: `Profile.Zone` and `ProfileZone` (a `ref struct`); `Loum.Core.Tracy` keys a game
+  zone by the system it runs in, its method and line, and makes every Loum system's and job's
+  location as it's first used, a game system's as it's added, each type's name read once (.NET
+  rebuilds a type's name after a collection): a tick makes none. CSharpRules X7.
+- **Tracy tracks native allocations, and plots the managed heap** (decided 2026-11-07, decision
+  373; x3's fourth question). In the `Profile` build, the hooks `AllocationTests` already counts
+  through (Flecs' OS layer and our C++'s `operator new`) tell Tracy each allocation and free, its
+  size, call stack and zone, as two pools, Flecs' and ours; Tracy's memory view then shows where
+  native memory goes, what heaptrack is used for today. Managed allocations are the GC's, which
+  Tracy can't see: each tick plots the managed heap's size, the bytes allocated during the tick
+  (decision 49's zero, drawn) and the collections of each generation, read without allocating.
+  Only while a viewer is connected, at a push per native allocation (ticks make none: loading and
+  serving do). Set aside: no memory tracking (a tick that allocates found by `AllocationTests`,
+  not where) and .NET's sampled allocation events forwarded by an `EventListener` (a thread of its
+  own, late events, heavier; `dotnet-trace` and the allocation tests serve C# better).
+  Built in x3: `allocations.cpp`'s hooks tell `profile.cpp`, which reports to Tracy only once it
+  runs, with 16 frames of call stack. The plots: the managed heap, the bytes allocated in the tick,
+  and each generation's collections; a plot of the units alive was left out, having no count
+  without a query each tick.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

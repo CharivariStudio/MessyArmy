@@ -143,6 +143,12 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   *(compiler: BannedApiAnalyzers bans `System.Linq.Enumerable` and `ImmutableArrayExtensions`,
   Roslyn's `ImmutableArray` having LINQ of its own; BannedSymbols.txt)*
 
+- **X7.** A system times its own parts with `using (Profile.Zone()) { ... }` (decision 371), where
+  Tracy shows a system worth splitting: around a loop or a phase, never once per entity (a zone is
+  two native calls). It takes its name from its call site, so it's never wrapped in a helper of
+  ours, whose one line every zone would then share. Outside `-c Profile` it does nothing.
+  *(review)*
+
 ## T: tests
 
 - **T1.** A behaviour has a test named as a sentence of what holds

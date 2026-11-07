@@ -162,6 +162,50 @@ public class AllocationTests
 #endif
 
     [Fact]
+    public void A_system_timing_its_parts_allocates_nothing()
+    {
+        // Decision 371: Profile.Zone times a system's parts in the Profile build (its locations made
+        // the first time each runs) and is nothing in every other build.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                walker: { is: orc, traits: { vitals: { stamina: { start: 1000, max: 1000, decay: { amount: 3, every: 1s } } } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("walker"), 100)
+        );
+        var zoned = new Zoned();
+        sim.Add(_ => zoned);
+        sim.Step();
+
+        AllocationGuard.AssertNone(sim.Step, times: 200);
+        Assert.Equal(202 * 3, zoned.Parts); // every part ran, each tick
+    }
+
+    private sealed class Zoned : Loum.Core.ISystem
+    {
+        public long Parts { get; private set; }
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            using (Loum.Core.Profile.Zone())
+                Parts++;
+            using (Loum.Core.Profile.Zone())
+            {
+                using var inner = Loum.Core.Profile.Zone(); // nested in the one above
+                Parts += 2;
+            }
+        }
+    }
+
+    [Fact]
     public void A_sim_step_with_gauges_allocates_nothing()
     {
         // A gauge over a decaying stat, the threshold pass on every unit, and a reader of its events.

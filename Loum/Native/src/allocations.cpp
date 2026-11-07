@@ -21,6 +21,7 @@
 
 #include "allocations.hpp"
 #include "loum_native.h"
+#include "profile.hpp"
 #include "status.hpp"
 
 namespace {
@@ -30,31 +31,53 @@ constinit std::atomic<std::int64_t> allocations{0};
 constinit std::atomic<std::int64_t> flecs_count{0};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+// Decision 373: Tracy hears of each allocation, in the Profile build; `pointer` handed on.
+[[nodiscard]] auto told(void* pointer, std::size_t size, loum::profile::Pool pool) noexcept -> void* {
+    loum::profile::allocated(pointer, size, pool);
+    return pointer;
+}
+
+// A realloc's block: Tracy hears of a move only, a failed realloc keeping the old block.
+// `old_block` is only Tracy's key for it, never read. Its free is told after realloc released it,
+// so another thread may be handed the address and tell Tracy first: Tracy then sees two blocks at
+// one address, a fault it's told to ignore (TRACY_IGNORE_MEMORY_FAULTS), its memory view perhaps
+// wrong for that block. Telling the free first would need the old size, to tell Tracy again of
+// the old block when realloc fails: a view seldom off, for an allocator kept simple.
+[[nodiscard]] auto moved(const void* old_block, void* new_block, std::size_t size) noexcept -> void* {
+    if (new_block != nullptr) {
+        loum::profile::freed(old_block, loum::profile::Pool::flecs);
+        loum::profile::allocated(new_block, size, loum::profile::Pool::flecs);
+    }
+    return new_block;
+}
+
 // O1: operator new and Flecs' allocator, the two places raw memory is owned by hand.
 // NOLINTBEGIN(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
 
 [[nodiscard]] auto allocate(std::size_t size) noexcept -> void* {
     allocations.fetch_add(1, std::memory_order_relaxed);
-    return std::malloc(size == 0 ? 1 : size);   // new never returns null for size 0
+    return told(std::malloc(size == 0 ? 1 : size), size, loum::profile::Pool::ours);   // new never returns null for 0
 }
 
 [[nodiscard]] auto allocate(std::size_t size, std::align_val_t alignment) noexcept -> void* {
     allocations.fetch_add(1, std::memory_order_relaxed);
     const auto align = static_cast<std::size_t>(alignment);
 #ifdef _WIN32
-    return _aligned_malloc(size == 0 ? 1 : size, align);
+    return told(_aligned_malloc(size == 0 ? 1 : size, align), size, loum::profile::Pool::ours);
 #else
     if (size > SIZE_MAX - (align - 1)) { return nullptr; }     // the rounding would wrap: fail like malloc
     const auto rounded = (size + align - 1) / align * align;   // aligned_alloc wants a multiple
-    return std::aligned_alloc(align, rounded == 0 ? align : rounded);
+    return told(std::aligned_alloc(align, rounded == 0 ? align : rounded), size, loum::profile::Pool::ours);
 #endif
 }
 
 auto release(void* pointer) noexcept -> void {
+    loum::profile::freed(pointer, loum::profile::Pool::ours);
     std::free(pointer);
 }
 
 auto release_aligned(void* pointer) noexcept -> void {
+    loum::profile::freed(pointer, loum::profile::Pool::ours);
 #ifdef _WIN32
     _aligned_free(pointer);
 #else
@@ -67,25 +90,29 @@ auto release_aligned(void* pointer) noexcept -> void {
 [[nodiscard]] auto counting_malloc(ecs_size_t size) noexcept -> void* {
     if (size <= 0) { return nullptr; }
     flecs_count.fetch_add(1, std::memory_order_relaxed);
-    return std::malloc(static_cast<std::size_t>(size));
+    return told(std::malloc(static_cast<std::size_t>(size)), static_cast<std::size_t>(size),
+                loum::profile::Pool::flecs);
 }
 
 [[nodiscard]] auto counting_calloc(ecs_size_t size) noexcept -> void* {
     if (size <= 0) { return nullptr; }
     flecs_count.fetch_add(1, std::memory_order_relaxed);
-    return std::calloc(1, static_cast<std::size_t>(size));
+    return told(std::calloc(1, static_cast<std::size_t>(size)), static_cast<std::size_t>(size),
+                loum::profile::Pool::flecs);
 }
 
 [[nodiscard]] auto counting_realloc(void* pointer, ecs_size_t size) noexcept -> void* {
     if (size <= 0) {   // Flecs never asks this; if it does, don't leak the block too
+        loum::profile::freed(pointer, loum::profile::Pool::flecs);
         std::free(pointer);
         return nullptr;
     }
     flecs_count.fetch_add(1, std::memory_order_relaxed);
-    return std::realloc(pointer, static_cast<std::size_t>(size));
+    return moved(pointer, std::realloc(pointer, static_cast<std::size_t>(size)), static_cast<std::size_t>(size));
 }
 
 auto counting_free(void* pointer) noexcept -> void {
+    loum::profile::freed(pointer, loum::profile::Pool::flecs);
     std::free(pointer);
 }
 
@@ -173,6 +200,7 @@ auto count_flecs_allocations() noexcept -> void {
         api.calloc_ = counting_calloc;
         api.realloc_ = counting_realloc;
         api.free_ = counting_free;
+        profile::trace_flecs(api);   // decision 369: Flecs' own work in Tracy's zones, in the Profile build
         ecs_os_set_api(&api);
         return true;
     }();

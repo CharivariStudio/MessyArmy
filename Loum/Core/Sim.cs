@@ -47,6 +47,10 @@ public sealed class Sim : IDisposable
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly SimEvents _events; // decision 162
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
+#if LOUM_PROFILE
+    private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
+    private (ulong Location, string Name)[] _gameZones = []; // the game's, as they're added
+#endif
     private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
@@ -189,6 +193,9 @@ public sealed class Sim : IDisposable
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
                 .. (typeStats is null ? (ISystem[])[] : [typeStats.Settling(_world, averageChanges)]), // and the types' own (decision 334)
             ];
+#if LOUM_PROFILE
+            _loumZones = Tracy.Zones(_after);
+#endif
         }
         catch
         {
@@ -265,6 +272,10 @@ public sealed class Sim : IDisposable
             _streamKeys.Add(key);
             _streams.Add(random);
             _systems = [.. _systems, system];
+#if LOUM_PROFILE
+            // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
+            _gameZones = [.. _gameZones, .. Tracy.Zones([system])];
+#endif
         }
         finally
         {
@@ -326,36 +337,41 @@ public sealed class Sim : IDisposable
     public void Step()
     {
         Claim();
-        // Decisions 358 and 364: while serving, Flecs' statistics around the tick, its frame time
-        // the tick's. Outside the faulting try, as answering is: a frame's error leaves the sim
-        // whole. A faulting tick leaves its frame open, which closing the Explorer closes.
+        // Decision 369: the Profile build's zone of the tick, ended with it. Decisions 358 and 364:
+        // while serving, Flecs' statistics around the tick, its frame time the tick's. Both outside
+        // the faulting try, as answering is: their error leaves the sim whole. A faulting tick
+        // leaves its frame open, which closing the Explorer closes.
         var framed = _world.Serving;
-        if (framed)
+        var zoned = false;
+        try
         {
-            try
-            {
+            Tracy.BeginTick();
+            zoned = true;
+            if (framed)
                 _world.BeginFrame();
-            }
-            catch
-            {
-                Release();
-                throw;
-            }
+        }
+        catch
+        {
+            if (zoned)
+                Tracy.AbandonTick();
+            Release();
+            throw;
         }
         try
         {
             var tick = new Tick(++Tick);
             _events.NextTick();
-            foreach (var system in _systems)
-                system.Run(tick);
-            foreach (var system in _after)
-                system.Run(tick);
+            for (var i = 0; i < _systems.Length; i++)
+                Run(_systems[i], tick, i, loum: false);
+            for (var i = 0; i < _after.Length; i++)
+                Run(_after[i], tick, i, loum: true);
         }
         catch
         {
             // Earlier systems wrote this tick, later ones didn't: no replay matches this state.
             _faultedTick = Tick;
             Volatile.Write(ref _state, Faulted);
+            Tracy.AbandonTick();
             throw;
         }
         try
@@ -367,7 +383,38 @@ public sealed class Sim : IDisposable
         }
         finally
         {
-            Release();
+            try
+            {
+                Tracy.EndTick();
+            }
+            finally
+            {
+                Release(); // a Tracy error still leaves the sim claimed by nothing
+            }
+        }
+    }
+
+    // A system's tick, in its own Tracy zone in the Profile build (decision 371), by its place in
+    // Loum's systems or the game's.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1822",
+        Justification = "The Profile build reads the sim's zones; every other compiles that out."
+    )]
+    private void Run(ISystem system, in Tick tick, int place, bool loum)
+    {
+#if LOUM_PROFILE
+        Tracy.BeginOwner(loum ? _loumZones[place] : _gameZones[place]);
+#else
+        _ = (place, loum);
+#endif
+        try
+        {
+            system.Run(tick);
+        }
+        finally
+        {
+            Tracy.EndOwner();
         }
     }
 

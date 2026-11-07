@@ -122,6 +122,12 @@ jobs:
         run: dotnet test Messy.slnx
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
+      # The Profile build (decision 369): optimised like Release, names kept, Tracy's client built
+      # in, collecting only while a viewer is connected. Every test runs there too, the allocation
+      # ones with Tracy's zones in every tick. Linux only until Tracy under llvm-mingw is checked.
+      - name: Test, Profile (Tracy)
+        if: matrix.os == 'linux'
+        run: dotnet test Messy.slnx -c Profile
       # Both runs above load an optimised native library (`clang`, and `clang-release`, what a
       # release ships: Flecs' core, OS layer and reflection, stripped, decisions 363, 365 and 366),
       # where Flecs' own asserts are compiled out and only

@@ -5,3 +5,7 @@
 	path = Loum/Native/extern/flecs
 	url = https://github.com/SanderMertens/flecs.git
 	shallow = true
+[submodule "Loum/Native/extern/tracy"]
+	path = Loum/Native/extern/tracy
+	url = https://github.com/wolfpld/tracy.git
+	shallow = true

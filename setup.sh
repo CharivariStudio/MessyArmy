@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # One step to make a fresh clone build on Linux (or macOS): ./setup.sh
 #
-#  1. fetches the submodules (Flecs);
+#  1. fetches the submodules (Flecs, and Tracy for the Profile build);
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet/);
-#  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU);
+#  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
+#     and, as a warning only, what Tracy's viewer needs (its GUI development libraries);
 #  4. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
 #  5. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
@@ -40,6 +41,8 @@ step "Submodules"
 if git rev-parse --git-dir > /dev/null 2>&1; then
     # Only the pinned commit: Flecs's full history is ~200 MB (.gitmodules also says shallow).
     git submodule update --init --depth 1 Loum/Native/extern/flecs
+    # Tracy, pinned the same way: the Profile build's client and its viewer (decisions 369 and 370).
+    git submodule update --init --depth 1 Loum/Native/extern/tracy
     # The old code's submodule is only needed to build Legacy/; its server may need an account.
     git submodule update --init Legacy/Core/SoftwareBrewer \
         || echo "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy/ needs it, carrying on."
@@ -93,6 +96,21 @@ if [[ "$(uname -s)" == "Linux" ]]; then
     $(distro_hint icu libicu-dev libicu libicu-devel)"
     fi
     echo "g++, libstdc++ and ICU are there."
+    # Tracy's viewer (Loum/Tools/Tracy/Tracy.cs, decision 370) only: Wayland's, or X11's when no
+    # Wayland session runs (its own libraries CMake fetches). The rest of the build doesn't need them.
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+        viewer_modules="wayland-client wayland-egl wayland-cursor xkbcommon egl dbus-1"
+        viewer_hint="$(distro_hint 'wayland libxkbcommon mesa dbus' 'libwayland-dev libxkbcommon-dev libegl-dev libdbus-1-dev' 'wayland-devel libxkbcommon-devel mesa-libEGL-devel dbus-devel' 'wayland-devel libxkbcommon-devel Mesa-libEGL-devel dbus-1-devel')"
+    else
+        viewer_modules="x11 xrandr xinerama xcursor xi dbus-1"
+        viewer_hint="$(distro_hint 'libx11 libxrandr libxinerama libxcursor libxi dbus' 'libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev' 'libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel dbus-devel' 'libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel dbus-1-devel')"
+    fi
+    # shellcheck disable=SC2086 # the modules are separate words on purpose
+    if command -v pkg-config > /dev/null && pkg-config --exists $viewer_modules; then
+        echo "Tracy's viewer can be built (its GUI libraries are there)."
+    else
+        printf '\033[33mTracy'"'"'s viewer needs its GUI development libraries (only to profile):\n    %s\033[0m\n' "$viewer_hint"
+    fi
 fi
 
 step "The pinned .NET tools (dotnet-tools.json)"

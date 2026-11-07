@@ -24,7 +24,8 @@ add_library(loum_sources OBJECT
   src/ecs/links.cpp
   src/ecs/world_state.cpp
   src/ecs/explorer.cpp
-  src/ecs/loum_ecs.cpp)
+  src/ecs/loum_ecs.cpp
+  src/profile.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -87,6 +88,29 @@ if(LOUM_SHIPPED)
   endforeach()
 endif()
 
+# Decision 369: Tracy, in the Profile build only (its preset, clang-profile, turns this on). Its
+# client is compiled once, apart from our strict warnings, like Flecs, and Flecs traces its own work
+# into it (FLECS_PERF_TRACE). Decisions 358 and 373: on demand, on localhost only, broadcasting
+# nothing; no crash handler, which would take .NET's own SIGSEGV (its null references); a free of a
+# block made before the viewer connected isn't a fault. Tracy starts at the first loum_profile_*
+# call and stops at exit (manual lifetime), never while the library loads.
+option(LOUM_PROFILE "Build Tracy's client in, for the Profile build" OFF)
+set(TRACY_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/tracy)
+if(LOUM_PROFILE)
+  set(LOUM_TRACY_DEFINITIONS TRACY_ENABLE TRACY_ON_DEMAND TRACY_ONLY_LOCALHOST TRACY_NO_BROADCAST
+      TRACY_NO_CRASH_HANDLER TRACY_NO_FRAME_IMAGE TRACY_IGNORE_MEMORY_FAULTS TRACY_MANUAL_LIFETIME
+      TRACY_DELAYED_INIT)
+  add_library(tracy_objects OBJECT ${TRACY_DIR}/public/TracyClient.cpp)
+  target_compile_definitions(tracy_objects PRIVATE ${LOUM_TRACY_DEFINITIONS})
+  foreach(target loum_sources loum_test_sources)
+    target_compile_definitions(${target} PRIVATE ${LOUM_TRACY_DEFINITIONS})
+    target_include_directories(${target} SYSTEM PRIVATE ${TRACY_DIR}/public)   # no warnings from Tracy's header
+  endforeach()
+  foreach(target loum_sources loum_test_sources flecs_objects)
+    target_compile_definitions(${target} PRIVATE FLECS_PERF_TRACE)
+  endforeach()
+endif()
+
 add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:flecs_objects>)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler
 
@@ -94,6 +118,13 @@ set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with
 # build at once, as the library's own code would.
 add_executable(loum_native_tests
   $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
+if(LOUM_PROFILE)
+  find_package(Threads REQUIRED)
+  foreach(target loum_native loum_native_tests)
+    target_sources(${target} PRIVATE $<TARGET_OBJECTS:tracy_objects>)
+    target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  endforeach()
+endif()
 
 # Determinism: no contraction into FMA, no fast math (see "Determinism"), for Flecs and for us.
 foreach(target loum_sources loum_test_sources flecs_objects)

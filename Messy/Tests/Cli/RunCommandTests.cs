@@ -12,7 +12,27 @@ public sealed class RunCommandTests
     {
         var output = new StringWriter();
         var code = RunCommand.Run(args, Assets, output);
-        return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
+        string[] lines = output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n');
+        // The Profile build's note on Tracy (decision 369), its own test's: the tables read as in any build.
+        return (
+            code,
+            [.. lines.AsValueEnumerable().Where(static l => !l.StartsWith(TracyNote, StringComparison.Ordinal))]
+        );
+    }
+
+    private const string TracyNote = "Profiling with Tracy on 127.0.0.1";
+
+    [Fact]
+    public void A_profile_build_says_how_to_watch_the_run_in_tracy()
+    {
+        var output = new StringWriter();
+
+        Assert.Equal(0, RunCommand.Run([GameDataFileTests.Folder, "--ticks", "0"], Assets, output));
+#if LOUM_PROFILE
+        Assert.Contains($"{TracyNote}: open its viewer first", output.ToString(), StringComparison.Ordinal);
+#else
+        Assert.DoesNotContain(TracyNote, output.ToString(), StringComparison.Ordinal);
+#endif
     }
 
     // A row of the table, its cells by the header's names: fixed widths, as the command writes them

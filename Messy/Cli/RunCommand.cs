@@ -103,6 +103,12 @@ internal static class RunCommand
         output.WriteLine(
             $"{data.Ids<FactionEntry>().Length} faction(s) in the data, picked: {picked}; seed {options.Seed}, {data.TicksPerSecond} ticks a second"
         );
+#if LOUM_PROFILE
+        // Decision 369: Tracy collects only while its viewer is connected, so it opens first.
+        output.WriteLine(
+            "Profiling with Tracy on 127.0.0.1: open its viewer first, dotnet run --file Loum/Tools/Tracy/Tracy.cs."
+        );
+#endif
         // Decision 243: the template `--template` names, refused now as the unit is.
         var template = options.Template?.Split('.', 2);
         if (template is not null && sim.TemplateTraitsOf(template[0], template[1]) is null)

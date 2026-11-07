@@ -233,6 +233,7 @@ internal sealed class Workers : IDisposable
     private void Loop(object? state)
     {
         var worker = (int)state!; // !: Start always passes the worker's index
+        Tracy.NameThread($"Loum worker {worker}"); // decision 369: named in Tracy, in the Profile build
         var start = _start[worker - 1];
         while (true)
         {
@@ -260,6 +261,19 @@ internal sealed class Workers : IDisposable
     {
         var set = _set!; // !: set before any worker is released
         var job = _job!; // !: the same
+        Tracy.BeginOwner(job.GetType()); // decision 369: each worker's share its own zone, named by the pass
+        try
+        {
+            ShareOf(set, job, worker);
+        }
+        finally
+        {
+            Tracy.EndOwner();
+        }
+    }
+
+    private void ShareOf(ChunkSet set, IPartJob job, int worker)
+    {
         var rows = set.Rows;
         var from = rows * worker / _used;
         var to = rows * (worker + 1) / _used;

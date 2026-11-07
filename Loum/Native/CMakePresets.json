@@ -25,6 +25,15 @@
       }
     },
     {
+      "name": "clang-profile",
+      "inherits": "clang",
+      "displayName": "Clang, pinned, the Profile build's (decision 369): optimised with debug info, all of Flecs, Tracy's client and Flecs' perf trace",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "LOUM_PROFILE": "ON"
+      }
+    },
+    {
       "name": "clang-debug",
       "inherits": "clang",
       "displayName": "Clang, debug: Flecs asserts on, for dev builds",
@@ -177,6 +186,10 @@
     {
       "name": "clang-release",
       "configurePreset": "clang-release"
+    },
+    {
+      "name": "clang-profile",
+      "configurePreset": "clang-profile"
     },
     {
       "name": "clang-debug",

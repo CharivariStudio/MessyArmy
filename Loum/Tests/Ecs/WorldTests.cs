@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Loum.Ecs;
 using Loum.Interop;
 using Loum.Tests.Support;
@@ -46,3 +47,45 @@ public class WorldTests
         Assert.Empty(LoumNative.Candidates("", null));
     }
 }
+
+/// <summary>
+/// The report of a world nobody disposed (debug builds), read from <see cref="Console.Error"/>
+/// with the finalizers run: alone, so no other test's world is finalized in the window.
+/// </summary>
+[Collection(nameof(UndisposedWorlds))]
+public sealed class UndisposedWorlds
+{
+    [Fact]
+    public void Only_a_world_that_was_made_is_reported_undisposed()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers(); // the other tests' undisposed worlds: before the window
+        var previous = Console.Error;
+        using var error = new StringWriter();
+        Console.SetError(error);
+        try
+        {
+            Abandon(); // made, never disposed: reported
+            Assert.Throws<LoumNativeException>(() => new World(maxLoops: Native.MaxLoops + 1)); // never made
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        finally
+        {
+            Console.SetError(previous);
+        }
+
+        var lines = error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+#if DEBUG
+        Assert.Single(lines, line => line.Contains("never disposed", StringComparison.Ordinal));
+#else
+        Assert.Empty(lines); // the report exists in debug builds only
+#endif
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // so the world is out of reach once it returns
+    private static void Abandon() => _ = new World();
+}
+
+[CollectionDefinition(nameof(UndisposedWorlds), DisableParallelization = true)]
+public sealed class UndisposedWorldsCollection;

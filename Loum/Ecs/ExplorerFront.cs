@@ -19,6 +19,8 @@ namespace Loum.Ecs;
 internal sealed class ExplorerFront : IDisposable
 {
     private const int MostHead = 16 * 1024; // a request's line and headers, in bytes
+    private const int MostDrained = 64 * 1024; // what a client still sends after its reply, read and dropped
+    private static readonly TimeSpan Lingering = TimeSpan.FromSeconds(1); // and for how long at most
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10); // a request's whole life
 
     // The Flecs Explorer's site: a page from it may read the world.
@@ -131,12 +133,33 @@ internal sealed class ExplorerFront : IDisposable
                 var stream = client.GetStream();
                 var reply = await ReplyAsync(stream, deadline.Token).ConfigureAwait(false);
                 await stream.WriteAsync(reply, deadline.Token).ConfigureAwait(false);
+                // A lingering close: this side done, what the client still sends read and dropped,
+                // so it reads the reply before the connection ends. Closed with bytes unread (a head
+                // refused as too long), Windows resets it, the reply lost with the reset.
+                client.Client.Shutdown(SocketShutdown.Send);
+                await DrainAsync(stream).ConfigureAwait(false);
             }
             catch (Exception e)
                 when (e is IOException or OperationCanceledException or SocketException or ObjectDisposedException)
             {
                 // The client went, or took too long, or the Explorer closed: nothing more to say.
             }
+        }
+    }
+
+    // Reads and drops what the client sends until it closes, at most MostDrained bytes for at most
+    // Lingering, or until the Explorer closes.
+    private async Task DrainAsync(NetworkStream stream)
+    {
+        using var lingering = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        lingering.CancelAfter(Lingering);
+        var buffer = new byte[4096];
+        for (var drained = 0; drained < MostDrained; )
+        {
+            var got = await stream.ReadAsync(buffer, lingering.Token).ConfigureAwait(false);
+            if (got == 0)
+                return;
+            drained += got;
         }
     }
 

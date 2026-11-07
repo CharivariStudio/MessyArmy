@@ -175,7 +175,10 @@ string NativeReport()
         .Select(b => Path.Combine(nativeBuild, b))
         .Where(File.Exists)
         .Select(f => $"-object \"{f}\"");
-    var common = $"-instr-profile=\"{profdata}\" -ignore-filename-regex=\"extern\" {objects.JoinToString(" ")}";
+    // Flecs and Tracy, by their folder: llvm-cov searches the whole path, so a bare "extern" also dropped every
+    // file of a clone under /mnt/external/ or ~/externals/ (native coverage 0 %, below any floor).
+    var common =
+        $"-instr-profile=\"{profdata}\" -ignore-filename-regex=\"Loum[/\\\\]Native[/\\\\]extern[/\\\\]\" {objects.JoinToString(" ")}";
     Console.WriteLine("Native, by file (llvm-cov counts a lambda's lines twice: the floor uses the report's numbers):");
     Run(Path.Combine(llvm, "llvm-cov"), $"report {common}");
     File.WriteAllText(lcov, Capture(Path.Combine(llvm, "llvm-cov"), $"export -format=lcov {common}"));

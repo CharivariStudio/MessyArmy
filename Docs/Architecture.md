@@ -4818,13 +4818,16 @@ back into C# everywhere.
   run on a test game with its own sections, components and events; Loum ships a test kit, one call giving
   any game the round trip, the continuation and the rebuild check on its own data and systems, with its
   own schema snapshot, and Messy calls it like any other game. A component's C# name changing is s5's.
-- **Saving and loading come first, surviving a patch once players hold saves** (decided 2026-11-08,
-  decision 395). A same-data load, a straight copy, is what development, replays, bug reports and lockstep
-  need: s3 and s4, now. s5 and s6 (fields and bits matched after a change, migrations, the mods check, the
-  renames log, the release step) only matter once players hold saves, so they're built when a release is
-  in sight; their design is settled here, and the file carries the names they need from the first save.
-  Until then a save from other data or another build is refused. s7's checks follow s4. Set aside: all of
-  it now (code nothing would use for a long time).
+- **Saving and loading come first, then matching for hot reload, the rest once players hold saves**
+  (decided 2026-11-08, decision 395). A same-data load, a straight copy, is what replays, bug reports and
+  lockstep need: s3 and s4, now. A data reload is save, rebuild from the new data, load ("Corner
+  cases"), so hot reload needs a load that matches fields and bits after a data edit:
+  that part of s5 comes right after s4, and what a removed thing does during a reload is settled with
+  its plan (decision 381 refuses, while a reload is to drop it with a warning). Migrations, the mods check,
+  golden saves and the rest of s5, and s6 (the renames log, the release step), only matter once players
+  hold saves, so they're built when a release is in sight; their design is settled here, and the file
+  carries the names they need from the first save. s7's checks follow s4. Set aside: all of it now (code
+  nothing would use for a long time), and all of s5 waiting for a release (no hot reload until then).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

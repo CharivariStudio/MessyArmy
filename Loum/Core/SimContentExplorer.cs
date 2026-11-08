@@ -156,6 +156,15 @@ internal sealed partial class SimContent
         return unique;
     }
 
+    // Each stat's name as a member, its own: `a_b.c` and `a.b_c` are one flat, the later numbered.
+    private string[] PlainNames(IReadOnlyList<Entity> stats)
+    {
+        var names = new string[stats.Count];
+        for (var i = 0; i < names.Length; i++)
+            names[i] = Unique(names, Plain(StatName(stats[i])));
+        return names;
+    }
+
     // A bitset's members as one struct type, made once, for a component holding several.
     private static ulong Nested(
         World world,
@@ -199,9 +208,8 @@ internal sealed partial class SimContent
             ("counted", nested, 1),
             ("stacks_only", nested, 1),
         };
-        foreach (var stat in OwnableKeys)
+        foreach (var name in PlainNames(OwnableKeys))
         {
-            var name = Plain(StatName(stat));
             parts.Add(($"counted_{name}", nested, 1));
             parts.Add(($"stacks_only_{name}", nested, 1));
         }
@@ -246,7 +254,7 @@ internal sealed partial class SimContent
                 "Loum::Meta::Mods",
                 [.. fields.AsValueEnumerable().Select(f => (f, i64, 1))]
             );
-            parts = [.. stats.AsValueEnumerable().Select(s => (Plain(StatName(s)), mods, 1)), ("changed", i64, 1)];
+            parts = [.. PlainNames(stats).AsValueEnumerable().Select(n => (n, mods, 1)), ("changed", i64, 1)];
         }
         Describe(world, Companions.PassedMods, parts);
     }

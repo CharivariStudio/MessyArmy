@@ -155,6 +155,32 @@ public sealed class SimExplorerTests
     }
 
     [Fact]
+    public void Two_stats_written_alike_once_flat_each_show_under_a_name_of_their_own()
+    {
+        // `a_b.c` and `a.b_c` are both `a_b_c` as a member of what a type passes down, its sums and,
+        // owned by a type below, what it counts of them.
+        var data = TestSims.Load(
+            Text.Replace(
+                    "    scarred:",
+                    "    a_b: { stats: { c: { start: 0 } } }\n    a: { stats: { b_c: { start: 0 } } }\n    scarred:",
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "shared: { average: [ calm.value ] }",
+                    "shared: { average: [ calm.value ], include: [ a_b, a ] }",
+                    StringComparison.Ordinal
+                )
+        );
+        using var sim = new Sim(7, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1), 1);
+
+        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
+        var orc = ExplorerHttp.Get(port, "/entity/factions::orc::companion?values=true", sim.AnswerExplorer);
+
+        foreach (var member in new[] { "a_b_c", "a_b_c_2", "counted_a_b_c", "counted_a_b_c_2", "stacks_only_a_b_c_2" })
+            Assert.Contains($"\"{member}\":", orc, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_bit_whose_name_another_has_is_numbered_after_it()
     {
         // A grunt's trait keyed as the orc faction's entry bit, in the same flags field: Flecs names

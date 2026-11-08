@@ -210,6 +210,8 @@ public sealed class GameData
         data.CheckTraitNames(diagnostics);
         data.BindTunes(diagnostics);
         data.GuardLinkedReads(diagnostics);
+        data.LinkZones(diagnostics.Error);
+        data.BindEvents(diagnostics);
         data.ExpandIncludes(diagnostics.Error, diagnostics.Warning, diagnostics.NotImplemented);
         data.BindHooks(diagnostics);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
@@ -763,14 +765,13 @@ public sealed class GameData
     /// <summary>
     /// Binds each hook's event once every zone is known (decisions 339 and 342): <c>enter_&lt;zone&gt;</c>
     /// and <c>exit_&lt;zone&gt;</c> a zone of the data, else a declared event. A hook naming no zone is
-    /// new, left out. Each effect of a form not run yet is new, left out (decision 337); a one-shot
-    /// whose stat nothing it applies to can hold doesn't bind (decisions 281 and 338).
+    /// new, left out; so is each effect of a form not run yet (decision 337). Before
+    /// <see cref="ExpandIncludes"/>: what a hook left out would add is no source of a trait (its
+    /// <see cref="CheckHolders"/>), as for the builder, which is given the hooks that are left.
     /// </summary>
-    private void BindHooks(Diagnostics diagnostics)
+    private void BindEvents(Diagnostics diagnostics)
     {
         var traits = _tables[typeof(TraitEntry)];
-        var anywhere = Gainable();
-        var gains = Gains(anywhere);
         string[] zones =
         [
             .. _gauges
@@ -779,36 +780,68 @@ public sealed class GameData
                 .Select(z => traits.Keys[z])
                 .Order(StringComparer.Ordinal),
         ];
-        foreach (var (section, index, block, shared) in HookBlocks())
+        foreach (var (_, _, block, _) in HookBlocks())
         {
             block.Hooks.RemoveAll(hook => !Bind(hook));
             // Decision 337: what doesn't run is left out of every block, held or not.
             foreach (var hook in block.Hooks)
                 hook.Effects.RemoveAll(effect => !Runs(effect));
+        }
+
+        bool Bind(Hook hook)
+        {
+            if (Hook.ZoneEvent(hook.Event) is var (enters, zone))
+            {
+                if (traits.TryIndex(zone, out var trait) && ZoneOf(trait, out _))
+                {
+                    hook.Key = new HookKey(enters ? HookKind.Enter : HookKind.Exit, trait);
+                    return true;
+                }
+                var closest = Suggestions.Closest(zone, zones);
+                diagnostics.NotImplemented(
+                    hook.At,
+                    $"{Hook.Prefix}{hook.Event}",
+                    $"`{Hook.Prefix}{hook.Event}` isn't implemented yet: `{zone}` is no zone of the data (decision 339){(closest is null ? "" : $"; did you mean `{Hook.Prefix}{(enters ? Hook.Enter : Hook.Exit)}{closest}`?")}"
+                );
+                return false;
+            }
+            for (var e = 0; e < Events.Count; e++)
+            {
+                if (Events[e].Name == hook.Event)
+                {
+                    hook.Key = new HookKey(HookKind.Declared, e);
+                    return true;
+                }
+            }
+            return false; // the reader kept only declared events and zones' (DataReader.ReadHook)
+        }
+
+        bool Runs(Effect effect)
+        {
+            if (effect.Shape.Runs)
+                return true;
+            diagnostics.NotImplemented(
+                effect.At,
+                $"{effect.Shape.Form} ({EffectShape.Later})",
+                $"{effect.Shape.Form} isn't implemented yet: it comes with {EffectShape.Later} (decision 337). This effect is left out"
+            );
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Judges each hook <see cref="CheckHolders"/> kept once every holder is known: a one-shot whose
+    /// stat nothing it applies to can hold doesn't bind (decisions 281 and 338); what an <c>add</c>
+    /// gives is checked as a grant's.
+    /// </summary>
+    private void BindHooks(Diagnostics diagnostics)
+    {
+        var anywhere = Gainable();
+        var gains = Gains(anywhere);
+        foreach (var (section, index, block, shared) in HookBlocks())
+        {
             if (block.Hooks.Count == 0)
                 continue;
-            if (
-                !shared
-                && section == typeof(TraitEntry)
-                && OnlyTypesHold(index, anywhere, gains) is { Count: > 0 } types
-            )
-            {
-                foreach (var hook in block.Hooks)
-                {
-                    diagnostics.Warning(
-                        hook.At,
-                        $"`{Hook.Prefix}{hook.Event}`: no unit holds `{GaugeStat(_zoneOf[index].Gauge).Key}`, and a zone's own hooks fire on units only (decision 343): it can never fire. Write it in the `shared` block of {string.Join(" or ", types)}. This hook is left out (decision 281)."
-                    );
-                }
-                block.Hooks.Clear();
-                continue;
-            }
-            if (!shared && section == typeof(TraitEntry))
-            {
-                block.Hooks.RemoveAll(hook => !Hears(hook, index));
-                if (block.Hooks.Count == 0)
-                    continue;
-            }
             var holders = HooksHolders(section, index, shared, anywhere);
             if (holders.Count == 0)
                 continue; // a named trait nothing holds yet: unused, not wrong, judged once something does
@@ -876,65 +909,6 @@ public sealed class GameData
             return !all;
         }
 
-        bool Bind(Hook hook)
-        {
-            if (Hook.ZoneEvent(hook.Event) is var (enters, zone))
-            {
-                if (traits.TryIndex(zone, out var trait) && ZoneOf(trait, out _))
-                {
-                    hook.Key = new HookKey(enters ? HookKind.Enter : HookKind.Exit, trait);
-                    return true;
-                }
-                var closest = Suggestions.Closest(zone, zones);
-                diagnostics.NotImplemented(
-                    hook.At,
-                    $"{Hook.Prefix}{hook.Event}",
-                    $"`{Hook.Prefix}{hook.Event}` isn't implemented yet: `{zone}` is no zone of the data (decision 339){(closest is null ? "" : $"; did you mean `{Hook.Prefix}{(enters ? Hook.Enter : Hook.Exit)}{closest}`?")}"
-                );
-                return false;
-            }
-            for (var e = 0; e < Events.Count; e++)
-            {
-                if (Events[e].Name == hook.Event)
-                {
-                    hook.Key = new HookKey(HookKind.Declared, e);
-                    return true;
-                }
-            }
-            return false; // the reader kept only declared events and zones' (DataReader.ReadHook)
-        }
-
-        // Decision 345: a named trait's hook on entering a zone it comes with only through a
-        // `while`, granted after the zone's hooks ran, can never fire.
-        bool Hears(Hook hook, int trait)
-        {
-            if (
-                hook.Key is not { Kind: HookKind.Enter } key
-                || OnlyGrantedIn(trait, key.Index) is not { Count: > 0 } where
-            )
-            {
-                return true;
-            }
-            var zone = KeyAt(typeof(TraitEntry), key.Index);
-            diagnostics.Warning(
-                hook.At,
-                $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), trait)}` comes only from `while`s needing `{zone}`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in {string.Join(" or ", where)}, or in the zone `{zone}`. This hook is left out (decision 281)."
-            );
-            return false;
-        }
-
-        bool Runs(Effect effect)
-        {
-            if (effect.Shape.Runs)
-                return true;
-            diagnostics.NotImplemented(
-                effect.At,
-                $"{effect.Shape.Form} ({EffectShape.Later})",
-                $"{effect.Shape.Form} isn't implemented yet: it comes with {EffectShape.Later} (decision 337). This effect is left out"
-            );
-            return false;
-        }
-
         bool Keep(Effect effect, List<Holder> holders, string who)
         {
             if (
@@ -950,6 +924,61 @@ public sealed class GameData
             );
             return false;
         }
+    }
+
+    // Decisions 343 and 345: a named trait's hooks that can never fire, left out: a zone's own when
+    // no unit can hold its stat, and one on entering a zone its trait comes with only through
+    // `while`s needing the zone, granted after the zone's hooks ran. Judged in each of
+    // CheckHolders' turns, since what such a hook would add is gained no more: true when one that
+    // adds traits went, so what can be gained is taken again.
+    private bool LeaveOutDeafHooks(
+        SortedSet<int> anywhere,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        Action<SourceRange, string> unbound
+    )
+    {
+        var adds = false;
+        foreach (var (section, index, block, shared) in HookBlocks())
+        {
+            if (shared || section != typeof(TraitEntry) || block.Hooks.Count == 0)
+                continue;
+            if (OnlyTypesHold(index, anywhere, gains) is { Count: > 0 } types)
+            {
+                foreach (var hook in block.Hooks)
+                {
+                    unbound(
+                        hook.At,
+                        $"`{Hook.Prefix}{hook.Event}`: no unit holds `{GaugeStat(_zoneOf[index].Gauge).Key}`, and a zone's own hooks fire on units only (decision 343): it can never fire. Write it in the `shared` block of {string.Join(" or ", types)}. This hook is left out (decision 281)."
+                    );
+                    adds |= Adds(hook);
+                }
+                block.Hooks.Clear();
+                continue;
+            }
+            block.Hooks.RemoveAll(hook => !Hears(hook, index));
+        }
+        return adds;
+
+        bool Hears(Hook hook, int trait)
+        {
+            if (
+                hook.Key is not { Kind: HookKind.Enter } key
+                || OnlyGrantedIn(trait, key.Index) is not { Count: > 0 } where
+            )
+            {
+                return true;
+            }
+            var zone = KeyAt(typeof(TraitEntry), key.Index);
+            unbound(
+                hook.At,
+                $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), trait)}` comes only from `while`s needing `{zone}`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in {string.Join(" or ", where)}, or in the zone `{zone}`. This hook is left out (decision 281)."
+            );
+            adds |= Adds(hook);
+            return false;
+        }
+
+        static bool Adds(Hook hook) =>
+            hook.Effects.AsValueEnumerable().Any(static effect => effect.TraitsAdded is not null);
     }
 
     /// <summary>For built data: each zone hook names a zone (decision 339), as the loader's resolving makes sure.</summary>
@@ -1528,10 +1557,13 @@ public sealed class GameData
     // stat resolved, its zones as written with its margin, and each zone's trait by index in `traits`.
     private sealed record GaugeDef(int Key, int Trait, Stat Stat, NameMap Zones, long Margin, int[] ZoneTraits);
 
-    // Decisions 180, 286 and 304: each stat a named trait declares with zones is a gauge, each zone's
-    // trait found by its name. The loader writes them together, so only data built by hand can miss
-    // one, or give two zones one.
-    private void LinkZones(Action<SourceRange, string> error)
+    /// <summary>
+    /// Decisions 180, 286 and 304: each stat a named trait declares with zones is a gauge, each zone's
+    /// trait found by its name, once, before <see cref="ExpandIncludes"/>. The loader writes them
+    /// together, so only data built by hand can miss one, or give two zones one.
+    /// </summary>
+    /// <param name="error">Where an error goes: the loader's diagnostics, or the builder's throw.</param>
+    internal void LinkZones(Action<SourceRange, string> error)
     {
         var traits = _tables[typeof(TraitEntry)];
         var names = KeyNames(StatData.Trait);
@@ -1579,7 +1611,7 @@ public sealed class GameData
     }
 
     /// <summary>
-    /// Links each zone to its trait (decision 180), then expands every block of traits with the
+    /// Expands every block of traits, its zones linked first (<see cref="LinkZones"/>), with the
     /// named traits it includes (decision 165): its own fields win (decision 292); two included
     /// traits writing the same field, an include coming back to its trait, a trait an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
@@ -1602,7 +1634,6 @@ public sealed class GameData
         Action<SourceRange, string, string>? news = null
     )
     {
-        LinkZones(error);
         // A threshold whose stat names none was said and left out at load (Unbind); data with
         // errors, which never loads, may still hold one: left out, so what follows reads only
         // resolved stats.
@@ -2589,7 +2620,8 @@ public sealed class GameData
         // A `while` left out may be the only one granting a linked trait (decision 305): the
         // `while`s again, with what can still be gained, until none goes; then the modifiers. An
         // average with nothing to average goes too, and a read of a zone it gave with it
-        // (decisions 310 and 329): the averages are taken again each turn.
+        // (decisions 310 and 329): the averages are taken again each turn. So does a hook that can
+        // never fire (decisions 343 and 345), which may be the only one adding a trait.
         SortedSet<int> anywhere;
         Dictionary<int, HashSet<(Type Section, int Index)>> gains;
         bool removed;
@@ -2602,7 +2634,8 @@ public sealed class GameData
             anywhere = Gainable();
             gains = Gains(anywhere);
             TakeTypeShared();
-            removed = CheckAverageStats(anywhere, gains, unbound);
+            removed = LeaveOutDeafHooks(anywhere, gains, unbound);
+            removed |= CheckAverageStats(anywhere, gains, unbound);
             TakeAverages();
             foreach (var (section, index, own) in WrittenBlocks())
             {

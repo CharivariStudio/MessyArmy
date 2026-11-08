@@ -947,6 +947,7 @@ public sealed class GameDataBuilder
             _looks,
             (int)sim.TicksPerSecond
         );
+        data.LinkZones(static (_, message) => throw new InvalidOperationException(message));
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
         data.CheckBuiltHooks();
         return data;

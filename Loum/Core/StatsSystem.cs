@@ -18,9 +18,15 @@ namespace Loum.Core;
 internal sealed class StatsSystem : ISystem, IPartJob
 {
     private readonly World _world;
+
+    [NotSimState("fixed at setup")]
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
     private readonly Query _marked;
+
+    [NotSimState("fixed at setup")]
     private readonly Entity[] _keys;
+
+    [NotSimState("fixed at setup")]
     private readonly int[] _statIndex; // by key: its place among the data's stats, its sums' in a companion's PassedMods
     private readonly WordsComponent? _passedMods; // decision 332: null with no type's `shared` block
     private readonly SimContent? _content; // null in a bare world (a benchmark): no modifiers
@@ -28,13 +34,11 @@ internal sealed class StatsSystem : ISystem, IPartJob
     private readonly bool _marksOnly;
     private readonly Workers _workers;
     private readonly ChunkSet _set = new();
+    private readonly SimStateCell? _state; // decision 386: where the last pass saw World.Spawned; null for the second pass, which never looks
 
-    // S1: state outside Flecs, on purpose for n2: it only says whether to look, every instance starting
-    // marked anyway, and nothing is saved yet; the marks' count (decision 181) says the rest.
-    private long _seen; // World.Spawned at the last pass
-
-    // S1: this pass's scratch, set on the sim's thread before each dispatch and read by the workers:
-    // it computes whole the chunks whose type's sums changed this tick (decision 332). No sim state.
+    // Set on the sim's thread before each dispatch and read by the workers: it computes whole the
+    // chunks whose type's sums changed this tick (decision 332).
+    [NotSimState("this pass's, set before its dispatch")]
     private bool _whole;
 
     /// <param name="marks">The units marked this tick, counted (decision 181); cleared with the marks.</param>
@@ -45,15 +49,18 @@ internal sealed class StatsSystem : ISystem, IPartJob
     /// which are all a zone change or a type's can change.
     /// </param>
     /// <param name="workers">The pool the pass splits over.</param>
+    /// <param name="state">The sim's state (decision 386); null in a bare world, which gets one of its own.</param>
     public StatsSystem(
         World world,
         IReadOnlyList<Entity> keys,
         StatMarks marks,
         Workers workers,
         SimContent? content = null,
-        bool marksOnly = false
+        bool marksOnly = false,
+        SimStateCell? state = null
     )
     {
+        _state = marksOnly ? null : state ?? new SimStateCell(world);
         _world = world;
         _workers = workers;
         _marks = marks;
@@ -93,12 +100,16 @@ internal sealed class StatsSystem : ISystem, IPartJob
 
     public void Run(in Tick tick)
     {
-        var spawned = !_marksOnly && _world.Spawned != _seen;
+        var state = _state?.Read() ?? default;
+        var spawned = _state is not null && _world.Spawned != state.StatsSeen;
         _whole = _marksOnly && _marks.Whole;
         if (!spawned && _marks.Count == 0 && !_whole)
             return; // nothing marked: most ticks
-        if (!_marksOnly)
-            _seen = _world.Spawned;
+        if (spawned)
+        {
+            state.StatsSeen = _world.Spawned;
+            _state!.Write(state); // !: spawned only with a state
+        }
 
         _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
         foreach (var chunk in _marked)

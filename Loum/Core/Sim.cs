@@ -42,7 +42,7 @@ public sealed class Sim : IDisposable
     private bool _described; // S1: reflection is Flecs' state, kept with the world
     private readonly int _tickMicroseconds; // a tick's length, for Flecs' statistics on sim time (decision 372)
 #endif
-    private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
+    private readonly SimStateCell _simState; // decision 386: the tick, the SimId counter, what the services remember
     private ISystem[] _systems = []; // the game's, in Add order
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly StatsSystem _stats; // _after's first, every stat: a rebuild's too (decision 382)
@@ -107,8 +107,11 @@ public sealed class Sim : IDisposable
             var bits = SimContent.RegisterBits(_world, data);
             var companions = SimContent.RegisterCompanions(_world, data, bits);
             _world.SealComponents();
+            _simState = new SimStateCell(_world);
             _content = SimContent.Build(_world, data, bits, companions);
-            _nextSimId = _content.Spawn(_world, start, _nextSimId);
+            _simState.Write(
+                new SimState { NextSimId = _content.Spawn(_world, start, FirstSimId), Spawned = _world.Spawned }
+            );
             var zoneChanges = _events.Add<ZoneChanged>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
             _events.Add<EffectApplied>();
@@ -136,12 +139,13 @@ public sealed class Sim : IDisposable
                         _content.OwnableKeys
                     )
                     : null,
-                (_content.NamedReach, _content.EffectGiven, stacks)
+                (_content.NamedReach, _content.EffectGiven, stacks),
+                _simState
             );
             var typeStats = _content.TypeStats is { } own
                 ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos, stacks) // !: own stats and template values come with `shared`
                 : null;
-            _stats = new StatsSystem(_world, _content.StatKeys, marks, _workers, _content);
+            _stats = new StatsSystem(_world, _content.StatKeys, marks, _workers, _content, state: _simState);
             _whiles = whileService;
             _typeStats = typeStats;
             _after =
@@ -156,7 +160,8 @@ public sealed class Sim : IDisposable
                     bits,
                     placing: true,
                     _content.Thresholds,
-                    type: _content.Companions.Type
+                    type: _content.Companions.Type,
+                    state: _simState
                 ), // decision 164: before the decay
                 new DecaySystem(_world, _content.StatKeys, _workers, bits, _content.Linked),
                 new ThresholdsSystem(
@@ -214,8 +219,14 @@ public sealed class Sim : IDisposable
         _world.OwnBySim();
     }
 
+    // Decision 139: a unit's stable id starts here, 0 being no entity.
+    private const long FirstSimId = 1;
+
     /// <summary>The worker pool Loum's passes split over: for tests that check a split happened.</summary>
     internal Workers Workers => _workers;
+
+    /// <summary>What the sim itself holds (decision 386), for Loum.Core's own services and tests.</summary>
+    internal SimStateCell State => _simState;
 
     /// <summary>The world, for Loum.Core's own services (loading, spawning) and tests.</summary>
     internal World World => _world;
@@ -226,8 +237,17 @@ public sealed class Sim : IDisposable
     /// <summary>The streams handed to the systems, in the order they were added: what a save keeps.</summary>
     internal IReadOnlyList<SimRandom> Streams => _streams;
 
-    /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>.</summary>
-    public long Tick { get; private set; }
+    /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>. Read from the world (decision 386), so on the sim's thread.</summary>
+    /// <exception cref="InvalidOperationException">The sim is on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public long Tick
+    {
+        get
+        {
+            CheckThread();
+            return _simState.Read().Tick;
+        }
+    }
 
     /// <summary>
     /// Adds a system after those already added: it runs after them every tick. Only before the
@@ -365,19 +385,26 @@ public sealed class Sim : IDisposable
             Release();
             throw;
         }
+        var number = 0L; // what a fault says: a world gone can't be asked
         try
         {
-            var tick = new Tick(++Tick);
+            var state = _simState.Read();
+            number = ++state.Tick;
+            _simState.Write(state);
+            var spawned = state.Spawned; // the rest of it is the systems' to write: not held past them
+            var tick = new Tick(number);
             _events.NextTick();
             for (var i = 0; i < _systems.Length; i++)
                 Run(_systems[i], tick, i, loum: false);
             for (var i = 0; i < _after.Length; i++)
                 Run(_after[i], tick, i, loum: true);
+            if (_world.Spawned != spawned)
+                KeepSpawned();
         }
         catch
         {
             // Earlier systems wrote this tick, later ones didn't: no replay matches this state.
-            _faultedTick = Tick;
+            _faultedTick = number;
             Volatile.Write(ref _state, Faulted);
             Tracy.AbandonTick();
             throw;
@@ -419,24 +446,35 @@ public sealed class Sim : IDisposable
     internal void Rebuild()
     {
         Claim();
+        var number = 0L; // what a fault says: a world gone can't be asked
         try
         {
+            number = _simState.Read().Tick;
             if (_stats.MarkEvery())
             {
                 _whiles.Rebuild();
-                _stats.Run(new Tick(Tick));
+                _stats.Run(new Tick(number));
             }
             _typeStats?.Rebuild(_world);
+            KeepSpawned(); // a unit spawned between two ticks, which its first stats pass just saw
         }
         catch
         {
             // Half the columns rebuilt: as a tick that threw, no replay matches this state.
-            _faultedTick = Tick;
+            _faultedTick = number;
             _faultedRebuilding = true;
             Volatile.Write(ref _state, Faulted);
             throw;
         }
         Release();
+    }
+
+    // Decision 386: what a spawn counted, which the world keeps, for a load to give back.
+    private void KeepSpawned()
+    {
+        var state = _simState.Read();
+        state.Spawned = _world.Spawned;
+        _simState.Write(state);
     }
 
     // A system's tick, in its own Tracy zone in the Profile build (decision 371), by its place in

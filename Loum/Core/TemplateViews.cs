@@ -72,15 +72,12 @@ internal sealed class TemplateViews
         _live = new ulong[data.Live.Words];
         _view = new ulong[data.Words];
         _both = new ulong[data.View.Words];
-        // Decision 246's snapshot starts empty: the first evaluation reads every scoped bit as flipped.
-        // S1: so does a load, which rebuilds the sim: nothing is missed, a scoped `while` evaluated once more.
-        _first = true;
     }
 
-    // S1: what the units were last evaluated against, outside Flecs on purpose: lost on a load, every
-    // scoped bit reads as flipped once, never missed.
+    // What the units were last evaluated against, starting empty (decision 246): between two ticks it
+    // equals what its View holds first, so a load can take it from there. Whether they've been
+    // evaluated at all is the sim's (SimState.ViewsSettled, decision 386).
     private readonly ulong[] _last;
-    private bool _first;
 
     /// <summary>How many views a chunk reads.</summary>
     public int Count => _data.Count;
@@ -107,7 +104,9 @@ internal sealed class TemplateViews
     public Source SourceOf(int view) => _data.Sources[view];
 
     /// <summary>Composes each companion's view from the world, and what flipped since the last evaluation; writes those that changed.</summary>
-    public void Refresh(World world)
+    /// <param name="world">The world the companions are in.</param>
+    /// <param name="first">True when the units were never evaluated against the views: every bit reads as flipped (decision 246).</param>
+    public void Refresh(World world, bool first)
     {
         var words = _data.Words;
         Any = false;
@@ -155,7 +154,7 @@ internal sealed class TemplateViews
             view.CopyTo(current);
             for (var w = 0; w < words; w++)
             {
-                var now = _first ? ulong.MaxValue : view[w] ^ last[w];
+                var now = first ? ulong.MaxValue : view[w] ^ last[w];
                 changed |= now != flipped[w];
                 flipped[w] = now;
                 Any |= now != 0;
@@ -178,7 +177,6 @@ internal sealed class TemplateViews
             flipped.Clear();
             Write(world, c);
         }
-        _first = false;
         Any = false;
     }
 

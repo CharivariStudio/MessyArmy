@@ -41,7 +41,7 @@ public class SharedBenchmarks
     private ulong[] _live = [];
     private int _fear;
 
-    [Params(1_000_000)]
+    [Params(1_000, 1_000_000)]
     public int Count { get; set; }
 
     [Params(1, 4)]

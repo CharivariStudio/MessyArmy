@@ -34,30 +34,46 @@ namespace Loum.Core;
 internal sealed class ThresholdsSystem : ISystem, IPartJob
 {
     private readonly World _world;
+
+    [NotSimState("fixed at setup")]
     private readonly (SimContent.GaugeInfo Info, Query Query)[] _gauges; // one query each: fixed targets keep it cached
     private readonly Events<ZoneChanged> _changes;
     private readonly StatMarks _marks;
     private readonly bool _placing;
     private readonly Workers _workers;
     private readonly TraitBits? _bits; // null in a bare world: no trait bits to keep
+
+    [NotSimState("fixed at setup")]
     private readonly (Query Query, Threshold[] Thresholds, int Held)[] _stats; // one per stat with thresholds (decision 217); Held: a linked stat's trait, else -1
     private readonly ChunkSet _set = new();
+
+    [NotSimState("fixed at setup")]
     private readonly SimContent.AverageInfo[] _averages; // decision 197: empty in the placing pass and a bare world
     private readonly SimContent.AverageTypes? _types; // decision 258: with the averages; its slots looked up only (D2)
     private readonly Events<TemplateZoneChanged>? _averageChanges;
 
     // S1: scratch, no sim state: each worker's sum and count per unit type, (sum, count) pairs,
     // zeroed before each gauge's pass and added after its barrier.
+    [NotSimState("scratch")]
     private readonly long[][] _sums;
 
     // S1: scratch, no sim state: each average's value and units counted, by its place, as Settle
     // takes them, deepest first, so a template's are read once those it's made of are taken.
+    [NotSimState("scratch")]
     private readonly int[] _values;
+
+    [NotSimState("scratch")]
     private readonly long[] _counts;
+
+    [NotSimState("scratch")]
     private readonly bool[] _placed; // S1: by average, this tick: it has a part to average, so a zone
     private readonly TypeStats? _typeStats; // decisions 334 and 336: the types' own stats and template thresholds
     private readonly Companions? _companions; // what holds an average gained in play (decisions 317 and 328)
+
+    [NotSimState("scratch")]
     private readonly ulong[] _live; // S1: one companion's traits, read to see a line held; no sim state
+
+    [NotSimState("scratch")]
     private readonly ulong[] _holds; // S1: one companion's `while`s, likewise
 
     // A threshold as the pass checks it: its hidden trait's word and mask in a row of bits, which
@@ -75,16 +91,15 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     }
 
     // S1: each worker's values as read, reused by every part; no sim state.
+    [NotSimState("scratch")]
     private readonly int[][] _reads;
 
     // S1: scratch, no sim state: each worker's count of units changed in the gauge or stat running,
     // added to the marks' count after its barrier and zeroed.
+    [NotSimState("scratch: zero between ticks")]
     private readonly long[] _changed;
 
-    // S1: outside Flecs on purpose: it only says whether to look. Placed units are skipped (a zone
-    // already set, a unit already evaluated by the while service), so losing it (a load) costs one
-    // redundant pass, never a missed or repeated event, nor a threshold checked twice in a tick.
-    private long _seen; // World.Spawned at the last placing pass
+    private readonly SimStateCell? _state; // decision 386: where the last placing pass saw World.Spawned; only the placing pass's
 
     public ThresholdsSystem(
         World world,
@@ -100,7 +115,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         Events<TemplateZoneChanged>? averageChanges = null,
         Relationship? type = null,
         Companions? companions = null,
-        TypeStats? typeStats = null
+        TypeStats? typeStats = null,
+        SimStateCell? state = null
     )
     {
         _world = world;
@@ -144,6 +160,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         _typeStats = typeStats;
         _marks = marks;
         _placing = placing;
+        _state = placing ? state ?? new SimStateCell(world) : null; // null state: a bare world's, one of its own
         _workers = workers;
         if (changes.Workers < workers.Count)
         {
@@ -234,11 +251,13 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
 
     public void Run(in Tick tick)
     {
-        if (_placing)
+        if (_state is { } cell)
         {
-            if (_world.Spawned == _seen)
+            var state = cell.Read();
+            if (_world.Spawned == state.PlacingSeen)
                 return; // nothing new to place: most ticks
-            _seen = _world.Spawned;
+            state.PlacingSeen = _world.Spawned;
+            cell.Write(state);
         }
 
         // Decisions 334 and 335: the types' own stats first, a parent counting a child's own value.

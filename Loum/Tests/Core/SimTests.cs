@@ -343,12 +343,12 @@ public class SimTests
             Assert.Null(failed);
             Assert.IsType<InvalidOperationException>(refused);
             Assert.Contains("one thread at a time", refused!.Message);
-            Assert.Equal(1, sim.Tick);
             Assert.Throws<InvalidOperationException>(sim.Step); // this thread gave it away
         }
         finally
         {
             sim.MoveToCurrentThread(); // back, to dispose it here
+            Assert.Equal(1, sim.Tick);
             sim.Dispose();
         }
     }

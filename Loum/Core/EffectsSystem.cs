@@ -53,30 +53,58 @@ internal sealed class EffectsSystem : ISystem
     private readonly EventReader<ZoneChanged> _zones;
     private readonly EventReader<TemplateZoneChanged> _types;
     private readonly Events<EffectApplied> _applied;
+
+    [NotSimState("fixed at setup")]
     private readonly IDeclared[] _declared;
+
+    [NotSimState("fixed at setup")]
     private readonly Dictionary<Entity, Query> _units; // by stat a one-shot names: its holders, looked up only (D2)
 
     // By linked stat: the trait whose bit says a unit holds it (decision 305); looked up only (D2).
+    [NotSimState("fixed at setup")]
     private readonly Dictionary<Entity, int> _heldBy;
 
     // S1: scratch only.
+    [NotSimState("scratch")]
     private readonly ulong[] _words; // a subject's carriers
+
+    [NotSimState("scratch")]
     private readonly ulong[] _template; // a unit's template bits
+
+    [NotSimState("scratch")]
     private readonly ulong[] _own; // its own bits as stored
+
+    [NotSimState("scratch")]
     private readonly ulong[] _view; // its own bits in the zone of the change
+
+    [NotSimState("scratch")]
     private readonly ulong[] _holds;
+
+    [NotSimState("scratch")]
     private readonly ulong[] _effects; // the traits effects gave it, or a type
+
+    [NotSimState("scratch")]
     private readonly ulong[] _removed; // what effects took from a type's `shared` includes
+
+    [NotSimState("scratch")]
     private readonly ulong[] _whole; // its view made whole
 
     // S1: the tick's traits' effects, noted in the pass's order and applied at its end (decision
     // 347): empty between ticks, grown once, never per tick.
+    [NotSimState("scratch: empty between ticks")]
     private readonly List<(Entity Subject, SimId Unit, int Place, CompiledEffect Effect)> _noted = new(64);
+
+    [NotSimState("scratch")]
     private readonly ulong[] _live;
+
+    [NotSimState("scratch")]
     private readonly bool[] _below; // by companion place: a unit type reached by the current one-shot
+
+    [NotSimState("scratch")]
     private readonly bool[] _owners; // by companion place: an owner below taking it, reached once
+
+    [NotSimState("scratch")]
     private readonly uint[] _block = new uint[16];
-    private long _tick;
 
     public EffectsSystem(
         World world,
@@ -148,7 +176,7 @@ internal sealed class EffectsSystem : ISystem
 
     public void Run(in Tick tick)
     {
-        _tick = tick.Number;
+        var now = tick.Number;
         foreach (var change in _zones.Read())
         {
             // Decision 339: each side in its zone, the exit in the one left, the enter in the one
@@ -157,12 +185,12 @@ internal sealed class EffectsSystem : ISystem
             if (change.From >= 0)
             {
                 var from = zones[change.From];
-                Fire(change.Entity, change.Unit, new HookKey(HookKind.Exit, from), change.Gauge, from);
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Exit, from), now, change.Gauge, from);
             }
             if (change.To >= 0)
             {
                 var to = zones[change.To];
-                Fire(change.Entity, change.Unit, new HookKey(HookKind.Enter, to), change.Gauge, to);
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Enter, to), now, change.Gauge, to);
             }
         }
         foreach (var change in _types.Read())
@@ -170,31 +198,31 @@ internal sealed class EffectsSystem : ISystem
             // A type's hooks only: its `shared` blocks' and its traits', never the zone's (decision 343).
             var zones = _gauges[change.Gauge].ZoneTraits;
             if (change.From >= 0)
-                FireType(change.Template, new HookKey(HookKind.Exit, zones[change.From]));
+                FireType(change.Template, new HookKey(HookKind.Exit, zones[change.From]), now);
             if (change.To >= 0)
-                FireType(change.Template, new HookKey(HookKind.Enter, zones[change.To]));
+                FireType(change.Template, new HookKey(HookKind.Enter, zones[change.To]), now);
         }
         foreach (var declared in _declared)
-            declared.Fire(this);
+            declared.Fire(this, now);
         Settle();
     }
 
     // A declared event (decision 342) on its subject: a type's companion, or an entity holding
     // traits; one gone, or holding none, has no hook to fire.
-    private void FireDeclared(Entity subject, int index)
+    private void FireDeclared(Entity subject, int index, long tick)
     {
         var key = new HookKey(HookKind.Declared, index);
         if (_hooks.Places.ContainsKey(subject))
-            FireType(subject, key);
+            FireType(subject, key, tick);
         else if (_world.IsAlive(subject) && _world.HasWords(subject, _bits.Own))
-            Fire(subject, _world.Has<SimId>(subject) ? _world.Get<SimId>(subject) : default, key);
+            Fire(subject, _world.Has<SimId>(subject) ? _world.Get<SimId>(subject) : default, key, tick);
     }
 
     // A unit's hooks for the event: those its template and own bits carry (decision 270), in bit
     // order, its own made whole as the while service makes them only later in the tick (each zone
     // with what it includes, what its holding `while`s grant), `gauge` in `zone`'s trait for a
     // zone's event, as stored for -1.
-    private void Fire(Entity unit, SimId id, HookKey key, int gauge = -1, int zone = -1)
+    private void Fire(Entity unit, SimId id, HookKey key, long tick, int gauge = -1, int zone = -1)
     {
         if (!_hooks.Events.TryGetValue(key, out var set))
             return; // no hook answers it: most events
@@ -221,7 +249,7 @@ internal sealed class EffectsSystem : ISystem
                     var effect in set.ByCarrier[(w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits)] ?? []
                 )
                 {
-                    Apply(effect, unit, id, subject, -1);
+                    Apply(effect, unit, id, subject, -1, tick);
                 }
             }
         }
@@ -230,13 +258,13 @@ internal sealed class EffectsSystem : ISystem
     // A type's hooks for the event (decision 271): its `shared` blocks', then those of the named
     // traits it holds through `shared` (decision 331); never a zone's own, nor what it includes
     // (decision 343): a unit's, reaching each unit once.
-    private void FireType(Entity companion, HookKey key)
+    private void FireType(Entity companion, HookKey key, long tick)
     {
         if (!_hooks.Events.TryGetValue(key, out var set) || !_hooks.Places.TryGetValue(companion, out var place))
             return;
         var subject = _hooks.Subjects[place];
         foreach (var effect in set.ByCompanion[place] ?? [])
-            Apply(effect, companion, default, subject, place);
+            Apply(effect, companion, default, subject, place, tick);
         _world.GetWords(companion, _companions.Live, _live);
         for (var w = 0; w < _live.Length; w++)
         {
@@ -246,7 +274,7 @@ internal sealed class EffectsSystem : ISystem
                     var effect in set.ByCarrier[(w << 6) + System.Numerics.BitOperations.TrailingZeroCount(bits)] ?? []
                 )
                 {
-                    Apply(effect, companion, default, subject, place);
+                    Apply(effect, companion, default, subject, place, tick);
                 }
             }
         }
@@ -269,9 +297,9 @@ internal sealed class EffectsSystem : ISystem
     // One effect on its subject (`place` its companion's for a type, -1 for a unit): its draws, then
     // the stat at its scope, published when it reached a holder; a traits' effect noted, for the end
     // of the pass (decision 347).
-    private void Apply(CompiledEffect effect, Entity subject, SimId id, ulong key, int place)
+    private void Apply(CompiledEffect effect, Entity subject, SimId id, ulong key, int place, long tick)
     {
-        var draws = new Draws(_seed, effect.Line ^ (key * 0x9E3779B97F4A7C15UL), _tick, _block);
+        var draws = new Draws(_seed, effect.Line ^ (key * 0x9E3779B97F4A7C15UL), tick, _block);
         if (effect.Chance < 100 && !draws.Chance(effect.Chance))
             return;
         var amount = effect.Min == effect.Max ? effect.Min : draws.Range(effect.Min, effect.Max);
@@ -582,7 +610,7 @@ internal sealed class EffectsSystem : ISystem
     // A declared event's reader (decision 342), made through the event's struct with no reflection.
     private interface IDeclared
     {
-        void Fire(EffectsSystem system);
+        void Fire(EffectsSystem system, long tick);
     }
 
     private sealed class Declared<T> : IDeclared
@@ -597,10 +625,10 @@ internal sealed class EffectsSystem : ISystem
             _index = index;
         }
 
-        public void Fire(EffectsSystem system)
+        public void Fire(EffectsSystem system, long tick)
         {
             foreach (var happened in _reader.Read())
-                system.FireDeclared(happened.Subject, _index);
+                system.FireDeclared(happened.Subject, _index, tick);
         }
     }
 

@@ -4728,6 +4728,31 @@ back into C# everywhere.
   right after a load and after each of the next ticks. Set aside: only read bits in `SeenTraits` (a
   change to normal play, a full visit on every load, and the other two columns still to fix) and
   leaving them out of the checksum (blind to a real bug in those columns).
+  Built in s3a: `SimState`, on one entity with no `SimId`, so no units-only query counts it, holds the
+  tick, the `SimId` counter, `World.Spawned` as of the last tick's end or rebuild (a C# counter, for a load
+  to give back; a save takes it again, a unit perhaps spawned since), where the stats pass, the placing pass and the `while` service last saw it, a full visit asked
+  for, and whether the views and the types have settled. The `while` service reads it once a tick for
+  all of those; each is written only when it changes, so a quiet tick costs five native calls.
+  `_whole` stays: it's set at the top of the second stats pass's `Run` and read by that pass's
+  workers. `EffectsSystem`'s tick became a parameter. `StatMarks` is 0 and false between ticks, and
+  `Any`, `SumsChanged` and `Evaluation`'s flags are set again before they're read. What `TypeWhiles`
+  and `TemplateViews` keep of their last composition stays in memory, on classes that aren't systems,
+  for s4 to rebuild: between ticks `_passed` and `_last` equal the composed part of `PassedTraits`,
+  `_mods` and `_sumsTick` equal `PassedMods`, and `Current` and `_last` equal the first half of
+  `TemplateView`; `_passing` and `_lastPassing` are in no column, but they come from `LiveTraits`,
+  `TypeHolds`, `RemovedTraits` and the companions' `Stacks`, all saved, which nothing changes after the
+  tick's `Pass`, so composing again gives them. `Sim.Tick` reads the world, so another thread and a
+  disposed sim are refused it.
+  LOUM2003 refuses, on an `ISystem` or a class it derives from in its own assembly, what can change
+  between two ticks: a field that isn't `readonly`, an auto property with a setter, an array or a
+  writable collection, a tuple holding one, a field-like event, and a primary constructor's parameter
+  used in a member. `[NotSimState("why")]`, with a reason, lets one through, but for an event; Loum's
+  own systems carry 45, each a table fixed at setup or scratch, `_whole` among the scratch. Off in tests
+  and tools, whose profile runs no analyzer. Measured with `SharedBenchmarks`, in process, `--job short`, two runs each on a busy
+  machine: a quiet tick at 1,000 units from 6.13 and 6.14 µs to 6.52 and 6.39 µs, about 0.3 µs a tick
+  in 50,000 at 20 ticks a second; a tick with a flip from 7.73 and 7.78 µs to 8.08 and 7.91 µs; at 1M
+  units within noise, 3,653 and 3,662 µs to 3,706 and 3,501 µs on one thread, 1,462 and 1,391 µs to
+  1,567 and 1,433 µs on four; nothing allocated (at 1M, BenchmarkDotNet's few bytes either way).
 - **A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
   decision 387; s3 Q2; corrects decision 376's "which the generator already emits for the Explorer").
   The generator writes a second list for every saved component, independent of what Flecs' reflection
@@ -6189,7 +6214,7 @@ Three levels, from the most reliable to the least:
 | no sort without a full tie-break | LINQ `OrderBy` banned in the sim; a `SortBySimId()` helper instead | full |
 | never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
 | `unsafe` code and native imports only in the binding | test (decision 56): `unsafe`, pointers, `fixed`, `&x` and memory-reinterpreting APIs only in `Loum/Interop/ChunkMemory.cs` (`UnsafeSurfaceTests`); every import checked against its header (`NativeSignatureTests`); analyzer, planned: `[LibraryImport]` only inside `Loum.Interop` | full |
-| all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
+| all state in Flecs components | analyzer LOUM2003 (decision 394): on an `ISystem`, no field that isn't `readonly` and no array or collection anyone can write to, unless marked `[NotSimState]`; planned: no mutable `static` elsewhere, no C# `event` or delegate-typed fields | near-full |
 | components without floats or references | `where T : unmanaged`, plus an analyzer on `[Fixed]` / `[State]` / `[Derived]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
 | no integer overflow | `<CheckForOverflowUnderflow>` in debug builds | runtime, in tests |

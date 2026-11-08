@@ -19,7 +19,9 @@ internal sealed class TypeWhiles
     private readonly Companions _companions;
 
     // S1: scratch for one companion, and what was last written and last read by the units; the
-    // state itself is on the companions (Live, Holds, Passed, PassedMods), saved with them.
+    // state itself is on the companions (Live, Holds, Passed, PassedMods), saved with them, and whether
+    // the units have read it at all is the sim's (SimState.TypesSettled, decision 386). Between two
+    // ticks what was last composed equals those columns, but for _passing, which composing again gives.
     private readonly ulong[] _live;
     private readonly ulong[] _holds;
     private readonly ulong[] _present;
@@ -49,7 +51,6 @@ internal sealed class TypeWhiles
     private readonly StatMods[] _sum; // one companion's sums, as composed
     private readonly bool[] _sectionSeen; // a chain's sections whose block's lines are added already
     private readonly ulong[] _slotSeen; // a chain's `while`s whose grants' lines are added already
-    private bool _first = true; // S1: a load rebuilds the sim, every unit reading every bit once: nothing missed
 
     /// <summary>The static part of the types' side, built with the sim from the data.</summary>
     /// <param name="Companions">Every companion, in the data's order: the views' order.</param>
@@ -266,9 +267,11 @@ internal sealed class TypeWhiles
     /// acting on the type (decision 332); written with what flipped since its units last read it
     /// (decision 246's rule).
     /// </summary>
-    public void Pass(World world) => Compose(world, writeBits: true);
+    /// <param name="world">The world the companions are in.</param>
+    /// <param name="first">True when the units never read what passes down: every bit reads as flipped.</param>
+    public void Pass(World world, bool first) => Compose(world, writeBits: true, first);
 
-    private void Compose(World world, bool writeBits)
+    private void Compose(World world, bool writeBits, bool first)
     {
         ArgumentNullException.ThrowIfNull(world);
         Any = false;
@@ -374,7 +377,7 @@ internal sealed class TypeWhiles
             var sumsChanged = !_sum.AsSpan().SequenceEqual(sums);
             // Written when they change, with their last word saying so this tick, and again the
             // tick after to say they didn't (decision 332: the stats pass computes its units whole).
-            if (sumsChanged || _sumsTick[c] || _first)
+            if (sumsChanged || _sumsTick[c] || first)
             {
                 _sum.AsSpan().CopyTo(sums);
                 for (var stat = 0; stat < stats; stat++)
@@ -384,24 +387,14 @@ internal sealed class TypeWhiles
             }
             var changed = !composed.SequenceEqual(_before) || !passing.SequenceEqual(_passingBefore);
             Any |=
-                _first
+                first
                 || !composed.SequenceEqual(_last.AsSpan(c * block, block))
                 || !passing.SequenceEqual(_lastPassing.AsSpan(c * stacking, stacking));
             SumsChanged |= sumsChanged;
-            if ((changed || _first) && writeBits)
-                Write(world, c);
+            if ((changed || first) && writeBits)
+                Write(world, c, first);
             _sumsTick[c] = sumsChanged;
         }
-    }
-
-    /// <summary>
-    /// <see cref="Pass"/>, on a sim that has run no tick (decision 382): a rebuild's sums read what it
-    /// composes. Once a tick has run, what it composed is current, and nothing is written.
-    /// </summary>
-    public void ComposeBeforeFirstTick(World world)
-    {
-        if (_first)
-            Pass(world);
     }
 
     // Decisions 332, 351 and 353: what the chain passes down of a trait that can stack, on each
@@ -482,25 +475,26 @@ internal sealed class TypeWhiles
     /// as it reads a prefab's chain; the bits wait for the first tick's <see cref="Pass"/>, which
     /// has every unit read every one.
     /// </summary>
-    public void PassFromLoad(World world) => Compose(world, writeBits: false);
+    public void PassFromLoad(World world) => Compose(world, writeBits: false, first: true);
 
     /// <summary>After the units' evaluation: they read what passes down as it is now.</summary>
-    public void Settled(World world)
+    /// <param name="world">The world the companions are in.</param>
+    /// <param name="first">True when this is the first time they read it: its flips are cleared whatever they were.</param>
+    public void Settled(World world, bool first)
     {
         ArgumentNullException.ThrowIfNull(world);
-        if (!Any && !_first)
+        if (!Any && !first)
             return; // nothing flipped: most ticks
         _passed.AsSpan().CopyTo(_last);
         _passing.AsSpan().CopyTo(_lastPassing);
-        _first = false;
         for (var c = 0; c < _data.Companions.Length; c++)
-            Write(world, c);
+            Write(world, c, first: false);
         Any = false;
     }
 
     // A companion's Passed: what passes down, what flipped since its units read it (its bits, a
     // slice's, or what it counts of a trait that can stack, decision 353), then its slices.
-    private void Write(World world, int companion)
+    private void Write(World world, int companion, bool first)
     {
         var own = _data.OwnWords;
         var block = Block;
@@ -510,7 +504,7 @@ internal sealed class TypeWhiles
         composed[own..].CopyTo(_word.AsSpan(2 * own));
         var flipped = _word.AsSpan(own, own);
         for (var w = 0; w < own; w++)
-            flipped[w] = _first ? ulong.MaxValue : composed[w] ^ last[w];
+            flipped[w] = first ? ulong.MaxValue : composed[w] ^ last[w];
         for (var at = own; at < block; at += own)
         {
             for (var w = 0; w < own; w++)

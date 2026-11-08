@@ -60,8 +60,12 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 
 - **S1.** All sim state lives in Flecs components: no mutable `static`, no C# `event` or
   delegate-typed field; a system holds only `readonly` fields of queries, ids and event readers
-  (decision 162: a reader's place is the sim's, saved with it).
-  *(analyzer, planned)*
+  (decision 162: a reader's place is the sim's, saved with it). What can change between two ticks on
+  an `ISystem`, a field that isn't `readonly` or an array or collection anyone can write to, is
+  refused unless marked `[NotSimState("why")]`: a buffer, or a table fixed at setup (decisions 386
+  and 394). What the sim itself holds is `SimState`, on its own entity.
+  *(compiler: LOUM2003 on a system's fields, off in tests and tools; analyzer, planned, for the rest;
+  review for what a service's own class keeps)*
 - **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
   `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), `[Derived]` for a value a system computes
   from the rest, written as a `[State]` is but never saved, a load computing it again (decision

@@ -46,19 +46,36 @@ internal sealed class WhileService : ISystem, IPartJob
 {
     private readonly World _world;
     private readonly TraitBits _bits;
+
+    [NotSimState("fixed at setup")]
     private readonly Query[] _stats; // one per stat: its own sums, the mark, the unit's bits, its template's
     private readonly StatMarks _marks;
+
+    [NotSimState("fixed at setup")]
     private readonly StatMods[][] _traits; // by stat and trait bit: each trait's own modifiers on it
+
+    [NotSimState("fixed at setup")]
     private readonly ulong[][] _touching; // by stat, Own.Words each: the traits whose modifiers change it
+
+    [NotSimState("fixed at setup")]
     private readonly ulong[][] _stacking; // by stat, Own.Words each: those of them an effect can stack (decision 351)
+
+    [NotSimState("fixed at setup")]
     private readonly Entity[] _statKeys; // by stat: its key entity, its own sums' pair target
     private readonly StackCounts? _stacks; // decision 351: null when no effect adds a trait
 
     // S1: by worker, the marked units whose stacks the sim's thread adds after the barrier (decision
     // 182), each with the stat and its sum without them; empty between ticks, grown once.
+    [NotSimState("scratch: empty between ticks")]
     private readonly List<(Entity Unit, int Stat, StatMods Sum, int Type)>[] _stacked;
+
+    [NotSimState("scratch")]
     private readonly ulong[][] _stackedWords; // by worker: each unit of _stacked's, in its order, its own bits, its template's and those made whole without effects
+
+    [NotSimState("fixed at setup")]
     private readonly StatMods[][] _written; // by stat and written `while`: its grant blocks' own modifiers on it
+
+    [NotSimState("fixed at setup")]
     private readonly ulong[][] _writing; // by stat, Holds.Words each: the written `while`s whose blocks change it
     private readonly Evaluation _evaluation;
     private readonly Workers _workers;
@@ -66,21 +83,19 @@ internal sealed class WhileService : ISystem, IPartJob
     private readonly TemplateViews? _refresh; // every companion's View kept for any reader (decision 267): null in a bare world
     private readonly TypeWhiles? _types; // decisions 287 and 331 to 333: null when no type has a `shared` block
     private readonly WordsComponent? _passed; // a companion's Passed, read up a unit's type
+
+    [NotSimState("fixed at setup")]
     private readonly int[] _ownableSlot; // by stat: its slot in Passed among those a type may own, -1 for none
     private readonly Starts? _starts; // decision 305: null with no linked stat
     private readonly ChunkSet _set = new();
 
     // S1: masks per worker, reused by every pass; no sim state.
+    [NotSimState("scratch")]
     private readonly ulong[][] _masks;
+
+    [NotSimState("scratch")]
     private readonly ulong[][] _alone; // the traits of a stat its type passes as stacks only (decision 353)
-
-    // S1: outside Flecs on purpose: it only says whether to visit every unit. Lost on a load, the
-    // pass after it visits every unit anyway (a load spawns), so nothing is missed.
-    private long _seen; // World.Spawned at the last evaluation
-
-    // S1: set by the effects pass and cleared by Run within one tick (decision 348): false between
-    // ticks, so nothing of it needs saving.
-    private bool _visitAll; // a unit no mark finds changed this tick: the evaluation visits every unit
+    private readonly SimStateCell _state; // decision 386: the last evaluation's World.Spawned, a full visit asked for, whether the views and types have settled
 
     /// <summary>Builds the evaluation and a sums query per stat a trait held in play or a grant block changes.</summary>
     /// <param name="world">The world the bits are registered in.</param>
@@ -99,6 +114,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// words; and the units' stacks (decision 351), null when no effect adds a trait. Null with
     /// none: an effect's trait then holds itself alone.
     /// </param>
+    /// <param name="state">The sim's state (decision 386); null in a bare world, which gets one of its own.</param>
     public WhileService(
         World world,
         IReadOnlyList<SimContent.GaugeInfo> gauges,
@@ -114,9 +130,11 @@ internal sealed class WhileService : ISystem, IPartJob
         )? linked = null,
         (TypeWhiles Side, Companions Companions, IReadOnlyList<Entity> Stats, IReadOnlyList<Entity> Ownable)? types =
             null,
-        (ulong[] Reach, ulong[] Given, StackCounts? Stacks)? effects = null
+        (ulong[] Reach, ulong[] Given, StackCounts? Stacks)? effects = null,
+        SimStateCell? state = null
     )
     {
+        _state = state ?? new SimStateCell(world);
         _refresh = views;
         _views = views is { Count: > 0 } ? views : null;
         _types = types?.Side;
@@ -314,7 +332,12 @@ internal sealed class WhileService : ISystem, IPartJob
     /// Has this tick's evaluation visit every unit: an effect changed the bits of a unit holding no
     /// stat, so no mark finds it (decision 348). Cleared by <see cref="Run"/>.
     /// </summary>
-    internal void VisitEvery() => _visitAll = true;
+    internal void VisitEvery()
+    {
+        var state = _state.Read();
+        state.VisitEvery = true;
+        _state.Write(state);
+    }
 
     /// <summary>
     /// A rebuild's part (decision 382): each marked unit's own sums from the bits and stacks it holds,
@@ -324,7 +347,8 @@ internal sealed class WhileService : ISystem, IPartJob
     /// </summary>
     internal void Rebuild()
     {
-        _types?.ComposeBeforeFirstTick(_world);
+        if (!_state.Read().TypesSettled)
+            _types?.Pass(_world, first: true);
         _workers.Run(_stats, _set, this);
         AddStacks();
     }
@@ -338,8 +362,11 @@ internal sealed class WhileService : ISystem, IPartJob
 
     public void Run(in Tick tick)
     {
-        var spawned = _world.Spawned != _seen;
-        _refresh?.Refresh(_world); // decision 246: the templates' views, and what flipped since the units last read them
+        // Decision 386: what this service remembers from the tick before, read once here for the
+        // views and the types too; written back only when it changes, which most ticks it doesn't.
+        var state = _state.Read();
+        var spawned = _world.Spawned != state.WhilesSeen;
+        _refresh?.Refresh(_world, first: !state.ViewsSettled); // decision 246: the templates' views, and what flipped since the units last read them
         if (_types is not null && _refresh is not null)
         {
             // Decisions 287 and 223: the types' `while`s against the views, again on what they
@@ -352,21 +379,20 @@ internal sealed class WhileService : ISystem, IPartJob
                         $"A chain of the types' `while`s still flips after {round + 1} passes: the loader allows {Authoring.GameData.MaxChain} steps (decision 223)."
                     );
                 }
-                _refresh.Refresh(_world);
+                _refresh.Refresh(_world, first: !state.ViewsSettled);
             }
-            _types.Pass(_world);
+            _types.Pass(_world, first: !state.TypesSettled);
             _marks.Whole |= _types.SumsChanged; // decision 332: its units' stats computed again whole
         }
-        if (
+        var evaluated =
             _evaluation.Needed
-            && (spawned || _visitAll || _marks.Count > 0 || _views is { Any: true } || _types is { Any: true })
-        )
+            && (spawned || state.VisitEvery || _marks.Count > 0 || _views is { Any: true } || _types is { Any: true });
+        if (evaluated)
         {
-            _seen = _world.Spawned;
             // Decision 223: again on the units whose grants flipped a trait some `while` reads, until
             // nothing does; the loader bounds a chain to MaxChain `while`s, each a pass, and the last
             // pass flips nothing a `while` reads: at most MaxChain + 1 passes a tick.
-            _evaluation.Every = spawned || _visitAll;
+            _evaluation.Every = spawned || state.VisitEvery;
             for (var round = 0; ; round++)
             {
                 _workers.Run(_evaluation.Query, 0, _set, _evaluation);
@@ -384,9 +410,9 @@ internal sealed class WhileService : ISystem, IPartJob
             }
             _evaluation.Scoped = true;
         }
-        _visitAll = false;
         _refresh?.Settled(_world);
-        _types?.Settled(_world);
+        _types?.Settled(_world, first: !state.TypesSettled);
+        Remember(state, evaluated && spawned);
         if (_marks.Count == 0)
             return; // no unit changed zone, no `while` flipped: most ticks
         if (_starts is not null)
@@ -398,6 +424,23 @@ internal sealed class WhileService : ISystem, IPartJob
         }
         _workers.Run(_stats, _set, this); // every stat in one dispatch (decision 189)
         AddStacks();
+    }
+
+    // Decision 386: what this tick changed of what the service remembers: nothing, most ticks. A tick
+    // with no evaluation leaves its spawns for the next; the views and the types settled once settle for good.
+    private void Remember(in SimState before, bool saw)
+    {
+        var views = _refresh is not null;
+        var types = _types is not null;
+        if (!saw && !before.VisitEvery && (before.ViewsSettled || !views) && (before.TypesSettled || !types))
+            return;
+        var state = before;
+        if (saw)
+            state.WhilesSeen = _world.Spawned;
+        state.VisitEvery = false;
+        state.ViewsSettled |= views;
+        state.TypesSettled |= types;
+        _state.Write(state);
     }
 
     // Decisions 351 and 353, on the sim's thread after the barrier (decision 182): each unit the

@@ -66,7 +66,7 @@ public sealed class TypeWhilesTests
         );
         var words = new ulong[companions.PassedMods.Words];
 
-        types.Pass(world);
+        types.Pass(world, first: true);
         world.GetWords(made[0], companions.PassedMods, words);
 
         Assert.Equal(new StatMods(100, 0, 10, 0, 0, 0, 0, 0), StatMods.Read(words));

@@ -7,12 +7,27 @@ namespace Loum.Core;
 /// A system: builds its queries once, in its constructor from a <see cref="SystemSetup"/>, then
 /// runs once per tick, in the order the game added it (decision 62). It holds only what it built
 /// at setup (queries, ids, its random stream, its event readers): the sim's state lives in Flecs
-/// components, and a reader's place is the sim's (decision 162).
+/// components, and a reader's place is the sim's (decision 162). A field of its that could change
+/// between two ticks is a compile error (LOUM2003, decision 394), since a load would lose it, unless
+/// <see cref="NotSimStateAttribute"/> says it isn't sim state.
 /// </summary>
 public interface ISystem
 {
     /// <summary>One tick of the system's work: no allocation (CSharpRules X5).</summary>
     void Run(in Tick tick);
+}
+
+/// <summary>
+/// Says a system's field isn't sim state, so a load losing it loses nothing (decision 394): a buffer,
+/// empty between ticks, or a table fixed at setup. What it holds is never read in a later tick as
+/// something an earlier one left; if it were, it would belong in a component.
+/// </summary>
+/// <param name="why">What it holds, for whoever reviews it: <c>scratch</c>, <c>fixed at setup</c>.</param>
+[AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Parameter, Inherited = false)]
+public sealed class NotSimStateAttribute(string why) : Attribute
+{
+    /// <summary>What it holds.</summary>
+    public string Why { get; } = why;
 }
 
 /// <summary>The tick being run: made by the sim only.</summary>

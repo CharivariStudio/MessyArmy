@@ -14,7 +14,10 @@ namespace Loum.Core;
 /// </summary>
 internal sealed class DecaySystem : ISystem, IPartJob
 {
+    [NotSimState("fixed at setup")]
     private readonly Query[] _stats; // one per stat key: a fixed target keeps the query cached, and its loop allocation-free
+
+    [NotSimState("fixed at setup")]
     private readonly int[] _held; // by stat key: its trait's bit for a linked stat, else -1
     private readonly TraitBits? _bits; // null in a bare world: no linked stat
     private readonly Workers _workers;

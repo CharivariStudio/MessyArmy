@@ -11,6 +11,7 @@ const vscode = require('vscode');
 const { LanguageClient } = require('vscode-languageclient/node');
 
 let client;
+let output;
 
 // The .NET platform this machine builds for, as the publish names its folder.
 function platform() {
@@ -21,6 +22,16 @@ function platform() {
 
 /** @param {vscode.ExtensionContext} context */
 async function activate(context) {
+  // First, so it's there when the server isn't yet: built after this window opened, it's started by
+  // this command rather than a reload.
+  context.subscriptions.push(
+    vscode.commands.registerCommand('loum.restart', () => (client ? client.restart() : start(context)))
+  );
+  await start(context);
+}
+
+/** @param {vscode.ExtensionContext} context */
+async function start(context) {
   const workspace = vscode.workspace.workspaceFolders?.[0];
   if (!workspace) return;
   const root = workspace.uri.fsPath;
@@ -38,8 +49,10 @@ async function activate(context) {
     if (folders.length === 1) folder = folders[0];
   }
   const server = path.join(published, folder, program);
-  const output = vscode.window.createOutputChannel('Loum game data');
-  context.subscriptions.push(output);
+  if (!output) {
+    output = vscode.window.createOutputChannel('Loum game data');
+    context.subscriptions.push(output);
+  }
 
   if (!fs.existsSync(server)) {
     vscode.window.showErrorMessage(`Loum: no language server at ${server}: run \`dotnet build\` in the repo, then restart.`);
@@ -51,11 +64,9 @@ async function activate(context) {
     documentSelector: [{ scheme: 'file', pattern: `${root.replace(/\\/g, '/')}/${data}/**/*.yaml` }],
     outputChannel: output,
   };
-  client = new LanguageClient('loum', 'Loum game data', serverOptions, clientOptions);
-  await client.start();
-  context.subscriptions.push(
-    vscode.commands.registerCommand('loum.restart', () => client.restart())
-  );
+  const starting = new LanguageClient('loum', 'Loum game data', serverOptions, clientOptions);
+  await starting.start();
+  client = starting;
 }
 
 function deactivate() {

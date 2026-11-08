@@ -4413,6 +4413,17 @@ back into C# everywhere.
   meant, so it maps a reused key wrongly or forbids reusing it) and with a version (a map on each
   renamed entry, the history scattered over them); and no word until the first release (mod
   authors rename on their own schedule).
+- **A save needs its mods: with one off or missing, it doesn't load** (decided 2026-11-08, decision
+  380; s Q3c). A player who turned off `shaman_mod` is asked to enable it again, and without it the
+  save doesn't load: what a mod added is never taken out of a running colony, by a fallback or
+  otherwise. The refusal names each mod by its id and data version, for the presenter to offer
+  enabling it or to say it isn't installed. So a save is tied to its mods, an abandoned one
+  included, knowingly. A mod older than the save's data version is refused too, as a save newer
+  than the build is (decision 376). A mod updated loads, with its log applied (decision 379), and a
+  mod added to an old save loads and is reported, since a mod only adds (decision 83) and its bits
+  and stats start new. Set aside: the closest ancestor still there, else dropped (30 `goblin_shaman`
+  becoming `goblin`, each saved template's `is` chain in the header), and dropped (the colony simply
+  loses them).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

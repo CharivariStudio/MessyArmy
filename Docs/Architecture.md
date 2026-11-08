@@ -4885,11 +4885,10 @@ back into C# everywhere.
   decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
   of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
   `when { has: #7 }`. A rename changes one line of the table, however many names use it, and a load parses
-  no saved text (rule D7). Keys merged are fine, `#7` and `#8` both becoming `brute`; the log runs forward,
-  in order, so a key renamed then reused needs no special care. A list of keys is marked as a list and
-  sorted again after renaming. `save dump` prints each name whole. Names go in the schema snapshot, so
-  rewording a printer fails a test until someone reads it, and after a release it's a version bump, since a
-  silent change to a line's name would lose its stacks. Set aside: rendering today's data under its old
+  no saved text (rule D7). The log runs forward, in order, so a key renamed then reused needs no special care.
+  Keys merged, `#7` and `#8` both becoming `brute`, read through the table, but what a merge does to what they name is s6's to settle: twin numbers are frozen at save, so twins must be numbered at read, and two sources reading alike must sum their stacks within the cap. A stat moved to another trait is s6's too. A list of keys is marked as a list and
+  sorted again after renaming. `save dump` prints each name whole. Names go in a snapshot on Loum's test game, whose data reaches every printer, so rewording
+  one fails a test until someone reads it; the words the code owns (a section's key, a scope word, a hook's word) go in each game's schema. After a release it's a version bump, since a silent change to a line's name would lose its stacks. Set aside: rendering today's data under its old
   names and comparing the text, which needs nothing in the file, but going backward from two merged keys
   gives two possible names, and a printer's wording change would make every name read as new, losing
   permanent stacks.

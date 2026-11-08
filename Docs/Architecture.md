@@ -3502,7 +3502,9 @@ back into C# everywhere.
   companion's `PassedMods` with each trait it passes down, one `StatMods` per stat
   (`StatMods.WriteTo`, `Read`), none its prefab counts already; the stats pass adds them once per
   chunk, up the unit's `Type` relationship (`StatsSystem`), the value as read following; a unit's
-  own sums skip a trait its type passes down. A type's own stat waits for e1-0d: today a line on a
+  own sums skip a trait its type passes down. What passes down from load is summed before the first
+  tick (`TypeWhiles.PassFromLoad`), so a unit's first zone already counts it, as a prefab's lines
+  are. A type's own stat waits for e1-0d: today a line on a
   stat no unit below holds is left out with decision 307's warning.
   Built in e1-0d: per stat, the first level of a chain owning it, from load or by a trait it holds
   now, takes the `shared` lines on it of its own level and of each level above it up to the next

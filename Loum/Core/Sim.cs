@@ -193,6 +193,7 @@ public sealed class Sim : IDisposable
                 new StatsSystem(_world, whileService.Stats, marks, _workers, _content, marksOnly: true), // only what grants change
                 .. (typeStats is null ? (ISystem[])[] : [typeStats.Settling(_world, averageChanges)]), // and the types' own (decision 334)
             ];
+            whileService.PassFromLoad();
 #if LOUM_PROFILE
             _loumZones = Tracy.Zones(_after);
 #endif

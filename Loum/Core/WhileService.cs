@@ -321,6 +321,13 @@ internal sealed class WhileService : ISystem, IPartJob
     /// </summary>
     internal void VisitEvery() => _visitAll = true;
 
+    /// <summary>
+    /// The sums the types pass down from load, before the first tick: a unit is placed, and hears
+    /// its zone's hooks (decision 339), by its value with them, the first stats pass running before
+    /// this service's <see cref="Run"/>.
+    /// </summary>
+    internal void PassFromLoad() => _types?.PassFromLoad(_world);
+
     public void Run(in Tick tick)
     {
         var spawned = _world.Spawned != _seen;

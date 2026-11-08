@@ -11,6 +11,9 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Accented>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.AccentedInside>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Blank>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Explicit>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.ExplicitInside>(world, global::Loum.Ecs.ComponentKind.State);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.GenericField>(world, global::Loum.Ecs.ComponentKind.State);

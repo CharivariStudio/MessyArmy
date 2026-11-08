@@ -33,7 +33,8 @@ in the body, `decision` issues for design questions, and the `status/*` labels (
 takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer,
 pushes its branch and opens a PR with `Closes #N`; it never merges, and nothing reaches master
 without the user's go. A design choice it meets is a `decision` issue, not the worker's to make: it
-stops and reports it. A decision reaches master as soon as it's answered, so a branch never adds
+stops and reports it, as it does when a pinned download fails, never fetching from another source. A
+decision reaches master as soon as it's answered, so a branch never adds
 one, only "Built in" notes under its own, and parallel branches don't meet in `Docs/Architecture.md`.
 
 ## Build and run

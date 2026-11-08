@@ -4295,8 +4295,14 @@ back into C# everywhere.
   the pinned toolchain, and opens it. The two match by construction, a Tracy upgrade is the
   submodule's bump alone, and the viewer runs on X11 as on Wayland. Linux needs the system's GUI
   development libraries, which `setup.sh` checks as it checks the C library; a build of a few
-  minutes a machine. Whether Tracy's viewer builds with the pinned llvm-mingw on Windows is
-  checked when x3 is built. Set aside: the release's viewer fetched like the toolchain (Tracy
+  minutes a machine. On Windows the viewer doesn't build under the pinned llvm-mingw as it is
+  (`std::atomic<std::shared_ptr>`, which libc++ lacks; `memmem`, Tracy's for MSVC only; a missing
+  `errno.h`), and Tracy's master has the same, so a small header in `Loum/Tools/Tracy`, passed with
+  `-include`, supplies them (decided 2026-11-08, #29): the submodule stays untouched, built by
+  construction from the client's version, and Windows needs nothing else. Set aside there: the official
+  zip, pinned (it needs the Visual C++ Redistributable, and two paths in the tool), patching a copy of
+  Tracy's sources (a patch through every upgrade) and MSVC (every Windows developer installing Visual
+  Studio's build tools); the zip is the fallback if the header fails on a real Windows screen. Set aside: the release's viewer fetched like the toolchain (Tracy
   publishes Windows, Linux and macOS binaries since 0.14.0, checksums pinned, nothing to build; but
   Linux's is an AppImage that needs Wayland) and each developer installing it (a distribution's or
   Homebrew's version following upstream, not our pin).

@@ -502,6 +502,10 @@ public sealed class TraitStatsTests
         "include",
         "`include` is a key of its own in a block of traits or a named trait: name the named trait otherwise (a level tunes a named trait by its name, decision 283)."
     )]
+    [InlineData(
+        "on_fire",
+        "`on_fire` reads as a hook in a block of traits, `on_<event>` (decision 342): a level tunes a named trait by its name (decision 283), so name it otherwise."
+    )]
     public void A_named_trait_isnt_named_like_a_trait_or_a_reserved_key(string name, string error) =>
         Assert.Contains(error, Messages(Load(Text() + $"\n    {name}: {{}}\n"), Severity.Error));
 

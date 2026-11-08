@@ -462,6 +462,60 @@ public sealed class TypeStatsTests
         );
     }
 
+    [Theory]
+    // Decision 331's carrier, as a type's own block (decision 335): by templates a type below owning
+    // the stat is a part; by units, none is there.
+    [InlineData("morale.value", false)]
+    [InlineData("{ stat: morale.value, by: units }", true)]
+    public void An_average_a_trait_a_type_holds_writes_counts_a_types_own_stat_by_templates_only(
+        string line,
+        bool warned
+    )
+    {
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    $$"""
+                    sim: { ticks_per_second: 20 }
+                    families: { types: { brute: { traits: {}, shared: { include: [ rally ] } } } }
+                    factions: { types: { orc: { is: brute, traits: {}, shared: { include: [ morale ] } } } }
+                    units: { types: { grunt: { is: orc, traits: {} } } }
+                    traits: { types: { rally: { average: [ {{line}} ] }, morale: { stats: { value: { start: 50, max: 100, zones: { low: { from: 0 }, high: { from: 50 } } } } } } }
+                    """
+                ),
+            ],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        Assert.Equal(
+            warned,
+            load.Diagnostics.AsValueEnumerable()
+                .Any(static d =>
+                    d.Severity == Severity.Warning
+                    && d.Message.Contains("there's nothing to average (decision 310)", StringComparison.Ordinal)
+                )
+        );
+        if (warned)
+            return;
+        var data = load.Data!; // !: no error
+        Assert.Contains(
+            data.AveragesOf(typeof(FamilyEntry), data.Find<FamilyEntry>("brute").Index),
+            a => a.Stat == data.Stat(new StatKey("morale", "value")).Index
+        );
+        using var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<UnitEntry>("grunt"), 1));
+        sim.Step();
+        sim.Step();
+        Assert.Equal(
+            5_000,
+            sim.World.Get<TemplateAverage>(
+                sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")),
+                sim.Content.GaugeOf(data.Stat(new StatKey("morale", "value")))
+            ).Value
+        );
+    }
+
     [Fact]
     public void A_type_ceasing_to_own_a_stat_marks_the_units_whose_own_trait_now_passes_down()
     {

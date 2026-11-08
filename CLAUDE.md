@@ -24,6 +24,18 @@ data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.ba
 with its relative paths unchanged: every other `Core/`, `Authoring/`, `Runner/` and `Tests/` path
 below is under `Legacy/`. This file gets rewritten for the new layout once the code has moved.
 
+## How work is tracked
+
+On Forgejo (`ncadmin/Messy`, decision 375): a milestone per slice, an issue per step with its plan
+in the body, `decision` issues for design questions, and the `status/*` labels (`plan`, `ready`,
+`in progress`, `review`, `blocked`). Write with `tea`, `--login forgejo --repo ncadmin/Messy`
+(`tea api` for what it lacks). No work starts before its plan is approved (`status/ready`). A worker
+takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer,
+pushes its branch and opens a PR with `Closes #N`; it never merges, and nothing reaches master
+without the user's go. A design choice it meets is a `decision` issue, not the worker's to make: it
+stops and reports it. A decision reaches master as soon as it's answered, so a branch never adds
+one, only "Built in" notes under its own, and parallel branches don't meet in `Docs/Architecture.md`.
+
 ## Build and run
 
 - From a fresh clone: `./setup.sh` (Linux, macOS) or `./setup.ps1` (Windows). It fetches the

@@ -4329,6 +4329,18 @@ back into C# everywhere.
   Messy's first command, so the command queue, the envelope and the command log a replay reads
   come with it; replays wait for it. How a sent unit's walk combines with its own goals (its work,
   a need to eat) is the movement slice's to settle.
+- **Work runs on Forgejo, and a decision reaches master before the work on it** (decided 2026-11-08,
+  decision 375). A milestone per slice, an issue per step with its plan in the body, `decision`
+  issues for design questions in the same format as in a session, and the `status/*` labels saying
+  where each stands. A worker agent takes one `status/ready` issue, in its own worktree and branch,
+  and opens a PR. No work starts before its plan is approved, and nothing reaches master without
+  the user's go. A decision goes into this file on master as soon as it's answered, so numbers are
+  taken there, one at a time, and a branch only adds "Built in" notes under its own entries:
+  parallel branches don't meet in this file. Set aside: Jira or Trello (more credentials and
+  syncing, for what Forgejo already does beside its CI and PRs); one file per decision (a scripted
+  move of about 280 entries, the 51 unnumbered needing numbers, and the document no longer read top
+  to bottom); resolving conflicts at each merge (one per overlapping PR, each rewriting a PR before
+  it's reviewed).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

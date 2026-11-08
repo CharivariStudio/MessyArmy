@@ -108,6 +108,10 @@ public class ComponentsGeneratorTests
         [State, StructLayout(LayoutKind.Explicit)] public struct Explicit { [FieldOffset(0)] public long Value; }
         [State, StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Packed { public byte A; public long B; }
         [State] public struct ExplicitInside { public Explicit Inner; }
+        [State] public struct Accented { public int Santé; }
+        [State] public struct Blank { public int _; }
+        public struct Soigné { public int Value; }
+        [State] public struct AccentedInside { public Soigné Inner; }
         """;
 
     [Fact]

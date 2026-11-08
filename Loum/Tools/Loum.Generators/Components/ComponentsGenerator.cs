@@ -122,7 +122,8 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     }
 
     // A struct's instance fields in declaration order, as C lays them out; null when one can't be
-    // described. A property's backing field goes by the property's name.
+    // described: one reflection can't lay out, or name (a word of the game's language). A property's
+    // backing field goes by the property's name.
     private static EquatableArray<Field>? FieldsOf(INamedTypeSymbol type, int depth)
     {
         const int deepest = 8;
@@ -145,8 +146,16 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         return fields.Count == 0 ? null : new EquatableArray<Field>(fields.ToImmutable());
     }
 
+    // A name reflection takes, the native side's rule for one segment (is_plain_segment in loum_ecs.cpp).
+    private static bool IsPlainSegment(string segment) =>
+        segment.Length > 0
+        && segment is not ("_" or "this")
+        && segment.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '-');
+
     private static Field? FieldOf(string name, ITypeSymbol type, int depth)
     {
+        if (!IsPlainSegment(name))
+            return null;
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
             return FieldOf(name, underlying, depth);
         var kind = type.SpecialType switch
@@ -170,6 +179,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             return new Field(name, "Entity", null, new EquatableArray<Field>(ImmutableArray<Field>.Empty));
         if (
             type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsGenericType: false } nested
+            && nested.ToDisplayString().Split('.').All(IsPlainSegment)
             && FieldsOf(nested, depth + 1) is { } inner
         )
         {

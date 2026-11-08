@@ -2637,6 +2637,8 @@ public sealed class GameData
             removed = LeaveOutDeafHooks(anywhere, gains, unbound);
             removed |= CheckAverageStats(anywhere, gains, unbound);
             TakeAverages();
+            // A `while` left out may be the only one giving a type a trait with an average: on its units then.
+            removed |= CheckAverageLines(unbound, news);
             foreach (var (section, index, own) in WrittenBlocks())
             {
                 var holders = Holders(section, index, anywhere, prefabs: true);
@@ -3374,24 +3376,30 @@ public sealed class GameData
     private string AverageText((AverageData Data, ulong Written, SourceRange At) line) =>
         $"{AverageData.Trait.Key}: {AverageData.Trait.LineText(in line.Data, line.Written, this)}";
 
-    // Once: an average of a stat with no zones waits for its reader (decision 330), and one in a
-    // block only units hold has nothing below it (decision 328), each left out; a named trait a
-    // type holds through `shared` averages for that type (decision 331).
-    private void CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
+    // An average of a stat with no zones waits for its reader (decision 330), and one in a block
+    // only units hold has nothing below it (decision 328), each left out; a named trait a type holds
+    // through `shared` averages for that type (decision 331). True when one went.
+    private bool CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
     {
+        var removed = false;
         foreach (var (_, _, shared) in SharedBlocks())
         {
-            shared.RemoveLines<AverageData>(line => Zoneless(line, news));
+            removed |= shared.RemoveLines<AverageData>(line => Zoneless(line, news));
             foreach (var traits in SelfGrants(shared))
-                traits.RemoveLines<AverageData>(line => Zoneless(line, news));
+                removed |= traits.RemoveLines<AverageData>(line => Zoneless(line, news));
         }
         foreach (var (section, index, own) in WrittenBlocks())
         {
             var typeHeld = section == typeof(TraitEntry) && TypeHeld(index);
-            own.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+            removed |= own.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
             foreach (var traits in SelfGrants(own))
-                traits.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+            {
+                removed |= traits.RemoveLines<AverageData>(line =>
+                    typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound)
+                );
+            }
         }
+        return removed;
     }
 
     // What a block's `while`s grant their subject, block by block.

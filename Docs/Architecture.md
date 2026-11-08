@@ -4491,6 +4491,26 @@ back into C# everywhere.
   added); and a broken file (truncated, a flipped byte, a newer format), each refused with its reason.
   Set aside: either comparison alone (on one run the two are redundant, every build matching the same
   values already matching every other).
+- **A save is compressed with zstd, in `loum_native`** (decided 2026-11-08, decision 385; s Q7).
+  Measured on the real data at 1M units (goblins and orcs, 8 stats each, every value varied as in a
+  long game, 108 MB raw): zstd level 1, 35 MB, 81 ms to compress and 38 ms to decompress; zstd level
+  3, 33 MB, 240 and 62 ms; zlib, 44 MB, 215 and 119 ms; Brotli, 37 MB, 280 and 208 ms. C++ is in
+  Loum so that Loum can offer the best, and a library behind a small ABI isn't C++ the team has to
+  write. So zstd is a pinned submodule, level 1, one thread (compression is already off the sim's
+  thread; four took 27 ms), its allocations through ours, the decompressed size bounded by the
+  header so a hostile file can't ask for any memory. Its XXH64 is the checksum at a file's end
+  (decision 383) and the checksum of the values (decision 384), so one dependency serves both. The
+  header stays uncompressed, so `SaveInfo.Read` is quick, and names the compression, so a later
+  version can switch; compressed bytes can differ between zstd versions, so the round trip and the
+  checksum compare the values before compression. Also measured, on a busy machine: the copy in plain
+  C# about 10 ms, the `SimId` order check 13 ms, spawning the units 480 ms, the rebuild at most 1.15 s
+  (the first tick's extra time, JIT and placing zones included), an ordinary tick 15 ms; so an
+  autosave stops the sim about 25 ms, and a load is under 2 s. Not measured: rows out of `SimId`
+  order, nothing despawning yet, and a real disk; the save benchmark covers both. Capture and the
+  writer start in C#, as "Moving parts to native" has it, and save serialization is one of its
+  candidates: block by block, behind a small API, in a native buffer from the start (no 108 MB array
+  for the GC), so that moving them once stable, the C# version as the oracle, changes nothing for
+  their callers. Set aside: zlib and Brotli (built into .NET, but slower and bigger), and none.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

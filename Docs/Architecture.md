@@ -4675,6 +4675,17 @@ back into C# everywhere.
   removed loading, and none is found missing after a player's load. Set aside: raw bytes with a hash of
   the layout as the fallback (two ways to load a column, the raw one rarely tested, and that rule not
   holding for them) and leaving such a component out of the save (lost after a load, silently).
+- **A loaded sim's systems are handed to its load, so a sim is never half-loaded** (decided 2026-11-08,
+  decision 388; s4 Q1). `Sim.Load(path, data, mods, check, AddSystems)`, `AddSystems` being the method
+  a new game calls too. The systems are added first, each taking its saved stream and reader's place
+  by its type, and the saved values applied after, so they win over anything a constructor writes.
+  So the caller gets a whole sim or a refusal, and the result says at once what didn't match: a saved
+  system with no match is refused by a strict load, and dropped and reported by a tolerant one as a
+  system a patch removed; a system new to the build gets a fresh stream from its name, reported too;
+  a renamed one reads as one gone and one new, which the schema snapshot (decision 376) makes someone
+  look at. Set aside: `Add` after `Load` (a half-loaded sim until the first `Step`, a missing system
+  found only then, and a constructor overwriting what was loaded) and `Add` first and then
+  `LoadFrom` (against decision 383: state could leak from the sim it loads into).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -668,13 +668,13 @@ public sealed class BakeTests
     [Fact]
     public void A_built_shared_block_holds_only_what_a_shared_block_reads()
     {
-        // Decision 316: includes, `while`s, averages and modifiers; a type's other own traits come with e1-0d.
+        // Decision 316: includes, `while`s, averages, modifiers and its own stats' tunes (decision 334).
         var builder = Started();
         var traits = builder.Section<TraitEntry>(["hardy"]);
         var factions = builder.Section<FactionEntry>(["elf", "orc"]);
 
         Assert.Contains(
-            "holds `mobile`: a shared block holds `include`s, `while`s, averages and modifiers",
+            "holds `mobile`: a shared block holds `include`s, `while`s, averages, modifiers and its own stats' tunes",
             Assert
                 .Throws<ArgumentException>(() =>
                     builder.SharedBlock<FactionEntry>(builder.Traits([builder.Trait(new MobileData { Speed = 2 })]))

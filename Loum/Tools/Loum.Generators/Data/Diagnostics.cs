@@ -278,4 +278,13 @@ internal static class Diagnostics
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
     );
+
+    public static readonly DiagnosticDescriptor TwoMarks = new(
+        "LOUM1232",
+        "A data struct has one mark",
+        "{0} has several marks, {1}: a struct is exactly one of [SectionData], [TraitData] or [EffectData], each writing its shape under its name",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
 }

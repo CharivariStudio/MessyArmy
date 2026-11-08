@@ -4436,6 +4436,25 @@ back into C# everywhere.
   gone is still dropped and reported (decisions 376 and 378). Set aside: no line drops its units, the
   player confirming (an author's forgotten line costing players those units for good, and a dev
   save running without them, which can mislead while debugging).
+- **A save holds only what can't be recomputed, and every load rebuilds the rest** (decided
+  2026-11-08, decision 382; s Q4). `Effective` isn't saved (decision 145), but it has since
+  been split into columns all marked `[State]`, and `[State]` means saved. A new mark, `[Derived]`,
+  is for a value a system computes from the rest: written by systems as `[State]` is, not saved,
+  rebuilt by a load. A load copies the sources, marks every unit `StatsDirty` and runs the while
+  service and the stats system over them, the path a tick already has. Of a stat's columns only
+  `StatValue` and `StatAcc` are play's; `StatQ`, `StatR`, `StatEvery`, `StatMin`, `StatMax`,
+  `StatFlat`, `StatPercent` and `OwnMods` are `[Derived]`: 8 bytes a stat a unit instead of 68, so
+  48 MB against 408 MB for stats at 1M units with six needs. `Traits`, `SeenTraits`, `WhileHolds`,
+  `EffectTraits` and `GaugeZone` are history, a zone with a margin depending on how it was reached,
+  and stay saved. Each other component is sorted the same way when this is built, with its reason,
+  and anything unsure stays saved. So the rebuild runs on every load, a bug in it showing at once,
+  and a file can't contradict itself. If it's wrong every load is affected, so two tests guard it: at
+  every save in the tests the rebuilt columns must equal what the running sim held (catching a column
+  marked `[Derived]` that is really state, and a derived column drifting in normal play), and the
+  continuation test (a unit still marked at the save being read before its recompute). The pass
+  costs each load, s Q7 to measure at 1M units. Set aside: every `[State]`, rebuilt only if the
+  content differs (a straight copy on the same build, but the rebuild runs rarely, and a patch fixing
+  `StatsSystem` without touching the data would copy the old values back for good).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

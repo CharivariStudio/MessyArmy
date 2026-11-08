@@ -428,6 +428,19 @@ public sealed class HooksTests
         Severity.Warning,
         "`grit.valu` isn't a stat"
     )]
+    // Decision 151: an amount within what a stat holds, past which the sim's sum would wrap.
+    [InlineData(
+        " GRUNT ",
+        ", on_enter_raging: [ add: { stat: grit.value, amount: 92233720368547758 } ] ",
+        Severity.Error,
+        "`amount` is 92233720368547758: it's between -10737418 and 10737418."
+    )]
+    [InlineData(
+        " GRUNT ",
+        ", on_enter_raging: [ add: { stat: grit.value, amount: { min: 1, max: 10737418.01 } } ] ",
+        Severity.Error,
+        "`max` is 10737418.01: it's between -10737418 and 10737418."
+    )]
     // Its shape: a list, of one-key maps.
     [InlineData(" GRUNT ", ", on_enter_raging: { add: {} } ", Severity.Error, "`on_enter_raging` is a list of effects")]
     [InlineData(

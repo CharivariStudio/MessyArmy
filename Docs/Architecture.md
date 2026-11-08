@@ -4471,6 +4471,26 @@ back into C# everywhere.
   a.sav`. Save slots, names and when to autosave are the presenter's. Set aside: one blocking
   `sim.Save(path)` (the sim stopped for the disk too, about 0.3 s on an SSD and 1.5 s on a hard disk
   at 1M units, compression included).
+- **Builds are compared twice: against checked-in values on test data, and against each other on
+  the real data** (decided 2026-11-08, decision 384; s Q6). The checksum is a hash of the bytes a save
+  writes, its values only, from the same writer pointed at a hash instead of a buffer, so there is no
+  second list to keep up to date; derived columns are decision 382's test's. A `.verified` file lists
+  a fixed run's checksums, small test data of its own (decision 379), 1,200 ticks, one every 100, and
+  every `dotnet test` compares with it: Debug, Release, Profile, the native debug build, 1 and 4
+  threads, Linux and Windows. It fails on your machine, and on a refactor that changes results by
+  accident even if every build agrees; rules changed on purpose are a `.received` to read and rename,
+  and two branches changing them regenerate it. A failure says "first different at tick 700", and
+  `save dump` of both builds shows which column. CI also compares its builds on `Messy/Data`, where
+  checked-in values would need regenerating on every data edit: each job writes `run Messy/Data
+  --ticks 1200`'s checksums to a file, at 1 and 4 threads, for each configuration, and a final job
+  compares them, catching what the test data doesn't reach. Also tested: golden saves (binary, from
+  the test data, a `.dump.verified` beside each, added at each bump of the file format or a component
+  version and at each release step, never regenerated); the round trip and the continuation, at 1 and
+  4 threads; the rebuild; the schema snapshot; data edits and mods on test data (a bit added, deleted
+  or renamed; a template renamed or removed by the log, or with no line; a mod off, older, updated or
+  added); and a broken file (truncated, a flipped byte, a newer format), each refused with its reason.
+  Set aside: either comparison alone (on one run the two are redundant, every build matching the same
+  values already matching every other).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -2,10 +2,10 @@
 # (.forgejo/runners/): this Linux machine and a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs the
 # tests in Debug (names on) and Release (names off).
 #
-# Normal runs reuse the repo's .NET SDK (cached) and the native toolchain (the runner's own
-# cache), so they take a minute or two. Every Monday, or by hand with "fresh" ticked, a run starts
-# from nothing instead: no SDK, an empty toolchain folder. That is the run that catches first-time
-# bugs, like a stamp read before anything was installed.
+# Normal runs reuse the repo's .NET SDK (cached), the native toolchain (the runner's own cache) and
+# the dependencies' mirrors, so they download next to nothing. Every Monday, or by hand with "fresh"
+# ticked, a run starts from nothing instead: no SDK, an empty toolchain folder, no mirrors. That is
+# the run that catches first-time bugs, like a stamp read before anything was installed.
 name: ci
 
 on:
@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       fresh:
-        description: 'Fresh machine: no cached SDK, an empty toolchain folder'
+        description: 'Fresh machine: no cached SDK, an empty toolchain folder, no mirrors'
         type: boolean
         default: false
 
@@ -62,42 +62,61 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
 
-      # Flecs comes from a mirror the runner keeps (~/.cache/loum/flecs.git, or
-      # %LOCALAPPDATA%\Loum\flecs.git), refreshed each run in about a second, instead of GitHub
-      # (~15 s). Git's environment config sends the submodule's URL there for every later step, so
-      # setup runs as it does for anyone; protocol.file.allow lets a submodule clone a local path.
-      # A fresh run skips it and clones from GitHub, as a new machine does.
-      - name: Flecs mirror (Linux)
+      # Flecs and Tracy come from mirrors the runner keeps (~/.cache/loum/<name>.git, or
+      # %LOCALAPPDATA%\Loum\<name>.git) instead of GitHub (Flecs ~15 s, Tracy 15 to 194 s). A mirror
+      # goes to GitHub only when it lacks the commit this checkout pins, so an outage there fails
+      # only a run with a new pin or a new mirror, and that run fails here, saying so. Git's
+      # environment config sends each submodule's URL there for every later step, so setup runs as
+      # it does for anyone; protocol.file.allow lets a submodule clone a local path. A fresh run skips
+      # them and clones from GitHub, as a new machine does. A repository's name is its folder under
+      # Loum/Native/extern. One left out of these lists still works, cloned from GitHub each run.
+      - name: Dependency mirrors (Linux)
         if: env.FRESH != 'true' && matrix.os == 'linux'
         run: |
-          mirror="$HOME/.cache/loum/flecs.git"
-          if [ -d "$mirror" ]; then git -C "$mirror" fetch --prune --quiet
-          else git clone --mirror --quiet https://github.com/SanderMertens/flecs.git "$mirror"; fi
-          git -C "$mirror" config uploadpack.allowReachableSHA1InWant true   # fetch the pinned commit alone
           {
-            echo "GIT_CONFIG_COUNT=2"
-            echo "GIT_CONFIG_KEY_0=url.file://$mirror.insteadOf"
-            echo "GIT_CONFIG_VALUE_0=https://github.com/SanderMertens/flecs.git"
-            echo "GIT_CONFIG_KEY_1=protocol.file.allow"
-            echo "GIT_CONFIG_VALUE_1=always"
+            echo "GIT_CONFIG_KEY_0=protocol.file.allow"
+            echo "GIT_CONFIG_VALUE_0=always"
           } >> "$GITHUB_ENV"
-      - name: Flecs mirror (Windows)
+          count=1
+          for repository in SanderMertens/flecs wolfpld/tracy; do
+            name="${repository##*/}"
+            source="https://github.com/$repository.git"
+            mirror="$HOME/.cache/loum/$name.git"
+            pinned="$(git rev-parse "HEAD:Loum/Native/extern/$name")"
+            if [ ! -d "$mirror" ]; then git clone --mirror --quiet "$source" "$mirror"
+            elif ! git -C "$mirror" cat-file -e "$pinned"; then git -C "$mirror" fetch --prune --quiet; fi
+            git -C "$mirror" config uploadpack.allowReachableSHA1InWant true   # fetch the pinned commit alone
+            {
+              echo "GIT_CONFIG_KEY_$count=url.file://$mirror.insteadOf"
+              echo "GIT_CONFIG_VALUE_$count=$source"
+            } >> "$GITHUB_ENV"
+            count=$((count + 1))
+          done
+          echo "GIT_CONFIG_COUNT=$count" >> "$GITHUB_ENV"
+      - name: Dependency mirrors (Windows)
         if: env.FRESH != 'true' && matrix.os == 'windows'
         shell: powershell
         run: |
-          $mirror = "$env:LOCALAPPDATA\Loum\flecs.git"
-          if (Test-Path $mirror) { git -C $mirror fetch --prune --quiet }
-          else { git clone --mirror --quiet https://github.com/SanderMertens/flecs.git $mirror }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          git -C $mirror config uploadpack.allowReachableSHA1InWant true
-          $url = 'file:///' + ($mirror -replace '\\', '/')
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value @(
-            'GIT_CONFIG_COUNT=2'
-            "GIT_CONFIG_KEY_0=url.$url.insteadOf"
-            'GIT_CONFIG_VALUE_0=https://github.com/SanderMertens/flecs.git'
-            'GIT_CONFIG_KEY_1=protocol.file.allow'
-            'GIT_CONFIG_VALUE_1=always'
-          )
+          $lines = @('GIT_CONFIG_KEY_0=protocol.file.allow', 'GIT_CONFIG_VALUE_0=always')
+          $count = 1
+          foreach ($repository in 'SanderMertens/flecs', 'wolfpld/tracy') {
+            $name = $repository.Split('/')[1]
+            $source = "https://github.com/$repository.git"
+            $mirror = "$env:LOCALAPPDATA\Loum\$name.git"
+            $pinned = git rev-parse "HEAD:Loum/Native/extern/$name"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            if (Test-Path $mirror) {
+              git -C $mirror cat-file -e $pinned
+              if ($LASTEXITCODE -ne 0) { git -C $mirror fetch --prune --quiet }
+            } else { git clone --mirror --quiet $source $mirror }
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            git -C $mirror config uploadpack.allowReachableSHA1InWant true
+            $url = 'file:///' + ($mirror -replace '\\', '/')
+            $lines += "GIT_CONFIG_KEY_$count=url.$url.insteadOf", "GIT_CONFIG_VALUE_$count=$source"
+            $count++
+          }
+          $lines += "GIT_CONFIG_COUNT=$count"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value $lines
 
       - name: Setup (Linux)
         if: matrix.os == 'linux'
@@ -157,12 +176,16 @@ jobs:
 
       # Coverage of C# and of our C++, each against its floor (decision 126): a run that leaves
       # either below 95 % of its lines fails. Linux only, like the sanitizers: the native coverage
-      # is the pinned clang's. The HTML report is kept with the run.
+      # is the pinned clang's.
       - name: Coverage (C# and native, 95 % floors)
         if: matrix.os == 'linux'
         run: dotnet run --file Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95
+      # The HTML report is kept with master's runs only: this action sends its 223 files one by one,
+      # about a minute of the job, and nobody opens a green PR's (decision 126). A PR below a floor
+      # still fails above, its log giving each class's and each native file's coverage; Coverage.cs,
+      # run locally, writes the report.
       - name: Keep the coverage report
-        if: matrix.os == 'linux' && always()
+        if: matrix.os == 'linux' && always() && github.ref == 'refs/heads/master'
         continue-on-error: true
         # v3: our Forgejo refuses v4's artifact protocol ("not currently supported on GHES", run 99).
         uses: actions/upload-artifact@v3

@@ -236,9 +236,14 @@ Messy/                             the repo, and the Godot project root (res://)
   empty toolchain folder, to catch first-run bugs. What each runner keeps between runs
   (2026-10-30): the toolchain; the .NET SDK (Linux: the cache action; Windows: a folder of the
   runner through `LOUM_DOTNET_DIR`, since the cache action packs with Git's tar there, which
-  fails); NuGet's packages; and a mirror of Flecs, refreshed each run, that git's environment
-  config substitutes for GitHub (15 s down to 1). A last step stops the .NET build servers, which
-  held `dotnet.exe` open and kept the Windows runner from cleaning its work folder. The VM's time zone
+  fails); NuGet's packages; and a mirror of each of Flecs and Tracy that git's environment config
+  substitutes for GitHub (Flecs 15 s down to 1; Tracy, up to 194 s). Since 2026-11-08 (#51) a
+  mirror goes to GitHub only when it lacks the commit the checkout pins, no longer on every run, so
+  an outage there fails only a run with a new pin or a mirror's first clone; a fresh run uses no
+  mirror, and clones from GitHub as a new machine does. The coverage report is uploaded on master's
+  runs only (decision 126), which saves a PR's Linux job about a minute. A last step stops the .NET
+  build servers, which held `dotnet.exe` open and kept the Windows runner from cleaning its work
+  folder. The VM's time zone
   is the host's: quickemu hands Windows the host's local time, read in the VM's own zone, so the
   Setup default (US Pacific) left it 8 hours off, and every step's times with it. It doesn't scan
   the runner's and toolchain's folders with Defender. Both are set by `windows-firstlogon.ps1`.
@@ -6055,8 +6060,10 @@ Three levels, from the most reliable to the least:
 - **Coverage is a CI floor, per language** (decided 2026-11-01, decision 126). The Linux job runs
   `Loum/Tools/Coverage/Coverage.cs -- --min-csharp 95 --min-native 95`: coverlet's C# and the
   pinned clang's source-based native coverage, measured apart, each failing the run below 95 % of
-  its lines, so good C# numbers can't hide untested C++. The HTML report is kept with the run. A
-  floor is raised by hand, in the commit that earns it: first 90 %, raised to 95 % on 2026-11-02
+  its lines, so good C# numbers can't hide untested C++. The HTML report is kept with master's runs
+  (since 2026-11-08, #51: its upload took a minute of every run); a PR's floors fail the same, its
+  log giving each class's and each native file's coverage, and `Coverage.cs` writes the report
+  locally. A floor is raised by hand, in the commit that earns it: first 90 %, raised to 95 % on 2026-11-02
   once both stood above it (C# 95.76 %, native 98.61 %). A report only (nobody opens an artifact on
   a green run: a slow drop unseen) and a ratchet on a committed baseline (every commit touching
   coverage also edits the baseline, and a refactor removing covered lines fails it) were set aside.

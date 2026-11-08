@@ -4468,10 +4468,16 @@ back into C# everywhere.
   been split into columns all marked `[State]`, and `[State]` means saved. A new mark, `[Derived]`,
   is for a value a system computes from the rest: written by systems as `[State]` is, not saved,
   rebuilt by a load. A load copies the sources, marks every unit `StatsDirty` and runs the while
-  service and the stats system over them, the path a tick already has. Of a stat's columns only
-  `StatValue` and `StatAcc` are play's; `StatQ`, `StatR`, `StatEvery`, `StatMin`, `StatMax`,
-  `StatFlat`, `StatPercent` and `OwnMods` are `[Derived]`: 8 bytes a stat a unit instead of 68, so
-  48 MB against 408 MB for stats at 1M units with six needs. `Traits`, `SeenTraits`, `WhileHolds`,
+  service and the stats system over them, the path a tick already has. Of a stat's columns
+  `StatValue`, `StatAcc` and `StatEvery` stay saved: the value, its place in its cycle, and the period
+  that place counts in, 0 for "never computed" (corrected 2026-11-08, when s1's test showed that with
+  it zeroed each remainder goes back to its phase; a data fix changing a period then keeps each
+  remainder's place, by decision 145's rule). `StatQ`, `StatR`, `StatMin`, `StatMax`, `StatFlat`,
+  `StatPercent` and `OwnMods` are `[Derived]`: 12 bytes a stat a unit instead of 68, so 72 MB against
+  408 MB for stats at 1M units with six needs, before compression. Set aside for it: 8 bytes, with a
+  rebuild mode keeping the remainder, a new home for a companion's "started" flag, and a rule for a
+  remainder past a new `Every`. A `[Derived]` outside the engine is a generator error, since nothing
+  would rebuild it and it would load as zero; that lifts when a game needs one (decided 2026-11-08). `Traits`, `SeenTraits`, `WhileHolds`,
   `EffectTraits` and `GaugeZone` are history, a zone with a margin depending on how it was reached,
   and stay saved. Each other component is sorted the same way when this is built, with its reason,
   and anything unsure stays saved. So the rebuild runs on every load, a bug in it showing at once,
@@ -4520,7 +4526,8 @@ back into C# everywhere.
   values already matching every other).
 - **A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
   s Q7 and s Q7b). Measured on the real save bytes at 1M units (goblins and orcs, 8 stats each, every
-  value and remainder uniformly random in its column's range, 108 MB raw): Blosc2 with zstd level 1,
+  value and remainder uniformly random in its column's range, 108 MB raw, before `StatEvery` was kept,
+  which adds 30 MB raw and mostly repeats): Blosc2 with zstd level 1,
   bitshuffle and one thread, 25.5 MB, 38 ms to compress and 35 ms to decompress; zstd alone, level 1,
   34.0 MB, 108 and 38 ms; zlib, 52.3 MB, 312 and 209 ms; Brotli, 35.2 MB, 270 and 483 ms. Those values
   hold about 25 MB of information, so Blosc2 is at the floor and this can't separate its own settings;

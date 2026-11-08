@@ -434,6 +434,13 @@ public sealed class GameData
                     $"`{name}` is a key of its own in a block of traits or a named trait: name the named trait otherwise (a level tunes a named trait by its name, decision 283)."
                 );
             }
+            else if (name.StartsWith(Hook.Prefix, StringComparison.Ordinal))
+            {
+                diagnostics.Error(
+                    at,
+                    $"`{name}` reads as a hook in a block of traits, `{Hook.Prefix}<event>` (decision 342): a level tunes a named trait by its name (decision 283), so name it otherwise."
+                );
+            }
             else if (TraitShapes.AsValueEnumerable().Any(w => w.Key == name))
             {
                 diagnostics.Error(

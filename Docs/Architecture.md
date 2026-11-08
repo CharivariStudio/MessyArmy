@@ -4686,6 +4686,16 @@ back into C# everywhere.
   look at. Set aside: `Add` after `Load` (a half-loaded sim until the first `Step`, a missing system
   found only then, and a constructor overwriting what was loaded) and `Add` first and then
   `LoadFrom` (against decision 383: state could leak from the sim it loads into).
+- **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
+  decision 389; s5 Q1). `[SavedAs(1)] struct StatValueV1 { public int Value; }` and `static StatValue
+  To2(in StatValueV1 old) => new() { Value = old.Value * 1000 };`: the generator writes the loop, and
+  checks fields, types and the version chain at compile time. A bump with no migration is a compile
+  error, versions chain (a version 1 save goes through `To2`, then `To3`), and golden saves test each.
+  The old structs stay as long as old saves load, and are the record of what each version was. A value
+  depending on another component, or a field moved between two, would need a hook over the whole save,
+  left until a change needs it. Set aside: per column, with spans and your own loop (faster, for what
+  runs once per old save) and by name with no old struct (a string per old field, so a typo fails at a
+  player's load).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

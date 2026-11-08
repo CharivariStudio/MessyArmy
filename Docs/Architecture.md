@@ -4455,6 +4455,22 @@ back into C# everywhere.
   costs each load, s Q7 to measure at 1M units. Set aside: every `[State]`, rebuilt only if the
   content differs (a straight copy on the same build, but the rebuild runs rarely, and a patch fixing
   `StatsSystem` without touching the data would copy the old values back for good).
+- **A save is captured on the sim's thread and written off it, and a load makes a new sim** (decided
+  2026-11-08, decision 383; s Q5). The runner calls it between two `Step()`s; it isn't a command,
+  changing nothing in the sim. `SaveData capture = sim.Capture();` copies the columns, refused during
+  a `Step`, then `await capture.WriteAsync(path);` writes them from any thread; a later capture waits
+  for the first write. Estimated at 1M units: about 150 MB, the sim stopped 20 to 30 ms, under a tick,
+  for a second copy of the state held only until it's written, s Q7 to measure. `WriteAsync` writes a
+  temporary file, flushes it and renames it, so a crash leaves the previous save whole, and a checksum
+  at the end refuses a truncated or corrupted file with that reason. `SaveInfo.Read(path, data, mods)`
+  reads the header first: the tick, build, mods, missing mods, the reason for any refusal, and what
+  will change, reasons being typed values with keys, never sentences, for the presenter to translate.
+  `Sim.Load(path, data, mods, SaveCheck.Tolerant)` makes a new sim, the caller disposing the old one,
+  so nothing leaks from the one that was running, as hot reload already works. The CLI: `run <data>
+  --save-at 600 a.sav`, `run <data> --load a.sav --ticks 600`, `save info a.sav <data>`, `save dump
+  a.sav`. Save slots, names and when to autosave are the presenter's. Set aside: one blocking
+  `sim.Save(path)` (the sim stopped for the disk too, about 0.3 s on an SSD and 1.5 s on a hard disk
+  at 1M units, compression included).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -4373,6 +4373,20 @@ back into C# everywhere.
   values are mostly zeros, and it wraps the columns either way. Harder for players to edit, not
   prevented. Set aside: text (no straight copy, a parser of our own) and both as save formats (two
   writers and two readers, tested to agree).
+- **A unit's bits survive a data edit by their names in the save's header** (decided 2026-11-08,
+  decision 378; s Q3). A component of words numbers its bits from `GD.yaml` (named traits, then
+  thresholds and modifier lines), so an edit moves every later bit: a designer adding `brave` before
+  `calm` would load a raging goblin as calm, with no error. The header lists each component's bits
+  by name. Lists that match are a straight copy; otherwise each unit's bits are moved by name, about
+  0.1 s at 1M units (estimated), on that load only. A bit gone is dropped and named in the load's
+  report. A bit new to the data loads as 0, and the next tick sets it if it holds, as for any unit
+  crossing it, so an `on enter` can fire then for a unit already past the line. Hidden bits get
+  stable names, since `threshold_3` (decision 360) is only a position: a threshold by its stat and
+  value, a `while` by its owner and condition, a modifier line by its owner and place in it, so a
+  change from `+5` to `+6` keeps it on old units and the fix reaches old saves. Set aside: each
+  unit's set bits as a list of keys (rebuilt on every load, and lists in a column format) and bit
+  numbers that never move (an append-only table the build rewrites, which parallel branches would
+  conflict on, and a deleted trait's hole in every unit for good).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

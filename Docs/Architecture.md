@@ -214,7 +214,9 @@ Messy/                             the repo, and the Godot project root (res://)
   `$host$`) makes any .NET 10 `dotnet` on the machine, such as a distro's, use the repo's SDK,
   and its `errorMessage` points to the script when none is found. With no `dotnet` at all, the
   script says to run `.dotnet/dotnet` or put it on `PATH`. Run again, it skips what's done.
-- **CI runs on our own runners, both OSes, every push** (decided 2026-10-30).
+- **CI runs on our own runners, both OSes, on every push to master and every PR's commits** (decided
+  2026-10-30; since 2026-11-08 not on a branch alone, which tested each PR twice and let a burst of
+  20 PRs queue 40 runs).
   `.forgejo/workflows/ci.yml` does what a new teammate does (`setup.sh` / `setup.ps1`), then
   tests in Debug and Release (names on and off). Runners: this Linux machine
   (`.forgejo/runners/linux.sh`: pinned `forgejo-runner` 13.2.0 checked by SHA-256, a systemd user

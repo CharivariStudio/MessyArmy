@@ -31,7 +31,8 @@ in the body, `decision` issues for design questions, and the `status/*` labels (
 `in progress`, `review`, `blocked`). Write with `tea`, `--login forgejo --repo ncadmin/Messy`
 (`tea api` for what it lacks). No work starts before its plan is approved (`status/ready`). A worker
 takes one ready issue, in its own worktree and a branch from master, runs every check and reviewer,
-pushes its branch and opens a PR with `Closes #N`; it never merges, and nothing reaches master
+pushes its branch and opens a PR with `Closes #N`, as early as it wants CI, which runs on PRs and on
+master, never on a branch alone; it never merges, and nothing reaches master
 without the user's go. A design choice it meets is a `decision` issue, not the worker's to make: it
 stops and reports it, as it does when a pinned download fails, never fetching from another source. A
 decision reaches master as soon as it's answered, so a branch never adds

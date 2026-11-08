@@ -1,5 +1,5 @@
-# Builds and tests on every push, on our own runners (.forgejo/runners/): this Linux machine and
-# a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs the
+# Builds and tests every push to master and every PR's commits, on our own runners
+# (.forgejo/runners/): this Linux machine and a Windows VM. Each job does what a new teammate does, ./setup.sh or ./setup.ps1, then runs the
 # tests in Debug (names on) and Release (names off).
 #
 # Normal runs reuse the repo's .NET SDK (cached) and the native toolchain (the runner's own
@@ -10,6 +10,7 @@ name: ci
 
 on:
   push:
+    branches: [master]   # a branch's commits are tested by its PR: once, not twice
   pull_request:
   schedule:
     - cron: '0 5 * * 1'

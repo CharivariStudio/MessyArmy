@@ -249,8 +249,8 @@ Messy/                             the repo, and the Godot project root (res://)
   the runner's and toolchain's folders with Defender. Both are set by `windows-firstlogon.ps1`.
   Two jobs a runner, the VM at 12 GB (decided 2026-11-08, #51): two Linux jobs peak at 9.4 to 11 GB,
   so 16 GB for the VM would leave about 3 GB of 30 for anything else at the worst moment, and two
-  Windows jobs need about 10 GB, computed from one job's samples and to be checked against a real
-  overlap. Set aside: the VM at 16 GB (too little left) and Linux at one job (runs finishing only as
+  Windows jobs were computed to need about 10 GB from one job's samples; a real overlap took 7.8 GB
+  (below). Set aside: the VM at 16 GB (too little left) and Linux at one job (runs finishing only as
   fast as Linux, about every 6 minutes).
 - **Two CI jobs at a time on each runner** (2026-11-08, #51): `capacity: 2` in the runners'
   templates, and set by hand in each runner's own `config.yml`, which holds its token.
@@ -261,11 +261,14 @@ Messy/                             the repo, and the Godot project root (res://)
     without them, by an amount the machine's load hides (over three pairs of runs, Linux 28 to 63 s
     of 300, Windows 0 to 117 s of 230 to 320), and weighs less: Linux's peak goes from 7.1 GB to at
     most 5.5 GB, its average from 3.2 GB to 1.7 GB.
-  - **What fits:** a Linux job peaks at 4.7 to 5.5 GB, in its tests under the sanitizers, so two at
-    once peak at 7 GB at the median gap between their starts and 11 GB when they start together,
-    beside the VM's 16 GB in 30 GB. That leaves 3 GB for all else at the worst moment, so other work
-    on the machine then goes to swap. A Windows job adds 3.5 GB to Windows' own 3.1 GB, in a VM of
-    15.4 GB.
+  - **What fits, on real overlaps** (2026-11-08, the VM at 12 GB, each runner at two jobs): a Linux
+    job peaks at 4.6 to 5.6 GB, in its tests under the sanitizers. Two together peaked at 9.8 GB when
+    they started in the same second, with other builds on the machine: what was available fell to
+    169 MB for a moment, swap rose by about 2 GB and came back, and nothing was killed. Two Windows
+    jobs committed at most 7.8 GB of the VM's 13 GB limit, with at least 5.5 GB of its 12.3 GB free.
+    Side by side each job takes longer (Linux 331 to 456 s against 299 s alone, Windows 297 to 405 s
+    against 274 s), but two runs together finished in 399 to 456 s against about 600 s one after the
+    other: a quarter to a third less, not the half first hoped for.
   - **The rule for shared state:** a CI step that writes outside its job's own folders
     (`GITHUB_WORKSPACE` and `RUNNER_TEMP`, each per job, which covers a fresh run's SDK and
     toolchain) says beside it why two jobs at once are safe: per job, read-only once written, or

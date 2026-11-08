@@ -3598,6 +3598,8 @@ back into C# everywhere.
   twice is the nearest block's, whole. A type's own stat as its `shared` tunes leave it is checked
   at load as a unit's is (decision 284, `GameData.CheckStats`): its bounds crossing, or its start
   outside them, is an error at the tune; its limits are a unit's (`StatData.LimitsOf`, one place).
+  A tune a trait it holds from load carries counts too, under its blocks' (`OwnStatTuners`), by
+  decision 298's rule, two such tuning one field being an error at the include.
   Tested by `TypeStatsTests` (start, decay and limits,
   the lines, zones and their traits, a `shared` `while` on its zone, gained and lost in play, a
   game word's stat, 1 and 4 threads); a type's own stat changing zone, its `while`'s grant leaving

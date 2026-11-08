@@ -2034,27 +2034,36 @@ public sealed class GameData
         void CheckOwn(Type section, int index, int stat, int trait)
         {
             var (own, written) = OwnStatWritten(section, index, stat, trait);
+            if (OwnStatCollision(section, index, stat, trait) is var (first, second, field))
+            {
+                Say(
+                    IncludeAt(section, index, trait),
+                    $"`{KeyAt(typeof(TraitEntry), first)}` and `{KeyAt(typeof(TraitEntry), second)}` both write `{names[stat]}`'s `{field}`: write it in the `shared` block itself, which wins over its includes (decision 298).",
+                    false
+                );
+                return;
+            }
             var start = StatData.Bit(nameof(StatData.Start));
             var bounds = StatData.Bit(nameof(StatData.Min)) | StatData.Bit(nameof(StatData.Max));
             if ((written & start) == 0)
             {
                 var shown = $"{Shape(section).Key}.{KeyAt(section, index)}";
                 Say(
-                    TuneAt(section, index, stat, ulong.MaxValue) ?? IncludeAt(section, index, trait),
+                    TuneAt(section, index, stat, trait, ulong.MaxValue) ?? IncludeAt(section, index, trait),
                     $"`{shown}`'s own `{names[stat]}` needs `start`: neither its `shared` blocks nor `traits.{KeyAt(typeof(TraitEntry), trait)}` write it (decisions 292 and 334).",
                     false
                 );
                 return;
             }
             var crossed = (own.Min ?? 0) > (own.Max ?? Ecs.Limits.Bound);
-            if (TuneAt(section, index, stat, crossed ? bounds : bounds | start) is { } at)
+            if (TuneAt(section, index, stat, trait, crossed ? bounds : bounds | start) is { } at)
                 Say(at, Wrong(names[stat], own, started: true), false);
         }
     }
 
     // Where a type's `shared` blocks tune one of its own stats writing one of `fields`, its entry's
-    // before its section's; null for none.
-    private SourceRange? TuneAt(Type section, int index, int stat, ulong fields)
+    // before its section's, then the traits it holds; null for none.
+    private SourceRange? TuneAt(Type section, int index, int stat, int trait, ulong fields)
     {
         foreach (var block in new[] { SharedOf(section, index), SharedBlockOf(section) })
         {
@@ -2065,6 +2074,11 @@ public sealed class GameData
                 if (tunes.Items[k].Key.Index == stat && (tunes.ItemsWritten[k].Written & fields) != 0)
                     return tunes.ItemsWritten[k].At;
             }
+        }
+        foreach (var tuner in OwnStatTuners(section, index, stat, trait))
+        {
+            if (TuneOf(tuner, stat) is { } tune && (tune.Written & fields) != 0)
+                return tune.At;
         }
         return null;
     }
@@ -3012,7 +3026,8 @@ public sealed class GameData
     /// <summary>
     /// A type's own stat as it starts (decision 288): its trait's declaration, with what the type's
     /// <c>shared</c> blocks tune of it field by field (decision 283), its entry's winning over its
-    /// section's (decision 285).
+    /// section's (decision 285), and what the traits it holds from load tune of it, under those
+    /// (decision 298).
     /// </summary>
     internal StatData OwnStat(Type section, int index, int stat, int trait) =>
         OwnStatWritten(section, index, stat, trait).Data;
@@ -3040,8 +3055,86 @@ public sealed class GameData
         }
         Take(SharedOf(section, index)?.Find<StatData>());
         Take(SharedBlockOf(section)?.Find<StatData>());
+        foreach (var tuner in OwnStatTuners(section, index, stat, trait))
+            Take(_traits.GetValueOrDefault((typeof(TraitEntry), tuner))?.Find<StatData>());
         Take(_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Find<StatData>()); // its declaration
         return (merged, written);
+    }
+
+    // The traits a type holds from load tuning one of its own stats, but the one declaring it
+    // (decision 283), the more specific first (decision 298): one reaching another's reaches more.
+    private List<int> OwnStatTuners(Type section, int index, int stat, int trait)
+    {
+        var tuners = new List<(int Trait, int Reached)>();
+        foreach (var held in TypeSharedOf(section, index)?.Static ?? [])
+        {
+            if (held == trait || TuneOf(held, stat) is null)
+                continue;
+            var reached = new SortedSet<int>();
+            Reach(held, reached);
+            tuners.Add((held, reached.Count));
+        }
+        tuners.Sort(
+            static (a, b) => a.Reached != b.Reached ? b.Reached.CompareTo(a.Reached) : a.Trait.CompareTo(b.Trait)
+        );
+        return [.. tuners.AsValueEnumerable().Select(static t => t.Trait)];
+    }
+
+    // What a named trait writes of a stat, with the fields written and where; null for nothing.
+    private (ulong Written, SourceRange At)? TuneOf(int trait, int stat)
+    {
+        if (_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Find<StatData>() is not { } tunes)
+            return null;
+        for (var k = 0; k < tunes.Items.Length; k++)
+        {
+            if (tunes.Items[k].Key.Index == stat)
+                return tunes.ItemsWritten[k];
+        }
+        return null;
+    }
+
+    // Decision 298 at a type: two traits it holds tuning one field of its own stat, neither reaching
+    // the other's, unless its `shared` blocks or a trait reaching both write the field themselves,
+    // which win over them (decision 292). The two and the field, the first such in the traits' and
+    // the fields' order; null for none.
+    private (int First, int Second, string Field)? OwnStatCollision(Type section, int index, int stat, int trait)
+    {
+        ulong blocks = 0;
+        foreach (var block in new[] { SharedOf(section, index), SharedBlockOf(section) })
+        {
+            var tunes = block?.Find<StatData>();
+            for (var k = 0; k < (tunes?.Items.Length ?? 0); k++)
+            {
+                if (tunes!.Items[k].Key.Index == stat) // !: no items without it
+                    blocks |= tunes.ItemsWritten[k].Written;
+            }
+        }
+        var tuners = OwnStatTuners(section, index, stat, trait);
+        for (var a = 0; a < tuners.Count; a++)
+        {
+            var reached = new SortedSet<int>();
+            Reach(tuners[a], reached);
+            for (var b = a + 1; b < tuners.Count; b++)
+            {
+                if (reached.Contains(tuners[b]))
+                    continue; // the more specific's wins
+                var both = TuneOf(tuners[a], stat)!.Value.Written & TuneOf(tuners[b], stat)!.Value.Written & ~blocks; // !: both tune it
+                // The more specific come first: only one before these two can reach both.
+                for (var above = 0; above < a && both != 0; above++)
+                {
+                    var below = new SortedSet<int>();
+                    Reach(tuners[above], below);
+                    if (below.Contains(tuners[a]) && below.Contains(tuners[b]))
+                        both &= ~TuneOf(tuners[above], stat)!.Value.Written; // !: it tunes it
+                }
+                foreach (var field in StatFields)
+                {
+                    if ((both & StatData.Bit(field.Member)) != 0)
+                        return (tuners[a], tuners[b], field.Name);
+                }
+            }
+        }
+        return null;
     }
 
     // A stat's fields, as a tune merges them (decision 292).

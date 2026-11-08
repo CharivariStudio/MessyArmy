@@ -737,6 +737,89 @@ public sealed class TypeStatsTests
         Assert.Empty(load.Data!.OwnStatsOf(typeof(FactionEntry), load.Data.Find<FactionEntry>("orc").Index)); // !: no error
     }
 
+    // Orc's `shared` includes `shared` as written, its own tune of morale gone; `PRIDE` the traits they name.
+    private static (string Old, string New)[] Holding(string shared, string traits) =>
+        [
+            ("include: [ morale ]\n        morale: { stats: { value: { start: 60 DECAY } } }\n", $"{shared}\n"),
+            ("PRIDE", traits),
+        ];
+
+    [Theory]
+    // Decision 283: a bundle's tune, as a unit's include's does.
+    [InlineData("include: [ rousing ]", 40)]
+    // Decision 298: of two values, the one from a trait reaching the other's wins, written in either order.
+    [InlineData("include: [ deep ]", 30)]
+    [InlineData("include: [ rousing, deep ]", 30)]
+    [InlineData("include: [ deep, rousing ]", 30)]
+    // Its `shared` block wins over its includes.
+    [InlineData("include: [ deep ]\n        morale: { stats: { value: { start: 20 } } }", 20)]
+    // Decision 292: a trait including two that disagree settles it, writing the field itself.
+    [InlineData("include: [ settling ]", 10)]
+    public void A_tune_a_trait_a_type_holds_carries_starts_its_own_stat(string shared, int start)
+    {
+        var data = Load(
+            Holding(
+                shared,
+                "rousing: { include: [ morale ], morale: { stats: { value: { start: 40 } } } }\n    deep: { include: [ rousing ], morale: { stats: { value: { start: 30 } } } }\n    soothing: { include: [ morale ], morale: { stats: { value: { start: 50 } } } }\n    settling: { include: [ rousing, soothing ], morale: { stats: { value: { start: 10 } } } }"
+            )
+        );
+        using var sim = New(data);
+
+        sim.Step();
+
+        Assert.Equal(start * 100, sim.World.Get<StatValue>(Orc(sim, data), Stat(sim, data, "morale")).Value);
+    }
+
+    [Fact]
+    public void A_stat_with_no_start_of_its_own_takes_it_from_a_tune_a_type_holds()
+    {
+        var data = Load([
+            .. Holding(
+                "include: [ rousing ]",
+                "rousing: { include: [ morale ], morale: { stats: { value: { start: 40 } } } }"
+            ),
+            ("          start: 0\n", ""),
+        ]);
+
+        var orc = data.Find<FactionEntry>("orc").Index;
+        var (stat, trait, _) = Assert.Single(data.OwnStatsOf(typeof(FactionEntry), orc));
+        Assert.Equal(4_000, data.OwnStat(typeof(FactionEntry), orc, stat, trait).Start);
+    }
+
+    [Theory]
+    // Decision 298: neither reaches the other's, the type's own stat can't choose.
+    [InlineData(
+        "include: [ rousing, soothing ]",
+        "`rousing` and `soothing` both write `morale.value`'s `start`: write it in the `shared` block itself, which wins over its includes (decision 298)."
+    )]
+    // Decision 284: said at the tune, a trait's as a block's.
+    [InlineData("include: [ fierce ]", "`morale.value` starts at 150, outside its bounds, 0 to 100.")]
+    public void A_tune_a_trait_a_type_holds_carries_is_checked_as_a_blocks_is(string shared, string message)
+    {
+        var text = Text;
+        foreach (
+            var (old, written) in Holding(
+                shared,
+                "rousing: { include: [ morale ], morale: { stats: { value: { start: 40 } } } }\n    soothing: { include: [ morale ], morale: { stats: { value: { start: 50 } } } }\n    fierce: { include: [ morale ], morale: { stats: { value: { start: 150 } } } }"
+            )
+        )
+        {
+            Assert.Contains(old, text, StringComparison.Ordinal);
+            text = text.Replace(old, written, StringComparison.Ordinal);
+        }
+        text = text.Replace(" BRUTE ", " ", StringComparison.Ordinal)
+            .Replace(" DECAY", "", StringComparison.Ordinal)
+            .Replace("GRUNT ", "", StringComparison.Ordinal)
+            .Replace("        ORC\n", "", StringComparison.Ordinal);
+        var load = GameData.Load(
+            [("data.yaml", text)],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        Assert.Contains(load.Diagnostics, d => d.Severity == Severity.Error && d.Message == message);
+    }
+
     [Theory]
     // Decision 284 on a type's own stat as its `shared` tunes leave it: said at the tune.
     [InlineData(

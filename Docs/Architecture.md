@@ -4609,6 +4609,19 @@ back into C# everywhere.
   allocator hook, but a third bigger and 3 times slower to compress); zlib and Brotli (built into .NET,
   but slower and bigger); none; and our own shuffle in front of zstd (SIMD code we'd own and test, not
   measured, the fallback if Blosc2 won't build cleanly under llvm-mingw).
+- **A loaded sim is the sim it continues: a save holds what its services remember** (decided
+  2026-11-08, decision 386; s3 Q1). The while service keeps in memory what it has evaluated (`_seen`,
+  `_visitAll`) and `TypeWhiles` whether it has composed (`_first`), so a new sim's first tick would
+  treat everyone as just spawned and visit every unit: nothing in the game changes, but `SeenTraits`
+  picks up bits no `while` reads (23 units on test data, after loading at ticks 512 and 1,000, gone
+  within 40) and the first composition rewrites `PassedTraits` and `PassedMods`, which the round trip
+  and the checksum compare (decision 384). So a save holds those flags and a load restores them: the
+  first tick visits exactly who an uninterrupted run would, as any tick, about 15 ms at 1M units. A
+  load whose data differs marks every unit for a full visit (`VisitEvery`), since `while`s may have
+  changed. A flag forgotten is the continuation test's to catch, and a test compares every column
+  right after a load and after each of the next ticks. Set aside: only read bits in `SeenTraits` (a
+  change to normal play, a full visit on every load, and the other two columns still to fix) and
+  leaving them out of the checksum (blind to a real bug in those columns).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

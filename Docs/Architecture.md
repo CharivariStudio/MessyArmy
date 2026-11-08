@@ -4436,7 +4436,7 @@ back into C# everywhere.
   can't see** (decided 2026-11-08, decision 376; s Q1). A save holds each saved component's name,
   version and field list (name and kind, which the generator already emits, decision 360), then
   its values. When nothing changed a load copies each column straight; otherwise it matches fields
-  by name: a field added loads as 0, a field removed is dropped (decision 390). Names alone
+  by name: a field added starts as a new unit's would (decision 397), a field removed is dropped (decision 390). Names alone
   go wrong silently on a field renamed (read as one removed and one added), a value whose meaning
   changed (milli to micro, the same name and kind), a new field whose 0 is wrong, and a save from a
   newer build, so four things go with them. A **file format version** for the file's own layout: a
@@ -4837,6 +4837,14 @@ back into C# everywhere.
   being empty before a release. A player's load keeps decision 381: refused with nothing lost. Set aside:
   tolerant loads dropping it too (a mod's forgotten line costing players those units for good) and a
   reload refusing as well (every deleted type failing every hot reload).
+- **What a save doesn't hold stays as spawning gave it** (decided 2026-11-08, decision 397; s5a Q2;
+  corrects decision 376's "loads as 0"). One rule for stats and fields: a load recreates units from their
+  template, then writes what it has. A `morale` added to goblins with `start: 50` starts at 50, its zone
+  placed as for a unit just spawned, hearing that zone's hooks once (decision 339), since that unit just
+  gained that stat. A new field in a game's component takes the value the template gives it, 0 if none.
+  A value that must depend on the old state is a migration, once those are in force (decision 390). Set
+  aside: always 0 (a new stat at 0 firing every unit's hooks for its lowest zone) and written by hand (a
+  migration per new stat, in dev too).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

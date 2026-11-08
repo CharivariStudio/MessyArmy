@@ -4845,6 +4845,17 @@ back into C# everywhere.
   A value that must depend on the old state is a migration, once those are in force (decision 390). Set
   aside: always 0 (a new stat at 0 firing every unit's hooks for its lowest zone) and written by hand (a
   migration per new stat, in dev too).
+- **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
+  2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
+  `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
+  unit just spawned, hearing the hooks of the zone it lands in once. A rename is a deletion before a
+  release, and carried by the renames log after one. A save's events are kept and remapped too: a reader
+  that hasn't read them yet may be counting on them, and a game's state must not drift by a load. So
+  positions in events are typed, as `Ref<T>` is in components (decision 394): `Gauge`, `From`, `To` and
+  `Effect` in Loum's own events, whatever a game's events point at in theirs, all written by the same
+  generated field lists, an `Effect` by its line's identity (decision 391). An event whose zone or effect
+  is gone is dropped and reported. Set aside: dropping a tick's events whenever the data differs (a few
+  lines less, but a reader can miss one and drift) and refusing a save for a deleted zone.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

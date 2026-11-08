@@ -4341,6 +4341,28 @@ back into C# everywhere.
   move of about 280 entries, the 51 unnumbered needing numbers, and the document no longer read top
   to bottom); resolving conflicts at each merge (one per overlapping PR, each rewriting a PR before
   it's reviewed).
+- **A save survives a code change by its fields' names, with versions and a snapshot for what names
+  can't see** (decided 2026-11-08, decision 376; s Q1). A save holds each saved component's name,
+  version and field list (name and kind, which the generator already emits, decision 360), then
+  its values. When nothing changed a load copies each column straight; otherwise it matches fields
+  by name: a field added loads as 0 or its declared default, a field removed is dropped. Names alone
+  go wrong silently on a field renamed (read as one removed and one added), a value whose meaning
+  changed (milli to micro, the same name and kind), a new field whose 0 is wrong, and a save from a
+  newer build, so four things go with them. A **file format version** for the file's own layout: a
+  save newer than the build is refused. A **component version**, from 1, bumped by hand only when a
+  value's meaning changes, with its migration, keyed by component and version; a component newer
+  than the build's is refused too. A **checked-in schema snapshot** of every saved component's
+  fields and version, the generators' `.received` and `.verified` mechanism: any change fails a test
+  until someone reads it and says which it is, added as it is, a rename with an alias for the old
+  name, or a meaning changed, bumped with its migration. It sees only fields that changed, so a
+  meaning changed under the same fields rests on the bump, with golden saves behind it. A **build
+  stamp** in the header, the build's id and the content's hash: a strict load refuses a mismatch
+  (lockstep rejoin, desync dumps, replays, which only reproduce on the same build), a tolerant one
+  accepts it (players' saves). The identity tests need none of this, only determinism and the
+  `SimId` order: a round trip (save, load, save: two files byte-identical; blind to what the save
+  forgot) and the continuation test ("Save and load"). Set aside: a version number with migrations
+  alone (a migration for every layout change, even a field added) and the same build only (every
+  patch breaks every save; what it gives lockstep is kept as the strict load).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -5615,12 +5637,15 @@ runs. Expensive questions (a path preview across the map) go as requests answere
   at load.
 - Def references are saved by **key** and turned back into ids at load, so saves survive
   `GD.yaml` edits.
+- A save survives a code change by its fields' names, with a file format version, component
+  versions, a checked-in schema snapshot and a build stamp; a load is strict or tolerant of the
+  stamp (decision 376).
 - After a load, the adapter rebuilds every view from the first snapshot.
 - **Test**: run N ticks, save half way, load (also in reverse creation order), run to N: the
   checksum matches an uninterrupted run. Verified by all three trials.
 
-The same machinery serves lockstep rejoin and desync debugging (dump the state at the tick where
-the checksums diverge). A seed plus command log is kept for replays and debugging.
+The same machinery, by a strict load, serves lockstep rejoin and desync debugging (dump the state
+at the tick where the checksums diverge). A seed plus command log is kept for replays and debugging.
 
 ## Determinism
 

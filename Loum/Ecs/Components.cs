@@ -4,7 +4,7 @@ namespace Loum.Ecs;
 
 /// <summary>
 /// What a component is, by who changes its value and where it lives (decision 42 in
-/// Docs/Architecture.md). Every component carries one of the five marks below.
+/// Docs/Architecture.md). Every component carries one of the marks below.
 /// </summary>
 public enum ComponentKind
 {
@@ -13,6 +13,12 @@ public enum ComponentKind
 
     /// <summary>Per unit, changes during play: copied to each instance at spawn, saved.</summary>
     State,
+
+    /// <summary>
+    /// Per unit, a value a system computes from the rest (decision 382): written by systems as a
+    /// <see cref="State"/> is and copied at spawn, but never saved; a load computes it again.
+    /// </summary>
+    Derived,
 
     /// <summary>One value per prefab, from the data, never changes: inherited by its units.</summary>
     SharedFixed,
@@ -38,6 +44,16 @@ public sealed class FixedAttribute : Attribute;
 /// <summary>A per-unit value that systems change: a need, a timer. Saved.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
 public sealed class StateAttribute : Attribute;
+
+/// <summary>
+/// A per-unit value a system computes from the rest (decision 382): a stat's effective limits and
+/// rate. Written by systems as a [State] is, not saved; a load computes it again, so a data fix
+/// reaches old saves. The engine's only: on another assembly's struct it's a generator error
+/// (LOUM1006), since only the engine's passes rebuild one (<c>Sim.Rebuild</c>) and a game's would
+/// load as zero. That lifts when a game needs one.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class DerivedAttribute : Attribute;
 
 /// <summary>One value per prefab, from the data, read-only, inherited by its units: a need's limits.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]

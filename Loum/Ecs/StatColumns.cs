@@ -4,9 +4,11 @@ namespace Loum.Ecs;
 
 // A stat's columns (decision 150): one pair per field, so the decay reads each as a span of ints (decision 151)
 // and runs several units per SIMD instruction with no shuffle. Loum's own: the game sees a stat as one Bounded
-// term (Loum.Generators), the bake writes them all (WordBake.SetStat), only the stats system writes the
-// effective ones, and only the stats system and the decay the accumulator (the phase, then the running
-// remainder). Each is exactly one int, which Query.Chunk.Ints relies on (and a test checks).
+// term (Loum.Generators), the bake writes them all (WordBake.SetStat), the stats system writes a unit's
+// effective ones and the type-stats pass a companion's, and those two, the decay and a linked stat's start
+// the accumulator (the phase, then the running remainder). Each is exactly one int, which Query.Chunk.Ints
+// relies on (and a test checks). Decision 382: the value, the remainder and its period are saved; every
+// other is [Derived], a load computing it.
 
 /// <summary>A stat's columns: each is one <see cref="int"/>, read as a span of them.</summary>
 internal interface IStatColumn;
@@ -97,20 +99,25 @@ internal struct StatAcc : IStatColumn
 }
 
 /// <summary>The effective decay's whole points per tick: the rate's quotient, rounded down.</summary>
-[State]
+[Derived]
 internal struct StatQ : IStatColumn
 {
     public int Value;
 }
 
 /// <summary>The effective decay's remainder, from 0 to <see cref="StatEvery"/> excluded.</summary>
-[State]
+[Derived]
 internal struct StatR : IStatColumn
 {
     public int Value;
 }
 
-/// <summary>The effective decay's period in ticks; 0 until the stats system first computes the unit.</summary>
+/// <summary>
+/// The effective decay's period in ticks; 0 until the stats system first computes the unit. The
+/// stats system computes it, but it's saved (decision 382): a remainder means nothing without the
+/// period it counts in, 0 says a remainder is still to take its phase, and on a companion it says
+/// whether a stat gained in play has started (<c>TypeStats</c>).
+/// </summary>
 [State]
 internal struct StatEvery : IStatColumn
 {
@@ -118,39 +125,40 @@ internal struct StatEvery : IStatColumn
 }
 
 /// <summary>The effective lowest value.</summary>
-[State]
+[Derived]
 internal struct StatMin : IStatColumn
 {
     public int Value;
 }
 
 /// <summary>The effective highest value.</summary>
-[State]
+[Derived]
 internal struct StatMax : IStatColumn
 {
     public int Value;
 }
 
 /// <summary>The unit's value modifiers' flats, summed (decision 152): added to the stored value as read.</summary>
-[State]
+[Derived]
 internal struct StatFlat : IStatColumn
 {
     public int Value;
 }
 
 /// <summary>The unit's value modifiers' percents, summed: the value as read is that much more, or less.</summary>
-[State]
+[Derived]
 internal struct StatPercent : IStatColumn
 {
     public int Value;
 }
 
 /// <summary>
-/// A unit's own modifiers on the stat, summed per part (decision 172): the grants of the zones it's
-/// in (decision 175), written by the while service, added by the stats system to its chain's.
+/// A unit's own modifiers on the stat, summed per part (decision 172): what the traits it holds in
+/// play give, its stacks counted, and what its <c>while</c>s' grant blocks write (decisions 175, 219
+/// and 351), written by the while service, added by the stats system to its chain's.
 /// Zeros on every unit with the stat; 32 bytes, not one int, so not an <see cref="IStatColumn"/>.
 /// </summary>
-[State]
+[Derived]
 internal struct OwnMods
 {
     public int ValueFlat;

@@ -35,6 +35,9 @@ public readonly partial struct MaybeLimitedQuery;
 [Read<Hunger>("food"), Read<HungerLimits>("food")]
 public readonly partial struct FoodWithLimitsQuery;
 
+[Write<StatQ>]
+internal readonly partial struct RatesQuery; // the engine's: only it marks a [Derived] (LOUM1006)
+
 /// <summary>Generated queries on real worlds: each term gives the chunk what its kind says.</summary>
 public class GeneratedQueryTests
 {
@@ -43,6 +46,26 @@ public class GeneratedQueryTests
         var world = new World();
         Loum.Tests.LoumComponents.Register(world);
         return world;
+    }
+
+    [Fact]
+    public void A_derived_component_is_written_through_its_span_as_a_state_is()
+    {
+        using var world = new World();
+        Loum.LoumComponents.Register(world);
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, new StatQ { Value = 3 });
+        var unit = world.Spawn(goblin);
+        var rates = RatesQuery.Build(world);
+
+        foreach (var chunk in rates)
+        {
+            foreach (ref var rate in chunk.StatQ)
+                rate.Value += 4;
+        }
+
+        Assert.Equal(7, world.Get<StatQ>(unit).Value);
+        Assert.Equal(3, world.Get<StatQ>(goblin).Value); // its own copy
     }
 
     [Fact]

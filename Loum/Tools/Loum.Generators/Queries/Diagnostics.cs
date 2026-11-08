@@ -22,7 +22,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor Unmarked = new(
         "LOUM1102",
         "A query's component is marked",
-        "{1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it",
+        "{1}, a term of {0}, carries none of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382): mark it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -30,8 +30,8 @@ internal static class Diagnostics
 
     public static readonly DiagnosticDescriptor WriteNotState = new(
         "LOUM1103",
-        "A query writes [State] only",
-        "{0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared",
+        "A query writes [State] or [Derived] only",
+        "{0} writes {1}, a [{2}]: a query writes [State] and [Derived] components only (decisions 42 and 382); read it, or change a [SharedState] with SetShared",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

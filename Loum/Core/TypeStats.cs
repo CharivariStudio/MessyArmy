@@ -141,6 +141,29 @@ internal sealed class TypeStats
         }
     }
 
+    /// <summary>
+    /// A rebuild's part (decision 382): each own stat held and computed gets its effective columns
+    /// again, as <see cref="Settle"/> gives them. One not computed yet stays so, as its first
+    /// <see cref="Step"/> expects; one not held sleeps, its columns read by nothing until it starts again.
+    /// </summary>
+    public void Rebuild(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        foreach (var own in _data.Stats)
+        {
+            var entity = _data.Companions[own.Companion];
+            if (world.Get<StatEvery>(entity, own.Stat).Value == 0)
+                continue;
+            if (own.Held >= 0)
+            {
+                world.GetWords(entity, _companions.Live, _live);
+                if (!TraitBits.Test(_live, own.Held))
+                    continue;
+            }
+            _ = Columns(world, own, entity, decay: false);
+        }
+    }
+
     /// <summary>The settling as one of the sim's systems, run after the <c>while</c>s' grants.</summary>
     internal ISystem Settling(World world, Events<TemplateZoneChanged> changes) => new Settler(this, world, changes);
 

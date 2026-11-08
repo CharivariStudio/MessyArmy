@@ -392,6 +392,16 @@ internal sealed class TypeWhiles
         }
     }
 
+    /// <summary>
+    /// <see cref="Pass"/>, on a sim that has run no tick (decision 382): a rebuild's sums read what it
+    /// composes. Once a tick has run, what it composed is current, and nothing is written.
+    /// </summary>
+    public void ComposeBeforeFirstTick(World world)
+    {
+        if (_first)
+            Pass(world);
+    }
+
     // Decisions 332, 351 and 353: what the chain passes down of a trait that can stack, on each
     // slice of stats, from the levels reaching it: on a stat a level holds as its own, those below
     // it. Where it passes as stacks only, the type's slice says so, for the units holding it

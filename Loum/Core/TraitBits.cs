@@ -64,7 +64,7 @@ internal sealed class TraitBits
         Template = world.RegisterWords(
             "Loum::TemplateTraits",
             WordsFor(traits + entries + sections),
-            ComponentKind.SharedState
+            ComponentKind.SharedFixed // decision 382: from the data, never changed in play, a companion's Live doing that
         );
         LinkedCount = linked;
         Started = linked == 0 ? null : world.RegisterWords("Loum::StartedStats", WordsFor(linked), ComponentKind.State);

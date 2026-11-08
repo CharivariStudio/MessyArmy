@@ -9,7 +9,7 @@ namespace Loum.Generators.Tests;
 public class ComponentsGeneratorTests
 {
     [Fact]
-    public Task Each_mark_registers_its_kind_in_name_order() =>
+    public Task Each_mark_a_game_may_use_registers_its_kind_in_name_order() =>
         Verify(
             Generate.Run(
                 new ComponentsGenerator(),
@@ -29,6 +29,36 @@ public class ComponentsGeneratorTests
                 [Sparse] public struct Stacks { public int Count; }
                 public static class Holder { [State] internal struct Timer { public int Ticks; } }
                 """
+            )
+        );
+
+    [Fact]
+    public Task A_derived_outside_the_engine_is_an_error_on_its_struct_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [Derived] public struct NeedRate { public long Value; }
+                [State] public struct NeedValue { public long Value; }
+                """
+            )
+        );
+
+    [Fact]
+    public Task The_engine_registers_its_derived_components() =>
+        Verify(
+            Generate.RunAs(
+                "Loum",
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                namespace Loum.Core;
+                [Derived] public struct NeedRate { public long Value; }
+                [State] public struct NeedValue { public long Value; }
+                """,
+                "namespace Loum.Ecs; public sealed class World { }" // what makes an assembly the engine
             )
         );
 

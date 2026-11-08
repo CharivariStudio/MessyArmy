@@ -236,12 +236,12 @@
     },
     {
       Location: File1.cs: (4,48)-(4,61),
-      Message: Unmarked, a term of ReadsUnmarked, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it,
+      Message: Unmarked, a term of ReadsUnmarked, carries none of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382): mark it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1102,
         Title: A query's component is marked,
-        MessageFormat: {1}, a term of {0}, carries none of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decision 42): mark it,
+        MessageFormat: {1}, a term of {0}, carries none of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382): mark it,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -405,12 +405,12 @@
     },
     {
       Location: File1.cs: (5,46)-(5,57),
-      Message: WritesFixed writes Speed, a [Fixed]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+      Message: WritesFixed writes Speed, a [Fixed]: a query writes [State] and [Derived] components only (decisions 42 and 382); read it, or change a [SharedState] with SetShared,
       Severity: Error,
       Descriptor: {
         Id: LOUM1103,
-        Title: A query writes [State] only,
-        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+        Title: A query writes [State] or [Derived] only,
+        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] and [Derived] components only (decisions 42 and 382); read it, or change a [SharedState] with SetShared,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -418,12 +418,12 @@
     },
     {
       Location: File1.cs: (6,47)-(6,64),
-      Message: WritesSharedState writes Morale, a [SharedState]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+      Message: WritesSharedState writes Morale, a [SharedState]: a query writes [State] and [Derived] components only (decisions 42 and 382); read it, or change a [SharedState] with SetShared,
       Severity: Error,
       Descriptor: {
         Id: LOUM1103,
-        Title: A query writes [State] only,
-        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] components only (decision 42); read it, or change a [SharedState] with SetShared,
+        Title: A query writes [State] or [Derived] only,
+        MessageFormat: {0} writes {1}, a [{2}]: a query writes [State] and [Derived] components only (decisions 42 and 382); read it, or change a [SharedState] with SetShared,
         Category: Loum.Queries,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

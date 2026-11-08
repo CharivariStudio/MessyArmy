@@ -51,7 +51,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   rule: the native-hardening tests call the raw ABI through `RawNative`. *(test:
   UnsafeSurfaceTests; analyzer, planned, for the imports' place)*
 - **A4.** `internal` by default; `public` only for what another assembly calls, and then as small
-  as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43). *(review)*
+  as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43). Only test
+  projects reference `Loum.TestSupport`, whose doors reach Loum's internals (decision 382). *(review)*
 - **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
   services. *(compiler: `internal`)*
 
@@ -62,10 +63,13 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   (decision 162: a reader's place is the sim's, saved with it).
   *(analyzer, planned)*
 - **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
-  `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), or `[Sparse]` for data few entities
-  hold that changes often, kept apart from the tables and never queried (decision 259),
-  registered by the generator. *(compiler: the generator's LOUM1001-1005; a sparse one in a
-  query, LOUM1112)*
+  `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), `[Derived]` for a value a system computes
+  from the rest, written as a `[State]` is but never saved, a load computing it again (decision
+  382; the engine's only, an error elsewhere since a game's would load as zero, until a game needs
+  one), or `[Sparse]` for data few entities hold that changes often, kept apart from the tables and
+  never queried (decision 259), registered by the generator. *(compiler: the generator's
+  LOUM1001-1006; a sparse one in a query, LOUM1112; test: `[Derived]` columns come back equal,
+  `RebuildTests`)*
 - **S3.** `[Fixed]` and `[SharedFixed]` are never written after the data built them; a
   `[SharedState]` changes only through `World.SetShared`; never write a shared value from a query.
   *(test: SetShared refuses; query generator, planned)*

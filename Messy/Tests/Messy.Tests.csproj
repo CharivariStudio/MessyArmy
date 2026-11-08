@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Loum/Loum.csproj" />
+    <!-- Decision 382's columns, compared on the real data as on Loum's test data. -->
+    <ProjectReference Include="../../Loum/Tools/Loum.TestSupport/Loum.TestSupport.csproj" />
     <ProjectReference Include="../Game/Messy.Game.csproj" />
     <!-- The baked content, to check it is what the YAML loads (decisions 115 and 119). -->
     <ProjectReference Include="../Content/Messy.Content.csproj" />

@@ -34,6 +34,7 @@
   <ItemGroup>
     <ProjectReference Include="../Loum.csproj" />
     <ProjectReference Include="../Tools/Loum.Analyzers/Loum.Analyzers.csproj" />
+    <ProjectReference Include="../Tools/Loum.TestSupport/Loum.TestSupport.csproj" />
     <!-- Loum.Generators: this assembly's LoumComponents.Register, from its component marks. -->
     <ProjectReference Include="../Tools/Loum.Generators/Loum.Generators.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

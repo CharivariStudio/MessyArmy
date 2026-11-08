@@ -13,7 +13,7 @@ namespace Loum.Generators.Components;
 
 /// <summary>
 /// Writes each assembly's <c>LoumComponents.Register(World)</c> from the structs marked [Fixed],
-/// [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259), through the door generated code
+/// [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), through the door generated code
 /// uses, <c>Loum.Ecs.ComponentRegistration</c> (decision 43). Components are registered in order of
 /// their full name, so every world gets the same ids whatever the order of the files. A mark that
 /// breaks a rule is an error on the struct, and the struct isn't registered. Each component's fields
@@ -28,6 +28,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     [
         ("Loum.Ecs.FixedAttribute", "Fixed"),
         ("Loum.Ecs.StateAttribute", "State"),
+        ("Loum.Ecs.DerivedAttribute", "Derived"),
         ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
@@ -38,7 +39,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         // One pipeline per mark: Roslyn finds attributed declarations by name without binding the
-        // rest of the code, then the six are put together.
+        // rest of the code, then the marks are put together.
         var found = Marks
             .Select(mark =>
                 context
@@ -252,7 +253,15 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             var only = marks[0];
             foreach (var problem in only.Problems)
                 output.ReportDiagnostic(Diagnostic.Create(ById[problem.Id], only.Place.ToLocation(), problem.Argument));
-            if (only.Problems.Items.IsEmpty)
+            // Decision 382: only the engine's passes rebuild one, so nothing would after a game's load.
+            var foreignDerived = only.Kind == "Derived" && !target.IsEngine;
+            if (foreignDerived)
+            {
+                output.ReportDiagnostic(
+                    Diagnostic.Create(Diagnostics.DerivedOutsideEngine, only.Place.ToLocation(), only.Display)
+                );
+            }
+            if (only.Problems.Items.IsEmpty && !foreignDerived)
                 registered.Add(only);
         }
 

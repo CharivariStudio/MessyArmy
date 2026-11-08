@@ -321,6 +321,19 @@ internal sealed class WhileService : ISystem, IPartJob
     /// </summary>
     internal void VisitEvery() => _visitAll = true;
 
+    /// <summary>
+    /// A rebuild's part (decision 382): each marked unit's own sums from the bits and stacks it holds,
+    /// the pass <see cref="Run"/> ends with. Nothing is evaluated: what an evaluation decides (a
+    /// unit's traits, its <c>while</c>s holding, what it last saw) is saved. A sim that never ran a
+    /// tick composes first what its types pass down, which the sums read.
+    /// </summary>
+    internal void Rebuild()
+    {
+        _types?.ComposeBeforeFirstTick(_world);
+        _workers.Run(_stats, _set, this);
+        AddStacks();
+    }
+
     public void Run(in Tick tick)
     {
         var spawned = _world.Spawned != _seen;

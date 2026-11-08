@@ -54,12 +54,12 @@
     },
     {
       Location: File0.cs: (2,29)-(2,37),
-      Message: TwoMarks has several marks, [Fixed], [State]: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259),
+      Message: TwoMarks has several marks, [Fixed], [State]: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382),
       Severity: Error,
       Descriptor: {
         Id: LOUM1001,
         Title: A component has one mark,
-        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259),
+        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382),
         Category: Loum.Components,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

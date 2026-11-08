@@ -16,11 +16,11 @@ namespace Loum.Core;
 /// <see cref="MoveToCurrentThread"/>, between ticks.
 /// </para>
 /// <para>
-/// One operation at a time too: <see cref="Add{T}"/>, <see cref="Step"/>,
+/// One operation at a time too: <see cref="Add{T}"/>, <see cref="Step"/>, <see cref="Rebuild"/>,
 /// <see cref="MoveToCurrentThread"/> and <see cref="Dispose"/> each claim the sim from idle with
 /// one atomic exchange and give it back when done, so none can start while another runs, from any
-/// thread. A system that throws mid-step leaves the tick half done: the sim is then faulted, and
-/// refuses everything but Dispose.
+/// thread. A system that throws mid-step leaves the tick half done, a rebuild that fails its columns
+/// half computed: the sim is then faulted, and refuses everything but Dispose.
 /// </para>
 /// <para>
 /// Dispose it: besides its world, a sim whose passes split holds worker threads (decision 183),
@@ -45,6 +45,9 @@ public sealed class Sim : IDisposable
     private readonly long _nextSimId = 1; // decision 139: never reused; a save will hold it, a spawn after the start moves it
     private ISystem[] _systems = []; // the game's, in Add order
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
+    private readonly StatsSystem _stats; // _after's first, every stat: a rebuild's too (decision 382)
+    private readonly WhileService _whiles; // _after's: a rebuild's sums
+    private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
@@ -56,6 +59,7 @@ public sealed class Sim : IDisposable
     private int _thread = Environment.CurrentManagedThreadId;
     private int _state = Idle;
     private long _faultedTick;
+    private bool _faultedRebuilding; // what faulted it, for what it says: a rebuild, not a system's tick
 
     /// <summary>
     /// A sim on the calling thread at tick 0, with none of the game's systems yet: the world with Loum's and the
@@ -137,9 +141,12 @@ public sealed class Sim : IDisposable
             var typeStats = _content.TypeStats is { } own
                 ? new TypeStats(own, _content.TypeSide!, _content.Companions, _content.GaugeInfos, stacks) // !: own stats and template values come with `shared`
                 : null;
+            _stats = new StatsSystem(_world, _content.StatKeys, marks, _workers, _content);
+            _whiles = whileService;
+            _typeStats = typeStats;
             _after =
             [
-                new StatsSystem(_world, _content.StatKeys, marks, _workers, _content),
+                _stats,
                 new ThresholdsSystem(
                     _world,
                     _content.GaugeInfos,
@@ -394,6 +401,43 @@ public sealed class Sim : IDisposable
         }
     }
 
+    /// <summary>
+    /// Computes the <see cref="ComponentKind.Derived"/> columns again from what a save holds
+    /// (decision 382; only the engine marks one, LOUM1006), with the passes a tick already has:
+    /// every unit marked, its own sums, then its stats, then the types' own stats. Between two
+    /// ticks, what a load runs. On the same data it leaves every saved column as it was, the
+    /// remainders among them, their periods being saved with them; but for a sim that has run no
+    /// tick, whose first composition of what its types pass down also writes what its next tick
+    /// spends (those bits flipped, those sums changed). While every unit is still marked its units
+    /// have computed nothing yet, so none is rebuilt: its first tick computes them, as it would
+    /// have. A unit spawned between two ticks, among others already computed, is computed here
+    /// rather than by the next tick's first pass.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal void Rebuild()
+    {
+        Claim();
+        try
+        {
+            if (_stats.MarkEvery())
+            {
+                _whiles.Rebuild();
+                _stats.Run(new Tick(Tick));
+            }
+            _typeStats?.Rebuild(_world);
+        }
+        catch
+        {
+            // Half the columns rebuilt: as a tick that threw, no replay matches this state.
+            _faultedTick = Tick;
+            _faultedRebuilding = true;
+            Volatile.Write(ref _state, Faulted);
+            throw;
+        }
+        Release();
+    }
+
     // A system's tick, in its own Tracy zone in the Profile build (decision 371), by its place in
     // Loum's systems or the game's.
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
@@ -569,11 +613,13 @@ public sealed class Sim : IDisposable
                 throw new ObjectDisposedException(nameof(Sim));
             case Faulted:
                 throw new InvalidOperationException(
-                    $"A system threw during tick {_faultedTick}: the sim's state is half a tick, and matches no replay. Dispose it and load a save."
+                    _faultedRebuilding
+                        ? $"A rebuild failed at tick {_faultedTick}: the sim's derived columns are half computed, and match no replay. Dispose it and load a save."
+                        : $"A system threw during tick {_faultedTick}: the sim's state is half a tick, and matches no replay. Dispose it and load a save."
                 );
             default:
                 throw new InvalidOperationException(
-                    "The sim is busy (Step, Add or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
+                    "The sim is busy (Step, Add, Rebuild or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
                 );
         }
     }

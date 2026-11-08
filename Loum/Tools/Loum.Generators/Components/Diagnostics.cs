@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoMarks = new(
         "LOUM1001",
         "A component has one mark",
-        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42 and 259)",
+        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -50,6 +50,15 @@ internal static class Diagnostics
         "LOUM1005",
         "A component is visible to its assembly",
         "{0} is private, protected or file-local: the generated registration can't name it; make it internal or public",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor DerivedOutsideEngine = new(
+        "LOUM1006",
+        "A [Derived] is the engine's",
+        "{0} is a [Derived] outside the engine: a save leaves it out and nothing would rebuild it, so it would load as zero (decision 382); mark it [State], which a save keeps",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

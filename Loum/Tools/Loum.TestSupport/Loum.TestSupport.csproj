@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What Loum's tests and a game's share for decision 382's test: it reads, zeroes and copies a
+       sim's columns, and runs its rebuild. Of what a game's tests reference, only it sees Loum's
+       internals, so the engine names no game (decision 43) and a game's tests get only its public
+       doors. For test projects only (CSharpRules A4). -->
+
+  <PropertyGroup>
+    <RootNamespace>Loum.TestSupport</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum.csproj" />
+  </ItemGroup>
+
+</Project>

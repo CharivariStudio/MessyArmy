@@ -108,6 +108,28 @@ internal sealed class StatsSystem : ISystem, IPartJob
             _marks.Whole = false;
     }
 
+    /// <summary>
+    /// Marks every unit with a stat not marked yet, counted as the threshold pass counts its own: the
+    /// first step of a rebuild (decision 382). False when there's none: every unit is still as its
+    /// spawn left it, its first computation still to come, or there's no unit.
+    /// </summary>
+    public bool MarkEvery()
+    {
+        var marked = 0L;
+        foreach (var chunk in _marked)
+        {
+            foreach (ref var mark in chunk.Field<StatsDirty>(0))
+            {
+                if (mark.Value)
+                    continue;
+                mark.Value = true;
+                marked++;
+            }
+        }
+        _marks.Count += marked;
+        return marked > 0;
+    }
+
     void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag], _statIndex[tag]);
 
     private void Recompute(Query.Chunk chunk, Entity stat, int index)

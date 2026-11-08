@@ -114,6 +114,7 @@ Messy/                             the repo, and the Godot project root (res://)
 │  ├─ Tools/
 │  │  ├─ Loum.Generators/          Roslyn: content, queries, components
 │  │  ├─ Loum.Analyzers/           the rules, plus BannedSymbols files
+│  │  ├─ Loum.TestSupport/         for tests only: a sim's columns, Loum's and a game's tests share (decision 382)
 │  │  └─ Coverage/                 Coverage.cs: the C# and native coverage report
 │  ├─ Native/                      loum_native, CMake presets
 │  │  ├─ Toolchain.props           the pinned clang, CMake and Ninja (URL + SHA-256)
@@ -4488,6 +4489,45 @@ back into C# everywhere.
   costs each load, s Q7 to measure at 1M units. Set aside: every `[State]`, rebuilt only if the
   content differs (a straight copy on the same build, but the rebuild runs rarely, and a patch fixing
   `StatsSystem` without touching the data would copy the old values back for good).
+  Built in s1, proven before any save exists: `[Derived]` (`ComponentKind.Derived`), and
+  `Sim.Rebuild`, internal until a load calls it: every unit marked, its own sums (the while
+  service's last pass, with the evaluation left out: what that decides is saved, and running it
+  would rewrite `SeenTraits` and evaluate a unit never placed), the stats pass over every stat, then
+  the types' own stats. Its test keeps the columns, zeroes the derived ones, rebuilds and compares
+  every column, saved ones too, on `Messy/Data` and on test data reaching every source of a
+  modifier, at many ticks, at 1 and 4 threads; the run then goes on as one never rebuilt, and a new
+  sim given only the saved columns rebuilds the same. The test reaches a sim's columns, its rebuild
+  and its split constructor through `Loum.TestSupport`, a test-only assembly with
+  `InternalsVisibleTo` from `Loum`: the engine names no game (decision 43), and a game's tests get
+  only that assembly's public doors. A `[Derived]` outside the engine is `LOUM1006`, an error on its
+  struct. With `StatEvery` zeroed each remainder goes back to its phase, and a type's stat gained in
+  play back to its start, so it stays saved; a data fix changing a period keeps each remainder's
+  place, tested from a period of 3 to one of 7, and a value is kept within new limits as it is in
+  play. A type's stat it doesn't hold now sleeps: its
+  derived columns aren't rebuilt, stale since it was lost and read by nothing until it starts again,
+  when they're computed whole. A unit spawned between two ticks, which nothing does yet, is computed
+  by the rebuild rather than by the next tick's first pass, the same but for a game's system reading
+  it before then; a sim with every unit still marked has computed nothing, and rebuilds nothing.
+
+  | Component | Mark | Why |
+  |---|---|---|
+  | `StatValue`, `StatAcc` | `[State]` | play's: the value, and how far through its cycle |
+  | `StatEvery` | `[State]` | the period `StatAcc` counts in, and 0 for "never computed", "not started" on a companion |
+  | `StatQ`, `StatR`, `StatMin`, `StatMax`, `StatFlat`, `StatPercent` | `[Derived]` | the base, the chain's modifiers, what the type passes down and `OwnMods` |
+  | `OwnMods` | `[Derived]` | the unit's `Traits`, `WhileHolds` and `Stacks`, and what its type passes down (decision 175) |
+  | `StatsDirty` | `[State]`, unsure | between ticks only a unit never computed holds it, which `StatEvery` says too today; one byte a unit, and a unit still marked at a save is the continuation test's |
+  | `SimId` | `[State]` | given at spawn, never reused: nothing to compute it from |
+  | `GaugeZone` | `[State]` | history: a zone with a margin depends on how it was reached |
+  | `TemplateAverage` | `[State]` | its zone is history; its value and count, taken again each tick, are read before that |
+  | `Stacks` | `[Sparse]`, saved | how many times effects added a trait: no other source |
+  | `Traits`, `SeenTraits`, `WhileHolds`, `EffectTraits` | `[State]` | history, as this decision says: thresholds with margins, and an evaluation only on what flipped |
+  | `StartedStats` | `[State]` | the edge a linked stat starts on: wrong, it overwrites a value with its start |
+  | `TemplateTraits` | `[SharedFixed]`, was `[SharedState]` | from the data, written once at the build; play changes a companion's `LiveTraits` instead |
+  | `LiveTraits`, `TypeHolds` | `[State]` | what a type's `while`s hold: two feeding each other settle by history |
+  | `TypeThresholds` | `[State]` | history: each threshold's margin kept by its bit |
+  | `TypeEffectTraits`, `RemovedTraits` | `[State]` | what effects gave and took: no other source |
+  | `TemplateView`, `PassedTraits`, `PassedMods` | `[State]`, unsure | composed from the rest each tick, so derived in truth, but a few dozen entities' words save nothing, and a new sim's first composition marks every bit flipped: left for s3's round trip to look at |
+  | `Limits`, `OwnPrefab`, `TypeOwnStats` | `[SharedFixed]`, `[SharedFixed]`, `[Tag]` | from the data, unchanged |
 - **A save is captured on the sim's thread and written off it, and a load makes a new sim** (decided
   2026-11-08, decision 383; s Q5). The runner calls it between two `Step()`s; it isn't a command,
   changing nothing in the sim. `SaveData capture = sim.Capture();` copies the columns, refused during
@@ -5886,7 +5926,7 @@ Three levels, from the most reliable to the least:
 | never order or save by Flecs id | type system: `Entity` isn't comparable; analyzer: its raw id is only accessible inside the `Loum.Ecs` namespace | full |
 | `unsafe` code and native imports only in the binding | test (decision 56): `unsafe`, pointers, `fixed`, `&x` and memory-reinterpreting APIs only in `Loum/Interop/ChunkMemory.cs` (`UnsafeSurfaceTests`); every import checked against its header (`NativeSignatureTests`); analyzer, planned: `[LibraryImport]` only inside `Loum.Interop` | full |
 | all state in Flecs components | analyzer: no mutable `static`; systems only hold `readonly` fields of allowed types (queries, ids); no C# `event` or delegate-typed fields | near-full |
-| components without floats or references | `where T : unmanaged`, plus an analyzer on `[Fixed]` / `[State]` struct fields (integers, `Entity`, fixed sizes) | full |
+| components without floats or references | `where T : unmanaged`, plus an analyzer on `[Fixed]` / `[State]` / `[Derived]` struct fields (integers, `Entity`, fixed sizes) | full |
 | no strings at runtime | analyzer: string literals passed to def lookups, "use `Messy.Content`" | full for literals |
 | no integer overflow | `<CheckForOverflowUnderflow>` in debug builds | runtime, in tests |
 | block-based engine services | analyzer heuristic: `entity.Get<T>()` inside a loop over a `chunk`, "use `chunk.Field`" | partial |
@@ -5897,7 +5937,7 @@ Three levels, from the most reliable to the least:
 | structural changes only queued | type system: the immediate structural API is `internal` to `Loum` | full |
 | destroys only in the reaper step | type system: the raw `Destruct` is `internal` to `Loum`; analyzer: cleanup policies only in `Loum.Ecs` | full |
 | engine-owned components (`Position`) written only by `Loum.Core` | type system: read-only properties, `internal` constructor; analyzer: no whole-value write outside `Loum` | full |
-| every component is marked (decision 42 says which are saved) | analyzer: a struct used as a component must carry `[Fixed]`, `[State]`, `[SharedFixed]`, `[SharedState]` or `[Tag]` | full |
+| every component is marked (decisions 42 and 382 say which are saved) | analyzer: a struct used as a component must carry `[Fixed]`, `[State]`, `[Derived]`, `[SharedFixed]`, `[SharedState]` or `[Tag]` | full |
 | `SimId` is never a bare integer | type system: `SimId` is a struct wrapping an `int64` | full |
 
 ### The binding (the `Loum.Ecs` namespace, checked with the sim's profile)

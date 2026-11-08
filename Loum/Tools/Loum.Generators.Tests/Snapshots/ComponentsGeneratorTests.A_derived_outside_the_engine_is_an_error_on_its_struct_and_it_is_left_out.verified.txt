@@ -1,0 +1,17 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (2,24)-(2,32),
+      Message: NeedRate is a [Derived] outside the engine: a save leaves it out and nothing would rebuild it, so it would load as zero (decision 382); mark it [State], which a save keeps,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1006,
+        Title: A [Derived] is the engine's,
+        MessageFormat: {0} is a [Derived] outside the engine: a save leaves it out and nothing would rebuild it, so it would load as zero (decision 382); mark it [State], which a save keeps,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

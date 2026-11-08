@@ -3,7 +3,7 @@ using Loum.Interop;
 
 namespace Loum.Tests.Ecs;
 
-// Marked components of the test assembly, one of each kind plus a record struct and a nested one:
+// Marked components of the test assembly, one of each of decision 42's kinds plus a record struct and a nested one:
 // Loum.Generators registers them in Loum.Tests.LoumComponents.Register (decisions 42 and 43).
 [Fixed]
 public struct Speed

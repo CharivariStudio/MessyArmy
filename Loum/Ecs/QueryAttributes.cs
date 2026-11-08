@@ -34,7 +34,7 @@ public sealed class ReadAttribute<T> : Attribute
     public string? Name { get; init; }
 }
 
-/// <summary>A term whose component the system writes: a <c>Span</c> of a [State] only (decision 42).</summary>
+/// <summary>A term whose component the system writes: a <c>Span</c> of a [State] or a [Derived] only (decisions 42 and 382).</summary>
 [AttributeUsage(AttributeTargets.Struct, AllowMultiple = true, Inherited = false)]
 public sealed class WriteAttribute<T> : Attribute
     where T : unmanaged

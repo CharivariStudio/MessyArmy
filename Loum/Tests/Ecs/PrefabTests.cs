@@ -213,9 +213,24 @@ public class PrefabTests
         );
 
         Assert.StartsWith("2 instances need 2 values of Speed, not 1", count.Message);
-        Assert.Contains("isn't a [State] or a [Fixed]", shared.Message);
-        Assert.Contains("isn't a [State] or a [Fixed]", tag.Message);
+        Assert.Contains("isn't a [State], a [Derived] or a [Fixed]", shared.Message);
+        Assert.Contains("isn't a [State], a [Derived] or a [Fixed]", tag.Message);
         Assert.Equal(units, new Entity[2]); // nothing spawned
+    }
+
+    [Fact]
+    public void A_spawn_gives_each_instance_its_own_value_of_a_derived_component()
+    {
+        using var world = new World();
+        Loum.LoumComponents.Register(world); // only the engine marks one (LOUM1006)
+        var goblin = world.CreatePrefab("units::goblin");
+        var units = new Entity[2];
+
+        world.Spawn(goblin, units, [new StatQ { Value = 3 }, new StatQ { Value = 4 }]);
+
+        Assert.Equal(ComponentKind.Derived, world.KindOf<StatQ>());
+        Assert.Equal(3, world.Get<StatQ>(units[0]).Value);
+        Assert.Equal(4, world.Get<StatQ>(units[1]).Value);
     }
 
     [Fact]

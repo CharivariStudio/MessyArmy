@@ -33,6 +33,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
     [
         ("Loum.Ecs.FixedAttribute", "Fixed"),
         ("Loum.Ecs.StateAttribute", "State"),
+        ("Loum.Ecs.DerivedAttribute", "Derived"),
         ("Loum.Ecs.SharedFixedAttribute", "SharedFixed"),
         ("Loum.Ecs.SharedStateAttribute", "SharedState"),
         ("Loum.Ecs.TagAttribute", "Tag"),
@@ -192,7 +193,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
                 problems.Add(new Problem(Diagnostics.SparseTerm.Id, name, componentName));
             if (stat && (op is not (Op.Read or Op.Write) || optional || target == null))
                 problems.Add(new Problem(Diagnostics.StatTerm.Id, name));
-            if (op == Op.Write && kind is not (null or "State" or "Stat" or "Sparse"))
+            if (op == Op.Write && kind is not (null or "State" or "Derived" or "Stat" or "Sparse"))
                 problems.Add(new Problem(Diagnostics.WriteNotState.Id, name, componentName, kind));
             if (op is Op.Read or Op.Write && kind == "Tag")
                 problems.Add(new Problem(Diagnostics.ReadsTag.Id, name, componentName));

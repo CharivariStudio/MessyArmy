@@ -26,6 +26,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Loum.Tests" />
     <InternalsVisibleTo Include="Loum.Benchmarks" />
+    <!-- Decision 382's columns, for a game's tests too, through an assembly naming no game (decision 43). -->
+    <InternalsVisibleTo Include="Loum.TestSupport" />
   </ItemGroup>
 
   <!-- LoumStatus and Native's LOUM_* constants, written from the headers before compilation (decision 60). -->

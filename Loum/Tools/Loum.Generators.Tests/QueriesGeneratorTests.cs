@@ -12,6 +12,7 @@ public class QueriesGeneratorTests
         using Loum.Ecs;
         namespace Game.Rules;
         [State] public struct NeedValue { public long Value; }
+        [Derived] public struct NeedRate { public long Value; }
         [SharedFixed] public struct NeedLimits { public long Min, Max; }
         [Fixed] public struct Speed { public long Value; }
         [SharedState] public struct Morale { public long Bonus; }
@@ -30,6 +31,10 @@ public class QueriesGeneratorTests
             namespace Game.Rules;
             [Write<NeedValue>("$need"), Read<NeedLimits>("$need")]
             public readonly partial struct NeedsQuery;
+
+            // Decision 382: a [Derived] is written as a [State] is.
+            [Write<NeedRate>, Read<NeedRate>("food", Name = "FoodRate")]
+            public readonly partial struct RatesQuery;
 
             [Read<Speed>, Read<Morale>(Optional = true), Read<NeedValue>("food", Name = "Food", Optional = true),
              With<Asleep>, Without<NeedValue>("thirst")]
@@ -60,7 +65,7 @@ public class QueriesGeneratorTests
     public void The_generated_queries_compile()
     {
         var (files, problems) = Generate.CompileWithOutput(new QueriesGenerator(), Accepted);
-        Assert.Equal(5, files);
+        Assert.Equal(6, files);
         Assert.Empty(problems);
     }
 

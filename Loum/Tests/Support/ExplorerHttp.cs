@@ -50,15 +50,23 @@ internal static class ExplorerHttp
     /// <summary>
     /// Sends <paramref name="method"/> <paramref name="path"/> to 127.0.0.1:<paramref name="port"/>,
     /// calling <paramref name="answer"/> until its reply comes. The server starts listening on its
-    /// own thread, so a connection refused at first is tried again, for a few seconds.
+    /// own thread, so a connection refused at first is tried again, for a few seconds. A request
+    /// left unanswered past the timeout of <paramref name="client"/> (10 s by default) throws
+    /// <see cref="TimeoutException"/>.
     /// </summary>
-    public static (HttpStatusCode Code, string Body) Send(int port, HttpMethod method, string path, Action answer)
+    public static (HttpStatusCode Code, string Body) Send(
+        int port,
+        HttpMethod method,
+        string path,
+        Action answer,
+        HttpClient? client = null
+    )
     {
         var clock = Stopwatch.StartNew();
         while (true)
         {
             using var request = new HttpRequestMessage(method, $"http://127.0.0.1:{port}{path}");
-            var sent = Client.SendAsync(request);
+            var sent = (client ?? Client).SendAsync(request);
             while (!sent.IsCompleted)
             {
                 answer();
@@ -69,6 +77,9 @@ internal static class ExplorerHttp
                 using var response = sent.Result;
                 return (response.StatusCode, response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
             }
+            // The client's timeout, the only thing here that cancels: a canceled task holds no exception.
+            if (sent.IsCanceled)
+                throw new TimeoutException($"{method} {path}: no answer after {clock.ElapsedMilliseconds} ms");
             if (clock.Elapsed > TimeSpan.FromSeconds(5))
                 throw sent.Exception!.InnerException!; // !: a faulted send holds its exception
             Thread.Sleep(20); // not listening yet

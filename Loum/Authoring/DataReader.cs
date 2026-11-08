@@ -91,7 +91,8 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
         return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
 
-        static bool Own(string key) => key == DataReader.Look || key == TraitEntry.FieldName(nameof(TraitEntry.Stacks));
+        static bool Own(string key) =>
+            key is DataReader.Look or DataReader.LookSchema || key == TraitEntry.FieldName(nameof(TraitEntry.Stacks));
     }
 
     public override void RunCheck(int index, DataCheck check) =>

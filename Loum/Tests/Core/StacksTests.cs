@@ -596,15 +596,30 @@ public sealed class StacksTests
     private static DataLoad Loaded(string text) =>
         GameData.Load([("data.yaml", text)], LoumGame.Definition, Path.Combine(Path.GetTempPath(), "loum-no-assets"));
 
-    [Fact]
-    public void A_traits_cap_is_a_whole_number_of_at_least_one()
+    [Theory]
+    [InlineData("0")]
+    // What the sim's caps hold, an int: 2^32 + 1 would be a cap of 1, 2^31 a negative one.
+    [InlineData("2147483648")]
+    [InlineData("4294967297")]
+    public void A_traits_cap_is_a_whole_number_of_at_least_one_and_at_most_an_ints(string cap)
     {
-        var load = Loaded(Written(("SCARRED ", "stacks: 0, ")));
+        var load = Loaded(Written(("SCARRED ", $"stacks: {cap}, ")));
 
         Assert.Contains(
             load.Diagnostics,
             static d => d.Severity == Severity.Error && d.Message.Contains("stacks", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public void The_largest_cap_an_int_holds_is_kept()
+    {
+        var loaded = Load(
+            ("SCARRED ", "stacks: 2147483647, "),
+            (" GRUNT ", ", on_poke: [ add: { traits: [ scarred ] } ] ")
+        );
+
+        Assert.Equal(int.MaxValue, loaded.TraitCap(loaded.Find<TraitEntry>("scarred").Index));
     }
 
     [Fact]

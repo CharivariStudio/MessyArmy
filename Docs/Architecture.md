@@ -4622,6 +4622,16 @@ back into C# everywhere.
   right after a load and after each of the next ticks. Set aside: only read bits in `SeenTraits` (a
   change to normal play, a full visit on every load, and the other two columns still to fix) and
   leaving them out of the checksum (blind to a real bug in those columns).
+- **A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
+  decision 387; s3 Q2; corrects decision 376's "which the generator already emits for the Explorer").
+  The generator writes a second list for every saved component, independent of what Flecs' reflection
+  takes, so a field named in the game's language, `int Santé`, is saved by name like any other even
+  though the Explorer can't show it. A saved component the list can't describe, a pointer, an explicit
+  layout, or for now a fixed buffer, is a compile error on the struct, and a fixed buffer can be added
+  when a game wants one. So every saved component follows decision 376's rule, a field added or
+  removed loading, and none is found missing after a player's load. Set aside: raw bytes with a hash of
+  the layout as the fallback (two ways to load a column, the raw one rarely tested, and that rule not
+  holding for them) and leaving such a component out of the save (lost after a load, silently).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

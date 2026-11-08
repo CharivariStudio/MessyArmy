@@ -572,6 +572,38 @@ public sealed class HooksTests
         }
     }
 
+    [Theory]
+    [InlineData(", modifiers: [ { stat: calm.value, flat: 15 } ] ")]
+    [InlineData(", include: [ soothing ] ")]
+    public void What_a_type_passes_down_from_load_counts_from_the_first_tick_so_no_hook_fires_for_a_zone_never_entered(
+        string orc
+    )
+    {
+        // Decisions 332 and 333: orc's static line, or a trait's, has its grunts' calm at 45: tense
+        // from the start, never raging as their 30 alone would be. Whatever a zone's hook gives
+        // on its first tick (decision 339) stays.
+        var data = Load(
+            (" ORC ", orc),
+            (" GRUNT ", ", on_enter_raging: [ add: { stat: grit.value, amount: 10 } ] "),
+            ("    fiery:", "    soothing: { modifiers: [ { stat: calm.value, flat: 15 } ] }\n    fiery:")
+        );
+        using var sim = New(data);
+        var calm = sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")));
+
+        sim.Step();
+
+        Assert.All(
+            Units(sim, data, "grunt"),
+            unit =>
+                Assert.Equal(
+                    (4_500, 1),
+                    (sim.World.GetStat(unit, Stat(sim, data, "calm")).Value, sim.World.Get<GaugeZone>(unit, calm).Index)
+                )
+        );
+        sim.Step();
+        Assert.All(Grits(sim, data, "grunt"), static grit => Assert.Equal(2_000, grit));
+    }
+
     [Fact]
     public void Baked_content_builds_every_form_of_hook_the_yaml_does()
     {

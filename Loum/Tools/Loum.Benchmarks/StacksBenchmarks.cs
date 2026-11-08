@@ -8,9 +8,12 @@ namespace Loum.Benchmarks;
 /// Units holding a trait effects stacked (decisions 351 and 353), each changing zone every two
 /// seconds, 2.5 % of them a tick: every one marked has its stat's sums counted whole on the sim's
 /// thread. <see cref="Stacks"/> is how many each has: past the first, its sums are written again
-/// too. Must report 0 bytes allocated. At 1 and 4 threads (decision 182).
+/// too. Must report 0 bytes allocated. At 1 and 4 threads (decision 182). A new sim for each
+/// iteration of 200 ticks: its stat crosses all its zones in about 360, and past them nothing turns
+/// over, so a run left going would time ticks with none of this work.
 /// </summary>
 [MemoryDiagnoser]
+[InvocationCount(200, 1)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage(
     "Design",
     "CA1001",
@@ -18,7 +21,7 @@ namespace Loum.Benchmarks;
 )]
 public class StacksBenchmarks
 {
-    private Sim _sim = null!; // set by [GlobalSetup] before any benchmark runs
+    private Sim _sim = null!; // set by [IterationSetup] before each iteration
 
     [Params(100_000, 400_000)]
     public int Count { get; set; }
@@ -29,7 +32,7 @@ public class StacksBenchmarks
     [Params(1, 3)]
     public int Stacks { get; set; }
 
-    [GlobalSetup]
+    [IterationSetup]
     public void Setup()
     {
         var zones = ValueEnumerable
@@ -66,7 +69,7 @@ public class StacksBenchmarks
             _sim.Step(); // past the stacks' adding, its buffers grown
     }
 
-    [GlobalCleanup]
+    [IterationCleanup]
     public void Cleanup() => _sim.Dispose();
 
     /// <summary>A tick of the units' zones turning over.</summary>

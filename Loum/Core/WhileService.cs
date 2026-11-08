@@ -241,7 +241,6 @@ internal sealed class WhileService : ISystem, IPartJob
             _stacked[w] = [];
             _stackedWords[w] = [];
         }
-        if (_stacks is not null) { }
         _masks = new ulong[workers.Count][];
         _alone = new ulong[workers.Count][];
         for (var w = 0; w < workers.Count; w++)

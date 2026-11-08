@@ -226,6 +226,22 @@ public sealed class LanguageServerTests : IDisposable
     }
 
     [Fact]
+    public void A_stat_with_zones_in_a_zones_own_block_is_published_at_its_range_not_as_the_loader_failing()
+    {
+        Open(
+            Valid
+                + "\ntraits:\n  types:\n    calm: { stats: { value: { start: 0, zones: { a: { from: 0, stats: { value: { start: 0, zones: { b: 0 } } } } } } } }\n"
+        );
+
+        var messages = Published().AsValueEnumerable().Select(static d => (string?)d!["message"]).ToArray();
+
+        Assert.Contains(
+            "`a.value`'s zone `b` has no trait: a zone is written with its trait (decision 180).",
+            messages
+        );
+    }
+
+    [Fact]
     public void What_has_no_code_yet_is_published_as_information_with_its_subject()
     {
         Open(Valid.Replace("brute: { traits: {} }", "brute: { traits: { fly: {} } }", StringComparison.Ordinal));

@@ -4356,9 +4356,10 @@ back into C# everywhere.
   until someone reads it and says which it is, added as it is, a rename with an alias for the old
   name, or a meaning changed, bumped with its migration. It sees only fields that changed, so a
   meaning changed under the same fields rests on the bump, with golden saves behind it. A **build
-  stamp** in the header, the build's id and the content's hash: a strict load refuses a mismatch
-  (lockstep rejoin, desync dumps, replays, which only reproduce on the same build), a tolerant one
-  accepts it (players' saves). The identity tests need none of this, only determinism and the
+  stamp** in the header, the build's id, our content's hash and data version, and each mod's id,
+  hash and data version in load order (decisions 82 and 379): a strict load refuses a mismatch
+  (lockstep rejoin, desync dumps, replays, which only reproduce on the same build and mods), a
+  tolerant one accepts it and reports the differences (players' saves). The identity tests need none of this, only determinism and the
   `SimId` order: a round trip (save, load, save: two files byte-identical; blind to what the save
   forgot) and the continuation test ("Save and load"). Set aside: a version number with migrations
   alone (a migration for every layout change, even a field added) and the same build only (every
@@ -4379,14 +4380,39 @@ back into C# everywhere.
   `calm` would load a raging goblin as calm, with no error. The header lists each component's bits
   by name. Lists that match are a straight copy; otherwise each unit's bits are moved by name, about
   0.1 s at 1M units (estimated), on that load only. A bit gone is dropped and named in the load's
-  report. A bit new to the data loads as 0, and the next tick sets it if it holds, as for any unit
+  report. Names carry their owner, `shaman_mod:units.shaman` with ours unprefixed, as art paths mark
+  `messy:` (decision 102), so the report can say why a bit is gone, however mods end up combining;
+  any change in the mod list moves bits, so with mods the move is routine. A bit new to the data loads as 0, and the next tick sets it if it holds, as for any unit
   crossing it, so an `on enter` can fire then for a unit already past the line. Hidden bits get
   stable names, since `threshold_3` (decision 360) is only a position: a threshold by its stat and
   value, a `while` by its owner and condition, a modifier line by its owner and place in it, so a
   change from `+5` to `+6` keeps it on old units and the fix reaches old saves. Set aside: each
   unit's set bits as a list of keys (rebuilt on every load, and lists in a column format) and bit
   numbers that never move (an append-only table the build rewrites, which parallel branches would
-  conflict on, and a deleted trait's hole in every unit for good).
+  conflict on, a deleted trait's hole in every unit for good, and no one table across every mix of
+  mods).
+- **A key renamed in the data is a line in a log by data version** (decided 2026-11-08, decision
+  379; s Q3b, with the 376 and 378 notes on mods). A key means one thing at a given version:
+  `grunt` renamed `brute` in version 3 and a new, different `grunt` in version 5 make a saved
+  `grunt` the `brute` from a version 2 save and the new unit from a version 6 one. `renames.yaml`,
+  beside the data, holds one table per data version: `3: { units.grunt: units.brute }`, then
+  `5: { units.brute: units.ogre, units.peon: ~ }`, `~` being gone on purpose. A load applies each
+  version after the save's, in order, each table at once, so `a` to `b` and `b` to `c` in one
+  release is right; a trait's rename carries its stats. The **data version** is a plain integer,
+  not the version players see, one for our content and one per mod, bumped by the release step and
+  in the save's header from the first save. The release step also writes `released_keys`, every key
+  of that release; any build whose saves matter, a playtest included, runs it. `check` compares
+  them, as data warnings (Debug lists them, a Release build fails): a released key gone with no
+  line in the log gets the line to paste, and a line for a key that wasn't released gets "no
+  released save can hold it". So before the first release the log is empty and renames are free,
+  and after it the log grows only with real renames of released keys. A mod has its own log and
+  version, about its own keys only (an id of ours in a mod stays an error, decision 83), and no
+  `released_keys`, so no guard. Golden saves use small test data of their own, so a rename in
+  `GD.yaml` doesn't touch them. Reading the log is its own issue, once load works and before mods
+  or a first release ship. Set aside: `was:` on the entry, plain (it can't say which version a key
+  meant, so it maps a reused key wrongly or forbids reusing it) and with a version (a map on each
+  renamed entry, the history scattered over them); and no word until the first release (mod
+  authors rename on their own schedule).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -5652,7 +5678,7 @@ runs. Expensive questions (a path preview across the map) go as requests answere
 ## Save and load
 
 - A save is taken **between two ticks**, when the state is clean (`while` grants refreshed). It
-  holds the `GD.yaml` version, the tick, every component's state in `SimId` order, every
+  holds the data versions (decision 379), the tick, every component's state in `SimId` order, every
   `SimRandom` stream, and the sim's events (decision 162): each kind's last tick of events, which
   readers running before their publisher still have to read, and each reader's place, keyed by
   its system's type as streams are. The snapshot is not a save.

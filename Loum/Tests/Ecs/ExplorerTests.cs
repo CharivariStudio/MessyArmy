@@ -126,6 +126,7 @@ public sealed class ExplorerTests
     [InlineData("/query?expr=x&limit=-1")]
     [InlineData("/query?expr=x&offset=-1")]
     [InlineData("/query?expr=x&limit=%2D1")]
+    [InlineData("/query?expr=x&limit=1234567890")] // past what atoi can take
     [InlineData("/query?expr=x&limit=99999999999")]
     [InlineData("/query?expr=x&limit=")]
     public void A_get_of_anything_but_what_reads_is_not_found_and_the_world_serves_on(string path)
@@ -168,7 +169,16 @@ public sealed class ExplorerTests
             );
         }
 
-        foreach (var read in new[] { named, $"{named}&limit=5&offset=0", $"{named}&limit=0", $"{named}&varsity=x" })
+        foreach (
+            var read in new[]
+            {
+                named,
+                $"{named}&limit=5&offset=0",
+                $"{named}&limit=0",
+                $"{named}&limit=999999999",
+                $"{named}&varsity=x",
+            }
+        )
         {
             Assert.Contains(
                 "\"results\"",

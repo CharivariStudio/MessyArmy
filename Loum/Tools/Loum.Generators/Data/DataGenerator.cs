@@ -909,6 +909,25 @@ public sealed class DataGenerator : IIncrementalGenerator
                 shared.Add(declaration);
             }
         }
+        // Each mark writes its struct's shape under the struct's name: one struct, one shape, as a
+        // component has one mark (LOUM1001). An event's only listed.
+        var sameStructs = ordered
+            .Where(d => d.Problems.Items.IsEmpty && d.Kind != Mark.Event)
+            .GroupBy(d => d.FullName)
+            .Where(g => g.Count() > 1);
+        foreach (var same in sameStructs)
+        {
+            var marks = same.ToList();
+            output.ReportDiagnostic(
+                Diagnostic.Create(
+                    Diagnostics.TwoMarks,
+                    marks[0].Place.ToLocation(),
+                    marks[0].FullName.Replace("global::", ""),
+                    string.Join(", ", marks.Select(d => $"[{d.Kind}Data]"))
+                )
+            );
+            shared.UnionWith(marks);
+        }
         foreach (var declaration in ordered)
         {
             foreach (var problem in declaration.Problems)

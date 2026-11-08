@@ -51,3 +51,4 @@ LOUM1228 | Loum.Data | Error | An effect's fields leave scope and chance to Loum
 LOUM1229 | Loum.Data | Error | A hook's event implements IHookEvent
 LOUM1230 | Loum.Data | Error | A game's event isn't named as a zone's
 LOUM1231 | Loum.Data | Error | A hook's event is unmanaged
+LOUM1232 | Loum.Data | Error | A data struct has one mark

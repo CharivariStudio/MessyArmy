@@ -70,7 +70,7 @@ public sealed class SparseComponentTests
     }
 
     [Fact]
-    public void A_sparse_pair_is_read_in_one_call_when_there_and_refused_on_a_dead_entity()
+    public void A_sparse_pair_is_read_when_there_and_refused_on_a_dead_entity()
     {
         using var world = NewWorld();
         var source = world.CreateEntity();

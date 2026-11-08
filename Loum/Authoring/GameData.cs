@@ -985,7 +985,9 @@ public sealed class GameData
         }
 
         static bool Adds(Hook hook) =>
-            hook.Effects.AsValueEnumerable().Any(static effect => effect.TraitsAdded is not null);
+            hook
+                .Effects.AsValueEnumerable()
+                .Any(static effect => effect.TraitsAdded is not null || effect is Effect<AddModifier>);
     }
 
     /// <summary>For built data: each zone hook names a zone (decision 339), as the loader's resolving makes sure.</summary>

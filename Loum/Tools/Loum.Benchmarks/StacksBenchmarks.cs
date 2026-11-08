@@ -5,9 +5,9 @@ using Loum.Core;
 namespace Loum.Benchmarks;
 
 /// <summary>
-/// Units holding a trait effects stacked (decisions 351 and 353), each changing zone every two
-/// seconds, 2.5 % of them a tick: every one marked has its stat's sums counted whole on the sim's
-/// thread. <see cref="Stacks"/> is how many each has: past the first, its sums are written again
+/// Units holding a trait effects stacked (decisions 351 and 353), all changing zone on the same
+/// tick, one tick in 40: every one marked has its stat's sums counted whole on the sim's thread, so
+/// an iteration is 5 such ticks among 195 quiet ones, and its mean hides that spike. <see cref="Stacks"/> is how many each has: past the first, its sums are written again
 /// too. Must report 0 bytes allocated. At 1 and 4 threads (decision 182). A new sim for each
 /// iteration of 200 ticks: its stat crosses all its zones in about 360, and past them nothing turns
 /// over, so a run left going would time ticks with none of this work.

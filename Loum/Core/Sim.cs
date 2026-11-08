@@ -407,9 +407,9 @@ public sealed class Sim : IDisposable
     /// (decision 382; only the engine marks one, LOUM1006), with the passes a tick already has:
     /// every unit marked, its own sums, then its stats, then the types' own stats. Between two
     /// ticks, what a load runs. On the same data it leaves every saved column as it was, the
-    /// remainders among them, their periods being saved with them; but for a sim that has run no
-    /// tick, whose first composition of what its types pass down also writes what its next tick
-    /// spends (those bits flipped, those sums changed). While every unit is still marked its units
+    /// remainders among them, their periods being saved with them. A sim composes what its types
+    /// pass down as it's built (<c>PassFromLoad</c>), so a rebuild's composing is its second, its sums
+    /// flagged as changed only where they differ from the ones it was built with. While every unit is still marked its units
     /// have computed nothing yet, so none is rebuilt: its first tick computes them, as it would
     /// have. A unit spawned between two ticks, among others already computed, is computed here
     /// rather than by the next tick's first pass.

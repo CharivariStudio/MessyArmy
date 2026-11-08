@@ -151,6 +151,7 @@ public sealed class GaugesTests
                 d.Message == "`a.value`'s zone `b` has no trait: a zone is written with its trait (decision 180)."
         );
         Assert.Equal("data.yaml", noTrait.Range.File); // every error has a place: `check` and an editor show it there
+        Assert.Equal(Units.Split('\n').Length + 4, noTrait.Range.Line); // `calm`'s line, the last of what's added
         Assert.All(load.Diagnostics, static d => Assert.Equal("data.yaml", d.Range.File));
     }
 

@@ -233,12 +233,20 @@ public sealed class LanguageServerTests : IDisposable
                 + "\ntraits:\n  types:\n    calm: { stats: { value: { start: 0, zones: { a: { from: 0, stats: { value: { start: 0, zones: { b: 0 } } } } } } } }\n"
         );
 
-        var messages = Published().AsValueEnumerable().Select(static d => (string?)d!["message"]).ToArray();
+        var published = Published();
+        var messages = published.AsValueEnumerable().Select(static d => (string?)d!["message"]).ToArray(); // !: each is a diagnostic
 
         Assert.Contains(
             "`a.value`'s zone `b` has no trait: a zone is written with its trait (decision 180).",
             messages
         );
+        var zone = published[
+            Array.IndexOf(
+                messages,
+                "`a.value`'s zone `b` has no trait: a zone is written with its trait (decision 180)."
+            )
+        ];
+        Assert.Equal(Valid.Split('\n').Length + 2, (int?)zone!["range"]!["start"]!["line"]); // !: a diagnostic has its range
     }
 
     [Fact]

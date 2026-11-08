@@ -67,7 +67,7 @@ public class GeneratedComponentsTests
 {
 #if LOUM_EXPLORER
     [Fact]
-    public void A_field_whose_name_reflection_refuses_leaves_the_world_describable_and_able_to_serve()
+    public void A_field_whose_name_reflection_refuses_leaves_the_world_describable()
     {
         using var world = NewWorld();
 

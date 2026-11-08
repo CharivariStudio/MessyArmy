@@ -320,7 +320,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// A rebuild's part (decision 382): each marked unit's own sums from the bits and stacks it holds,
     /// the pass <see cref="Run"/> ends with. Nothing is evaluated: what an evaluation decides (a
     /// unit's traits, its <c>while</c>s holding, what it last saw) is saved. A sim that never ran a
-    /// tick composes first what its types pass down, which the sums read.
+    /// tick composes again what its types pass down, which the sums read.
     /// </summary>
     internal void Rebuild()
     {

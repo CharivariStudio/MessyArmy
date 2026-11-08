@@ -465,7 +465,7 @@ internal sealed class TypeWhiles
     internal bool HeldOtherwise(World world, int c, int trait) =>
         _data.HeldOtherwise(world, _companions, c, trait, _removed, _holds);
 
-    /// <summary>The place among the companions of <paramref name="companion"/>, -1 for none: a few dozen, looked at in turn.</summary>
+    /// <summary>The place among the companions of <paramref name="companion"/>, -1 for none, reading only what the build fixed, so a worker may call it: a few dozen, looked at in turn.</summary>
     internal int PlaceOf(Entity companion)
     {
         for (var c = 0; c < _data.Companions.Length; c++)

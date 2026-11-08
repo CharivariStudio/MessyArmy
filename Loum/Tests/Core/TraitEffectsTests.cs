@@ -546,6 +546,23 @@ public sealed class TraitEffectsTests
     }
 
     [Fact]
+    public void A_hook_left_out_with_only_a_scoped_modifier_gives_the_types_nothing()
+    {
+        // Decision 345: `riot` comes only from a `while` needing `raging`, so its hook on entering it never
+        // fires: left out, so nothing gives a type anything, and a type side built for it would have the
+        // loaded data run differently from the baked.
+        var load = Loaded(
+            Written(
+                (" GRUNT ", ", while: [ { when: { has: raging }, grants: { include: [ riot ] } } ] "),
+                ("TRAITS", "riot: { on_enter_raging: [ add: { stat: grit.value, flat: 10, scope: faction } ] }")
+            )
+        );
+
+        Assert.NotNull(load.Data);
+        Assert.False(load.Data.TypesGain);
+    }
+
+    [Fact]
     public void A_shared_hooks_scoped_add_gives_that_level_what_runs_there()
     {
         // Decision 348: orc's average raging gives brute `rally`, whose `while` runs on brute: every

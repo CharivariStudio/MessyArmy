@@ -4,8 +4,9 @@ namespace Loum.Core;
 
 /// <summary>
 /// An entity's stacks of each named trait (decisions 264, 350 and 351), read from its
-/// <see cref="Stacks"/> pairs: the sum of what each source gave it. On the sim's thread only
-/// (decision 182: a worker never calls Flecs). Holds no state: the pairs are the entities'.
+/// <see cref="Stacks"/> pairs: the sum of what each source gave it. Counting is on the sim's thread
+/// only (decision 182: a worker never calls Flecs); <see cref="CompanionOf"/> reads only what the
+/// build fixed, so a worker may call it. Holds no state: the pairs are the entities'.
 /// </summary>
 internal sealed class StackCounts
 {

@@ -980,11 +980,11 @@ public sealed class GameData
 
     // Decision 345: the blocks whose `while`s give the named trait to a unit, as a message names
     // them, when each of those needs the zone and nothing else gives it (a chain's include, a
-    // zone's, a type's `shared`): its hooks on entering the zone can never fire, the grant coming
-    // after them. Empty otherwise. (e1-1b's `add: { traits }` will be a source of its own.)
+    // zone's, a type's `shared`, another block's hook adding it): its hooks on entering the zone can
+    // never fire, the grant coming after them. Empty otherwise.
     private List<string> OnlyGrantedIn(int trait, int zone)
     {
-        if (TypeHeld(trait) || Holders(typeof(TraitEntry), trait, []).Count > 0)
+        if (TypeHeld(trait) || Holders(typeof(TraitEntry), trait, []).Count > 0 || AddedElsewhere(trait))
             return [];
         foreach (var gauge in _gauges)
         {
@@ -1014,6 +1014,31 @@ public sealed class GameData
             }
         }
         return where;
+    }
+
+    // Decision 348: a hook's `add` gives the trait until an effect takes it, so a unit may hold it
+    // before it enters a zone. Any block's but the trait's own, whose hooks need it held already.
+    private bool AddedElsewhere(int trait)
+    {
+        foreach (var (section, index, block, _) in HookBlocks())
+        {
+            if (section == typeof(TraitEntry) && index == trait)
+                continue;
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect.TraitsAdded is not { } gives)
+                        continue;
+                    var reach = new SortedSet<int>();
+                    foreach (var id in gives)
+                        Reach(id.Index, reach);
+                    if (reach.Contains(trait))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     // True when the condition holds only while its subject is in the zone: `has: <zone>` on

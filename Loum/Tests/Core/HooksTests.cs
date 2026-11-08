@@ -519,6 +519,11 @@ public sealed class HooksTests
         "    pluck: { stats: { value: { start: 50, max: 100, zones: { bold: { from: 0, include: [ riot ] } } } } }\n    fiery:",
         false
     )]
+    // Decision 348: an effect's `add`, held until taken, so a unit may hold it first: its own,
+    // orc's at its type, or one of what includes it. (Its own `on_poke`, in every case here, needs it held already.)
+    [InlineData("{ has: raging }", "while: [", "on_poke: [ add: { traits: [ riot ] } ], while: [", false)]
+    [InlineData("{ has: raging }", " ORC ", ", on_poke: [ add: { traits: [ riot ] } ] ", false)]
+    [InlineData("{ has: raging }", "while: [", "on_poke: [ add: { traits: [ rioter ] } ], while: [", false)]
     public void A_hook_on_entering_a_zone_a_trait_is_granted_with_only_is_left_out_with_a_warning(
         string when,
         string token,
@@ -532,7 +537,7 @@ public sealed class HooksTests
             )
             .Replace(
                 "    fiery:",
-                "    riot: { on_enter_raging: [ add: { stat: grit.value, amount: 1 } ], on_exit_raging: [ add: { stat: grit.value, amount: 2 } ] }\n    fiery:",
+                "    riot: { on_enter_raging: [ add: { stat: grit.value, amount: 1 } ], on_exit_raging: [ add: { stat: grit.value, amount: 2 } ], on_poke: [ add: { traits: [ riot ] } ] }\n    rioter: { include: [ riot ] }\n    fiery:",
                 StringComparison.Ordinal
             );
         var load = Loaded(text);
@@ -545,12 +550,12 @@ public sealed class HooksTests
                 "`on_enter_raging`: `riot` comes only from `while`s needing `raging`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in `grunt (units)`, or in the zone `raging`. This hook is left out (decision 281).",
                 Assert.Single(warnings).Message
             );
-            Assert.Equal("exit_raging", Assert.Single(riot.Hooks).Event); // its exit fires: riot still held
+            Assert.Equal(["exit_raging", "poke"], [.. riot.Hooks.AsValueEnumerable().Select(static h => h.Event)]); // its exit fires: riot still held
         }
         else
         {
             Assert.Empty(warnings);
-            Assert.Equal(2, riot.Hooks.Count);
+            Assert.Equal(3, riot.Hooks.Count);
         }
     }
 

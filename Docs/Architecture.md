@@ -3873,7 +3873,8 @@ back into C# everywhere.
   Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run by `BindHooks` on each named
   trait's own block: a `while` not evaluated yet (a grant to another receiver, decision 242) or
   not needing the zone, any other source, or a type holding the trait through `shared` leaves the
-  hook alone. Tested by `HooksTests`.
+  hook alone; a hook's `add: { traits }` in another block is such a source (decision 348,
+  `AddedElsewhere`). Tested by `HooksTests`.
 - **At a type, `remove` takes its `shared` level, never its units' data** (decided 2026-11-07,
   decision 346; e1-1b's first question; states decision 250 in decisions 271 and 272's terms). A
   type's own traits are those its `shared` block includes and those effects add there: `remove: {

@@ -4626,7 +4626,9 @@ back into C# everywhere.
   are pinned submodules, Blosc2 needing both codecs and otherwise downloading them when configured.
   Blosc2 has no allocator hook, so a compile-time redirect on its sources counts its allocations and
   shows them in Tracy. The decompressed size is bounded by the header, so a hostile file can't ask for
-  any memory, and decompression accepts only what our writer writes (decided 2026-11-08, on s2's
+  any memory as long as the reader bounds that size in turn (a 32-byte block can claim up to the
+  limit, so a load checks it against the units the save says it holds), and decompression accepts
+  only what our writer writes (decided 2026-11-08, on s2's
   findings): its header's form, codec and filters, inner blocks of 4 KB to 4 MB, and its stream
   layout, because the size alone let a 32-byte file crash the process, another reserve about 4 times
   a column's size and a small one hold a thread for hours, and Blosc2 would look a plugin up by the

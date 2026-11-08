@@ -4424,6 +4424,18 @@ back into C# everywhere.
   and stats start new. Set aside: the closest ancestor still there, else dropped (30 `goblin_shaman`
   becoming `goblin`, each saved template's `is` chain in the header), and dropped (the colony simply
   loses them).
+- **A template gone from content still on follows the log, and no line refuses the save** (decided
+  2026-11-08, decision 381; s Q3d). Our version 7 deletes `units.peon`, or an update of `shaman_mod`
+  deletes `units.seer`. `units.peon: units.grunt` in the log (decision 379) makes its units grunts;
+  `units.peon: ~` removes them, and the report says so. With no line the save is refused, naming the
+  key and its owner: "`shaman_mod` version 4 no longer has `units.seer`; its author must add a line
+  to `renames.yaml`". So the author decides what a deleted thing becomes, never the sim. Our own
+  content can't reach the refusal, `check` failing a Release build first; a mod's update can, its
+  saves waiting for the author's fix with nothing lost; a dev save can too, the log being empty
+  before a release, and a playtest build whose saves matter runs the release step. A stat or a bit
+  gone is still dropped and reported (decisions 376 and 378). Set aside: no line drops its units, the
+  player confirming (an author's forgotten line costing players those units for good, and a dev
+  save running without them, which can mislead while debugging).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

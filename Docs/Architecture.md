@@ -4717,8 +4717,12 @@ back into C# everywhere.
   treat everyone as just spawned and visit every unit: nothing in the game changes, but `SeenTraits`
   picks up bits no `while` reads (23 units on test data, after loading at ticks 512 and 1,000, gone
   within 40) and the first composition rewrites `PassedTraits` and `PassedMods`, which the round trip
-  and the checksum compare (decision 384). So a save holds those flags and a load restores them: the
-  first tick visits exactly who an uninterrupted run would, as any tick, about 15 ms at 1M units. A
+  and the checksum compare (decision 384). So those flags live in the world, in one `[State]` component on a single
+  sim entity with the tick and the `SimId` counter (decided the same day), saved like any other, and
+  an analyzer can then refuse a mutable field on any system, Loum's own included: the first tick visits
+  exactly who an uninterrupted run would, as any tick, about 15 ms at 1M units. Random streams and
+  events stay outside, one stream per system drawn too often for a native call, events short-lived
+  lists, and the save lists them explicitly. A
   load whose data differs marks every unit for a full visit (`VisitEvery`), since `while`s may have
   changed. A flag forgotten is the continuation test's to catch, and a test compares every column
   right after a load and after each of the next ticks. Set aside: only read bits in `SeenTraits` (a

@@ -4593,7 +4593,9 @@ back into C# everywhere.
   zstd's contexts, so running out of memory there crashes the process, during a save or a load only:
   it stays recorded and goes upstream, a patched fork being the cost set aside for Flecs. A buffer has
   a lock, so a second writer from our own code can't be undefined behaviour (rule B2), its bulk calls
-  never being per tick. zstd's XXH64 is the checksum at a file's end (decision 383) and the checksum of the
+  never being per tick. `--gc-sections` is an option, `LOUM_GC_SECTIONS`, off for now: it would take the
+  release library from 3.04 MB to 1.71 MB, and the two-native-calls-per-unit path 4.8 % slower, with
+  per-chunk ticks within noise (measured on Linux), which isn't worth it yet. zstd's XXH64 is the checksum at a file's end (decision 383) and the checksum of the
   values (decision 384). The header stays uncompressed, so `SaveInfo.Read` is quick, and compressed
   bytes can differ between versions, so the round trip and the checksum compare the values before
   compression. Also measured, on a busy machine: the copy in plain C# about 10 ms, the `SimId` order

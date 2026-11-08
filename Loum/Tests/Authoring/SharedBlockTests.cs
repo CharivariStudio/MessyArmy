@@ -116,6 +116,34 @@ public sealed class SharedBlockTests
     }
 
     [Fact]
+    public void An_average_in_a_trait_only_a_while_left_out_gave_a_type_is_left_out_and_the_bake_builds_the_same_data()
+    {
+        // Decision 336: orc has no value of grit, so its `while` is left out and nothing gives it
+        // `rally`: its average is on no type, as the builder finds, given the data without the `while`.
+        var load = Load(
+            With(
+                (
+                    "shared: { average: [ { stat: calm.value, by: units } ] }",
+                    "shared: { average: [ { stat: calm.value, by: units } ], while: [ { when: { stat: grit.value, below: 20 }, grants: { include: [ rally ] } } ] }"
+                ),
+                ("steady: {}", "steady: {}\n    rally: { average: [ fury.value ] }"),
+                (
+                    "grunt: { is: orc, traits: { include: [ calm ] } }",
+                    "grunt: { is: orc, traits: { include: [ calm, fury ] } }"
+                )
+            )
+        );
+
+        Assert.Equal(2, Of(load, Severity.Warning).Length); // the `while`, then the average
+        Assert.Contains(
+            Of(load, Severity.Warning),
+            static d => d.Message.Contains("average: fury.value", StringComparison.Ordinal)
+        );
+        Assert.NotNull(load.Data);
+        Assert.Equal(load.Data.Dump(), BakeTests.Baked(load.Data).Dump());
+    }
+
+    [Fact]
     public void A_family_line_reaches_every_template_below_it()
     {
         var data = TestSims.Load(

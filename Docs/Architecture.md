@@ -4881,6 +4881,18 @@ back into C# everywhere.
   generated field lists, an `Effect` by its line's identity (decision 391). An event whose zone or effect
   is gone is dropped and reported. Set aside: dropping a tick's events whenever the data differs (a few
   lines less, but a reader can miss one and drift) and refusing a save for a deleted zone.
+- **A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
+  decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
+  of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
+  `when { has: #7 }`. A rename changes one line of the table, however many names use it, and a load parses
+  no saved text (rule D7). Keys merged are fine, `#7` and `#8` both becoming `brute`; the log runs forward,
+  in order, so a key renamed then reused needs no special care. A list of keys is marked as a list and
+  sorted again after renaming. `save dump` prints each name whole. Names go in the schema snapshot, so
+  rewording a printer fails a test until someone reads it, and after a release it's a version bump, since a
+  silent change to a line's name would lose its stacks. Set aside: rendering today's data under its old
+  names and comparing the text, which needs nothing in the file, but going backward from two merged keys
+  gives two possible names, and a printer's wording change would make every name read as new, losing
+  permanent stacks.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

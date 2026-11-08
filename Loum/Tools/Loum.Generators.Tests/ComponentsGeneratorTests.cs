@@ -135,9 +135,9 @@ public class ComponentsGeneratorTests
         [Fixed] public readonly record struct Positional(Entity Prefab, int Count);
         public struct Box<T> where T : unmanaged { public T Value; }
         [State] public struct GenericField { public Box<int> Box; }
-        [State, StructLayout(LayoutKind.Explicit)] public struct Explicit { [FieldOffset(0)] public long Value; }
-        [State, StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Packed { public byte A; public long B; }
-        [State] public struct ExplicitInside { public Explicit Inner; }
+        [Fixed, StructLayout(LayoutKind.Explicit)] public struct Explicit { [FieldOffset(0)] public long Value; }
+        [Fixed, StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Packed { public byte A; public long B; }
+        [Fixed] public struct ExplicitInside { public Explicit Inner; }
         [State] public struct Accented { public int Santé; }
         [State] public struct Blank { public int _; }
         public struct Soigné { public int Value; }
@@ -177,6 +177,149 @@ public class ComponentsGeneratorTests
                 """
                 namespace Game.Rules;
                 public partial struct SplitTag { public int Value; }   // the tag's field, in another file
+                """
+            )
+        );
+
+    // Decisions 387, 392 and 398: what a save holds, listed apart from what reflection takes.
+    private const string SavedShapes = """
+        using Loum.Authoring;
+        using Loum.Core;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        public enum Mood : byte { Calm, Wild }
+        [SectionData("places")] public partial struct PlaceEntry { [Count] public long Size; }
+        [TraitData("charms", KeyedBy = "charm", On = [typeof(PlaceEntry)])] public partial struct CharmData { [Count] public long Size; }
+        public struct Inner { public short Length; public Mood Mood; public long Worn; }
+        public struct Box<T> where T : unmanaged { public T Value; }
+        public struct Empty;
+        [State] public struct Padded { public byte A; public long B; public bool C; }
+        [State(Version = 4)] public struct Nested { public int First; public Inner Inner; public char Last; }
+        [State] public struct Pointing { public Entity Mate; public Ref<PlaceEntry> Home; public Ref<CharmData> Charm; }
+        [State] public struct Positions { public GaugeRef Gauge; public ZoneRef Zone; public EffectRef Effect; }
+        [SharedState(Version = 2)] public struct Shared { public long Bonus; }
+        [Sparse(Version = 3)] public struct Few { public int Count; }
+        [State] public struct Property { public long Value { get; set; } }
+        [State] public record struct Position(long X, long Y);
+        [State] public struct Accented { public int Santé; }
+        [State] public struct GenericInside { public Box<int> Box; public int After; }
+        [State] public struct Nothing;
+        [State] public struct NothingInside { public Empty First; public int After; }
+        [State] public struct Floats { public float A; public double B; }
+        [Fixed] public struct NotSaved { public long Value; }
+        [SharedFixed] public struct NorThis { public long Value; }
+        [HookEvent("hatch", Version = 2)] public readonly record struct Hatched(Entity Subject, Ref<PlaceEntry> Where, GaugeRef Gauge, ZoneRef To) : IHookEvent;
+        [SavedEvent] public readonly record struct Moved(Entity Who, EffectRef Why);
+        [State] public struct Owned { public SimId Owner; }
+        [State] public struct ZoneOnATarget { public ZoneRef Zone; }
+        """;
+
+    [Fact]
+    public Task Each_saved_component_and_event_lists_its_fields_for_a_save() =>
+        Verify(Generate.Run(new ComponentsGenerator(), SavedShapes));
+
+    [Fact]
+    public void The_generated_field_lists_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new ComponentsGenerator(), new Loum.Generators.Data.DataGenerator()],
+            SavedShapes
+        );
+        Assert.True(files > 0);
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task What_a_save_cant_describe_is_an_error_on_its_struct_and_it_is_left_out() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using System;
+                using System.Runtime.CompilerServices;
+                using System.Runtime.InteropServices;
+                using Loum.Authoring;
+                using Loum.Core;
+                using Loum.Ecs;
+                namespace Game.Rules;
+                [State] public unsafe struct Pointer { public int* Value; }
+                [State] public unsafe struct FunctionPointer { public delegate*<void> Value; }
+                [State] public struct PointerSized { public nint Value; }
+                [State] public struct UnsignedPointerSized { public nuint Value; }
+                [State] public unsafe struct Buffer { public fixed int Values[4]; }
+                [State, StructLayout(LayoutKind.Explicit)] public struct Explicit { [FieldOffset(0)] public long Value; }
+                [State, StructLayout(LayoutKind.Sequential, Pack = 1)] public struct Packed { public byte A; public long B; }
+                [State, StructLayout(LayoutKind.Auto)] public struct Auto { public long Value; }
+                [Fixed, StructLayout(LayoutKind.Explicit)] public struct Layout { [FieldOffset(0)] public long Value; }
+                [State] public struct LayoutInside { public Layout Inner; }
+                [State] public struct Dated { public DateTime When; }
+                [State] public struct Money { public decimal Amount; }
+                [State] public struct Tuple { public (int A, int B) Pair; }
+                [State] public struct Maybe { public int? Value; }
+                public struct NotData;
+                [State] public struct RefToNothing { public Ref<NotData> Target; }
+                [TraitData("plain", On = [typeof(OneEntry)])] public partial struct PlainTrait { [Count] public long Size; }
+                [SectionData("ones")] public partial struct OneEntry { [Count] public long Size; }
+                [SectionData("rules", Single = true)] public partial struct OneOnly { [Count] public long Size; }
+                [State] public struct RefToUnkeyed { public Ref<PlainTrait> Target; }
+                [State] public struct RefToSingle { public Ref<OneOnly> Target; }
+                [InlineArray(2)] public struct Two { private byte _first; }
+                [State] public struct Inline { public Two Marks; public long Age; }
+                [State, InlineArray(2)] public struct InlineItself { private byte _first; }
+                [State] public struct Captured(int a) { public int B; public readonly int A => a; }
+                [State] public struct Foreign { public Microsoft.CodeAnalysis.Text.TextSpan Span; }
+                [State] public struct TwoGauges { public GaugeRef A; public GaugeRef B; public ZoneRef Zone; }
+                [HookEvent("lost", Version = 1)] public readonly record struct NoGauge(Entity Subject, ZoneRef To) : IHookEvent;
+                [SavedEvent, HookEvent("both")] public readonly record struct Both(Entity Subject) : IHookEvent;
+                [State(Version = 0)] public struct NoVersion { public long Value; }
+                [HookEvent("bad", Version = -1)] public readonly record struct BadVersion(Entity Subject) : IHookEvent;
+                [SavedEvent] public unsafe struct PointerEvent { public int* Value; }
+                [Sparse] public unsafe struct SparseBuffer { public fixed byte Values[2]; }
+                [SharedState] public unsafe struct SharedPointer { public int* Value; }
+                [Fixed] public unsafe struct NotSavedPointer { public int* Value; }
+                [State] public struct Fine { public long Value; }
+                public struct L9 { public int X; }
+                public struct L8 { public L9 A; }
+                public struct L7 { public L8 A; }
+                public struct L6 { public L7 A; }
+                public struct L5 { public L6 A; }
+                public struct L4 { public L5 A; }
+                public struct L3 { public L4 A; }
+                public struct L2 { public L3 A; }
+                public struct L1 { public L2 A; }
+                public struct L0 { public L1 A; }
+                [State] public struct TooDeep { public L0 A; }
+                """
+            )
+        );
+
+    [Fact]
+    public Task A_games_event_the_data_generator_refuses_is_only_left_out_here() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Authoring;
+                namespace Game.Rules;
+                [HookEvent("managed")] public record struct Managed(string Text);
+                [HookEvent("generic")] public record struct Generic<T>(T Value) where T : unmanaged;
+                public class Outer { [HookEvent("hidden")] private struct Hidden { public int Value; } }
+                """
+            )
+        );
+
+    [Fact]
+    public Task Loums_own_event_of_a_broken_shape_is_an_error_on_its_struct() =>
+        Verify(
+            Generate.Run(
+                new ComponentsGenerator(),
+                """
+                using Loum.Ecs;
+                namespace Game.Rules;
+                public class Outer { [SavedEvent] private struct Hidden { public int Value; } }
+                [SavedEvent] public ref struct OnTheStack { public int Value; }
+                [SavedEvent] public record struct Generic<T>(T Value) where T : unmanaged;
+                [SavedEvent] public record struct Managed(string Text);
                 """
             )
         );

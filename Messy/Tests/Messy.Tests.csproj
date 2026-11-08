@@ -4,6 +4,9 @@
 
   <PropertyGroup>
     <RootNamespace>Messy.Tests</RootNamespace>
+    <!-- Verify looks for the solution up to two folders up; it's two, but says where anyway. -->
+    <SolutionDir>$(MSBuildThisFileDirectory)../../</SolutionDir>
+    <SolutionName>Messy</SolutionName>
   </PropertyGroup>
 
   <!-- Which native build the library is, so a test knows whether it serves the Explorer
@@ -15,6 +18,7 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Verify.Xunit" />   <!-- the game's schema snapshot (decision 376) -->
   </ItemGroup>
 
   <ItemGroup>

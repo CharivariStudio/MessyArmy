@@ -881,6 +881,17 @@ public sealed class DataGenerator : IIncrementalGenerator
         Diagnostics.ManagedEvent,
     }.ToDictionary(descriptor => descriptor.Id);
 
+    // The line a declaration takes in a save's table of keys: a section's key, a keyed trait's, a
+    // declared event's word as its hook writes it. An unkeyed trait's key and a verb are in no name.
+    private static string? LineOf(Declaration declaration) =>
+        declaration.Kind switch
+        {
+            Mark.Section => declaration.Key,
+            Mark.Trait when declaration.KeyedBy is not null => declaration.Key,
+            Mark.Event => $"on_{declaration.Key}",
+            _ => null,
+        };
+
     private static void Emit(SourceProductionContext output, ImmutableArray<Declaration> found, Target target)
     {
         var written = new List<Declaration>();
@@ -890,10 +901,16 @@ public sealed class DataGenerator : IIncrementalGenerator
         var sameKeys = ordered
             .Where(d => d.Problems.Items.IsEmpty && d.Kind != Mark.Effect) // a verb has several forms (decision 341)
             .GroupBy(d => (d.Kind, d.Key))
-            .Where(g => g.Count() > 1);
-        foreach (var same in sameKeys)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.ToList());
+        // Decision 399: a save's table has one line for a key, so these three kinds share none.
+        var sameLines = ordered
+            .Where(d => d.Problems.Items.IsEmpty && LineOf(d) is not null)
+            .GroupBy(LineOf)
+            .Where(g => g.Select(d => d.Kind).Distinct().Count() > 1)
+            .Select(g => g.ToList());
+        foreach (var both in sameKeys.Concat(sameLines))
         {
-            var both = same.ToList();
             foreach (var declaration in both)
             {
                 var other = both.First(d => d != declaration);
@@ -901,7 +918,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                     Diagnostic.Create(
                         Diagnostics.SameKey,
                         declaration.Place.ToLocation(),
-                        declaration.Key,
+                        LineOf(declaration) ?? declaration.Key,
                         declaration.FullName.Replace("global::", ""),
                         other.FullName.Replace("global::", "")
                     )

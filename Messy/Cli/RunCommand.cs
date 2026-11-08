@@ -549,9 +549,9 @@ internal static class RunCommand
             {
                 foreach (var change in changes)
                 {
-                    var (name, zones, _, _) = _gauges[change.Gauge];
-                    var from = change.From < 0 ? "none" : zones[change.From];
-                    var to = change.To < 0 ? "none" : zones[change.To]; // a linked stat gone (decision 282)
+                    var (name, zones, _, _) = _gauges[change.Gauge.Index];
+                    var from = change.From.IsNone ? "none" : zones[change.From.Index];
+                    var to = change.To.IsNone ? "none" : zones[change.To.Index]; // a linked stat gone (decision 282)
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
@@ -567,9 +567,9 @@ internal static class RunCommand
                 {
                     if (!_templates.TryGetValue(change.Template, out var template))
                         continue; // a template whose averages aren't shown
-                    var (name, zones, _, _) = _gauges[change.Gauge];
-                    var from = change.From < 0 ? "none" : zones[change.From];
-                    var to = change.To < 0 ? "no units" : zones[change.To]; // decision 239
+                    var (name, zones, _, _) = _gauges[change.Gauge.Index];
+                    var from = change.From.IsNone ? "none" : zones[change.From.Index];
+                    var to = change.To.IsNone ? "no units" : zones[change.To.Index]; // decision 239
                     _output.WriteLine(
                         string.Create(
                             CultureInfo.InvariantCulture,
@@ -630,9 +630,9 @@ internal static class RunCommand
                     if (entities[i] != template)
                         continue;
                     var average = chunk.TemplateAverage[i];
-                    if (average.Zone < 0)
+                    if (average.Zone.IsNone)
                         return "no units";
-                    return $"{Tenths(average.Value)} {zones[average.Zone]}";
+                    return $"{Tenths(average.Value)} {zones[average.Zone.Index]}";
                 }
             }
             return "-";

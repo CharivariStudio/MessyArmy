@@ -197,7 +197,7 @@ public sealed class ModifiersTests
         foreach (var chunk in zones)
         {
             found.AddRange(
-                chunk.Field<GaugeZone>(0).ToArray().AsValueEnumerable().Select(static z => z.Index).ToArray()
+                chunk.Field<GaugeZone>(0).ToArray().AsValueEnumerable().Select(static z => (int)z.Index).ToArray()
             );
         }
         Assert.Equal([1], found); // 50 stored, 80 as read: serene

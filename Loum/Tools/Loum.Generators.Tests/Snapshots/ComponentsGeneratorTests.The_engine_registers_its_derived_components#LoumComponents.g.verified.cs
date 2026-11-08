@@ -12,7 +12,7 @@ namespace Loum
         public static void Register(global::Loum.Ecs.World world)
         {
             global::Loum.Ecs.ComponentRegistration.Register<global::Loum.Core.NeedRate>(world, global::Loum.Ecs.ComponentKind.Derived);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Loum.Core.NeedValue>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Loum.Core.NeedValue>(world, global::Loum.Ecs.ComponentKind.State, "Loum::Core::NeedValue", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

@@ -1,0 +1,133 @@
+﻿section beasts
+section clans scope clan
+section places
+section sim
+section traits
+trait stats
+hook hatch
+component Loum::Core::GaugeZone v1 State 4 bytes
+  Zone Zone @0 4
+component Loum::Core::SimId v1 State 8 bytes
+  Value I64 @0 8
+component Loum::Core::SimState v1 State 64 bytes
+  Seed U64 @0 8
+  Tick I64 @8 8
+  NextSimId I64 @16 8
+  Spawned I64 @24 8
+  StatsSeen I64 @32 8
+  PlacingSeen I64 @40 8
+  WhilesSeen I64 @48 8
+  VisitEvery Bool @56 1
+  ViewsSettled Bool @57 1
+  TypesSettled Bool @58 1
+component Loum::Core::Stacks v1 Sparse 4 bytes
+  Count I32 @0 4
+component Loum::Core::TemplateAverage v1 State 12 bytes
+  Zone Zone @0 4
+  Value I32 @4 4
+  Count I32 @8 4
+component Loum::Ecs::StatAcc v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatEvery v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatValue v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatsDirty v1 State 1 bytes
+  Value Bool @0 1
+component Loum::EffectTraits v1 State words
+  traits Bits
+component Loum::LiveTraits v1 State words
+  traits Bits
+component Loum::PassedMods v1 State words
+  <stat>.value_flat I64 8
+  <stat>.value_percent I64 8
+  <stat>.decay_flat I64 8
+  <stat>.decay_percent I64 8
+  <stat>.min_flat I64 8
+  <stat>.min_percent I64 8
+  <stat>.max_flat I64 8
+  <stat>.max_percent I64 8
+  changed U64 8
+component Loum::PassedTraits v1 State words
+  passed Bits
+  flipped Bits
+  counted Bits
+  stacks_only Bits
+  counted <stat> Bits
+  stacks_only <stat> Bits
+component Loum::RemovedTraits v1 State words
+  traits Bits
+component Loum::SeenTraits v1 State words
+  traits+evaluated Bits
+component Loum::StartedStats v1 State words
+  stats Bits
+component Loum::TemplateView v1 State words
+  view Bits
+  flipped Bits
+component Loum::TestGame::Banner v1 SharedState 8 bytes
+  Color I64 @0 8
+component Loum::TestGame::Couples v1 State 32 bytes
+  Head U8 @0 1
+  Wide.First U8 @8 1
+  Wide.Second I64 @16 8
+  Narrow.First I16 @24 2
+  Narrow.Second U8 @26 1
+  Last U8 @28 1
+component Loum::TestGame::Nest v1 State 24 bytes
+  Home Ref Loum.TestGame.PlaceEntry @0 4
+  Mate Entity @8 8
+  Eggs I32 @16 4
+  Warm Bool @20 1
+component Loum::TestGame::Odds v1 State 32 bytes
+  Letter U16 @0 2
+  Small.A U8 @4 1
+  Small.B I16 @6 2
+  Count I32 @8 4
+  Owner.Value I64 @16 8
+  Last U8 @24 1
+component Loum::TestGame::Pace v3 State 32 bytes
+  Gait U8 @0 1
+  Stride.Length I16 @8 2
+  Stride.Worn I64 @16 8
+  Santé I32 @24 4
+component Loum::TestGame::Scent v2 Sparse 4 bytes
+  Strength I32 @0 4
+component Loum::Traits v1 State words
+  traits Bits
+component Loum::TypeEffectTraits v1 State words
+  traits Bits
+component Loum::TypeHolds v1 State words
+  whiles Bits
+component Loum::TypeThresholds v1 State words
+  traits Bits
+component Loum::WhileHolds v1 State words
+  whiles Bits
+event Loum::Core::EffectApplied v1 32 bytes
+  Subject Entity @0 8
+  Unit.Value I64 @8 8
+  Effect Effect @16 4
+  Amount I64 @24 8
+event Loum::Core::TemplateZoneChanged v1 24 bytes
+  Template Entity @0 8
+  Gauge Gauge @8 4
+  From Zone @12 4
+  To Zone @16 4
+event Loum::Core::ZoneChanged v1 32 bytes
+  Entity Entity @0 8
+  Unit.Value I64 @8 8
+  Gauge Gauge @16 4
+  From Zone @20 4
+  To Zone @24 4
+event Loum::TestGame::Hatched v2 24 bytes
+  Subject Entity @0 8
+  Gauge Gauge @8 4
+  Zone Zone @12 4
+  Where Ref Loum.TestGame.PlaceEntry @16 4
+stream Loum.TestGame.Nesting
+stream Loum.TestGame.Hatchery
+reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
+reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged
+reader Loum.Core.EffectsSystem Loum::TestGame::Hatched
+reader Loum.TestGame.Nesting Loum::Core::ZoneChanged
+reader Loum.TestGame.Hatchery Loum::TestGame::Hatched
+reader Loum.TestGame.Hatchery Loum::TestGame::Hatched

@@ -27,6 +27,21 @@ internal sealed class HookTable
     /// <summary>Every effect, by its number.</summary>
     public required CompiledEffect[] Effects { get; init; }
 
+    /// <summary>
+    /// Every effect's identity in a save, by its number (decisions 391 and 398): its owner, hook and what
+    /// it changes, its amount left out, so a value edited keeps it and a line inserted moves no other.
+    /// </summary>
+    public required SavedText[] EffectNames { get; init; }
+
+    /// <summary>
+    /// Every stack's source with its identity in a save (decision 391): a permanent line's, as its effect's;
+    /// a traits' add's by its owner and hook and the one trait, a twin by order.
+    /// </summary>
+    public required (Entity Source, SavedText Name)[] SourceNames { get; init; }
+
+    /// <summary>Each of those names with the block writing it: what tells a real twin from a collision (decision 391).</summary>
+    public required IReadOnlyList<SavedName> Written { get; init; }
+
     /// <summary>Every companion, in the data's order: a companion's place is its index here.</summary>
     public required Entity[] Companions { get; init; }
 

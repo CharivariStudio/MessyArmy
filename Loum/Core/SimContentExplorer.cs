@@ -238,21 +238,10 @@ internal sealed partial class SimContent
         }
         else
         {
-            string[] fields =
-            [
-                "value_flat",
-                "value_percent",
-                "decay_flat",
-                "decay_percent",
-                "min_flat",
-                "min_percent",
-                "max_flat",
-                "max_percent",
-            ];
             var mods = world.DescribeStruct(
                 0,
                 "Loum::Meta::Mods",
-                [.. fields.AsValueEnumerable().Select(f => (f, i64, 1))]
+                [.. StatMods.PartNames.AsValueEnumerable().Select(f => (f, i64, 1))]
             );
             parts = [.. PlainNames(stats).AsValueEnumerable().Select(n => (n, mods, 1)), ("changed", i64, 1)];
         }

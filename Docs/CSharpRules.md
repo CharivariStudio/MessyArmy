@@ -66,14 +66,19 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   and 394). What the sim itself holds is `SimState`, on its own entity.
   *(compiler: LOUM2003 on a system's fields, off in tests and tools; analyzer, planned, for the rest;
   review for what a service's own class keeps)*
+- **S1b.** A value pointing into a game's data is a `Ref<T>`, a gauge's or a zone's or an effect's place a
+  `GaugeRef`, `ZoneRef` or `EffectRef`, so a save names it and a data edit can't make it point at
+  another: a plain `int` is always a number (decisions 394 and 398). *(review: nothing can detect it)*
 - **S2.** Every component is an `unmanaged` struct with exactly one of `[Fixed]`, `[State]`,
   `[SharedFixed]`, `[SharedState]`, `[Tag]` (decision 42), `[Derived]` for a value a system computes
   from the rest, written as a `[State]` is but never saved, a load computing it again (decision
   382; the engine's only, an error elsewhere since a game's would load as zero, until a game needs
   one), or `[Sparse]` for data few entities hold that changes often, kept apart from the tables and
-  never queried (decision 259), registered by the generator. *(compiler: the generator's
-  LOUM1001-1006; a sparse one in a query, LOUM1112; test: `[Derived]` columns come back equal,
-  `RebuildTests`)*
+  never queried (decision 259), registered by the generator. What a save holds, the `[State]`,
+  `[SharedState]` and `[Sparse]`, and every event kind, has a field list the generator writes, so a
+  pointer, a fixed buffer or a `[StructLayout]` in one doesn't compile (decision 387). *(compiler: the
+  generator's LOUM1001-1008; a sparse one in a query, LOUM1112; test: `[Derived]` columns come back
+  equal, `RebuildTests`)*
 - **S3.** `[Fixed]` and `[SharedFixed]` are never written after the data built them; a
   `[SharedState]` changes only through `World.SetShared`; never write a shared value from a query.
   *(test: SetShared refuses; query generator, planned)*

@@ -41,6 +41,19 @@ internal readonly record struct StatMods(
             ),
         };
 
+    /// <summary>Each sum's name, by its word in <see cref="WriteTo"/>: what the Explorer and a save call it.</summary>
+    public static IReadOnlyList<string> PartNames { get; } =
+    [
+        "value_flat",
+        "value_percent",
+        "decay_flat",
+        "decay_percent",
+        "min_flat",
+        "min_percent",
+        "max_flat",
+        "max_percent",
+    ];
+
     /// <summary>The sums as words (<see cref="Companions.PassedMods"/>'s), each long's bits as they are.</summary>
     public void WriteTo(Span<ulong> words)
     {

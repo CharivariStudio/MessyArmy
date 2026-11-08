@@ -129,7 +129,7 @@ public sealed class TemplateReadsTests
         for (var tick = 1; tick <= 80; tick++)
         {
             sim.Step();
-            var serene = Orc(sim, data).Zone == 2;
+            var serene = Orc(sim, data).Zone.Index == 2;
             if (!serene && left == 0)
                 left = tick;
             Assert.Equal(serene ? 3_000 : 2_000, Grit(sim, data, sage)); // the same tick as its faction (decision 237)
@@ -169,7 +169,7 @@ public sealed class TemplateReadsTests
         for (var tick = 1; tick <= 320; tick++)
         {
             sim.Step();
-            var serene = Orc(sim, data).Zone == 2;
+            var serene = Orc(sim, data).Zone.Index == 2;
             if (!serene && left == 0)
                 left = tick;
             Assert.Equal(serene ? 2_000 : 3_000, Grit(sim, data, rock));
@@ -196,7 +196,7 @@ public sealed class TemplateReadsTests
         for (var tick = 1; tick <= 70; tick++)
             sim.Step();
 
-        Assert.Equal(2, Orc(sim, data).Zone); // (70 + 57.5) / 2: serene
+        Assert.Equal(2, Orc(sim, data).Zone.Index); // (70 + 57.5) / 2: serene
         Assert.True(Has(sim, data, sage, "mark")); // read at its faction's scope
         Assert.False(Has(sim, data, sage, "fear")); // its own zone: tense
         Assert.Equal(2_000, Grit(sim, data, sage));

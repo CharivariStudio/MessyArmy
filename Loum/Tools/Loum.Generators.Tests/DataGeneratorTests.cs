@@ -388,6 +388,44 @@ public sealed class DataGeneratorTests
         );
 
     [Fact]
+    public Task A_section_a_keyed_trait_and_an_event_sharing_a_line_of_a_saves_table_are_an_error_on_each() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                using Loum.Ecs;
+                namespace Game.Rules
+                {
+                    [SectionData("units")] public partial struct UnitEntry { }
+                    [SectionData("needs")] public partial struct NeedEntry { }
+                    [TraitData("needs", KeyedBy = "need", On = [typeof(UnitEntry)])] public partial struct NeedData { [Count] public long Value; }
+                    [SectionData("on_hatch")] public partial struct OnHatchEntry { }
+                    [HookEvent("hatch")] public readonly record struct Hatched(Entity Subject) : IHookEvent;
+                }
+                """
+            )
+        );
+
+    [Fact]
+    public void A_section_and_a_trait_with_no_keys_may_share_a_key()
+    {
+        var (_, problems) = Generate.CompileWithOutput(
+            new DataGenerator(),
+            """
+            using Loum.Authoring;
+            namespace Game.Rules
+            {
+                [SectionData("banners")] public partial struct BannerEntry { }
+                [TraitData("banners", On = [typeof(BannerEntry)])] public partial struct BannerData { [Count] public long Color; }
+            }
+            """
+        );
+
+        Assert.DoesNotContain(problems, static problem => problem.Id == "LOUM1205");
+    }
+
+    [Fact]
     public Task The_engines_list_is_internal() =>
         Verify(
             Generate.RunAs(

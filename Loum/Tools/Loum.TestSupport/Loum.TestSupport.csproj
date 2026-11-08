@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Loum.csproj" />
+    <!-- The kit's checks on hand-made lists, what a sim's own never fail. -->
+    <InternalsVisibleTo Include="Loum.Tests" />
   </ItemGroup>
 
 </Project>

@@ -3,16 +3,19 @@ using Loum.Ecs;
 namespace Loum.Core;
 
 /// <summary>
-/// What the sim itself holds, on one entity of its own (decision 386): the tick, the
+/// What the sim itself holds, on one entity of its own (decision 386): its seed, the tick, the
 /// <see cref="SimId"/> counter, and what its services remember from one tick to the next, so a loaded
 /// sim's first tick is the one an uninterrupted run would have had. A <see cref="StateAttribute"/>,
-/// saved like any other. All zero is a sim that has run nothing, but for its counter, which starts at 1.
+/// saved like any other. All zero is a sim that has run nothing, but for its seed and its counter, which starts at 1.
 /// The random streams and the events aren't here: one stream per system is drawn too often for a
 /// native call, and events are short-lived lists, so a save lists both itself.
 /// </summary>
 [State]
 internal struct SimState
 {
+    /// <summary>What every random stream and effect's draws come from: a load reads it from here, and takes none.</summary>
+    public ulong Seed;
+
     /// <summary>The ticks run so far: <see cref="Sim.Tick"/>.</summary>
     public long Tick;
 

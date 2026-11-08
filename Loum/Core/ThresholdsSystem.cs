@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Ecs;
 using Loum.Values;
 
@@ -483,12 +484,14 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             _values[a] = value;
             _counts[a] = count;
             _placed[a] = parts > 0;
-            var from = _world.Get<TemplateAverage>(average.Companion, info.Gauge).Zone;
+            var from = _world.Get<TemplateAverage>(average.Companion, info.Gauge).Zone.Index;
             var to = parts == 0 ? -1 : Zone(info.Bounds, info.Margin, from, value);
             _world.Set(average.Companion, info.Gauge, new TemplateAverage(to, value, (int)count));
             if (to == from)
                 continue;
-            _averageChanges!.Publish(new TemplateZoneChanged(average.Companion, gauge, from, to)); // !: checked with the averages
+            _averageChanges!.Publish(
+                new TemplateZoneChanged(average.Companion, new GaugeRef(gauge), new ZoneRef(from), new ZoneRef(to))
+            ); // !: checked with the averages
         }
     }
 
@@ -594,7 +597,13 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
             }
             _changes.Publish(
                 _worker,
-                new ZoneChanged(_entities[row], _ids.IsEmpty ? default : _ids[row], _gauge, from, to)
+                new ZoneChanged(
+                    _entities[row],
+                    _ids.IsEmpty ? default : _ids[row],
+                    new GaugeRef(_gauge),
+                    new ZoneRef(from),
+                    new ZoneRef(to)
+                )
             );
         }
     }
@@ -615,7 +624,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         var zones = rows.Zones;
         for (var i = 0; i < zones.Length; i++)
         {
-            var from = zones[i].Index;
+            int from = zones[i].Index;
             if (placing && from >= 0)
                 continue; // placed already: the pass after the decay moves it
             // The value as read, its modifiers applied (decision 152): what a gauge splits. A linked

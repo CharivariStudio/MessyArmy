@@ -1,0 +1,228 @@
+﻿#0 = beasts
+#1 = #0.cub
+#2 = traits
+#3 = #2.uneasy
+#4 = #2.grit
+#5 = #4.value
+#6 = #2.scarred
+#7 = #2.serene
+#8 = on_hatch
+#9 = #0.pup
+#10 = clans
+#11 = #10.bears
+#12 = #10.wolves
+#13 = #2.alarmed
+#14 = #2.brave
+#15 = #2.calm
+#16 = #2.edgy
+#17 = #2.fearful
+#18 = #2.fed
+#19 = #2.howling
+#20 = #2.pride
+#21 = #2.quiet
+#22 = #2.shaggy
+#23 = #2.steady
+#24 = #2.wary
+#25 = #15.value
+#26 = places
+#27 = #26.cave
+#28 = #26.den
+#29 = #20.value
+#30 = #24.value
+bits Loum::EffectTraits traits:
+  0: traits.alarmed
+  1: traits.brave
+  2: traits.calm
+  3: traits.edgy
+  4: traits.fearful
+  5: traits.fed
+  6: traits.grit
+  7: traits.howling
+  8: traits.pride
+  9: traits.quiet
+  10: traits.scarred
+  11: traits.serene
+  12: traits.shaggy
+  13: traits.steady
+  14: traits.uneasy
+  15: traits.wary
+  16: threshold traits.calm.value at_least 5000 margin 0
+  17: threshold traits.calm.value at_least 5000 margin 500
+  18: threshold traits.calm.value below 5000 margin 0
+  19: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat
+  20: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1
+  21: beasts.cub.on_enter_traits.uneasy add traits.grit.value percent
+  22: clans.on_enter_traits.serene add traits.grit.value flat
+bits Loum::LiveTraits traits: as Loum::EffectTraits traits
+field Loum::PassedMods traits.calm.value.value_flat
+field Loum::PassedMods traits.calm.value.value_percent
+field Loum::PassedMods traits.calm.value.decay_flat
+field Loum::PassedMods traits.calm.value.decay_percent
+field Loum::PassedMods traits.calm.value.min_flat
+field Loum::PassedMods traits.calm.value.min_percent
+field Loum::PassedMods traits.calm.value.max_flat
+field Loum::PassedMods traits.calm.value.max_percent
+field Loum::PassedMods traits.grit.value.value_flat
+field Loum::PassedMods traits.grit.value.value_percent
+field Loum::PassedMods traits.grit.value.decay_flat
+field Loum::PassedMods traits.grit.value.decay_percent
+field Loum::PassedMods traits.grit.value.min_flat
+field Loum::PassedMods traits.grit.value.min_percent
+field Loum::PassedMods traits.grit.value.max_flat
+field Loum::PassedMods traits.grit.value.max_percent
+field Loum::PassedMods traits.pride.value.value_flat
+field Loum::PassedMods traits.pride.value.value_percent
+field Loum::PassedMods traits.pride.value.decay_flat
+field Loum::PassedMods traits.pride.value.decay_percent
+field Loum::PassedMods traits.pride.value.min_flat
+field Loum::PassedMods traits.pride.value.min_percent
+field Loum::PassedMods traits.pride.value.max_flat
+field Loum::PassedMods traits.pride.value.max_percent
+field Loum::PassedMods traits.wary.value.value_flat
+field Loum::PassedMods traits.wary.value.value_percent
+field Loum::PassedMods traits.wary.value.decay_flat
+field Loum::PassedMods traits.wary.value.decay_percent
+field Loum::PassedMods traits.wary.value.min_flat
+field Loum::PassedMods traits.wary.value.min_percent
+field Loum::PassedMods traits.wary.value.max_flat
+field Loum::PassedMods traits.wary.value.max_percent
+bits Loum::PassedTraits passed: as Loum::EffectTraits traits
+bits Loum::PassedTraits flipped: as Loum::EffectTraits traits
+bits Loum::PassedTraits counted: as Loum::EffectTraits traits
+bits Loum::PassedTraits stacks_only: as Loum::EffectTraits traits
+field Loum::PassedTraits counted traits.pride.value
+bits Loum::PassedTraits counted traits.pride.value: as Loum::EffectTraits traits
+field Loum::PassedTraits stacks_only traits.pride.value
+bits Loum::PassedTraits stacks_only traits.pride.value: as Loum::EffectTraits traits
+bits Loum::RemovedTraits traits: as Loum::EffectTraits traits
+bits Loum::SeenTraits traits+evaluated:
+  0: traits.alarmed
+  1: traits.brave
+  2: traits.calm
+  3: traits.edgy
+  4: traits.fearful
+  5: traits.fed
+  6: traits.grit
+  7: traits.howling
+  8: traits.pride
+  9: traits.quiet
+  10: traits.scarred
+  11: traits.serene
+  12: traits.shaggy
+  13: traits.steady
+  14: traits.uneasy
+  15: traits.wary
+  16: threshold traits.calm.value at_least 5000 margin 0
+  17: threshold traits.calm.value at_least 5000 margin 500
+  18: threshold traits.calm.value below 5000 margin 0
+  19: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat
+  20: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1
+  21: beasts.cub.on_enter_traits.uneasy add traits.grit.value percent
+  22: clans.on_enter_traits.serene add traits.grit.value flat
+  23: evaluated
+bits Loum::StartedStats stats:
+  0: traits.wary.value
+bits Loum::TemplateView view:
+  0: traits.alarmed
+  1: traits.brave
+  2: traits.calm
+  3: traits.edgy
+  4: traits.fearful
+  5: traits.fed
+  6: traits.grit
+  7: traits.howling
+  8: traits.pride
+  9: traits.quiet
+  10: traits.scarred
+  11: traits.serene
+  12: traits.shaggy
+  13: traits.steady
+  14: traits.uneasy
+  15: traits.wary
+  16: threshold traits.calm.value at_least 5000 margin 0
+  17: threshold traits.calm.value at_least 5000 margin 500
+  18: threshold traits.calm.value below 5000 margin 0
+  19: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat
+  20: beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1
+  21: beasts.cub.on_enter_traits.uneasy add traits.grit.value percent
+  22: clans.on_enter_traits.serene add traits.grit.value flat
+  23: beasts.cub
+  24: beasts.pup
+  25: clans.bears
+  26: clans.wolves
+  27: places.cave
+  28: places.den
+  29: beasts
+  30: clans
+  31: places
+bits Loum::TemplateView flipped: as Loum::TemplateView view
+bits Loum::Traits traits: as Loum::EffectTraits traits
+bits Loum::TypeEffectTraits traits: as Loum::EffectTraits traits
+bits Loum::TypeHolds whiles:
+  0: beasts.cub when { stat: traits.calm.value, at_least: 5000 }
+  1: beasts.cub when { stat: traits.calm.value, at_least: 5000 }#1
+  2: beasts.cub when { stat: traits.calm.value, at_least: 5000, margin: 500 }
+  3: beasts.cub when { stat: traits.calm.value, below: 5000 }
+  4: beasts.cub when { not: { has: traits.scarred } }
+  5: beasts.cub when { any: [{ has: traits.uneasy }, { is: clans.bears }] }
+  6: beasts.cub when { has: traits.uneasy, scope: clans.wolves }
+  7: beasts.cub when { min: traits.uneasy, max: traits.serene }
+  8: beasts.cub when [{ has: traits.uneasy }, { has: traits.howling, scope: clan }]
+  9: clans when { is: clans.wolves }
+  10: clans[shared] when { has: traits.uneasy }
+  11: clans.wolves.shared when { has: traits.uneasy }
+bits Loum::TypeThresholds traits: as Loum::EffectTraits traits
+bits Loum::WhileHolds whiles:
+  0: beasts.cub when { stat: traits.calm.value, at_least: 5000 }
+  1: beasts.cub when { stat: traits.calm.value, at_least: 5000 }#1
+  2: beasts.cub when { stat: traits.calm.value, at_least: 5000, margin: 500 }
+  3: beasts.cub when { stat: traits.calm.value, below: 5000 }
+  4: beasts.cub when { not: { has: traits.scarred } }
+  5: beasts.cub when { any: [{ has: traits.uneasy }, { is: clans.bears }] }
+  6: beasts.cub when { has: traits.uneasy, scope: clans.wolves }
+  7: beasts.cub when { min: traits.uneasy, max: traits.serene }
+  8: beasts.cub when [{ has: traits.uneasy }, { has: traits.howling, scope: clan }]
+  9: clans when { is: clans.wolves }
+gauge traits.calm.value: traits.uneasy, traits.serene
+effect beasts.cub.on_enter_traits.uneasy add traits.grit.value flat
+effect beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1
+effect beasts.cub.on_enter_traits.uneasy add traits.grit.value percent
+effect beasts.cub.on_enter_traits.uneasy add traits.grit.value
+effect beasts.cub.on_enter_traits.uneasy add traits [traits.scarred]
+effect beasts.cub.on_enter_traits.serene remove traits [traits.scarred]
+effect beasts.cub.on_exit_traits.serene add traits.grit.value
+effect beasts.cub.on_hatch add traits.grit.value
+effect clans.on_enter_traits.serene add traits.grit.value flat
+effect traits.scarred.on_enter_traits.serene add traits.grit.value
+effect clans[shared].on_enter_traits.uneasy add traits [traits.alarmed]
+effect clans.wolves.shared.on_enter_traits.uneasy add traits [traits.alarmed]
+keys Loum.TestGame.BeastEntry: beasts.cub, beasts.pup
+keys Loum.TestGame.ClanEntry: clans.bears, clans.wolves
+keys Loum.TestGame.PlaceEntry: places.cave, places.den
+keys Loum.Authoring.TraitEntry: traits.alarmed, traits.brave, traits.calm, traits.edgy, traits.fearful, traits.fed, traits.grit, traits.howling, traits.pride, traits.quiet, traits.scarred, traits.serene, traits.shaggy, traits.steady, traits.uneasy, traits.wary
+keys Loum.Authoring.StatData: traits.calm.value, traits.grit.value, traits.pride.value, traits.wary.value
+entity sim
+entity prefab beasts.cub
+entity companion beasts.cub
+entity prefab beasts.pup
+entity companion beasts.pup
+entity prefab clans.bears
+entity companion clans.bears
+entity prefab clans.wolves
+entity companion clans.wolves
+entity prefab places.cave
+entity companion places.cave
+entity prefab places.den
+entity companion places.den
+entity key traits.calm.value
+entity key traits.grit.value
+entity key traits.pride.value
+entity key traits.wary.value
+entity gauge traits.calm.value
+entity source beasts.cub.on_enter_traits.uneasy add traits.grit.value flat
+entity source beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1
+entity source beasts.cub.on_enter_traits.uneasy add traits.grit.value percent
+entity source beasts.cub.on_enter_traits.uneasy add traits.scarred
+entity source clans.on_enter_traits.serene add traits.grit.value flat
+entity source clans[shared].on_enter_traits.uneasy add traits.alarmed
+entity source clans.wolves.shared.on_enter_traits.uneasy add traits.alarmed

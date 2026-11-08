@@ -43,7 +43,14 @@ public sealed class FixedAttribute : Attribute;
 
 /// <summary>A per-unit value that systems change: a need, a timer. Saved.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class StateAttribute : Attribute;
+public sealed class StateAttribute : Attribute
+{
+    /// <summary>
+    /// Its save version (decision 376), from 1, bumped by hand when a value's meaning changes, with its
+    /// migration. None of that is in force before a first release (decision 390).
+    /// </summary>
+    public int Version { get; set; } = 1;
+}
 
 /// <summary>
 /// A per-unit value a system computes from the rest (decision 382): a stat's effective limits and
@@ -64,7 +71,11 @@ public sealed class SharedFixedAttribute : Attribute;
 /// by its units. Saved.
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class SharedStateAttribute : Attribute;
+public sealed class SharedStateAttribute : Attribute
+{
+    /// <summary>Its save version (decision 376), as <see cref="StateAttribute.Version"/>.</summary>
+    public int Version { get; set; } = 1;
+}
 
 /// <summary>Presence only, no fields: asleep, selected.</summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
@@ -75,7 +86,23 @@ public sealed class TagAttribute : Attribute;
 /// tables (decision 259), looked up on the entity, never queried. Saved.
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
-public sealed class SparseAttribute : Attribute;
+public sealed class SparseAttribute : Attribute
+{
+    /// <summary>Its save version (decision 376), as <see cref="StateAttribute.Version"/>.</summary>
+    public int Version { get; set; } = 1;
+}
+
+/// <summary>
+/// An event kind of Loum's own a sim streams (decision 162), whose kept events a save holds, so the
+/// generator lists its fields as it does a component's (decision 392). A game's are <c>[HookEvent]</c>.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SavedEventAttribute : Attribute
+{
+    /// <summary>Its save version (decision 376), as <see cref="StateAttribute.Version"/>.</summary>
+    public int Version { get; set; } = 1;
+}
 
 /// <summary>
 /// The door generated code uses to register an assembly's components (decision 43): each
@@ -86,12 +113,64 @@ public sealed class SparseAttribute : Attribute;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ComponentRegistration
 {
-    /// <summary>Registers <typeparamref name="T"/> in <paramref name="world"/> as <paramref name="kind"/>.</summary>
+    /// <summary>Registers <typeparamref name="T"/>, a component a save doesn't hold, in <paramref name="world"/> as <paramref name="kind"/>.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="kind"/> is one a save holds: with no field list, it would be lost (decision 387).</exception>
     public static void Register<T>(World world, ComponentKind kind)
         where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(world);
+        if (kind is ComponentKind.State or ComponentKind.SharedState or ComponentKind.Sparse)
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} is a {kind}: a save holds it, so it registers with its field list, as the generator writes it (decision 387)."
+            );
+        }
         world.Register<T>(kind);
+    }
+
+    /// <summary>
+    /// Registers <typeparamref name="T"/>, a component a save holds, with its save's field list
+    /// (decision 387): <paramref name="name"/> and <paramref name="version"/> as the save calls it,
+    /// <paramref name="size"/> and <paramref name="fields"/> as the generator laid it out.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="kind"/> is one a save doesn't hold, or <paramref name="size"/> isn't the struct's:
+    /// the generator's layout isn't the runtime's.
+    /// </exception>
+    public static void Register<T>(
+        World world,
+        ComponentKind kind,
+        string name,
+        int version,
+        int size,
+        IReadOnlyList<SavedField> fields
+    )
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (kind is not (ComponentKind.State or ComponentKind.SharedState or ComponentKind.Sparse))
+            throw new InvalidOperationException($"{name} is a {kind}: a save holds no such component (decision 382).");
+        var layout = new SavedLayout<T>(name, kind, version, size, fields);
+        world.Register<T>(kind);
+        world.AddSaved(layout);
+    }
+
+    /// <summary>
+    /// Lists <typeparamref name="T"/>, an event kind a sim may stream, with its save's field list
+    /// (decision 392), as <see cref="Register{T}(World, ComponentKind, string, int, int, IReadOnlyList{SavedField})"/> does a component.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="size"/> isn't the struct's, or the kind is listed already.</exception>
+    public static void RegisterEvent<T>(
+        World world,
+        string name,
+        int version,
+        int size,
+        IReadOnlyList<SavedField> fields
+    )
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        world.AddSavedEvent(typeof(T), new SavedLayout<T>(name, null, version, size, fields));
     }
 
     /// <summary>
@@ -164,3 +243,147 @@ public sealed record ComponentField(
     string? TypeName = null,
     IReadOnlyList<ComponentField>? Fields = null
 );
+
+/// <summary>What a saved field holds (decision 387), so a dump reads it and a load matches it after an edit.</summary>
+public enum SavedKind
+{
+    /// <summary>A <c>bool</c>.</summary>
+    Bool,
+
+    /// <summary>An <c>sbyte</c>.</summary>
+    I8,
+
+    /// <summary>A <c>byte</c>.</summary>
+    U8,
+
+    /// <summary>A <c>short</c>.</summary>
+    I16,
+
+    /// <summary>A <c>ushort</c> or a <c>char</c>.</summary>
+    U16,
+
+    /// <summary>An <c>int</c>, or an enum over one.</summary>
+    I32,
+
+    /// <summary>A <c>uint</c>.</summary>
+    U32,
+
+    /// <summary>A <c>long</c>.</summary>
+    I64,
+
+    /// <summary>A <c>ulong</c>.</summary>
+    U64,
+
+    /// <summary>A <c>float</c>.</summary>
+    F32,
+
+    /// <summary>A <c>double</c>.</summary>
+    F64,
+
+    /// <summary>An <see cref="Entity"/>, which a save writes as a number: above 0 a <c>SimId</c>, below 0 a name in the header, 0 none (decision 392).</summary>
+    Entity,
+
+    /// <summary>A <c>Ref&lt;T&gt;</c>: an entry or key of the game's data (decision 394), its place plus one, 0 for none.</summary>
+    Ref,
+
+    /// <summary>A <c>GaugeRef</c>: a gauge among the data's (decision 398), its place plus one, 0 for none.</summary>
+    Gauge,
+
+    /// <summary>A <c>ZoneRef</c>: a zone in its gauge, its place plus one, 0 for none; its gauge is the struct's <see cref="Gauge"/> field, or else the pair's target (decision 398).</summary>
+    Zone,
+
+    /// <summary>An <c>EffectRef</c>: an effect among the data's, its place plus one, 0 for none, a name in the header saying which line it is (decision 398).</summary>
+    Effect,
+
+    /// <summary>Bits by name (decision 391), a component of words': never a struct's.</summary>
+    Bits,
+}
+
+/// <summary>
+/// One field of a save's list (decision 387), a nested struct's flat, <c>Inner.Rate</c>: its name, what it
+/// holds, where it is in the struct, how wide. <paramref name="Target"/> is what a
+/// <see cref="SavedKind.Ref"/> points at, the data struct's full name, and <paramref name="Bits"/> a
+/// <see cref="SavedKind.Bits"/> field's names, one per bit.
+/// </summary>
+/// <param name="Name">Its name; a property's backing field goes by the property's.</param>
+/// <param name="Kind">What it holds.</param>
+/// <param name="Offset">Its first byte in the struct.</param>
+/// <param name="Width">Its bytes.</param>
+/// <param name="Target">A <see cref="SavedKind.Ref"/>'s data struct, by full name.</param>
+/// <param name="Bits">A <see cref="SavedKind.Bits"/> field's names, by bit, each with holes for its keys (decision 399).</param>
+/// <param name="Text">A field a component of words repeats for each stat: <paramref name="Name"/> with a hole for the stat (decision 399), which a schema leaves out, it being the data's.</param>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed record SavedField(
+    string Name,
+    SavedKind Kind,
+    int Offset,
+    int Width,
+    string? Target = null,
+    IReadOnlyList<SavedText>? Bits = null,
+    SavedText? Text = null
+);
+
+/// <summary>
+/// A save's field list for one component or event kind (decision 387), independent of what Flecs'
+/// reflection takes: a field named in the game's language is saved like any other.
+/// </summary>
+internal class SavedLayout
+{
+    /// <summary>A list, as the generator or a component of words gives it.</summary>
+    /// <param name="name">Its name in a save, the type's with <c>::</c>: <c>Loum::Core::SimId</c>.</param>
+    /// <param name="kind">Its mark; null for an event kind.</param>
+    /// <param name="version">Its version (decision 376).</param>
+    /// <param name="size">Its bytes a row.</param>
+    /// <param name="fields">Its fields, by offset.</param>
+    public SavedLayout(string name, ComponentKind? kind, int version, int size, IReadOnlyList<SavedField> fields)
+    {
+        Name = name;
+        Kind = kind;
+        Version = version;
+        Size = size;
+        Fields = fields;
+    }
+
+    /// <summary>Its name in a save.</summary>
+    public string Name { get; }
+
+    /// <summary>Its mark; null for an event kind.</summary>
+    public ComponentKind? Kind { get; }
+
+    /// <summary>Its version (decision 376).</summary>
+    public int Version { get; }
+
+    /// <summary>Its bytes a row.</summary>
+    public int Size { get; }
+
+    /// <summary>Its fields, by offset.</summary>
+    public IReadOnlyList<SavedField> Fields { get; }
+
+    /// <summary>True for a struct's list, the generator's; false for a component of words, whose list the data decides.</summary>
+    public virtual bool Typed => false;
+
+    /// <summary>A type's name in a save, its full name with <c>::</c>, as the generator writes it.</summary>
+    public static string NameOf(Type type) =>
+        type.FullName!.Replace(".", "::", StringComparison.Ordinal).Replace("+", "::", StringComparison.Ordinal); // !: a concrete type's
+}
+
+/// <summary>The list of a typed component or event kind: what the generator wrote for <typeparamref name="T"/>, checked against the runtime's layout.</summary>
+internal sealed class SavedLayout<T> : SavedLayout
+    where T : unmanaged
+{
+    /// <summary>The generator's list for <typeparamref name="T"/>, checked against the struct's size when it registers.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="size"/> isn't the struct's: the generator's layout isn't the runtime's.</exception>
+    public SavedLayout(string name, ComponentKind? kind, int version, int size, IReadOnlyList<SavedField> fields)
+        : base(name, kind, version, size, fields)
+    {
+        if (System.Runtime.CompilerServices.Unsafe.SizeOf<T>() != size)
+        {
+            throw new InvalidOperationException(
+                $"{name} is {System.Runtime.CompilerServices.Unsafe.SizeOf<T>()} bytes, its save's field list says {size}: the generator laid it out otherwise than the runtime (decision 387). Rebuild, and if it persists, report the struct: LOUM1007 should refuse what it can't lay out."
+            );
+        }
+    }
+
+    /// <inheritdoc/>
+    public override bool Typed => true;
+}

@@ -115,6 +115,7 @@ Messy/                             the repo, and the Godot project root (res://)
 │  │  ├─ Loum.Generators/          Roslyn: content, queries, components
 │  │  ├─ Loum.Analyzers/           the rules, plus BannedSymbols files
 │  │  ├─ Loum.TestSupport/         for tests only: a sim's columns, Loum's and a game's tests share (decision 382)
+│  │  ├─ Loum.TestGame/            for tests only: a game of its own for Loum's save tests (decision 394)
 │  │  └─ Coverage/                 Coverage.cs: the C# and native coverage report
 │  ├─ Native/                      loum_native, CMake presets
 │  │  ├─ Toolchain.props           the pinned clang, CMake and Ninja (URL + SHA-256)
@@ -4729,6 +4730,7 @@ back into C# everywhere.
   change to normal play, a full visit on every load, and the other two columns still to fix) and
   leaving them out of the checksum (blind to a real bug in those columns).
   Built in s3a: `SimState`, on one entity with no `SimId`, so no units-only query counts it, holds the
+  seed (from s3b, what every stream and effect's draws come from, so a load reads it and takes none), the
   tick, the `SimId` counter, `World.Spawned` as of the last tick's end or rebuild (a C# counter, for a load
   to give back; a save takes it again, a unit perhaps spawned since), where the stats pass, the placing pass and the `while` service last saw it, a full visit asked
   for, and whether the views and the types have settled. The `while` service reads it once a tick for
@@ -4763,6 +4765,19 @@ back into C# everywhere.
   removed loading, and none is found missing after a player's load. Set aside: raw bytes with a hash of
   the layout as the fallback (two ways to load a column, the raw one rarely tested, and that rule not
   holding for them) and leaving such a component out of the save (lost after a load, silently).
+  Built in s3b: `LoumComponents.Register` gives each `[State]`, `[SharedState]` and `[Sparse]` its list
+  as it registers it, its name in a save the type's with `::`, its version from the mark
+  (`[State(Version = 2)]`, default 1), each field by name, kind, offset and width, a nested struct's flat
+  (`Stride.Worn`), a property by its own name. So nothing else lists them, and a world knows its saved
+  components (`World.Saved`). The generator lays a struct out as the runtime does a plain sequential one,
+  and `SavedLayout<T>` checks the size against `Unsafe.SizeOf<T>()` when it registers; `SaveKit.Layouts`
+  (decision 394) checks every list against the running struct, for any game, by setting each field's bits in
+  a zeroed one: each field listed once, as what it is, its bytes exactly where the list says. `Register<T>` without a list refuses a kind a save holds. LOUM1007 refuses
+  a pointer, a pointer-sized integer, a fixed buffer or an `[InlineArray]`, a `[StructLayout]`, a primary
+  constructor's parameter the compiler keeps as a hidden field, a struct of another assembly but Loum's,
+  whose layout the compiler doesn't show (`DateTime`, `decimal`, a tuple, a `Nullable`), and structs nested
+  past 8 levels; LOUM1008 a version below 1. The Explorer's list is unchanged: a position or a `Ref<T>`
+  shows as the int it holds, its place from 1, 0 for none.
 - **A loaded sim's systems are handed to its load, so a sim is never half-loaded** (decided 2026-11-08,
   decision 388; s4 Q1). `Sim.Load(path, data, mods, check, AddSystems)`, `AddSystems` being the method
   a new game calls too. The systems are added first, each taking its saved stream and reader's place
@@ -4811,6 +4826,16 @@ back into C# everywhere.
   permanent lines alike in owner, hook, stat and kind go by order. Set aside: a numbered twin for
   thresholds (order mattering again) and rebuilding every threshold on any data change (every unit in
   any margin reset by every patch).
+  Built in s3b (`SimContentSave.cs`): each component of words is a field list too, its bits named. A named
+  trait `traits.brave`, an entry `beasts.cub`, a section's block `beasts`; a threshold
+  `threshold traits.calm.value at_least 5000 margin 200`, in sim units; a `while` `beasts.cub when { ... }`, its
+  block's path and its condition as the data writes it, in sim units, a twin `#1`; a permanent line
+  `beasts.cub.on_enter_traits.uneasy add traits.grit.value flat`, its stat with its part, a twin `#1`. A block's path:
+  `beasts.cub`, its `shared` one `clans.wolves.shared`, a section's own `clans`, its `shared` one
+  `clans[shared]` (as `Dump` writes it), since an entry may be keyed `shared`; that path keys a line's
+  draws too (decision 340). `SaveKit.Duplicates` asks of any game's data that no two of a list read alike,
+  and that twins are of one block: `SaveDescription.Written` keeps each name with its block, so a `#1` from
+  another block is found, not hidden by its number. Each reads through decision 399's table.
 - **A save's values are grouped by table, and what points elsewhere is saved by name** (decided
   2026-11-08, decision 392; s3 Q4 to Q6). The header lists one group per Flecs table, by what it is:
   kind (unit, companion, prefab, or `plain` for an entity from no template), template key, tags,
@@ -4823,6 +4848,13 @@ back into C# everywhere.
   the header, for `save dump` and for s5 to remap. Set aside: strict global `SimId` order (a merge on
   write and a split on load, at worst one run per unit), and rebuilding `Entity` by hand per kind (a
   second list to keep, against decision 384).
+  Built in s3b, of this: the field lists of events, `[HookEvent]`s and Loum's own (`[SavedEvent]`), noted
+  in the world by the same `Register`; each gauge's stat and zones' names; and what a value or a pair's
+  target can name with no `SimId`, each entity the build made: `sim`, `prefab beasts.cub`, `companion
+  clans.wolves`, `key traits.grit.value`, `gauge traits.calm.value`, and a stack's source, a permanent line's as its
+  effect is, a traits' add's by its owner, hook and the one trait, `source beasts.cub.on_enter_traits.uneasy add
+  traits.scarred`, so a line naming one more trait keeps the stacks of the others. Together they're
+  `SaveDescription`, which `Sim.DescribeSave` builds; the groups and the file are s3c's.
 - **A save carries what play invented, written out in full** (decided 2026-11-08, decision 393; on
   decisions 199 and 254). The data doesn't know a trait or a rule made in play, so the save lists each,
   with keys rather than numbers, under a `play:` prefix no data key can take; a load rebuilds them before
@@ -4833,7 +4865,7 @@ back into C# everywhere.
   and its grant with it, and a modifier on a stat gone is dropped from its trait; one old quest shouldn't
   lock a save with no author to fix it. A template gone stays refused. Nothing invents yet, so s3 writes
   this list empty, and the code filling it comes with the first generator, with its save and load test
-  (decision 222). Set aside: refusing the save.
+  (decision 222). Set aside: refusing the save. Built in s3b: `SaveDescription.Invented`, empty.
 - **The save is Loum's, for any game** (decided 2026-11-08, decision 394). Each game defines its data as it
   wants, so nothing is designed around Messy. A value pointing into a game's data is a `Ref<T>`, which
   the generator sees and saves by key; a plain `int` is always a number, a rule reviews check since nothing
@@ -4843,6 +4875,15 @@ back into C# everywhere.
   run on a test game with its own sections, components and events; Loum ships a test kit, one call giving
   any game the round trip, the continuation and the rebuild check on its own data and systems, with its
   own schema snapshot, and Messy calls it like any other game. A component's C# name changing is s5's.
+  Built in s3b: `Ref<T>` (`Loum.Authoring`), `T` a section of entries or a keyed trait, one int, `default`
+  none, from `id.AsRef` or `key.AsRef`, read back with `data.IdOf(ref)` or `data.KeyOf(ref)`; a `Ref` to
+  anything else, a one-block section or a trait with no keys among it, is LOUM1007. `Loum.TestGame` is the test game, on Loum's public side alone and under
+  LOUM2003, its `.verified` schema in Loum's tests. `SaveKit` (`Loum.TestSupport`) is the kit so far: `Schema`,
+  the code's words, each saved component's and event's fields and version, a component of words' too, a field
+  repeated for a stat once as `<stat>`, and each stream and reader by its system's type, with no name from the data, so an
+  edit of the data fails it only when it brings the first of a kind (a hook, a linked stat, a stat a type
+  owns); `Layouts`, every field list against the running struct; and `Duplicates`. Messy calls all three, on
+  its real data. `Names`, every name whole with the table of keys (decision 399), is for a test's own data. The round trip and the continuation come with s4.
 - **Saving and loading come first, then matching for hot reload, the rest once players hold saves**
   (decided 2026-11-08, decision 395). A same-data load, a straight copy, is what replays, bug reports and
   lockstep need: s3 and s4, now. A data reload is save, rebuild from the new data, load ("Corner
@@ -4881,6 +4922,18 @@ back into C# everywhere.
   generated field lists, an `Effect` by its line's identity (decision 391). An event whose zone or effect
   is gone is dropped and reported. Set aside: dropping a tick's events whenever the data differs (a few
   lines less, but a reader can miss one and drift) and refusing a save for a deleted zone.
+  Built in s3b: `GaugeRef`, `ZoneRef` and `EffectRef` (`Loum.Authoring`, beside `Ref<T>`), each one int, its
+  place from 1 as a `Ref<T>`'s is, so `default` is none and a field a load adds (decision 397) points at
+  nothing. `IsNone`, `Index` from 0 and -1 for none, and no conversion to `int`, so `zones[change.Gauge]` doesn't
+  compile: `zones[change.To.Index]`. A game makes one with `new GaugeRef(place)`, `data.GaugeRefOf(stat)` or
+  `data.ZoneRefOf(stat, data.Id(NamedTraits.Starving))`. `ZoneChanged`, `TemplateZoneChanged` and `EffectApplied` hold them, and so
+  do `GaugeZone.Zone` (its `Index` beside it) and `TemplateAverage.Zone`, for decision 394's rule
+  that a plain `int` is a number. A `ZoneRef`'s gauge is its struct's `GaugeRef`, or else its pair's target;
+  an event's has no pair, so an event without exactly one `GaugeRef`, or a struct with two, is LOUM1007.
+  Measured with `ZonesBenchmarks`, `--job short`, in process, before and after: within noise at every size and
+  thread count (one thread, a million units: 3.93 ms and 3.95 ms; with a modifier, 6.83 ms both).
+  An effect's identity is its owner, hook and what it changes (`beasts.cub.on_hatch add traits.grit.value`, a
+  traits' `add traits [traits.scarred]`), its amount, chance and scope left out, a twin `#1`. The remapping is s5a's.
 - **A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
   decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
   of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
@@ -4892,6 +4945,21 @@ back into C# everywhere.
   names and comparing the text, which needs nothing in the file, but going backward from two merged keys
   gives two possible names, and a printer's wording change would make every name read as new, losing
   permanent stacks.
+  Built in s3b: `SavedText` (`Loum.Ecs`) is a name's literal text and its holes, a list of keys marked as one,
+  read sorted with each key once; `SaveDescription.KeyTable` is the lines, by number. One printer writes it for a
+  save and for people, `ConditionOp.Parts` and `WhileRule.Parts` taking a `PrintedKeys` that says what a key
+  comes out as: `traits.scarred`, or `scarred` for what's shown. A line is `(Text, Owner)`, whole by its
+  owner's: a section has one, its entries' and a named trait's are parts of it, `#1 = #0.cub`, and a stat's is a
+  part of its trait's, `#5 = #4.value`, so renaming any carries the rest (decision 379) with nothing parsed. A
+  declared event's word has one too, as its hook writes it, `on_hatch`. So a section, a keyed trait and an
+  event's hook can't share a key: LOUM1205 and `DataShapes.Combine` refuse it, an unkeyed trait's key being in no
+  name. A stat's part, Loum's `on_enter_` and a scope word stay literal text, a scope word being only in a
+  `while`'s name, whose bit is worked out again. `SaveKit.Schema` lists the code's words, `section clans scope
+  clan`, `trait stats`, `hook hatch`, so rewording one fails a test though no data edit moves it. The names'
+  snapshot is `SaveKit.Names` on the test game's data, which reaches every printer: on a game's real data every
+  edit would fail it, against decision 394. A test renames the data for real and finds the same names through
+  the table.
+  Applying the log is s6's.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

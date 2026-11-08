@@ -17,7 +17,8 @@ namespace Loum.Core;
 /// What a one-shot added, in sim units: the amount written, or the one drawn; 0 for a traits'
 /// effect (<c>SystemSetup.EffectHasAmount</c>).
 /// </param>
-public readonly record struct EffectApplied(Entity Subject, SimId Unit, int Effect, long Amount);
+[SavedEvent]
+public readonly record struct EffectApplied(Entity Subject, SimId Unit, EffectRef Effect, long Amount);
 
 /// <summary>
 /// The effects pass (decisions 248, 252, 270, 271 and 337 to 343), on the sim's thread after the
@@ -53,6 +54,9 @@ internal sealed class EffectsSystem : ISystem
     private readonly EventReader<ZoneChanged> _zones;
     private readonly EventReader<TemplateZoneChanged> _types;
     private readonly Events<EffectApplied> _applied;
+
+    // Its readers' places are keyed by its type (decision 162), as a game's system's are.
+    private static readonly string SystemName = typeof(EffectsSystem).FullName!; // !: a concrete type's
 
     [NotSimState("fixed at setup")]
     private readonly IDeclared[] _declared;
@@ -137,8 +141,8 @@ internal sealed class EffectsSystem : ISystem
         _typeStats = typeStats;
         _gauges = gauges;
         _seed = seed;
-        _zones = events.Of<ZoneChanged>().Reader();
-        _types = events.Of<TemplateZoneChanged>().Reader();
+        _zones = events.Reader<ZoneChanged>(SystemName);
+        _types = events.Reader<TemplateZoneChanged>(SystemName);
         _applied = events.Of<EffectApplied>();
         var readers = new Readers(events);
         for (var e = 0; e < declared.Count; e++)
@@ -181,26 +185,27 @@ internal sealed class EffectsSystem : ISystem
         {
             // Decision 339: each side in its zone, the exit in the one left, the enter in the one
             // entered, whatever else the gauge did this tick (placed, then moved).
-            var zones = _gauges[change.Gauge].ZoneTraits;
-            if (change.From >= 0)
+            var gauge = change.Gauge.Index;
+            var zones = _gauges[gauge].ZoneTraits;
+            if (!change.From.IsNone)
             {
-                var from = zones[change.From];
-                Fire(change.Entity, change.Unit, new HookKey(HookKind.Exit, from), now, change.Gauge, from);
+                var from = zones[change.From.Index];
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Exit, from), now, gauge, from);
             }
-            if (change.To >= 0)
+            if (!change.To.IsNone)
             {
-                var to = zones[change.To];
-                Fire(change.Entity, change.Unit, new HookKey(HookKind.Enter, to), now, change.Gauge, to);
+                var to = zones[change.To.Index];
+                Fire(change.Entity, change.Unit, new HookKey(HookKind.Enter, to), now, gauge, to);
             }
         }
         foreach (var change in _types.Read())
         {
             // A type's hooks only: its `shared` blocks' and its traits', never the zone's (decision 343).
-            var zones = _gauges[change.Gauge].ZoneTraits;
-            if (change.From >= 0)
-                FireType(change.Template, new HookKey(HookKind.Exit, zones[change.From]), now);
-            if (change.To >= 0)
-                FireType(change.Template, new HookKey(HookKind.Enter, zones[change.To]), now);
+            var zones = _gauges[change.Gauge.Index].ZoneTraits;
+            if (!change.From.IsNone)
+                FireType(change.Template, new HookKey(HookKind.Exit, zones[change.From.Index]), now);
+            if (!change.To.IsNone)
+                FireType(change.Template, new HookKey(HookKind.Enter, zones[change.To.Index]), now);
         }
         foreach (var declared in _declared)
             declared.Fire(this, now);
@@ -324,7 +329,7 @@ internal sealed class EffectsSystem : ISystem
                 ? AddTo(subject, effect.Stat, amount, _template, _own)
                 : at >= 0 && AddAt(at, effect.Stat, amount);
         if (reached)
-            _applied.Publish(new EffectApplied(subject, id, effect.Number, amount));
+            _applied.Publish(new EffectApplied(subject, id, new EffectRef(effect.Number), amount));
     }
 
     private int TypeOf(Entity unit) => _hooks.TypeOf.GetValueOrDefault(_world.Get<OwnPrefab>(unit).Prefab, -1);
@@ -395,7 +400,7 @@ internal sealed class EffectsSystem : ISystem
                 if (flipped || stacked)
                     Mark(subject);
             }
-            _applied.Publish(new EffectApplied(subject, id, effect.Number, 0));
+            _applied.Publish(new EffectApplied(subject, id, new EffectRef(effect.Number), 0));
         }
         _noted.Clear();
     }
@@ -641,6 +646,6 @@ internal sealed class EffectsSystem : ISystem
         public List<IDeclared> Made { get; } = [];
 
         public void Visit<T>(int index)
-            where T : unmanaged, IHookEvent => Made.Add(new Declared<T>(_events.Of<T>().Reader(), index));
+            where T : unmanaged, IHookEvent => Made.Add(new Declared<T>(_events.Reader<T>(SystemName), index));
     }
 }

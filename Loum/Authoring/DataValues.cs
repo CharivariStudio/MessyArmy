@@ -15,11 +15,131 @@ public sealed class Id<T>
     /// <summary>The entry's place in its section, from 0.</summary>
     internal int Index { get; }
 
+    /// <summary>The entry as a component or an event holds it (decision 394): read back with <see cref="GameData.IdOf{T}(Ref{T})"/>.</summary>
+    public Ref<T> AsRef => new(Index);
+
     /// <summary>The same entry is the same object (decision 103): equal only to itself.</summary>
     public override bool Equals(object? obj) => ReferenceEquals(this, obj);
 
     /// <summary>The entry's place: the same on every run, unlike the runtime's identity hash (D5).</summary>
     public override int GetHashCode() => Index;
+}
+
+/// <summary>
+/// A value pointing into a game's data, as a component or an event holds it (decision 394): an entry
+/// of the section <typeparamref name="T"/>, or a key of the keyed trait <typeparamref name="T"/>. The
+/// generator sees it, so a save names the entry by its key and a data edit can't make it point at
+/// another; a plain <c>int</c> is always a number. <c>default</c> is none. Made from
+/// <see cref="Id{T}.AsRef"/> or <see cref="TraitKey{T}.AsRef"/>, read back with
+/// <see cref="GameData.IdOf{T}(Ref{T})"/> or <see cref="GameData.KeyOf{T}(Ref{T})"/>.
+/// </summary>
+/// <typeparam name="T">The section's entry type or the trait's data type: <c>UnitEntry</c>, <c>StatData</c>.</typeparam>
+public readonly record struct Ref<T>
+    where T : struct
+{
+    private readonly int _place; // from 1, so a zeroed field is none
+
+    internal Ref(int index) => _place = index + 1;
+
+    /// <summary>True for <c>default</c>: it points at nothing.</summary>
+    public bool IsNone => _place == 0;
+
+    /// <summary>The entry's or key's place, from 0; -1 for none.</summary>
+    internal int Index => _place - 1;
+
+    /// <summary>What it points at, for what's shown: <c>Ref&lt;PlaceEntry&gt;(2)</c>, its place; <c>(none)</c> for none.</summary>
+    public override string ToString() => $"Ref<{typeof(T).Name}>({Positions.Text(_place)})";
+}
+
+/// <summary>
+/// A gauge's place among the data's gauges (<c>data.Gauges</c>), as a value holds it (decision 398): typed,
+/// so the generator sees it and a save knows it's a position, not a number. <c>default</c> is none, as a
+/// <see cref="Ref{T}"/>'s is, so a field a load adds to a component (decision 397) points at no gauge.
+/// Made from <see cref="GameData.GaugeRefOf"/>, or from a place.
+/// </summary>
+public readonly record struct GaugeRef
+{
+    private readonly int _place; // from 1, so a zeroed field is none
+
+    /// <summary>The gauge at <paramref name="index"/> of <c>data.Gauges</c>; -1 for none.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is below -1.</exception>
+    public GaugeRef(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, -1);
+        _place = index + 1;
+    }
+
+    /// <summary>True for <c>default</c>: no gauge.</summary>
+    public bool IsNone => _place == 0;
+
+    /// <summary>The gauge's place, from 0; -1 for none.</summary>
+    public int Index => _place - 1;
+
+    /// <summary>What it points at, for what's shown: <c>Gauge(2)</c>; <c>Gauge(none)</c> for none.</summary>
+    public override string ToString() => $"Gauge({Positions.Text(_place)})";
+}
+
+/// <summary>
+/// A zone's place in its gauge, as a value holds it (decision 398): typed as <see cref="GaugeRef"/> is, so a
+/// save can name it, and a zone inserted in the data leaves a unit where it was. Its gauge is the struct's
+/// own <see cref="GaugeRef"/>, or else the pair's target. <c>default</c> is none. Made from
+/// <see cref="GameData.ZoneRefOf"/>, or from a place.
+/// </summary>
+public readonly record struct ZoneRef
+{
+    private readonly int _place; // from 1, so a zeroed field is none
+
+    /// <summary>The zone at <paramref name="index"/> of its gauge, from 0 (the first) up; -1 for none.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is below -1.</exception>
+    public ZoneRef(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, -1);
+        _place = index + 1;
+    }
+
+    /// <summary>True for <c>default</c>: in no zone.</summary>
+    public bool IsNone => _place == 0;
+
+    /// <summary>The zone's place, from 0 (the gauge's first) up; -1 for none.</summary>
+    public int Index => _place - 1;
+
+    /// <summary>What it points at, for what's shown: <c>Zone(2)</c>; <c>Zone(none)</c> for none.</summary>
+    public override string ToString() => $"Zone({Positions.Text(_place)})";
+}
+
+/// <summary>
+/// An effect's place among the data's, as a value holds it (decision 398): typed as <see cref="GaugeRef"/>
+/// is, a save naming it by its line's identity (decision 391). <c>default</c> is none. A game takes one
+/// from an event, or makes one from a place.
+/// </summary>
+public readonly record struct EffectRef
+{
+    private readonly int _place; // from 1, so a zeroed field is none
+
+    /// <summary>The effect numbered <paramref name="index"/> among the data's; -1 for none.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is below -1.</exception>
+    public EffectRef(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, -1);
+        _place = index + 1;
+    }
+
+    /// <summary>True for <c>default</c>: no effect.</summary>
+    public bool IsNone => _place == 0;
+
+    /// <summary>The effect's place, from 0; -1 for none.</summary>
+    public int Index => _place - 1;
+
+    /// <summary>What it points at, for what's shown: <c>Effect(2)</c>; <c>Effect(none)</c> for none.</summary>
+    public override string ToString() => $"Effect({Positions.Text(_place)})";
+}
+
+/// <summary>What a position shows, whichever kind it is.</summary>
+internal static class Positions
+{
+    /// <summary>A place from 1, 0 for none, as people read it: its index from 0, or <c>none</c>.</summary>
+    public static string Text(int place) =>
+        place == 0 ? "none" : (place - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>
@@ -230,6 +350,9 @@ public sealed class TraitKey<T>
 
     /// <summary>The key's place among the trait's keys, from 0.</summary>
     internal int Index { get; }
+
+    /// <summary>The key as a component or an event holds it (decision 394): read back with <see cref="GameData.KeyOf{T}(Ref{T})"/>.</summary>
+    public Ref<T> AsRef => new(Index);
 
     /// <summary>The same key is the same object (decision 106): equal only to itself.</summary>
     public override bool Equals(object? obj) => ReferenceEquals(this, obj);

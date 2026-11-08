@@ -13,7 +13,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor TwoMarks = new(
         "LOUM1001",
         "A component has one mark",
-        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382)",
+        "{0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), an event [HookEvent] or Loum's own [SavedEvent]",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -59,6 +59,24 @@ internal static class Diagnostics
         "LOUM1006",
         "A [Derived] is the engine's",
         "{0} is a [Derived] outside the engine: a save leaves it out and nothing would rebuild it, so it would load as zero (decision 382); mark it [State], which a save keeps",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor Undescribable = new(
+        "LOUM1007",
+        "A save describes what it holds",
+        "{0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed]",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
+    public static readonly DiagnosticDescriptor BadVersion = new(
+        "LOUM1008",
+        "A save version starts at 1",
+        "{0} says Version = {1}: a component's or event's version starts at 1, the default, and is bumped by hand when a value's meaning changes (decision 376)",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

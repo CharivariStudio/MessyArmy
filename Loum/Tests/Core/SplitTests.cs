@@ -84,7 +84,7 @@ public sealed class SplitTests
         public void Run(in Tick tick)
         {
             foreach (var change in _changes.Read())
-                Seen.Add((tick.Number, change.Unit.Value, change.Gauge, change.From, change.To));
+                Seen.Add((tick.Number, change.Unit.Value, change.Gauge.Index, change.From.Index, change.To.Index));
         }
     }
 

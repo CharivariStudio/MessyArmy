@@ -25,12 +25,14 @@ internal sealed partial class SimContent
     private readonly Dictionary<Type, int> _sectionNumber; // each section's number among those with prefabs (decision 285's bits); looked up only
     private readonly Dictionary<Entity, ulong[]> _templates = []; // each prefab's template bits; looked up only
     private readonly List<(ThresholdKey Key, Stat Path, bool Units, bool Templates)> _thresholdKeys; // each distinct threshold, its hidden trait's bit NamedCount + its place
+    private readonly PrintedKeys _names; // a save's names' keys (decision 399), each line made when a name first asks for it
     private readonly List<Effect<AddModifier>> _modifierLines; // each permanent modifier's line, its hidden trait's bit FirstLine + its place (decision 253)
     private readonly Dictionary<(Entity Prefab, Entity Stat), int> _starts = []; // each linked stat's start on a prefab whose units can gain it; looked up only (D2)
 
     private SimContent(GameData data, TraitBits bits, Companions companions)
     {
         _data = data;
+        _names = new PrintedKeys(data, saved: true);
         Bits = bits;
         Companions = companions;
         _tables = data.Tables.AsValueEnumerable().ToDictionary(static table => table.Shape.Type);
@@ -494,6 +496,9 @@ internal sealed partial class SimContent
             >();
         var all = new List<CompiledEffect>();
         var hookOf = new List<string>(); // by effect number: its hook as written
+        var identities = new List<SavedText>(); // by effect number: its identity in a save (decision 391)
+        var names = new SavedNameBook(_names.Table);
+        var sourceNames = new List<(Entity, SavedText)>(); // each stack's source, by its identity in a save (decision 391)
         var typeStats = new SortedSet<int>(); // stats a one-shot names, by their place (D2): each one's units reachable from a type
         foreach (var (section, index, block, shared) in blocks)
         {
@@ -533,6 +538,33 @@ internal sealed partial class SimContent
                     );
                     all.Add(effect);
                     hookOf.Add($"{Hook.Prefix}{hook.Event}");
+                    var owner = HookName(section, index, shared, hook);
+                    var writer = BlockIdentity(section, index, shared);
+                    var identity = names.Add(
+                        new SavedTextBuilder().Add(owner).Text(" ").Add(EffectIdentity(written)).Build(),
+                        writer
+                    );
+                    identities.Add(identity);
+                    for (var s = 0; s < effect.Sources.Length; s++)
+                    {
+                        var trait = effect.Traits[s];
+                        sourceNames.Add(
+                            (
+                                effect.Sources[s],
+                                trait >= Bits.FirstLine // a permanent line's one
+                                    ? identity.After("source ")
+                                    : names.Add(
+                                        new SavedTextBuilder()
+                                            .Text("source ")
+                                            .Add(owner)
+                                            .Text(" add ")
+                                            .Key(_names.Trait(trait))
+                                            .Build(),
+                                        writer
+                                    )
+                            )
+                        );
+                    }
                     compiled.Add(effect);
                     if (written is Effect<AddAmount> && written.StatNamed is { } stat)
                         typeStats.Add(stat.Index); // any may aim at a type: a named trait's fires on a type holding it (decision 331)
@@ -578,6 +610,9 @@ internal sealed partial class SimContent
                     )
                 ),
             Effects = [.. all],
+            EffectNames = [.. identities],
+            SourceNames = [.. sourceNames],
+            Written = names.All,
             Companions = [.. companions],
             Places = places,
             Chains = chains,
@@ -626,13 +661,23 @@ internal sealed partial class SimContent
         return [.. sources.AsValueEnumerable().Select(static s => s.ToArray())];
     }
 
-    // Where a block is written, for its lines' keys (decision 340): `units.goblin`, `traits.riot`,
-    // a section's own block by its key alone, a `shared` one with `.shared` after it.
-    private string BlockPath(Type section, int index, bool shared)
+    // Where a block is written, for its lines' keys (decision 340) and a save's names (decision 391):
+    // `units.goblin`, `traits.riot`, a section's own block by its key alone, an entry's `shared` one with
+    // `.shared` after it, and a section's own marked as the dump marks it, so no entry keyed `shared` can be it.
+    private string BlockPath(Type section, int index, bool shared) =>
+        BlockName(section, index, shared).Whole(_names.Table.Keys);
+
+    // The same with a hole for its key (decision 399), a section's or an entry's.
+    private SavedText BlockName(Type section, int index, bool shared)
     {
-        var key = _tables[section].Shape.Key;
-        var path = index < 0 ? key : $"{key}.{_tables[section].Keys[index]}";
-        return shared ? $"{path}.shared" : path;
+        var name = new SavedTextBuilder();
+        if (index < 0)
+        {
+            name.Key(_names.Section(section));
+            return (shared ? name.Text($"[{DataSet.Shared}]") : name).Build();
+        }
+        name.Key(_names.Entry(section, index));
+        return (shared ? name.Text($".{DataSet.Shared}") : name).Build();
     }
 
     // One effect of a form the pass runs (decision 337); an `add: { traits }`'s sources made, one
@@ -1532,7 +1577,7 @@ internal sealed partial class SimContent
             if (average.Companion != companion)
                 continue;
             var at = world.Get<TemplateAverage>(companion, GaugeInfos[average.Gauge].Gauge);
-            lines.Add(_data.AverageLine(average.Gauge, at.Zone, at.Value, at.Count));
+            lines.Add(_data.AverageLine(average.Gauge, at.Zone.Index, at.Value, at.Count));
         }
         // Decision 334: its own stats, each as read with its zone; one gained in play while held.
         foreach (var own in _ownStats)
@@ -1557,13 +1602,20 @@ internal sealed partial class SimContent
     // A stat's name as the data writes it: `happiness.value` for a named trait's, `moods.joy` for a game trait's.
     private string StatName(Entity stat)
     {
+        var (shape, at) = FindStat(stat);
+        return shape == StatData.Trait ? _data.KeyNames(shape)[at] : $"{shape.Key}.{_data.KeyNames(shape)[at]}";
+    }
+
+    // A stat's keyed trait and its place among that trait's keys.
+    private (TraitShape Shape, int Index) FindStat(Entity stat)
+    {
         foreach (var shape in _data.TraitShapes)
         {
             if (!_keys.TryGetValue(shape.Type, out var keys))
                 continue;
             var at = Array.IndexOf(keys, stat);
             if (at >= 0)
-                return shape == StatData.Trait ? _data.KeyNames(shape)[at] : $"{shape.Key}.{_data.KeyNames(shape)[at]}";
+                return (shape, at);
         }
         throw new ArgumentException("Not a stat of this data.", nameof(stat));
     }

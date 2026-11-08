@@ -1,0 +1,56 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (4,34)-(4,41),
+      Message: Generic<T> is generic, or nested in a generic type: a component is one concrete struct, registered once,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1004,
+        Title: A component is not generic,
+        MessageFormat: {0} is generic, or nested in a generic type: a component is one concrete struct, registered once,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (5,34)-(5,41),
+      Message: Managed holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1002,
+        Title: A component holds plain data only,
+        MessageFormat: {0} holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (3,31)-(3,41),
+      Message: OnTheStack holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1002,
+        Title: A component holds plain data only,
+        MessageFormat: {0} holds a reference or a managed type, or is a ref struct: a component's fields are integers, Entity or other unmanaged structs, since Flecs stores it as raw bytes,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (2,49)-(2,55),
+      Message: Hidden is private, protected or file-local: the generated registration can't name it; make it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1005,
+        Title: A component is visible to its assembly,
+        MessageFormat: {0} is private, protected or file-local: the generated registration can't name it; make it internal or public,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

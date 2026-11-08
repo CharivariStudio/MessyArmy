@@ -11,18 +11,18 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Accented>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.AccentedInside>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Blank>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Explicit>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.ExplicitInside>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.GenericField>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Kinds>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Nested>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Packed>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Accented>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Accented", 1, 4, [new("Santé", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.AccentedInside>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::AccentedInside", 1, 4, [new("Inner.Value", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Blank>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Blank", 1, 4, [new("_", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Explicit>(world, global::Loum.Ecs.ComponentKind.Fixed);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.ExplicitInside>(world, global::Loum.Ecs.ComponentKind.Fixed);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.GenericField>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::GenericField", 1, 4, [new("Box.Value", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Kinds>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Kinds", 1, 56, [new("On", global::Loum.Ecs.SavedKind.Bool, 0, 1), new("I8", global::Loum.Ecs.SavedKind.I8, 1, 1), new("U8", global::Loum.Ecs.SavedKind.U8, 2, 1), new("I16", global::Loum.Ecs.SavedKind.I16, 4, 2), new("U16", global::Loum.Ecs.SavedKind.U16, 6, 2), new("Letter", global::Loum.Ecs.SavedKind.U16, 8, 2), new("I32", global::Loum.Ecs.SavedKind.I32, 12, 4), new("U32", global::Loum.Ecs.SavedKind.U32, 16, 4), new("I64", global::Loum.Ecs.SavedKind.I64, 24, 8), new("U64", global::Loum.Ecs.SavedKind.U64, 32, 8), new("F32", global::Loum.Ecs.SavedKind.F32, 40, 4), new("F64", global::Loum.Ecs.SavedKind.F64, 48, 8)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Nested>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Nested", 1, 32, [new("Inner.Rate.PerTick", global::Loum.Ecs.SavedKind.I64, 0, 8), new("Inner.Rate.Mood", global::Loum.Ecs.SavedKind.U8, 8, 1), new("Inner.On", global::Loum.Ecs.SavedKind.Bool, 16, 1), new("After", global::Loum.Ecs.SavedKind.I32, 24, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Packed>(world, global::Loum.Ecs.ComponentKind.Fixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Positional>(world, global::Loum.Ecs.ComponentKind.Fixed);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Property>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Typed>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Property>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Property", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Typed>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Typed", 1, 16, [new("Mood", global::Loum.Ecs.SavedKind.U8, 0, 1), new("Side", global::Loum.Ecs.SavedKind.I32, 4, 4), new("Target", global::Loum.Ecs.SavedKind.Entity, 8, 8)]);
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

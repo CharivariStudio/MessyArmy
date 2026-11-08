@@ -11,13 +11,13 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.Timer>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Morale>(world, global::Loum.Ecs.ComponentKind.SharedState);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.Timer>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Holder::Timer", 1, 4, [new("Ticks", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Morale>(world, global::Loum.Ecs.ComponentKind.SharedState, "Game::Rules::Morale", 1, 8, [new("Bonus", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedLimits>(world, global::Loum.Ecs.ComponentKind.SharedFixed);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedValue>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.NeedValue>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Needs::NeedValue", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Needs.Starving>(world, global::Loum.Ecs.ComponentKind.Tag);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Speed>(world, global::Loum.Ecs.ComponentKind.Fixed);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Stacks>(world, global::Loum.Ecs.ComponentKind.Sparse);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Stacks>(world, global::Loum.Ecs.ComponentKind.Sparse, "Game::Rules::Stacks", 1, 4, [new("Count", global::Loum.Ecs.SavedKind.I32, 0, 4)]);
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

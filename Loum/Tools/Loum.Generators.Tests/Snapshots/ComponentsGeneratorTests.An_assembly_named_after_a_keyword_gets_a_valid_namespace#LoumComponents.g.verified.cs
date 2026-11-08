@@ -11,7 +11,7 @@ namespace my.@class
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Value>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Value>(world, global::Loum.Ecs.ComponentKind.State, "Game::Value", 1, 8, [new("X", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

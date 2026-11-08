@@ -12,14 +12,14 @@ namespace Game.Rules
         public static void Register(global::Loum.Ecs.World world)
         {
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Capacity>(world, global::Loum.Ecs.ComponentKind.Fixed);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Facing>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.InStruct>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Hunger>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Facing>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Facing", 1, 16, [new("X", global::Loum.Ecs.SavedKind.I64, 0, 8), new("Y", global::Loum.Ecs.SavedKind.I64, 8, 8)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Holder.InStruct>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Holder::InStruct", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Hunger>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Hunger", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Hunger.Starving>(world, global::Loum.Ecs.ComponentKind.Tag);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Hungry>(world, global::Loum.Ecs.ComponentKind.Tag);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Marked>(world, global::Loum.Ecs.ComponentKind.Tag);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Owner.InRecord>(world, global::Loum.Ecs.ComponentKind.State);
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Position>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Owner.InRecord>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Owner::InRecord", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Position>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::Position", 1, 16, [new("X", global::Loum.Ecs.SavedKind.I64, 0, 8), new("Y", global::Loum.Ecs.SavedKind.I64, 8, 8)]);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Rules.InClass>(world, global::Loum.Ecs.ComponentKind.Fixed);
             global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.Split>(world, global::Loum.Ecs.ComponentKind.SharedFixed);
         }

@@ -1,0 +1,381 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (37,63)-(37,73),
+      Message: BadVersion says Version = -1: a component's or event's version starts at 1, the default, and is bumped by hand when a value's meaning changes (decision 376),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1008,
+        Title: A save version starts at 1,
+        MessageFormat: {0} says Version = {1}: a component's or event's version starts at 1, the default, and is bumped by hand when a value's meaning changes (decision 376),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (35,62)-(35,66),
+      Message: Both has several marks, [SavedEvent], [HookEvent]: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), an event [HookEvent] or Loum's own [SavedEvent],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1001,
+        Title: A component has one mark,
+        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), an event [HookEvent] or Loum's own [SavedEvent],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (34,63)-(34,70),
+      Message: NoGauge is saved, but a save can't describe `To`, a ZoneRef whose gauge it can't tell: beside 0 GaugeRef fields: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (38,34)-(38,46),
+      Message: PointerEvent is saved, but a save can't describe `Value`, a pointer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (14,53)-(14,57),
+      Message: Auto is saved, but a save can't describe its [StructLayout]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (11,29)-(11,35),
+      Message: Buffer is saved, but a save can't describe `Values`, a fixed buffer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (31,22)-(31,30),
+      Message: Captured is saved, but a save can't describe `<a>P`, a primary constructor's parameter the compiler keeps: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (17,22)-(17,27),
+      Message: Dated is saved, but a save can't describe `When`, a type whose layout only the runtime knows: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (12,57)-(12,65),
+      Message: Explicit is saved, but a save can't describe its [StructLayout]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (32,22)-(32,29),
+      Message: Foreign is saved, but a save can't describe `Span`, a type whose layout only the runtime knows: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (8,29)-(8,44),
+      Message: FunctionPointer is saved, but a save can't describe `Value`, a pointer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (29,22)-(29,28),
+      Message: Inline is saved, but a save can't describe `Marks`, by its [InlineArray]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (30,38)-(30,50),
+      Message: InlineItself is saved, but a save can't describe its [InlineArray]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (16,22)-(16,34),
+      Message: LayoutInside is saved, but a save can't describe `Inner`, by its [StructLayout]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (20,22)-(20,27),
+      Message: Maybe is saved, but a save can't describe `Value`, a type whose layout only the runtime knows: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (18,22)-(18,27),
+      Message: Money is saved, but a save can't describe `Amount`, a type whose layout only the runtime knows: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (36,35)-(36,44),
+      Message: NoVersion says Version = 0: a component's or event's version starts at 1, the default, and is bumped by hand when a value's meaning changes (decision 376),
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1008,
+        Title: A save version starts at 1,
+        MessageFormat: {0} says Version = {1}: a component's or event's version starts at 1, the default, and is bumped by hand when a value's meaning changes (decision 376),
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (13,69)-(13,75),
+      Message: Packed is saved, but a save can't describe its [StructLayout]: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,29)-(7,36),
+      Message: Pointer is saved, but a save can't describe `Value`, a pointer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (9,22)-(9,34),
+      Message: PointerSized is saved, but a save can't describe `Value`, a pointer-sized integer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (22,22)-(22,34),
+      Message: RefToNothing is saved, but a save can't describe `Target`, a Ref to Game.Rules.NotData, which is no section of entries or keyed trait: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (27,22)-(27,33),
+      Message: RefToSingle is saved, but a save can't describe `Target`, a Ref to Game.Rules.OneOnly, which is no section of entries or keyed trait: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (26,22)-(26,34),
+      Message: RefToUnkeyed is saved, but a save can't describe `Target`, a Ref to Game.Rules.PlainTrait, which is no section of entries or keyed trait: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (40,35)-(40,48),
+      Message: SharedPointer is saved, but a save can't describe `Value`, a pointer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (39,30)-(39,42),
+      Message: SparseBuffer is saved, but a save can't describe `Values`, a fixed buffer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (53,22)-(53,29),
+      Message: TooDeep is saved, but a save can't describe `A.A.A.A.A.A.A.A.A`, structs nested past 8 levels: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (19,22)-(19,27),
+      Message: Tuple is saved, but a save can't describe `Pair`, a type whose layout only the runtime knows: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (33,22)-(33,31),
+      Message: TwoGauges is saved, but a save can't describe `Zone`, a ZoneRef whose gauge it can't tell: beside 2 GaugeRef fields: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (10,22)-(10,42),
+      Message: UnsignedPointerSized is saved, but a save can't describe `Value`, a pointer-sized integer: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1007,
+        Title: A save describes what it holds,
+        MessageFormat: {0} is saved, but a save can't describe {1}: its field list holds integers, floats, bools, enums, Entity, Ref<T>, GaugeRef, ZoneRef, EffectRef and structs of this assembly's or Loum's in plain order (decision 387); change the field, or for a component play never changes, mark it [Fixed],
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

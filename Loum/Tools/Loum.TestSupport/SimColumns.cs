@@ -88,7 +88,15 @@ public sealed class SimColumns
                 if (!world.Has<TemplateAverage>(entity, gauge.Gauge))
                     continue;
                 var average = world.Get<TemplateAverage>(entity, gauge.Gauge);
-                columns.Add("TemplateAverage", entity, gauge.Gauge, false, average.Zone, average.Value, average.Count);
+                columns.Add(
+                    "TemplateAverage",
+                    entity,
+                    gauge.Gauge,
+                    false,
+                    average.Zone.Index,
+                    average.Value,
+                    average.Count
+                );
             }
         }
         foreach (var source in (sim.Content.Hooks?.SourcesOf ?? []).AsValueEnumerable().SelectMany(static s => s))

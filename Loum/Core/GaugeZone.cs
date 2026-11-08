@@ -1,19 +1,23 @@
+using Loum.Authoring;
 using Loum.Ecs;
 
 namespace Loum.Core;
 
 /// <summary>
-/// A unit's zone in one gauge, <c>(GaugeZone, gauge)</c> (decisions 159 and 174): the index of the
-/// gauge's zone it's in, -1 before its first tick (decision 161). Kept by Loum's threshold pass, read
+/// A unit's zone in one gauge, <c>(GaugeZone, gauge)</c> (decisions 159 and 174): the gauge's zone it's
+/// in, none before its first tick (decision 161). Kept by Loum's threshold pass, read
 /// by systems and by the snapshot; a zone's changes are <see cref="ZoneChanged"/> events.
 /// </summary>
 [State]
 public readonly record struct GaugeZone
 {
-    internal GaugeZone(int index) => Index = index;
+    internal GaugeZone(int index) => Zone = new ZoneRef(index);
 
-    /// <summary>The zone, from 0 (the gauge's first) up; -1 for none yet.</summary>
-    public int Index { get; }
+    /// <summary>The zone, by its place in the gauge (decision 398): what a save holds.</summary>
+    public ZoneRef Zone { get; }
+
+    /// <summary>The zone's place, from 0 (the gauge's first) up; -1 for none yet.</summary>
+    public int Index => Zone.Index;
 
     /// <summary>No zone yet: what every prefab holds, so each unit enters its first.</summary>
     internal static GaugeZone None => new(-1);
@@ -26,13 +30,14 @@ public readonly record struct GaugeZone
 /// <param name="Entity">The unit.</param>
 /// <param name="Unit">Its stable id, for a save or a presenter; <c>default</c> for an entity the sim didn't number.</param>
 /// <param name="Gauge">The gauge's place among the data's gauges (<c>data.Gauges</c>).</param>
-/// <param name="From">The zone it left, -1 for none (its first, decision 161).</param>
-/// <param name="To">The zone it entered; -1 for none, a linked stat gone with its trait (decisions 282 and 305).</param>
-public readonly record struct ZoneChanged(Entity Entity, SimId Unit, int Gauge, int From, int To);
+/// <param name="From">The zone it left, none for its first (decision 161).</param>
+/// <param name="To">The zone it entered; none for a linked stat gone with its trait (decisions 282 and 305).</param>
+[SavedEvent]
+public readonly record struct ZoneChanged(Entity Entity, SimId Unit, GaugeRef Gauge, ZoneRef From, ZoneRef To);
 
 /// <summary>
 /// A template's watched average in one gauge, <c>(TemplateAverage, gauge)</c> on its companion
-/// (decisions 197, 228 and 239): the zone the average is in, -1 with no living unit below it; and
+/// (decisions 197, 228 and 239): the zone the average is in, none with no living unit below it; and
 /// the average and the count of units it was taken over, as of the last threshold pass. Kept by
 /// Loum's threshold pass, saved with the companion: the zone is the margin's memory, the value
 /// and count are taken again every tick. Its own component, not <see cref="GaugeZone"/>, so no
@@ -43,13 +48,13 @@ public readonly record struct TemplateAverage
 {
     internal TemplateAverage(int zone, int value, int count)
     {
-        Zone = zone;
+        Zone = new ZoneRef(zone);
         Value = value;
         Count = count;
     }
 
-    /// <summary>The zone the average is in, from 0 (the gauge's first) up; -1 with no unit below the template.</summary>
-    public int Zone { get; }
+    /// <summary>The zone the average is in; none with no unit below the template.</summary>
+    public ZoneRef Zone { get; }
 
     /// <summary>The average of its units' values as read, in the stat's sim units, truncated; 0 with no unit.</summary>
     public int Value { get; }
@@ -70,6 +75,7 @@ public readonly record struct TemplateAverage
 /// </summary>
 /// <param name="Template">The template's companion (decision 228).</param>
 /// <param name="Gauge">The gauge's place among the data's gauges.</param>
-/// <param name="From">The zone it left, -1 for none (its first, back from no unit, or from its own stat not held).</param>
-/// <param name="To">The zone it entered, -1 when the template lost its last unit (decision 239), or its own stat.</param>
-public readonly record struct TemplateZoneChanged(Entity Template, int Gauge, int From, int To);
+/// <param name="From">The zone it left, none for its first, back from no unit, or from its own stat not held.</param>
+/// <param name="To">The zone it entered, none when the template lost its last unit (decision 239), or its own stat.</param>
+[SavedEvent]
+public readonly record struct TemplateZoneChanged(Entity Template, GaugeRef Gauge, ZoneRef From, ZoneRef To);

@@ -106,12 +106,12 @@
     },
     {
       Location: File0.cs: (10,42)-(10,52),
-      Message: ThreeMarks has several marks, [Fixed], [State], [Tag]: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382),
+      Message: ThreeMarks has several marks, [Fixed], [State], [Tag]: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), an event [HookEvent] or Loum's own [SavedEvent],
       Severity: Error,
       Descriptor: {
         Id: LOUM1001,
         Title: A component has one mark,
-        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382),
+        MessageFormat: {0} has several marks, {1}: a component is exactly one of [Fixed], [State], [Derived], [SharedFixed], [SharedState], [Tag] or [Sparse] (decisions 42, 259 and 382), an event [HookEvent] or Loum's own [SavedEvent],
         Category: Loum.Components,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

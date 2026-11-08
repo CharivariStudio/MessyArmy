@@ -23,9 +23,15 @@ public sealed partial class World : IDisposable
     private ulong[] _ids = new ulong[Math.Max(16, ComponentIndex.Count)];
     private ComponentKind[] _kinds = new ComponentKind[Math.Max(16, ComponentIndex.Count)];
 
+    // Decision 387: what a save holds of what's registered here, in registration order, and the event
+    // kinds' lists, looked up only (D2).
+    private readonly List<SavedLayout> _saved = [];
+    private readonly Dictionary<Type, SavedLayout> _savedEvents = [];
+
     // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
     private readonly Dictionary<string, ulong> _wordNames = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, int> _wordSizes = [];
+    private readonly List<(string Name, WordsComponent Component)> _wordsInOrder = [];
 
     /// <param name="maxLoops">
     /// How many query loops may run at once, nested, from 1 to 256. Their memory is reserved now,
@@ -104,6 +110,23 @@ public sealed partial class World : IDisposable
         _ids[index] = id;
         _kinds[index] = kind;
     }
+
+    /// <summary>Every typed component a save holds (decision 387), as its assembly's generated code registered it.</summary>
+    internal IReadOnlyList<SavedLayout> Saved => _saved;
+
+    /// <summary>Notes the field list of a component just registered.</summary>
+    internal void AddSaved(SavedLayout layout) => _saved.Add(layout);
+
+    /// <summary>Notes the field list of an event kind (decision 392).</summary>
+    /// <exception cref="InvalidOperationException">It's noted already.</exception>
+    internal void AddSavedEvent(Type type, SavedLayout layout)
+    {
+        if (!_savedEvents.TryAdd(type, layout))
+            throw new InvalidOperationException($"{layout.Name}'s field list is noted already: once a world.");
+    }
+
+    /// <summary>The field list of event kind <paramref name="type"/>, null when no generated code noted one.</summary>
+    internal SavedLayout? SavedEventOf(Type type) => _savedEvents.GetValueOrDefault(type);
 
     /// <summary>The kind <typeparamref name="T"/> was registered as; throws if it never was.</summary>
     internal ComponentKind KindOf<T>()
@@ -448,7 +471,26 @@ public sealed partial class World : IDisposable
         component = new WordsComponent(id, words, kind);
         _wordNames.Add(name, id);
         _wordSizes.Add(id, words);
+        _wordsInOrder.Add((name, component));
         return component;
+    }
+
+    /// <summary>Every component of words registered, in that order, with what a save calls it: its name, in every build, Flecs' being a dev build's.</summary>
+    internal IReadOnlyList<(string Name, WordsComponent Component)> WordsRegistered => _wordsInOrder;
+
+    /// <summary>What <paramref name="component"/> was registered as: its name in a save.</summary>
+    /// <exception cref="ArgumentException">It isn't this world's.</exception>
+    internal string NameOf(WordsComponent component)
+    {
+        foreach (var (name, registered) in _wordsInOrder)
+        {
+            if (registered.Id == component.Id)
+                return name;
+        }
+        throw new ArgumentException(
+            "That component of words isn't this world's: take it from RegisterWords.",
+            nameof(component)
+        );
     }
 
     /// <summary>

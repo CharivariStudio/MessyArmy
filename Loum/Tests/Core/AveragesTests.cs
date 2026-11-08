@@ -80,6 +80,9 @@ public sealed class AveragesTests
         Assert.All(live, static word => Assert.Equal(0UL, word));
     }
 
+    private static TemplateZoneChanged Changed(Entity template, int gauge, int from, int to) =>
+        new(template, new GaugeRef(gauge), new ZoneRef(from), new ZoneRef(to));
+
     // Each tick's average changes, read as a system does.
     private sealed class Changes(SystemSetup setup) : ISystem
     {
@@ -144,7 +147,7 @@ public sealed class AveragesTests
             sim.Add(setup => changes = new UnitChanges(setup));
             for (var tick = 0; tick < 100; tick++)
                 sim.Step();
-            return [.. changes!.Seen.AsValueEnumerable().Select(static c => (c.Unit, c.To))]; // !: Add ran the factory
+            return [.. changes!.Seen.AsValueEnumerable().Select(static c => (c.Unit, c.To.Index))]; // !: Add ran the factory
         }
 
         var plain = Run("");
@@ -172,7 +175,7 @@ public sealed class AveragesTests
 
         sim.Step();
 
-        Assert.Equal((Tense, 4_500, 4), (Average(sim).Zone, Average(sim).Value, Average(sim).Count)); // (70 + 70 + 20 + 20) / 4
+        Assert.Equal((Tense, 4_500, 4), (Average(sim).Zone.Index, Average(sim).Value, Average(sim).Count)); // (70 + 70 + 20 + 20) / 4
         AssertNoLiveTrait(sim);
     }
 
@@ -202,7 +205,7 @@ public sealed class AveragesTests
         var brute = Of(sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")));
         Assert.Equal((3_250, 4), (orc.Value, orc.Count)); // (70 + 3 × 20) / 4
         Assert.Equal((4_500, 6), (brute.Value, brute.Count)); // (70 + 3 × 20 + 2 × 70) / 6
-        Assert.Equal(Tense, brute.Zone);
+        Assert.Equal(Tense, brute.Zone.Index);
     }
 
     [Fact]
@@ -222,7 +225,7 @@ public sealed class AveragesTests
         sim.Step();
         sim.World.GetWords(Orc(sim), companions.View, view);
 
-        Assert.Equal(Tense, Average(sim).Zone);
+        Assert.Equal(Tense, Average(sim).Zone.Index);
         Assert.Equal(expected, view[..words]);
         Assert.All(view[words..], static word => Assert.Equal(0UL, word)); // settled: what its units were evaluated against
     }
@@ -235,7 +238,7 @@ public sealed class AveragesTests
         sim.Step();
 
         Assert.Equal(4_000, Average(sim).Value); // (50 + 10 + 20) / 2, not (50 + 20) / 2
-        Assert.Equal(Tense, Average(sim).Zone);
+        Assert.Equal(Tense, Average(sim).Zone.Index);
     }
 
     [Fact]
@@ -251,14 +254,11 @@ public sealed class AveragesTests
             sim.Step();
             var average = Average(sim);
             left |= average.Value < 5_800;
-            Assert.Equal(left ? Tense : Serene, average.Zone);
+            Assert.Equal(left ? Tense : Serene, average.Zone.Index);
         }
 
         Assert.True(left);
-        Assert.Equal(
-            [new TemplateZoneChanged(Orc(sim), 0, -1, Serene), new TemplateZoneChanged(Orc(sim), 0, Serene, Tense)],
-            OrcChanges(sim, changes)
-        );
+        Assert.Equal([Changed(Orc(sim), 0, -1, Serene), Changed(Orc(sim), 0, Serene, Tense)], OrcChanges(sim, changes));
     }
 
     [Fact]
@@ -268,22 +268,19 @@ public sealed class AveragesTests
         var changes = Watch(sim);
 
         sim.Step();
-        Assert.Equal((-1, 0, 0), (Average(sim).Zone, Average(sim).Value, Average(sim).Count)); // decision 239
+        Assert.Equal((-1, 0, 0), (Average(sim).Zone.Index, Average(sim).Value, Average(sim).Count)); // decision 239
         Assert.Empty(changes.Seen);
 
         var rock = sim.World.Spawn(sim.Content.PrefabOf(Loaded.Find<UnitEntry>("rock")));
         sim.Step();
-        Assert.Equal(Serene, Average(sim).Zone);
+        Assert.Equal(Serene, Average(sim).Zone.Index);
         AssertNoLiveTrait(sim);
 
         sim.World.Delete(rock);
         sim.Step();
-        Assert.Equal((-1, 0, 0), (Average(sim).Zone, Average(sim).Value, Average(sim).Count));
+        Assert.Equal((-1, 0, 0), (Average(sim).Zone.Index, Average(sim).Value, Average(sim).Count));
         sim.Step(); // a system reads a tick's events at the start of the next
-        Assert.Equal(
-            [new TemplateZoneChanged(Orc(sim), 0, -1, Serene), new TemplateZoneChanged(Orc(sim), 0, Serene, -1)],
-            OrcChanges(sim, changes)
-        );
+        Assert.Equal([Changed(Orc(sim), 0, -1, Serene), Changed(Orc(sim), 0, Serene, -1)], OrcChanges(sim, changes));
     }
 
     [Fact]
@@ -448,7 +445,7 @@ public sealed class AveragesTests
         Assert.Equal((7_000, 2), (brute.Value, brute.Count));
         Assert.Equal(
             -1,
-            sim.World.Get<TemplateAverage>(sim.Content.CompanionOf(data.Find<FactionEntry>("elf")), gauge).Zone
+            sim.World.Get<TemplateAverage>(sim.Content.CompanionOf(data.Find<FactionEntry>("elf")), gauge).Zone.Index
         );
     }
 
@@ -457,7 +454,7 @@ public sealed class AveragesTests
     {
         using var sim = New(("rock", 1));
 
-        Assert.Equal((-1, 0, 0), (Average(sim).Zone, Average(sim).Value, Average(sim).Count));
+        Assert.Equal((-1, 0, 0), (Average(sim).Zone.Index, Average(sim).Value, Average(sim).Count));
     }
 
     [Theory]

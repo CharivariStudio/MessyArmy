@@ -379,11 +379,11 @@ public class AllocationTests
         {
             foreach (var change in _changes.Read())
             {
-                if (change.Gauge != gauge)
+                if (change.Gauge.Index != gauge)
                     continue;
-                if (change.From < 0)
+                if (change.From.IsNone)
                     Placed++;
-                if (change.To < 0)
+                if (change.To.IsNone)
                     Left++;
             }
         }

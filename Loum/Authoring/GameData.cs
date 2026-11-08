@@ -1271,6 +1271,64 @@ public sealed class GameData
             : throw new InvalidOperationException($"`{key.Handle}` expects `{key}`, which the data no longer has.");
     }
 
+    /// <summary>The id of the entry a value points at (decision 394).</summary>
+    /// <exception cref="ArgumentException">It points at nothing, or at a place this data's section doesn't have.</exception>
+    public Id<T> IdOf<T>(Ref<T> entry)
+        where T : struct, ISectionData<T>
+    {
+        var ids = Table<T>().Ids;
+        return (uint)entry.Index < (uint)ids.Length
+            ? ids[entry.Index]
+            : throw new ArgumentException(
+                entry.IsNone
+                    ? $"This Ref<{typeof(T).Name}> points at nothing: test IsNone first."
+                    : $"This Ref<{typeof(T).Name}> points past `{T.Shape.Key}`'s {ids.Length} entries: it comes from other data.",
+                nameof(entry)
+            );
+    }
+
+    /// <summary>The key of a keyed trait a value points at (decision 394).</summary>
+    /// <exception cref="ArgumentException">It points at nothing, or at a place this data's keys don't have.</exception>
+    public TraitKey<T> KeyOf<T>(Ref<T> key)
+        where T : struct, ITraitData<T>
+    {
+        var keys = (TraitKey<T>[])TraitKeysOf<T>().Objects;
+        return (uint)key.Index < (uint)keys.Length
+            ? keys[key.Index]
+            : throw new ArgumentException(
+                key.IsNone
+                    ? $"This Ref<{typeof(T).Name}> points at nothing: test IsNone first."
+                    : $"This Ref<{typeof(T).Name}> points past `{T.Shape.Key}`'s {keys.Length} keys: it comes from other data.",
+                nameof(key)
+            );
+    }
+
+    /// <summary>The gauge of a stat with zones, as a value holds it (decision 398).</summary>
+    /// <exception cref="ArgumentException">The stat has no zones: it's no gauge.</exception>
+    public GaugeRef GaugeRefOf(TraitKey<StatData> stat)
+    {
+        ArgumentNullException.ThrowIfNull(stat);
+        var gauge = GaugeOf(stat);
+        return gauge >= 0
+            ? new GaugeRef(gauge)
+            : throw new ArgumentException($"`{Key(stat)}` has no zones: it's no gauge.", nameof(stat));
+    }
+
+    /// <summary>A zone of a stat, by its trait, as a value holds it (decision 398): <c>data.ZoneRefOf(hunger, data.Id(NamedTraits.Starving))</c>.</summary>
+    /// <exception cref="ArgumentException">The stat has no zones, or <paramref name="zone"/> isn't one of them.</exception>
+    public ZoneRef ZoneRefOf(TraitKey<StatData> stat, Id<TraitEntry> zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        var zones = GaugeZones(GaugeRefOf(stat).Index);
+        var name = Key(zone);
+        for (var z = 0; z < zones.Length; z++)
+        {
+            if (zones[z].Name == name)
+                return new ZoneRef(z);
+        }
+        throw new ArgumentException($"`{Key(stat)}` has no zone `{name}`.", nameof(zone));
+    }
+
     /// <summary>The id of the entry keyed <paramref name="key"/>, where a person typed the key: a test, a benchmark (decision 105).</summary>
     /// <exception cref="InvalidOperationException">No entry of the section is keyed <paramref name="key"/>.</exception>
     public Id<T> Find<T>(string key)

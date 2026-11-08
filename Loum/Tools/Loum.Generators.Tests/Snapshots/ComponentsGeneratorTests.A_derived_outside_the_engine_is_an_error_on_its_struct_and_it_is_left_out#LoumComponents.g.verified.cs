@@ -11,7 +11,7 @@ namespace Game.Rules
         /// <summary>Registers each marked struct of this assembly with its kind, in order of full name.</summary>
         public static void Register(global::Loum.Ecs.World world)
         {
-            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.NeedValue>(world, global::Loum.Ecs.ComponentKind.State);
+            global::Loum.Ecs.ComponentRegistration.Register<global::Game.Rules.NeedValue>(world, global::Loum.Ecs.ComponentKind.State, "Game::Rules::NeedValue", 1, 8, [new("Value", global::Loum.Ecs.SavedKind.I64, 0, 8)]);
         }
 
         /// <summary>Describes each component's fields to a world's reflection, for the Flecs Explorer (decision 360).</summary>

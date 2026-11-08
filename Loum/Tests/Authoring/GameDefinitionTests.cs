@@ -44,4 +44,33 @@ public sealed class GameDefinitionTests
 
         Assert.StartsWith("The section `critters` is declared by both", error.Message);
     }
+
+    // A section declared by hand, past the generator's LOUM1205.
+    private struct LineEntry : ISectionData<LineEntry>
+    {
+        public static SectionShape<LineEntry> Shape { get; } = new("line_entries", single: false, []);
+    }
+
+    [Theory]
+    [InlineData("needs")] // a keyed trait's
+    [InlineData("on_poke")] // an event's, as its hook writes it
+    public void A_section_taking_a_line_another_kind_has_is_refused(string key)
+    {
+        var section = new DataShapes([new SectionShape<LineEntry>(key, single: false, [])], []);
+
+        var error = Assert.Throws<ArgumentException>(() => DataShapes.Combine(LoumGame.Definition.Shapes, section));
+
+        Assert.Contains($"`{key}` is declared by both", error.Message);
+        Assert.Contains("one line for a key (decision 399)", error.Message);
+    }
+
+    [Fact]
+    public void A_section_may_share_a_key_with_a_trait_that_has_no_keys()
+    {
+        var section = new DataShapes([new SectionShape<LineEntry>("mobile", single: false, [])], []);
+
+        var both = DataShapes.Combine(LoumGame.Definition.Shapes, section);
+
+        Assert.Contains(both.Sections, static s => s.Key == "mobile");
+    }
 }

@@ -66,6 +66,9 @@ public sealed class HookEventAttribute(string name) : Attribute
 {
     /// <summary>The event's name in the data.</summary>
     public string Name { get; } = name;
+
+    /// <summary>Its save version (decision 376), from 1, as a saved component's.</summary>
+    public int Version { get; set; } = 1;
 }
 
 /// <summary>

@@ -129,6 +129,9 @@ public sealed class TypeStatsTests
         return TraitBits.Test(own, data.Find<TraitEntry>(trait).Index);
     }
 
+    private static TemplateZoneChanged Changed(Entity template, int gauge, int from, int to) =>
+        new(template, new GaugeRef(gauge), new ZoneRef(from), new ZoneRef(to));
+
     // Each tick's templates' zone changes, read as a system does.
     private sealed class Changes(SystemSetup setup) : ISystem
     {
@@ -214,7 +217,7 @@ public sealed class TypeStatsTests
 
         Assert.Equal(High, Zone(sim, data, Orc(sim, data)));
         Assert.Equal(
-            [new TemplateZoneChanged(Orc(sim, data), 0, -1, High)],
+            [Changed(Orc(sim, data), 0, -1, High)],
             changes!.Seen.AsValueEnumerable().Where(c => c.Template == Orc(sim, data)).ToArray()
         ); // !: Add ran the factory
         Assert.True(Has(sim, data, "grunt", "cheer"));
@@ -289,7 +292,7 @@ public sealed class TypeStatsTests
         Steps(sim, 2); // the scouts' +1 from brute in the averages from the second tick (decision 332)
 
         var brute = sim.World.Get<TemplateAverage>(sim.Content.CompanionOf(data.Find<FamilyEntry>("brute")), gauge);
-        Assert.Equal((6_850, High), (brute.Value, brute.Zone)); // (66 + 71) / 2: orc's own value, elf's average (decision 335)
+        Assert.Equal((6_850, High), (brute.Value, brute.Zone.Index)); // (66 + 71) / 2: orc's own value, elf's average (decision 335)
         Assert.False(sim.World.Has<TemplateAverage>(Orc(sim, data), gauge));
         Assert.DoesNotContain(sim.Content.Averages, a => a.Companion == Orc(sim, data));
     }
@@ -325,12 +328,8 @@ public sealed class TypeStatsTests
         Assert.Equal((3_000, 1), held);
         Assert.Equal(-1, lost);
         Assert.Equal(
-            [
-                new TemplateZoneChanged(orc, gauge, -1, 1),
-                new TemplateZoneChanged(orc, gauge, 1, -1),
-                new TemplateZoneChanged(orc, gauge, -1, 1),
-            ],
-            changes!.Seen.AsValueEnumerable().Where(c => c.Template == orc && c.Gauge == gauge).ToArray() // !: Add ran the factory
+            [Changed(orc, gauge, -1, 1), Changed(orc, gauge, 1, -1), Changed(orc, gauge, -1, 1)],
+            changes!.Seen.AsValueEnumerable().Where(c => c.Template == orc && c.Gauge.Index == gauge).ToArray() // !: Add ran the factory
         );
         Assert.Equal(3_900, sim.World.Get<StatValue>(orc, pride).Value); // from its start again the tick it's granted, then two ticks of decay
         Assert.False(sim.World.Has<StatValue>(Units(sim, data, "grunt")[0], pride));

@@ -1,0 +1,92 @@
+﻿section factions scope faction
+section families scope family
+section sim
+section start
+section traits
+section units
+trait stats
+component Loum::Core::GaugeZone v1 State 4 bytes
+  Zone Zone @0 4
+component Loum::Core::SimId v1 State 8 bytes
+  Value I64 @0 8
+component Loum::Core::SimState v1 State 64 bytes
+  Seed U64 @0 8
+  Tick I64 @8 8
+  NextSimId I64 @16 8
+  Spawned I64 @24 8
+  StatsSeen I64 @32 8
+  PlacingSeen I64 @40 8
+  WhilesSeen I64 @48 8
+  VisitEvery Bool @56 1
+  ViewsSettled Bool @57 1
+  TypesSettled Bool @58 1
+component Loum::Core::Stacks v1 Sparse 4 bytes
+  Count I32 @0 4
+component Loum::Core::TemplateAverage v1 State 12 bytes
+  Zone Zone @0 4
+  Value I32 @4 4
+  Count I32 @8 4
+component Loum::Ecs::StatAcc v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatEvery v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatValue v1 State 4 bytes
+  Value I32 @0 4
+component Loum::Ecs::StatsDirty v1 State 1 bytes
+  Value Bool @0 1
+component Loum::EffectTraits v1 State words
+  traits Bits
+component Loum::LiveTraits v1 State words
+  traits Bits
+component Loum::PassedMods v1 State words
+  <stat>.value_flat I64 8
+  <stat>.value_percent I64 8
+  <stat>.decay_flat I64 8
+  <stat>.decay_percent I64 8
+  <stat>.min_flat I64 8
+  <stat>.min_percent I64 8
+  <stat>.max_flat I64 8
+  <stat>.max_percent I64 8
+  changed U64 8
+component Loum::PassedTraits v1 State words
+  passed Bits
+  flipped Bits
+  counted Bits
+  stacks_only Bits
+component Loum::RemovedTraits v1 State words
+  traits Bits
+component Loum::SeenTraits v1 State words
+  traits+evaluated Bits
+component Loum::StartedStats v1 State words
+  stats Bits
+component Loum::TemplateView v1 State words
+  view Bits
+  flipped Bits
+component Loum::Traits v1 State words
+  traits Bits
+component Loum::TypeEffectTraits v1 State words
+  traits Bits
+component Loum::TypeHolds v1 State words
+  whiles Bits
+component Loum::TypeThresholds v1 State words
+  traits Bits
+component Loum::WhileHolds v1 State words
+  whiles Bits
+event Loum::Core::EffectApplied v1 32 bytes
+  Subject Entity @0 8
+  Unit.Value I64 @8 8
+  Effect Effect @16 4
+  Amount I64 @24 8
+event Loum::Core::TemplateZoneChanged v1 24 bytes
+  Template Entity @0 8
+  Gauge Gauge @8 4
+  From Zone @12 4
+  To Zone @16 4
+event Loum::Core::ZoneChanged v1 32 bytes
+  Entity Entity @0 8
+  Unit.Value I64 @8 8
+  Gauge Gauge @16 4
+  From Zone @20 4
+  To Zone @24 4
+reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
+reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged

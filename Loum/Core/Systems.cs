@@ -47,13 +47,15 @@ public sealed class SystemSetup
 {
     private readonly SimContent _content;
     private readonly SimEvents _events;
+    private readonly string _system;
 
-    internal SystemSetup(World world, SimRandom random, SimContent content, SimEvents events)
+    internal SystemSetup(World world, SimRandom random, SimContent content, SimEvents events, string system)
     {
         World = world;
         Random = random;
         _content = content;
         _events = events;
+        _system = system;
     }
 
     /// <summary>The sim's world, to build the system's queries (<c>NeedsQuery.Build(setup.World)</c>).</summary>
@@ -110,9 +112,9 @@ public sealed class SystemSetup
     /// <c>add: { stat: happiness.value, amount: -10 }</c> (decision 325's text).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
-    public string EffectText(int effect) =>
-        _content.Hooks is { } hooks && effect >= 0 && effect < hooks.Effects.Length
-            ? hooks.Effects[effect].Text
+    public string EffectText(EffectRef effect) =>
+        _content.Hooks is { } hooks && !effect.IsNone && effect.Index < hooks.Effects.Length
+            ? hooks.Effects[effect.Index].Text
             : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
 
     /// <summary>
@@ -121,9 +123,9 @@ public sealed class SystemSetup
     /// <c>remove</c> (decision 249) has none: 0.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
-    public bool EffectHasAmount(int effect) =>
-        _content.Hooks is { } hooks && effect >= 0 && effect < hooks.Effects.Length
-            ? hooks.Effects[effect].Kind == EffectKind.Amount
+    public bool EffectHasAmount(EffectRef effect) =>
+        _content.Hooks is { } hooks && !effect.IsNone && effect.Index < hooks.Effects.Length
+            ? hooks.Effects[effect.Index].Kind == EffectKind.Amount
             : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
 
     /// <summary>
@@ -133,7 +135,7 @@ public sealed class SystemSetup
     /// </summary>
     /// <exception cref="InvalidOperationException">The sim has no events of that kind.</exception>
     public EventReader<T> Events<T>()
-        where T : unmanaged => _events.Of<T>().Reader();
+        where T : unmanaged => _events.Reader<T>(_system);
 
     /// <summary>
     /// What raises a declared event (decision 342), <typeparamref name="T"/> marked

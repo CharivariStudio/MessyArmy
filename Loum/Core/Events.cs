@@ -114,6 +114,14 @@ internal sealed class SimEvents(int workers = 1)
 {
     private readonly Dictionary<Type, object> _byType = []; // looked up only: never iterated (D2)
     private readonly List<ITicked> _all = [];
+    private readonly List<Type> _kinds = [];
+    private readonly List<(string System, Type Kind)> _readers = [];
+
+    /// <summary>The kinds of event, in the order they were added: what a save lists (decision 392).</summary>
+    public IReadOnlyList<Type> Kinds => _kinds;
+
+    /// <summary>Every system's readers, in the order made: a reader's place is the sim's (decision 162), keyed by its system's type.</summary>
+    public IReadOnlyList<(string System, Type Kind)> Readers => _readers;
 
     /// <summary>Adds a kind of event: once each.</summary>
     /// <exception cref="InvalidOperationException">The kind is there already.</exception>
@@ -129,7 +137,18 @@ internal sealed class SimEvents(int workers = 1)
         }
 
         _all.Add(events);
+        _kinds.Add(typeof(T));
         return events;
+    }
+
+    /// <summary>A reader of kind <typeparamref name="T"/> for the system named <paramref name="system"/>: from now on, each event once.</summary>
+    /// <exception cref="InvalidOperationException">The sim has no such kind.</exception>
+    public EventReader<T> Reader<T>(string system)
+        where T : unmanaged
+    {
+        var reader = Of<T>().Reader();
+        _readers.Add((system, typeof(T)));
+        return reader;
     }
 
     /// <summary>The events of kind <typeparamref name="T"/>.</summary>
@@ -141,6 +160,9 @@ internal sealed class SimEvents(int workers = 1)
             : throw new InvalidOperationException(
                 $"The sim has no events of {typeof(T).Name}: read a kind it publishes, such as ZoneChanged."
             );
+
+    /// <summary>Forgets the readers made since there were <paramref name="count"/>: a system's whose factory failed.</summary>
+    public void ForgetReaders(int count) => _readers.RemoveRange(count, _readers.Count - count);
 
     /// <summary>Moves every kind to the next tick.</summary>
     public void NextTick()

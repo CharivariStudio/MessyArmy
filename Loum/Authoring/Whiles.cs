@@ -1,3 +1,5 @@
+using Loum.Ecs;
+
 namespace Loum.Authoring;
 
 /// <summary>
@@ -53,6 +55,10 @@ public sealed class WhileScope
             ScopeKind.Relative => data.Shape(Section!).Scope!, // !: a relative scope is of a section declaring one
             _ => $"{data.Shape(Section!).Key}.{data.KeyAt(Section!, Index)}", // !: a named one is of a section
         };
+
+    /// <summary>The same in a name (decision 399): a named one a key's hole, the words being the code's.</summary>
+    internal SavedTextBuilder Write(SavedTextBuilder text, GameData data, PrintedKeys keys) =>
+        Kind == ScopeKind.Named ? text.Key(keys.Entry(Section!, Index)) : text.Text(Text(data)); // !: as above
 }
 
 /// <summary>What one operation of a condition does (decision 204).</summary>
@@ -132,27 +138,36 @@ public sealed class ConditionOp
     /// <param name="design">In design units (decision 226), <c>at_least: 90 %</c>, rather than sim units.</param>
     internal static string? Text(IReadOnlyList<ConditionOp> ops, GameData data, bool design)
     {
-        var stack = new Stack<string>();
+        var keys = new PrintedKeys(data, saved: false);
+        return Parts(ops, data, keys, design)?.Whole(keys.Table.Keys);
+    }
+
+    /// <summary>The condition's text, with holes for its keys (decision 399); null as <see cref="Text"/> is.</summary>
+    internal static SavedText? Parts(IReadOnlyList<ConditionOp> ops, GameData data, PrintedKeys keys, bool design)
+    {
+        var stack = new Stack<SavedText>();
         foreach (var op in ops)
         {
             if (op.IsLeaf)
             {
-                var scope = op.Scope is { Kind: not WhileScope.ScopeKind.Self } s ? $", scope: {s.Text(data)}" : "";
-                stack.Push($"{{ {op.Leaf(data, design)}{scope} }}");
+                var leaf = op.Leaf(new SavedTextBuilder().Text("{ "), data, keys, design);
+                if (op.Scope is { Kind: not WhileScope.ScopeKind.Self } scope)
+                    scope.Write(leaf.Text(", scope: "), data, keys);
+                stack.Push(leaf.Text(" }").Build());
                 continue;
             }
             var count = op.Code == ConditionCode.Not ? 1 : op.Count;
             if (count < 1 || stack.Count < count)
                 return null;
-            var parts = new string[count];
+            var parts = new SavedText[count];
             for (var i = count - 1; i >= 0; i--)
                 parts[i] = stack.Pop();
             stack.Push(
                 op.Code switch
                 {
-                    ConditionCode.Not => $"{{ not: {parts[0]} }}",
-                    ConditionCode.All => count == 1 ? parts[0] : $"[{string.Join(", ", parts)}]",
-                    _ => $"{{ any: [{string.Join(", ", parts)}] }}",
+                    ConditionCode.Not => new SavedTextBuilder().Text("{ not: ").Add(parts[0]).Text(" }").Build(),
+                    ConditionCode.All => count == 1 ? parts[0] : Joined("[", parts, "]"),
+                    _ => Joined("{ any: [", parts, "] }"),
                 }
             );
         }
@@ -160,33 +175,36 @@ public sealed class ConditionOp
         return stack.Count == 1 ? stack.Pop() : null;
     }
 
-    private static IReadOnlyList<string> NamedTraitKeys(GameData data) =>
-        [.. ValueEnumerable.Range(0, data.Ids<TraitEntry>().Length).Select(i => data.KeyAt(typeof(TraitEntry), i))];
+    private static SavedText Joined(string open, SavedText[] parts, string close)
+    {
+        var text = new SavedTextBuilder().Text(open);
+        for (var i = 0; i < parts.Length; i++)
+            (i == 0 ? text : text.Text(", ")).Add(parts[i]);
+        return text.Text(close).Build();
+    }
 
     // A leaf's own key and value: `has: furious`, `is: factions.goblin`, `stat: joy.value, at_least: 8000`.
-    private string Leaf(GameData data, bool design)
+    private SavedTextBuilder Leaf(SavedTextBuilder text, GameData data, PrintedKeys keys, bool design)
     {
         string Bound(long value) => design ? DesignUnits.Stat(value) : DataDump.Number(value);
-        var traits = NamedTraitKeys(data);
-        return Code switch
+        switch (Code)
         {
-            ConditionCode.Has => $"has: {traits[Trait]}",
-            ConditionCode.Is => $"is: {data.Shape(Entry.Section!).Key}.{data.KeyAt(Entry.Section!, Entry.Index)}", // !: an Is names an entry
-            ConditionCode.Zones => string.Join(
-                ", ",
-                new[]
-                {
-                    Range.Min >= 0 ? $"min: {traits[Range.Min]}" : null,
-                    Range.Max >= 0 ? $"max: {traits[Range.Max]}" : null,
-                }
-                    .AsValueEnumerable()
-                    .Where(static part => part is not null)
-                    .ToArray()
-            ),
-            _ =>
-                $"stat: {Threshold.Stat}, {(Code == ConditionCode.AtLeast ? "at_least" : "below")}: {Bound(Threshold.Bound)}"
-                    + (Threshold.Margin == 0 ? "" : $", margin: {Bound(Threshold.Margin)}"),
-        };
+            case ConditionCode.Has:
+                return text.Text("has: ").Key(keys.Trait(Trait));
+            case ConditionCode.Is:
+                return text.Text("is: ").Key(keys.Entry(Entry.Section!, Entry.Index)); // !: an Is names an entry
+            case ConditionCode.Zones:
+                if (Range.Min >= 0)
+                    text.Text("min: ").Key(keys.Trait(Range.Min));
+                if (Range.Max >= 0)
+                    text.Text(Range.Min >= 0 ? ", max: " : "max: ").Key(keys.Trait(Range.Max));
+                return text;
+            default:
+                text.Text("stat: ")
+                    .Key(keys.Stat(Threshold.Stat!)) // !: a threshold's names one, the reader's and the builder's alike
+                    .Text($", {(Code == ConditionCode.AtLeast ? "at_least" : "below")}: {Bound(Threshold.Bound)}");
+                return Threshold.Margin == 0 ? text : text.Text($", margin: {Bound(Threshold.Margin)}");
+        }
     }
 }
 
@@ -254,5 +272,14 @@ public sealed class WhileRule
     /// thresholds in design units when <paramref name="design"/> (decision 226), else in sim units.
     /// </summary>
     internal string Text(GameData data, bool design) =>
-        $"when {ConditionOp.Text(When, data, design) ?? "(broken condition)"}";
+        $"when {ConditionOp.Text(When, data, design) ?? BrokenCondition}";
+
+    private const string BrokenCondition = "(broken condition)";
+
+    /// <summary>The same text with holes for its keys, what a save holds (decision 399).</summary>
+    internal SavedText Parts(GameData data, PrintedKeys keys, bool design) =>
+        new SavedTextBuilder()
+            .Text("when ")
+            .Add(ConditionOp.Parts(When, data, keys, design) ?? SavedText.Of(BrokenCondition))
+            .Build();
 }

@@ -89,6 +89,7 @@ public sealed class SimExplorerTests
         var prefab = ExplorerHttp.Get(port, "/entity/units::grunt", sim.AnswerExplorer);
 
         Assert.Contains("\"Loum::Core::SimId\":{\"Value\":1}", body, StringComparison.Ordinal);
+        Assert.Matches("\"\\(Loum::Core::GaugeZone,[^)]*\\)\":\\{\"Zone\":2\\}", body); // tense, the second zone: what it holds, its place from 1
         Assert.Contains("\"(Loum::Ecs::StatValue,stats::calm::value)\":{\"Value\":", body, StringComparison.Ordinal);
         Assert.Contains("\"(Loum::Core::Stacks,scarred::source_0)\":{\"Count\":1}", body, StringComparison.Ordinal);
         Assert.Contains("\"Loum::EffectTraits\":{\"bits_0\":\"scarred\"", body, StringComparison.Ordinal);

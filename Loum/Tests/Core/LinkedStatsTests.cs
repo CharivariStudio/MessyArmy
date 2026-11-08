@@ -76,8 +76,8 @@ public sealed class LinkedStatsTests
         {
             foreach (var change in _changes.Read())
             {
-                if (change.Gauge == gauge)
-                    Seen.Add((tick.Number, change.From, change.To));
+                if (change.Gauge.Index == gauge)
+                    Seen.Add((tick.Number, change.From.Index, change.To.Index));
             }
         }
     }
@@ -319,12 +319,12 @@ public sealed class LinkedStatsTests
         Steps(sim, 200);
         Assert.Equal(
             (-1, 0),
-            (sim.World.Get<TemplateAverage>(orc, gauge).Zone, sim.World.Get<TemplateAverage>(orc, gauge).Count)
+            (sim.World.Get<TemplateAverage>(orc, gauge).Zone.Index, sim.World.Get<TemplateAverage>(orc, gauge).Count)
         ); // no holder: no units (decision 239)
         Steps(sim, 50); // the sage gained berserk at 241, 100 of rage then 100 lost a tick
 
         var average = sim.World.Get<TemplateAverage>(orc, gauge);
-        Assert.Equal((1, 1, 9_100), (average.Zone, average.Count, average.Value)); // the sage's alone, the rocks' asleep 100s not counted
+        Assert.Equal((1, 1, 9_100), (average.Zone.Index, average.Count, average.Value)); // the sage's alone, the rocks' asleep 100s not counted
     }
 
     [Fact]

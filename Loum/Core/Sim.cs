@@ -54,7 +54,7 @@ public sealed class Sim : IDisposable
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
     private (ulong Location, string Name)[] _gameZones = []; // the game's, as they're added
 #endif
-    private readonly List<SimRandom> _streams = []; // in Add order, for the save (Save and load)
+    private readonly List<(string System, SimRandom Random)> _streams = []; // in Add order, for the save (Save and load)
     private readonly HashSet<ulong> _streamKeys = [];
     private int _thread = Environment.CurrentManagedThreadId;
     private int _state = Idle;
@@ -110,7 +110,12 @@ public sealed class Sim : IDisposable
             _simState = new SimStateCell(_world);
             _content = SimContent.Build(_world, data, bits, companions);
             _simState.Write(
-                new SimState { NextSimId = _content.Spawn(_world, start, FirstSimId), Spawned = _world.Spawned }
+                new SimState
+                {
+                    Seed = seed,
+                    NextSimId = _content.Spawn(_world, start, FirstSimId),
+                    Spawned = _world.Spawned,
+                }
             );
             var zoneChanges = _events.Add<ZoneChanged>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
@@ -234,8 +239,39 @@ public sealed class Sim : IDisposable
     /// <summary>The prefabs and keys' entities the data was built into, for Loum.Core's own services and tests.</summary>
     internal SimContent Content => _content;
 
-    /// <summary>The streams handed to the systems, in the order they were added: what a save keeps.</summary>
-    internal IReadOnlyList<SimRandom> Streams => _streams;
+    /// <summary>The streams handed to the systems, in the order they were added, each by its system's type: what a save keeps.</summary>
+    internal IReadOnlyList<(string System, SimRandom Random)> Streams => _streams;
+
+    /// <summary>What a save of this sim holds, field by field and name by name (decisions 376, 387, 391 and 392).</summary>
+    internal SaveDescription DescribeSave() =>
+        new()
+        {
+            Components = ByName(_world.Saved.AsValueEnumerable().Concat(_content.SavedWords(_world)).ToArray()),
+            Events = ByName(
+                _events
+                    .Kinds.AsValueEnumerable()
+                    .Select(kind =>
+                        _world.SavedEventOf(kind)
+                        ?? throw new InvalidOperationException(
+                            $"{kind.Name} is an event kind of this sim with no field list: mark it [HookEvent], in an assembly whose LoumComponents the game registers."
+                        )
+                    )
+                    .ToArray()
+            ),
+            Streams = [.. _streams.AsValueEnumerable().Select(static s => s.System)],
+            Readers =
+            [
+                .. _events.Readers.AsValueEnumerable().Select(static r => (r.System, SavedLayout.NameOf(r.Kind))),
+            ],
+            Gauges = _content.SavedGauges(),
+            Effects = _content.Hooks?.EffectNames ?? [],
+            Keys = _content.SavedKeys(),
+            Entities = [(_simState.Entity, SavedText.Of("sim")), .. _content.SavedEntities()], // decision 386's own: no SimId, no key of the data
+            Invented = [], // decision 393: nothing invents yet; the first generator fills it
+            Written = _content.SavedTwinnable(),
+            CodeWords = _content.SavedCodeWords(),
+            KeyTable = _content.SavedKeyTable(), // last: every name above has asked for its lines
+        };
 
     /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>. Read from the world (decision 386), so on the sim's thread.</summary>
     /// <exception cref="InvalidOperationException">The sim is on another thread.</exception>
@@ -247,6 +283,14 @@ public sealed class Sim : IDisposable
             CheckThread();
             return _simState.Read().Tick;
         }
+    }
+
+    // D5: a name is one type's or one word component's, so this order breaks every tie; a save's order
+    // never hangs on which assembly registered first.
+    private static SavedLayout[] ByName(SavedLayout[] layouts)
+    {
+        Array.Sort(layouts, static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        return layouts;
     }
 
     /// <summary>
@@ -287,18 +331,28 @@ public sealed class Sim : IDisposable
             }
 
             var random = new SimRandom(_seed, key);
-            var system = create(new SystemSetup(_world, random, _content, _events));
-            if (system is null)
-                throw new InvalidOperationException($"The factory for {type.Name} returned null.");
-            if (system.GetType() != type)
+            var readers = _events.Readers.Count;
+            T? system = null;
+            try
             {
-                throw new InvalidOperationException(
-                    $"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type."
-                );
+                system = create(new SystemSetup(_world, random, _content, _events, type.FullName!)); // !: as above
+                if (system is null)
+                    throw new InvalidOperationException($"The factory for {type.Name} returned null.");
+                if (system.GetType() != type)
+                {
+                    throw new InvalidOperationException(
+                        $"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type."
+                    );
+                }
+            }
+            catch
+            {
+                _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
+                throw;
             }
 
             _streamKeys.Add(key);
-            _streams.Add(random);
+            _streams.Add((type.FullName!, random)); // !: as above
             _systems = [.. _systems, system];
 #if LOUM_PROFILE
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.

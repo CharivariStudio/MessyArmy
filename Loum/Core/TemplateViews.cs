@@ -131,7 +131,7 @@ internal sealed class TemplateViews
             // Decision 247: its own averages' zones, the template's alone; its own stats' too (decision 288).
             foreach (var (gauge, masks) in _data.Averages[c])
             {
-                var zone = world.Get<TemplateAverage>(_data.Companions[c], gauge).Zone;
+                var zone = world.Get<TemplateAverage>(_data.Companions[c], gauge).Zone.Index;
                 if (zone >= 0)
                     Or(view, masks[zone]);
             }

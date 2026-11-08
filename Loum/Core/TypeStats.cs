@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Ecs;
 using Loum.Values;
 
@@ -118,7 +119,9 @@ internal sealed class TypeStats
             if (to == from)
                 continue;
             world.Set(entity, gauge.Gauge, new GaugeZone(to));
-            changes.Publish(new TemplateZoneChanged(entity, own.Gauge, from, to));
+            changes.Publish(
+                new TemplateZoneChanged(entity, new GaugeRef(own.Gauge), new ZoneRef(from), new ZoneRef(to))
+            );
         }
     }
 
@@ -273,7 +276,7 @@ internal sealed class TypeStats
         if (from < 0)
             return; // started and never zoned: a Step zones it before any `while` can take it away
         world.Set(entity, gauge, new GaugeZone(-1));
-        changes.Publish(new TemplateZoneChanged(entity, own.Gauge, from, -1));
+        changes.Publish(new TemplateZoneChanged(entity, new GaugeRef(own.Gauge), new ZoneRef(from), new ZoneRef(-1)));
     }
 
     // The modifiers on a type's own stat (decisions 288 and 332): its chain's `shared` lines, a
@@ -443,7 +446,7 @@ internal sealed class TypeStats
         {
             var average = world.Get<TemplateAverage>(entity, _gauges[gauge].Gauge);
             value = average.Value;
-            return average.Zone >= 0; // placed: a part to average (decision 239)
+            return !average.Zone.IsNone; // placed: a part to average (decision 239)
         }
         value = 0;
         return false;

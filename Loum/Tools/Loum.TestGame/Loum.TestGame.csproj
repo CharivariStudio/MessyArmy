@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A game for Loum's own save tests (decision 394), with sections, components, events and systems
+       of its own, so nothing about a save is designed around Messy. It reaches Loum as any game does:
+       its public side only. For test projects only. -->
+
+  <PropertyGroup>
+    <RootNamespace>Loum.TestGame</RootNamespace>
+    <LoumProfile>sim</LoumProfile>   <!-- held to what a game's rules are: LOUM2003 on its systems -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Loum.csproj" />
+    <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

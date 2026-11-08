@@ -1003,6 +1003,27 @@ public sealed class DataShapes
                 );
             }
         }
+        // Decision 399: a save's table has one line for a key, so a section, a keyed trait and an event's
+        // hook share none. Looked up only (D2).
+        var lines = sections.AsValueEnumerable().ToDictionary(static s => s.Key, static s => s.Type);
+        void TakeLine(string key, Type type)
+        {
+            if (!lines.TryAdd(key, type))
+            {
+                throw new ArgumentException(
+                    $"`{key}` is declared by both {lines[key]} and {type}: a save's table has one line for a key (decision 399), so declare each key once.",
+                    nameof(parts)
+                );
+            }
+        }
+        foreach (var trait in traits)
+        {
+            if (trait.KeyedBy is not null)
+                TakeLine(trait.Key, trait.Type);
+        }
+        foreach (var hook in events)
+            TakeLine($"{Hook.Prefix}{hook.Name}", hook.Type);
+
         // Decision 341: a verb's forms are told apart by their fields: two that some keys would both
         // match, each one's required fields all among the other's, can't be.
         for (var i = 0; i < effects.Count; i++)

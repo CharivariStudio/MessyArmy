@@ -416,9 +416,12 @@ public sealed class GaugesTests
         sim.Step(); // the watcher reads them
 
         Assert.Equal(3, watcher.Seen.Count);
-        Assert.All(watcher.Seen, seen => Assert.Equal((2L, -1, 2), (seen.Tick, seen.Change.From, seen.Change.To))); // serene
+        Assert.All(
+            watcher.Seen,
+            seen => Assert.Equal((2L, -1, 2), (seen.Tick, seen.Change.From.Index, seen.Change.To.Index))
+        ); // serene
         Assert.Equal([1L, 2, 3], watcher.Seen.AsValueEnumerable().Select(static s => s.Change.Unit.Value).ToArray());
-        Assert.All(watcher.Seen, seen => Assert.Equal(0, seen.Change.Gauge));
+        Assert.All(watcher.Seen, seen => Assert.Equal(0, seen.Change.Gauge.Index));
     }
 
     [Fact]
@@ -441,7 +444,7 @@ public sealed class GaugesTests
         sim.Step();
 
         Assert.Equal(4, watcher!.Seen.Count); // !: Add ran the factory
-        Assert.All(watcher.Seen, s => Assert.Equal((2L, -1, 2), (s.Tick, s.Change.From, s.Change.To))); // serene, from none
+        Assert.All(watcher.Seen, s => Assert.Equal((2L, -1, 2), (s.Tick, s.Change.From.Index, s.Change.To.Index))); // serene, from none
     }
 
     [Fact]
@@ -464,7 +467,7 @@ public sealed class GaugesTests
             sim.Step();
 
         Assert.Equal(4, watcher!.Seen.Count); // !: Add ran the factory
-        Assert.All(watcher.Seen, s => Assert.Equal((6L, -1, 2), (s.Tick, s.Change.From, s.Change.To))); // placed on tick 5, read on 6
+        Assert.All(watcher.Seen, s => Assert.Equal((6L, -1, 2), (s.Tick, s.Change.From.Index, s.Change.To.Index))); // placed on tick 5, read on 6
     }
 
     // Spawns units in the middle of a tick, as a game's recruitment would.
@@ -490,7 +493,10 @@ public sealed class GaugesTests
 
         Assert.Equal(
             [(2L, -1, 2), (242L, 2, 1)],
-            watcher.Seen.AsValueEnumerable().Select(static s => (s.Tick, s.Change.From, s.Change.To)).ToArray()
+            watcher
+                .Seen.AsValueEnumerable()
+                .Select(static s => (s.Tick, s.Change.From.Index, s.Change.To.Index))
+                .ToArray()
         );
     }
 
@@ -516,7 +522,7 @@ public sealed class GaugesTests
 
         Assert.Equal(
             [(-1, 2), (2, 1), (1, 2)], // none → serene, → tense, → serene once: not back down within the margin
-            watcher.Seen.AsValueEnumerable().Select(static s => (s.Change.From, s.Change.To)).ToArray()
+            watcher.Seen.AsValueEnumerable().Select(static s => (s.Change.From.Index, s.Change.To.Index)).ToArray()
         );
     }
 

@@ -48,6 +48,16 @@ public sealed class SimStateTests
 
     private static readonly GameData Data = TestSims.Load(Text);
 
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(ulong.MaxValue)]
+    public void The_seed_is_held_in_the_world_for_a_save(ulong seed)
+    {
+        using var sim = new Sim(seed, Data, SimStart.Empty);
+
+        Assert.Equal(seed, sim.World.Get<SimState>(sim.State.Entity).Seed);
+    }
+
     // A tick with no unit crossing a zone: calm falls 0.35 a tick from 70, into raging, its last zone, about tick 92.
     private const int Quiet = 100;
 

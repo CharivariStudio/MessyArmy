@@ -1501,7 +1501,15 @@ public sealed class GameData
 
     // A stat split into zones (decisions 286 and 304): its key, the named trait declaring it, the
     // stat resolved, its zones as written with its margin, and each zone's trait by index in `traits`.
-    private sealed record GaugeDef(int Key, int Trait, Stat Stat, NameMap Zones, long Margin, int[] ZoneTraits);
+    private sealed record GaugeDef(
+        int Key,
+        int Trait,
+        Stat Stat,
+        NameMap Zones,
+        long Margin,
+        int[] ZoneTraits,
+        SourceRange At
+    );
 
     // Decisions 180, 286 and 304: each stat a named trait declares with zones is a gauge, each zone's
     // trait found by its name. The loader writes them together, so only data built by hand can miss
@@ -1515,13 +1523,24 @@ public sealed class GameData
         {
             if (_traits.GetValueOrDefault((typeof(TraitEntry), t))?.Find<StatData>() is not { } stats)
                 continue;
-            foreach (var (key, stat) in stats.Items)
+            for (var k = 0; k < stats.Items.Length; k++)
             {
+                var (key, stat) = stats.Items[k];
                 if (stat.Zones is not { } zones || TraitOfStat(names[key.Index]) != traits.Keys[t])
                     continue; // no zones, or a tune of another trait's stat
                 var resolved = new Stat(names[key.Index]);
                 resolved.Resolve(StatData.Trait, key.Index);
-                gauges.Add(new GaugeDef(key.Index, t, resolved, zones, stat.Margin ?? 0, new int[zones.Count]));
+                gauges.Add(
+                    new GaugeDef(
+                        key.Index,
+                        t,
+                        resolved,
+                        zones,
+                        stat.Margin ?? 0,
+                        new int[zones.Count],
+                        stats.ItemsWritten[k].At
+                    )
+                );
             }
         }
         gauges.Sort(static (a, b) => a.Key.CompareTo(b.Key));
@@ -1535,8 +1554,10 @@ public sealed class GameData
             {
                 if (!traits.TryIndex(zones[z].Name, out var trait))
                 {
+                    // Loaded data too: a stat with zones in a zone's own block, refused there
+                    // (decision 154), its zones never written as traits.
                     error(
-                        default,
+                        _gauges[g].At,
                         $"`{GaugeKey(g)}`'s zone `{zones[z].Name}` has no trait: a zone is written with its trait (decision 180)."
                     );
                     continue;
@@ -1544,7 +1565,7 @@ public sealed class GameData
                 if (!_zoneOf.TryAdd(trait, (g, z)))
                 {
                     error(
-                        default,
+                        _gauges[g].At,
                         $"`{zones[z].Name}` is a zone of two gauges: each zone is a trait of its own (decision 180)."
                     );
                 }

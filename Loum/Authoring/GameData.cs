@@ -3475,10 +3475,20 @@ public sealed class GameData
                 .AsValueEnumerable()
                 .SelectMany(t => Holders(t.Entry.Section, t.Entry.Index, anywhere))
                 .ToList();
+            // Decision 335, as a type's own block: a type below one holding it, owning the stat, is a part.
+            var owners = types
+                .AsValueEnumerable()
+                .SelectMany(t =>
+                    Holders(t.Entry.Section, t.Entry.Index, anywhere, prefabs: true)
+                        .AsValueEnumerable()
+                        .Where(h => h.Entry != t.Entry)
+                        .ToArray()
+                )
+                .ToList();
             var who = $"below a type holding `{traitTable.Keys[index]}`";
-            removed |= own.RemoveLines<AverageData>(line => Nothing(line, units, who));
+            removed |= own.RemoveLines<AverageData>(line => Nothing(line, units, who, owners));
             foreach (var traits in SelfGrants(own))
-                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who));
+                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who, owners));
         }
         return removed;
 

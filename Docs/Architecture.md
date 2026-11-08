@@ -4828,6 +4828,15 @@ back into C# everywhere.
   hold saves, so they're built when a release is in sight; their design is settled here, and the file
   carries the names they need from the first save. s7's checks follow s4. Set aside: all of it now (code
   nothing would use for a long time), and all of s5 waiting for a release (no hot reload until then).
+- **A dev load drops what's gone, with a warning; a player's load still refuses** (decided 2026-11-08,
+  decision 396; s5a Q1; settles decision 395's open point). A third check beside `Strict` and `Tolerant`,
+  `SaveCheck.Dev`, in dev builds only, so a release can't reach it. With it a unit whose template is gone
+  is removed, the warning naming the template and how many, and the sim carries on: delete `units.peon`
+  with 30 alive, and a hot reload loses those 30. A hot reload uses it, and so does `run --load a.sav
+  --dev`, which keeps dev saves usable across edits. A rename reads as one gone and one new there, the log
+  being empty before a release. A player's load keeps decision 381: refused with nothing lost. Set aside:
+  tolerant loads dropping it too (a mod's forgotten line costing players those units for good) and a
+  reload refusing as well (every deleted type failing every hot reload).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

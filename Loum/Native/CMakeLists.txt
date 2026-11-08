@@ -102,6 +102,12 @@ if(LOUM_PROFILE)
       TRACY_DELAYED_INIT)
   add_library(tracy_objects OBJECT ${TRACY_DIR}/public/TracyClient.cpp)
   target_compile_definitions(tracy_objects PRIVATE ${LOUM_TRACY_DEFINITIONS})
+  if(WIN32)
+    # What Tracy's own CMake asks of MinGW: Windows 10's API, which its system tracing reads (the
+    # toolchain's default is Windows 7's). MinGW's types raise warnings in Tracy, not ours to fix.
+    target_compile_definitions(tracy_objects PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+    target_compile_options(tracy_objects PRIVATE -w)
+  endif()
   foreach(target loum_sources loum_test_sources)
     target_compile_definitions(${target} PRIVATE ${LOUM_TRACY_DEFINITIONS})
     target_include_directories(${target} SYSTEM PRIVATE ${TRACY_DIR}/public)   # no warnings from Tracy's header
@@ -123,7 +129,18 @@ if(LOUM_PROFILE)
   foreach(target loum_native loum_native_tests)
     target_sources(${target} PRIVATE $<TARGET_OBJECTS:tracy_objects>)
     target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    if(WIN32)
+      target_link_libraries(${target} PRIVATE secur32)   # Tracy names the user with GetUserNameEx
+    endif()
   endforeach()
+  # Decision 369's debug info, for Tracy to resolve call stacks and show source lines: on Windows it
+  # asks DbgHelp, which reads a PDB and no DWARF.
+  if(MINGW)
+    foreach(target loum_sources loum_test_sources flecs_objects tracy_objects)
+      target_compile_options(${target} PRIVATE -gcodeview)
+    endforeach()
+    target_link_options(loum_native PRIVATE -Wl,--pdb=)
+  endif()
 endif()
 
 # Determinism: no contraction into FMA, no fast math (see "Determinism"), for Flecs and for us.

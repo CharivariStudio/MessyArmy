@@ -73,7 +73,9 @@ private:
 
 // Tracy itself, started once by the first loum_profile_* call (never while the library loads) and
 // stopped as the process exits, once the calls under way have ended: at most a second's wait,
-// a thread stuck inside Tracy not keeping the process from ending.
+// a thread stuck inside Tracy not keeping the process from ending. At the process's exit on Windows,
+// a DLL's statics are destroyed after every other thread was killed, Tracy's own among them: what
+// Tracy still held isn't sent, and a call cut off inside Tracy costs that whole second.
 class Tracy {
 public:
     Tracy() noexcept {

@@ -68,8 +68,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   libclrjit or ICU are the .NET runtime's, freed by the OS at exit: only `loum_native.so` is ours.
 - Profiling (decisions 369 to 373): `-c Profile` is optimised like Release, keeps names and builds
   Tracy in. Open its viewer first, `dotnet run --file Loum/Tools/Tracy/Tracy.cs` (built from the
-  `Loum/Native/extern/tracy` submodule the first time), then run, e.g. `dotnet run -c Profile
-  --project Messy/Cli -- run Messy/Data --explorer` (paced, so there's time to look). Every tick,
+  `Loum/Native/extern/tracy` submodule the first time; on Windows it doesn't build yet, #15), then
+  run, e.g. `dotnet run -c Profile --project Messy/Cli -- run Messy/Data --explorer` (paced, so
+  there's time to look). Every tick,
   system and worker's share is a zone, Flecs' own steps inside them, every native allocation in
   Tracy's memory view; game code times its parts with `using (Profile.Zone()) { ... }`
   (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only.

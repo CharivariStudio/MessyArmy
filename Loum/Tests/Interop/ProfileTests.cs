@@ -88,7 +88,10 @@ public sealed unsafe class ProfileTests
     {
         // TRACY_NO_CRASH_HANDLER: Tracy installs its handler as a viewer connects, taking .NET's own
         // SIGSEGV (its null references) for a crash and aborting the run being profiled. Built
-        // without it, the library holds none of it.
+        // without it, the library holds none of it. Windows' handler is an unhandled-exception filter
+        // instead. Each is known by a text of Tracy's own, in the library whichever debug information
+        // it's built with (symbols are in a PDB on Windows): there, the filter's first report. The
+        // text is looked for in Tracy's source too: reworded by an upgrade, it would prove nothing.
         var folder = Environment.GetEnvironmentVariable(LoumNative.DirectoryVariable) is { Length: > 0 } set
             ? set
             : AppContext.BaseDirectory;
@@ -97,9 +100,21 @@ public sealed unsafe class ProfileTests
             : OperatingSystem.IsMacOS() ? "loum_native.dylib"
             : "loum_native.so";
         var library = File.ReadAllBytes(Path.Combine(folder, file));
+        var crashHandlerText = OperatingSystem.IsWindows()
+            ? "Exception EXCEPTION_ACCESS_VIOLATION"
+            : "TracyCrashHandler";
+        var client = Path.Combine(Repository.Root, "Loum", "Native", "extern", "tracy", "public", "client");
 
-        Assert.True(library.AsSpan().IndexOf("___tracy_emit_zone_begin"u8) >= 0, $"{file} has no Tracy");
-        Assert.True(library.AsSpan().IndexOf("TracyCrashHandler"u8) < 0, $"{file} has Tracy's crash handler");
+        Assert.Contains(
+            crashHandlerText,
+            File.ReadAllText(Path.Combine(client, "TracyProfiler.cpp")),
+            StringComparison.Ordinal
+        );
+        Assert.True(library.AsSpan().IndexOf("Tracy Profiler"u8) >= 0, $"{file} has no Tracy");
+        Assert.True(
+            library.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(crashHandlerText)) < 0,
+            $"{file} has Tracy's crash handler"
+        );
     }
 #endif
 

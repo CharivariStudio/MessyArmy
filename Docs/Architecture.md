@@ -4277,7 +4277,18 @@ back into C# everywhere.
   none of it) and started by the first
   `loum_profile_*` call, never while the library loads (`loum_profile.h`, ABI 22). Each thread's
   zones live on the heap: a library loaded with `dlopen` gets little static thread storage, which
-  Tracy's allocator already takes. CI tests `-c Profile` on Linux.
+  Tracy's allocator already takes.
+  Built on Windows (#15): the same preset under the pinned llvm-mingw, with what Tracy's own CMake
+  asks of MinGW (Windows 10's API, `secur32`), and its debug info a PDB, found at its path in
+  `artifacts/native/clang-profile` on the machine that built it, since Tracy resolves call stacks
+  there through DbgHelp, which reads no DWARF. Windows' crash handler is a filter of unhandled
+  exceptions, also compiled out and also checked by the test. A DLL has no such limit on thread
+  storage, so the heap isn't needed there and costs nothing. Sampling and context switches need an
+  elevated process (ETW's kernel logger), as `perf_event_paranoid` gates them on Linux; zones, plots
+  and allocations don't. Windows kills Tracy's threads before a DLL stops, so what's still queued as
+  a run exits isn't sent, and the viewer's last questions go unanswered. CI tests `-c Profile` on
+  both. Tracy's headless capture, on the Windows runner, saw a run's ticks, systems, Flecs' steps,
+  plots and both memory pools, its last tick included, part of the world's teardown missing after it.
 - **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
   second question). Tracy's viewer and the client in our library must be the same version: a tool,
   like Format and Sanitize, builds the viewer from the very submodule the client comes from, with
@@ -4293,6 +4304,10 @@ back into C# everywhere.
   the toolchain's paths, then the viewer (without link-time optimisation, whose linker plugin the
   pinned LLVM lacks), and opens it on 127.0.0.1; `setup.sh` warns when its GUI libraries are
   missing. Checked on Linux with Wayland: a Profile run's ticks, systems and Flecs' steps captured.
+  Checked on Windows (#15): it doesn't build with the pinned llvm-mingw as it stands. libc++ has no
+  `std::atomic<std::shared_ptr>` (the viewer's `main.cpp`), `memmem` is written for MSVC only
+  (`TracyMarkdown.cpp`), and `errno.h` comes by way of MSVC's headers (`TracyStorage.cpp`); upstream
+  still has all three. What Windows does instead is open on the issue.
 - **Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
   x3's third question). Loum zones each tick, each of its passes, each worker's share and each
   game system, named by its type, on its own. Inside a system, `using (Profile.Zone()) { ... }`

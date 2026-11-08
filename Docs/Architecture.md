@@ -4491,26 +4491,33 @@ back into C# everywhere.
   added); and a broken file (truncated, a flipped byte, a newer format), each refused with its reason.
   Set aside: either comparison alone (on one run the two are redundant, every build matching the same
   values already matching every other).
-- **A save is compressed with zstd, in `loum_native`** (decided 2026-11-08, decision 385; s Q7).
-  Measured on the real data at 1M units (goblins and orcs, 8 stats each, every value varied as in a
-  long game, 108 MB raw): zstd level 1, 35 MB, 81 ms to compress and 38 ms to decompress; zstd level
-  3, 33 MB, 240 and 62 ms; zlib, 44 MB, 215 and 119 ms; Brotli, 37 MB, 280 and 208 ms. C++ is in
-  Loum so that Loum can offer the best, and a library behind a small ABI isn't C++ the team has to
-  write. So zstd is a pinned submodule, level 1, one thread (compression is already off the sim's
-  thread; four took 27 ms), its allocations through ours, the decompressed size bounded by the
-  header so a hostile file can't ask for any memory. Its XXH64 is the checksum at a file's end
-  (decision 383) and the checksum of the values (decision 384), so one dependency serves both. The
-  header stays uncompressed, so `SaveInfo.Read` is quick, and names the compression, so a later
-  version can switch; compressed bytes can differ between zstd versions, so the round trip and the
-  checksum compare the values before compression. Also measured, on a busy machine: the copy in plain
-  C# about 10 ms, the `SimId` order check 13 ms, spawning the units 480 ms, the rebuild at most 1.15 s
-  (the first tick's extra time, JIT and placing zones included), an ordinary tick 15 ms; so an
-  autosave stops the sim about 25 ms, and a load is under 2 s. Not measured: rows out of `SimId`
-  order, nothing despawning yet, and a real disk; the save benchmark covers both. Capture and the
-  writer start in C#, as "Moving parts to native" has it, and save serialization is one of its
-  candidates: block by block, behind a small API, in a native buffer from the start (no 108 MB array
-  for the GC), so that moving them once stable, the C# version as the oracle, changes nothing for
-  their callers. Set aside: zlib and Brotli (built into .NET, but slower and bigger), and none.
+- **A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
+  s Q7 and s Q7b). Measured on the real save bytes at 1M units (goblins and orcs, 8 stats each, every
+  value and remainder uniformly random in its column's range, 108 MB raw): Blosc2 with zstd level 1,
+  bitshuffle and one thread, 25.5 MB, 38 ms to compress and 35 ms to decompress; zstd alone, level 1,
+  34.0 MB, 108 and 38 ms; zlib, 52.3 MB, 312 and 209 ms; Brotli, 35.2 MB, 270 and 483 ms. Those values
+  hold about 25 MB of information, so Blosc2 is at the floor and this can't separate its own settings;
+  the save benchmark measures real saves, and the header names the settings, so they can change. C++
+  is in Loum so that Loum can offer the best, and a library behind a small ABI isn't C++ the team has
+  to write. Each column is its own Blosc2 chunk at its own value width, which fits decision 377's
+  columns and lets `save dump` read one; a column past its 2 GB limit is split. c-blosc2, zstd and lz4
+  are pinned submodules, Blosc2 needing both codecs and otherwise downloading them when configured.
+  Blosc2 has no allocator hook, so a compile-time redirect on its sources counts its allocations and
+  shows them in Tracy. The decompressed size is bounded by the header, so a hostile file can't ask for
+  any memory. zstd's XXH64 is the checksum at a file's end (decision 383) and the checksum of the
+  values (decision 384). The header stays uncompressed, so `SaveInfo.Read` is quick, and compressed
+  bytes can differ between versions, so the round trip and the checksum compare the values before
+  compression. Also measured, on a busy machine: the copy in plain C# about 10 ms, the `SimId` order
+  check 13 ms, spawning the units 480 ms, the rebuild at most 1.15 s (the first tick's extra time, JIT
+  and placing zones included), an ordinary tick 15 ms; so an autosave stops the sim about 25 ms, and a
+  load is under 2 s. Not measured: rows out of `SimId` order, nothing despawning yet, and a real disk;
+  the save benchmark covers both. Capture and the writer start in C#, as "Moving parts to native" has
+  it, and save serialization is one of its candidates: block by block, behind a small API, in a native
+  buffer from the start (no 108 MB array for the GC), so that moving them once stable, the C# version
+  as the oracle, changes nothing for their callers. Set aside: zstd alone (one dependency and an
+  allocator hook, but a third bigger and 3 times slower to compress); zlib and Brotli (built into .NET,
+  but slower and bigger); none; and our own shuffle in front of zstd (SIMD code we'd own and test, not
+  measured, the fallback if Blosc2 won't build cleanly under llvm-mingw).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

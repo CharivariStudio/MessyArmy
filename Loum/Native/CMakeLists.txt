@@ -37,7 +37,8 @@ add_library(loum_test_sources OBJECT
   tests/main.cpp
   tests/check.cpp
   tests/allocations_tests.cpp
-  tests/save_tests.cpp)
+  tests/save_tests.cpp
+  tests/profile_tests.cpp)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
 set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/zstd)

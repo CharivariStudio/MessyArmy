@@ -1,5 +1,8 @@
 using Loum.Interop;
 using Loum.Tests.Support;
+#if LOUM_PROFILE
+using System.Diagnostics;
+#endif
 
 namespace Loum.Tests.Interop;
 
@@ -79,6 +82,7 @@ public sealed unsafe class ProfileTests
         Assert.Equal(LoumStatus.Unavailable, RawNative.loum_profile_frame());
         Assert.Equal(LoumStatus.Unavailable, RawNative.loum_profile_plot(0, 42));
         Assert.Equal(LoumStatus.Unavailable, Named("Probe thread"u8));
+        Assert.Equal(LoumStatus.Unavailable, RawNative.loum_profile_stop());
 #endif
     }
 
@@ -154,3 +158,39 @@ public sealed unsafe class ProfileBoundTests
 #endif
     }
 }
+
+#if LOUM_PROFILE
+/// <summary>A process's exit stops Tracy (decision 369): apart, since a test in an unsafe class can't await.</summary>
+public sealed class ProfileExitTests
+{
+    [Fact]
+    public async Task Tracy_is_stopped_as_the_process_exits()
+    {
+        // Decision 369. A test can't call loum_profile_stop here, which would end Tracy for every other
+        // test in this process, nor watch its own exit: so this assembly runs as a program of its own
+        // (Support/ExitProbe.cs). Its handler runs after Tracy's, and reads whether Tracy has stopped.
+        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } set ? set : "dotnet";
+        var info = new ProcessStartInfo(host, [typeof(ProfileTests).Assembly.Location, ExitProbe.Argument])
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, off here
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token); // both at once: a full pipe would block
+        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill();
+            Assert.Fail("A process exiting with Tracy on ran over a minute.");
+        }
+
+        Assert.True(process.ExitCode == 0, $"It exited with {process.ExitCode}:\n{await output}{await errors}");
+        Assert.Equal(nameof(LoumStatus.Ok), (await output).Trim()); // NotFound: Tracy still ran
+    }
+}
+#endif

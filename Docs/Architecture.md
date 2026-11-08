@@ -4344,9 +4344,15 @@ back into C# everywhere.
   exit stops the profiler first, `loum_profile_stop` from `AppDomain.ProcessExit`, in the Profile
   build only, the shutdown Tracy's manual asks for (decided 2026-11-08, #30): an exit waits for the
   viewer as on Linux, and a hang inside Tracy's shutdown goes on normal exits. Set aside: accepting
-  it and documenting it (a profile quietly missing its end). CI tests `-c Profile` on
-  both. Tracy's headless capture, on the Windows runner, saw a run's ticks, systems, Flecs' steps,
-  plots and both memory pools, its last tick included, part of the world's teardown missing after it.
+  it and documenting it (a profile quietly missing its end). CI tests `-c Profile` on both.
+  Built (#30): `loum_profile_stop` (ABI 24), `Tracy.StopAtExit` registered once Tracy has answered;
+  after it, every other `loum_profile_*` checks its arguments and does nothing, and Tracy doesn't
+  start. A call still inside Tracy a second later leaves Tracy unfreed, for the process's end to
+  reclaim. A process that never calls it still stops as the library's statics are destroyed. Tracy's
+  headless capture, on the Windows runner, saw a run's ticks, systems, Flecs' steps, plots and both
+  memory pools, and with the stop the world's teardown whole, as on Linux: 48 of 48 `flecs.delete`,
+  12 without it. It connects late there, so a run's first ticks go uncaptured (about 1,100 and
+  5,100 ticks of 20,000 in two runs), which Linux's doesn't: cause not looked into.
 - **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's
   second question). Tracy's viewer and the client in our library must be the same version: a tool,
   like Format and Sanitize, builds the viewer from the very submodule the client comes from, with
@@ -4368,10 +4374,13 @@ back into C# everywhere.
   the toolchain's paths, then the viewer (without link-time optimisation, whose linker plugin the
   pinned LLVM lacks), and opens it on 127.0.0.1; `setup.sh` warns when its GUI libraries are
   missing. Checked on Linux with Wayland: a Profile run's ticks, systems and Flecs' steps captured.
-  Checked on Windows (#15): it doesn't build with the pinned llvm-mingw as it stands. libc++ has no
-  `std::atomic<std::shared_ptr>` (the viewer's `main.cpp`), `memmem` is written for MSVC only
-  (`TracyMarkdown.cpp`), and `errno.h` comes by way of MSVC's headers (`TracyStorage.cpp`); upstream
-  still has all three. What Windows does instead is open on the issue.
+  Built on Windows (#15): `Loum/Tools/Tracy/TracyMingw.hpp`, `atomic<shared_ptr>` in it guarded by
+  libc++'s feature macro so it goes by itself once libc++ has one; `Tracy.cs` also passes
+  `-DNO_ISA_EXTENSIONS=ON` (Tracy's CMake gives every compiler there MSVC's `/arch:AVX2`), `secur32`,
+  static linking and all the viewer's libraries fetched, and sets `CC`, `CXX` and `PATH` for its
+  `embed` helper, which no CMake option reaches. Built on the Windows runner, whose fresh runs keep
+  building it (too long for every push). It starts there but shows GLFW's error box in place of its
+  window, most likely for want of OpenGL 3.2 in a VM: seeing it work takes a machine with a GPU.
 - **Game code adds its own Tracy zones with `Profile.Zone()`** (decided 2026-11-07, decision 371;
   x3's third question). Loum zones each tick, each of its passes, each worker's share and each
   game system, named by its type, on its own. Inside a system, `using (Profile.Zone()) { ... }`

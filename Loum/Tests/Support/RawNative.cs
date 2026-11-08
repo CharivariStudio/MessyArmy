@@ -189,6 +189,9 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_profile_thread_name(byte* name, int nameLength);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_stop();
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_save_compress_bound(long size, long* bound);
 
     [LibraryImport(LoumNative.Library)]

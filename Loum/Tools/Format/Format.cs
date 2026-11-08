@@ -1,5 +1,6 @@
-// Lays out our C++ (Loum/Native/src and tests) with the pinned clang-format and Loum/Native/.clang-format
-// (CppRules.md S5). Run from anywhere, after `dotnet build` has fetched the toolchain:
+// Lays out our C++ (Loum/Native/src and tests, Loum/Tools/Tracy) with the pinned clang-format and
+// Loum/Native/.clang-format (CppRules.md S5). Run from anywhere, after `dotnet build` has fetched the
+// toolchain:
 //
 //   dotnet run --file Loum/Tools/Format/Format.cs               formats the files in place
 //   dotnet run --file Loum/Tools/Format/Format.cs -- --check    changes nothing, fails if any file
@@ -7,7 +8,8 @@
 //
 // Only the pinned clang-format is used, never one found on PATH: another version lays code out
 // slightly differently, and the check would fail for the next person. CLion and Rider read
-// .clang-format too, so formatting on save gives the same result.
+// .clang-format too, so formatting on save gives the same result, but for Loum/Tools/Tracy: none
+// sits above that folder, so run this after changing what's in it.
 
 using System.Diagnostics;
 
@@ -30,17 +32,27 @@ if (!File.Exists(exe))
     return 1;
 }
 
-string[] folders = ["src", "tests"]; // our sources and the native tests (decision 128)
+// Our sources, the native tests (decision 128) and the header Tracy's viewer is built with on
+// Windows (decision 370), which lays out by the same .clang-format from outside its folder.
+string[] folders =
+[
+    Path.Combine(native, "src"),
+    Path.Combine(native, "tests"),
+    Path.Combine(root, "Loum", "Tools", "Tracy"),
+];
 var files = folders
     .AsValueEnumerable()
-    .SelectMany(folder => Directory.GetFiles(Path.Combine(native, folder), "*.*", SearchOption.AllDirectories))
+    .SelectMany(folder => Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories))
     .Where(f => f.EndsWith(".cpp", StringComparison.Ordinal) || f.EndsWith(".hpp", StringComparison.Ordinal))
     .Order(StringComparer.Ordinal)
     .ToArray();
 var list = files.AsValueEnumerable().Select(f => $"\"{f}\"").JoinToString(" ");
 
 using var process = Process.Start(
-    new ProcessStartInfo(exe, (check ? "--dry-run --Werror " : "-i ") + list) { WorkingDirectory = native }
+    new ProcessStartInfo(exe, "--style=file:.clang-format " + (check ? "--dry-run --Werror " : "-i ") + list)
+    {
+        WorkingDirectory = native,
+    }
 )!; // !: null only when an existing process is reused, never for a new file
 process.WaitForExit();
 if (process.ExitCode != 0)

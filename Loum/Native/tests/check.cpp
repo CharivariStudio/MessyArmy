@@ -25,7 +25,7 @@ auto loum::tests::say(const std::string_view text) noexcept -> void {
 auto loum::tests::check(const bool holds, const std::string_view what, const std::source_location where) noexcept
     -> void {
     if (holds) { return; }
-    ++failed;
+    failed.fetch_add(1);
     // A line number's digits, on the stack: no allocation. Ten digits hold any unsigned 32-bit.
     constexpr std::size_t digits = 10;
     std::array<char, digits> line{};

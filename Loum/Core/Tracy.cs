@@ -199,6 +199,11 @@ internal static class Tracy
             }
         );
 
+    // Decision 369: while Tracy's threads still run, so it sends what it holds and answers its viewer.
+    // Windows kills them before the library's statics are destroyed. B1: the status goes unread, since
+    // nothing catches a throw here, and .NET would abort a run that ended well.
+    private static void StopAtExit(object? sender, EventArgs args) => _ = Native.loum_profile_stop();
+
     private static int PrepareLoum()
     {
         var made = 0;
@@ -221,6 +226,7 @@ internal static class Tracy
         ];
         foreach (var name in names)
             _ = Location(name);
+        AppDomain.CurrentDomain.ProcessExit += StopAtExit; // last: Tracy has answered by now
         return made + names.Length;
     }
 

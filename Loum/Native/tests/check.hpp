@@ -24,6 +24,9 @@ auto check(bool holds, std::string_view what, std::source_location where = std::
 // The tests of each file, run by main.
 auto allocations_tests() -> void;
 auto save_tests() -> void;
+auto profile_tests() -> void;
+auto profile_stop_first_tests() -> void;
+auto profile_stop_while_starting_tests() -> void;
 
 }   // namespace loum::tests
 

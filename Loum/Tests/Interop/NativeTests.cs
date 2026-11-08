@@ -18,13 +18,17 @@ public sealed class NativeTests
             OperatingSystem.IsWindows() ? "loum_native_tests.exe" : "loum_native_tests"
         );
 
-    [Fact]
-    public async Task The_native_tests_pass()
+    // Each its own process: a stop of Tracy comes once a process (profile_tests.cpp).
+    [Theory]
+    [InlineData("")]
+    [InlineData("stop-first")]
+    [InlineData("stop-while-starting")]
+    public async Task The_native_tests_pass(string scenario)
     {
         var path = Executable();
         Assert.True(File.Exists(path), $"{path} isn't there: `dotnet build` builds it with the library.");
 
-        var info = new ProcessStartInfo(path) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var info = new ProcessStartInfo(path, scenario) { RedirectStandardOutput = true, RedirectStandardError = true };
         // The sanitized run's options for this executable (Sanitize.cs), not the test host's,
         // which turn leak detection off for the .NET runtime.
         if (Environment.GetEnvironmentVariable(NativeTestsAsanOptions) is { Length: > 0 } options)

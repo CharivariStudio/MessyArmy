@@ -37,4 +37,7 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_profile_thread_name(ReadOnlySpan<byte> name, int nameLength);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_profile_stop();
 }

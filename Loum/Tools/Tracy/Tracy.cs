@@ -9,7 +9,8 @@
 // the viewer's own libraries), and opens it, connecting to 127.0.0.1, where the Profile build's
 // client listens. Later runs rebuild only what changed. Linux uses Wayland, or X11 when no Wayland
 // session runs (the viewer's LEGACY backend); its GUI development libraries are setup.sh's to
-// check. `--build` builds without opening it.
+// check. Windows needs nothing else: TracyMingw.hpp supplies what its toolchain lacks. `--build`
+// builds without opening it.
 
 using System.Diagnostics;
 
@@ -31,26 +32,70 @@ var cmake = Cached("CMAKE_COMMAND");
 var ninja = Cached("CMAKE_MAKE_PROGRAM");
 var exe = OperatingSystem.IsWindows() ? ".exe" : "";
 
+// Forward slashes: CMake reads a backslash in a path it's given as an escape.
+var clang = Path.Combine(llvm, "bin", "clang" + exe).Replace('\\', '/');
+var clangxx = Path.Combine(llvm, "bin", "clang++" + exe).Replace('\\', '/');
+var mingw = Path.Combine(root, "Loum", "Tools", "Tracy", "TracyMingw.hpp").Replace('\\', '/');
+
+// The viewer's build runs a CMake of its own for a helper, `embed`, given no compiler or Ninja of
+// ours, and Windows has none on its PATH: only the environment can tell it. It then runs the helper,
+// which finds the toolchain's C++ library on that PATH.
+if (OperatingSystem.IsWindows())
+{
+    Environment.SetEnvironmentVariable("CC", clang);
+    Environment.SetEnvironmentVariable("CXX", clangxx);
+    Environment.SetEnvironmentVariable(
+        "PATH",
+        string.Join(
+            Path.PathSeparator,
+            Path.Combine(llvm, "bin"),
+            Path.GetDirectoryName(ninja),
+            Environment.GetEnvironmentVariable("PATH")
+        )
+    );
+}
+
 // Wayland unless no Wayland session runs: the viewer's X11 backend is its LEGACY one.
 var x11 = OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
 var build = Path.Combine(root, "artifacts", "tracy", x11 ? "x11" : "build");
-if (!File.Exists(Path.Combine(build, "build.ninja")))
-{
-    Run(
-        cmake,
-        $"-S \"{Path.Combine(root, "Loum", "Native", "extern", "tracy", "profiler")}\" -B \"{build}\" -G Ninja "
-            + "-DCMAKE_BUILD_TYPE=Release "
-            + $"\"-DCMAKE_C_COMPILER={Path.Combine(llvm, "bin", "clang" + exe)}\" "
-            + $"\"-DCMAKE_CXX_COMPILER={Path.Combine(llvm, "bin", "clang++" + exe)}\" "
-            + $"\"-DCMAKE_MAKE_PROGRAM={ninja}\" "
-            + $"\"-DCPM_SOURCE_CACHE={Path.Combine(root, "artifacts", "tracy", "cpm")}\" "
-            // Some of the libraries CMake fetches for it still ask for CMake older than 3.5.
-            + "-DCMAKE_POLICY_VERSION_MINIMUM=3.5 "
-            // No link-time optimisation: it needs LLVM's linker plugin, which the pinned LLVM
-            // doesn't ship (our library links with the system's linker too).
-            + "-DNO_LTO=ON"
-            + (x11 ? " -DLEGACY=ON" : "")
+var configure =
+    $"-S \"{Path.Combine(root, "Loum", "Native", "extern", "tracy", "profiler")}\" -B \"{build}\" -G Ninja "
+    + "-DCMAKE_BUILD_TYPE=Release "
+    + $"\"-DCMAKE_C_COMPILER={clang}\" "
+    + $"\"-DCMAKE_CXX_COMPILER={clangxx}\" "
+    + $"\"-DCMAKE_MAKE_PROGRAM={ninja}\" "
+    + $"\"-DCPM_SOURCE_CACHE={Path.Combine(root, "artifacts", "tracy", "cpm").Replace('\\', '/')}\" "
+    // Some of the libraries CMake fetches for it still ask for CMake older than 3.5.
+    + "-DCMAKE_POLICY_VERSION_MINIMUM=3.5 "
+    // No link-time optimisation: it needs LLVM's linker plugin, which the pinned LLVM
+    // doesn't ship (our library links with the system's linker too).
+    + "-DNO_LTO=ON"
+    + (x11 ? " -DLEGACY=ON" : "")
+    // Windows: Tracy's CMake gives every compiler there MSVC's /arch:AVX2, so what Linux gets
+    // is asked for by hand. The viewer carries the C++ library, so it runs from anywhere, and
+    // links what Tracy's CMake asks only of its client (secur32). Its libraries are all
+    // fetched, never a pkg-config's that some other tool put on the PATH.
+    + (
+        OperatingSystem.IsWindows()
+            ? " -DNO_ISA_EXTENSIONS=ON -DCMAKE_C_FLAGS=-march=native "
+                + $"\"-DCMAKE_CXX_FLAGS=-march=native -include \\\"{mingw}\\\"\" "
+                + "\"-DCMAKE_EXE_LINKER_FLAGS=-static -lsecur32\" "
+                + "-DDOWNLOAD_GLFW=ON -DDOWNLOAD_FREETYPE=ON -DDOWNLOAD_LIBCURL=ON -DDOWNLOAD_PUGIXML=ON"
+            : ""
     );
+
+// CMake reads its options only as it configures, so what it was last configured with is kept: a
+// changed one, or a folder from before, configures again, as Native.targets does for the library.
+// From scratch: a new compiler over an old cache would drop every other option, and still succeed.
+var configured = Path.Combine(build, ".loum-configured");
+if (
+    !File.Exists(Path.Combine(build, "build.ninja"))
+    || !File.Exists(configured)
+    || File.ReadAllText(configured) != configure
+)
+{
+    Run(cmake, "--fresh " + configure);
+    File.WriteAllText(configured, configure);
 }
 Run(cmake, $"--build \"{build}\" --parallel");
 

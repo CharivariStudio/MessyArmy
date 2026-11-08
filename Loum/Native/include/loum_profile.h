@@ -1,7 +1,7 @@
 /* loum_profile.h: Tracy, in the Profile build only (decisions 358 and 369 to 373). Zones, frame
  * marks and plots for C#, Flecs' own work traced inside them, and every native allocation and free
- * told to Tracy. Tracy starts at the first of these calls, listens on localhost only, broadcasts
- * nothing, and collects only while its viewer is connected. In any other build every
+ * told to Tracy. Tracy starts at the first of these calls but _stop, listens on localhost only,
+ * broadcasts nothing, and collects only while its viewer is connected. In any other build every
  * loum_profile_* is LOUM_UNAVAILABLE. Nothing here touches a world: these are process-wide and any
  * thread may call them; a zone belongs to the thread that began it. */
 
@@ -37,6 +37,14 @@ LOUM_API LOUM_NODISCARD loum_status loum_profile_plot(uint64_t location, int64_t
 
 /* This thread's name in Tracy, `name_length` bytes as for a location. */
 LOUM_API LOUM_NODISCARD loum_status loum_profile_thread_name(const char* name, int32_t name_length);
+
+/* Stops Tracy for the rest of the process, while its threads still run: it sends what it holds and
+ * answers its viewer's last questions, so with a viewer connected this returns once the viewer has
+ * finished. Locations are still made after it; every other loum_profile_* checks its arguments,
+ * does nothing and returns LOUM_OK, with no zone looked for. For a process's exit (decision 369),
+ * since Windows kills Tracy's threads before a DLL's statics are destroyed. A second call has
+ * nothing to stop, and Tracy doesn't start after one that came first. */
+LOUM_API LOUM_NODISCARD loum_status loum_profile_stop(void);
 
 #ifdef __cplusplus
 }

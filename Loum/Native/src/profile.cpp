@@ -40,10 +40,11 @@ namespace {
 
 constexpr std::int32_t callstack = 16;   // frames kept with each allocation (decision 373)
 
-// Whether Tracy runs, and how many calls into it are under way, every thread's: its stop at the
-// process's exit waits for those, so no thread is inside Tracy as it stops, and none goes in after.
+// Whether Tracy runs, whether a stop has come, and how many calls into it are under way, every
+// thread's: the stop waits for those, so no thread is inside Tracy as it stops, and none goes in after.
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the process's one Tracy
 constinit std::atomic<bool> running{false};
+constinit std::atomic<bool> stopped{false};
 constinit std::atomic<std::int32_t> inside{0};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -52,6 +53,12 @@ constinit std::atomic<std::int32_t> inside{0};
 class Inside {
 public:
     Inside() noexcept {
+        // Looked at first, so a call that won't enter is never counted: a stop would take threads
+        // calling often for a call stuck inside, and give up.
+        if (!running.load()) {
+            entered_ = false;
+            return;
+        }
         inside.fetch_add(1);
         if (!running.load()) {
             inside.fetch_sub(1);
@@ -71,31 +78,45 @@ private:
     bool entered_ = true;
 };
 
-// Tracy itself, started once by the first loum_profile_* call (never while the library loads) and
-// stopped as the process exits, once the calls under way have ended: at most a second's wait,
-// a thread stuck inside Tracy not keeping the process from ending. At the process's exit on Windows,
-// a DLL's statics are destroyed after every other thread was killed, Tracy's own among them: what
-// Tracy still held isn't sent, and a call cut off inside Tracy costs that whole second.
+// Stops Tracy, once, the calls under way ended first: Tracy then sends what it holds and waits for
+// its viewer. At most a second's wait, a thread stuck inside Tracy not keeping the process from
+// ending: Tracy isn't freed under that call then, and the process's end reclaims it. Inside covers
+// calls, not a thread's end: one ending just as Tracy's queue goes races with it, which only a patch
+// to Tracy would mend, and which a process's exit makes rare.
+void stop() noexcept {
+    stopped.store(true);
+    if (!running.exchange(false)) { return; }
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+    while (inside.load() != 0) {
+        if (std::chrono::steady_clock::now() >= until) { return; }
+        std::this_thread::yield();
+    }
+    ___tracy_shutdown_profiler();
+}
+
+// Tracy itself, started once by the first loum_profile_* call (never while the library loads). A
+// managed process stops it as it exits, with loum_profile_stop (decision 369). The destructor is for
+// a process that didn't: on Linux the same stop, but on Windows a DLL's statics are destroyed after
+// every other thread was killed, Tracy's own among them, so what Tracy still holds isn't sent.
 class Tracy {
 public:
     Tracy() noexcept {
         ___tracy_startup_profiler();
         running.store(true);
+        // A stop that came as Tracy started found nothing to stop. Sequentially consistent with its
+        // two steps, so one of them sees the other, and `running`'s exchange lets only one go on.
+        if (stopped.load()) { stop(); }
     }
     Tracy(const Tracy&) = delete;
     Tracy(Tracy&&) = delete;
     auto operator=(const Tracy&) -> Tracy& = delete;
     auto operator=(Tracy&&) -> Tracy& = delete;
-    ~Tracy() {
-        running.store(false);
-        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{1};
-        while (inside.load() != 0 && std::chrono::steady_clock::now() < until) { std::this_thread::yield(); }
-        ___tracy_shutdown_profiler();
-    }
+    ~Tracy() { stop(); }
 };
 
 void start() noexcept {
-    static const Tracy tracy;   // a function's static: started once, whichever thread comes first
+    if (stopped.load()) { return; }   // the process is ending: not the moment to start Tracy
+    static const Tracy tracy;         // a function's static: started once, whichever thread comes first
 }
 
 // A zone's or plot's name and Tracy's source location pointing at it, kept for the process's life.
@@ -401,6 +422,17 @@ auto loum_profile_thread_name(const char* name, std::int32_t name_length) -> lou
         return loum::profile::name_thread({name, static_cast<std::size_t>(name_length)});
 #else
         static_cast<void>(name), static_cast<void>(name_length);
+        return loum::Status::unavailable;
+#endif
+    });
+}
+
+auto loum_profile_stop() -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+#ifdef TRACY_ENABLE
+        loum::profile::stop();
+        return loum::Status::ok;
+#else
         return loum::Status::unavailable;
 #endif
     });

@@ -46,7 +46,7 @@ if [[ ! -f config.yml ]]; then
     (umask 077; cat > config.yml <<EOF
 # Written by .forgejo/runners/linux.sh. Every key left out keeps the runner's default.
 runner:
-  capacity: 1
+  capacity: 2
 cache:
   enabled: true
 server:

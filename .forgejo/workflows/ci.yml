@@ -31,6 +31,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
+      # No build server outlives a step: a job's servers can't hold its work folder open, nor another
+      # job's `dotnet` reach them.
+      MSBUILDDISABLENODEREUSE: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      UseSharedCompilation: "false"
     steps:
       - uses: actions/checkout@v4
 
@@ -52,12 +57,14 @@ jobs:
           if [ "$FRESH" = true ]; then echo "LoumToolchainDir=$RUNNER_TEMP/loum-toolchain" >> "$GITHUB_ENV"; fi
       # Windows: the SDK lives outside the work folder (LOUM_DOTNET_DIR, read by setup.ps1), kept by
       # the runner between runs, so it's installed once and dotnet.exe never locks the work folder.
-      # A fresh run gets an empty one.
+      # One folder per version: a job with a new global.json never writes where a job beside it runs
+      # (setup.ps1 holds a lock while it installs). A fresh run gets an empty one.
       - name: Prepare (Windows)
         if: matrix.os == 'windows'
         shell: powershell
         run: |
-          $sdk = if ($env:FRESH -eq 'true') { "$env:RUNNER_TEMP\dotnet" } else { "$env:LOCALAPPDATA\Loum\ci-dotnet" }
+          $version = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
+          $sdk = if ($env:FRESH -eq 'true') { "$env:RUNNER_TEMP\dotnet" } else { "$env:LOCALAPPDATA\Loum\ci-dotnet-$version" }
           Add-Content -LiteralPath $env:GITHUB_ENV -Value "LOUM_DOTNET_DIR=$sdk"
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
@@ -70,9 +77,18 @@ jobs:
       # it does for anyone; protocol.file.allow lets a submodule clone a local path. A fresh run skips
       # them and clones from GitHub, as a new machine does. A repository's name is its folder under
       # Loum/Native/extern. One left out of these lists still works, cloned from GitHub each run.
+      # Two jobs share the mirrors: each holds a lock through this step, so one clones or fetches
+      # while the other waits, then finds it done. Git's readers are safe beside a fetch, and
+      # gc.autoDetach=false leaves no maintenance running once the step is over. A transfer stalled
+      # for two minutes fails the step, since it would otherwise keep the job beside it waiting.
       - name: Dependency mirrors (Linux)
         if: env.FRESH != 'true' && matrix.os == 'linux'
         run: |
+          mkdir -p "$HOME/.cache/loum"
+          exec 9> "$HOME/.cache/loum/mirrors.lock"
+          flock 9
+          export GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=120
+
           {
             echo "GIT_CONFIG_KEY_0=protocol.file.allow"
             echo "GIT_CONFIG_VALUE_0=always"
@@ -84,7 +100,7 @@ jobs:
             mirror="$HOME/.cache/loum/$name.git"
             pinned="$(git rev-parse "HEAD:Loum/Native/extern/$name")"
             if [ ! -d "$mirror" ]; then git clone --mirror --quiet "$source" "$mirror"
-            elif ! git -C "$mirror" cat-file -e "$pinned"; then git -C "$mirror" fetch --prune --quiet; fi
+            elif ! git -C "$mirror" cat-file -e "$pinned"; then git -c gc.autoDetach=false -C "$mirror" fetch --prune --quiet; fi
             git -C "$mirror" config uploadpack.allowReachableSHA1InWant true   # fetch the pinned commit alone
             {
               echo "GIT_CONFIG_KEY_$count=url.file://$mirror.insteadOf"
@@ -97,6 +113,15 @@ jobs:
         if: env.FRESH != 'true' && matrix.os == 'windows'
         shell: powershell
         run: |
+          New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\Loum" | Out-Null
+          $gate = $null
+          while (-not $gate) {
+            try { $gate = [IO.File]::Open("$env:LOCALAPPDATA\Loum\mirrors.lock", 'OpenOrCreate', 'ReadWrite', 'None') }
+            catch [IO.IOException] { if ($_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }; Start-Sleep -Seconds 1 }
+          }
+          $env:GIT_HTTP_LOW_SPEED_LIMIT = '1024'
+          $env:GIT_HTTP_LOW_SPEED_TIME = '120'
+
           $lines = @('GIT_CONFIG_KEY_0=protocol.file.allow', 'GIT_CONFIG_VALUE_0=always')
           $count = 1
           foreach ($repository in 'SanderMertens/flecs', 'wolfpld/tracy') {
@@ -107,7 +132,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
             if (Test-Path $mirror) {
               git -C $mirror cat-file -e $pinned
-              if ($LASTEXITCODE -ne 0) { git -C $mirror fetch --prune --quiet }
+              if ($LASTEXITCODE -ne 0) { git -c gc.autoDetach=false -C $mirror fetch --prune --quiet }
             } else { git clone --mirror --quiet $source $mirror }
             if ($LASTEXITCODE -ne 0) { exit 1 }
             git -C $mirror config uploadpack.allowReachableSHA1InWant true
@@ -192,10 +217,3 @@ jobs:
         with:
           name: coverage
           path: artifacts/coverage/report
-
-      # The build servers outlive the job and keep files open; on Windows that stops the runner
-      # from cleaning the work folder. Always run, even after a failure.
-      - name: Stop the .NET build servers
-        if: always()
-        continue-on-error: true
-        run: dotnet build-server shutdown

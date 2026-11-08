@@ -99,7 +99,9 @@
 
   <!-- Downloads each missing tool, checks its SHA-256, extracts it into its own folder and writes
        a .loum-ok stamp. Extraction goes to a temporary folder first, so an interrupted fetch never
-       leaves a half tool behind. -->
+       leaves a half tool behind. Two builds at once (two CI jobs on a runner, two clones) share the
+       folder: a lock lets one fetch while the others wait, then find the tool done and leave it,
+       since a build may be running it by then. -->
   <UsingTask TaskName="LoumFetchTools" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
@@ -112,10 +114,12 @@
       <Using Namespace="System.Net.Http" />
       <Using Namespace="System.Runtime.InteropServices" />
       <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Threading" />
       <Code Type="Fragment" Language="cs"><![CDATA[
 var windows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 Directory.CreateDirectory(Destination);
 using var http = new HttpClient { Timeout = TimeSpan.FromHours(1) };
+using var gate = WaitForGate(Path.Combine(Destination, ".fetch.lock"));
 
 foreach (var tool in Tools)
 {
@@ -128,6 +132,11 @@ foreach (var tool in Tools)
     var archive = Path.Combine(Destination, $"{name}.{unique}{(zip ? ".zip" : ".tar")}");
     var partial = Path.Combine(Destination, $"{name}.{unique}.partial");
     var target = Path.Combine(Destination, name);
+    var stamp = $"{url} {tool.GetMetadata("Keep")}";
+
+    // Another build may have fetched it while this one waited.
+    var stampFile = Path.Combine(target, ".loum-ok");
+    if (File.Exists(stampFile) && File.ReadAllText(stampFile) == stamp) continue;
 
     try
     {
@@ -142,8 +151,13 @@ foreach (var tool in Tools)
             using var output = File.Create(archive);
             var buffer = new byte[1 << 20];
             long done = 0, next = total / 10;
-            for (int read; (read = input.Read(buffer, 0, buffer.Length)) > 0;)
+            using var stalled = new CancellationTokenSource();
+            while (true)
             {
+                // A stalled download would hold the lock for good: HttpClient's timeout ends at the headers.
+                stalled.CancelAfter(TimeSpan.FromMinutes(2));
+                var read = input.ReadAsync(buffer, 0, buffer.Length, stalled.Token).GetAwaiter().GetResult();
+                if (read == 0) break;
                 output.Write(buffer, 0, read);
                 done += read;
                 if (total > 10 << 20 && done >= next)
@@ -190,8 +204,12 @@ foreach (var tool in Tools)
             Run(tar, $"-xf \"{archive}\" -C \"{partial}\" --strip-components={strip}{(keep.Length > 0 ? " --wildcards " + members : "")}");
         }
 
-        File.WriteAllText(Path.Combine(partial, ".loum-ok"), $"{url} {tool.GetMetadata("Keep")}");
-        if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+        File.WriteAllText(Path.Combine(partial, ".loum-ok"), stamp);
+        if (Directory.Exists(target))
+        {
+            File.Delete(stampFile); // first: a delete cut short must not look like a finished tool
+            Directory.Delete(target, recursive: true);
+        }
         Directory.Move(partial, target);
         Log.LogMessage(MessageImportance.High, $"loum_native: {name} ready");
     }
@@ -213,6 +231,28 @@ void Run(string file, string arguments)
     var error = process.StandardError.ReadToEnd();
     process.WaitForExit();
     if (process.ExitCode != 0) throw new InvalidOperationException($"{Path.GetFileName(file)} failed: {error.Trim()}");
+}
+
+// The file held open alone: an exclusive open is a lock on both OSes, gone with its process, however
+// that ends. Only another holder is worth waiting for (0x80070020 is Windows' sharing violation, 11
+// Linux's EWOULDBLOCK, the OSes Toolchain.props pins tools for): a full disk fails the build at once.
+FileStream WaitForGate(string path)
+{
+    var told = false;
+    while (true)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException e) when (e.HResult == (windows ? unchecked((int)0x80070020) : 11))
+        {
+            if (!told)
+                Log.LogMessage(MessageImportance.High, "loum_native: another build is fetching the toolchain: waiting for it");
+            told = true;
+            Thread.Sleep(1000);
+        }
+    }
 }
 ]]></Code>
     </Task>

@@ -58,7 +58,7 @@ if (-not (Test-Path $config)) {
     $lines = @(
         '# Written by .forgejo/runners/windows.ps1. Every key left out keeps the runner''s default.'
         'runner:'
-        '  capacity: 1'
+        '  capacity: 2'
         'cache:'
         '  enabled: true'
         'server:'

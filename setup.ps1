@@ -7,7 +7,7 @@
 #  4. runs `dotnet build`, which fetches the pinned clang, CMake and Ninja on first use.
 #
 # LOUM_DOTNET_DIR, when set, is where the SDK goes instead of .dotnet\ (CI keeps it outside the
-# work folder, so later runs find it and the runner can clean up).
+# work folder, so later runs find it and the runner can clean up), under a lock beside it.
 #
 # Windows needs nothing else from the system: the pinned llvm-mingw brings its own C library.
 # Nothing is written outside this repo, except the toolchain cache of Toolchain.props. Run it
@@ -47,6 +47,17 @@ if (-not $version) { Fail 'no sdk version in global.json.' }
 $sdkDir = if ($env:LOUM_DOTNET_DIR) { $env:LOUM_DOTNET_DIR } else { Join-Path $PSScriptRoot '.dotnet' }
 $local = Join-Path $sdkDir 'dotnet.exe'
 
+# CI's jobs share LOUM_DOTNET_DIR, two at a time: one installs, the other waits and finds it done.
+$gate = $null
+if ($env:LOUM_DOTNET_DIR) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $sdkDir) | Out-Null
+    while (-not $gate) {
+        try { $gate = [IO.File]::Open("$sdkDir.lock", 'OpenOrCreate', 'ReadWrite', 'None') }
+        # Only another holder is worth waiting for (a sharing violation): a full disk fails here.
+        catch [IO.IOException] { if ($_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }; Start-Sleep -Seconds 2 }
+    }
+}
+
 # The dotnet to run: the system one if it finds a matching SDK (in .dotnet\ or its own), else ours.
 $dotnet = $null
 if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
@@ -68,6 +79,7 @@ if ($dotnet) {
     # The system dotnet now finds .dotnet\ through global.json.
     if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and (Test-Sdk 'dotnet')) { $dotnet = 'dotnet' }
 }
+if ($gate) { $gate.Dispose() }
 
 Step 'The pinned .NET tools (dotnet-tools.json)'
 & $dotnet tool restore

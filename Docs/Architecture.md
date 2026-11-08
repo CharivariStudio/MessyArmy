@@ -241,12 +241,40 @@ Messy/                             the repo, and the Godot project root (res://)
   mirror goes to GitHub only when it lacks the commit the checkout pins, no longer on every run, so
   an outage there fails only a run with a new pin or a mirror's first clone; a fresh run uses no
   mirror, and clones from GitHub as a new machine does. The coverage report is uploaded on master's
-  runs only (decision 126), which saves a PR's Linux job about a minute. A last step stops the .NET
-  build servers, which held `dotnet.exe` open and kept the Windows runner from cleaning its work
-  folder. The VM's time zone
+  runs only (decision 126), which saves a PR's Linux job about a minute. The VM's time zone
   is the host's: quickemu hands Windows the host's local time, read in the VM's own zone, so the
   Setup default (US Pacific) left it 8 hours off, and every step's times with it. It doesn't scan
   the runner's and toolchain's folders with Defender. Both are set by `windows-firstlogon.ps1`.
+- **Two CI jobs at a time on each runner** (2026-11-08, #51): `capacity: 2` in the runners'
+  templates, and set by hand in each runner's own `config.yml`, which holds its token.
+  - **No build server runs in CI:** `MSBUILDDISABLENODEREUSE`, `DOTNET_CLI_USE_MSBUILD_SERVER` and
+    `UseSharedCompilation` in the job's environment. The servers used to outlive a job, hold
+    `dotnet.exe` open and keep the Windows runner from cleaning its work folder, so a last step
+    stopped them; beside another job, that step would stop its servers too. A job takes longer
+    without them, by an amount the machine's load hides (over three pairs of runs, Linux 28 to 63 s
+    of 300, Windows 0 to 117 s of 230 to 320), and weighs less: Linux's peak goes from 7.1 GB to at
+    most 5.5 GB, its average from 3.2 GB to 1.7 GB.
+  - **What fits:** a Linux job peaks at 4.7 to 5.5 GB, in its tests under the sanitizers, so two at
+    once peak at 7 GB at the median gap between their starts and 11 GB when they start together,
+    beside the VM's 16 GB in 30 GB. That leaves 3 GB for all else at the worst moment, so other work
+    on the machine then goes to swap. A Windows job adds 3.5 GB to Windows' own 3.1 GB, in a VM of
+    15.4 GB.
+  - **The rule for shared state:** a CI step that writes outside its job's own folders
+    (`GITHUB_WORKSPACE` and `RUNNER_TEMP`, each per job, which covers a fresh run's SDK and
+    toolchain) says beside it why two jobs at once are safe: per job, read-only once written, or
+    under a lock. An exclusive open is the lock (`flock`, or `FileShare.None`): it goes with its
+    process, however that ends. The mirrors are locked through their step. Windows' SDK has a
+    folder per version, so a new `global.json` never writes where a job beside it runs, and
+    `setup.ps1` holds a lock while it installs. The toolchain's fetch holds one too, and leaves a
+    tool it finds done; changing a tool's `Url` or `Keep` under the same name still replaces its
+    folder under any job using it, for as long as branches disagree on it, and a new name avoids
+    that. Linux's `.dotnet` is restored into the job's own folder, and the cache action only logs
+    a save that loses a race for its key. NuGet's global packages folder is read-only once
+    written, under NuGet's own lock per package. `dotnet tool restore` rewrites
+    `~/.dotnet/toolResolverCache` each time, unlocked, and stays shared: two at once, 40 times each,
+    failed none on either OS (with the tools that read it running beside them on Linux, the only
+    OS where CI runs them), and a `DOTNET_CLI_HOME` per job, which would avoid it, took 2 to 5
+    minutes of nuget.org in place of 0.1 s.
 - **Generated code stays out of git:** `Messy.Content` is a project shell whose sources come from
   the generator at build time.
 

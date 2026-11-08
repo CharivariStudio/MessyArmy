@@ -4286,7 +4286,11 @@ back into C# everywhere.
   storage, so the heap isn't needed there and costs nothing. Sampling and context switches need an
   elevated process (ETW's kernel logger), as `perf_event_paranoid` gates them on Linux; zones, plots
   and allocations don't. Windows kills Tracy's threads before a DLL stops, so what's still queued as
-  a run exits isn't sent, and the viewer's last questions go unanswered. CI tests `-c Profile` on
+  a run exits wouldn't be sent, and the viewer's last questions would go unanswered, so a process's
+  exit stops the profiler first, `loum_profile_stop` from `AppDomain.ProcessExit`, in the Profile
+  build only, the shutdown Tracy's manual asks for (decided 2026-11-08, #30): an exit waits for the
+  viewer as on Linux, and a hang inside Tracy's shutdown goes on normal exits. Set aside: accepting
+  it and documenting it (a profile quietly missing its end). CI tests `-c Profile` on
   both. Tracy's headless capture, on the Windows runner, saw a run's ticks, systems, Flecs' steps,
   plots and both memory pools, its last tick included, part of the world's teardown missing after it.
 - **Tracy's viewer is built from the pinned submodule** (decided 2026-11-07, decision 370; x3's

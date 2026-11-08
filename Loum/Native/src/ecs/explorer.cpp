@@ -65,6 +65,53 @@ constexpr int reply_ok = 200;
            std::ranges::any_of(prefixes, [&](std::string_view prefix) -> bool { return path.starts_with(prefix); });
 }
 
+// Whether each `%` of a request starts two hex digits. Flecs decodes a value in place, and a `%`
+// short of them runs past the value's end into the next key (http_decode_url_str), so what's
+// read here wouldn't be what Flecs reads: `a=%7&xxvars=` has it read a key `vars`.
+[[nodiscard]] auto well_escaped(std::string_view text) noexcept -> bool {
+    constexpr std::size_t escape_length = 3;   // the `%` and its two digits
+    const auto is_hex = [](char digit) -> bool {
+        return (digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f') || (digit >= 'A' && digit <= 'F');
+    };
+    for (std::size_t at = text.find('%'); at != std::string_view::npos; at = text.find('%', at + 1)) {
+        if (text.size() - at < escape_length || !is_hex(text[at + 1]) || !is_hex(text[at + 2])) { return false; }
+    }
+    return true;
+}
+
+// `limit` and `offset`, as Flecs' `/query` can use them: a number it can't take as negative.
+[[nodiscard]] auto is_count(std::string_view value) noexcept -> bool {
+    constexpr std::size_t most = 9;   // past int32_t's reach, which atoi leaves undefined
+    return !value.empty() && value.size() <= most &&
+           std::ranges::all_of(value, [](char digit) -> bool { return digit >= '0' && digit <= '9'; });
+}
+
+// Decision 359, and more: what `/query` can't take. Parameters are read as Flecs reads them, split
+// at '&' or at another '?', each key up to its '=', keys never decoded.
+// - `vars`, a named query's variables: when its text doesn't parse, Flecs replies with the process'
+//   log function still swapped and the query's iterator unfinished (flecs_rest_reply_existing_query),
+//   so every later log of every world is captured, the capture calling itself on the next `/query`.
+// - A negative `limit` or `offset`: Flecs replies before its paging, the iterator unfinished
+//   (flecs_rest_iter_to_reply), which aborts a debug Flecs at the world's end.
+[[nodiscard]] auto query_takes(std::string_view parameters) noexcept -> bool {
+    while (!parameters.empty()) {
+        const std::size_t end = parameters.find_first_of("&?");
+        const std::string_view parameter = parameters.substr(0, end);
+        const std::size_t mark = parameter.find('=');
+        const std::string_view key = parameter.substr(0, mark);
+        const std::string_view value = mark == std::string_view::npos ? std::string_view{} : parameter.substr(mark + 1);
+        if (key == "vars" || ((key == "limit" || key == "offset") && !is_count(value))) { return false; }
+        if (end == std::string_view::npos) { return true; }
+        parameters.remove_prefix(end + 1);
+    }
+    return true;
+}
+
+[[nodiscard]] auto reads(std::string_view path, std::string_view parameters) noexcept -> bool {
+    return reads(path) && well_escaped(path) && well_escaped(parameters) &&
+           (path != "query" || query_takes(parameters));
+}
+
 // Flecs' `/query` swaps the process' log function while it runs: two worlds answering at once on
 // two threads would leave it swapped. Requests are rare, so one at a time in the process.
 std::mutex rest_requests;   // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): one lock for the process, as
@@ -111,9 +158,11 @@ void Explorer::request(std::string_view request, std::int32_t& code, std::size_t
     const std::size_t parameters = target.find('?');   // npos for none: the path is the rest
     const std::string_view path =
         std::string_view{target}.substr(1, parameters == std::string::npos ? parameters : parameters - 1);
+    const std::string_view query =
+        parameters == std::string::npos ? std::string_view{} : std::string_view{target}.substr(parameters + 1);
     reply_.clear();
     replied_ = true;
-    if (!reads(path)) {
+    if (!reads(path, query)) {
         code = not_found;
         reply_ = R"json({"error": "not something the Explorer reads (decision 359)"})json";
         length = reply_.size();

@@ -116,6 +116,18 @@ public sealed class ExplorerTests
     [InlineData("/commands/capture")]
     [InlineData("/commands/frame/1")]
     [InlineData("/nothing")]
+    // A named query's `vars`: when they don't parse, Flecs leaves its log function swapped.
+    [InlineData("/query?vars=x")]
+    [InlineData("/query?name=x&vars=y")]
+    [InlineData("/query?vars")]
+    [InlineData("/query?expr=x&vars=&name=y")]
+    [InlineData("/query?expr=x?vars=y")] // Flecs splits at a second `?` too
+    // A negative page: Flecs replies with the query's iterator unfinished.
+    [InlineData("/query?expr=x&limit=-1")]
+    [InlineData("/query?expr=x&offset=-1")]
+    [InlineData("/query?expr=x&limit=%2D1")]
+    [InlineData("/query?expr=x&limit=99999999999")]
+    [InlineData("/query?expr=x&limit=")]
     public void A_get_of_anything_but_what_reads_is_not_found_and_the_world_serves_on(string path)
     {
         using var world = NewWorld();
@@ -131,6 +143,42 @@ public sealed class ExplorerTests
         Assert.Contains(
             "\"Value\":4,",
             ExplorerHttp.Get(port, ExplorerHttp.Entity(probe.Id), world.AnswerExplorer),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void What_flecs_would_leave_undone_is_refused_and_what_it_finishes_is_read()
+    {
+        // Past the filter, the debug-Flecs build crashed on `vars`' next `/query`, its capture of the
+        // log calling itself, and at the world's end on a negative page, its iterator unfinished.
+        using var world = NewWorld();
+        world.Set(world.CreateEntity(), new Gauge { Value = 4 });
+        using var query = world.Query().With<Gauge>(Access.Read).Build();
+        var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
+        var named = $"/query?name=%23{query.Id & uint.MaxValue}";
+
+        foreach (
+            var refused in new[] { $"{named}&vars={new string('a', 600)}", $"{named}&limit=-1", $"{named}&offset=-1" }
+        )
+        {
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                ExplorerHttp.Send(port, HttpMethod.Get, refused, world.AnswerExplorer).Code
+            );
+        }
+
+        foreach (var read in new[] { named, $"{named}&limit=5&offset=0", $"{named}&limit=0", $"{named}&varsity=x" })
+        {
+            Assert.Contains(
+                "\"results\"",
+                ExplorerHttp.Get(port, read, world.AnswerExplorer),
+                StringComparison.Ordinal
+            );
+        }
+        Assert.Contains(
+            "unresolved identifier 'Nope'",
+            ExplorerHttp.Send(port, HttpMethod.Get, "/query?expr=Nope", world.AnswerExplorer).Body,
             StringComparison.Ordinal
         );
     }

@@ -108,7 +108,7 @@ fetch_virtio() {
 size_vm() {
     local cores ram
     cores=$(( $(nproc) / 2 )); (( cores > 8 )) && cores=8; (( cores < 2 )) && cores=2
-    ram=$(( $(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo) / 2 )); (( ram > 16 )) && ram=16; (( ram < 4 )) && ram=4
+    ram=$(( $(awk '/MemTotal/ {print int($2 / 1048576)}' /proc/meminfo) / 2 )); (( ram > 12 )) && ram=12; (( ram < 4 )) && ram=4
     sed -i '/^cpu_cores=/d; /^ram=/d; /^disk_size=/d' "$conf"
     printf 'cpu_cores="%s"\nram="%sG"\ndisk_size="100G"\n' "$cores" "$ram" >> "$conf"
     # A disk Windows was never installed on is still tiny: drop it so quickemu makes it 100G.

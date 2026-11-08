@@ -245,6 +245,11 @@ Messy/                             the repo, and the Godot project root (res://)
   is the host's: quickemu hands Windows the host's local time, read in the VM's own zone, so the
   Setup default (US Pacific) left it 8 hours off, and every step's times with it. It doesn't scan
   the runner's and toolchain's folders with Defender. Both are set by `windows-firstlogon.ps1`.
+  Two jobs a runner, the VM at 12 GB (decided 2026-11-08, #51): two Linux jobs peak at 9.4 to 11 GB,
+  so 16 GB for the VM would leave about 3 GB of 30 for anything else at the worst moment, and two
+  Windows jobs need about 10 GB, computed from one job's samples and to be checked against a real
+  overlap. Set aside: the VM at 16 GB (too little left) and Linux at one job (runs finishing only as
+  fast as Linux, about every 6 minutes).
 - **Two CI jobs at a time on each runner** (2026-11-08, #51): `capacity: 2` in the runners'
   templates, and set by hand in each runner's own `config.yml`, which holds its token.
   - **No build server runs in CI:** `MSBUILDDISABLENODEREUSE`, `DOTNET_CLI_USE_MSBUILD_SERVER` and

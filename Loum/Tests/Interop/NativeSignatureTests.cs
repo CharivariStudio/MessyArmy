@@ -47,6 +47,34 @@ public class NativeSignatureTests
     }
 
     [Fact]
+    public void Every_import_binds_to_an_export_of_the_library()
+    {
+        // .NET binds an import at its first call, so one no test calls would fail only in play: this
+        // looks them all up, whatever the link kept (LOUM_GC_SECTIONS, decision 385) or exports.map lets
+        // out. The library stays loaded by the imports past Free, EnsureCompatible having called one.
+        LoumNative.EnsureCompatible();
+        var library = NativeLibrary.Load(Path.Combine(Repository.NativeFolder, LoumNative.FileName));
+        try
+        {
+            var missing = Imports(typeof(Native))
+                .AsValueEnumerable()
+                .Where(import =>
+                    // !: Imports filtered on it
+                    import.Value.GetCustomAttribute<LibraryImportAttribute>()!.LibraryName != LoumNative.Library
+                    || !NativeLibrary.TryGetExport(library, import.Key, out _)
+                )
+                .Select(import => import.Key)
+                .JoinToString(", ");
+
+            Assert.True(missing.Length == 0, $"{LoumNative.FileName} doesn't bind {missing}");
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+
+    [Fact]
     public void The_generated_constants_are_the_headers_own()
     {
         // Two readers of the headers must agree (decisions 58 and 60): clang here, the build step
@@ -262,10 +290,12 @@ public class NativeSignatureTests
         ["uint64_t"] = p => p.ParameterType == typeof(ulong),
         ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
+        ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
             IsOut(p, typeof(ulong)) || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn"),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
+        ["loum_save_buffer *"] = p => IsOut(p, typeof(ulong)),
         ["int64_t *"] = p => IsOut(p, typeof(long)),
         ["int32_t *"] = p => IsOut(p, typeof(int)),
         ["_Bool *"] = p =>
@@ -286,9 +316,11 @@ public class NativeSignatureTests
         ["uint64_t"] = p => p.ParameterType == typeof(ulong),
         ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
+        ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_world *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
+        ["loum_save_buffer *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["int64_t *"] = p => p.ParameterType == typeof(long).MakePointerType(),
         ["int32_t *"] = p => p.ParameterType == typeof(int).MakePointerType(),
         ["_Bool *"] = p => p.ParameterType == typeof(byte).MakePointerType(),

@@ -33,7 +33,10 @@ internal static class Allocations
         }
     }
 
-    /// <summary>Allocations loum_native's own C++ has made so far: every operator new, its standard library's too.</summary>
+    /// <summary>
+    /// Allocations loum_native's own C++ has made so far: every operator new, its standard library's
+    /// too, and what Blosc2, zstd and lz4 ask of the C library (decision 385).
+    /// </summary>
     public static long OwnNative
     {
         get

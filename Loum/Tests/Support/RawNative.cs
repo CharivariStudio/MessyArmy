@@ -189,6 +189,67 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_profile_thread_name(byte* name, int nameLength);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_compress_bound(long size, long* bound);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_compress(
+        void* source,
+        long size,
+        int width,
+        void* target,
+        long capacity,
+        long* written
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_decompress(void* source, long size, void* target, long expected);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_hash(void* data, long size, ulong seed, ulong* hash);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_new(long capacity, ulong* buffer);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_free(ulong buffer);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_write(ulong buffer, long offset, void* source, long size);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_read(ulong buffer, long offset, void* target, long size);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_compress(
+        ulong source,
+        long offset,
+        long size,
+        int width,
+        ulong target,
+        long targetOffset,
+        long* written
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_decompress(
+        ulong source,
+        long offset,
+        long size,
+        ulong target,
+        long targetOffset,
+        long expected
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_buffer_hash(
+        ulong buffer,
+        long offset,
+        long size,
+        ulong seed,
+        ulong* hash
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_meta_primitive(ulong world, int kind, ulong* type);
 
     [LibraryImport(LoumNative.Library)]

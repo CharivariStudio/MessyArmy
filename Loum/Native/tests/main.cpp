@@ -9,6 +9,7 @@
 auto main() -> int {
     try {
         loum::tests::allocations_tests();
+        loum::tests::save_tests();
     } catch (const std::exception& error) {   // a form that throws by surprise: reported, not a bare abort
         loum::tests::say("An exception escaped the tests: ");
         loum::tests::say(error.what());

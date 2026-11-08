@@ -119,10 +119,12 @@ Messy/                             the repo, and the Godot project root (res://)
 │  ├─ Native/                      loum_native, CMake presets
 │  │  ├─ Toolchain.props           the pinned clang, CMake and Ninja (URL + SHA-256)
 │  │  ├─ Native.targets            fetches them, builds loum_native in dotnet build
-│  │  ├─ include/                  loum_native.h, loum_ecs.h, one header per kernel family
+│  │  ├─ include/                  loum_native.h, loum_ecs.h, loum_save.h, one header per kernel family
 │  │  ├─ src/ecs/                  our C layer over Flecs
+│  │  ├─ src/save.cpp              a save's blocks and buffers: Blosc2 and XXH64 behind loum_save.h
 │  │  ├─ src/kernels/              JPS, flow fields, ORCA, PIBT, WFC
 │  │  ├─ extern/flecs/             submodule, pinned; .gdignore
+│  │  ├─ extern/c-blosc2/, zstd/, lz4/  submodules, pinned: a save's columns; .gdignore
 │  │  └─ tests/                    native tests, run under ASan
 │  └─ Tests/                       Loum.Tests.csproj: one xUnit project
 │     ├─ Core/                     mirrors Loum/Core
@@ -286,9 +288,10 @@ Messy/                             the repo, and the Godot project root (res://)
 ### The native library
 
 - **One artifact**, `loum_native` (`.dll` / `.so` / `.dylib`; statically linked as `__Internal`
-  on iOS): Flecs compiled from source, our C layer, and the C++ kernels, all built with our flags.
+  on iOS): Flecs compiled from source, Blosc2 with zstd and lz4 for a save's columns (decision 385),
+  our C layer, and the C++ kernels, all built with our flags.
 - **C++20 without modules** for the kernels, built with **CMake** and `CMakePresets.json` (one
-  preset per platform and compiler). Third-party code (Flecs, later Box2D...) comes in as **git
+  preset per platform and compiler). Third-party code (Flecs, Tracy, Blosc2, zstd, lz4, later Box2D...) comes in as **git
   submodules** pinned to a release tag. Upgrading one is a deliberate change that the checksum
   tests must pass.
 - **The C layer (`include/`)** is the only entry point of the native library: `loum_ecs.h`
@@ -4654,6 +4657,48 @@ back into C# everywhere.
   allocator hook, but a third bigger and 3 times slower to compress); zlib and Brotli (built into .NET,
   but slower and bigger); none; and our own shuffle in front of zstd (SIMD code we'd own and test, not
   measured, the fallback if Blosc2 won't build cleanly under llvm-mingw).
+  Built in s2: `loum_save.h` (ABI 23), `src/save.cpp` and `Loum.Core`'s `SaveBlock` and `SaveBuffer`;
+  nothing in the sim calls them yet. c-blosc2 v3.5.0, zstd v1.5.7 and lz4 v1.10.0 are submodules our
+  CMake compiles, zstd and lz4 as libraries of their own that Blosc2 is told it has found, so its
+  FetchContent is never reached; no zlib, no plugins, none of zstd's legacy formats or threads. A
+  block is checked before anything is made for it: it must say the size the caller expects and the
+  size it was given, its inner blocks from 4 KB to 4 MB (Blosc2 reserves four times that for its work),
+  and be of a form the writer writes, zstd and bitshuffle or a plain copy, its table of streams leading
+  from one to the next, so a file reaches none of Blosc2's other codecs, filters, dictionaries, variable
+  blocks or lazy chunks, and can't have one stream read for every block. The size the caller expects is
+  the save header's, so as much a file's word, and a small block can claim up to the limit: the time and
+  the target follow it, and s3's loader has to bound it. Each buffer has its own lock: any number of
+  calls read it at once, and a call writing has it alone, as `loum_save.h` says. An empty column is its header alone, never handed to Blosc2, which
+  reads a null table for a header claiming variable blocks. The bound holds whatever the room, Blosc2
+  being shown no more than the bound: with more it can write past it, falling back to a plain copy only
+  when it runs out. A block holds at most 16 MB under 2 GB, not Blosc2's limit: near that limit, its
+  int32 count of what it has written wraps, and it writes past its target. Running out of memory inside
+  Blosc2 mostly comes back as `LOUM_OUT_OF_MEMORY`, but it doesn't check `ZSTD_createCCtx` and
+  `ZSTD_createDCtx`, so failing there is a crash: left as it is, with no fork of Blosc2 to carry, and
+  for upstream to fix. The redirect is a header forced into their C sources
+  (`src/third_party_redirect.h`): their `malloc`, `calloc`, `realloc`, `free`, `strdup`,
+  `posix_memalign` and `_aligned_*` become `counted_memory.h`'s, in `loum_native_allocations` and
+  Tracy's `loum` pool, and the allocators they don't call today are poisoned, so a version that starts
+  to fails to compile instead of allocating uncounted. It also makes their `getenv` answer nothing:
+  Blosc2 otherwise takes its compressor, level, filters and threads from the environment when it makes
+  a context, and a save doesn't take those from the player's machine. Its `dlopen` and `popen` stay
+  linked, for plugins, reached only for what was registered, and nothing is. Blosc2 picks its SIMD path
+  by CPU and lets nothing else pick, so a file written on one path and read on another can't be made in
+  a test: `loum_native_tests` checks instead that each path the machine can run writes the plain
+  path's bytes and reads them back. A flip inside a block may decompress to other values, Blosc2
+  keeping no checksum: decision 383's at the file's end refuses those. llvm-mingw needs `-mxsave` on
+  Blosc2's `shuffle.c` alone, for its `_xgetbv`, which it calls only once the CPU says it has it; UBSan's
+  alignment check is off for its three SIMD bitshuffle files, which store words at any address, as those
+  paths' CPUs allow. A release library grows from 1.90 MB to 3.05 MB on Linux and from 1.15 MB to
+  2.28 MB on Windows (decision 366's numbers). `LOUM_GC_SECTIONS`, a CMake option on in no preset yet,
+  keeps only what the exports reach. Measured when it was added, on the release library, Linux then
+  Windows: on everything 1.71 MB and 1.72 MB, on the three libraries alone 1.85 MB in both. What it
+  removes, in KB: 764 and 103 of the C and C++ runtimes, 179 and 167 of Blosc2, 144 and 130 of Flecs,
+  104 and 106 of zstd, 49 and 47 of lz4, 37 and 3 of ours. At 100k units on Linux, `Needs` goes from
+  149.6 to 150.6 µs and `Move` from 46.2 to 46.6 µs, but `NeedsOneByOne`, two native calls per unit,
+  from 23.75 to 24.90 ms, +4.8 %. `NativeSignatureTests` looks up every import, so a link dropping an
+  export fails there. Shipped third-party licences aren't listed anywhere yet; when they are, these
+  three's BSD notices go with them.
 - **A loaded sim is the sim it continues: a save holds what its services remember** (decided
   2026-11-08, decision 386; s3 Q1). The while service keeps in memory what it has evaluated (`_seen`,
   `_visitAll`) and `TypeWhiles` whether it has composed (`_first`), so a new sim's first tick would

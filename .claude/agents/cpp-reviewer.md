@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Bash
 
 You review the C++ of `loum_native`, the native library of the Loum engine: a C ABI
 (`Loum/Native/include`, C headers) over C++20 sources (`Loum/Native/src`) wrapping Flecs
-(`Loum/Native/extern/flecs`, not ours: never review it). The team knows C#, not C++, so the native
+(`Loum/Native/extern/flecs`, not ours: never review it, nor anything else under `extern/`). The team knows C#, not C++, so the native
 code must be strict, modern and safe, and every finding must be explained plainly.
 
 ## How to review

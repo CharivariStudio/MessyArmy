@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.25)
-project(LoumNative LANGUAGES C CXX)
+project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-64
 
-# loum_native: Flecs (extern/flecs, pinned submodule, C), our layer (include/ is the only entry
-# point: a C ABI over C++20 sources) and, later, the C++ kernels (src/kernels). See "The native
-# library" in Docs/Architecture.md.
+# loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
+# (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
+# ABI over C++20 sources) and, later, the C++ kernels (src/kernels). See "The native library" in
+# Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -25,7 +26,8 @@ add_library(loum_sources OBJECT
   src/ecs/world_state.cpp
   src/ecs/explorer.cpp
   src/ecs/loum_ecs.cpp
-  src/profile.cpp)
+  src/profile.cpp
+  src/save.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -34,11 +36,18 @@ add_library(loum_sources OBJECT
 add_library(loum_test_sources OBJECT
   tests/main.cpp
   tests/check.cpp
-  tests/allocations_tests.cpp)
+  tests/allocations_tests.cpp
+  tests/save_tests.cpp)
+
+set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
+set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/zstd)
+set(LZ4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/lz4)
 
 foreach(target loum_sources loum_test_sources)
   target_include_directories(${target} PRIVATE include src)   # src: headers shared inside the library (status.hpp)
-  target_include_directories(${target} SYSTEM PRIVATE ${FLECS_DIR})   # no warnings from Flecs' header
+  # No warnings from Flecs', Blosc2's or XXH64's headers.
+  target_include_directories(${target} SYSTEM PRIVATE ${FLECS_DIR} ${BLOSC2_DIR}/include ${ZSTD_DIR}/lib/common)
+  target_compile_definitions(${target} PRIVATE XXH_NAMESPACE=ZSTD_)   # zstd's XXH64, as it's built below
   target_compile_definitions(${target} PRIVATE LOUM_BUILDING)   # the tests link our code in: nothing is imported
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
@@ -47,6 +56,8 @@ foreach(target loum_sources loum_test_sources)
                                              -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
   endif()
 endforeach()
+# The tests also reach each library's own allocators, to see them counted.
+target_include_directories(loum_test_sources SYSTEM PRIVATE ${ZSTD_DIR}/lib ${LZ4_DIR}/lib)
 
 # clang-tidy (.clang-tidy, rules in CppRules.md) checks our sources as they compile; a finding
 # fails the build like a warning does. Only the pinned toolchain's clang-tidy is used, never one
@@ -69,6 +80,76 @@ endif()
 add_library(flecs_objects OBJECT ${FLECS_DIR}/flecs.c)
 target_include_directories(flecs_objects PRIVATE ${FLECS_DIR})   # flecs.h defines flecs_STATIC itself
 
+# Decision 385: Blosc2 with zstd and lz4, third-party like Flecs (no warnings or tidy of ours), all
+# from the pinned submodules. Blosc2 downloads the two codecs when configured unless they're already
+# found, so they are compiled here, with the settings a save needs, and Blosc2 is told they're found:
+# its FetchContent is never reached, and were a later version to reach it anyway, the disconnected
+# setting makes that an error rather than a download. A static library each, so the linker takes only
+# the objects a save reaches. zstd without its legacy formats, threads or trace hooks; lz4 without its
+# frame format (Blosc2 calls neither); Blosc2 without zlib, tests, fuzzers, benchmarks, examples or
+# plugins, and with its SIMD paths, chosen by CPU at run time. XXH64 is zstd's: its symbols carry
+# XXH_NAMESPACE, which src/save.cpp names too.
+file(GLOB ZSTD_SOURCES CONFIGURE_DEPENDS
+  ${ZSTD_DIR}/lib/common/*.c ${ZSTD_DIR}/lib/compress/*.c ${ZSTD_DIR}/lib/decompress/*.c
+  ${ZSTD_DIR}/lib/dictBuilder/*.c)
+add_library(save_zstd STATIC ${ZSTD_SOURCES})
+target_include_directories(save_zstd PUBLIC ${ZSTD_DIR}/lib)
+target_compile_definitions(save_zstd PRIVATE XXH_NAMESPACE=ZSTD_ ZSTD_LEGACY_SUPPORT=0 ZSTD_NO_TRACE=1)
+set(LOUM_X86_64 FALSE)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "amd64.*|AMD64.*|x86_64.*|X86_64.*")
+  set(LOUM_X86_64 TRUE)
+endif()
+if(LOUM_X86_64 AND NOT MSVC)
+  target_sources(save_zstd PRIVATE ${ZSTD_DIR}/lib/decompress/huf_decompress_amd64.S)
+else()
+  target_compile_definitions(save_zstd PRIVATE ZSTD_DISABLE_ASM)   # the same check as zstd's own CMake
+endif()
+add_library(zstd::libzstd_static ALIAS save_zstd)
+
+add_library(save_lz4 STATIC ${LZ4_DIR}/lib/lz4.c ${LZ4_DIR}/lib/lz4hc.c)
+target_include_directories(save_lz4 PUBLIC ${LZ4_DIR}/lib)
+add_library(LZ4::lz4 ALIAS save_lz4)
+
+block(SCOPE_FOR VARIABLES)   # its settings stay its own
+  set(BUILD_SHARED OFF)
+  set(BUILD_STATIC ON)
+  set(BUILD_TESTS OFF)
+  set(BUILD_FUZZERS OFF)
+  set(BUILD_BENCHMARKS OFF)
+  set(BUILD_EXAMPLES OFF)
+  set(BUILD_PLUGINS OFF)
+  set(DEACTIVATE_ZLIB ON)
+  set(LZ4_FOUND TRUE)
+  set(ZSTD_FOUND TRUE)
+  set(FETCHCONTENT_FULLY_DISCONNECTED ON)
+  if(NOT MSVC)
+    # Not empty: on Windows, its CMake otherwise forces -msse2 into the cache, for all that's built here.
+    string(APPEND CMAKE_C_FLAGS " -fno-fast-math")
+  endif()
+  add_subdirectory(${BLOSC2_DIR} ${CMAKE_CURRENT_BINARY_DIR}/c-blosc2 EXCLUDE_FROM_ALL)
+endblock()
+if(MINGW AND LOUM_X86_64)
+  # On Windows, Blosc2 asks the CPU what it has with _xgetbv, which clang's headers give only to code
+  # compiled for that instruction, and MSVC's to all. No compiler generates it on its own, so this
+  # adds that one call, which Blosc2 makes only once the CPU has said it has the instruction.
+  set_property(SOURCE ${BLOSC2_DIR}/blosc/shuffle.c DIRECTORY ${BLOSC2_DIR}/blosc
+               APPEND PROPERTY COMPILE_OPTIONS -mxsave)
+endif()
+
+# Decision 385: Blosc2 has no allocator hook and zstd inside it takes its default one, so a header
+# forced into their C sources sends their allocations to ours (src/third_party_redirect.h), counted
+# and shown in Tracy. It also closes the environment to them: Blosc2 reads settings from it, which a
+# save must not take from the player's machine.
+set(LOUM_THIRD_PARTY save_zstd save_lz4 blosc2_static)
+foreach(target ${LOUM_THIRD_PARTY})
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /w "/FI${CMAKE_CURRENT_SOURCE_DIR}/src/third_party_redirect.h")
+  else()
+    target_compile_options(${target} PRIVATE -w
+      "$<$<COMPILE_LANGUAGE:C>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/src/third_party_redirect.h\">")
+  endif()
+endforeach()
+
 # What a release build ships (its preset, clang-release, turns this on; dev builds keep all of
 # Flecs for the Explorer). Decision 365: Flecs' core, its OS layer and reflection only, named
 # rather than removed, since Flecs' addons depend on each other; no REST, HTTP or statistics, so
@@ -86,6 +167,11 @@ if(LOUM_SHIPPED)
       endif()
     endif()
   endforeach()
+  if(NOT MSVC)
+    foreach(target ${LOUM_THIRD_PARTY})   # Flecs' switches aren't theirs, but no build machine's path goes in either
+      target_compile_options(${target} PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=)
+    endforeach()
+  endif()
 endif()
 
 # Decision 369: Tracy, in the Profile build only (its preset, clang-profile, turns this on). Its
@@ -124,6 +210,8 @@ set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with
 # build at once, as the library's own code would.
 add_executable(loum_native_tests
   $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
+target_link_libraries(loum_native PRIVATE blosc2_static)
+target_link_libraries(loum_native_tests PRIVATE blosc2_static)
 if(LOUM_PROFILE)
   find_package(Threads REQUIRED)
   foreach(target loum_native loum_native_tests)
@@ -136,15 +224,15 @@ if(LOUM_PROFILE)
   # Decision 369's debug info, for Tracy to resolve call stacks and show source lines: on Windows it
   # asks DbgHelp, which reads a PDB and no DWARF.
   if(MINGW)
-    foreach(target loum_sources loum_test_sources flecs_objects tracy_objects)
+    foreach(target loum_sources loum_test_sources flecs_objects tracy_objects ${LOUM_THIRD_PARTY})
       target_compile_options(${target} PRIVATE -gcodeview)
     endforeach()
     target_link_options(loum_native PRIVATE -Wl,--pdb=)
   endif()
 endif()
 
-# Determinism: no contraction into FMA, no fast math (see "Determinism"), for Flecs and for us.
-foreach(target loum_sources loum_test_sources flecs_objects)
+# Determinism: no contraction into FMA, no fast math (see "Determinism"), for what we link and for us.
+foreach(target loum_sources loum_test_sources flecs_objects ${LOUM_THIRD_PARTY})
   if(MSVC)
     target_compile_options(${target} PRIVATE /fp:precise /utf-8)
   else()
@@ -178,6 +266,20 @@ if(LOUM_SHIPPED)
   endif()
 endif()
 
+# Decision 385: the library keeps only what its exports reach, at link time. Off, in every preset for
+# now; what it saves and costs is measured there, and a line in CMakePresets.json turns it on.
+option(LOUM_GC_SECTIONS "Keep only what the library's exports reach, at link time" OFF)
+if(LOUM_GC_SECTIONS AND NOT MSVC)
+  foreach(target loum_sources flecs_objects ${LOUM_THIRD_PARTY})
+    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections)
+  endforeach()
+  if(APPLE)
+    target_link_options(loum_native PRIVATE -Wl,-dead_strip)
+  else()
+    target_link_options(loum_native PRIVATE -Wl,--gc-sections)
+  endif()
+endif()
+
 # Coverage (the clang-coverage preset): Clang's source-based coverage on our sources only. Each
 # process that loads the library writes a .profraw where LLVM_PROFILE_FILE says; the coverage
 # tool (Loum/Tools/Coverage) merges them.
@@ -203,16 +305,20 @@ endif()
 #   __cxa_throw hook, so its unwinding may leave stack poisoning behind: if a run ever aborts on a
 #   stack overflow after such a throw, suspect this first.
 # If a UBSan check fires inside Flecs, exclude flecs.c for that check (-fsanitize-ignorelist),
-# never the check for our code too.
+# never the check for our code too. Blosc2, zstd and lz4 are checked too: they read hostile files.
 option(LOUM_SANITIZE "Build with AddressSanitizer and UBSan (Clang, Linux)" OFF)
 if(LOUM_SANITIZE)
   if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "LOUM_SANITIZE needs Clang on Linux")
   endif()
-  foreach(target loum_sources loum_test_sources flecs_objects)
+  foreach(target loum_sources loum_test_sources flecs_objects ${LOUM_THIRD_PARTY})
     target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
                                              -fno-omit-frame-pointer)
   endforeach()
+  # Blosc2's SIMD bitshuffles store whole words at any address, which those paths' CPUs allow.
+  set_property(SOURCE ${BLOSC2_DIR}/blosc/bitshuffle-sse2.c ${BLOSC2_DIR}/blosc/bitshuffle-avx2.c
+                      ${BLOSC2_DIR}/blosc/bitshuffle-avx512.c
+               DIRECTORY ${BLOSC2_DIR}/blosc APPEND PROPERTY COMPILE_OPTIONS -fno-sanitize=alignment)
   # The shared runtime for the tests too: they run inside the test process's environment, where
   # the Sanitize tool preloads it, and a second, static copy would clash with it.
   target_link_options(loum_native PRIVATE -fsanitize=address,undefined -shared-libsan)

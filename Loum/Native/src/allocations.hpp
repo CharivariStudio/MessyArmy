@@ -14,6 +14,10 @@ auto count_flecs_allocations() noexcept -> void;
 // Flecs' malloc, calloc and realloc calls so far, every world together, counted atomically.
 [[nodiscard]] auto flecs_allocations() noexcept -> std::int64_t;
 
+// How many blocks of counted_memory.h aren't freed yet (Blosc2's, zstd's, lz4's and a save's native
+// buffers): what the native tests compare, before and after, to see them balanced.
+[[nodiscard]] auto counted_blocks_alive() noexcept -> std::int64_t;
+
 }   // namespace loum
 
 #endif

@@ -3,6 +3,7 @@
 #include "check.hpp"
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cstddef>
 #include <cstdio>
@@ -13,7 +14,7 @@
 namespace {
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the run's one tally, written only by check.
-constinit int failed = 0;
+constinit std::atomic<int> failed{0};   // tests on several threads check too
 
 }   // namespace
 
@@ -39,5 +40,5 @@ auto loum::tests::check(const bool holds, const std::string_view what, const std
 }
 
 auto loum::tests::failures() noexcept -> int {
-    return failed;
+    return failed.load();
 }

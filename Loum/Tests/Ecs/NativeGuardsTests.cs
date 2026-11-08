@@ -11,10 +11,11 @@ namespace Loum.Tests.Ecs;
 /// made-up ids, Flecs' own entities, names that resolve to existing entities, and deleting what
 /// a query still uses. Each now comes back as a status, in every build.
 /// <para>
-/// Two statuses have no test, because no call can provoke them: <c>LOUM_OUT_OF_MEMORY</c>, and
-/// <c>LOUM_FAILED</c>, which only guards Flecs refusing something our checks let through (no
-/// query that passes them is refused: a variable only in a Not term, an Optional one, a Self
-/// source, all accepted).
+/// One status has no test, because no call can provoke it: <c>LOUM_FAILED</c>, which only guards
+/// Flecs refusing something our checks let through (no query that passes them is refused: a
+/// variable only in a Not term, an Optional one, a Self source, all accepted) and Blosc2 failing
+/// otherwise than by running out of memory. <c>LOUM_OUT_OF_MEMORY</c> only a save buffer can
+/// provoke (SaveBlockTests).
 /// </para>
 /// </summary>
 public unsafe class NativeGuardsTests

@@ -9,3 +9,15 @@
 	path = Loum/Native/extern/tracy
 	url = https://github.com/wolfpld/tracy.git
 	shallow = true
+[submodule "Loum/Native/extern/c-blosc2"]
+	path = Loum/Native/extern/c-blosc2
+	url = https://github.com/Blosc/c-blosc2.git
+	shallow = true
+[submodule "Loum/Native/extern/zstd"]
+	path = Loum/Native/extern/zstd
+	url = https://github.com/facebook/zstd.git
+	shallow = true
+[submodule "Loum/Native/extern/lz4"]
+	path = Loum/Native/extern/lz4
+	url = https://github.com/lz4/lz4.git
+	shallow = true

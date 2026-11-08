@@ -69,7 +69,7 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $sdk
           if ($env:FRESH -eq 'true') { Add-Content -LiteralPath $env:GITHUB_ENV -Value "LoumToolchainDir=$env:RUNNER_TEMP\loum-toolchain" }
 
-      # Flecs and Tracy come from mirrors the runner keeps (~/.cache/loum/<name>.git, or
+      # Flecs, Tracy, Blosc2, zstd and lz4 come from mirrors the runner keeps (~/.cache/loum/<name>.git, or
       # %LOCALAPPDATA%\Loum\<name>.git) instead of GitHub (Flecs ~15 s, Tracy 15 to 194 s). A mirror
       # goes to GitHub only when it lacks the commit this checkout pins, so an outage there fails
       # only a run with a new pin or a new mirror, and that run fails here, saying so. Git's
@@ -94,7 +94,7 @@ jobs:
             echo "GIT_CONFIG_VALUE_0=always"
           } >> "$GITHUB_ENV"
           count=1
-          for repository in SanderMertens/flecs wolfpld/tracy; do
+          for repository in SanderMertens/flecs wolfpld/tracy Blosc/c-blosc2 facebook/zstd lz4/lz4; do
             name="${repository##*/}"
             source="https://github.com/$repository.git"
             mirror="$HOME/.cache/loum/$name.git"
@@ -124,7 +124,7 @@ jobs:
 
           $lines = @('GIT_CONFIG_KEY_0=protocol.file.allow', 'GIT_CONFIG_VALUE_0=always')
           $count = 1
-          foreach ($repository in 'SanderMertens/flecs', 'wolfpld/tracy') {
+          foreach ($repository in 'SanderMertens/flecs', 'wolfpld/tracy', 'Blosc/c-blosc2', 'facebook/zstd', 'lz4/lz4') {
             $name = $repository.Split('/')[1]
             $source = "https://github.com/$repository.git"
             $mirror = "$env:LOCALAPPDATA\Loum\$name.git"

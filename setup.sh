@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One step to make a fresh clone build on Linux (or macOS): ./setup.sh
 #
-#  1. fetches the submodules (Flecs, and Tracy for the Profile build);
+#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, and Tracy for the Profile build);
 #  2. installs the .NET SDK that global.json pins into .dotnet/ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet/);
 #  3. checks what the native build needs from the system (a C/C++ runtime to link against, ICU),
@@ -43,6 +43,8 @@ if git rev-parse --git-dir > /dev/null 2>&1; then
     git submodule update --init --depth 1 Loum/Native/extern/flecs
     # Tracy, pinned the same way: the Profile build's client and its viewer (decisions 369 and 370).
     git submodule update --init --depth 1 Loum/Native/extern/tracy
+    # Blosc2 and its two codecs, pinned the same way: a save's columns (decision 385).
+    git submodule update --init --depth 1 Loum/Native/extern/c-blosc2 Loum/Native/extern/zstd Loum/Native/extern/lz4
     # The old code's submodule is only needed to build Legacy/; its server may need an account.
     git submodule update --init Legacy/Core/SoftwareBrewer \
         || echo "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy/ needs it, carrying on."

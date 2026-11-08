@@ -1,6 +1,6 @@
 # One step to make a fresh clone build on Windows: ./setup.ps1 (PowerShell 5.1 or 7)
 #
-#  1. fetches the submodules (Flecs, and Tracy for the Profile build);
+#  1. fetches the submodules (Flecs, Blosc2 with zstd and lz4, and Tracy for the Profile build);
 #  2. installs the .NET SDK that global.json pins into .dotnet\ in this repo, unless a matching one
 #     is already found (global.json's sdk.paths makes any .NET 10 `dotnet` use .dotnet\);
 #  3. restores the pinned .NET tools (CSharpier for C# layout, ReportGenerator for coverage);
@@ -32,6 +32,9 @@ if ($LASTEXITCODE -eq 0) {
     # Tracy, pinned the same way: the Profile build's client and its viewer (decisions 369 and 370).
     git submodule update --init --depth 1 Loum/Native/extern/tracy
     if ($LASTEXITCODE -ne 0) { Fail 'fetching the Tracy submodule failed.' }
+    # Blosc2 and its two codecs, pinned the same way: a save's columns (decision 385).
+    git submodule update --init --depth 1 Loum/Native/extern/c-blosc2 Loum/Native/extern/zstd Loum/Native/extern/lz4
+    if ($LASTEXITCODE -ne 0) { Fail 'fetching the Blosc2, zstd and lz4 submodules failed.' }
     # The old code's submodule is only needed to build Legacy\; its server may need an account.
     git submodule update --init Legacy/Core/SoftwareBrewer
     if ($LASTEXITCODE -ne 0) { Write-Host "Legacy/Core/SoftwareBrewer couldn't be fetched: only Legacy\ needs it, carrying on." }

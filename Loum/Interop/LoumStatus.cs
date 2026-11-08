@@ -4,7 +4,10 @@ namespace Loum.Interop;
 
 // LoumStatus is written from loum_native.h before compilation (Loum/Tools/HeaderConstants, decision 60).
 
-/// <summary>A native call refused: the arguments were checked and found wrong, so nothing was done.</summary>
+/// <summary>
+/// A native call refused: the arguments were checked and found wrong, so nothing was done, but for a
+/// corrupt save block, found out partway through, whose target may be partly written.
+/// </summary>
 public sealed class LoumNativeException(string message) : InvalidOperationException(message);
 
 internal static class Status
@@ -50,11 +53,11 @@ internal static class Status
             LoumStatus.UnknownComponent => "not a component of this world.",
             LoumStatus.WrongSize => "the value's size isn't the component's size (stale generated code or library?).",
             LoumStatus.NotFound => "the entity has no such component.",
-            LoumStatus.BadArgument => "a bad argument (null, negative length or unknown flag).",
+            LoumStatus.BadArgument => "a bad argument (null, negative length, out of range or unknown flag).",
             LoumStatus.AlreadyExists => "a component with this name is already registered.",
             LoumStatus.TooManyWorlds => "too many worlds alive at once (dispose them).",
             LoumStatus.OutOfMemory => "out of native memory.",
-            LoumStatus.Failed => "Flecs refused the operation.",
+            LoumStatus.Failed => "the native library refused the operation (Flecs or Blosc2).",
             LoumStatus.NotAPrefab =>
                 "not a prefab (only prefabs can be spawned, used as a base, or hold a shared component).",
             LoumStatus.NotAQuery => "not a live query of this world (disposed?).",
@@ -70,6 +73,10 @@ internal static class Status
             LoumStatus.Unavailable =>
                 "not in this build: the Flecs Explorer is a dev build's (a release build's library has no REST or HTTP code), Tracy the Profile build's (-c Profile).",
             LoumStatus.TooDeep => "Tracy's zones nest too deep on this thread (a zone begun and never ended?).",
+            LoumStatus.TooSmall => "the target can't hold the compressed block (give it the block's compress bound).",
+            LoumStatus.Corrupt =>
+                "the compressed block isn't what it should be: truncated, altered, or not the size the save says.",
+            LoumStatus.BadBuffer => "the save buffer was freed, or never made.",
             _ => $"unknown status {(int)status}.",
         };
 }

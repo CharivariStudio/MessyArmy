@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 22
+#define LOUM_ABI_VERSION 23
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The
@@ -52,7 +52,7 @@ enum {
     LOUM_ALREADY_EXISTS = 7,      /* a component with this name is already registered */
     LOUM_TOO_MANY_WORLDS = 8,     /* every world slot is in use */
     LOUM_OUT_OF_MEMORY = 9,
-    LOUM_FAILED = 10,             /* Flecs refused the operation */
+    LOUM_FAILED = 10,             /* Flecs or Blosc2 refused the operation */
     LOUM_NOT_A_PREFAB = 11,       /* a spawn, a base or a shared component's holder that isn't a prefab */
     LOUM_NOT_A_QUERY = 12,        /* not a live query of this world */
     LOUM_QUERY_BUSY = 13,         /* the query is already being iterated (a loop inside its own loop) */
@@ -62,12 +62,15 @@ enum {
     LOUM_IN_USE = 17,             /* a live query uses the entity, or a component to make sparse is or was held */
     LOUM_ALREADY_SPAWNED = 18,    /* adding or removing a per-unit component on a prefab that has spawned */
     LOUM_UNAVAILABLE = 19,        /* not in this build: the Explorer is a dev build's, Tracy the Profile build's */
-    LOUM_TOO_DEEP = 20            /* zones nest deeper on this thread than LOUM_PROFILE_MAX_DEPTH */
+    LOUM_TOO_DEEP = 20,           /* zones nest deeper on this thread than LOUM_PROFILE_MAX_DEPTH */
+    LOUM_TOO_SMALL = 21,          /* the target can't hold the compressed block */
+    LOUM_CORRUPT = 22,            /* a compressed block that isn't what it should be: truncated, altered, another size */
+    LOUM_BAD_BUFFER = 23          /* not a live save buffer: freed, or never made */
 };
 
 /* How many allocations loum_native's own C++ has made in this process: every operator new, the
- * standard library's included (Flecs' are counted by loum_ecs_allocations). For tests and
- * benchmarks, like Flecs' count (decision 51). */
+ * standard library's included, and every one Blosc2, zstd and lz4 make (Flecs' are counted by
+ * loum_ecs_allocations). For tests and benchmarks, like Flecs' count (decision 51). */
 LOUM_API LOUM_NODISCARD loum_status loum_native_allocations(int64_t* out);
 
 #ifdef __cplusplus

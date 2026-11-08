@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using Loum.Interop;
+using Loum.Tests.Support;
 
 namespace Loum.Tests.Interop;
 
@@ -12,15 +12,11 @@ public sealed class NativeTests
 {
     private const string NativeTestsAsanOptions = "LOUM_NATIVE_TESTS_ASAN_OPTIONS";
 
-    // LOUM_NATIVE_DIR's when set (the sanitized and coverage runs point it at their build), else
-    // the copy beside the tests, from the same preset as the library copied here.
-    private static string Executable()
-    {
-        var folder = Environment.GetEnvironmentVariable(LoumNative.DirectoryVariable) is { Length: > 0 } set
-            ? set
-            : AppContext.BaseDirectory;
-        return Path.Combine(folder, OperatingSystem.IsWindows() ? "loum_native_tests.exe" : "loum_native_tests");
-    }
+    private static string Executable() =>
+        Path.Combine(
+            Repository.NativeFolder,
+            OperatingSystem.IsWindows() ? "loum_native_tests.exe" : "loum_native_tests"
+        );
 
     [Fact]
     public async Task The_native_tests_pass()

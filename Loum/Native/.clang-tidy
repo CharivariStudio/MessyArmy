@@ -1,7 +1,7 @@
 # clang-tidy for our C++ (src/), decision 34: every family on, as errors. The few checks turned
 # off are listed with their reason; CppRules.md holds the rules behind them and those the
-# cpp-reviewer agent checks instead. Flecs (extern/) and the C headers (include/) are not checked:
-# Flecs isn't ours, and the headers are C, where most of these checks don't apply.
+# cpp-reviewer agent checks instead. extern/ and the C headers (include/) are not checked: what's
+# in extern/ isn't ours, and the headers are C, where most of these checks don't apply.
 Checks: >
   -*,
   bugprone-*,

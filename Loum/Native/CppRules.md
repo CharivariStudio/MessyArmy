@@ -9,9 +9,11 @@ and 34 in `Docs/Architecture.md`). Two things check them:
   such as ownership, lifetime and the ABI's promises. Run it after any change here: in Claude Code,
   "review my native changes with cpp-reviewer".
 
-Flecs and Tracy (`extern/`, pinned submodules) are third-party: they get neither our warnings, nor
-clang-tidy, nor these rules, and our code reaches them through their C APIs only (`flecs.h`,
-`tracy/TracyC.h`).
+Flecs, Tracy, Blosc2, zstd and lz4 (`extern/`, pinned submodules) are third-party: they get neither
+our warnings, nor clang-tidy, nor these rules, and our code reaches them through their C APIs only
+(`flecs.h`, `tracy/TracyC.h`, `blosc2.h`, zstd's `xxhash.h`). Sanitizers do run on them, since they
+read hostile files (decision 385); a check that fires inside one is turned off for that file alone,
+saying why, in `CMakeLists.txt`.
 
 Each rule has an id, so a review can name the one a line breaks. A rule is only broken on purpose
 with a comment at the line saying which and why (`// B3: ...`), plus `NOLINT(check)` when tidy
@@ -73,7 +75,8 @@ So the headers keep the form it reads:
   reserved earlier. Memory is reserved when a world, component or query is created, and sized by
   a parameter when the need varies (`max_loops`). The C# `AllocationTests` check it on every
   test run, through Flecs' allocation count (`loum_ecs_allocations`, decision 49) and ours
-  (`loum_native_allocations`: `src/allocations.cpp` counts every `operator new`, decision 51).
+  (`loum_native_allocations`: `src/allocations.cpp` counts every `operator new`, decision 51, and
+  what Blosc2, zstd and lz4 ask of the C library, decision 385).
 - **A2.** Allocation that can fail is checked: `new (std::nothrow)` checked for null, or done
   inside `boundary`, which turns `std::bad_alloc` into `LOUM_OUT_OF_MEMORY`.
 

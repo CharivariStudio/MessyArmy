@@ -92,14 +92,8 @@ public sealed unsafe class ProfileTests
         // instead. Each is known by a text of Tracy's own, in the library whichever debug information
         // it's built with (symbols are in a PDB on Windows): there, the filter's first report. The
         // text is looked for in Tracy's source too: reworded by an upgrade, it would prove nothing.
-        var folder = Environment.GetEnvironmentVariable(LoumNative.DirectoryVariable) is { Length: > 0 } set
-            ? set
-            : AppContext.BaseDirectory;
-        var file =
-            OperatingSystem.IsWindows() ? "loum_native.dll"
-            : OperatingSystem.IsMacOS() ? "loum_native.dylib"
-            : "loum_native.so";
-        var library = File.ReadAllBytes(Path.Combine(folder, file));
+        var file = LoumNative.FileName;
+        var library = File.ReadAllBytes(Path.Combine(Repository.NativeFolder, file));
         var crashHandlerText = OperatingSystem.IsWindows()
             ? "Exception EXCEPTION_ACCESS_VIOLATION"
             : "TracyCrashHandler";

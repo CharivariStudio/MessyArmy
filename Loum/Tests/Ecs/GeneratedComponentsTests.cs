@@ -39,6 +39,14 @@ public struct Asleep;
 [State]
 public readonly record struct Facing(long X, long Y);
 
+// A field whose name reflection refuses, a word of the game's language: registered as any other,
+// left out of the descriptions (decision 360).
+[State]
+public struct Accented
+{
+    public int Santé;
+}
+
 /// <summary>Holds a component, to test a nested one.</summary>
 public static class Wrapper
 {
@@ -57,6 +65,20 @@ public static class Wrapper
 /// </summary>
 public class GeneratedComponentsTests
 {
+#if LOUM_EXPLORER
+    [Fact]
+    public void A_field_whose_name_reflection_refuses_leaves_the_world_describable()
+    {
+        using var world = NewWorld();
+
+        LoumComponents.Describe(world); // threw for the whole world, so no sim of this game could serve
+
+        var entity = world.CreateEntity();
+        world.Set(entity, new Accented { Santé = 3 });
+        Assert.Equal(3, world.Get<Accented>(entity).Santé);
+    }
+#endif
+
     private static World NewWorld()
     {
         var world = new World();

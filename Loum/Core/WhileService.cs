@@ -56,12 +56,8 @@ internal sealed class WhileService : ISystem, IPartJob
 
     // S1: by worker, the marked units whose stacks the sim's thread adds after the barrier (decision
     // 182), each with the stat and its sum without them; empty between ticks, grown once.
-    private readonly List<(Entity Unit, int Stat, StatMods Sum)>[] _stacked;
-    private readonly ulong[] _held = []; // one unit's bits, made whole without effects
-    private readonly ulong[] _ownWords = [];
-    private readonly ulong[] _holdsWords = [];
-    private readonly ulong[] _templateWords = [];
-    private readonly ulong[] _effectWords = [];
+    private readonly List<(Entity Unit, int Stat, StatMods Sum, int Type)>[] _stacked;
+    private readonly ulong[][] _stackedWords; // by worker: each unit of _stacked's, in its order, its own bits, its template's and those made whole without effects
     private readonly StatMods[][] _written; // by stat and written `while`: its grant blocks' own modifiers on it
     private readonly ulong[][] _writing; // by stat, Holds.Words each: the written `while`s whose blocks change it
     private readonly Evaluation _evaluation;
@@ -229,22 +225,21 @@ internal sealed class WhileService : ISystem, IPartJob
                 .With(bits.Template, Access.Read) // 4: on the prefab
                 .Optional(bits.Effects, Access.Read); // 5: what effects gave it, whose stacks count (decision 351)
             if (types is { } typed)
+            {
                 query.Optional(typed.Companions.Passed, typed.Companions.Type); // 6: what its type passes down (decision 333)
+                query.Optional<OwnPrefab>(Access.Read); // 7: on the prefab, which type that is
+            }
             _stats[s] = query.Build();
             _stacking[s] = new ulong[bits.Own.Words];
             for (var w = 0; w < bits.Own.Words && _stacks is { } counts; w++)
                 _stacking[s][w] = _touching[s][w] & (w < counts.Stackable.Length ? counts.Stackable[w] : 0);
         }
-        _stacked = new List<(Entity, int, StatMods)>[workers.Count];
+        _stacked = new List<(Entity, int, StatMods, int)>[workers.Count];
+        _stackedWords = new ulong[workers.Count][];
         for (var w = 0; w < workers.Count; w++)
-            _stacked[w] = [];
-        if (_stacks is not null)
         {
-            _held = new ulong[bits.Own.Words];
-            _ownWords = new ulong[bits.Own.Words];
-            _holdsWords = new ulong[bits.Holds.Words];
-            _templateWords = new ulong[bits.Template.Words];
-            _effectWords = new ulong[bits.Effects.Words];
+            _stacked[w] = [];
+            _stackedWords[w] = [];
         }
         _masks = new ulong[workers.Count][];
         _alone = new ulong[workers.Count][];
@@ -325,7 +320,7 @@ internal sealed class WhileService : ISystem, IPartJob
     /// A rebuild's part (decision 382): each marked unit's own sums from the bits and stacks it holds,
     /// the pass <see cref="Run"/> ends with. Nothing is evaluated: what an evaluation decides (a
     /// unit's traits, its <c>while</c>s holding, what it last saw) is saved. A sim that never ran a
-    /// tick composes first what its types pass down, which the sums read.
+    /// tick composes again what its types pass down, which the sums read.
     /// </summary>
     internal void Rebuild()
     {
@@ -333,6 +328,13 @@ internal sealed class WhileService : ISystem, IPartJob
         _workers.Run(_stats, _set, this);
         AddStacks();
     }
+
+    /// <summary>
+    /// The sums the types pass down from load, before the first tick: a unit is placed, and hears
+    /// its zone's hooks (decision 339), by its value with them, the first stats pass running before
+    /// this service's <see cref="Run"/>.
+    /// </summary>
+    internal void PassFromLoad() => _types?.PassFromLoad(_world);
 
     public void Run(in Tick tick)
     {
@@ -401,44 +403,50 @@ internal sealed class WhileService : ISystem, IPartJob
     // Decisions 351 and 353, on the sim's thread after the barrier (decision 182): each unit the
     // workers set aside gets each trait of the stat it holds that can stack counted whole, its type's
     // stacks with its own, at most its cap, less what its template, its type and its own sums
-    // counted of it already; its own sums written again.
+    // counted of it already; its own sums written again. What its row and its part say the worker
+    // kept, so only its stacks are read here, a native call each: this runs for every unit set aside.
     private void AddStacks()
     {
         if (_stacks is not { } counts)
             return;
-        foreach (var list in _stacked)
+        int own = _bits.Own.Words,
+            templated = _bits.Template.Words;
+        for (var worker = 0; worker < _stacked.Length; worker++)
         {
-            foreach (var (unit, stat, without) in list)
+            var list = _stacked[worker];
+            ReadOnlySpan<ulong> kept = _stackedWords[worker];
+            foreach (var (unit, stat, without, type) in list)
             {
                 var sum = without;
-                _world.GetWords(unit, _bits.Own, _ownWords);
-                _world.GetWords(unit, _bits.Holds, _holdsWords);
-                _world.GetWords(unit, _bits.Template, _templateWords);
-                _evaluation.Whole(_ownWords, _holdsWords, [], _held); // what holds it but effects
-                var type =
-                    _types is { } types && counts.TypeOf(unit) is { IsNone: false } companion
-                        ? types.PlaceOf(companion)
-                        : -1;
+                var changed = false;
+                var traits = kept[..own];
+                var templates = kept.Slice(own, templated);
+                var held = kept.Slice(own + templated, own); // what holds it but effects
+                kept = kept[((2 * own) + templated)..];
                 var slice = _ownableSlot[stat] + 1;
                 var stacking = _stacking[stat];
-                for (var w = 0; w < _ownWords.Length; w++)
+                for (var w = 0; w < own; w++)
                 {
-                    for (var bits = _ownWords[w] & stacking[w]; bits != 0; bits &= bits - 1)
+                    for (var bits = traits[w] & stacking[w]; bits != 0; bits &= bits - 1)
                     {
                         var trait = (w << 6) + BitOperations.TrailingZeroCount(bits);
                         var passing = _types?.PassingOf(type, trait, slice) ?? default;
-                        var template = TraitBits.Test(_templateWords, trait);
+                        var template = TraitBits.Test(templates, trait);
                         var counted = (template ? 1 : 0) + passing.Times + (template || passing.Counted ? 0 : 1);
                         var whole = counts.Times(
                             trait,
-                            template || passing.Counted || TraitBits.Test(_held, trait),
+                            template || passing.Counted || TraitBits.Test(held, trait),
                             passing.Stacks + counts.Of(unit, trait)
                         );
                         if (whole != counted)
+                        {
                             sum += _traits[stat][trait].Times(whole - counted);
+                            changed = true;
+                        }
                     }
                 }
-                _world.Set(unit, _statKeys[stat], Own(sum));
+                if (changed) // else the worker's write stands: most units, a stack or none
+                    _world.Set(unit, _statKeys[stat], Own(sum));
             }
             list.Clear();
         }
@@ -486,6 +494,8 @@ internal sealed class WhileService : ISystem, IPartJob
             lone[w] = (w < alone.Length ? alone[w] : 0) & stacking[w];
             anyAlone |= lone[w] != 0;
         }
+        const int unknown = -2;
+        var type = unknown; // the part's, one prefab's: looked up by the first unit set aside
         for (var i = 0; i < own.Length; i++)
         {
             if (!marks[i].Value)
@@ -507,10 +517,30 @@ internal sealed class WhileService : ISystem, IPartJob
                 || (anyAlone && Intersects(traits.Slice(i * words, words), lone))
             )
             {
-                _stacked[worker].Add((part.Entities[i], tag, sum));
+                if (type == unknown)
+                    type = TypeOf(part);
+                var size = (2 * words) + template.Length;
+                var at = _stacked[worker].Count * size;
+                if (_stackedWords[worker].Length < at + size)
+                    Array.Resize(ref _stackedWords[worker], Math.Max(at + size, 2 * _stackedWords[worker].Length));
+                var kept = _stackedWords[worker].AsSpan(at, size);
+                var row = traits.Slice(i * words, words);
+                row.CopyTo(kept);
+                template.CopyTo(kept[words..]);
+                _evaluation.Whole(row, holds.Slice(i * slots, slots), [], kept[(words + template.Length)..]);
+                _stacked[worker].Add((part.Entities[i], tag, sum, type));
             }
         }
     }
+
+    // The place among the types of the one a part's units are of, what passes down to them; -1 for
+    // none: no type side, or units spawned from no entry.
+    private int TypeOf(Query.Chunk part) =>
+        _types is { } types
+        && part.IsSet(7)
+        && _stacks?.CompanionOf(part.Shared<OwnPrefab>(7).Prefab) is { IsNone: false } companion
+            ? types.PlaceOf(companion)
+            : -1;
 
     private static bool Intersects(ReadOnlySpan<ulong> a, ReadOnlySpan<ulong> b)
     {

@@ -25,9 +25,9 @@ public partial struct TraitEntry
     /// The most times its modifiers count on an entity (decisions 264, 351 and 353), its types'
     /// stacks included: every source but effects counting once, each stack effects added once more;
     /// each entity keeping that many stacks of its own (decision 354); unbounded when unwritten.
-    /// Written beside its <c>look</c>.
+    /// Written beside its <c>look</c>; at most what the sim's caps hold, an <c>int</c>.
     /// </summary>
-    [Count(Min = 1)]
+    [Count(Min = 1, Max = int.MaxValue)]
     public long? Stacks;
 
     /// <summary>A field's key in the data, by its member: <c>FieldName(nameof(Traits))</c> is <c>traits</c>.</summary>

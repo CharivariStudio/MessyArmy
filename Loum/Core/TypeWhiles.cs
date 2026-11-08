@@ -266,7 +266,9 @@ internal sealed class TypeWhiles
     /// acting on the type (decision 332); written with what flipped since its units last read it
     /// (decision 246's rule).
     /// </summary>
-    public void Pass(World world)
+    public void Pass(World world) => Compose(world, writeBits: true);
+
+    private void Compose(World world, bool writeBits)
     {
         ArgumentNullException.ThrowIfNull(world);
         Any = false;
@@ -386,7 +388,7 @@ internal sealed class TypeWhiles
                 || !composed.SequenceEqual(_last.AsSpan(c * block, block))
                 || !passing.SequenceEqual(_lastPassing.AsSpan(c * stacking, stacking));
             SumsChanged |= sumsChanged;
-            if (changed || _first)
+            if ((changed || _first) && writeBits)
                 Write(world, c);
             _sumsTick[c] = sumsChanged;
         }
@@ -463,7 +465,7 @@ internal sealed class TypeWhiles
     internal bool HeldOtherwise(World world, int c, int trait) =>
         _data.HeldOtherwise(world, _companions, c, trait, _removed, _holds);
 
-    /// <summary>The place among the companions of <paramref name="companion"/>, -1 for none: a few dozen, looked at in turn.</summary>
+    /// <summary>The place among the companions of <paramref name="companion"/>, -1 for none, reading only what the build fixed, so a worker may call it: a few dozen, looked at in turn.</summary>
     internal int PlaceOf(Entity companion)
     {
         for (var c = 0; c < _data.Companions.Length; c++)
@@ -473,6 +475,14 @@ internal sealed class TypeWhiles
         }
         return -1;
     }
+
+    /// <summary>
+    /// The sums passing down from load, before the first tick (decisions 332 and 333): no
+    /// <c>while</c> holds yet, so they're its <c>Live</c> as built. The first stats pass reads them
+    /// as it reads a prefab's chain; the bits wait for the first tick's <see cref="Pass"/>, which
+    /// has every unit read every one.
+    /// </summary>
+    public void PassFromLoad(World world) => Compose(world, writeBits: false);
 
     /// <summary>After the units' evaluation: they read what passes down as it is now.</summary>
     public void Settled(World world)

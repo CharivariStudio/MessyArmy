@@ -154,6 +154,28 @@ public sealed class ExplorerFrontTests
         Assert.Equal(["127.0.0.1:80", "localhost:80", "127.0.0.1", "localhost"], ExplorerFront.HostsOf(80));
     }
 
+    [Theory]
+    // Flecs' decoding runs past a value's end into the next key: this is one named `vars`, which
+    // the filter refuses by name. Sent as bytes: an HTTP client would escape the `%`.
+    [InlineData("/query?a=%7&xxvars=b", "404")]
+    [InlineData("/query?a=%", "404")]
+    [InlineData("/world?a=%zz", "404")]
+    [InlineData("/entity/%7", "404")]
+    [InlineData("/query?expr=%28ChildOf%2C%20flecs%29", "200")] // well written: read as Flecs decodes it
+    public void A_percent_short_of_two_hex_digits_is_refused_as_flecs_would_read_another_key(
+        string target,
+        string status
+    )
+    {
+        var (world, port) = Serving();
+        using (world)
+        {
+            var reply = Raw(port, $"GET {target} HTTP/1.1\r\nHost: HOST\r\n\r\n", world.AnswerExplorer);
+
+            Assert.StartsWith($"HTTP/1.1 {status}", reply, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Too_many_parameters_and_too_long_a_head_are_refused_before_any_parser_of_flecs()
     {

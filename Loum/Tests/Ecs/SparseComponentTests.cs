@@ -70,6 +70,24 @@ public sealed class SparseComponentTests
     }
 
     [Fact]
+    public void A_sparse_pair_is_read_when_there_and_refused_on_a_dead_entity()
+    {
+        using var world = NewWorld();
+        var source = world.CreateEntity();
+        var entity = world.CreateEntity();
+
+        Assert.False(world.TryGet<Tally>(entity, source, out var none));
+        Assert.Equal(default, none);
+
+        world.Set(entity, source, new Tally { Count = 3 });
+        Assert.True(world.TryGet<Tally>(entity, source, out var tally));
+        Assert.Equal(3, tally.Count);
+
+        world.Delete(entity);
+        Assert.Throws<LoumNativeException>(() => world.TryGet<Tally>(entity, source, out _));
+    }
+
+    [Fact]
     public void A_query_never_names_a_sparse_component()
     {
         using var world = NewWorld();

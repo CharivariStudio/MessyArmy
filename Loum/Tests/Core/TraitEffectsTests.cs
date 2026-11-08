@@ -485,6 +485,83 @@ public sealed class TraitEffectsTests
         Assert.Contains("add.traits: [bold, proud]", loaded.Dump(), StringComparison.Ordinal); // the ids' order
     }
 
+    [Theory]
+    // Decision 339: `on_enter_ragin` names no zone, new and left out.
+    [InlineData(
+        ", on_enter_ragin: [ add: { traits: [ famished ] } ]",
+        " ",
+        "",
+        Severity.New,
+        "`on_enter_ragin` isn't implemented yet"
+    )]
+    // Decision 343: a zone's own hook, its stat on the type alone: no unit ever hears it.
+    [InlineData(
+        "",
+        ", include: [ pride ] ",
+        "\n    pride: { stats: { value: { start: 50, max: 100, zones: { low: { from: 0, on_poke: [ add: { traits: [ famished ] } ] } } } } }",
+        Severity.Warning,
+        "`on_poke`: no unit holds `pride.value`"
+    )]
+    // Decision 345: `riot` comes only from a `while` needing `raging`, its hook on entering it never fires.
+    [InlineData(
+        ", while: [ { when: { has: raging }, grants: { include: [ riot ] } } ]",
+        " ",
+        "\n    riot: { on_enter_raging: [ add: { traits: [ famished ] } ] }",
+        Severity.Warning,
+        "`on_enter_raging`: `riot` comes only from `while`s needing `raging`"
+    )]
+    public void A_hook_left_out_gives_nothing_and_the_bake_builds_the_same_data(
+        string grunt,
+        string orc,
+        string traits,
+        Severity severity,
+        string message
+    )
+    {
+        // Nothing else gives `famished`: the modifier on its stat is on no unit (decision 307), as
+        // the builder finds, given the data without the hook.
+        var load = Loaded(
+            Written(
+                (" GRUNT ", $"{grunt}, modifiers: [ {{ stat: famished.value, flat: 1 }} ] "),
+                (" ORC ", orc),
+                ("TRAITS", $"famished: {{ stats: {{ value: {{ start: 0, max: 10 }} }} }}{traits}")
+            )
+        );
+
+        Assert.Contains(
+            load.Diagnostics,
+            d => d.Severity == severity && d.Message.StartsWith(message, StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            load.Diagnostics,
+            static d =>
+                d.Severity == Severity.Warning
+                && d.Message.StartsWith(
+                    "`modifiers: { stat: famished.value, flat: 1 }`: `famished.value` is on no unit",
+                    StringComparison.Ordinal
+                )
+        );
+        Assert.NotNull(load.Data);
+        Assert.Equal(load.Data.Dump(), BakeTests.Baked(load.Data).Dump());
+    }
+
+    [Fact]
+    public void A_hook_left_out_with_only_a_scoped_modifier_gives_the_types_nothing()
+    {
+        // Decision 345: `riot` comes only from a `while` needing `raging`, so its hook on entering it never
+        // fires: left out, so nothing gives a type anything, and a type side built for it would have the
+        // loaded data run differently from the baked.
+        var load = Loaded(
+            Written(
+                (" GRUNT ", ", while: [ { when: { has: raging }, grants: { include: [ riot ] } } ] "),
+                ("TRAITS", "riot: { on_enter_raging: [ add: { stat: grit.value, flat: 10, scope: faction } ] }")
+            )
+        );
+
+        Assert.NotNull(load.Data);
+        Assert.False(load.Data.TypesGain);
+    }
+
     [Fact]
     public void A_shared_hooks_scoped_add_gives_that_level_what_runs_there()
     {

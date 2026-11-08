@@ -117,6 +117,35 @@ public sealed class LooksTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("calm", "    calm: { look_schema: { title: text }, look: { name: Calm, title: Elder } }\n")]
+    [InlineData( // a zone, a named trait too (decision 180)
+        "low",
+        "    calm: { look: { name: Calm }, stats: { value: { start: 0, max: 10, zones: { low: { from: 0, look_schema: { title: text }, look: { name: Low, title: Elder } } } } } }\n"
+    )]
+    public void A_named_trait_adds_look_fields_of_its_own(string trait, string written)
+    {
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    $"sim: {{ ticks_per_second: 20 }}\ntraits:\n  look_schema: {{ name: text }}\n  types:\n{written}"
+                ),
+            ],
+            LoumGame.Definition,
+            _assets.FullName
+        );
+
+        Assert.Empty(load.Diagnostics); // never `look_schema` taken for a trait, "isn't implemented yet"
+        Assert.Contains(
+            ("title", "Elder"),
+            load.Data!.Looks.Of("traits", load.Data.Find<TraitEntry>(trait).Index) // !: no diagnostics
+                .AsValueEnumerable()
+                .Select(v => (v.Field, v.Value))
+                .ToArray()
+        );
+    }
+
     [Fact]
     public void An_entry_never_changes_a_field_of_its_sections_schema()
     {

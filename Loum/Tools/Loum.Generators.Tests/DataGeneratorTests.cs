@@ -1,5 +1,6 @@
 using Loum.Generators.Components;
 using Loum.Generators.Data;
+using Microsoft.CodeAnalysis;
 
 namespace Loum.Generators.Tests;
 
@@ -400,4 +401,35 @@ public sealed class DataGeneratorTests
                 "namespace Loum.Ecs; public sealed class World { }" // what makes an assembly the engine
             )
         );
+
+    // Each mark writes the struct's shape under its name: two would be one file twice, and Roslyn
+    // drops the whole generator's output on it.
+    private const string TwoMarks = """
+        using Loum.Authoring;
+        namespace Game.Rules;
+        [SectionData("map_objects")] public partial struct MapObjectEntry { public TraitBlock Traits; }
+        [TraitData("glow", On = [typeof(MapObjectEntry)])] [EffectData("glow")] public partial struct GlowData { [Count] public long Light; }
+        [SectionData("shine")] [EffectData("shine")] public partial struct ShineEntry { [Count] public long Light; }
+        """;
+
+    [Fact]
+    public Task A_struct_with_two_marks_writing_its_shape_is_one_error_on_it() =>
+        Verify(Generate.Run(new DataGenerator(), TwoMarks));
+
+    [Fact]
+    public void A_struct_with_two_marks_leaves_the_generators_output_for_the_others()
+    {
+        var (_, problems) = Generate.CompileWithOutput([new DataGenerator(), new ComponentsGenerator()], TwoMarks);
+
+        Assert.Equal(
+            ["LOUM1232", "LOUM1232"],
+            [
+                .. problems
+                    .AsValueEnumerable()
+                    .Where(static p => p.Severity == DiagnosticSeverity.Error)
+                    .Select(static p => p.Id),
+            ]
+        ); // and no CS8785 for a file written twice
+        Assert.DoesNotContain(problems, static p => p.Id == "CS8785");
+    }
 }

@@ -131,6 +131,31 @@ public sealed class GaugesTests
         Assert.Contains(Errors(calm), e => e.StartsWith(error, StringComparison.Ordinal));
 
     [Fact]
+    public void A_stat_with_zones_in_a_zones_own_block_is_said_at_its_line()
+    {
+        var load = GameData.Load(
+            [
+                (
+                    "data.yaml",
+                    Units
+                        + "\ntraits:\n  types:\n    grit: { stats: { value: { start: 0, max: 100 } } }\n    calm: { stats: { value: { start: 0, zones: { a: { from: 0, stats: { value: { start: 0, zones: { b: 0 } } } } } } } }\n"
+                ),
+            ],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+
+        var noTrait = Assert.Single(
+            load.Diagnostics,
+            static d =>
+                d.Message == "`a.value`'s zone `b` has no trait: a zone is written with its trait (decision 180)."
+        );
+        Assert.Equal("data.yaml", noTrait.Range.File); // every error has a place: `check` and an editor show it there
+        Assert.Equal(Units.Split('\n').Length + 4, noTrait.Range.Line); // `calm`'s line, the last of what's added
+        Assert.All(load.Diagnostics, static d => Assert.Equal("data.yaml", d.Range.File));
+    }
+
+    [Fact]
     public void A_trait_with_no_zones_is_no_gauge() =>
         Assert.Empty(
             TestSims

@@ -210,6 +210,8 @@ public sealed class GameData
         data.CheckTraitNames(diagnostics);
         data.BindTunes(diagnostics);
         data.GuardLinkedReads(diagnostics);
+        data.LinkZones(diagnostics.Error);
+        data.BindEvents(diagnostics);
         data.ExpandIncludes(diagnostics.Error, diagnostics.Warning, diagnostics.NotImplemented);
         data.BindHooks(diagnostics);
         // Decision 131: an entry whose handle can't be named is an error at its key, for `check` as for the bake.
@@ -432,6 +434,13 @@ public sealed class GameData
                 diagnostics.Error(
                     at,
                     $"`{name}` is a key of its own in a block of traits or a named trait: name the named trait otherwise (a level tunes a named trait by its name, decision 283)."
+                );
+            }
+            else if (name.StartsWith(Hook.Prefix, StringComparison.Ordinal))
+            {
+                diagnostics.Error(
+                    at,
+                    $"`{name}` reads as a hook in a block of traits, `{Hook.Prefix}<event>` (decision 342): a level tunes a named trait by its name (decision 283), so name it otherwise."
                 );
             }
             else if (TraitShapes.AsValueEnumerable().Any(w => w.Key == name))
@@ -763,14 +772,13 @@ public sealed class GameData
     /// <summary>
     /// Binds each hook's event once every zone is known (decisions 339 and 342): <c>enter_&lt;zone&gt;</c>
     /// and <c>exit_&lt;zone&gt;</c> a zone of the data, else a declared event. A hook naming no zone is
-    /// new, left out. Each effect of a form not run yet is new, left out (decision 337); a one-shot
-    /// whose stat nothing it applies to can hold doesn't bind (decisions 281 and 338).
+    /// new, left out; so is each effect of a form not run yet (decision 337). Before
+    /// <see cref="ExpandIncludes"/>: what a hook left out would add is no source of a trait (its
+    /// <see cref="CheckHolders"/>), as for the builder, which is given the hooks that are left.
     /// </summary>
-    private void BindHooks(Diagnostics diagnostics)
+    private void BindEvents(Diagnostics diagnostics)
     {
         var traits = _tables[typeof(TraitEntry)];
-        var anywhere = Gainable();
-        var gains = Gains(anywhere);
         string[] zones =
         [
             .. _gauges
@@ -779,36 +787,68 @@ public sealed class GameData
                 .Select(z => traits.Keys[z])
                 .Order(StringComparer.Ordinal),
         ];
-        foreach (var (section, index, block, shared) in HookBlocks())
+        foreach (var (_, _, block, _) in HookBlocks())
         {
             block.Hooks.RemoveAll(hook => !Bind(hook));
             // Decision 337: what doesn't run is left out of every block, held or not.
             foreach (var hook in block.Hooks)
                 hook.Effects.RemoveAll(effect => !Runs(effect));
+        }
+
+        bool Bind(Hook hook)
+        {
+            if (Hook.ZoneEvent(hook.Event) is var (enters, zone))
+            {
+                if (traits.TryIndex(zone, out var trait) && ZoneOf(trait, out _))
+                {
+                    hook.Key = new HookKey(enters ? HookKind.Enter : HookKind.Exit, trait);
+                    return true;
+                }
+                var closest = Suggestions.Closest(zone, zones);
+                diagnostics.NotImplemented(
+                    hook.At,
+                    $"{Hook.Prefix}{hook.Event}",
+                    $"`{Hook.Prefix}{hook.Event}` isn't implemented yet: `{zone}` is no zone of the data (decision 339){(closest is null ? "" : $"; did you mean `{Hook.Prefix}{(enters ? Hook.Enter : Hook.Exit)}{closest}`?")}"
+                );
+                return false;
+            }
+            for (var e = 0; e < Events.Count; e++)
+            {
+                if (Events[e].Name == hook.Event)
+                {
+                    hook.Key = new HookKey(HookKind.Declared, e);
+                    return true;
+                }
+            }
+            return false; // the reader kept only declared events and zones' (DataReader.ReadHook)
+        }
+
+        bool Runs(Effect effect)
+        {
+            if (effect.Shape.Runs)
+                return true;
+            diagnostics.NotImplemented(
+                effect.At,
+                $"{effect.Shape.Form} ({EffectShape.Later})",
+                $"{effect.Shape.Form} isn't implemented yet: it comes with {EffectShape.Later} (decision 337). This effect is left out"
+            );
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Judges each hook <see cref="CheckHolders"/> kept once every holder is known: a one-shot whose
+    /// stat nothing it applies to can hold doesn't bind (decisions 281 and 338); what an <c>add</c>
+    /// gives is checked as a grant's.
+    /// </summary>
+    private void BindHooks(Diagnostics diagnostics)
+    {
+        var anywhere = Gainable();
+        var gains = Gains(anywhere);
+        foreach (var (section, index, block, shared) in HookBlocks())
+        {
             if (block.Hooks.Count == 0)
                 continue;
-            if (
-                !shared
-                && section == typeof(TraitEntry)
-                && OnlyTypesHold(index, anywhere, gains) is { Count: > 0 } types
-            )
-            {
-                foreach (var hook in block.Hooks)
-                {
-                    diagnostics.Warning(
-                        hook.At,
-                        $"`{Hook.Prefix}{hook.Event}`: no unit holds `{GaugeStat(_zoneOf[index].Gauge).Key}`, and a zone's own hooks fire on units only (decision 343): it can never fire. Write it in the `shared` block of {string.Join(" or ", types)}. This hook is left out (decision 281)."
-                    );
-                }
-                block.Hooks.Clear();
-                continue;
-            }
-            if (!shared && section == typeof(TraitEntry))
-            {
-                block.Hooks.RemoveAll(hook => !Hears(hook, index));
-                if (block.Hooks.Count == 0)
-                    continue;
-            }
             var holders = HooksHolders(section, index, shared, anywhere);
             if (holders.Count == 0)
                 continue; // a named trait nothing holds yet: unused, not wrong, judged once something does
@@ -876,65 +916,6 @@ public sealed class GameData
             return !all;
         }
 
-        bool Bind(Hook hook)
-        {
-            if (Hook.ZoneEvent(hook.Event) is var (enters, zone))
-            {
-                if (traits.TryIndex(zone, out var trait) && ZoneOf(trait, out _))
-                {
-                    hook.Key = new HookKey(enters ? HookKind.Enter : HookKind.Exit, trait);
-                    return true;
-                }
-                var closest = Suggestions.Closest(zone, zones);
-                diagnostics.NotImplemented(
-                    hook.At,
-                    $"{Hook.Prefix}{hook.Event}",
-                    $"`{Hook.Prefix}{hook.Event}` isn't implemented yet: `{zone}` is no zone of the data (decision 339){(closest is null ? "" : $"; did you mean `{Hook.Prefix}{(enters ? Hook.Enter : Hook.Exit)}{closest}`?")}"
-                );
-                return false;
-            }
-            for (var e = 0; e < Events.Count; e++)
-            {
-                if (Events[e].Name == hook.Event)
-                {
-                    hook.Key = new HookKey(HookKind.Declared, e);
-                    return true;
-                }
-            }
-            return false; // the reader kept only declared events and zones' (DataReader.ReadHook)
-        }
-
-        // Decision 345: a named trait's hook on entering a zone it comes with only through a
-        // `while`, granted after the zone's hooks ran, can never fire.
-        bool Hears(Hook hook, int trait)
-        {
-            if (
-                hook.Key is not { Kind: HookKind.Enter } key
-                || OnlyGrantedIn(trait, key.Index) is not { Count: > 0 } where
-            )
-            {
-                return true;
-            }
-            var zone = KeyAt(typeof(TraitEntry), key.Index);
-            diagnostics.Warning(
-                hook.At,
-                $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), trait)}` comes only from `while`s needing `{zone}`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in {string.Join(" or ", where)}, or in the zone `{zone}`. This hook is left out (decision 281)."
-            );
-            return false;
-        }
-
-        bool Runs(Effect effect)
-        {
-            if (effect.Shape.Runs)
-                return true;
-            diagnostics.NotImplemented(
-                effect.At,
-                $"{effect.Shape.Form} ({EffectShape.Later})",
-                $"{effect.Shape.Form} isn't implemented yet: it comes with {EffectShape.Later} (decision 337). This effect is left out"
-            );
-            return false;
-        }
-
         bool Keep(Effect effect, List<Holder> holders, string who)
         {
             if (
@@ -950,6 +931,63 @@ public sealed class GameData
             );
             return false;
         }
+    }
+
+    // Decisions 343 and 345: a named trait's hooks that can never fire, left out: a zone's own when
+    // no unit can hold its stat, and one on entering a zone its trait comes with only through
+    // `while`s needing the zone, granted after the zone's hooks ran. Judged in each of
+    // CheckHolders' turns, since what such a hook would add is gained no more: true when one that
+    // adds traits went, so what can be gained is taken again.
+    private bool LeaveOutDeafHooks(
+        SortedSet<int> anywhere,
+        Dictionary<int, HashSet<(Type Section, int Index)>> gains,
+        Action<SourceRange, string> unbound
+    )
+    {
+        var adds = false;
+        foreach (var (section, index, block, shared) in HookBlocks())
+        {
+            if (shared || section != typeof(TraitEntry) || block.Hooks.Count == 0)
+                continue;
+            if (OnlyTypesHold(index, anywhere, gains) is { Count: > 0 } types)
+            {
+                foreach (var hook in block.Hooks)
+                {
+                    unbound(
+                        hook.At,
+                        $"`{Hook.Prefix}{hook.Event}`: no unit holds `{GaugeStat(_zoneOf[index].Gauge).Key}`, and a zone's own hooks fire on units only (decision 343): it can never fire. Write it in the `shared` block of {string.Join(" or ", types)}. This hook is left out (decision 281)."
+                    );
+                    adds |= Adds(hook);
+                }
+                block.Hooks.Clear();
+                continue;
+            }
+            block.Hooks.RemoveAll(hook => !Hears(hook, index));
+        }
+        return adds;
+
+        bool Hears(Hook hook, int trait)
+        {
+            if (
+                hook.Key is not { Kind: HookKind.Enter } key
+                || OnlyGrantedIn(trait, key.Index) is not { Count: > 0 } where
+            )
+            {
+                return true;
+            }
+            var zone = KeyAt(typeof(TraitEntry), key.Index);
+            unbound(
+                hook.At,
+                $"`{Hook.Prefix}{hook.Event}`: `{KeyAt(typeof(TraitEntry), trait)}` comes only from `while`s needing `{zone}`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in {string.Join(" or ", where)}, or in the zone `{zone}`. This hook is left out (decision 281)."
+            );
+            adds |= Adds(hook);
+            return false;
+        }
+
+        static bool Adds(Hook hook) =>
+            hook
+                .Effects.AsValueEnumerable()
+                .Any(static effect => effect.TraitsAdded is not null || effect is Effect<AddModifier>);
     }
 
     /// <summary>For built data: each zone hook names a zone (decision 339), as the loader's resolving makes sure.</summary>
@@ -980,11 +1018,11 @@ public sealed class GameData
 
     // Decision 345: the blocks whose `while`s give the named trait to a unit, as a message names
     // them, when each of those needs the zone and nothing else gives it (a chain's include, a
-    // zone's, a type's `shared`): its hooks on entering the zone can never fire, the grant coming
-    // after them. Empty otherwise. (e1-1b's `add: { traits }` will be a source of its own.)
+    // zone's, a type's `shared`, another block's hook adding it): its hooks on entering the zone can
+    // never fire, the grant coming after them. Empty otherwise.
     private List<string> OnlyGrantedIn(int trait, int zone)
     {
-        if (TypeHeld(trait) || Holders(typeof(TraitEntry), trait, []).Count > 0)
+        if (TypeHeld(trait) || Holders(typeof(TraitEntry), trait, []).Count > 0 || AddedElsewhere(trait))
             return [];
         foreach (var gauge in _gauges)
         {
@@ -1014,6 +1052,31 @@ public sealed class GameData
             }
         }
         return where;
+    }
+
+    // Decision 348: a hook's `add` gives the trait until an effect takes it, so a unit may hold it
+    // before it enters a zone. Any block's but the trait's own, whose hooks need it held already.
+    private bool AddedElsewhere(int trait)
+    {
+        foreach (var (section, index, block, _) in HookBlocks())
+        {
+            if (section == typeof(TraitEntry) && index == trait)
+                continue;
+            foreach (var hook in block.Hooks)
+            {
+                foreach (var effect in hook.Effects)
+                {
+                    if (effect.TraitsAdded is not { } gives)
+                        continue;
+                    var reach = new SortedSet<int>();
+                    foreach (var id in gives)
+                        Reach(id.Index, reach);
+                    if (reach.Contains(trait))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     // True when the condition holds only while its subject is in the zone: `has: <zone>` on
@@ -1501,12 +1564,23 @@ public sealed class GameData
 
     // A stat split into zones (decisions 286 and 304): its key, the named trait declaring it, the
     // stat resolved, its zones as written with its margin, and each zone's trait by index in `traits`.
-    private sealed record GaugeDef(int Key, int Trait, Stat Stat, NameMap Zones, long Margin, int[] ZoneTraits);
+    private sealed record GaugeDef(
+        int Key,
+        int Trait,
+        Stat Stat,
+        NameMap Zones,
+        long Margin,
+        int[] ZoneTraits,
+        SourceRange At
+    );
 
-    // Decisions 180, 286 and 304: each stat a named trait declares with zones is a gauge, each zone's
-    // trait found by its name. The loader writes them together, so only data built by hand can miss
-    // one, or give two zones one.
-    private void LinkZones(Action<SourceRange, string> error)
+    /// <summary>
+    /// Decisions 180, 286 and 304: each stat a named trait declares with zones is a gauge, each zone's
+    /// trait found by its name, once, before <see cref="ExpandIncludes"/>. The loader writes them
+    /// together, so only data built by hand can miss one, or give two zones one.
+    /// </summary>
+    /// <param name="error">Where an error goes: the loader's diagnostics, or the builder's throw.</param>
+    internal void LinkZones(Action<SourceRange, string> error)
     {
         var traits = _tables[typeof(TraitEntry)];
         var names = KeyNames(StatData.Trait);
@@ -1515,13 +1589,24 @@ public sealed class GameData
         {
             if (_traits.GetValueOrDefault((typeof(TraitEntry), t))?.Find<StatData>() is not { } stats)
                 continue;
-            foreach (var (key, stat) in stats.Items)
+            for (var k = 0; k < stats.Items.Length; k++)
             {
+                var (key, stat) = stats.Items[k];
                 if (stat.Zones is not { } zones || TraitOfStat(names[key.Index]) != traits.Keys[t])
                     continue; // no zones, or a tune of another trait's stat
                 var resolved = new Stat(names[key.Index]);
                 resolved.Resolve(StatData.Trait, key.Index);
-                gauges.Add(new GaugeDef(key.Index, t, resolved, zones, stat.Margin ?? 0, new int[zones.Count]));
+                gauges.Add(
+                    new GaugeDef(
+                        key.Index,
+                        t,
+                        resolved,
+                        zones,
+                        stat.Margin ?? 0,
+                        new int[zones.Count],
+                        stats.ItemsWritten[k].At
+                    )
+                );
             }
         }
         gauges.Sort(static (a, b) => a.Key.CompareTo(b.Key));
@@ -1535,8 +1620,10 @@ public sealed class GameData
             {
                 if (!traits.TryIndex(zones[z].Name, out var trait))
                 {
+                    // Loaded data too: a stat with zones in a zone's own block, refused there
+                    // (decision 154), its zones never written as traits.
                     error(
-                        default,
+                        _gauges[g].At,
                         $"`{GaugeKey(g)}`'s zone `{zones[z].Name}` has no trait: a zone is written with its trait (decision 180)."
                     );
                     continue;
@@ -1544,7 +1631,7 @@ public sealed class GameData
                 if (!_zoneOf.TryAdd(trait, (g, z)))
                 {
                     error(
-                        default,
+                        _gauges[g].At,
                         $"`{zones[z].Name}` is a zone of two gauges: each zone is a trait of its own (decision 180)."
                     );
                 }
@@ -1554,7 +1641,7 @@ public sealed class GameData
     }
 
     /// <summary>
-    /// Links each zone to its trait (decision 180), then expands every block of traits with the
+    /// Expands every block of traits, its zones linked first (<see cref="LinkZones"/>), with the
     /// named traits it includes (decision 165): its own fields win (decision 292); two included
     /// traits writing the same field, an include coming back to its trait, a trait an include brings onto a section it
     /// isn't on (decision 95), or a zone's trait included anywhere are each an error at the
@@ -1577,7 +1664,6 @@ public sealed class GameData
         Action<SourceRange, string, string>? news = null
     )
     {
-        LinkZones(error);
         // A threshold whose stat names none was said and left out at load (Unbind); data with
         // errors, which never loads, may still hold one: left out, so what follows reads only
         // resolved stats.
@@ -2034,27 +2120,36 @@ public sealed class GameData
         void CheckOwn(Type section, int index, int stat, int trait)
         {
             var (own, written) = OwnStatWritten(section, index, stat, trait);
+            if (OwnStatCollision(section, index, stat, trait) is var (first, second, field))
+            {
+                Say(
+                    IncludeAt(section, index, trait),
+                    $"`{KeyAt(typeof(TraitEntry), first)}` and `{KeyAt(typeof(TraitEntry), second)}` both write `{names[stat]}`'s `{field}`: write it in the `shared` block itself, which wins over its includes (decision 298).",
+                    false
+                );
+                return;
+            }
             var start = StatData.Bit(nameof(StatData.Start));
             var bounds = StatData.Bit(nameof(StatData.Min)) | StatData.Bit(nameof(StatData.Max));
             if ((written & start) == 0)
             {
                 var shown = $"{Shape(section).Key}.{KeyAt(section, index)}";
                 Say(
-                    TuneAt(section, index, stat, ulong.MaxValue) ?? IncludeAt(section, index, trait),
+                    TuneAt(section, index, stat, trait, ulong.MaxValue) ?? IncludeAt(section, index, trait),
                     $"`{shown}`'s own `{names[stat]}` needs `start`: neither its `shared` blocks nor `traits.{KeyAt(typeof(TraitEntry), trait)}` write it (decisions 292 and 334).",
                     false
                 );
                 return;
             }
             var crossed = (own.Min ?? 0) > (own.Max ?? Ecs.Limits.Bound);
-            if (TuneAt(section, index, stat, crossed ? bounds : bounds | start) is { } at)
+            if (TuneAt(section, index, stat, trait, crossed ? bounds : bounds | start) is { } at)
                 Say(at, Wrong(names[stat], own, started: true), false);
         }
     }
 
     // Where a type's `shared` blocks tune one of its own stats writing one of `fields`, its entry's
-    // before its section's; null for none.
-    private SourceRange? TuneAt(Type section, int index, int stat, ulong fields)
+    // before its section's, then the traits it holds; null for none.
+    private SourceRange? TuneAt(Type section, int index, int stat, int trait, ulong fields)
     {
         foreach (var block in new[] { SharedOf(section, index), SharedBlockOf(section) })
         {
@@ -2065,6 +2160,11 @@ public sealed class GameData
                 if (tunes.Items[k].Key.Index == stat && (tunes.ItemsWritten[k].Written & fields) != 0)
                     return tunes.ItemsWritten[k].At;
             }
+        }
+        foreach (var tuner in OwnStatTuners(section, index, stat, trait))
+        {
+            if (TuneOf(tuner, stat) is { } tune && (tune.Written & fields) != 0)
+                return tune.At;
         }
         return null;
     }
@@ -2564,7 +2664,8 @@ public sealed class GameData
         // A `while` left out may be the only one granting a linked trait (decision 305): the
         // `while`s again, with what can still be gained, until none goes; then the modifiers. An
         // average with nothing to average goes too, and a read of a zone it gave with it
-        // (decisions 310 and 329): the averages are taken again each turn.
+        // (decisions 310 and 329): the averages are taken again each turn. So does a hook that can
+        // never fire (decisions 343 and 345), which may be the only one adding a trait.
         SortedSet<int> anywhere;
         Dictionary<int, HashSet<(Type Section, int Index)>> gains;
         bool removed;
@@ -2577,8 +2678,11 @@ public sealed class GameData
             anywhere = Gainable();
             gains = Gains(anywhere);
             TakeTypeShared();
-            removed = CheckAverageStats(anywhere, gains, unbound);
+            removed = LeaveOutDeafHooks(anywhere, gains, unbound);
+            removed |= CheckAverageStats(anywhere, gains, unbound);
             TakeAverages();
+            // A `while` left out may be the only one giving a type a trait with an average: on its units then.
+            removed |= CheckAverageLines(unbound, news);
             foreach (var (section, index, own) in WrittenBlocks())
             {
                 var holders = Holders(section, index, anywhere, prefabs: true);
@@ -3012,7 +3116,8 @@ public sealed class GameData
     /// <summary>
     /// A type's own stat as it starts (decision 288): its trait's declaration, with what the type's
     /// <c>shared</c> blocks tune of it field by field (decision 283), its entry's winning over its
-    /// section's (decision 285).
+    /// section's (decision 285), and what the traits it holds from load tune of it, under those
+    /// (decision 298).
     /// </summary>
     internal StatData OwnStat(Type section, int index, int stat, int trait) =>
         OwnStatWritten(section, index, stat, trait).Data;
@@ -3040,8 +3145,86 @@ public sealed class GameData
         }
         Take(SharedOf(section, index)?.Find<StatData>());
         Take(SharedBlockOf(section)?.Find<StatData>());
+        foreach (var tuner in OwnStatTuners(section, index, stat, trait))
+            Take(_traits.GetValueOrDefault((typeof(TraitEntry), tuner))?.Find<StatData>());
         Take(_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Find<StatData>()); // its declaration
         return (merged, written);
+    }
+
+    // The traits a type holds from load tuning one of its own stats, but the one declaring it
+    // (decision 283), the more specific first (decision 298): one reaching another's reaches more.
+    private List<int> OwnStatTuners(Type section, int index, int stat, int trait)
+    {
+        var tuners = new List<(int Trait, int Reached)>();
+        foreach (var held in TypeSharedOf(section, index)?.Static ?? [])
+        {
+            if (held == trait || TuneOf(held, stat) is null)
+                continue;
+            var reached = new SortedSet<int>();
+            Reach(held, reached);
+            tuners.Add((held, reached.Count));
+        }
+        tuners.Sort(
+            static (a, b) => a.Reached != b.Reached ? b.Reached.CompareTo(a.Reached) : a.Trait.CompareTo(b.Trait)
+        );
+        return [.. tuners.AsValueEnumerable().Select(static t => t.Trait)];
+    }
+
+    // What a named trait writes of a stat, with the fields written and where; null for nothing.
+    private (ulong Written, SourceRange At)? TuneOf(int trait, int stat)
+    {
+        if (_traits.GetValueOrDefault((typeof(TraitEntry), trait))?.Find<StatData>() is not { } tunes)
+            return null;
+        for (var k = 0; k < tunes.Items.Length; k++)
+        {
+            if (tunes.Items[k].Key.Index == stat)
+                return tunes.ItemsWritten[k];
+        }
+        return null;
+    }
+
+    // Decision 298 at a type: two traits it holds tuning one field of its own stat, neither reaching
+    // the other's, unless its `shared` blocks or a trait reaching both write the field themselves,
+    // which win over them (decision 292). The two and the field, the first such in the traits' and
+    // the fields' order; null for none.
+    private (int First, int Second, string Field)? OwnStatCollision(Type section, int index, int stat, int trait)
+    {
+        ulong blocks = 0;
+        foreach (var block in new[] { SharedOf(section, index), SharedBlockOf(section) })
+        {
+            var tunes = block?.Find<StatData>();
+            for (var k = 0; k < (tunes?.Items.Length ?? 0); k++)
+            {
+                if (tunes!.Items[k].Key.Index == stat) // !: no items without it
+                    blocks |= tunes.ItemsWritten[k].Written;
+            }
+        }
+        var tuners = OwnStatTuners(section, index, stat, trait);
+        for (var a = 0; a < tuners.Count; a++)
+        {
+            var reached = new SortedSet<int>();
+            Reach(tuners[a], reached);
+            for (var b = a + 1; b < tuners.Count; b++)
+            {
+                if (reached.Contains(tuners[b]))
+                    continue; // the more specific's wins
+                var both = TuneOf(tuners[a], stat)!.Value.Written & TuneOf(tuners[b], stat)!.Value.Written & ~blocks; // !: both tune it
+                // The more specific come first: only one before these two can reach both.
+                for (var above = 0; above < a && both != 0; above++)
+                {
+                    var below = new SortedSet<int>();
+                    Reach(tuners[above], below);
+                    if (below.Contains(tuners[a]) && below.Contains(tuners[b]))
+                        both &= ~TuneOf(tuners[above], stat)!.Value.Written; // !: it tunes it
+                }
+                foreach (var field in StatFields)
+                {
+                    if ((both & StatData.Bit(field.Member)) != 0)
+                        return (tuners[a], tuners[b], field.Name);
+                }
+            }
+        }
+        return null;
     }
 
     // A stat's fields, as a tune merges them (decision 292).
@@ -3316,24 +3499,30 @@ public sealed class GameData
     private string AverageText((AverageData Data, ulong Written, SourceRange At) line) =>
         $"{AverageData.Trait.Key}: {AverageData.Trait.LineText(in line.Data, line.Written, this)}";
 
-    // Once: an average of a stat with no zones waits for its reader (decision 330), and one in a
-    // block only units hold has nothing below it (decision 328), each left out; a named trait a
-    // type holds through `shared` averages for that type (decision 331).
-    private void CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
+    // An average of a stat with no zones waits for its reader (decision 330), and one in a block
+    // only units hold has nothing below it (decision 328), each left out; a named trait a type holds
+    // through `shared` averages for that type (decision 331). True when one went.
+    private bool CheckAverageLines(Action<SourceRange, string> unbound, Action<SourceRange, string, string> news)
     {
+        var removed = false;
         foreach (var (_, _, shared) in SharedBlocks())
         {
-            shared.RemoveLines<AverageData>(line => Zoneless(line, news));
+            removed |= shared.RemoveLines<AverageData>(line => Zoneless(line, news));
             foreach (var traits in SelfGrants(shared))
-                traits.RemoveLines<AverageData>(line => Zoneless(line, news));
+                removed |= traits.RemoveLines<AverageData>(line => Zoneless(line, news));
         }
         foreach (var (section, index, own) in WrittenBlocks())
         {
             var typeHeld = section == typeof(TraitEntry) && TypeHeld(index);
-            own.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+            removed |= own.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
             foreach (var traits in SelfGrants(own))
-                traits.RemoveLines<AverageData>(line => typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound));
+            {
+                removed |= traits.RemoveLines<AverageData>(line =>
+                    typeHeld ? Zoneless(line, news) : UnitsOnly(line, unbound)
+                );
+            }
         }
+        return removed;
     }
 
     // What a block's `while`s grant their subject, block by block.
@@ -3409,10 +3598,20 @@ public sealed class GameData
                 .AsValueEnumerable()
                 .SelectMany(t => Holders(t.Entry.Section, t.Entry.Index, anywhere))
                 .ToList();
+            // Decision 335, as a type's own block: a type below one holding it, owning the stat, is a part.
+            var owners = types
+                .AsValueEnumerable()
+                .SelectMany(t =>
+                    Holders(t.Entry.Section, t.Entry.Index, anywhere, prefabs: true)
+                        .AsValueEnumerable()
+                        .Where(h => h.Entry != t.Entry)
+                        .ToArray()
+                )
+                .ToList();
             var who = $"below a type holding `{traitTable.Keys[index]}`";
-            removed |= own.RemoveLines<AverageData>(line => Nothing(line, units, who));
+            removed |= own.RemoveLines<AverageData>(line => Nothing(line, units, who, owners));
             foreach (var traits in SelfGrants(own))
-                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who));
+                removed |= traits.RemoveLines<AverageData>(line => Nothing(line, units, who, owners));
         }
         return removed;
 

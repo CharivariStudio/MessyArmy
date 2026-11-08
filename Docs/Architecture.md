@@ -3510,7 +3510,9 @@ back into C# everywhere.
   companion's `PassedMods` with each trait it passes down, one `StatMods` per stat
   (`StatMods.WriteTo`, `Read`), none its prefab counts already; the stats pass adds them once per
   chunk, up the unit's `Type` relationship (`StatsSystem`), the value as read following; a unit's
-  own sums skip a trait its type passes down. A type's own stat waits for e1-0d: today a line on a
+  own sums skip a trait its type passes down. What passes down from load is summed before the first
+  tick (`TypeWhiles.PassFromLoad`), so a unit's first zone already counts it, as a prefab's lines
+  are. A type's own stat waits for e1-0d: today a line on a
   stat no unit below holds is left out with decision 307's warning.
   Built in e1-0d: per stat, the first level of a chain owning it, from load or by a trait it holds
   now, takes the `shared` lines on it of its own level and of each level above it up to the next
@@ -3606,6 +3608,8 @@ back into C# everywhere.
   twice is the nearest block's, whole. A type's own stat as its `shared` tunes leave it is checked
   at load as a unit's is (decision 284, `GameData.CheckStats`): its bounds crossing, or its start
   outside them, is an error at the tune; its limits are a unit's (`StatData.LimitsOf`, one place).
+  A tune a trait it holds from load carries counts too, under its blocks' (`OwnStatTuners`), by
+  decision 298's rule, two such tuning one field being an error at the include.
   Tested by `TypeStatsTests` (start, decay and limits,
   the lines, zones and their traits, a `shared` `while` on its zone, gained and lost in play, a
   game word's stat, 1 and 4 threads); a type's own stat changing zone, its `while`'s grant leaving
@@ -3813,7 +3817,8 @@ back into C# everywhere.
   with `SystemSetup.Publisher<T>()` (`EventPublisher<T>.Publish`), and its hooks fire on its subject
   the same tick, a type's companion or a unit; a subject gone by then, or holding no traits (a
   building), fires none. The reader binds `on_<name>` to a declared event at
-  once, and a zone's `enter_`/`exit_` once every zone is known (`GameData.BindHooks`). An
+  once, and a zone's `enter_`/`exit_` once every zone is known (`GameData.BindEvents`, before
+  the includes are expanded, so what a hook left out would add is no source of a trait). An
   undeclared one is reported new, its effects not read, with the closest declared event; one naming
   no zone is reported new with the closest zone. The builder makes hooks bound (`OnEnter`, `OnExit`,
   `On<TEvent>`), and `Build` refuses a zone hook on a trait that is no zone. The effects pass
@@ -3849,7 +3854,8 @@ back into C# everywhere.
   on a stat a type averages (most zone hooks, the legitimate ones among them; a data warning fails
   a Release build, so noise the team learns to ignore) and the guide only (a hook that can never
   fire silent).
-  Built in e1-1a: `GameData.OnlyTypesHold`, run by `BindHooks` on a zone's own block: when no unit
+  Built in e1-1a: `GameData.OnlyTypesHold`, run on a zone's own block in each of `CheckHolders`'
+  turns (`LeaveOutDeafHooks`, so what a hook left out would add is gained no more): when no unit
   (`Holders`: every unit, a zone being gainable anywhere) holds the zone's stat, from its data or
   in play (`HoldsStat`), and some type owns it (`OwnsStat`), each of the block's hooks is a warning
   and left out. A stat nothing holds isn't judged: unused, not wrong (decision 292's rule).
@@ -3870,10 +3876,11 @@ back into C# everywhere.
   Set aside: re-evaluating the subject's `while`s in the event's view before its hooks (a second
   evaluation per event, decision 223's chain settling copied out of the `while` service: two
   places for one rule) and the order said only (a line that silently never fires).
-  Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run by `BindHooks` on each named
-  trait's own block: a `while` not evaluated yet (a grant to another receiver, decision 242) or
+  Built in e1-1a: `GameData.OnlyGrantedIn` and `GameData.Needs`, run on each named trait's own
+  block in each of `CheckHolders`' turns (`LeaveOutDeafHooks`): a `while` not evaluated yet (a grant to another receiver, decision 242) or
   not needing the zone, any other source, or a type holding the trait through `shared` leaves the
-  hook alone. Tested by `HooksTests`.
+  hook alone; a hook's `add: { traits }` in another block is such a source (decision 348,
+  `AddedElsewhere`). Tested by `HooksTests`.
 - **At a type, `remove` takes its `shared` level, never its units' data** (decided 2026-11-07,
   decision 346; e1-1b's first question; states decision 250 in decisions 271 and 272's terms). A
   type's own traits are those its `shared` block includes and those effects add there: `remove: {
@@ -4103,7 +4110,10 @@ back into C# everywhere.
   answers only REST paths that read (`entity/`, `component/`, `type_info/`, `query`, `world`,
   `components`, `queries`, `tables`), every other one 404: Flecs' `stats/` would crash on a world
   without its stats module (x2 imports it), and its `commands/capture` writes the world through a
-  GET. A GET is answered on the sim's thread between ticks, never inside a loop (`LOUM_ITERATING`).
+  GET. So do a `%` short of two hex digits, which has Flecs read another key than the filter did,
+  and on `query`, `vars` (on a text that doesn't parse, Flecs replies with its log function still
+  swapped for the process) and a negative `limit` or `offset` (Flecs replies with the query's
+  iterator unfinished). A GET is answered on the sim's thread between ticks, never inside a loop (`LOUM_ITERATING`).
   A sim served and answering ticks exactly as one that isn't, queries made and freed by the
   Explorer included (`SimExplorerTests`, 1 and 4 threads): a Flecs id made afterwards may be a
   recycled one, which nothing of the sim keys on (decision 139's `SimId`).

@@ -242,7 +242,7 @@ internal sealed class LanguageServer
         foreach (var diagnostic in load.Diagnostics)
         {
             var file = diagnostic.Range.File;
-            if (file.Length == 0)
+            if (string.IsNullOrEmpty(file))
                 continue; // no file at all: nothing to show it in
             if (!byFile.TryGetValue(file, out var list))
                 byFile[file] = list = [];

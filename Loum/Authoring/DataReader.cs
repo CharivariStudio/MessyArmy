@@ -91,7 +91,8 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
         var traitsKey = new DataValue(map.Range, TraitEntry.FieldName(nameof(TraitEntry.Traits)), quoted: false);
         return new DataMap(map.Range, [.. kept, new DataPair(traitsKey, new DataMap(map.Range, [.. traits]))]);
 
-        static bool Own(string key) => key == DataReader.Look || key == TraitEntry.FieldName(nameof(TraitEntry.Stacks));
+        static bool Own(string key) =>
+            key is DataReader.Look or DataReader.LookSchema || key == TraitEntry.FieldName(nameof(TraitEntry.Stacks));
     }
 
     public override void RunCheck(int index, DataCheck check) =>
@@ -1105,7 +1106,7 @@ internal sealed class DataReader
 
     // `self`, `type`, a section's scope word (`faction`), or a template with its section (`factions.goblin`).
     // Decisions 248, 270, 271 and 341: `on_<event>: [ effects ]`, each a one-key map of its verb and
-    // fields. A zone's event is resolved once every zone is known (GameData.BindHooks); a game's
+    // fields. A zone's event is resolved once every zone is known (GameData.BindEvents); a game's
     // event names a declared one, else it's new and its effects aren't read.
     private void ReadHook(DataPair pair, TraitsData traits)
     {

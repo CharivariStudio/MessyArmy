@@ -224,16 +224,17 @@ public sealed class GameDataBuilder
         _placed.Add(data);
     }
 
-    // Decisions 316, 327 and 332: a shared block holds what the reader reads there, its `include`s,
-    // `while`s, averages and modifiers; a type's other own traits come with e1-0d.
+    // Decisions 316, 327, 332 and 334: a shared block holds what the reader reads there, its
+    // `include`s, `while`s, averages, modifiers and a game's traits a type holds as one, and the
+    // tunes of the type's own stats (decision 288), as `GameData`'s own check lets them through.
     private void HoldsShareable(TraitsData shared, string what, string parameter)
     {
         foreach (var shape in _shapes.TraitShapes)
         {
-            if (!shape.ReadInShared && shape.Has(shared))
+            if (!shape.ReadInShared && shape.Type != typeof(StatData) && shape.Has(shared))
             {
                 throw new ArgumentException(
-                    $"{what} holds `{shape.Key}`: a shared block holds `include`s, `while`s, averages and modifiers, for now (decision 316).",
+                    $"{what} holds `{shape.Key}`: a shared block holds `include`s, `while`s, averages, modifiers and its own stats' tunes, for now (decision 316).",
                     parameter
                 );
             }
@@ -947,6 +948,7 @@ public sealed class GameDataBuilder
             _looks,
             (int)sim.TicksPerSecond
         );
+        data.LinkZones(static (_, message) => throw new InvalidOperationException(message));
         data.ExpandIncludes(static (_, message) => throw new InvalidOperationException(message));
         data.CheckBuiltHooks();
         return data;

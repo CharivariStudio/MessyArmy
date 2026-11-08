@@ -428,6 +428,19 @@ public sealed class HooksTests
         Severity.Warning,
         "`grit.valu` isn't a stat"
     )]
+    // Decision 151: an amount within what a stat holds, past which the sim's sum would wrap.
+    [InlineData(
+        " GRUNT ",
+        ", on_enter_raging: [ add: { stat: grit.value, amount: 92233720368547758 } ] ",
+        Severity.Error,
+        "`amount` is 92233720368547758: it's between -10737418 and 10737418."
+    )]
+    [InlineData(
+        " GRUNT ",
+        ", on_enter_raging: [ add: { stat: grit.value, amount: { min: 1, max: 10737418.01 } } ] ",
+        Severity.Error,
+        "`max` is 10737418.01: it's between -10737418 and 10737418."
+    )]
     // Its shape: a list, of one-key maps.
     [InlineData(" GRUNT ", ", on_enter_raging: { add: {} } ", Severity.Error, "`on_enter_raging` is a list of effects")]
     [InlineData(
@@ -519,6 +532,11 @@ public sealed class HooksTests
         "    pluck: { stats: { value: { start: 50, max: 100, zones: { bold: { from: 0, include: [ riot ] } } } } }\n    fiery:",
         false
     )]
+    // Decision 348: an effect's `add`, held until taken, so a unit may hold it first: its own,
+    // orc's at its type, or one of what includes it. (Its own `on_poke`, in every case here, needs it held already.)
+    [InlineData("{ has: raging }", "while: [", "on_poke: [ add: { traits: [ riot ] } ], while: [", false)]
+    [InlineData("{ has: raging }", " ORC ", ", on_poke: [ add: { traits: [ riot ] } ] ", false)]
+    [InlineData("{ has: raging }", "while: [", "on_poke: [ add: { traits: [ rioter ] } ], while: [", false)]
     public void A_hook_on_entering_a_zone_a_trait_is_granted_with_only_is_left_out_with_a_warning(
         string when,
         string token,
@@ -532,7 +550,7 @@ public sealed class HooksTests
             )
             .Replace(
                 "    fiery:",
-                "    riot: { on_enter_raging: [ add: { stat: grit.value, amount: 1 } ], on_exit_raging: [ add: { stat: grit.value, amount: 2 } ] }\n    fiery:",
+                "    riot: { on_enter_raging: [ add: { stat: grit.value, amount: 1 } ], on_exit_raging: [ add: { stat: grit.value, amount: 2 } ], on_poke: [ add: { traits: [ riot ] } ] }\n    rioter: { include: [ riot ] }\n    fiery:",
                 StringComparison.Ordinal
             );
         var load = Loaded(text);
@@ -545,13 +563,45 @@ public sealed class HooksTests
                 "`on_enter_raging`: `riot` comes only from `while`s needing `raging`, granted after the zone's hooks (decision 345): it can never fire. Write it beside the `while`, in `grunt (units)`, or in the zone `raging`. This hook is left out (decision 281).",
                 Assert.Single(warnings).Message
             );
-            Assert.Equal("exit_raging", Assert.Single(riot.Hooks).Event); // its exit fires: riot still held
+            Assert.Equal(["exit_raging", "poke"], [.. riot.Hooks.AsValueEnumerable().Select(static h => h.Event)]); // its exit fires: riot still held
         }
         else
         {
             Assert.Empty(warnings);
-            Assert.Equal(2, riot.Hooks.Count);
+            Assert.Equal(3, riot.Hooks.Count);
         }
+    }
+
+    [Theory]
+    [InlineData(", modifiers: [ { stat: calm.value, flat: 15 } ] ")]
+    [InlineData(", include: [ soothing ] ")]
+    public void What_a_type_passes_down_from_load_counts_from_the_first_tick_so_no_hook_fires_for_a_zone_never_entered(
+        string orc
+    )
+    {
+        // Decisions 332 and 333: orc's static line, or a trait's, has its grunts' calm at 45: tense
+        // from the start, never raging as their 30 alone would be. Whatever a zone's hook gives
+        // on its first tick (decision 339) stays.
+        var data = Load(
+            (" ORC ", orc),
+            (" GRUNT ", ", on_enter_raging: [ add: { stat: grit.value, amount: 10 } ] "),
+            ("    fiery:", "    soothing: { modifiers: [ { stat: calm.value, flat: 15 } ] }\n    fiery:")
+        );
+        using var sim = New(data);
+        var calm = sim.Content.GaugeOf(data.Stat(new StatKey("calm", "value")));
+
+        sim.Step();
+
+        Assert.All(
+            Units(sim, data, "grunt"),
+            unit =>
+                Assert.Equal(
+                    (4_500, 1),
+                    (sim.World.GetStat(unit, Stat(sim, data, "calm")).Value, sim.World.Get<GaugeZone>(unit, calm).Index)
+                )
+        );
+        sim.Step();
+        Assert.All(Grits(sim, data, "grunt"), static grit => Assert.Equal(2_000, grit));
     }
 
     [Fact]

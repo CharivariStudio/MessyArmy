@@ -446,8 +446,8 @@ back into C# everywhere.
   assembly referencing `Loum.Generators` gets `<AssemblyName>.LoumComponents.Register(World)`
   (`Messy.Game.LoumComponents`), registering its marked structs in order of full name, so ids
   don't depend on file order. A struct breaking a rule is a compile error on it (`LOUM1001` to
-  `LOUM1005`: two marks, not unmanaged, a tag with fields, generic, not visible to its assembly)
-  and is left out. Tags are Flecs tags (`component_new` with size 0), added with `World.Add<T>`
+  `LOUM1006`: two marks, not unmanaged, a tag with fields, generic, not visible to its assembly, a
+  `[Derived]` outside the engine) and is left out. Tags are Flecs tags (`component_new` with size 0), added with `World.Add<T>`
   (`loum_ecs_add` refuses an id that holds data). Ruled out: `InternalsVisibleTo` from `Loum` to
   each game (the engine would name its games) and a public `Register<T>` (unmarked types could be
   registered).
@@ -4583,7 +4583,17 @@ back into C# everywhere.
   are pinned submodules, Blosc2 needing both codecs and otherwise downloading them when configured.
   Blosc2 has no allocator hook, so a compile-time redirect on its sources counts its allocations and
   shows them in Tracy. The decompressed size is bounded by the header, so a hostile file can't ask for
-  any memory. zstd's XXH64 is the checksum at a file's end (decision 383) and the checksum of the
+  any memory, and decompression accepts only what our writer writes (decided 2026-11-08, on s2's
+  findings): its header's form, codec and filters, inner blocks of 4 KB to 4 MB, and its stream
+  layout, because the size alone let a 32-byte file crash the process, another reserve about 4 times
+  a column's size and a small one hold a thread for hours, and Blosc2 would look a plugin up by the
+  name a file gives. So a later change to compression settings, or a Blosc2 upgrade changing what it
+  writes, bumps the file format version, and old saves load by their own rules. Set aside: the
+  minimum, the empty-column case and the block limit alone. Blosc2 doesn't check that it could create
+  zstd's contexts, so running out of memory there crashes the process, during a save or a load only:
+  it stays recorded and goes upstream, a patched fork being the cost set aside for Flecs. A buffer has
+  a lock, so a second writer from our own code can't be undefined behaviour (rule B2), its bulk calls
+  never being per tick. zstd's XXH64 is the checksum at a file's end (decision 383) and the checksum of the
   values (decision 384). The header stays uncompressed, so `SaveInfo.Read` is quick, and compressed
   bytes can differ between versions, so the round trip and the checksum compare the values before
   compression. Also measured, on a busy machine: the copy in plain C# about 10 ms, the `SimId` order

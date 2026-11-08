@@ -4421,7 +4421,7 @@ back into C# everywhere.
   can't see** (decided 2026-11-08, decision 376; s Q1). A save holds each saved component's name,
   version and field list (name and kind, which the generator already emits, decision 360), then
   its values. When nothing changed a load copies each column straight; otherwise it matches fields
-  by name: a field added loads as 0 or its declared default, a field removed is dropped. Names alone
+  by name: a field added loads as 0, a field removed is dropped (decision 390). Names alone
   go wrong silently on a field renamed (read as one removed and one added), a value whose meaning
   changed (milli to micro, the same name and kind), a new field whose 0 is wrong, and a save from a
   newer build, so four things go with them. A **file format version** for the file's own layout: a
@@ -4429,8 +4429,8 @@ back into C# everywhere.
   value's meaning changes, with its migration, keyed by component and version; a component newer
   than the build's is refused too. A **checked-in schema snapshot** of every saved component's
   fields and version, the generators' `.received` and `.verified` mechanism: any change fails a test
-  until someone reads it and says which it is, added as it is, a rename with an alias for the old
-  name, or a meaning changed, bumped with its migration. It sees only fields that changed, so a
+  until someone reads it and says which it is, added or removed as it is, or anything else, a rename
+  or a meaning changed, bumped with its migration (decision 390). It sees only fields that changed, so a
   meaning changed under the same fields rests on the bump, with golden saves behind it. A **build
   stamp** in the header, the build's id, our content's hash and data version, and each mod's id,
   hash and data version in load order (decisions 82 and 379): a strict load refuses a mismatch
@@ -4698,6 +4698,18 @@ back into C# everywhere.
   left until a change needs it. Set aside: per column, with spans and your own loop (faster, for what
   runs once per old save) and by name with no old struct (a string per old field, so a typo fails at a
   player's load).
+- **A rename and a default are migrations, and none of it applies until a first release** (decided
+  2026-11-08, decision 390; s5 Q2; corrects decision 376's alias and declared default, and decision
+  384's golden saves). `GaugeZone.Index` renamed `Zone` is a bump, `GaugeZoneV1` kept, and `To2(old) =>
+  new(old.Index)`; a new `Peak` starting at the value is the same, so there's one mechanism, no strings,
+  and a typo is a compile error. **While developing this costs nothing, because it isn't in force until
+  players hold saves.** Before the first release step (decision 379), a change to a saved component
+  needs no bump and no migration, versions and the file format version stay at 1, the schema snapshot
+  is only read and accepted, golden saves are regenerated freely, and a dev save reads a renamed field
+  as one gone and one new, reported. The release step turns it on, the first golden saves being taken
+  there and never regenerated after, as with `released_keys`. Set aside: attributes on the field,
+  `[WasNamed("Index")]` and `[LoadDefault(100)]` (two more concepts, a string, and a typo silently
+  losing the field).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -4475,7 +4475,7 @@ back into C# everywhere.
   `messy:` (decision 102), so the report can say why a bit is gone, however mods end up combining;
   any change in the mod list moves bits, so with mods the move is routine. A bit new to the data loads as 0, and the next tick sets it if it holds, as for any unit
   crossing it, so an `on enter` can fire then for a unit already past the line. Hidden bits get
-  stable names, since `threshold_3` (decision 360) is only a position: a threshold by its stat and
+  stable names (replaced by decision 391), since `threshold_3` (decision 360) is only a position: a threshold by its stat and
   value, a `while` by its owner and condition, a modifier line by its owner and place in it, so a
   change from `+5` to `+6` keeps it on old units and the fix reaches old saves. Set aside: each
   unit's set bits as a list of keys (rebuilt on every load, and lists in a column format) and bit
@@ -4771,6 +4771,60 @@ back into C# everywhere.
   there and never regenerated after, as with `released_keys`. Set aside: attributes on the field,
   `[WasNamed("Index")]` and `[LoadDefault(100)]` (two more concepts, a string, and a typo silently
   losing the field).
+- **A bit is matched by what it is, and only history has to survive an edit** (decided 2026-11-08,
+  decision 391; s3 Q3; replaces decision 378's names for hidden bits). Names stay inside the save, and
+  nobody writes or sees them. A same-data load copies every bit; otherwise each goes by its kind. A
+  named bit by its key. What can be worked out again by its whole definition: a threshold by stat,
+  direction, value and margin (two with the same definition are already one bit, so names can't
+  collide and order means nothing), a `while` by owner and condition (twins always hold together, so
+  telling them apart changes nothing). A definition changed is a bit new: off, the first tick working
+  it out from the unit's stats (decision 386's full visit), which can never be the wrong trait. History
+  by owner, hook, stat and kind: inserting or moving a permanent line changes nothing, `+5` to `+6`
+  keeps its stacks and reaches old units (by place, as decision 378 had it, inserting a line would hand
+  3 stacks of `+5 grit` to the new line, silently). The renames log runs first, over saved names too.
+  Two costs are accepted: a unit inside a changed threshold's margin loses that state once, and two
+  permanent lines alike in owner, hook, stat and kind go by order. Set aside: a numbered twin for
+  thresholds (order mattering again) and rebuilding every threshold on any data change (every unit in
+  any margin reset by every patch).
+- **A save's values are grouped by table, and what points elsewhere is saved by name** (decided
+  2026-11-08, decision 392; s3 Q4 to Q6). The header lists one group per Flecs table, by what it is:
+  kind (unit, companion, prefab, or `plain` for an entity from no template), template key, tags,
+  relationships, row count and columns, never a Flecs id. A column's chunk holds its holders group by
+  group, in `SimId` order inside each, groups ordered by first `SimId`, keys for what has none; so each
+  table is a straight copy, and a save, a load and a save give the same bytes. A relationship's target
+  is a `SimId` or a key. Events get generated field lists as components do, and an `Entity` in a value is
+  saved as a number: above 0 a `SimId`, below 0 a name in the header, 0 none. A position in a value, as
+  `GaugeZone.Index` or an event's `From`, is written as it is, with each gauge's stat and zone names in
+  the header, for `save dump` and for s5 to remap. Set aside: strict global `SimId` order (a merge on
+  write and a split on load, at worst one run per unit), and rebuilding `Entity` by hand per kind (a
+  second list to keep, against decision 384).
+- **A save carries what play invented, written out in full** (decided 2026-11-08, decision 393; on
+  decisions 199 and 254). The data doesn't know a trait or a rule made in play, so the save lists each,
+  with keys rather than numbers, under a `play:` prefix no data key can take; a load rebuilds them before
+  reading any unit, and numbers and set numbers are given afresh. A condition prints back as the YAML it
+  came from (decision 204), so that text is its identity and decision 391 holds for them too. Values stay
+  as made, so a patch doesn't change what a game has already invented. What a patch removed from under
+  one is dropped and reported, as with a stat or bit (decision 381): a rule that can't be evaluated ends,
+  and its grant with it, and a modifier on a stat gone is dropped from its trait; one old quest shouldn't
+  lock a save with no author to fix it. A template gone stays refused. Nothing invents yet, so s3 writes
+  this list empty, and the code filling it comes with the first generator, with its save and load test
+  (decision 222). Set aside: refusing the save.
+- **The save is Loum's, for any game** (decided 2026-11-08, decision 394). Each game defines its data as it
+  wants, so nothing is designed around Messy. A value pointing into a game's data is a `Ref<T>`, which
+  the generator sees and saves by key; a plain `int` is always a number, a rule reviews check since nothing
+  can detect it. An analyzer makes a mutable field on an `ISystem` a compile error, Loum's own included,
+  with a mark for what isn't sim state, such as a buffer. Groups describe tags and relationships, and a
+  `plain` kind waits for a public way to create entities, each then given a `SimId`. Loum's own save tests
+  run on a test game with its own sections, components and events; Loum ships a test kit, one call giving
+  any game the round trip, the continuation and the rebuild check on its own data and systems, with its
+  own schema snapshot, and Messy calls it like any other game. A component's C# name changing is s5's.
+- **Saving and loading come first, surviving a patch once players hold saves** (decided 2026-11-08,
+  decision 395). A same-data load, a straight copy, is what development, replays, bug reports and lockstep
+  need: s3 and s4, now. s5 and s6 (fields and bits matched after a change, migrations, the mods check, the
+  renames log, the release step) only matter once players hold saves, so they're built when a release is
+  in sight; their design is settled here, and the file carries the names they need from the first save.
+  Until then a save from other data or another build is refused. s7's checks follow s4. Set aside: all of
+  it now (code nothing would use for a long time).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

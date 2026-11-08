@@ -4363,6 +4363,16 @@ back into C# everywhere.
   forgot) and the continuation test ("Save and load"). Set aside: a version number with migrations
   alone (a migration for every layout change, even a field added) and the same build only (every
   patch breaks every save; what it gives lockstep is kept as the strict load).
+- **A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
+  377; s Q2). Fixed-width and little-endian, one column per component, so a load whose layouts match
+  is a straight copy of each column (decision 376). `save dump <file>` prints a save as text, on a
+  save from any version, since the file names its own fields; golden saves are compared by their
+  dumps, so a failing test reads as text. Numbers are exact either way, the sim holding integers.
+  Estimated, s Q7 to measure: about 100M values at 1M units with six needs, about 400 MB and under a
+  second to load, against about 2 GB and several seconds or more as text. Compression is s Q7's: the
+  values are mostly zeros, and it wraps the columns either way. Harder for players to edit, not
+  prevented. Set aside: text (no straight copy, a parser of our own) and both as save formats (two
+  writers and two readers, tested to agree).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

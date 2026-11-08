@@ -70,19 +70,17 @@ internal sealed class StackCounts
         var count = 0;
         foreach (var source in SourcesOf(trait))
         {
-            if (_world.Has<Stacks>(entity, source))
-                count += _world.Get<Stacks>(entity, source).Count;
+            if (_world.TryGet<Stacks>(entity, source, out var stacks))
+                count += stacks.Count;
         }
         return count;
     }
 
-    /// <summary>The companion of a unit's own type (decision 255), what passes down to it; none for an entity spawned from no entry.</summary>
-    public Entity TypeOf(Entity unit) =>
-        _world.Has<OwnPrefab>(unit) && _hooks.TypeOf.TryGetValue(_world.Get<OwnPrefab>(unit).Prefab, out var place)
-            ? _hooks.Companions[place]
-            : Entity.None;
+    /// <summary>The companion of the type a prefab's units are of (decision 255), what passes down to them; none for no such prefab. Only reads: a worker may ask.</summary>
+    public Entity CompanionOf(Entity prefab) =>
+        _hooks.TypeOf.TryGetValue(prefab, out var place) ? _hooks.Companions[place] : Entity.None;
 
     /// <summary>What one source gave <paramref name="entity"/>, 0 for nothing.</summary>
     public int From(Entity entity, Entity source) =>
-        _world.Has<Stacks>(entity, source) ? _world.Get<Stacks>(entity, source).Count : 0;
+        _world.TryGet<Stacks>(entity, source, out var stacks) ? stacks.Count : 0;
 }

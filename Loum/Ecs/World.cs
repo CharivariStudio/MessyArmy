@@ -363,6 +363,17 @@ public sealed partial class World : IDisposable
     internal T Get<T>(Entity entity, Entity target)
         where T : unmanaged => GetId<T>(entity, Pair<T>(target));
 
+    /// <summary>The value paired with <paramref name="target"/> on the entity, when it has one: one native call where <c>Has</c> then <c>Get</c> are two.</summary>
+    internal bool TryGet<T>(Entity entity, Entity target, out T value)
+        where T : unmanaged
+    {
+        var status = ReadId(entity, Pair<T>(target), out value);
+        if (status == LoumStatus.NotFound)
+            return false;
+        Status.Check(status, "Getting", typeof(T));
+        return true;
+    }
+
     /// <summary>The stat (decision 150) paired with <paramref name="target"/> on the entity, copied; throws if it has none.</summary>
     internal Bounded GetStat(Entity entity, Entity target)
     {
@@ -526,13 +537,15 @@ public sealed partial class World : IDisposable
     private T GetId<T>(Entity entity, ulong id)
         where T : unmanaged
     {
-        T value = default;
-        Status.Check(
-            Native.Get(Handle, entity.Id, id, MemoryMarshal.AsBytes(new Span<T>(ref value))),
-            "Getting",
-            typeof(T)
-        );
+        Status.Check(ReadId<T>(entity, id, out var value), "Getting", typeof(T));
         return value;
+    }
+
+    private LoumStatus ReadId<T>(Entity entity, ulong id, out T value)
+        where T : unmanaged
+    {
+        value = default;
+        return Native.Get(Handle, entity.Id, id, MemoryMarshal.AsBytes(new Span<T>(ref value)));
     }
 
     private bool HasId<T>(Entity entity, ulong id)

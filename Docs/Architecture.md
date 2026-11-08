@@ -4095,7 +4095,10 @@ back into C# everywhere.
   answers only REST paths that read (`entity/`, `component/`, `type_info/`, `query`, `world`,
   `components`, `queries`, `tables`), every other one 404: Flecs' `stats/` would crash on a world
   without its stats module (x2 imports it), and its `commands/capture` writes the world through a
-  GET. A GET is answered on the sim's thread between ticks, never inside a loop (`LOUM_ITERATING`).
+  GET. So do a `%` short of two hex digits, which has Flecs read another key than the filter did,
+  and on `query`, `vars` (on a text that doesn't parse, Flecs replies with its log function still
+  swapped for the process) and a negative `limit` or `offset` (Flecs replies with the query's
+  iterator unfinished). A GET is answered on the sim's thread between ticks, never inside a loop (`LOUM_ITERATING`).
   A sim served and answering ticks exactly as one that isn't, queries made and freed by the
   Explorer included (`SimExplorerTests`, 1 and 4 threads): a Flecs id made afterwards may be a
   recycled one, which nothing of the sim keys on (decision 139's `SimId`).

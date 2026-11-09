@@ -510,6 +510,10 @@ public sealed unsafe class SaveBlockRawTests
                 RawNative.loum_save_decompress(data, 64, null, 128),
                 RawNative.loum_save_decompress(data, 64, target, -1),
                 RawNative.loum_save_decompress(data, 64, target, SaveBlock.MaxSize + 1),
+                RawNative.loum_save_block_check(null, 64, 128),
+                RawNative.loum_save_block_check(data, -1, 128),
+                RawNative.loum_save_block_check(data, 64, -1),
+                RawNative.loum_save_block_check(data, 64, SaveBlock.MaxSize + 1),
                 RawNative.loum_save_hash(null, 64, 0, &hash),
                 RawNative.loum_save_hash(data, -1, 0, &hash),
                 RawNative.loum_save_hash(data, 64, 0, null),
@@ -519,6 +523,30 @@ public sealed unsafe class SaveBlockRawTests
 
             Assert.All(statuses, status => Assert.Equal(LoumStatus.BadArgument, status));
         }
+    }
+
+    [Fact]
+    public void A_block_is_checked_for_its_form_and_the_size_it_says_alone()
+    {
+        var rows = new byte[256];
+        Random.Shared.NextBytes(rows);
+        var room = new byte[SaveBlock.CompressBound(rows.Length)];
+        var size = (int)SaveBlock.Compress(rows, 1, room);
+        fixed (byte* block = room)
+        {
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_save_block_check(block, size, 256));
+            Assert.Equal(LoumStatus.Corrupt, RawNative.loum_save_block_check(block, size, 255)); // it says another size
+            Assert.Equal(LoumStatus.Corrupt, RawNative.loum_save_block_check(block, size - 1, 256)); // cut short
+            Assert.Equal(LoumStatus.Corrupt, RawNative.loum_save_block_check(block, 16, 256)); // shorter than a header
+        }
+        var garbage = new byte[64];
+        fixed (byte* block = garbage)
+            Assert.Equal(LoumStatus.Corrupt, RawNative.loum_save_block_check(block, 64, 1L << 30));
+        var zeros = new byte[256];
+        var taken = (int)SaveBlock.Compress(zeros, 1, room);
+        Assert.Equal(SaveBlock.MinSize, taken); // all a column of zeros takes, however long
+        fixed (byte* block = room)
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_save_block_check(block, taken, 256));
     }
 
     [Fact]

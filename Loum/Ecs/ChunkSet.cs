@@ -132,6 +132,17 @@ internal sealed class ChunkSet
     /// <summary>Chunk <paramref name="index"/>, as the native side filled it.</summary>
     internal ref readonly LoumChunk At(int index) => ref _chunks[index];
 
+    /// <summary>Chunk <paramref name="index"/>'s rows' entities, while its loop runs.</summary>
+    public ReadOnlySpan<Entity> Entities(int index) =>
+        ChunkMemory.Column<Entity>(_chunks[index].Entities, _chunks[index].Count);
+
+    /// <summary>Chunk <paramref name="index"/>'s term <paramref name="term"/> as bytes, <paramref name="rowSize"/> a row, while its loop runs: for what reads every column by its list.</summary>
+    public ReadOnlySpan<byte> Bytes(int index, int term, int rowSize) =>
+        ChunkMemory.Column<byte>(_chunks[index].Fields[term], checked(_chunks[index].Count * rowSize));
+
+    /// <summary>Chunk <paramref name="index"/>'s value of <paramref name="var"/>.</summary>
+    public Entity Var(int index, QueryVar var) => new(_chunks[index].Vars[var.Index]);
+
     private void Grow()
     {
         var size = _chunks.Length * 2;

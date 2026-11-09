@@ -16,7 +16,7 @@ public sealed class ShippedLibraryTests
     {
         var file = LoumNative.FileName;
         var library = File.ReadAllBytes(Path.Combine(Repository.NativeFolder, file));
-        var sources = Path.Combine(Root(), "Loum", "Native");
+        var sources = Path.Combine(Repository.Root, "Loum", "Native");
         // Two functions of our C++ no export names, what Blosc2, zstd and lz4 export alone (decision 385)
         // and what stands in for their allocator, and the sources' folder as CMake gives it.
         string[] named =
@@ -36,17 +36,6 @@ public sealed class ShippedLibraryTests
             Assert.True(library.AsSpan().IndexOf(Encoding.UTF8.GetBytes(name)) < 0, $"{file} names {name}");
         Assert.True(library.AsSpan().IndexOf("loum_ecs_world_new"u8) >= 0, $"{file} lost its exports");
         Assert.True(library.AsSpan().IndexOf("loum_save_compress"u8) >= 0, $"{file} lost its save exports");
-    }
-
-    // The repository's folder: the one above the tests holding Messy.slnx.
-    private static string Root()
-    {
-        for (var at = new DirectoryInfo(AppContext.BaseDirectory); at is not null; at = at.Parent)
-        {
-            if (File.Exists(Path.Combine(at.FullName, "Messy.slnx")))
-                return at.FullName;
-        }
-        throw new DirectoryNotFoundException($"No Messy.slnx above {AppContext.BaseDirectory}.");
     }
 }
 #endif

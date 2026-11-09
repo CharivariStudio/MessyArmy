@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Reflection;
+using System.Text;
 using Loum.Authoring;
 using Loum.Ecs;
 
@@ -13,6 +15,11 @@ namespace Loum.Core;
 // here write pieces, so a rename changes one line of the table and nothing ever parses a saved name.
 internal sealed partial class SimContent
 {
+    // How a field repeated for each stat names the stat in `SavedField.Name`, no key of the data being there.
+    internal const string StatHole = "<stat>";
+
+    private ulong? _contentHash; // the dump is taken once, on the first save
+
     // A block by the data's own places, not by how its path reads: what tells twins from a collision.
     private static string BlockIdentity(Type section, int index, bool shared) =>
         $"{section.FullName}/{index.ToString(CultureInfo.InvariantCulture)}/{(shared ? "shared" : "own")}";
@@ -79,6 +86,40 @@ internal sealed partial class SimContent
         return words;
     }
 
+    /// <summary>Every template's prefab, in the sections' order (decision 400's Q3 reads their <c>[SharedState]</c>).</summary>
+    internal IReadOnlyList<Entity> SavedPrefabs()
+    {
+        var prefabs = new List<Entity>();
+        foreach (var table in _data.Tables)
+        {
+            if (HasPrefabs(table))
+                prefabs.AddRange(_prefabs[table.Shape.Type]);
+        }
+        return prefabs;
+    }
+
+    /// <summary>The build this sim runs on (decision 376): Loum's assembly and the game's, each with its informational version, which carries the commit, so Debug and Release are one build.</summary>
+    internal IReadOnlyList<SaveBuild> SavedBuilds()
+    {
+        var builds = new List<SaveBuild> { BuildOf(typeof(SimContent).Assembly) };
+        foreach (var origin in _data.Game.Origins)
+        {
+            var build = BuildOf(origin.Assembly);
+            if (!builds.Contains(build))
+                builds.Add(build);
+        }
+        return builds;
+    }
+
+    private static SaveBuild BuildOf(Assembly assembly) =>
+        new(
+            assembly.GetName().Name ?? "",
+            assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? ""
+        );
+
+    /// <summary>The hash of the data this sim was built from (decision 376), the same baked or loaded: its canonical dump's XXH64.</summary>
+    internal ulong SavedContentHash() => _contentHash ??= SaveBlock.Hash(Encoding.UTF8.GetBytes(_data.Dump()), 0);
+
     /// <summary>The table the names below read through (decision 399), as it stands: each name's lines are made as it's written.</summary>
     internal IReadOnlyList<SavedKey> SavedKeyTable() => [.. _names.Table.Keys];
 
@@ -86,7 +127,7 @@ internal sealed partial class SimContent
     internal IReadOnlyList<SavedLayout> SavedWords(World world)
     {
         SavedLayout Words(WordsComponent component, params SavedField[] fields) =>
-            new(world.NameOf(component), component.Kind, version: 1, component.Bytes, fields);
+            new SavedWordsLayout(world.NameOf(component), component, fields);
 
         var traits = TraitBitNames();
         var template = TemplateBitNames(traits);
@@ -234,12 +275,12 @@ internal sealed partial class SimContent
         return [.. fields];
     }
 
-    // A slice repeated for a stat: its name with a hole for it, and as it reads today, by which it's found.
-    private SavedField StatSlice(string name, int stat, int at, int words, SavedText[] traits)
-    {
-        var text = new SavedTextBuilder().Text(name).Key(stat).Build();
-        return Slice(text.Whole(_names.Table.Keys), at, words, traits) with { Text = text };
-    }
+    // A slice repeated for a stat: `Name` says what the code wrote, `<stat>` for the stat, and `Text` holds the hole.
+    private static SavedField StatSlice(string name, int stat, int at, int words, SavedText[] traits) =>
+        Slice($"{name}{StatHole}", at, words, traits) with
+        {
+            Text = new SavedTextBuilder().Text(name).Key(stat).Build(),
+        };
 
     // The sums a type passes down (decision 332): each stat's eight, then whether they changed this tick.
     private SavedField[] PassedModsFields()
@@ -254,7 +295,7 @@ internal sealed partial class SimContent
             {
                 var at = ((s * Companions.ModWords) + p) * sizeof(long);
                 var text = new SavedTextBuilder().Key(stat).Text($".{parts[p]}").Build();
-                fields.Add(new SavedField(text.Whole(_names.Table.Keys), SavedKind.I64, at, sizeof(long), Text: text));
+                fields.Add(new SavedField($"{StatHole}.{parts[p]}", SavedKind.I64, at, sizeof(long), Text: text));
             }
         }
         fields.Add(

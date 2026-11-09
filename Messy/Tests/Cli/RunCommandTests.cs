@@ -23,6 +23,131 @@ public sealed class RunCommandTests
     private const string TracyNote = "Profiling with Tracy on 127.0.0.1";
 
     [Fact]
+    public void A_run_saves_at_the_tick_it_was_told_and_goes_on()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-save-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+
+            var (code, lines) = Run(
+                GameDataFileTests.Folder,
+                "--factions",
+                "goblin,orc",
+                "--ticks",
+                "60",
+                "--every",
+                "60",
+                "--save-at",
+                "20",
+                path
+            );
+
+            Assert.Equal(0, code);
+            Assert.Contains($"Saved tick 20 to {path}.", lines);
+            Assert.Contains(lines, static line => line.TrimStart().StartsWith("60 ", StringComparison.Ordinal)); // and it went on
+            var info = Loum.Core.SaveInfo.Read(path);
+            Assert.Null(info.Refusal);
+            Assert.Equal(20, info.Tick);
+            Assert.Contains(info.Builds, static b => b.Assembly == "Messy.Game");
+            using var dump = new StringWriter();
+            Assert.Equal(0, Loum.Core.SaveCommand.Run(["dump", path], dump));
+            Assert.Contains("tick 20", dump.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_run_stopped_before_its_save_says_so_and_fails()
+    {
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        var output = new StringWriter();
+        var path = Path.Combine(Path.GetTempPath(), "messy-never-saved.sav");
+
+        var code = RunCommand.Run(
+            [GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "60", "--save-at", "20", path],
+            Assets,
+            output,
+            stop.Token
+        );
+
+        Assert.Equal(1, code);
+        Assert.Contains(
+            $"Stopped before tick 20: nothing saved to {path}.",
+            output.ToString(),
+            StringComparison.Ordinal
+        );
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void A_save_that_cant_be_written_says_why_and_fails()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "messy-no-such-folder", "a.sav");
+
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--factions",
+            "goblin,orc",
+            "--ticks",
+            "2",
+            "--save-at",
+            "1",
+            path
+        );
+
+        Assert.Equal(1, code);
+        Assert.Contains(lines, line => line.StartsWith($"Couldn't save to {path}: ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void What_taking_or_writing_a_save_fails_with_is_said_rather_than_thrown()
+    {
+        Assert.True(RunCommand.IsSaveFailure(new IOException()));
+        Assert.True(RunCommand.IsSaveFailure(new UnauthorizedAccessException()));
+        Assert.True(RunCommand.IsSaveFailure(new InvalidOperationException()));
+        Assert.True(RunCommand.IsSaveFailure(new Loum.Interop.LoumNativeException("a native refusal")));
+        Assert.True(RunCommand.IsSaveFailure(new InsufficientMemoryException()));
+        Assert.False(RunCommand.IsSaveFailure(new ArgumentException()));
+    }
+
+    [Fact]
+    public void A_capture_refused_says_why_and_starts_no_write()
+    {
+        var output = new StringWriter();
+
+        var began = RunCommand.TryBeginSave(
+            static () => throw new InvalidOperationException("a row with no name"),
+            "a.sav",
+            output,
+            out var taken,
+            out var writing
+        );
+
+        Assert.False(began);
+        Assert.Null(taken);
+        Assert.Null(writing);
+        Assert.Contains("Couldn't save to a.sav: a row with no name", output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--save-at", "5")] // no file
+    [InlineData("--save-at", "many", "a.sav")]
+    [InlineData("--save-at", "5", "")] // no path
+    [InlineData("--ticks", "4", "--save-at", "5", "a.sav")] // a tick the run doesn't reach
+    public void A_save_at_that_cant_be_is_refused_with_the_usage(params string[] rest)
+    {
+        var (code, lines) = Run([GameDataFileTests.Folder, .. rest]);
+
+        Assert.Equal(1, code);
+        Assert.Equal(RunCommand.Usage, Assert.Single(lines));
+    }
+
+    [Fact]
     public void A_profile_build_says_how_to_watch_the_run_in_tracy()
     {
         var output = new StringWriter();

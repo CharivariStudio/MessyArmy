@@ -408,6 +408,25 @@ public sealed class DataGeneratorTests
         );
 
     [Fact]
+    public void A_one_block_section_and_a_keyed_trait_may_share_a_key()
+    {
+        var (_, problems) = Generate.CompileWithOutput(
+            new DataGenerator(),
+            """
+            using Loum.Authoring;
+            namespace Game.Rules
+            {
+                [SectionData("units")] public partial struct UnitEntry { }
+                [SectionData("needs", Single = true)] public partial struct NeedSettings { }
+                [TraitData("needs", KeyedBy = "need", On = [typeof(UnitEntry)])] public partial struct NeedData { [Count] public long Value; }
+            }
+            """
+        );
+
+        Assert.DoesNotContain(problems, static problem => problem.Id == "LOUM1205");
+    }
+
+    [Fact]
     public void A_section_and_a_trait_with_no_keys_may_share_a_key()
     {
         var (_, problems) = Generate.CompileWithOutput(

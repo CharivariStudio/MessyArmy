@@ -215,26 +215,32 @@ using Header = std::span<const std::byte, BLOSC2_MAX_OVERHEAD>;
     return Status::ok;
 }
 
-[[nodiscard]] auto decompress(ConstBytes source, Bytes target) noexcept -> Status {
-    if (overlap(source, target)) { return Status::bad_argument; }
-    // The block's own header, read before anything is made for it, so its word can't ask for any memory:
-    // ours in form, holding what the save's header says, taking what the file gave it, with inner blocks
-    // a save could have, and never of 0, which the walk over its streams divides by, whatever Blosc2 checks
-    // today. Anything Blosc2 then reserves is bounded by those.
-    if (source.size() < BLOSC2_MAX_OVERHEAD) { return Status::corrupt; }
+static_assert(LOUM_SAVE_MIN_BLOCK == BLOSC2_MAX_OVERHEAD, "the header every block starts with");
+
+// The block's own header, read before anything is made for it, so its word can't ask for any memory:
+// ours in form, holding what the save's header says, taking what the file gave it, with inner blocks
+// a save could have, and never of 0, which the walk over its streams divides by, whatever Blosc2 checks
+// today. Anything Blosc2 then reserves is bounded by those.
+[[nodiscard]] auto is_block_of(ConstBytes source, std::size_t expected) noexcept -> bool {
+    if (source.size() < BLOSC2_MAX_OVERHEAD) { return false; }
     const Header header = source.first<BLOSC2_MAX_OVERHEAD>();
-    if (!is_ours(header)) { return Status::corrupt; }
+    if (!is_ours(header)) { return false; }
     std::int32_t holds = 0;
     std::int32_t takes = 0;
     std::int32_t inner_block = 0;
-    if (blosc2_cbuffer_sizes(source.data(), &holds, &takes, &inner_block) < 0) { return Status::corrupt; }
-    if (std::cmp_not_equal(holds, target.size()) || std::cmp_not_equal(takes, source.size()) ||
-        inner_block > largest_inner_block ||
-        inner_block < std::max(std::int32_t{1}, std::min(holds, smallest_inner_block)) ||
-        !rest_is_ours(source, header, holds, inner_block)) {
-        return Status::corrupt;
-    }
-    if (holds == 0) { return Status::ok; }   // an empty column is its header alone: nothing to ask Blosc2 for
+    if (blosc2_cbuffer_sizes(source.data(), &holds, &takes, &inner_block) < 0) { return false; }
+    return std::cmp_equal(holds, expected) && std::cmp_equal(takes, source.size()) &&
+           inner_block <= largest_inner_block &&
+           inner_block >= std::max(std::int32_t{1}, std::min(holds, smallest_inner_block)) &&
+           rest_is_ours(source, header, holds, inner_block);
+}
+
+[[nodiscard]] auto decompress(ConstBytes source, Bytes target) noexcept -> Status {
+    if (overlap(source, target)) { return Status::bad_argument; }
+    if (!is_block_of(source, target.size())) { return Status::corrupt; }
+    if (target.empty()) { return Status::ok; }   // an empty column is its header alone: nothing to ask Blosc2 for
+    const auto holds = static_cast<std::int32_t>(target.size());   // I2: a block is at most LOUM_SAVE_MAX_BLOCK
+    const auto takes = static_cast<std::int32_t>(source.size());   // what is_block_of found Blosc2's word to say
 
     choose_simd_path();
     const blosc2_dparams parameters = BLOSC2_DPARAMS_DEFAULTS;
@@ -367,6 +373,17 @@ auto loum_save_decompress(const void* source, std::int64_t size, void* target, s
             return loum::Status::bad_argument;
         }
         return loum::save::decompress(loum::save::bytes_of(source, size), loum::save::bytes_of(target, expected));
+    });
+}
+
+auto loum_save_block_check(const void* source, std::int64_t size, std::int64_t expected) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        if (!loum::save::is_memory(source, size) || !loum::save::is_block_size(expected) || size > INT_MAX) {
+            return loum::Status::bad_argument;
+        }
+        const auto holds = static_cast<std::size_t>(expected);
+        return loum::save::is_block_of(loum::save::bytes_of(source, size), holds) ? loum::Status::ok
+                                                                                  : loum::Status::corrupt;
     });
 }
 

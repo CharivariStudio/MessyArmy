@@ -28,6 +28,29 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_ecs_world_free(ulong world);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_entity_type(
+        ulong world,
+        ulong entity,
+        ulong* firsts,
+        ulong* seconds,
+        int* sizes,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_sparse_holders(
+        ulong world,
+        ulong id,
+        ulong* holders,
+        void* values,
+        long valuesLength,
+        int size,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_allocations(long* count);
 
     [LibraryImport(LoumNative.Library)]
@@ -100,6 +123,32 @@ internal static unsafe partial class RawNative
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_query_new_transient(
+        ulong world,
+        LoumTerm* terms,
+        int count,
+        ulong* query
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_sparse_targets(
+        ulong world,
+        ulong component,
+        ulong* targets,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_sparse_target_note(ulong world, ulong component, ulong target);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_block_check(void* source, long size, long expected);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_is_gone(ulong world, ulong entity, byte* gone);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_query_new(

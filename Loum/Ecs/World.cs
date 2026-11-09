@@ -26,6 +26,11 @@ public sealed partial class World : IDisposable
     // Decision 387: what a save holds of what's registered here, in registration order, and the event
     // kinds' lists, looked up only (D2).
     private readonly List<SavedLayout> _saved = [];
+    private readonly List<(string Name, ulong Id)> _tags = [];
+    private readonly List<(string Name, Relationship Relationship)> _relationships = [];
+    private readonly Dictionary<ulong, string> _componentNames = []; // looked up only (D2)
+    private readonly List<(string Name, ulong Id, ComponentKind Kind, bool IsWords)> _registered = [];
+    private readonly Dictionary<ulong, ComponentKind> _kindOfId = []; // looked up only (D2)
     private readonly Dictionary<Type, SavedLayout> _savedEvents = [];
 
     // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
@@ -109,7 +114,112 @@ public sealed partial class World : IDisposable
             Status.Check(Native.loum_ecs_component_sparse(Handle, id), "Making sparse", typeof(T)); // decision 259
         _ids[index] = id;
         _kinds[index] = kind;
+        var name = SavedLayout.NameOf(typeof(T));
+        _componentNames.Add(id, name);
+        _registered.Add((name, id, kind, false));
+        _kindOfId.Add(id, kind);
+        if (tag)
+            _tags.Add((name, id));
     }
+
+    /// <summary>Every component registered here, a tag and a component of words among them, as registered.</summary>
+    internal IReadOnlyList<(string Name, ulong Id, ComponentKind Kind, bool IsWords)> Registered => _registered;
+
+    /// <summary>The kind the component <paramref name="id"/> was registered as, null for an id no registration made.</summary>
+    internal ComponentKind? KindOfId(ulong id) => _kindOfId.TryGetValue(id, out var kind) ? kind : null;
+
+    /// <summary>Every tag, by its name in a save (decision 392), as registered.</summary>
+    internal IReadOnlyList<(string Name, ulong Id)> Tags => _tags;
+
+    /// <summary>Every relationship, by the name it was made with (decision 392), as made.</summary>
+    internal IReadOnlyList<(string Name, Relationship Relationship)> Relationships => _relationships;
+
+    /// <summary>A component's name in a save, a tag's or a component of words' too; null for an id no registration made.</summary>
+    internal string? ComponentName(ulong id) => _componentNames.GetValueOrDefault(id);
+
+    /// <summary>What <paramref name="entity"/> itself holds, as <c>loum_ecs_entity_type</c> says: never a tick's work.</summary>
+    /// <exception cref="LoumNativeException">The entity is dead.</exception>
+    internal (ulong First, ulong Second, int Size)[] TypeOf(Entity entity)
+    {
+        Status.Check(Native.EntityType(Handle, entity.Id, [], [], [], out var count), "Reading an entity's type");
+        var firsts = new ulong[count];
+        var seconds = new ulong[count];
+        var sizes = new int[count];
+        Status.Check(Native.EntityType(Handle, entity.Id, firsts, seconds, sizes, out _), "Reading an entity's type");
+        var type = new (ulong, ulong, int)[count];
+        for (var i = 0; i < count; i++)
+            type[i] = (firsts[i], seconds[i], sizes[i]);
+        return type;
+    }
+
+    /// <summary>
+    /// Reads <typeparamref name="T"/> off <paramref name="entity"/> in one native call: true and its value when
+    /// it holds one; false when it doesn't, <paramref name="dead"/> saying whether that's because it's dead, and
+    /// not an id that was never an entity of ours, or one of Flecs' own. What a save's cells ask of every entity
+    /// they name.
+    /// </summary>
+    internal bool TryLookup<T>(Entity entity, out T value, out bool dead)
+        where T : unmanaged
+    {
+        value = default;
+        var status = Native.Get(Handle, entity.Id, Id<T>(), MemoryMarshal.AsBytes(new Span<T>(ref value)));
+        dead = false;
+        if (status == LoumStatus.DeadEntity)
+            Status.Check(Native.loum_ecs_is_gone(Handle, entity.Id, out dead), "Asking if an entity is gone");
+        if (status is LoumStatus.NotFound or LoumStatus.DeadEntity)
+            return false;
+        Status.Check(status, "Reading a component", typeof(T));
+        return true;
+    }
+
+    /// <summary>Copies the value of component <paramref name="first"/>, or of its pair with <paramref name="second"/>, as bytes: owned, or inherited from a prefab.</summary>
+    /// <exception cref="LoumNativeException">The entity is dead, or holds none, or <paramref name="value"/> isn't its size.</exception>
+    internal void GetBytes(Entity entity, ulong first, ulong second, Span<byte> value)
+    {
+        var id = first;
+        if (second != 0)
+            Status.Check(Native.loum_ecs_pair(Handle, first, second, out id), "Pairing a component");
+        Status.Check(Native.Get(Handle, entity.Id, id, value), "Reading a component's bytes");
+    }
+
+    /// <summary>
+    /// Every holder of the sparse component <paramref name="component"/>, or of its pair with
+    /// <paramref name="target"/>: each one, its value in <c>Values</c> at <paramref name="size"/> bytes a
+    /// row, in no promised order. Never a tick's work.
+    /// </summary>
+    /// <exception cref="OverflowException">Its values are past 2 GB, more than one array holds: splitting them is the load's work (s4).</exception>
+    internal (ulong[] Holders, byte[] Values) SparseHolders(ulong component, Entity target, int size)
+    {
+        var id = component;
+        if (!target.IsNone)
+            Status.Check(Native.loum_ecs_pair(Handle, component, target.Id, out id), "Pairing a component");
+        Status.Check(Native.SparseHolders(Handle, id, [], [], size, out var count), "Listing a sparse id's holders");
+        var holders = new ulong[count];
+        var values = new byte[checked(count * size)];
+        Status.Check(Native.SparseHolders(Handle, id, holders, values, size, out _), "Listing a sparse id's holders");
+        return (holders, values);
+    }
+
+    /// <summary>
+    /// Every live target a pair of the sparse component <paramref name="component"/> has been given, by any route,
+    /// in no promised order: what a save asks <see cref="SparseHolders"/> of, since Flecs' own walk over a
+    /// component's pairs stops at the first with no holders left, which outlives its last one. Never a tick's work.
+    /// </summary>
+    internal Entity[] SparseTargets(ulong component)
+    {
+        Status.Check(
+            Native.SparseTargets(Handle, component, [], out var count),
+            "Listing a sparse component's targets"
+        );
+        var targets = new ulong[count];
+        Status.Check(Native.SparseTargets(Handle, component, targets, out _), "Listing a sparse component's targets");
+        return Array.ConvertAll(targets, static target => new Entity(target));
+    }
+
+    /// <summary>Notes a target of the sparse component <typeparamref name="T"/> ahead of its first pair, so that pair takes no memory of ours in a tick.</summary>
+    internal void NoteSparseTarget<T>(Entity target)
+        where T : unmanaged =>
+        Status.Check(Native.loum_ecs_sparse_target_note(Handle, Id<T>(), target.Id), "Noting a sparse target");
 
     /// <summary>Every typed component a save holds (decision 387), as its assembly's generated code registered it.</summary>
     internal IReadOnlyList<SavedLayout> Saved => _saved;
@@ -207,6 +317,14 @@ public sealed partial class World : IDisposable
     internal Relationship CreateRelationship(string name, RelationshipTraits traits = RelationshipTraits.None)
     {
         CheckName(name, "a relationship's");
+        // Here, not only by Flecs: names are dropped in release builds, where a repeated one would pass, and a save
+        // knows each by its name.
+        if (name.Length > 0 && _relationships.AsValueEnumerable().Any(r => r.Name == name))
+        {
+            throw new InvalidOperationException(
+                $"{name} is a relationship of this world already: give each its own name."
+            );
+        }
         if ((traits & ~RelationshipTraits.Exclusive) != 0)
         {
             throw new ArgumentException(
@@ -218,7 +336,9 @@ public sealed partial class World : IDisposable
             Native.RelationshipNew(Handle, NameBytes(name), (int)traits, out var relationship),
             $"Creating relationship {name}"
         );
-        return new Relationship(new Entity(relationship));
+        var made = new Relationship(new Entity(relationship));
+        _relationships.Add((name, made));
+        return made;
     }
 
     /// <summary>The pair (<paramref name="relationship"/>, <paramref name="target"/>)'s id.</summary>
@@ -469,6 +589,9 @@ public sealed partial class World : IDisposable
             $"Registering {name}"
         );
         component = new WordsComponent(id, words, kind);
+        _componentNames.Add(id, name);
+        _registered.Add((name, id, kind, true));
+        _kindOfId.Add(id, kind);
         _wordNames.Add(name, id);
         _wordSizes.Add(id, words);
         _wordsInOrder.Add((name, component));

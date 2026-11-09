@@ -86,12 +86,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178 and 182:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--save-at 600 a.sav] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182 and 383:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
   that template's, its averages' zones among them;
   `--threads`, how many threads Loum's passes split over, 1 for none: the result is the same;
+  `--save-at`, a save of that tick written to that file, the run going on;
   `--explorer`, dev builds only, serves the Flecs Explorer read-only on 127.0.0.1 (decisions 261
   and 357 to 368): open https://www.flecs.dev/explorer and connect it to localhost and the port;
   its statistics pane shows ticks per second, the tick's time and the world's counts, its windows
@@ -100,7 +101,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C. Every
   component shows field by field, every bitset by its bits' names, companions as
   `factions::orc::companion`, stats as `stats::hunger::value`, a zone as the int it holds, its
-  place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). An entry's traits, its named traits as a tree and its `is` chain, each line with
+  place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). A save, from its file
+  alone: `dotnet run --project Messy/Cli -- save info a.sav` (decisions 383 and 401: its builds, content hash, data version,
+  mods, seed, tick, checksum and length, from the header) and `save dump a.sav` (decision 377: every value as text, each name
+  whole); a broken file is refused with its reason (decision 401). An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line

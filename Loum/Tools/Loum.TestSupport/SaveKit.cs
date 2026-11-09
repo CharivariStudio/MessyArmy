@@ -31,6 +31,10 @@ public static class SaveKit
         var text = new StringBuilder();
         foreach (var word in save.CodeWords)
             text.AppendLine(word);
+        foreach (var tag in save.Tags)
+            text.AppendLine(CultureInfo.InvariantCulture, $"tag {tag}");
+        foreach (var relationship in save.Relationships)
+            text.AppendLine(CultureInfo.InvariantCulture, $"relationship {relationship}");
         foreach (var component in save.Components)
         {
             if (component.Typed)
@@ -69,7 +73,7 @@ public static class SaveKit
         {
             foreach (var field in component.Fields)
             {
-                var where = $"{component.Name} {field.Name}";
+                var where = $"{component.Name} {field.Text?.Whole(table) ?? field.Name}";
                 if (field.Text is not null)
                     text.AppendLine(CultureInfo.InvariantCulture, $"field {where}");
                 if (field.Bits is not { } bits)
@@ -103,6 +107,113 @@ public static class SaveKit
         foreach (var (_, name) in save.Entities)
             text.AppendLine(CultureInfo.InvariantCulture, $"entity {name.Whole(table)}");
         return text.ToString();
+    }
+
+    /// <summary>
+    /// What a save would lose (decision 400): a save holds a template's <c>[SharedState]</c> and nothing
+    /// else of its prefab, a load's spawning giving the rest from the data, so nothing else of a prefab may
+    /// change in play; and what's <c>[Fixed]</c> on anything else the build made, a companion, a key, a gauge or
+    /// a source, a load's build gives it again. This runs a sim <paramref name="ticks"/> ticks and compares
+    /// each entity the build made with a sim just built from the same data: a prefab's every column, tag and
+    /// relationship, a <c>[SharedState]</c> by whether it's there alone; anything else's <c>[Fixed]</c> columns.
+    /// Each line is a difference, naming the entity and the component; none when there's none.
+    /// </summary>
+    /// <param name="newSim">Makes a sim, as the game does; called twice.</param>
+    /// <param name="ticks">How many ticks to run the one that plays.</param>
+    public static IReadOnlyList<string> TemplateChanges(Func<Sim> newSim, int ticks)
+    {
+        ArgumentNullException.ThrowIfNull(newSim);
+        ArgumentOutOfRangeException.ThrowIfNegative(ticks);
+        using var played = newSim();
+        using var fresh = newSim();
+        for (var tick = 0; tick < ticks; tick++)
+            played.Step();
+        return TemplateChanges(played, fresh);
+    }
+
+    /// <summary>What differs between each entity the build made in <paramref name="played"/> and in <paramref name="fresh"/>, as <see cref="TemplateChanges(Func{Sim}, int)"/> says it.</summary>
+    internal static IReadOnlyList<string> TemplateChanges(Sim played, Sim fresh)
+    {
+        var found = new List<string>();
+        var playedNames = EntityNames(played);
+        var freshNames = EntityNames(fresh);
+        var playedByName = new Dictionary<string, Entity>(StringComparer.Ordinal); // looked up only (D2)
+        foreach (var (entity, name) in playedNames)
+            playedByName.Add(name, entity);
+        var prefabs = new HashSet<Entity>(fresh.Content.SavedPrefabs()); // looked up only (D2)
+        var save = fresh.DescribeSave();
+        foreach (var (entity, saved) in save.Entities)
+        {
+            var whole = saved.Whole(save.KeyTable);
+            if (!playedByName.TryGetValue(whole, out var now))
+            {
+                found.Add($"{whole} is gone");
+                continue;
+            }
+            var isPrefab = prefabs.Contains(entity);
+            var was = BuiltRows(fresh, entity, isPrefab, freshNames);
+            var rows = BuiltRows(played, now, isPrefab, playedNames);
+            foreach (var (name, value) in was)
+            {
+                if (!rows.TryGetValue(name, out var held))
+                    found.Add($"{whole}: {name} is gone from it");
+                else if (!value.AsSpan().SequenceEqual(held))
+                    found.Add($"{whole}: {name} changed in play");
+            }
+            foreach (var (name, _) in rows)
+            {
+                if (!was.ContainsKey(name))
+                    found.Add($"{whole}: {name} came to it in play");
+            }
+        }
+        found.Sort(StringComparer.Ordinal);
+        return found;
+    }
+
+    private static Dictionary<Entity, string> EntityNames(Sim sim)
+    {
+        var save = sim.DescribeSave();
+        var names = new Dictionary<Entity, string>();
+        foreach (var (entity, name) in save.Entities)
+            names[entity] = name.Whole(save.KeyTable);
+        return names;
+    }
+
+    // What a load gives an entity from the build, by what each is, a pair's target by its name. A prefab: all it
+    // holds, a save's [SharedState] with no value, since a save holds that. Anything else: what's fixed, since
+    // a save's groups and columns say the rest.
+    private static SortedDictionary<string, byte[]> BuiltRows(
+        Sim sim,
+        Entity entity,
+        bool isPrefab,
+        Dictionary<Entity, string> names
+    )
+    {
+        var world = sim.World;
+        var rows = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (first, second, size) in world.TypeOf(entity))
+        {
+            var kind = world.KindOfId(first);
+            if (!isPrefab && kind is not (ComponentKind.Fixed or ComponentKind.SharedFixed))
+                continue;
+            var component = world.ComponentName(first) ?? RelationshipName(world, first);
+            var target = second == 0 ? "" : $" of {names.GetValueOrDefault(new Entity(second), $"entity {second}")}"; // with no name: its id, which a fresh sim building alike shares
+            var value = new byte[kind == ComponentKind.SharedState ? 0 : size];
+            if (value.Length > 0)
+                world.GetBytes(entity, first, second, value);
+            rows[$"{component}{target}"] = value;
+        }
+        return rows;
+    }
+
+    private static string RelationshipName(World world, ulong id)
+    {
+        foreach (var (name, relationship) in world.Relationships)
+        {
+            if (relationship.Entity.Id == id)
+                return name;
+        }
+        return $"component {id}";
     }
 
     /// <summary>
@@ -363,8 +474,8 @@ public static class SaveKit
         var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only: a field repeated per stat, once
         foreach (var field in layout.Fields)
         {
-            var name = field.Text?.Shape("<stat>") ?? field.Name;
-            var line = field.Kind == SavedKind.Bits ? $"  {name} Bits" : $"  {name} {field.Kind} {field.Width}";
+            var line =
+                field.Kind == SavedKind.Bits ? $"  {field.Name} Bits" : $"  {field.Name} {field.Kind} {field.Width}";
             if (seen.Add(line))
                 text.AppendLine(line);
         }

@@ -1,0 +1,210 @@
+using System.Diagnostics;
+using System.Globalization;
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Engines;
+using Loum.Authoring;
+using Loum.Core;
+using Loum.Ecs;
+
+namespace Loum.Benchmarks;
+
+/// <summary>A sim for measuring saves: units of two types with 8 stats each, every value and remainder uniformly random, what compresses worst.</summary>
+internal static class SaveWorld
+{
+    private const string Data = """
+        sim: { ticks_per_second: 20 }
+        families: { types: { brute: { traits: {} } } }
+        factions: { types: { goblin: { is: brute, traits: {} }, orc: { is: brute, traits: {} } } }
+        units:
+          types:
+            grunt: { is: goblin, traits: { include: [ a, b, c, d, e, f, g, h ] } }
+            brute: { is: orc, traits: { include: [ a, b, c, d, e, f, g, h ] } }
+        traits:
+          types:
+            a: { stats: { value: { start: 50, max: 100, margin: 2, decay: { amount: 1, every: 3s }, zones: { low: { from: 0 }, high: { from: 50 } } } } }
+            b: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 5s } } } }
+            c: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 7s } } } }
+            d: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 11s } } } }
+            e: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 13s } } } }
+            f: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 17s } } } }
+            g: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 19s } } } }
+            h: { stats: { value: { start: 50, max: 100, decay: { amount: 1, every: 23s } } } }
+        """;
+
+    /// <summary>A sim of <paramref name="count"/> units, a few ticks in; with <paramref name="outOfOrder"/>, 1 % of them deleted, so its tables' rows are out of <see cref="SimId"/> order.</summary>
+    public static Sim New(int count, bool outOfOrder, int threads)
+    {
+        var load = GameData.Load(
+            [("data.yaml", Data)],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+        var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
+        var start = SimStart
+            .Empty.Spawn(data.Find<UnitEntry>("grunt"), count / 2)
+            .Spawn(data.Find<UnitEntry>("brute"), count - (count / 2));
+        var sim = new Sim(1, data, start, threads);
+        sim.Step();
+        Randomize(sim, data);
+        sim.Step();
+        sim.Step();
+        sim.Step(); // the tick after the values moved them all has left the events the save would list
+        if (outOfOrder)
+            DeleteSome(sim);
+        return sim;
+    }
+
+    private static void Randomize(Sim sim, GameData data)
+    {
+        var random = new Random(1);
+        foreach (var name in (string[])["a", "b", "c", "d", "e", "f", "g", "h"])
+        {
+            var stat = sim.Content.KeyOf(data.Stat(new StatKey(name, "value")));
+            using var values = sim.World.Query().With<StatValue>(stat, Access.ReadWrite).Build();
+            foreach (var chunk in values)
+            {
+                foreach (ref var value in chunk.Ints<StatValue>(0))
+                    value = random.Next(0, 10_000);
+            }
+            using var left = sim.World.Query().With<StatAcc>(stat, Access.ReadWrite).Build();
+            foreach (var chunk in left)
+            {
+                foreach (ref var value in chunk.Ints<StatAcc>(0))
+                    value = random.Next(0, 20);
+            }
+        }
+    }
+
+    private static void DeleteSome(Sim sim)
+    {
+        var doomed = new List<Entity>();
+        using (var query = sim.World.Query().With<SimId>(Access.Read).Build())
+        {
+            foreach (var chunk in query)
+            {
+                var entities = chunk.Entities;
+                for (var i = 0; i < entities.Length; i += 100)
+                    doomed.Add(entities[i]);
+            }
+        }
+        foreach (var entity in doomed)
+            sim.World.Delete(entity);
+    }
+}
+
+/// <summary>
+/// A save at 1M units, what stops the sim and what happens beside it (decisions 383 and 385), with rows in
+/// <see cref="SimId"/> order and out of it. One scenario a process, under a memory cap. The peak is
+/// <see cref="SavePeak"/>'s.
+/// </summary>
+[MemoryDiagnoser]
+[SimpleJob(RunStrategy.Monitoring, iterationCount: 5)]
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001",
+    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
+)]
+public class SaveBenchmarks
+{
+    private Sim _sim = null!; // set by [GlobalSetup] before any benchmark runs
+    private string _path = "";
+
+    [Params(1_000_000)]
+    public int Count { get; set; }
+
+    [Params(false, true)]
+    public bool OutOfOrder { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _sim = SaveWorld.New(Count, OutOfOrder, threads: 1);
+        _path = Path.Combine(Path.GetTempPath(), $"loum-save-{Environment.ProcessId}.sav");
+    }
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        _sim.Dispose();
+        File.Delete(_path);
+    }
+
+    /// <summary>What stops the sim.</summary>
+    [Benchmark]
+    public void Capture()
+    {
+        using var capture = _sim.Capture();
+    }
+
+    /// <summary>The same walk, pointed at a hash.</summary>
+    [Benchmark]
+    public ulong Checksum() => _sim.Checksum();
+
+    /// <summary>The whole save, the sim waiting for none of the write in play.</summary>
+    [Benchmark]
+    public void CaptureAndWrite()
+    {
+        using var capture = _sim.Capture();
+        capture.WriteAsync(_path).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Its header, what a load's menu reads.</summary>
+    [Benchmark]
+    public long ReadInfo()
+    {
+        if (!File.Exists(_path))
+            CaptureAndWrite();
+        return SaveInfo.Read(_path).Tick;
+    }
+}
+
+/// <summary>
+/// What a save costs in memory (decisions 383 and 401), one run in its process: <c>save-peak 1000000 false</c>,
+/// under <c>systemd-run --user --scope -q -p MemoryMax=...</c>. Linux: it reads the kernel's peak of the process's
+/// resident memory, reset once the sim is built.
+/// </summary>
+internal static class SavePeak
+{
+    public static int Run(int count, bool outOfOrder, TextWriter output)
+    {
+        using var sim = SaveWorld.New(count, outOfOrder, threads: 1);
+        var path = Path.Combine(Path.GetTempPath(), $"loum-peak-{Environment.ProcessId}.sav");
+        File.WriteAllText("/proc/self/clear_refs", "5");
+        var built = Resident("VmRSS");
+        var clock = Stopwatch.StartNew();
+        var capture = sim.Capture();
+        var stopped = clock.Elapsed;
+        var captured = Resident("VmHWM");
+        clock.Restart();
+        capture.WriteAsync(path).GetAwaiter().GetResult();
+        var written = clock.Elapsed;
+        var peak = Resident("VmHWM");
+        capture.Dispose();
+        var length = new FileInfo(path).Length;
+        File.Delete(path);
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{count} units, out of order {outOfOrder}: capture {stopped.TotalMilliseconds:F1} ms, compress and write {written.TotalMilliseconds:F1} ms, file {length / 1048576.0:F1} MB; resident built {built / 1024.0:F0} MB, after the capture +{(captured - built) / 1024.0:F0} MB, peak of the write +{(peak - built) / 1024.0:F0} MB"
+            )
+        );
+        return 0;
+    }
+
+    // A line of the kernel's status of this process, in KB.
+    private static long Resident(string line)
+    {
+        foreach (var text in File.ReadLines("/proc/self/status"))
+        {
+            if (text.StartsWith(line, StringComparison.Ordinal))
+            {
+                return long.Parse(
+                    text.AsSpan(line.Length + 1, text.Length - line.Length - 4),
+                    NumberStyles.AllowLeadingWhite,
+                    CultureInfo.InvariantCulture
+                );
+            }
+        }
+        throw new InvalidOperationException($"The kernel says no {line}.");
+    }
+}

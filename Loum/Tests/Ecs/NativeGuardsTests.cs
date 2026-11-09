@@ -125,6 +125,120 @@ public unsafe class NativeGuardsTests
         Assert.Throws<ArgumentException>(() => world.CreateRelationship(name));
     }
 
+    [Fact]
+    public void A_transient_query_walks_as_any_other_and_takes_no_id()
+    {
+        using var used = new World();
+        using var plain = new World();
+        foreach (var world in (World[])[used, plain])
+        {
+            world.Register<NeedValue>(ComponentKind.State);
+            world.Set(world.CreateEntity(), new NeedValue());
+            world.Delete(world.CreateEntity()); // an id at the head of the free list, for an entity to take
+        }
+
+        using (var query = used.Query().With<NeedValue>().BuildTransient())
+        {
+            var rows = 0;
+            foreach (var chunk in query)
+                rows += chunk.Count;
+            Assert.Equal(1, rows);
+            Assert.Equal(1, query.Count());
+            var text = query.ToString();
+#if LOUM_NAMES
+            Assert.Contains("NeedValue", text);
+#else
+            Assert.NotEmpty(text); // a release build's names are gone
+#endif
+        }
+
+        Assert.Equal(plain.CreateEntity().Id, used.CreateEntity().Id);
+    }
+
+    [Fact]
+    public void A_transient_query_is_refused_a_group()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        var relationship = world.CreateRelationship("Test::Link");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            world.Query().With<NeedValue>().GroupBy(relationship).BuildTransient()
+        );
+    }
+
+    [Fact]
+    public void A_transient_query_keeps_what_it_uses_alive_until_freed()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        var query = world.Query().With<NeedValue>().BuildTransient();
+
+        Assert.Equal(LoumStatus.InUse, RawNative.loum_ecs_entity_delete(world.Handle, world.Id<NeedValue>()));
+
+        query.Dispose();
+
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_ecs_entity_delete(world.Handle, world.Id<NeedValue>()));
+    }
+
+    [Fact]
+    public void A_transient_query_is_no_entity_and_freed_is_no_query()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        var query = world.Query().With<NeedValue>().BuildTransient();
+        var handle = query.Id;
+
+        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_entity_delete(world.Handle, handle));
+        Assert.Equal(LoumStatus.Ok, Native.loum_ecs_is_gone(world.Handle, handle, out var gone));
+        Assert.False(gone);
+
+        query.Dispose();
+
+        Assert.Equal(LoumStatus.NotAQuery, RawNative.loum_ecs_query_free(world.Handle, handle));
+    }
+
+    [Fact]
+    public void A_transient_query_disposed_after_its_world_has_nothing_left_to_free()
+    {
+        var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        var query = world.Query().With<NeedValue>().BuildTransient();
+
+        world.Dispose(); // it goes with its world
+
+        query.Dispose();
+    }
+
+    [Fact]
+    public void A_transient_query_is_refused_what_any_query_is_and_a_running_loop()
+    {
+        using var world = new World();
+        world.Register<NeedValue>(ComponentKind.State);
+        world.Set(world.CreateEntity(), new NeedValue());
+        var term = new LoumTerm { First = world.Id<NeedValue>(), SecondVar = Native.NoVar };
+        var without = term;
+        without.Oper = Native.OperNot;
+        ulong query;
+
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new_transient(world.Handle, null, 1, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new_transient(world.Handle, &term, 1, null));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new_transient(world.Handle, &term, 0, &query));
+        Assert.Equal(LoumStatus.BadArgument, RawNative.loum_ecs_query_new_transient(world.Handle, &without, 1, &query));
+        var dead = term;
+        dead.First = 0;
+        Assert.Equal(LoumStatus.DeadEntity, RawNative.loum_ecs_query_new_transient(world.Handle, &dead, 1, &query));
+
+        using var running = world.Query().With<NeedValue>().Build();
+        var status = LoumStatus.Ok;
+        foreach (var _ in running)
+        {
+            fixed (LoumTerm* terms = new[] { term })
+                status = RawNative.loum_ecs_query_new_transient(world.Handle, terms, 1, &query);
+        }
+        Assert.Equal(LoumStatus.Iterating, status);
+    }
+
     // A term read up `trav` (when not 0), the query grouped by `groupBy`: the raw call, unchecked by C#.
     private static LoumStatus NewUpQuery(World world, ulong component, ulong trav, ulong groupBy)
     {

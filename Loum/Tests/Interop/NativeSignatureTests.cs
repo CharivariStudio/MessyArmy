@@ -293,11 +293,17 @@ public class NativeSignatureTests
         ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
-            IsOut(p, typeof(ulong)) || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn"),
+            IsOut(p, typeof(ulong))
+            || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn")
+            || (
+                p.ParameterType == typeof(Span<ulong>)
+                && p.Member.Name is "loum_ecs_entity_type" or "loum_ecs_sparse_holders" or "loum_ecs_sparse_targets"
+            ),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
         ["loum_save_buffer *"] = p => IsOut(p, typeof(ulong)),
         ["int64_t *"] = p => IsOut(p, typeof(long)),
-        ["int32_t *"] = p => IsOut(p, typeof(int)),
+        ["int32_t *"] = p =>
+            IsOut(p, typeof(int)) || (p.ParameterType == typeof(Span<int>) && p.Member.Name == "loum_ecs_entity_type"),
         ["_Bool *"] = p =>
             IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
         ["const char *"] = p => p.ParameterType == typeof(ReadOnlySpan<byte>),

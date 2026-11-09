@@ -198,6 +198,14 @@ public struct Scent
     public int Strength;
 }
 
+/// <summary>A sparse value naming a unit, which can outlive it.</summary>
+[Sparse]
+public struct Grudge
+{
+    /// <summary>Who it's held against.</summary>
+    public Entity Against;
+}
+
 /// <summary>From the data, never changed: a save doesn't hold it.</summary>
 [Fixed]
 public struct Reach
@@ -376,10 +384,25 @@ public static class Beasts
     public static Sim New(GameData data, int cubs = 8)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var sim = new Sim(1, data, SimStart.Empty.Spawn(data.Find<BeastEntry>("cub"), cubs), threads: 1);
+        var sim = new Sim(1, data, Start(data, cubs), threads: 1);
+        AddSystems(sim, data);
+        return sim;
+    }
+
+    /// <summary>What a sim of <paramref name="data"/> starts with: <paramref name="cubs"/> cubs.</summary>
+    public static SimStart Start(GameData data, int cubs = 8)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return SimStart.Empty.Spawn(data.Find<BeastEntry>("cub"), cubs);
+    }
+
+    /// <summary>Adds the game's systems to <paramref name="sim"/>.</summary>
+    public static void AddSystems(Sim sim, GameData data)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        ArgumentNullException.ThrowIfNull(data);
         var den = data.Find<PlaceEntry>("den").AsRef;
         sim.Add(setup => new Nesting(setup, den));
         sim.Add(static setup => new Hatchery(setup));
-        return sim;
     }
 }

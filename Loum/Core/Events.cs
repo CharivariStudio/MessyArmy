@@ -1,4 +1,29 @@
+using System.Runtime.InteropServices;
+
 namespace Loum.Core;
+
+/// <summary>What a save reads of one kind's events, between two ticks (decision 392).</summary>
+internal interface ISavedEvents
+{
+    /// <summary>The kind.</summary>
+    Type Kind { get; }
+
+    /// <summary>The sequence number of the first event kept.</summary>
+    long First { get; }
+
+    /// <summary>Where this tick's events start among those kept.</summary>
+    long ThisTick { get; }
+
+    /// <summary>The events kept, the last tick's then this tick's, as their bytes.</summary>
+    ReadOnlySpan<byte> Rows { get; }
+}
+
+/// <summary>Where a reader is in its stream, for a save (decision 162).</summary>
+internal interface IReaderPlace
+{
+    /// <summary>The number of the first event it hasn't read.</summary>
+    long Seen { get; }
+}
 
 /// <summary>
 /// One kind of event (decision 162): systems publish, others read. It keeps two ticks of events,
@@ -9,7 +34,7 @@ namespace Loum.Core;
 /// stream itself, and <see cref="Merge"/> appends the others in worker order: each worker has the
 /// rows after the one before, so the order is the sequential one.
 /// </summary>
-internal sealed class Events<T> : ITicked
+internal sealed class Events<T> : ITicked, ISavedEvents
     where T : unmanaged
 {
     private T[] _events = new T[64]; // the last tick's events, then this tick's
@@ -32,6 +57,18 @@ internal sealed class Events<T> : ITicked
 
     /// <summary>How many workers may publish into it.</summary>
     internal int Workers => _pending.Length;
+
+    /// <inheritdoc/>
+    public Type Kind => typeof(T);
+
+    /// <inheritdoc/>
+    public long First => _first;
+
+    /// <inheritdoc/>
+    public long ThisTick => _thisTick;
+
+    /// <inheritdoc/>
+    public ReadOnlySpan<byte> Rows => MemoryMarshal.AsBytes(_events.AsSpan(0, _count));
 
     /// <summary>The number the next event will get: a reader made now starts there.</summary>
     internal long End => _first + _count;
@@ -115,13 +152,17 @@ internal sealed class SimEvents(int workers = 1)
     private readonly Dictionary<Type, object> _byType = []; // looked up only: never iterated (D2)
     private readonly List<ITicked> _all = [];
     private readonly List<Type> _kinds = [];
-    private readonly List<(string System, Type Kind)> _readers = [];
+    private readonly List<ISavedEvents> _saved = [];
+    private readonly List<(string System, Type Kind, IReaderPlace Place)> _readers = [];
 
     /// <summary>The kinds of event, in the order they were added: what a save lists (decision 392).</summary>
     public IReadOnlyList<Type> Kinds => _kinds;
 
     /// <summary>Every system's readers, in the order made: a reader's place is the sim's (decision 162), keyed by its system's type.</summary>
-    public IReadOnlyList<(string System, Type Kind)> Readers => _readers;
+    public IReadOnlyList<(string System, Type Kind, IReaderPlace Place)> Readers => _readers;
+
+    /// <summary>Every kind's events as a save reads them, in the order added.</summary>
+    public IReadOnlyList<ISavedEvents> Saved => _saved;
 
     /// <summary>Adds a kind of event: once each.</summary>
     /// <exception cref="InvalidOperationException">The kind is there already.</exception>
@@ -138,6 +179,7 @@ internal sealed class SimEvents(int workers = 1)
 
         _all.Add(events);
         _kinds.Add(typeof(T));
+        _saved.Add(events);
         return events;
     }
 
@@ -147,7 +189,7 @@ internal sealed class SimEvents(int workers = 1)
         where T : unmanaged
     {
         var reader = Of<T>().Reader();
-        _readers.Add((system, typeof(T)));
+        _readers.Add((system, typeof(T), reader));
         return reader;
     }
 
@@ -173,7 +215,7 @@ internal sealed class SimEvents(int workers = 1)
 }
 
 /// <summary>Reads an <see cref="Events{T}"/>: each <see cref="Read"/> gives the events published since the last.</summary>
-public sealed class EventReader<T>
+public sealed class EventReader<T> : IReaderPlace
     where T : unmanaged
 {
     private readonly Events<T> _stream;
@@ -184,6 +226,8 @@ public sealed class EventReader<T>
         _stream = stream;
         _seen = stream.End;
     }
+
+    long IReaderPlace.Seen => _seen;
 
     /// <summary>
     /// The events published since the last call, in their order: valid until the next tick, so

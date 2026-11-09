@@ -1038,7 +1038,7 @@ public sealed class SaveDescriptionTests
 
         var passed = Component(save, "Loum::PassedTraits")
             .Fields.AsValueEnumerable()
-            .Select(static f => f.Name)
+            .Select(f => f.Text?.Whole(save.KeyTable) ?? f.Name)
             .ToArray();
         Assert.Equal(
             [
@@ -1052,7 +1052,10 @@ public sealed class SaveDescriptionTests
             passed
         );
         var mods = Component(save, "Loum::PassedMods").Fields;
-        Assert.Contains(mods, static f => f.Name == "traits.grit.value.value_flat" && f.Kind == SavedKind.I64);
+        Assert.Contains(
+            mods,
+            f => f.Text?.Whole(save.KeyTable) == "traits.grit.value.value_flat" && f.Kind == SavedKind.I64
+        );
         Assert.Equal("changed", mods[^1].Name);
     }
 
@@ -1078,9 +1081,9 @@ public sealed class SaveDescriptionTests
             "max_percent",
         ];
         for (var p = 0; p < parts.Length; p++)
-            Assert.Equal(p + 1, Sum(mods, words, $"traits.grit.value.{parts[p]}"));
-        Assert.Equal(0, Sum(mods, words, "traits.calm.value.value_flat"));
-        Assert.Equal(0, Sum(mods, words, "changed"));
+            Assert.Equal(p + 1, Sum(save, mods, words, $"traits.grit.value.{parts[p]}"));
+        Assert.Equal(0, Sum(save, mods, words, "traits.calm.value.value_flat"));
+        Assert.Equal(0, Sum(save, mods, words, "changed"));
     }
 
     [Fact]
@@ -1093,22 +1096,23 @@ public sealed class SaveDescriptionTests
             )
         );
         using var sim = Beasts.New(data);
-        var mods = Component(sim.DescribeSave(), "Loum::PassedMods");
+        var save = sim.DescribeSave();
+        var mods = Component(save, "Loum::PassedMods");
         var wolves = sim.Content.CompanionOf(data.Find<ClanEntry>("wolves"));
         sim.Step();
 
         var words = new ulong[mods.Size / sizeof(ulong)];
         sim.World.GetWords(wolves, sim.Content.Companions.PassedMods, words);
 
-        Assert.Equal(400, Sum(mods, words, "traits.grit.value.value_flat"));
-        Assert.Equal(10, Sum(mods, words, "traits.grit.value.value_percent"));
-        Assert.Equal(0, Sum(mods, words, "traits.grit.value.max_flat"));
-        Assert.Equal(0, Sum(mods, words, "traits.calm.value.value_flat"));
+        Assert.Equal(400, Sum(save, mods, words, "traits.grit.value.value_flat"));
+        Assert.Equal(10, Sum(save, mods, words, "traits.grit.value.value_percent"));
+        Assert.Equal(0, Sum(save, mods, words, "traits.grit.value.max_flat"));
+        Assert.Equal(0, Sum(save, mods, words, "traits.calm.value.value_flat"));
     }
 
-    private static long Sum(SavedLayout mods, ulong[] words, string field)
+    private static long Sum(SaveDescription save, SavedLayout mods, ulong[] words, string field)
     {
-        var at = mods.Fields.AsValueEnumerable().First(f => f.Name == field);
+        var at = mods.Fields.AsValueEnumerable().First(f => (f.Text?.Whole(save.KeyTable) ?? f.Name) == field);
         return BitConverter.ToInt64(MemoryMarshal.AsBytes(words.AsSpan()).Slice(at.Offset, at.Width));
     }
 

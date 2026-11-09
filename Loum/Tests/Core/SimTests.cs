@@ -1,5 +1,7 @@
+using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
+using Loum.TestGame;
 using Loum.Tests.Ecs;
 
 namespace Loum.Tests.Core;
@@ -86,21 +88,6 @@ public class SimTests
             world.Set(goblin, need, new Hunger());
         }
         world.Spawn(goblin, new Entity[count]);
-    }
-
-    // Every hunger value of the units, in table order: a checksum of the run.
-    private static long Checksum(Sim sim)
-    {
-        var builder = sim.World.Query();
-        using var query = builder.With<Hunger>(builder.Var(), Access.Read).Build();
-        var sum = 0L;
-        foreach (var chunk in query)
-        {
-            foreach (var hunger in chunk.Field<Hunger>(0))
-                sum = (sum * 31) + hunger.Value;
-        }
-
-        return sum;
     }
 
     [Fact]
@@ -201,18 +188,28 @@ public class SimTests
     [Fact]
     public void The_same_seed_gives_the_same_ticks_and_another_seed_others()
     {
-        long Run(ulong seed)
+        var data = GameData
+            .Load([("beasts.yaml", Beasts.Text)], Loum.TestGame.LoumGame.Definition, Path.GetTempPath())
+            .Data!; // !: the test game's data has no error
+
+        (ulong Checksum, long Eggs) Run(ulong seed)
         {
-            using var sim = NewSim(seed);
-            Goblins(sim, 500);
-            sim.Add(setup => new RollingHunger(setup));
+            using var sim = new Sim(seed, data, Beasts.Start(data, 500), threads: 1);
+            Beasts.AddSystems(sim, data);
             for (var i = 0; i < 20; i++)
                 sim.Step();
-            return Checksum(sim);
+            var eggs = 0L;
+            using var nests = sim.World.Query().With<Nest>(Access.Read).Build();
+            foreach (var chunk in nests)
+            {
+                foreach (var nest in chunk.Field<Nest>(0))
+                    eggs = (eggs * 31) + nest.Eggs;
+            }
+            return (sim.Checksum(), eggs);
         }
 
         Assert.Equal(Run(7), Run(7));
-        Assert.NotEqual(Run(7), Run(8));
+        Assert.NotEqual(Run(7).Eggs, Run(8).Eggs); // the seed is in the checksum anyway: the rolls themselves differ
     }
 
     [Fact]

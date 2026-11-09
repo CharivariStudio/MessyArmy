@@ -49,7 +49,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor SameKey = new(
         "LOUM1205",
         "A data key is declared once",
-        "`{0}` is declared by both {1} and {2}: declare each key once",
+        "`{0}` is declared by both {1} and {2}: declare each key once, as a save's table of keys has one line for it",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

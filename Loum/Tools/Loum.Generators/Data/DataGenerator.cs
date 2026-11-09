@@ -882,11 +882,12 @@ public sealed class DataGenerator : IIncrementalGenerator
     }.ToDictionary(descriptor => descriptor.Id);
 
     // The line a declaration takes in a save's table of keys: a section's key, a keyed trait's, a
-    // declared event's word as its hook writes it. An unkeyed trait's key and a verb are in no name.
+    // declared event's word as its hook writes it. A one-block section's key, an unkeyed trait's and
+    // a verb are in no name.
     private static string? LineOf(Declaration declaration) =>
         declaration.Kind switch
         {
-            Mark.Section => declaration.Key,
+            Mark.Section when !declaration.Single => declaration.Key,
             Mark.Trait when declaration.KeyedBy is not null => declaration.Key,
             Mark.Event => $"on_{declaration.Key}",
             _ => null,

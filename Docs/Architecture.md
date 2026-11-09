@@ -4975,6 +4975,14 @@ back into C# everywhere.
   nothing in Loum or Messy asks `IsNone` of a saved `Entity` today, but a game's `if (beast.Mate.IsNone)
   LookForMate();` would change only after a load, with the checksum unable to see why; refusing the save, when a
   dead mate is normal play; one shared dead handle, which would make two different dead mates compare equal.
+  Built in s3c (`SaveWalk.Cell`): the order a save meets them is each group's relationships, the groups in their
+  file order, then the columns in their fixed order, each group by group, each group's rows in `SimId` order, each
+  row's fields in order, then each kind's events. `save dump` prints one as `dead 1`, and refuses a cell past what
+  the header counts. A handle reads as dead until its id's 16-bit generation comes round again, Flecs' limit on every
+  handle, after 65,536 reuses of that id: a walk's own queries take no id, so saving doesn't bring that closer, and
+  the next entity's id is the same with or without saves. An id with flag bits, or one of Flecs' own, was never a
+  reference: a capture refuses it, naming the field. The load's side, a dead handle per number and the continuation
+  test, is s4's.
 - **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
   s3c Q1 and Q3 to Q6; on decisions 377, 385 and 392).
   ```
@@ -5010,6 +5018,65 @@ back into C# everywhere.
   **Also settled:** the build stamp is `<assembly>@<informational version>` for Loum and the game, so Debug and Release
   count as one build; the content hash is XXH64 of `data.Dump()`; `SaveInfo.Read` reads the header only, so a flipped
   value byte is caught by `save dump` and a load.
+  Built in s3c (`SaveFormat.cs`, `SaveCapture.cs`, `SaveDump.cs`; `Sim.Capture`, `Sim.Checksum`, `SaveData.WriteAsync`,
+  `SaveInfo.Read`, `SaveDump.Write`, `save info`, `save dump`, `run --save-at`). **The header, in order:** the builds; the
+  content hash; the data version; the mods; the compression's name; the seed; the tick; the values checksum; the
+  file's length; the table of keys, each line its text and owner; each distinct list of bits once; the tags; the
+  relationships; the entities' names; how many dead references; the effects; the gauges; each `Ref` target's keys; what
+  play invented; the components' lists, then the event kinds' (name, mark, version, size, chunk width, and each field's
+  name, kind, offset, width, target, list of bits and text with holes); the streams; the readers; the events (kind,
+  first, this tick's start, rows, blocks); the groups (kind, template, tags, relationships, rows, row cells, columns);
+  the columns (component, target's cell, sparse or not, rows, blocks, a sparse one's values' blocks). A list says its
+  count as an `i32`, a string its bytes, a block its offset after the header's hash, size and raw size; a name is its
+  twin and its parts, each literal text, a key's line, or a marked list of lines. **Reading it** refuses a header past
+  16 MiB by its length alone, Messy's being 16 KB, and a capture parses its own header before it writes anything, so it
+  never writes one its reader would refuse; raising the limit refuses no save already written. Every count is checked
+  against the bytes left, so nothing is allocated for what the file can't hold, and a forged header at the limit makes
+  at most about 12 bytes for each of its own, some 200 MiB, the most being a key's hole, 5 bytes for a part and an array.
+  Each owner is an earlier line, at most 8 deep; every name and part is charged, and all the names together read at most
+  16 characters per byte of the header, since a hole costs a few bytes and reads as a whole key, which comes to less than
+  a string holds (Messy's read under one a byte); each cell of the header, tag, relationship, column and event kind is
+  in range; a block starts where the last ended, holds whole rows, no more than a block may, takes at least its 32-byte
+  header and no more room than its rows can, and with its column's others exactly what the groups' rows say. A flip with
+  its hash recomputed is refused when any of that breaks, and a flip inside a value, a letter of a name or a digit of the
+  tick, can't be told from a save saying that. **A block's rows** get their memory only once the native side found the
+  block of a form the writer writes, saying that size (`loum_save_block_check`), so garbage asks for none; a column of
+  zeros says any size in 32 bytes, legitimately, so a forged one can still ask for one block's worth, up to 2 GB: bounding
+  that is s4's. `save dump` writes a row as it comes, and holds a column of cells a block at a time, up to 64 MiB of them
+  so a column walked for each column naming its rows reads nothing twice; what a value holds that no list has reads as
+  `#n`, and a holder of none, a `SimId` not above 0 or a cell past the names and dead references is `BlockCorrupt`. A path
+  that can't be opened, a pipe or an empty one among them, is `Unreadable`. **The temporary file** has a random name, opened
+  only if it's new, and only what this writer opened is ever deleted; a crash can leave one, which nothing reuses, for
+  whoever owns the save folder. **The values checksum** covers the groups' table,
+  what each column is (component, target's cell, sparse or not, rows), every block's raw bytes in file order, then the
+  streams', readers' and events' places, chained through XXH64 in fixed 64 KiB pieces; the end hash chains the same way
+  over the file. **Rows:** a column is one component, or one pair of it, its rows group by group, in `SimId` order, through a
+  permutation when a table's rows aren't, runs of neighbours copied whole; columns by component name, then target's name.
+  A prefab with a `[SharedState]` is a group of its own, its one row by name, since a query shows no prefab's table; a
+  group with no `SimId` column lists its rows' names, in order. A row with neither is refused, whatever its table holds,
+  every table holding anything registered being found, `[Fixed]` and `[Derived]` among them, as is a table mixing a
+  companion with another name, a group being one kind, and a tag's pair, a group's tags having no target. **A capture and
+  a checksum touch no id** (decision 383): a walk's queries have no entity and no cache (`loum_ecs_query_new_transient`), where
+  a query's own entity takes the id at the head of Flecs' free list and bumps its generation. Tags and relationships
+  come from each table's first row, `loum_ecs_entity_type`; a sparse component's holders from `loum_ecs_sparse_holders`, one
+  id at a time, on Flecs' own query over a sparse term, the native side keeping each target a sparse pair was given
+  (`loum_ecs_sparse_targets`, filled by `loum_ecs_set` and `loum_ecs_spawn`, the routes every pair takes, and noted ahead
+  of a tick for a line's sources, so a tick takes no memory of ours for them, Flecs still making its own record of a pair
+  at its first holder; a tag's pair over a sparse component is refused, since no list would find it), because Flecs' wildcard walk over a component's pairs stops
+  at the first with no holders left, which outlives its last one, and would silently lose the pairs behind it (to report
+  upstream). Tag and relationship names are recorded as they're registered, each its own in every build, and the schema
+  lists them. A chunk's width is the row's up to Blosc2's 255, then 8, or 1 if the row isn't a multiple of it.
+  `SaveKit.TemplateChanges` compares every entity the build made: a prefab's every column, tag and relationship, a
+  `[SharedState]` by whether it's there, and anything else's `[Fixed]` columns. It finds no change in play on the test
+  game or on `Messy/Data`.
+  Measured at 1M units, two types with 8 stats each, every value random, what compresses worst, and no stacks (Release,
+  one scenario a process): a capture takes 16.6 ms with rows in `SimId` order, 51.3 ms with 1 % of the units deleted, the
+  first in a process about 90 and 200 ms; `Sim.Checksum` 7.8 and 37.2 ms; a capture and its write 82 and 127 ms on tmpfs,
+  97 and 144 ms on an SSD; `SaveInfo.Read` 21 µs; the file is 18.3 MB. Over the 737 MB the built sim holds, the capture
+  adds 136 MB (146 out of order) and the write's peak 149 MB (160), as decision 383 expected. Its stop of 20 to 30 ms holds
+  with rows in order; out of order it's past that, and at 20 ticks a second past a 50 ms tick. Noting a sparse pair's
+  target and checking a tag's pair add about 19 ns to a set of a sparse pair of about 159, and about 10 to one of any
+  other pair of about 127, measured by hand with no committed benchmark; a set of a plain component pays two bit tests.
 - **A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
   review; on decisions 62, 162 and 392, whose rows a load puts back in `SimId` order). Rows drift from that order: units 1
   to 5, delete 2, and Flecs moves the last row into the hole, `[1, 5, 3, 4]`; a load gives `[1, 3, 4, 5]`. A later hook

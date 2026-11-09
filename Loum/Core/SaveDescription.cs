@@ -47,6 +47,12 @@ internal sealed record SaveDescription
     /// <summary>Every name that can have a twin, with the block writing it: twins are of one block, and two blocks reading alike a collision (decision 391).</summary>
     public required IReadOnlyList<SavedName> Written { get; init; }
 
+    /// <summary>Every tag, by its name, in that order: what a group's tags are numbers into (decision 392).</summary>
+    public required IReadOnlyList<string> Tags { get; init; }
+
+    /// <summary>Every named relationship, by its name, in that order: what a group's relationships are numbers into (decision 392).</summary>
+    public required IReadOnlyList<string> Relationships { get; init; }
+
     /// <summary>The code's own words the names read through, one to a line (decision 399): what the schema snapshot pins, no data edit moving them.</summary>
     public required IReadOnlyList<string> CodeWords { get; init; }
 

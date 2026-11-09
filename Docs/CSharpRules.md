@@ -28,7 +28,8 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
   tool beside the sim that only waits on the editor's input, and the Explorer's front
   (`Loum/Ecs/ExplorerFront.cs`, decision 362), another, whose threads only read requests and
-  wait: the world is read on the sim's thread alone.
+  wait: the world is read on the sim's thread alone. And a save's write (`SaveData.WriteAsync`,
+  decision 383), which runs off the sim's thread on what its capture already copied, never the world.
   *(analyzer, planned)*
 - **D5.** Every sort breaks every tie: `SortBySimId()`, never LINQ `OrderBy` in the sim.
   *(analyzer, planned)*

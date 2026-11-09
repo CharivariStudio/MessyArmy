@@ -1,0 +1,19 @@
+﻿events Loum::Core::EffectApplied: 8 rows, first 0, this tick's from 6
+  0: Subject=unit 1 Unit.Value=1 Effect=beasts.cub.on_enter_traits.serene remove traits [traits.scarred] Amount=0
+  1: Subject=unit 1 Unit.Value=1 Effect=clans.on_enter_traits.serene add traits.grit.value flat Amount=0
+  2: Subject=unit 2 Unit.Value=2 Effect=beasts.cub.on_enter_traits.serene remove traits [traits.scarred] Amount=0
+  3: Subject=unit 2 Unit.Value=2 Effect=clans.on_enter_traits.serene add traits.grit.value flat Amount=0
+  4: Subject=unit 3 Unit.Value=3 Effect=beasts.cub.on_enter_traits.serene remove traits [traits.scarred] Amount=0
+  5: Subject=unit 3 Unit.Value=3 Effect=clans.on_enter_traits.serene add traits.grit.value flat Amount=0
+  6: Subject=unit 1 Unit.Value=1 Effect=beasts.cub.on_hatch add traits.grit.value Amount=100
+  7: Subject=unit 2 Unit.Value=2 Effect=beasts.cub.on_hatch add traits.grit.value Amount=100
+events Loum::Core::TemplateZoneChanged: 2 rows, first 0, this tick's from 2
+  0: Template=companion beasts.cub Gauge=traits.calm.value From=none To=traits.serene
+  1: Template=companion clans.wolves Gauge=traits.calm.value From=none To=traits.serene
+events Loum::Core::ZoneChanged: 3 rows, first 0, this tick's from 3
+  0: Entity=unit 1 Unit.Value=1 Gauge=traits.calm.value From=none To=traits.serene
+  1: Entity=unit 2 Unit.Value=2 Gauge=traits.calm.value From=none To=traits.serene
+  2: Entity=unit 3 Unit.Value=3 Gauge=traits.calm.value From=none To=traits.serene
+events Loum::TestGame::Hatched: 2 rows, first 0, this tick's from 0
+  0: Subject=unit 1 Gauge=traits.calm.value Zone=traits.serene Where=places.den
+  1: Subject=unit 2 Gauge=traits.calm.value Zone=traits.serene Where=places.den

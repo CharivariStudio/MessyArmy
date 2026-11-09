@@ -59,8 +59,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_new(loum_world world, con
  * tables (DontFragment, decisions 253 and 259): an entity taking or losing it, or a pair of it,
  * moves no row, for data few entities hold that changes often (a trait's stacks); no query names
  * it (loum_ecs_query_new). Anything but such a component is LOUM_UNKNOWN_COMPONENT; a tag or
- * a relationship, LOUM_BAD_ARGUMENT. Before any entity has ever held it or a pair of it, and
- * before a query uses it (LOUM_IN_USE): Flecs keeps a component's storage as it first is. Not
+ * a relationship, LOUM_BAD_ARGUMENT. Before any entity has ever held it or a pair of it, either
+ * half, and before a query uses it (LOUM_IN_USE): Flecs keeps a component's storage as it first is. Not
  * while a loop runs (LOUM_ITERATING). Again on a sparse one, LOUM_OK. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_component_sparse(loum_world world, uint64_t component);
 
@@ -82,6 +82,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uin
 /* `out` is false for a dead entity, and for Flecs' own entities, which every function refuses;
  * only a bad world is an error. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_alive(loum_world world, uint64_t entity, bool* out);
+/* `out` is true when `entity` is a plain id, not 0, that no live entity has: what a save calls a dead reference.
+ * False for a live one, and for an id with flag bits, a pair's, which was never an entity at all. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_gone(loum_world world, uint64_t entity, bool* out);
 
 /* A prefab: a template that queries skip and spawns copy. `base` is the prefab it inherits from
  * (its `is` in GD.yaml), or 0: a base with LOUM_MAX_CHAIN bases above it already is
@@ -116,8 +119,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_pair(loum_world world, uint64_t fir
 
 /* `id` is a component or a pair; `size` must be its size. A pair's type is its first's, or its
  * second's when the first is a tag (no data); a relationship's pair holds none
- * (LOUM_UNKNOWN_COMPONENT: loum_ecs_add adds it). A component inherited from prefabs
- * (LOUM_INSTANTIATE_INHERIT; for a pair, its first's rule) is set on prefabs only, else
+ * (LOUM_UNKNOWN_COMPONENT: loum_ecs_add adds it). A tag's pair over a sparse component is
+ * LOUM_BAD_ARGUMENT: it would be in no table and under no list of targets, and so in no save. A component
+ * inherited from prefabs (LOUM_INSTANTIATE_INHERIT; for a pair, its first's rule) is set on prefabs only, else
  * LOUM_NOT_A_PREFAB. A query's own entity holds nothing (LOUM_BAD_ARGUMENT). */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_set(loum_world world, uint64_t entity, uint64_t id,
                                                  int32_t size, const void* value);
@@ -127,6 +131,43 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_get(loum_world world, uint64_t enti
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_has(loum_world world, uint64_t entity, uint64_t id,
                                                  bool* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_remove(loum_world world, uint64_t entity, uint64_t id);
+
+/* What a save reads between two ticks (decision 392): entity_type and sparse_holders are never part of a tick,
+ * and both are LOUM_ITERATING while a loop runs, what's queued not showing.
+ *
+ * What `entity` itself holds, in its table, as C# may name it: what it inherits from a prefab, a sparse
+ * component and Flecs' own ids left out, an (IsA, base) among those. Row i is the component `firsts[i]`,
+ * or the pair (`firsts[i]`, `seconds[i]`), 0 for none, of `sizes[i]` bytes, 0 for a tag or a relationship.
+ * `count` is how many there are, of which at most `capacity` are written: all three arrays are `capacity`
+ * long, and may be NULL with capacity 0, to ask how many. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_type(loum_world world, uint64_t entity, uint64_t* firsts,
+                                                         uint64_t* seconds, int32_t* sizes, int32_t capacity,
+                                                         int32_t* count);
+/* Every holder of a sparse component (loum_ecs_component_sparse), which no query of ours names: of
+ * `id`, the component itself or one pair of it (loum_ecs_pair), a prefab that holds it among them. Row i is
+ * `holders[i]`, its value at `values` + i * `size`, `size` being the component's (LOUM_WRONG_SIZE otherwise,
+ * and LOUM_BAD_ARGUMENT under 1). `count` is how many rows there are, in no promised order, of which at most
+ * `capacity` are written: `holders` is `capacity` long and `values` `values_length` bytes, at least `capacity` *
+ * `size` (LOUM_BAD_ARGUMENT otherwise); both may be NULL with capacity 0 and values_length 0, to ask how many.
+ * It takes one id: Flecs' wildcard walk over a component's pairs stops at the first pair with no holders left,
+ * which outlives its last one, so the caller names the targets it knows. Anything but a data component of ours
+ * or a live pair of one is LOUM_UNKNOWN_COMPONENT, a wildcard among those; one that isn't sparse is
+ * LOUM_BAD_ARGUMENT. It makes a query for the walk, with no entity, so it takes no id. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_holders(loum_world world, uint64_t id, uint64_t* holders,
+                                                            void* values, int64_t values_length, int32_t size,
+                                                            int32_t capacity, int32_t* count);
+/* Every live target of `component`, a sparse component, in no promised order: each one noted, whether it has a
+ * pair yet or not, which is what to ask loum_ecs_sparse_holders of. loum_ecs_set and loum_ecs_spawn note each one,
+ * and every route to a pair passes them. At most `capacity` are written and `count` says how many there are; NULL
+ * with capacity 0 asks how many. LOUM_UNKNOWN_COMPONENT for anything but one of ours, LOUM_BAD_ARGUMENT for one
+ * that isn't sparse. Not while a loop runs (LOUM_ITERATING): never part of a tick. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_targets(loum_world world, uint64_t component, uint64_t* targets,
+                                                            int32_t capacity, int32_t* count);
+/* Notes `target` ahead of `component`'s first pair of it, so this list takes no memory for it in a tick, Flecs
+ * still making its own record of the pair then: LOUM_UNKNOWN_COMPONENT and LOUM_BAD_ARGUMENT as above,
+ * LOUM_DEAD_ENTITY for a target no pair can have. Allowed while a loop runs. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_target_note(loum_world world, uint64_t component, uint64_t target);
+
 /* Adds `id`, a tag or a pair whose first is a tag: an id that holds data is LOUM_BAD_ARGUMENT (set
  * it, with its value). A pair (relationship, target) is a link of a chain Flecs walks: one that
  * would loop back to `entity`, or make a chain longer than LOUM_MAX_CHAIN, is LOUM_BAD_ARGUMENT;
@@ -199,6 +240,12 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_relationship_new(loum_world world, 
  * (LOUM_BAD_ARGUMENT): Flecs can't group the tables of one. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_new(loum_world world, const loum_term* terms,
                                                        int32_t count, uint64_t group_by, uint64_t* out);
+/* A query for one walk between two ticks (decision 383), the calls below taking it as any query's: with no entity,
+ * so making and freeing it touch no id, and no cache, so the world keeps nothing up for it. Being no entity,
+ * loum_ecs_entity_delete says LOUM_DEAD_ENTITY of it and loum_ecs_is_alive false. What's refused is as above, but
+ * for `group_by`, which it hasn't. Freed by loum_ecs_query_free, or with its world. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_new_transient(loum_world world, const loum_term* terms,
+                                                                 int32_t count, uint64_t* out);
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_free(loum_world world, uint64_t query);
 /* How many entities the query matches now; an entity counts once per value of its variables. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_query_count(loum_world world, uint64_t query, int32_t* out);

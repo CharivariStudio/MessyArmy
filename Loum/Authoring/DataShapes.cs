@@ -1004,8 +1004,11 @@ public sealed class DataShapes
             }
         }
         // Decision 399: a save's table has one line for a key, so a section, a keyed trait and an event's
-        // hook share none. Looked up only (D2).
-        var lines = sections.AsValueEnumerable().ToDictionary(static s => s.Key, static s => s.Type);
+        // hook share none; a one-block section's key is in no name. Looked up only (D2).
+        var lines = sections
+            .AsValueEnumerable()
+            .Where(static s => !s.Single)
+            .ToDictionary(static s => s.Key, static s => s.Type);
         void TakeLine(string key, Type type)
         {
             if (!lines.TryAdd(key, type))

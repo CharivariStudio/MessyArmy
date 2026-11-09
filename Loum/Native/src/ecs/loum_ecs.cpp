@@ -47,6 +47,7 @@ using loum::boundary;
 using loum::Status;
 using loum::ecs::may_derive;
 using loum::ecs::may_link;
+using loum::ecs::OwnedQuery;
 using loum::ecs::registry;
 using loum::ecs::var_names;
 using loum::ecs::WorldState;
@@ -129,6 +130,60 @@ template <class Fn>
     return info->size == size ? Status::ok : Status::wrong_size;
 }
 
+// Where loum_ecs_entity_type writes, as long as its capacity.
+struct TypeRows {
+    std::span<std::uint64_t> firsts;
+    std::span<std::uint64_t> seconds;
+    std::span<std::int32_t> sizes;
+};
+
+// Writes the rows of `type` C# may name, what fits; returns how many there are.
+[[nodiscard]] auto write_type_rows(const ecs_world_t& world, const ecs_type_t* type, const TypeRows& rows) noexcept
+    -> std::int32_t {
+    if (type == nullptr) { return 0; }
+    std::size_t found = 0;
+    for (const ecs_id_t held : std::span<const ecs_id_t>{type->array, static_cast<std::size_t>(type->count)}) {
+        const std::uint64_t flags = held & ECS_ID_FLAGS_MASK;
+        if (flags != 0 && flags != ECS_PAIR) { continue; }
+        const std::uint64_t first = flags == 0 ? held : ecs_get_alive(&world, ECS_PAIR_FIRST(held));
+        const std::uint64_t second = flags == 0 ? 0 : ecs_get_alive(&world, ECS_PAIR_SECOND(held));
+        if (!is_id_part(world, first) || (flags != 0 && !is_id_part(world, second))) { continue; }   // Flecs' own
+        if (found < rows.firsts.size() && found < rows.seconds.size() && found < rows.sizes.size()) {
+            const ecs_type_info_t* info = ecs_get_type_info(&world, held);
+            rows.firsts[found] = first;
+            rows.seconds[found] = second;
+            rows.sizes[found] = info == nullptr ? 0 : static_cast<std::int32_t>(info->size);
+        }
+        ++found;
+    }
+    return static_cast<std::int32_t>(found);
+}
+
+// Where loum_ecs_sparse_holders writes.
+struct SparseRows {
+    std::span<std::uint64_t> holders;
+    std::span<unsigned char> values;
+    std::size_t width;
+};
+
+// Writes the query's rows, what fits; returns how many there are, which fits an int32: one id's holders are
+// one sparse set's, whose count is one. A sparse term is handed row by row, Flecs' field being no column.
+[[nodiscard]] auto write_sparse_rows(const ecs_world_t& world, const ecs_query_t& query,
+                                     const SparseRows& rows) noexcept -> std::int32_t {
+    std::size_t found = 0;
+    ecs_iter_t walk = ecs_query_iter(&world, &query);
+    while (ecs_query_next(&walk)) {
+        const std::span<const ecs_entity_t> entities{walk.entities, static_cast<std::size_t>(walk.count)};
+        for (std::size_t row = 0; row < entities.size(); ++row, ++found) {
+            if (found >= rows.holders.size() || (found + 1) * rows.width > rows.values.size()) { continue; }
+            rows.holders[found] = entities[row];
+            std::memcpy(rows.values.subspan(found * rows.width, rows.width).data(),
+                        ecs_field_at_w_size(&walk, rows.width, 0, static_cast<std::int32_t>(row)), rows.width);
+        }
+    }
+    return static_cast<std::int32_t>(found);
+}
+
 [[nodiscard]] constexpr auto is_power_of_two(std::int32_t value) noexcept -> bool {
     return value > 0 && (value & (value - 1)) == 0;
 }
@@ -137,6 +192,17 @@ template <class Fn>
 [[nodiscard]] auto first_of(const ecs_world_t& world, std::uint64_t component_id) noexcept -> std::uint64_t {
     return (component_id & ECS_ID_FLAGS_MASK) == ECS_PAIR ? ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))
                                                           : component_id;
+}
+
+// Whether a pair takes its storage from a sparse target: when its first holds no data, Flecs gives the pair the
+// target's type and storage. It would be in no table, under no list of its first's targets, and so in no save:
+// set and spawn's column refuse it, as a query does. Called after is_data_id, so a pair's halves are alive. The
+// list of sparse components first: few, so a pair of anything else pays one small lookup.
+[[nodiscard]] auto is_sparse_by_target(const ecs_world_t& world, const WorldState& state,
+                                       std::uint64_t component_id) noexcept -> bool {
+    if ((component_id & ECS_ID_FLAGS_MASK) != ECS_PAIR) { return false; }
+    return state.targets.contains(ecs_get_alive(&world, ECS_PAIR_SECOND(component_id))) &&
+           ecs_get_type_info(&world, ecs_get_alive(&world, ECS_PAIR_FIRST(component_id))) == nullptr;
 }
 
 // Whether a component or pair id is inherited from prefabs ((OnInstantiate, Inherit): a
@@ -165,10 +231,11 @@ constexpr std::int32_t known_relationship_flags = LOUM_RELATIONSHIP_EXCLUSIVE;
     return is_ours(world, entity) && ecs_has_id(&world, entity, EcsTraversable);
 }
 
-// A live query of this world: made by query_new and not freed yet (a freed query's entity may
-// linger until the loops end).
+// A live query of this world: made by query_new or query_new_transient and not freed yet (a freed query's
+// entity may linger until the loops end).
 [[nodiscard]] auto is_query(const ecs_world_t& world, const WorldState& state, std::uint64_t query) noexcept -> bool {
-    return state.uses.contains(query) && is_ours(world, query) && ecs_query_get(&world, query) != nullptr;
+    return state.uses.contains(query) &&
+           (state.transients.contains(query) || (is_ours(world, query) && ecs_query_get(&world, query) != nullptr));
 }
 
 // Returns `use(const ecs_query_t&)` for a live query of this world, or Status::not_a_query. The
@@ -176,8 +243,10 @@ constexpr std::int32_t known_relationship_flags = LOUM_RELATIONSHIP_EXCLUSIVE;
 template <class Fn>
 [[nodiscard]] auto with_query(const ecs_world_t& world, const WorldState& state, std::uint64_t query, Fn&& use)
     -> Status {
-    if (!is_query(world, state, query)) { return Status::not_a_query; }
-    return std::forward<Fn>(use)(*ecs_query_get(&world, query));
+    if (!state.uses.contains(query)) { return Status::not_a_query; }
+    if (state.transients.contains(query)) { return state.transients.with(query, std::forward<Fn>(use)); }
+    const ecs_query_t* found = is_ours(world, query) ? ecs_query_get(&world, query) : nullptr;
+    return found == nullptr ? Status::not_a_query : std::forward<Fn>(use)(*found);
 }
 
 [[nodiscard]] constexpr auto in_range(std::int32_t value, std::int32_t first, std::int32_t last) noexcept -> bool {
@@ -230,6 +299,22 @@ template <class Fn>
     }
     out.inout = static_cast<std::int16_t>(inouts[static_cast<std::size_t>(term.inout)]);
     out.oper = static_cast<std::int16_t>(opers[static_cast<std::size_t>(term.oper)]);
+    return Status::ok;
+}
+
+// Checks a query's terms and fills Flecs' version of them.
+[[nodiscard]] auto read_terms(const ecs_world_t& world, std::span<const loum_term> input,
+                              ecs_query_desc_t& desc) noexcept -> Status {
+    // At least one And term: with only Not and Optional ones, Flecs matches its root table (the
+    // entities with no component), which entity_new appends to at once, even during a loop,
+    // under a chunk's feet; and Flecs' own entities, which C# never sees.
+    if (std::ranges::none_of(input, [](const loum_term& term) -> bool { return term.oper == LOUM_OPER_AND; })) {
+        return Status::bad_argument;
+    }
+    const std::span terms{desc.terms};
+    for (std::size_t i = 0; i < input.size() && i < terms.size(); ++i) {   // I1: both bounds
+        if (const Status status = to_flecs(world, input[i], terms[i]); status != Status::ok) { return status; }
+    }
     return Status::ok;
 }
 
@@ -297,12 +382,21 @@ template <class Fn>
 }
 
 // Frees a query: ends its loop if one runs, forgets what it uses, deletes its entity (deferred
-// while other loops run; is_id_part keeps it out of reach meanwhile). E3: Status::not_iterating
-// from the end is fine, most queries aren't running.
+// while other loops run; is_id_part keeps it out of reach meanwhile), if it has one. E3:
+// Status::not_iterating from the end is fine, most queries aren't running.
 void free_query(ecs_world_t& world, WorldState& state, std::uint64_t query) noexcept {
     (void)end_loop(world, state, query);
     state.uses.release(query);
-    ecs_delete(&world, query);
+    if (!state.transients.remove(query)) { ecs_delete(&world, query); }
+}
+
+// A pair given a value by any route: its target is known to a save before the pair exists, so running out of
+// memory here leaves no pair a save can't find. Called after check_data, so a pair's halves are alive. Throws
+// std::bad_alloc: only called inside `boundary`.
+void note_sparse_target(const ecs_world_t& world, WorldState& state, std::uint64_t component_id) {
+    if ((component_id & ECS_ID_FLAGS_MASK) != ECS_PAIR) { return; }
+    state.targets.note(ecs_get_alive(&world, ECS_PAIR_FIRST(component_id)),
+                       ecs_get_alive(&world, ECS_PAIR_SECOND(component_id)));
 }
 
 // Whether `id` may be added to or removed from `entity`: a prefab that has spawned keeps its list
@@ -351,6 +445,7 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
         return Status::bad_argument;
     }
     if (const Status status = check_data(world, state, component, size); status != Status::ok) { return status; }
+    if (is_sparse_by_target(world, state, component)) { return Status::bad_argument; }
     return is_inherited(world, component) ? Status::bad_argument : Status::ok;   // shared: it lives on the prefab
 }
 
@@ -539,18 +634,21 @@ auto loum_ecs_component_new(loum_world handle, const char* name, std::int32_t na
 }
 
 auto loum_ecs_component_sparse(loum_world handle, std::uint64_t sparse) -> loum_status {
-    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (!is_ours(world, sparse) || !is_component_or_tag(world, sparse)) { return Status::unknown_component; }
         // A tag or a relationship: no data of its own to keep.
         if (ecs_get_type_info(&world, sparse) == nullptr) { return Status::bad_argument; }
         if (ecs_has_id(&world, sparse, EcsDontFragment)) { return Status::ok; }
         if (state.loops.any()) { return Status::iterating; }
         // Flecs' rule (flecs_assert_relation_unused): no table has ever held it, as itself or as
-        // (it, *), a table emptied by a remove or a delete still counting, and no query matches it.
+        // (it, *), a table emptied by a remove or a delete still counting, and no query matches it. Ours
+        // adds (*, it): a tag's pair over it keeps the storage it was first given, which being sparse would belie.
         if (state.uses.is_used(sparse) || ecs_id_in_use(&world, sparse) ||
-            ecs_id_in_use(&world, ecs_pair(sparse, EcsWildcard))) {
+            ecs_id_in_use(&world, ecs_pair(sparse, EcsWildcard)) ||
+            ecs_id_in_use(&world, ecs_pair(EcsWildcard, sparse))) {
             return Status::in_use;
         }
+        state.targets.add_component(sparse);   // first: running out of memory leaves it as it was
         ecs_add_id(&world, sparse, EcsDontFragment);
         return Status::ok;
     });
@@ -605,6 +703,14 @@ auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> lo
     });
 }
 
+auto loum_ecs_is_gone(loum_world handle, std::uint64_t entity, bool* out) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& /*state*/) -> Status {
+        if (out == nullptr) { return Status::bad_argument; }
+        *out = entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && !ecs_is_alive(&world, entity);
+        return Status::ok;
+    });
+}
+
 auto loum_ecs_relationship_new(loum_world handle, const char* name, std::int32_t name_length, std::int32_t flags,
                                std::uint64_t* out) -> loum_status {
     return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
@@ -655,7 +761,7 @@ auto loum_ecs_prefab_new(loum_world handle, const char* name, std::int32_t name_
 auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count, std::uint64_t* out,
                     std::int32_t out_length, std::uint64_t component, std::int32_t size, const void* values,
                     std::int32_t values_length) -> loum_status {
-    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (out == nullptr || count <= 0 || out_length < count) { return Status::bad_argument; }
         if (!is_prefab(world, prefab)) { return Status::not_a_prefab; }
         if (state.loops.any()) { return Status::iterating; }   // Flecs' bulk spawn can't be deferred
@@ -663,6 +769,7 @@ auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count,
             status != Status::ok) {
             return status;
         }
+        if (component != 0) { note_sparse_target(world, state, component); }
 
         const std::span<std::uint64_t> ids{out, static_cast<std::size_t>(count)};
         // Flecs moves the values out (is_move): a memcpy that only reads them, since our components
@@ -699,11 +806,12 @@ auto loum_ecs_pair(loum_world handle, std::uint64_t first, std::uint64_t second,
 
 auto loum_ecs_set(loum_world handle, std::uint64_t entity, std::uint64_t component_id, std::int32_t size,
                   const void* value) -> loum_status {
-    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
         if (value == nullptr) { return Status::bad_argument; }
         if (!is_ours(world, entity)) { return Status::dead_entity; }
         if (!is_holder(world, entity)) { return Status::bad_argument; }   // a query's own entity
         if (const Status status = check_data(world, state, component_id, size); status != Status::ok) { return status; }
+        if (is_sparse_by_target(world, state, component_id)) { return Status::bad_argument; }
         // A shared component lives on prefabs (decision 42): set on a unit, it would become the
         // unit's own copy, which stops following its prefab.
         if (is_inherited(world, component_id) && !is_prefab(world, entity)) { return Status::not_a_prefab; }
@@ -713,6 +821,7 @@ auto loum_ecs_set(loum_world handle, std::uint64_t entity, std::uint64_t compone
             return Status::already_spawned;
         }
 
+        note_sparse_target(world, state, component_id);
         ecs_set_id(&world, entity, component_id, static_cast<std::size_t>(size), value);
         return Status::ok;
     });
@@ -739,6 +848,86 @@ auto loum_ecs_has(loum_world handle, std::uint64_t entity, std::uint64_t compone
         if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
         *out = ecs_has_id(&world, entity, component_id);
         return Status::ok;
+    });
+}
+
+auto loum_ecs_entity_type(loum_world handle, std::uint64_t entity, std::uint64_t* firsts, std::uint64_t* seconds,
+                          std::int32_t* sizes, std::int32_t capacity, std::int32_t* count) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, const WorldState& state) -> Status {
+        if (count == nullptr || capacity < 0 ||
+            (capacity > 0 && (firsts == nullptr || seconds == nullptr || sizes == nullptr))) {
+            return Status::bad_argument;
+        }
+        if (state.loops.any()) { return Status::iterating; }   // what's queued wouldn't show
+        if (!is_ours(world, entity)) { return Status::dead_entity; }
+        const auto room = static_cast<std::size_t>(capacity);
+        const TypeRows rows{
+            .firsts = std::span{firsts, room}, .seconds = std::span{seconds, room}, .sizes = std::span{sizes, room}};
+        *count = write_type_rows(world, ecs_get_type(&world, entity), rows);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_sparse_holders(loum_world handle, std::uint64_t held, std::uint64_t* holders, void* values,
+                             std::int64_t values_length, std::int32_t size, std::int32_t capacity, std::int32_t* count)
+    -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, const WorldState& state) -> Status {
+        if (count == nullptr || capacity < 0 || size < 1 || values_length < 0 || (capacity > 0 && holders == nullptr) ||
+            (values_length > 0 && values == nullptr) || std::int64_t{capacity} * size > values_length) {
+            return Status::bad_argument;
+        }
+        if (state.loops.any()) { return Status::iterating; }
+        // Status::dead_entity can't come of this: only a running loop leaves a delete pending.
+        if (const Status status = check_data(world, state, held, size); status != Status::ok) { return status; }
+        if (!ecs_has_id(&world, first_of(world, held), EcsDontFragment)) { return Status::bad_argument; }
+
+        ecs_query_desc_t desc{};
+        ecs_term_t& term = std::span{desc.terms}.front();
+        term.id = held;
+        term.inout = EcsIn;
+        term.src.id = EcsThis | EcsSelf;                            // the holder itself, never what it inherits
+        desc.flags = EcsQueryMatchPrefab | EcsQueryMatchDisabled;   // every holder there is
+        const OwnedQuery query{ecs_query_init(&world, &desc)};
+        // Unreachable, as far as Flecs goes: one data id, checked above, always makes a query. Kept, since
+        // the next line would otherwise trust that.
+        if (query == nullptr) { return Status::failed; }
+        const auto room = static_cast<std::size_t>(capacity);
+        const SparseRows rows{
+            .holders = std::span{holders, room},
+            .values = std::span{static_cast<unsigned char*>(values), static_cast<std::size_t>(values_length)},
+            .width = static_cast<std::size_t>(size)};
+        *count = write_sparse_rows(world, *query, rows);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_sparse_target_note(loum_world handle, std::uint64_t component, std::uint64_t target) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, WorldState& state) -> Status {
+        if (!is_ours(world, component)) { return Status::unknown_component; }
+        if (!state.targets.contains(component)) { return Status::bad_argument; }
+        if (!is_id_part(world, target) || state.deletes.contains(target)) { return Status::dead_entity; }
+        state.targets.note(component, target);
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_sparse_targets(loum_world handle, std::uint64_t component, std::uint64_t* targets, std::int32_t capacity,
+                             std::int32_t* count) -> loum_status {
+    return with_world(handle, [&](const ecs_world_t& world, WorldState& state) -> Status {
+        if (count == nullptr || capacity < 0 || (capacity > 0 && targets == nullptr)) { return Status::bad_argument; }
+        if (state.loops.any()) { return Status::iterating; }
+        if (!is_ours(world, component)) { return Status::unknown_component; }
+        return state.targets.with(component, [&](std::vector<std::uint64_t>& known) -> Status {
+            // A pair goes with its target: a dead one is done with, and an id given out again is a new target.
+            std::erase_if(known, [&](std::uint64_t target) -> bool { return !ecs_is_alive(&world, target); });
+            if (std::cmp_greater(known.size(), std::numeric_limits<std::int32_t>::max())) {
+                return Status::out_of_memory;   // I2: more than C# can hold in one buffer
+            }
+            *count = static_cast<std::int32_t>(known.size());
+            const std::size_t room = std::min(known.size(), static_cast<std::size_t>(capacity));
+            std::copy_n(known.begin(), room, std::span{targets, room}.begin());
+            return Status::ok;
+        });
     });
 }
 
@@ -787,20 +976,12 @@ auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t 
 
         ecs_query_desc_t desc{};
         const std::span<const loum_term> input{terms, static_cast<std::size_t>(count)};
-        // At least one And term: with only Not and Optional ones, Flecs matches its root table (the
-        // entities with no component), which entity_new appends to at once, even during a loop,
-        // under a chunk's feet; and Flecs' own entities, which C# never sees.
-        if (std::ranges::none_of(input, [](const loum_term& term) -> bool { return term.oper == LOUM_OPER_AND; })) {
-            return Status::bad_argument;
-        }
         // Flecs can't group the tables of a query with variables: its init would fail, unexplained.
         if (group_by != 0 &&
             std::ranges::any_of(input, [](const loum_term& term) -> bool { return term.second_var != LOUM_NO_VAR; })) {
             return Status::bad_argument;
         }
-        for (std::size_t i = 0; i < input.size(); ++i) {
-            if (const Status status = to_flecs(world, input[i], desc.terms[i]); status != Status::ok) { return status; }
-        }
+        if (const Status status = read_terms(world, input, desc); status != Status::ok) { return status; }
         // Systems run the same queries every tick; a grouped one always keeps its cache, which
         // holds its groups (Flecs fails to give a chunk's group otherwise).
         desc.cache_kind = group_by != 0 ? EcsQueryCacheAll : EcsQueryCacheAuto;
@@ -820,6 +1001,32 @@ auto loum_ecs_query_new(loum_world handle, const loum_term* terms, std::int32_t 
             return Status::failed;
         }
         *out = desc.entity;
+        return Status::ok;
+    });
+}
+
+auto loum_ecs_query_new_transient(loum_world handle, const loum_term* terms, std::int32_t count, std::uint64_t* out)
+    -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (terms == nullptr || out == nullptr || !in_range(count, 1, LOUM_MAX_TERMS)) { return Status::bad_argument; }
+        if (state.loops.any()) { return Status::iterating; }
+
+        ecs_query_desc_t desc{};
+        const std::span<const loum_term> input{terms, static_cast<std::size_t>(count)};
+        if (const Status status = read_terms(world, input, desc); status != Status::ok) { return status; }
+        desc.cache_kind = EcsQueryCacheNone;   // and no entity: nothing for the world to keep up, no id taken
+        OwnedQuery query{ecs_query_init(&world, &desc)};
+        // Unreachable, as far as Flecs goes: read_terms checked each term, and with no cache there's none to make.
+        if (query == nullptr) { return Status::failed; }
+
+        const std::uint64_t made = state.transients.add(std::move(query));
+        try {
+            state.uses.add(made, input, 0);
+        } catch (...) {
+            (void)state.transients.remove(made);   // E3: it was just added, so it's found
+            throw;
+        }
+        *out = made;
         return Status::ok;
     });
 }

@@ -2,12 +2,12 @@
   Diagnostics: [
     {
       Location: File0.cs: (8,55)-(8,62),
-      Message: `on_hatch` is declared by both Game.Rules.Hatched and Game.Rules.OnHatchEntry: declare each key once,
+      Message: `on_hatch` is declared by both Game.Rules.Hatched and Game.Rules.OnHatchEntry: declare each key once, as a save's table of keys has one line for it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1205,
         Title: A data key is declared once,
-        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once, as a save's table of keys has one line for it,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -15,12 +15,12 @@
     },
     {
       Location: File0.cs: (7,52)-(7,64),
-      Message: `on_hatch` is declared by both Game.Rules.OnHatchEntry and Game.Rules.Hatched: declare each key once,
+      Message: `on_hatch` is declared by both Game.Rules.OnHatchEntry and Game.Rules.Hatched: declare each key once, as a save's table of keys has one line for it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1205,
         Title: A data key is declared once,
-        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once, as a save's table of keys has one line for it,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -28,12 +28,12 @@
     },
     {
       Location: File0.cs: (6,91)-(6,99),
-      Message: `needs` is declared by both Game.Rules.NeedData and Game.Rules.NeedEntry: declare each key once,
+      Message: `needs` is declared by both Game.Rules.NeedData and Game.Rules.NeedEntry: declare each key once, as a save's table of keys has one line for it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1205,
         Title: A data key is declared once,
-        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once, as a save's table of keys has one line for it,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -41,12 +41,12 @@
     },
     {
       Location: File0.cs: (5,49)-(5,58),
-      Message: `needs` is declared by both Game.Rules.NeedEntry and Game.Rules.NeedData: declare each key once,
+      Message: `needs` is declared by both Game.Rules.NeedEntry and Game.Rules.NeedData: declare each key once, as a save's table of keys has one line for it,
       Severity: Error,
       Descriptor: {
         Id: LOUM1205,
         Title: A data key is declared once,
-        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once,
+        MessageFormat: `{0}` is declared by both {1} and {2}: declare each key once, as a save's table of keys has one line for it,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

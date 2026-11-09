@@ -167,6 +167,79 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_remove(ulong world, ulong entity, ulong id);
 
+    /// <summary>What <paramref name="entity"/> itself holds (loum_ecs.h), the spans all as long; empty ones ask how many.</summary>
+    internal static LoumStatus EntityType(
+        ulong world,
+        ulong entity,
+        Span<ulong> firsts,
+        Span<ulong> seconds,
+        Span<int> sizes,
+        out int count
+    )
+    {
+        if (seconds.Length != firsts.Length || sizes.Length != firsts.Length)
+            throw new ArgumentException("The spans of a type aren't as long as each other.", nameof(seconds));
+        return loum_ecs_entity_type(world, entity, firsts, seconds, sizes, firsts.Length, out count);
+    }
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_entity_type(
+        ulong world,
+        ulong entity,
+        Span<ulong> firsts,
+        Span<ulong> seconds,
+        Span<int> sizes,
+        int capacity,
+        out int count
+    );
+
+    /// <summary>Every live target a pair of the sparse <paramref name="component"/> was given (loum_ecs.h); an empty span asks how many.</summary>
+    internal static LoumStatus SparseTargets(ulong world, ulong component, Span<ulong> targets, out int count) =>
+        loum_ecs_sparse_targets(world, component, targets, targets.Length, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_sparse_targets(
+        ulong world,
+        ulong component,
+        Span<ulong> targets,
+        int capacity,
+        out int count
+    );
+
+    /// <summary>Notes <paramref name="target"/> ahead of the sparse <paramref name="component"/>'s first pair of it.</summary>
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_sparse_target_note(ulong world, ulong component, ulong target);
+
+    /// <summary>Whether <paramref name="entity"/> is a plain id no live entity has (loum_ecs.h).</summary>
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_is_gone(
+        ulong world,
+        ulong entity,
+        [MarshalAs(UnmanagedType.U1)] out bool gone
+    );
+
+    /// <summary>Every holder of a sparse id (loum_ecs.h), <paramref name="size"/> bytes a value; empty spans ask how many.</summary>
+    internal static LoumStatus SparseHolders(
+        ulong world,
+        ulong id,
+        Span<ulong> holders,
+        Span<byte> values,
+        int size,
+        out int count
+    ) => loum_ecs_sparse_holders(world, id, holders, values, values.Length, size, holders.Length, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_sparse_holders(
+        ulong world,
+        ulong id,
+        Span<ulong> holders,
+        Span<byte> values,
+        long valuesLength,
+        int size,
+        int capacity,
+        out int count
+    );
+
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_add(ulong world, ulong entity, ulong id);
 
@@ -180,6 +253,18 @@ internal static partial class Native
         ReadOnlySpan<LoumTerm> terms,
         int count,
         ulong groupBy,
+        out ulong query
+    );
+
+    /// <summary>A query of <paramref name="terms"/> for one walk between two ticks: no entity, so it touches no id, and no cache.</summary>
+    internal static LoumStatus QueryNewTransient(ulong world, ReadOnlySpan<LoumTerm> terms, out ulong query) =>
+        loum_ecs_query_new_transient(world, terms, terms.Length, out query);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_query_new_transient(
+        ulong world,
+        ReadOnlySpan<LoumTerm> terms,
+        int count,
         out ulong query
     );
 

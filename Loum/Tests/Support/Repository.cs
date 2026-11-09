@@ -2,7 +2,7 @@ using Loum.Interop;
 
 namespace Loum.Tests.Support;
 
-/// <summary>The repository's files, for tests that check sources and headers.</summary>
+/// <summary>The repository's files and the native library under test, for tests that check sources, headers and what ships.</summary>
 internal static class Repository
 {
     /// <summary>The folder holding Messy.slnx, found from the test's own folder.</summary>

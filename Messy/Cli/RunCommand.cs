@@ -37,7 +37,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -126,8 +126,16 @@ internal static class RunCommand
         // than the ticks asked for, so the last row is after the last of them.
         IReadOnlyList<TraitLine>? traits = null,
             templateTraits = null;
+        SaveData? capture = null;
+        Task? saving = null;
         for (var step = 0L; step <= options.Ticks; step++)
         {
+            if (step == options.SaveAt)
+            {
+                // Between two ticks; written beside the run (decision 383). !: SaveAt comes with SaveTo.
+                if (!TryBeginSave(sim.Capture, options.SaveTo!, output, out capture, out saving))
+                    return 1;
+            }
             // Decisions 178 and 243: the unit's and template's traits as the last row shows the sim,
             // after the ticks asked for and before the step that writes that row; written after it.
             if (step == options.Ticks && census.Unit is { } entity)
@@ -139,6 +147,27 @@ internal static class RunCommand
             if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
                 break;
             sim.Step();
+        }
+        if (options.SaveAt is { } saveAt && saving is null) // Ctrl+C: the run never reached it
+        {
+            output.WriteLine($"Stopped before tick {saveAt}: nothing saved to {options.SaveTo}.");
+            return 1;
+        }
+        if (saving is not null)
+        {
+            using (capture)
+            {
+                try
+                {
+                    saving.GetAwaiter().GetResult();
+                }
+                catch (Exception error) when (IsSaveFailure(error))
+                {
+                    output.WriteLine($"Couldn't save to {options.SaveTo}: {error.Message}");
+                    return 1;
+                }
+            }
+            output.WriteLine($"Saved tick {options.SaveAt} to {options.SaveTo}.");
         }
         if (traits is not null)
         {
@@ -158,6 +187,39 @@ internal static class RunCommand
         }
         return 0;
     }
+
+    /// <summary>Takes a save and starts writing it, Ctrl+C not stopping that: false, and why said, when it can't.</summary>
+    internal static bool TryBeginSave(
+        Func<SaveData> capture,
+        string path,
+        TextWriter output,
+        out SaveData? taken,
+        out Task? writing
+    )
+    {
+        taken = null;
+        writing = null;
+        try
+        {
+            taken = capture();
+            writing = taken.WriteAsync(path, CancellationToken.None);
+            return true;
+        }
+        catch (Exception error) when (IsSaveFailure(error))
+        {
+            output.WriteLine($"Couldn't save to {path}: {error.Message}");
+            taken?.Dispose();
+            taken = null;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// What taking or writing a save fails with, said rather than thrown: <see cref="Loum.Interop.LoumNativeException"/> is
+    /// an <see cref="InvalidOperationException"/>, and <see cref="InsufficientMemoryException"/> native memory running out.
+    /// </summary>
+    internal static bool IsSaveFailure(Exception error) =>
+        error is IOException or UnauthorizedAccessException or InvalidOperationException or InsufficientMemoryException;
 
     // Decision 357: serving on `port`, said with where to look; false, said, when it can't.
     private static bool Serve(Sim sim, int port, ExplorerClock clock, TextWriter output)
@@ -210,7 +272,9 @@ internal static class RunCommand
         int? Threads = null,
         string? Template = null,
         int? Explorer = null,
-        ExplorerClock? StatsClock = null
+        ExplorerClock? StatsClock = null,
+        long? SaveAt = null,
+        string? SaveTo = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -225,6 +289,22 @@ internal static class RunCommand
                 {
                     options = options with { Events = true };
                     i--; // a flag: no value follows
+                    continue;
+                }
+                // Decision 383: a save after that tick, the run going on.
+                if (args[i] == "--save-at")
+                {
+                    if (
+                        i + 2 >= args.Count
+                        || Count(args[i + 1], 0) is not { } tick
+                        || IsOption(args[i + 2])
+                        || args[i + 2].Length == 0
+                    )
+                    {
+                        return null;
+                    }
+                    options = options with { SaveAt = tick, SaveTo = args[i + 2] };
+                    i++; // two values follow
                     continue;
                 }
                 // Decision 357: the Explorer, on its port when one follows, else Flecs' own.
@@ -289,6 +369,8 @@ internal static class RunCommand
                     return null;
             }
 
+            if (options.SaveAt > options.Ticks)
+                return null; // a tick the run doesn't reach
             return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
         }
 

@@ -5,6 +5,10 @@ section sim
 section traits
 trait stats
 hook hatch
+tag Loum::Core::TypeOwnStats
+tag Loum::TestGame::Asleep
+relationship Loum::Scope::ClanEntry
+relationship Loum::Type
 component Loum::Core::GaugeZone v1 State 4 bytes
   Zone Zone @0 4
 component Loum::Core::SimId v1 State 8 bytes
@@ -73,6 +77,8 @@ component Loum::TestGame::Couples v1 State 32 bytes
   Narrow.First I16 @24 2
   Narrow.Second U8 @26 1
   Last U8 @28 1
+component Loum::TestGame::Grudge v1 Sparse 8 bytes
+  Against Entity @0 8
 component Loum::TestGame::Nest v1 State 24 bytes
   Home Ref Loum.TestGame.PlaceEntry @0 4
   Mate Entity @8 8

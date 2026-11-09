@@ -19,6 +19,8 @@ extern "C" {
 #define LOUM_SAVE_MAX_BLOCK 2130706432
 /* The widest value, in bytes: Blosc2's type size. */
 #define LOUM_SAVE_MAX_WIDTH 255
+/* The fewest bytes a block takes: its header, all an empty column or one of zeros needs, however long. */
+#define LOUM_SAVE_MIN_BLOCK 32
 
 /* How many bytes the compressed form of `size` bytes takes at most: a target this big always holds
  * it, and a bigger one holds no more. */
@@ -43,6 +45,13 @@ LOUM_API LOUM_NODISCARD loum_status loum_save_compress(const void* source, int64
  * the values refuses one altered on purpose. `target` may not overlap the block (LOUM_BAD_ARGUMENT). */
 LOUM_API LOUM_NODISCARD loum_status loum_save_decompress(const void* source, int64_t size, void* target,
                                                          int64_t expected);
+
+/* What loum_save_decompress checks of a block first, on its own, so a reader makes the memory for `expected`
+ * bytes only for a block of a form loum_save_compress writes, saying that size: LOUM_OK, or LOUM_CORRUPT; a null
+ * pointer with a size, a `size` below 0 or past INT_MAX, or an `expected` outside 0 to LOUM_SAVE_MAX_BLOCK,
+ * LOUM_BAD_ARGUMENT. A column of zeros says any size in LOUM_SAVE_MIN_BLOCK bytes, and passes: what's bounded is
+ * `expected`. */
+LOUM_API LOUM_NODISCARD loum_status loum_save_block_check(const void* source, int64_t size, int64_t expected);
 
 /* XXH64 of `size` bytes with `seed`: the same on every platform, and each block's result as the next
  * one's seed gives a checksum of several. */

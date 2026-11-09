@@ -38,10 +38,14 @@ public sealed class GameDefinition
         _registerComponents = registerComponents;
         _describeComponents = describeComponents ?? (static _ => { });
         Origin = origin;
+        Origins = origin is null ? [] : [origin];
     }
 
     /// <summary>The class whose <c>Definition</c> this is, for the bake to name in the code it writes (decision 114).</summary>
     internal Type? Origin { get; }
+
+    /// <summary>The classes of every part of this definition, for a save to name the build it came from (decision 376).</summary>
+    internal IReadOnlyList<Type> Origins { get; private init; }
 
     /// <summary>The game's sections and traits.</summary>
     public DataShapes Shapes { get; }
@@ -73,6 +77,9 @@ public sealed class GameDefinition
                 foreach (var part in all)
                     part.DescribeComponents(world);
             }
-        );
+        )
+        {
+            Origins = [.. all.AsValueEnumerable().SelectMany(static part => part.Origins)],
+        };
     }
 }

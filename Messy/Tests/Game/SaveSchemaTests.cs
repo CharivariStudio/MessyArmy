@@ -48,6 +48,12 @@ public sealed class SaveSchemaTests
     }
 
     [Fact]
+    public void A_template_doesnt_change_in_play()
+    {
+        Assert.Empty(SaveKit.TemplateChanges(New, ticks: 600));
+    }
+
+    [Fact]
     public void No_two_names_of_the_real_data_read_alike()
     {
         using var sim = New();

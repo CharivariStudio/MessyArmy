@@ -62,6 +62,7 @@ private:
                 const bool framing = state.explorer && state.explorer->framing();
                 state.explorer.reset();                             // its server reads the world: it stops first
                 state.loops.end_all(*world);                        // loops end before their world
+                state.transients.clear();                           // and what they ran, which no entity frees
                 if (framing) { Explorer::abandon_frame(*world); }   // O5: a failed tick's frame ends too
             }
             ecs_fini(world);

@@ -65,6 +65,16 @@ public sealed class GameDefinitionTests
     }
 
     [Fact]
+    public void A_one_block_section_may_share_a_key_with_a_keyed_trait()
+    {
+        var section = new DataShapes([new SectionShape<LineEntry>("needs", single: true, [])], []);
+
+        var both = DataShapes.Combine(LoumGame.Definition.Shapes, section);
+
+        Assert.Contains(both.Sections, static s => s.Key == "needs");
+    }
+
+    [Fact]
     public void A_section_may_share_a_key_with_a_trait_that_has_no_keys()
     {
         var section = new DataShapes([new SectionShape<LineEntry>("mobile", single: false, [])], []);

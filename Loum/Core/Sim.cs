@@ -60,6 +60,7 @@ public sealed class Sim : IDisposable
     private int _state = Idle;
     private long _faultedTick;
     private bool _faultedRebuilding; // what faulted it, for what it says: a rebuild, not a system's tick
+    private SaveData? _lastCapture; // decision 383: one held at a time, a later one waiting for it
 
     /// <summary>
     /// A sim on the calling thread at tick 0, with none of the game's systems yet: the world with Loum's and the
@@ -269,9 +270,158 @@ public sealed class Sim : IDisposable
             Entities = [(_simState.Entity, SavedText.Of("sim")), .. _content.SavedEntities()], // decision 386's own: no SimId, no key of the data
             Invented = [], // decision 393: nothing invents yet; the first generator fills it
             Written = _content.SavedTwinnable(),
+            Tags = [.. _world.Tags.AsValueEnumerable().Select(static t => t.Name).Order(StringComparer.Ordinal)],
+            Relationships =
+            [
+                .. _world
+                    .Relationships.AsValueEnumerable()
+                    .Select(static r => r.Name)
+                    .Where(static name => name.Length > 0)
+                    .Order(StringComparer.Ordinal),
+            ],
             CodeWords = _content.SavedCodeWords(),
             KeyTable = _content.SavedKeyTable(), // last: every name above has asked for its lines
         };
+
+    /// <summary>
+    /// Copies what a save holds (decision 383), between two ticks, changing nothing in the sim: the sim
+    /// stops for the copy, and <see cref="SaveData.WriteAsync"/> does the rest from any thread. Only one is
+    /// held at a time: this waits for the last one's write.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The sim is stepping, faulted, or on another thread; the last capture was neither written nor
+    /// disposed; a row or a value holds a live entity with no <see cref="SimId"/> and no name, or an id no
+    /// entity of ours has; a table mixes kinds of row; or a table holds a tag's pair, or a pair of a
+    /// relationship made with no name.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public SaveData Capture() => Capture(SaveBlock.MaxSize);
+
+    /// <summary>A capture whose blocks hold at most <paramref name="maxBlock"/> bytes: a test splits a small column (decision 385).</summary>
+    internal SaveData Capture(long maxBlock)
+    {
+        Claim();
+        try
+        {
+            _lastCapture?.WaitUntilWritten();
+            _lastCapture = null;
+            var walk = NewWalk();
+            var sink = new SaveBlockSink(maxBlock);
+            try
+            {
+                walk.Emit(sink);
+                var capture = new SaveData(Draft(walk, sink.All));
+                _lastCapture = capture;
+                return capture;
+            }
+            catch
+            {
+                sink.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>
+    /// The checksum of what a save holds (decision 384), its values and not the build's stamp: the same
+    /// walk as <see cref="Capture()"/>, pointed at a hash, so nothing is held and there's no second list.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As for <see cref="Capture()"/>, but for the last capture, which it doesn't wait for.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal ulong Checksum()
+    {
+        Claim();
+        try
+        {
+            var walk = NewWalk();
+            var chain = new ChainHash();
+            chain.Add(SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()));
+            walk.Emit(new SaveHashSink(chain));
+            var (streams, readers, events) = Places(walk);
+            chain.Add(SaveFormat.Places(streams, readers, events));
+            return chain.Finish();
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    // Decision 386: a unit perhaps spawned since the last tick, for a load to give back.
+    private SaveWalk NewWalk()
+    {
+        if (_simState.Read().Spawned != _world.Spawned)
+            KeepSpawned();
+        return new SaveWalk(_world, _content, _events, DescribeSave(), _simState.Entity);
+    }
+
+    // Where each stream, reader and event kind is, as of now: a capture outlives the tick.
+    private (SaveStreamEntry[] Streams, SaveReaderEntry[] Readers, SaveEventEntry[] Events) Places(SaveWalk walk) =>
+        (
+            [
+                .. _streams
+                    .AsValueEnumerable()
+                    .Select(static s => new SaveStreamEntry(s.System, s.Random.Position.Block, s.Random.Position.Word)),
+            ],
+            [
+                .. _events
+                    .Readers.AsValueEnumerable()
+                    .Select(static r => new SaveReaderEntry(r.System, SavedLayout.NameOf(r.Kind), r.Place.Seen)),
+            ],
+            [
+                .. walk
+                    .EventPlaces.AsValueEnumerable()
+                    .Select(static e => new SaveEventEntry(e.Kind, e.First, e.ThisTick, e.Rows, [])),
+            ]
+        );
+
+    // All a capture says besides its values, taken on the sim's thread: it outlives the tick.
+    private SaveDraft Draft(SaveWalk walk, List<SaveRawBlock> blocks)
+    {
+        var state = _simState.Read();
+        var save = walk.Save;
+        var (streams, readers, events) = Places(walk);
+        var header = new SaveHeader
+        {
+            Builds = _content.SavedBuilds(),
+            ContentHash = _content.SavedContentHash(),
+            DataVersion = 0, // decision 379: bumped by the release step, which doesn't exist yet
+            Mods = [], // none yet (decision 380)
+            Compression = SaveFormat.Compression,
+            Seed = state.Seed,
+            Tick = state.Tick,
+            ValuesChecksum = 0,
+            FileLength = 0,
+            Keys = save.KeyTable,
+            Tags = save.Tags,
+            Relationships = save.Relationships,
+            Entities = [.. save.Entities.AsValueEnumerable().Select(static e => e.Name)],
+            DeadCount = walk.DeadCount,
+            Effects = save.Effects,
+            Gauges = save.Gauges,
+            RefKeys = save.Keys,
+            Invented = save.Invented,
+            Components = save.Components,
+            EventKinds = save.Events,
+            Streams = streams,
+            Readers = readers,
+            Events = events,
+            Groups = walk.Groups,
+            Columns = [],
+        };
+        return new SaveDraft(
+            header,
+            walk.ColumnDrafts(),
+            walk.EventBlocks,
+            blocks,
+            SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()),
+            SaveFormat.Places(streams, readers, events)
+        );
+    }
 
     /// <summary>The ticks run so far: 0 before the first <see cref="Step"/>. Read from the world (decision 386), so on the sim's thread.</summary>
     /// <exception cref="InvalidOperationException">The sim is on another thread.</exception>
@@ -712,7 +862,7 @@ public sealed class Sim : IDisposable
                 );
             default:
                 throw new InvalidOperationException(
-                    "The sim is busy (Step, Add, Rebuild or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
+                    "The sim is busy (Step, Add, Rebuild, Capture, Checksum or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
                 );
         }
     }

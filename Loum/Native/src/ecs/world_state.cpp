@@ -1,5 +1,5 @@
-// world_state.hpp: the query use counts, the deletes waiting for the loops, and attaching the
-// state to a world.
+// world_state.hpp: the query use counts, the deletes waiting for the loops, a walk's queries with no entity, each
+// sparse component's targets, and attaching the state to a world.
 
 #include "world_state.hpp"
 
@@ -95,6 +95,39 @@ void attach_state(ecs_world_t& world, std::int32_t max_loops, std::int32_t max_p
     ecs_set_ctx(&world, owned.release(), [](void* context) -> void {
         const std::unique_ptr<WorldState> freed{static_cast<WorldState*>(context)};
     });
+}
+
+auto TransientQueries::add(OwnedQuery query) -> std::uint64_t {
+    // A flag bit no entity's id holds (is_ours refuses it): no call taking an entity can mistake this for one.
+    constexpr std::uint64_t handle_flag = std::uint64_t{1} << 62U;
+    static_assert((handle_flag & ECS_ID_FLAGS_MASK) != 0);
+    const std::uint64_t handle = handle_flag | ++made_;
+    by_handle_.insert_or_assign(handle, std::move(query));
+    return handle;
+}
+
+auto TransientQueries::contains(std::uint64_t handle) const noexcept -> bool {
+    return by_handle_.contains(handle);
+}
+
+auto TransientQueries::remove(std::uint64_t handle) noexcept -> bool {
+    return by_handle_.erase(handle) != 0;
+}
+
+void SparseTargets::add_component(std::uint64_t component) {
+    by_component_.try_emplace(component);
+}
+
+void SparseTargets::note(std::uint64_t component, std::uint64_t target) {
+    const auto found = by_component_.find(component);
+    if (found == by_component_.end()) { return; }
+    std::vector<std::uint64_t>& targets = found->second;
+    const auto place = std::ranges::lower_bound(targets, target);
+    if (place == targets.end() || *place != target) { targets.insert(place, target); }
+}
+
+auto SparseTargets::contains(std::uint64_t component) const noexcept -> bool {
+    return by_component_.contains(component);
 }
 
 auto has_state(const ecs_world_t& world) noexcept -> bool {

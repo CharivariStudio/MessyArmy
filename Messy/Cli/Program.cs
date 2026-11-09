@@ -2,8 +2,18 @@
 // the folder Messy.Content's bake also watches (`LoumBakeAssets`): the two name the same folder; and
 // Messy's own `run` (decision 157).
 const string Assets = "Messy/Art";
+if (args is ["save", .. var save])
+    return Loum.Core.SaveCommand.Run(save, Console.Out);
 if (args is not ["run", .. var rest])
-    return Loum.Authoring.DataCommands.Run(args, Messy.Game.LoumGame.Definition, Assets, Messy.Cli.RunCommand.Command);
+{
+    return Loum.Authoring.DataCommands.Run(
+        args,
+        Messy.Game.LoumGame.Definition,
+        Assets,
+        Messy.Cli.RunCommand.Command,
+        Loum.Core.SaveCommand.Command
+    );
+}
 
 // `run` stops after its tick on the first Ctrl+C, closing the Explorer it serves (decision 357); a
 // second ends it at once.

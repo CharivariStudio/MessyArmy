@@ -710,7 +710,10 @@ internal sealed partial class SimContent
         var scope = effect.Scope;
         var sources = kind == EffectKind.AddTraits ? new Entity[traits.Length] : [];
         for (var i = 0; i < sources.Length; i++)
+        {
             sources[i] = world.CreateEntity(SourcePath(traits[i])); // named for the Explorer: `(Stacks, famine_scar::source_0)`
+            world.NoteSparseTarget<Stacks>(sources[i]); // ahead of its first stack: a tick takes no memory of ours for it
+        }
         return new CompiledEffect(
             number,
             kind,

@@ -359,8 +359,15 @@ internal class SavedLayout
     /// <summary>Its fields, by offset.</summary>
     public IReadOnlyList<SavedField> Fields { get; }
 
-    /// <summary>True for a struct's list, the generator's; false for a component of words, whose list the data decides.</summary>
+    /// <summary>True for a struct's list, the generator's; false for a component of words, whose list the data decides, and for a list a save's header gave.</summary>
     public virtual bool Typed => false;
+
+    /// <summary>The component this lists, in <paramref name="world"/>.</summary>
+    /// <exception cref="InvalidOperationException">The list is a save's, read from a file: it names no component of a world.</exception>
+    internal virtual ulong IdIn(World world) =>
+        throw new InvalidOperationException(
+            $"{Name}'s list came from a save's header: it names no component of a world."
+        );
 
     /// <summary>A type's name in a save, its full name with <c>::</c>, as the generator writes it.</summary>
     public static string NameOf(Type type) =>
@@ -386,4 +393,22 @@ internal sealed class SavedLayout<T> : SavedLayout
 
     /// <inheritdoc/>
     public override bool Typed => true;
+
+    /// <inheritdoc/>
+    internal override ulong IdIn(World world) => world.Id<T>();
+}
+
+/// <summary>The list of a component of words: its bits' names are the data's (decision 391).</summary>
+internal sealed class SavedWordsLayout : SavedLayout
+{
+    private readonly WordsComponent _component;
+
+    /// <param name="name">Its name in a save.</param>
+    /// <param name="component">The component.</param>
+    /// <param name="fields">Its fields, by offset.</param>
+    public SavedWordsLayout(string name, WordsComponent component, IReadOnlyList<SavedField> fields)
+        : base(name, component.Kind, version: 1, component.Bytes, fields) => _component = component;
+
+    /// <inheritdoc/>
+    internal override ulong IdIn(World world) => _component.Id;
 }

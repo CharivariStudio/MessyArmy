@@ -90,6 +90,13 @@ public sealed class QueryBuilder
     public QueryBuilder With<T>(QueryVar var, Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(Term<T>(), 0, var.Index, access, Oper.And, (TermSource)source);
 
+    /// <summary>The component <paramref name="id"/>, on the rows themselves, read: for what walks every saved component by its list.</summary>
+    internal QueryBuilder WithId(ulong id) => Add(id, 0, Native.NoVar, Access.Read, Oper.And, TermSource.Self);
+
+    /// <summary>The pair (<paramref name="id"/>, <paramref name="var"/>), on the rows themselves, read: one match per value.</summary>
+    internal QueryBuilder WithId(ulong id, QueryVar var) =>
+        Add(id, 0, var.Index, Access.Read, Oper.And, TermSource.Self);
+
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
     public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(Term<T>(), 0, Native.NoVar, access, Oper.Optional, (TermSource)source);
@@ -256,6 +263,20 @@ public sealed class QueryBuilder
         var groupBy = _groupBy?.Entity.Id ?? 0;
         Status.Check(Native.QueryNew(_world.Handle, terms, groupBy, out var query), "Creating a query");
         return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0);
+    }
+
+    /// <summary>
+    /// Creates the query for one walk between two ticks: with no entity, so neither making it nor freeing it
+    /// touches an id (decision 383), and no cache, so the world keeps nothing up for it. Never grouped.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The query is grouped.</exception>
+    internal Query BuildTransient()
+    {
+        if (_groupBy is not null)
+            throw new InvalidOperationException("A query for one walk isn't grouped: Flecs keeps groups in a cache.");
+        var terms = _terms.ToArray();
+        Status.Check(Native.QueryNewTransient(_world.Handle, terms, out var query), "Creating a query");
+        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], false);
     }
 
     // A component a query may name: never a sparse one (decision 259), looked up on its entity.

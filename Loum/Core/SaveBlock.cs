@@ -17,6 +17,9 @@ internal static class SaveBlock
     /// <summary>The widest value, in bytes.</summary>
     internal const int MaxWidth = Native.SaveMaxWidth;
 
+    /// <summary>The fewest bytes a block takes: its header.</summary>
+    internal const long MinSize = Native.SaveMinBlock;
+
     /// <summary>The room a block of <paramref name="size"/> bytes takes at most, once compressed: always enough.</summary>
     internal static long CompressBound(long size)
     {
@@ -34,6 +37,16 @@ internal static class SaveBlock
         LoumNative.EnsureCompatible();
         Status.Check(Native.SaveCompress(source, width, target, out var written), "Compressing a save block");
         return written;
+    }
+
+    /// <summary>
+    /// What <see cref="Decompress"/> checks of a block first: of a form this writes, saying <paramref name="expected"/>
+    /// bytes. So a reader makes the memory for them only for a block that can fill it. A block that isn't one throws.
+    /// </summary>
+    internal static void Check(ReadOnlySpan<byte> block, long expected)
+    {
+        LoumNative.EnsureCompatible();
+        Status.Check(Native.SaveBlockCheck(block, expected), "Checking a save block");
     }
 
     /// <summary>

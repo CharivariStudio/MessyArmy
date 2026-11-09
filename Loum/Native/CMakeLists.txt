@@ -38,6 +38,7 @@ add_library(loum_test_sources OBJECT
   tests/check.cpp
   tests/allocations_tests.cpp
   tests/save_tests.cpp
+  tests/ecs_tests.cpp
   tests/profile_tests.cpp)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
@@ -253,6 +254,8 @@ elseif(UNIX AND NOT APPLE)
   # (src/allocations.cpp) serves our code and the static libstdc++, and nothing else in the
   # process, which keeps its own (a DLL gets this by itself: it exports only LOUM_API).
   target_link_options(loum_native PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
+  # A symbol missing from the link would otherwise still load, and fail only at its first call.
+  target_link_options(loum_native PRIVATE -Wl,--no-undefined)
   set_target_properties(loum_native PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map)
 endif()
 

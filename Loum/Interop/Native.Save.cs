@@ -29,6 +29,13 @@ internal static partial class Native
         out long written
     );
 
+    /// <summary>What decompressing the block <paramref name="source"/> checks first, that it says <paramref name="expected"/> bytes.</summary>
+    internal static LoumStatus SaveBlockCheck(ReadOnlySpan<byte> source, long expected) =>
+        loum_save_block_check(source, source.Length, expected);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_save_block_check(ReadOnlySpan<byte> source, long size, long expected);
+
     /// <summary>Decompresses the block <paramref name="source"/> into <paramref name="target"/>, whose size it must hold.</summary>
     internal static LoumStatus SaveDecompress(ReadOnlySpan<byte> source, Span<byte> target) =>
         loum_save_decompress(source, source.Length, target, target.Length);

@@ -99,8 +99,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   stops ticking;
   the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C. Every
   component shows field by field, every bitset by its bits' names, companions as
-  `factions::orc::companion`, stats as `stats::hunger::value`; in its query box, a name's colons
-  are escaped: `Loum\:\:Core\:\:SimId`). An entry's traits, its named traits as a tree and its `is` chain, each line with
+  `factions::orc::companion`, stats as `stats::hunger::value`, a zone as the int it holds, its
+  place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line

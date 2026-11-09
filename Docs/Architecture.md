@@ -1174,8 +1174,8 @@ back into C# everywhere.
   registered once as components are. A stream keeps two ticks of events and then drops them, so
   a reader sees each event once whether it runs after the publisher in the same tick or before it
   in the next: nothing misses an event because of system order. Events keep their publishing
-  order, the systems' order (decision 62), and within one of Loum's passes over rows they're sorted
-  by `SimId` (decision 402), so they're deterministic; a game's own system publishing per row sorts
+  order, the systems' order (decision 62), and a system reads what one of Loum's passes over rows published
+  by `SimId` (decisions 402 and 405), so they're deterministic; a game's own system publishing per row sorts
   first (D5). Buffers are reused: no allocation per tick, a mass event growing
   them once. The presentation adapter drains the kinds marked for presentation after `Step()`
   ("Output: events and the snapshot"), so a presenter starting an animation when a unit starts
@@ -5110,7 +5110,7 @@ back into C# everywhere.
   (s4), so such a system fails a test instead of diverging for a player. Set aside: saving row and table order (about 8
   bytes a unit, tied to Flecs' internal table order, lost when a data edit re-groups tables, and hiding every breach of
   the rule); sorting only in `EffectsSystem` and in what the checksum hashes (cheapest, but a game's natural reader of
-  the events still diverges silently, as our own test game's `Nesting` did).
+  the events still diverges silently, as our own test game's `Nesting` did). Decision 405 narrows when the sort runs.
 - **A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
   decision 401's column per target, on decision 394). Each target had a column of its own: 77 bytes in the header and at
   least 64 in blocks. With a header's limit of 16 MiB, a game pairing on more than about 216,000 targets played on, then
@@ -5165,6 +5165,70 @@ back into C# everywhere.
   doubles as it fills (`ecs_vec_append`), so a first stack in a page already made allocates when the holders cross a power of
   two, about 20 times over 1M holders, and no more past a remove, which keeps the room. The tests give it room first, so
   each says one thing, and `First_stacks_in_a_page_made_allocate_only_as_flecs_list_of_holders_doubles` pins the rest.
+- **Events are sorted only when something can depend on their order** (decided 2026-11-09, decision 405; #79's review;
+  narrows decision 402, whose guarantee stands: two states alike have one future). What's needed is the same result
+  whatever order units are visited in, and sorting is only one way there.
+  ```
+  ON THE UNIT ITSELF                ON SOMETHING SHARED (cap 100, value 95)
+
+  unit 3 ──► unit 3                 unit 3: +10 ──┐
+  unit 5 ──► unit 5                               ├──► faction stat
+                                    unit 5: -10 ──┘
+
+  Any order: same result            3 then 5:  95 → 100 (capped) → 90
+                                    5 then 3:  95 → 85 → 95
+  ```
+  So a pass over rows only publishes, with no scan and no sort. `EffectsSystem` keeps the events a hook answers, most
+  having none, and sorts those by `SimId` only when one of them aims at something shared, then fires them; a declared
+  event (`on_die`) is treated the same, by its subject's `SimId`. A hook on the unit itself never sorts, since nothing it
+  does reads another unit. A game's system gets what it reads sorted, on the first read of the tick, so natural code
+  (the first event makes its unit the leader) stays safe, and a stream nobody reads never sorts. A watcher reads in any
+  order (decision 406). A save writes and hashes each kind's events sorted, from a copy, so a capture still changes
+  nothing. Worst case, a famine with a shared hook: about 0.7 ms at 100,000 events. In Messy no zone hook aims at
+  something shared today, and orc's `on_die: add: { stat: combatant.attack, flat: 1, scope: faction }` waits for its event.
+  A reversed-rows test (s4) guards every "this can't matter". #79's radix sort stays: `Span.Sort` allocates or takes
+  about 6 times as long, and a search found no library clearly better for 32-byte structs by a 64-bit key, none of them
+  measured here. Set aside: every pass sorting (#79 as first built: up to 7 scans
+  a tick, and sorts nothing depended on); hooks that ignore order, amounts summed then clamped once and a `remove`
+  beating an `add` (no hook ever sorts, and a designer could predict it, but it changes decisions 250 and 347, so it can
+  come later as its own decision); and storage that would remove the need: rows kept sorted in each table (several
+  tables still give `4, 5, 6, 1, 2, 3`), one array by `SimId` outside Flecs (rewrites the stats core, with holes for
+  good, since a `SimId` is never reused), Flecs' `order_by` (it hides the sort, not measured), events in a bitmap by
+  `SimId` (15,625 words to scan per gauge at 1M units, even for 2 events).
+- **A reporter watches, and is no part of a save** (decided 2026-11-09, decision 406; s4 Q2; on decision 388). `run`
+  added its `Census` as a system, so a real save held `Messy.Cli.RunCommand+Census of Loum::Core::ZoneChanged: seen 42`:
+  a test or a Godot build without it couldn't load that file, and the checksum differed with and without a reporter.
+  `sim.Watch(setup => new Census(...))` runs after the tick's systems, read-only, with no random stream and no
+  publishing. It's in no save and no checksum, and after a load its readers start from there. Set aside: every build
+  adding the same reporters (a headless tool would carry Godot's) and ignoring saved readers with no match (a real
+  system removed by mistake would look the same).
+- **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
+  recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
+  sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
+  this catches it. After a data edit (s5a) values differ on purpose, so it's skipped. Set aside: tests only (what the
+  test data doesn't reach hits players silently) and a flag (players never have it on).
+- **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
+  settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
+  compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
+  machine's memory, and refuses with `TooLarge` at once; `save dump` gets the same check. A real save too big for the
+  machine gets the same clear refusal. A forged file asking for 20 GB on a 30 GB machine still passes and really uses
+  it. Set aside: a fixed limit (arbitrary for any game, and no protection on a small machine) and leaving it (a crafted
+  file crashing the game, since running out of memory inside Flecs isn't a refusal).
+- **A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
+  Q5; on decisions 62 and 402). `foreach (ref var nest in chunk.Nest) if (_random.Chance(10)) nest.Eggs++;` depends on
+  row order: with rows `[1, 5, 3, 4]`, then `[1, 3, 4, 5]` after a load, nest 3 gets the roll nest 5 had. `if
+  (_random.For(unit, tick).Chance(10)) nest.Eggs++;` needs no sort, and works in any row order and on any worker, as
+  Loum's own hooks already draw (decision 340). A plain draw inside a query's loop is a compile error. Set aside: a keyed
+  draw with no error (the continuation test catches a mistake only if its scenario reaches it) and neither (every game
+  sorting by hand, the natural code a silent bug).
+- **A game asks whether a reference is alive** (decided 2026-11-09, decision 410; s4 Q6; settles decision 400's open
+  point). Flecs removes a pair when its target dies, so `(Grudge, wolf 7)` goes by itself, but it can't clear a plain
+  `Entity` field in a struct: wolf 7 dies, and wolf 3's `Mate` still holds its handle, `Mate.IsNone` false on purpose. So
+  `world.IsAlive(beast.Mate)` is public, one native call, `Entity.None` reading as not alive. A handle reads as dead until
+  its id's generation comes round, after 65,536 reuses of that id (decision 400). Nothing removes a unit today, and
+  `on_die` waits for its event. Set aside: each game listening for deaths and clearing its own references (one missed
+  is a silent bug, and no such event exists yet) and keeping it internal until a game asks (a game couldn't write `if
+  (!alive) LookForMate();`).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

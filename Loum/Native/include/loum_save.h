@@ -64,7 +64,7 @@ LOUM_API LOUM_NODISCARD loum_status loum_save_hash(const void* data, int64_t siz
  * tell one apart without opening it. `out` is false for anything else: a folder, a device, nothing there, a path
  * holding a NUL, and on Windows a path past 260 characters, where .NET is to be asked instead, no opening waiting
  * there. A null `out`, a null `path` with a length, or a length below 0 is LOUM_BAD_ARGUMENT; bytes the platform can't
- * read as UTF-8 may be LOUM_FAILED. */
+ * read as UTF-8 may be LOUM_FAILED; the path's copy failing is LOUM_OUT_OF_MEMORY. */
 LOUM_API LOUM_NODISCARD loum_status loum_save_is_regular_file(const char* path, int32_t path_length, bool* out);
 
 /* Native memory behind a handle, so a capture's columns are never an array for the GC. `capacity`

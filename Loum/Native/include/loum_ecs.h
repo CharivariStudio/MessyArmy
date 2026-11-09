@@ -83,8 +83,10 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uin
  * only a bad world is an error. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_alive(loum_world world, uint64_t entity, bool* out);
 /* `out` is true when `entity` is a plain id, not 0, whose index Flecs issued and no live entity holds at that
- * generation: what a save calls a dead reference. False for a live one, for an id with flag bits, a pair's, and for
- * an index never issued: neither was ever an entity. */
+ * generation: what a save calls a dead reference. False for a live one, for an id with any bit past its index and
+ * generation, a pair's or a flag's among them, and for an index never issued: none was ever an entity. Flecs keeps
+ * only an index's current generation, so a generation it never reached reads as gone too: no handle Loum gave out
+ * holds one, and nothing else can tell. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_gone(loum_world world, uint64_t entity, bool* out);
 
 /* A prefab: a template that queries skip and spawns copy. `base` is the prefab it inherits from

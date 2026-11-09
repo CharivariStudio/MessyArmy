@@ -5,7 +5,7 @@ mods none
 compression blosc2 zstd 1 bitshuffle
 seed 1
 tick 82
-checksum 33a22bd563efa964
+checksum b18becf265334a87
 dead references 0
 keys 31
   #0 = beasts
@@ -237,15 +237,15 @@ event kind Loum::TestGame::Hatched v2, 24 bytes
   Zone: Zone at 12 for 4
   Where: Ref of Loum.TestGame.PlaceEntry at 16 for 4
 streams 2
-  Loum.TestGame.Nesting: block 15, word 12
+  Loum.TestGame.Nesting: block 0, word 6
   Loum.TestGame.Hatchery: block 0, word 0
 readers 6
   Loum.Core.EffectsSystem of Loum::Core::ZoneChanged: seen 6
   Loum.Core.EffectsSystem of Loum::Core::TemplateZoneChanged: seen 4
-  Loum.Core.EffectsSystem of Loum::TestGame::Hatched: seen 2
+  Loum.Core.EffectsSystem of Loum::TestGame::Hatched: seen 4
   Loum.TestGame.Nesting of Loum::Core::ZoneChanged: seen 6
-  Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 2
-  Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 2
+  Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 4
+  Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 4
 groups 7
   unit of prefab beasts.cub: 3 rows
     Loum::Scope::clan of companion clans.wolves
@@ -323,9 +323,9 @@ column Loum::Ecs::StatValue of key traits.calm.value: 3 rows
   unit 2: Value=5130
   unit 3: Value=5130
 column Loum::Ecs::StatValue of key traits.grit.value: 3 rows
-  unit 1: Value=2100
+  unit 1: Value=2200
   unit 2: Value=2100
-  unit 3: Value=2000
+  unit 3: Value=2100
 column Loum::Ecs::StatValue of key traits.pride.value: 1 rows
   companion clans.wolves: Value=500
 column Loum::Ecs::StatValue of key traits.wary.value: 3 rows
@@ -387,9 +387,9 @@ column Loum::TestGame::Banner: 2 rows
   prefab clans.bears: Color=3
   prefab clans.wolves: Color=7
 column Loum::TestGame::Nest: 3 rows
-  unit 1: Home=places.den Mate=unit 2 Eggs=11 Warm=false
-  unit 2: Home=places.den Mate=none Eggs=11 Warm=false
-  unit 3: Home=places.den Mate=none Eggs=8 Warm=false
+  unit 1: Home=places.den Mate=unit 2 Eggs=6 Warm=false
+  unit 2: Home=places.den Mate=none Eggs=10 Warm=false
+  unit 3: Home=places.den Mate=none Eggs=6 Warm=false
 column Loum::Traits: 3 rows
   unit 1: traits=[traits.brave, traits.edgy, traits.fed, traits.scarred, traits.steady, traits.uneasy, threshold traits.calm.value at_least 5000 margin 0, threshold traits.calm.value at_least 5000 margin 500, beasts.cub.on_enter_traits.uneasy add traits.grit.value flat, beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1, beasts.cub.on_enter_traits.uneasy add traits.grit.value percent, clans.on_enter_traits.serene add traits.grit.value flat]
   unit 2: traits=[traits.brave, traits.edgy, traits.fed, traits.scarred, traits.steady, traits.uneasy, threshold traits.calm.value at_least 5000 margin 0, threshold traits.calm.value at_least 5000 margin 500, beasts.cub.on_enter_traits.uneasy add traits.grit.value flat, beasts.cub.on_enter_traits.uneasy add traits.grit.value flat#1, beasts.cub.on_enter_traits.uneasy add traits.grit.value percent, clans.on_enter_traits.serene add traits.grit.value flat]
@@ -419,7 +419,7 @@ column Loum::WhileHolds: 3 rows
   unit 1: whiles=[beasts.cub when { stat: traits.calm.value, at_least: 5000 }, beasts.cub when { stat: traits.calm.value, at_least: 5000 }#1, beasts.cub when { stat: traits.calm.value, at_least: 5000, margin: 500 }, beasts.cub when { any: [{ has: traits.uneasy }, { is: clans.bears }] }, beasts.cub when { has: traits.uneasy, scope: clans.wolves }, beasts.cub when { min: traits.uneasy, max: traits.serene }, beasts.cub when [{ has: traits.uneasy }, { has: traits.howling, scope: clan }], clans when { is: clans.wolves }]
   unit 2: whiles=[beasts.cub when { stat: traits.calm.value, at_least: 5000 }, beasts.cub when { stat: traits.calm.value, at_least: 5000 }#1, beasts.cub when { stat: traits.calm.value, at_least: 5000, margin: 500 }, beasts.cub when { any: [{ has: traits.uneasy }, { is: clans.bears }] }, beasts.cub when { has: traits.uneasy, scope: clans.wolves }, beasts.cub when { min: traits.uneasy, max: traits.serene }, beasts.cub when [{ has: traits.uneasy }, { has: traits.howling, scope: clan }], clans when { is: clans.wolves }]
   unit 3: whiles=[beasts.cub when { stat: traits.calm.value, at_least: 5000 }, beasts.cub when { stat: traits.calm.value, at_least: 5000 }#1, beasts.cub when { stat: traits.calm.value, at_least: 5000, margin: 500 }, beasts.cub when { any: [{ has: traits.uneasy }, { is: clans.bears }] }, beasts.cub when { has: traits.uneasy, scope: clans.wolves }, beasts.cub when { min: traits.uneasy, max: traits.serene }, beasts.cub when [{ has: traits.uneasy }, { has: traits.howling, scope: clan }], clans when { is: clans.wolves }]
-events Loum::Core::EffectApplied: 0 rows, first 28, this tick's from 0
+events Loum::Core::EffectApplied: 0 rows, first 30, this tick's from 0
 events Loum::Core::TemplateZoneChanged: 0 rows, first 4, this tick's from 0
 events Loum::Core::ZoneChanged: 0 rows, first 6, this tick's from 0
-events Loum::TestGame::Hatched: 0 rows, first 2, this tick's from 0
+events Loum::TestGame::Hatched: 0 rows, first 4, this tick's from 0

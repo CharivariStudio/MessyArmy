@@ -738,8 +738,9 @@ auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> lo
 auto loum_ecs_is_gone(loum_world handle, std::uint64_t entity, bool* out) -> loum_status {
     return with_world(handle, [&](const ecs_world_t& world, const WorldState& /*state*/) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        // ecs_exists: Flecs issued its index once. An id it never issued was no entity, and is no dead one.
-        *out = entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && ecs_exists(&world, entity) &&
+        // Only an index and a generation: a bit past them, a flag's or one between, was never an entity's. ecs_exists:
+        // Flecs issued its index once. An id it never issued was no entity, and is no dead one.
+        *out = entity != 0 && (entity & ~(ECS_ENTITY_MASK | ECS_GENERATION_MASK)) == 0 && ecs_exists(&world, entity) &&
                !ecs_is_alive(&world, entity);
         return Status::ok;
     });

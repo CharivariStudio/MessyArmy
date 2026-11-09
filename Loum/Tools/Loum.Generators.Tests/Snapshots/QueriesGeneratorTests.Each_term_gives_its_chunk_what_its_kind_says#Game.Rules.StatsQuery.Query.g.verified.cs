@@ -88,7 +88,7 @@ readonly partial struct StatsQuery : global::System.IDisposable
         public global::Loum.Ecs.ReadOnlyBoundedSpan Food => __loumChunk.ReadStat(5);
 
         /// <summary>Speed: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(10);
+        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.ReadField<global::Game.Rules.Speed>(10);
 
         /// <summary>Whether this chunk has Morale.</summary>
         public bool HasMorale => __loumChunk.IsSet(11);

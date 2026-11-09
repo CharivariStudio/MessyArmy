@@ -22,7 +22,28 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 - **D2.** Never iterate a `Dictionary` or `HashSet` (`foreach`, `.Keys`, `.Values`, LINQ); lookups
   are fine. Iterate in a fixed order. *(analyzer, planned)*
 - **D3.** Randomness only from `SimRandom` named streams. No `System.Random`, `DateTime.Now`,
-  `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid`. *(analyzer, planned: BannedApiAnalyzers)*
+  `Stopwatch`, `Environment.TickCount`, `Guid.NewGuid`. *(analyzer, planned: BannedApiAnalyzers)* Inside a
+  query's loop a draw is keyed, `_random.For(unit, tick, Draws.Lay).Chance(10)`, made in the row's loop, its purpose a
+  `readonly` field the system declares once, a pair by both units with `.And(other)`, since rows come in another order
+  after a load (decisions 409 and 418); a pair is ordered, (A, B) drawing apart from (B, A), so a symmetric event, two
+  units becoming friends, orders its pair itself, by `SimId` say; and a `KeyedRandom` is passed only by `ref`, since a
+  copy draws the same words.
+  *(compiler: LOUM2004, in the loop, in local functions in it, in local functions, methods, getters, setters (by
+  `=`, `??=` or a deconstruction too), indexers, constructors, operators and conversions of the same file it runs, a key made outside the row's loop drawn from, passed
+  on by `ref`, aliased or ref-reassigned there, a key made once a chunk and looped over in a function of the same file
+  or a lambda given it, a purpose that isn't a `readonly` field, and
+  anywhere a stream's draw, or a same-file method drawing one or looping over a key it's given, taken as a delegate,
+  or a stream drawn in a lambda;
+  LOUM2005 for copies: a parameter not by `ref`, a `ref readonly` local, a variable set from another through a
+  condition, a switch, a `with`, a cast or a `ref` return, a return by value. Left to
+  review and to the continuation test, as LOUM2004 can't see them: a method in another file or another type, a
+  partial's other half among them; rows copied out of the loop, into a `List` say, and drawn over in a loop of their
+  own; a key made in an outer loop inside the row's, a pass over every row say, and drawn from per row in it; a key
+  stored in a field of a `ref struct` and drawn from there; a constructor's field initialisers, or a primary
+  constructor's; a user `Deconstruct`, and a conversion a compound assignment applies on its way; and, as reflection
+  is, `MemoryMarshal.GetReference` or `Unsafe.AsRef` writing through a read-only span or a `ref readonly`. A purpose
+  chosen at run time is refused by design. A query iterated by hand, `GetEnumerator` and `MoveNext`,
+  is refused by LOUM2002, and a `KeyedRandom` not made by `For`, `default` or `new`, throws on its first draw.)*
 - **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The exceptions are Loum's
   worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows,
   and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
@@ -52,8 +73,12 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   rule: the native-hardening tests call the raw ABI through `RawNative`. *(test:
   UnsafeSurfaceTests; analyzer, planned, for the imports' place)*
 - **A4.** `internal` by default; `public` only for what another assembly calls, and then as small
-  as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43). Only test
-  projects reference `Loum.TestSupport`, whose doors reach Loum's internals (decision 382). *(review)*
+  as small as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43), and only generated
+  code uses one: `QueryRegistration`, which would let a watcher build a query that writes by hand (decision 417),
+  among them. Only test projects reference `Loum.TestSupport`, whose doors reach Loum's internals (decision 382).
+  *(compiler: LOUM2006, a door used by code written by hand in a project the analyzers run on, the sim's and
+  the presenter's profiles; review elsewhere, `Messy/Cli`'s census among it, where a view's builder still refuses a
+  term that writes when run)*
 - **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
   services. *(compiler: `internal`)*
 

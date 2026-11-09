@@ -127,9 +127,6 @@ internal sealed class EffectsSystem : ISystem
     [NotSimState("scratch")]
     private readonly bool[] _owners; // by companion place: an owner below taking it, reached once
 
-    [NotSimState("scratch")]
-    private readonly uint[] _block = new uint[16];
-
     // S1: the tick's zone events a hook answers (decision 405), each pass's start among them:
     // meaningless between ticks, grown once, never per tick.
     [NotSimState("scratch")]
@@ -441,12 +438,17 @@ internal sealed class EffectsSystem : ISystem
             _effects.AsSpan().Clear();
     }
 
+    // A firing's purpose (decision 418): a unit's subject or a type's, so a SimId and an entry's key never share words.
+    private const ulong OnUnit = 1,
+        OnType = 2;
+
     // One effect on its subject (`place` its companion's for a type, -1 for a unit): its draws, then
     // the stat at its scope, published when it reached a holder; a traits' effect noted, for the end
     // of the pass (decision 347).
     private void Apply(CompiledEffect effect, Entity subject, SimId id, ulong key, int place, long tick)
     {
-        var draws = new Draws(_seed, effect.Line ^ (key * 0x9E3779B97F4A7C15UL), tick, _block);
+        // Decision 418: the line's key as the stream, the subject as the unit, its kind as the purpose.
+        var draws = new KeyedRandom(new DrawKey(_seed, effect.Line, place < 0 ? OnUnit : OnType, 0, key), tick);
         if (effect.Chance < 100 && !draws.Chance(effect.Chance))
             return;
         var amount = effect.Min == effect.Max ? effect.Min : draws.Range(effect.Min, effect.Max);
@@ -693,65 +695,6 @@ internal sealed class EffectsSystem : ISystem
                 return chain[k];
         }
         return -1;
-    }
-
-    /// <summary>
-    /// Lemire's method on one word (decision 340): its value in [0, <paramref name="range"/>), or
-    /// false when the word is one of the few that would bias it and the next must be read.
-    /// </summary>
-    internal static bool Scaled(uint word, uint range, out uint value)
-    {
-        var m = (ulong)word * range;
-        value = (uint)(m >> 32);
-        var low = (uint)m;
-        return low >= range || low >= unchecked(0u - range) % range;
-    }
-
-    /// <summary>A firing's draws (decision 340): the words of its blocks, read in order, each draw unbiased.</summary>
-    private ref struct Draws
-    {
-        private const int Blocks = 4; // a firing's room: 64 words
-        private readonly ulong _seed;
-        private readonly ulong _stream;
-        private readonly ulong _first;
-        private readonly Span<uint> _words;
-        private int _next;
-
-        public Draws(ulong seed, ulong stream, long tick, Span<uint> words)
-        {
-            _seed = seed;
-            _stream = stream;
-            _first = (ulong)tick * Blocks;
-            _words = words;
-            _next = 0;
-        }
-
-        private uint Next()
-        {
-            if (_next % 16 == 0)
-            {
-                if (_next == Blocks * 16)
-                    throw new InvalidOperationException("A firing drew past its blocks.");
-                SimRandom.Block(_seed, _stream, _first + (ulong)(_next / 16), _words);
-            }
-            return _words[_next++ % 16];
-        }
-
-        // A value in [0, range) with no bias, a word refused now and then.
-        private ulong Below(ulong range)
-        {
-            if (range <= 1)
-                return 0;
-            if (range > uint.MaxValue)
-                return (((ulong)Next() << 32) | Next()) % range; // past 2^32 sim units: no stat's range
-            uint value;
-            while (!Scaled(Next(), (uint)range, out value)) { }
-            return value;
-        }
-
-        public bool Chance(long percent) => percent >= 100 || (percent > 0 && (long)Below(100) < percent);
-
-        public long Range(long min, long max) => min + (long)Below((ulong)(max - min) + 1);
     }
 
     // A declared event's reader (decision 342), made through the event's struct with no reflection.

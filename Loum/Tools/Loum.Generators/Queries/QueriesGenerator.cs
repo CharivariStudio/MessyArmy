@@ -479,49 +479,66 @@ public sealed class QueriesGenerator : IIncrementalGenerator
         Add("    }");
         Add("");
 
-        // Build: its parameters are the public names, world and the fixed targets.
-        Add(
-            "    /// <summary>Builds this query in <paramref name=\"world\"/>, once, when its system is made.</summary>"
-        );
-        var parameters = string.Join(
-            ", ",
-            new[] { $"{Ecs}World world" }.Concat(fixedTargets.Select(t => $"{Ecs}Entity {Camel(t)}"))
-        );
-        Add($"    public static {query.Name} Build({parameters})");
-        Add("    {");
-        Add($"        var __loumBuilder = {Ecs}QueryRegistration.Start(world);");
-        foreach (var variable in variables)
-            Add($"        var {Var(variable)} = __loumBuilder.Var();");
-        foreach (var term in terms)
+        // Build: its parameters are the public names, world and the fixed targets. A query that writes nothing builds
+        // from a read-only view too (decision 417), so a watcher can, and one that writes can't.
+        void Build(string type, string name, bool readOnly, string summary)
         {
-            if (term.Stat)
+            Add($"    /// <summary>{summary}</summary>");
+            var parameters = string.Join(
+                ", ",
+                new[] { $"{type} {name}" }.Concat(fixedTargets.Select(t => $"{Ecs}Entity {Camel(t)}"))
+            );
+            Add($"    public static {query.Name} Build({parameters})");
+            Add("    {");
+            Add($"        var __loumBuilder = {Ecs}QueryRegistration.Start({name});");
+            foreach (var variable in variables)
+                Add($"        var {Var(variable)} = __loumBuilder.Var();");
+            foreach (var term in terms)
             {
-                var statTarget = term.Target == TargetKind.Variable ? Var(term.TargetName) : Camel(term.TargetName);
-                var statAccess = term.Op == Op.Write ? "ReadWrite" : "Read";
-                Add($"        __loumBuilder.Stat({statTarget}, {Ecs}Access.{statAccess});");
-                continue;
-            }
+                if (term.Stat)
+                {
+                    var statTarget = term.Target == TargetKind.Variable ? Var(term.TargetName) : Camel(term.TargetName);
+                    var statAccess = term.Op == Op.Write ? "ReadWrite" : "Read";
+                    Add($"        __loumBuilder.Stat({statTarget}, {Ecs}Access.{statAccess});");
+                    continue;
+                }
 
-            var method = term.Op switch
-            {
-                Op.Without => "Without",
-                _ when term.Optional => "Optional",
-                _ => "With",
-            };
-            var arguments = new List<string>();
-            if (term.Target == TargetKind.Variable)
-                arguments.Add(Var(term.TargetName));
-            if (term.Target == TargetKind.Fixed)
-                arguments.Add(Camel(term.TargetName));
-            if (term.Op is Op.Read)
-                arguments.Add($"{Ecs}Access.Read");
-            if (term.Op is Op.Write)
-                arguments.Add($"{Ecs}Access.ReadWrite"); // a Span is read and written
-            Add($"        __loumBuilder.{method}<{term.Component}>({string.Join(", ", arguments)});");
+                var method = term.Op switch
+                {
+                    Op.Without => "Without",
+                    _ when term.Optional => "Optional",
+                    _ => "With",
+                };
+                var arguments = new List<string>();
+                if (term.Target == TargetKind.Variable)
+                    arguments.Add(Var(term.TargetName));
+                if (term.Target == TargetKind.Fixed)
+                    arguments.Add(Camel(term.TargetName));
+                if (term.Op is Op.Read || (term.Op is Op.With && readOnly)) // a tag read, as a view's builder takes it
+                    arguments.Add($"{Ecs}Access.Read");
+                if (term.Op is Op.Write)
+                    arguments.Add($"{Ecs}Access.ReadWrite"); // a Span is read and written
+                Add($"        __loumBuilder.{method}<{term.Component}>({string.Join(", ", arguments)});");
+            }
+            Add($"        return new {query.Name}(__loumBuilder.Build(){varFields});");
+            Add("    }");
+            Add("");
         }
-        Add($"        return new {query.Name}(__loumBuilder.Build(){varFields});");
-        Add("    }");
-        Add("");
+        Build(
+            $"{Ecs}World",
+            "world",
+            readOnly: false,
+            "Builds this query in <paramref name=\"world\"/>, once, when its system is made."
+        );
+        if (terms.All(term => term.Op != Op.Write))
+        {
+            Build(
+                $"{Ecs}WorldView",
+                "view",
+                readOnly: true,
+                "Builds this query, which writes nothing, in <paramref name=\"view\"/>'s world (decision 417), once, when its watcher is made."
+            );
+        }
         Add(
             $"    private {Ecs}Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException("
         );
@@ -628,7 +645,7 @@ public sealed class QueriesGenerator : IIncrementalGenerator
             {
                 Add($"        /// <summary>{term.ComponentName}: one per row, read only.</summary>");
                 Add(
-                    $"        public global::System.ReadOnlySpan<{term.Component}> {property} => __loumChunk.Field<{term.Component}>({i});"
+                    $"        public global::System.ReadOnlySpan<{term.Component}> {property} => __loumChunk.ReadField<{term.Component}>({i});"
                 );
             }
         }

@@ -3,6 +3,10 @@ using Loum.Tests.Support;
 
 namespace Loum.Tests.Ecs;
 
+// Every unit's SimId: a query with no variable, whose loop Flecs serves from its cache.
+[Read<Loum.Core.SimId>]
+internal readonly partial struct UnitIdsQuery;
+
 /// <summary>
 /// What a system does every tick allocates nothing, managed or native (C# rule X5, C++ rule A1,
 /// decisions 49 and 51): a generated query's loop with its writes, reads and writes of existing values,
@@ -1045,6 +1049,110 @@ public class AllocationTests
         sim.Step();
 
         AllocationGuard.AssertNone(sim.Step, times: 100);
+    }
+
+    // A gauge over a decaying stat: calm loses 5 a tick, so on tick 241 every sage leaves serene.
+    private static Loum.Authoring.GameData GaugeData() =>
+        Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } } } }
+            traits:
+              types:
+                calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+            """
+        );
+
+    // Decision 406: a watcher reading the tick's zone changes and every unit's stats, after the tick.
+    private sealed class Watcher(Loum.Core.WatchSetup setup) : Loum.Core.IWatcher
+    {
+        private readonly Loum.Core.WatchReader<Loum.Core.ZoneChanged> _changes = setup.Events<Loum.Core.ZoneChanged>();
+        private readonly Loum.Core.WatchReader<Loum.Core.ZoneChanged> _sorted = setup.Events<Loum.Core.ZoneChanged>();
+        private readonly UnitIdsQuery _units = UnitIdsQuery.Build(setup.View);
+
+        public long Changes { get; private set; }
+
+        public long Sum { get; private set; }
+
+        public long Sorted { get; private set; }
+
+        public void Watch(in Loum.Core.Tick tick)
+        {
+            Changes += _changes.Read().Length;
+            Sorted += _sorted.ReadSorted().Length; // its copy grown on the first tick with changes, not every tick
+            foreach (var chunk in _units)
+            {
+                foreach (var id in chunk.SimId)
+                    Sum += id.Value;
+            }
+        }
+    }
+
+    [Fact]
+    public void A_watchers_tick_allocates_nothing()
+    {
+        var data = GaugeData();
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+        );
+        Watcher? watcher = null;
+        sim.Watch(setup => watcher = new Watcher(setup));
+        for (var tick = 0; tick < 235; tick++)
+            sim.Step(); // the first tick places every unit, growing the events once: not every tick's work
+
+        // On tick 241 every sage leaves serene: the watcher reads the 1 000 changes.
+        var before = watcher!.Changes;
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        Assert.True(watcher.Changes - before >= 1_000);
+        Assert.Equal(watcher.Changes, watcher.Sorted);
+    }
+
+    // Decision 409: a draw per row, keyed by its unit and the tick.
+    private sealed class KeyedDrawer(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
+    {
+        private static readonly Loum.Core.DrawPurpose Roll = Loum.Core.DrawPurpose.Of("roll");
+        private readonly Loum.Core.SimRandom _random = setup.Random;
+        private readonly UnitIdsQuery _units = UnitIdsQuery.Build(setup.World);
+
+        public long Drawn { get; private set; }
+
+        public void Run(in Loum.Core.Tick tick)
+        {
+            foreach (var chunk in _units)
+            {
+                var ids = chunk.SimId;
+                for (var row = 0; row < ids.Length; row++)
+                {
+                    var draws = _random.For(ids[row], tick, Roll);
+                    for (var i = 0; i < 40; i++) // past s4a's 64 words, a block read every 16
+                        Drawn += draws.Next(6) + draws.Range(1, 1L << 40) + (draws.Chance(10) ? 1 : 0);
+                    Drawn += _random.For(ids[row], tick, Roll).And(ids[0]).Next(6); // a pair
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_keyed_draw_per_row_allocates_nothing()
+    {
+        var data = GaugeData();
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+        );
+        KeyedDrawer? drawer = null;
+        sim.Add(setup => drawer = new KeyedDrawer(setup));
+        sim.Step();
+
+        AllocationGuard.AssertNone(sim.Step, times: 50);
+        Assert.NotEqual(0, drawer!.Drawn);
     }
 
     private sealed class ZoneReader(Loum.Core.SystemSetup setup) : Loum.Core.ISystem

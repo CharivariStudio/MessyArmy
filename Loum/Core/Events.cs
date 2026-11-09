@@ -319,6 +319,30 @@ internal sealed class Events<T> : ITicked, ISavedEvents
         return _events.AsSpan(start, _count - start);
     }
 
+    /// <summary>
+    /// The events from <paramref name="seen"/> on as a read gives them, each pass sorted (decision 405), but sorted in
+    /// <paramref name="copy"/>, grown as needed: the stream stays as published and no sort is counted, what a watcher
+    /// asks (decision 406). A stream with no order gives its own events.
+    /// </summary>
+    internal ReadOnlySpan<T> SortedCopyFrom(long seen, ref T[] copy)
+    {
+        var events = From(seen);
+        if (_order is null || _sortedPasses == _passCount)
+            return events;
+        if (copy.Length < events.Length)
+            copy = new T[Math.Max(events.Length, copy.Length * 2)];
+        var sorted = copy.AsSpan(0, events.Length);
+        events.CopyTo(sorted);
+        var start = _first + _count - events.Length;
+        for (var p = _sortedPasses; p < _passCount; p++)
+        {
+            var pass = _passes[p];
+            if (pass.From >= start && pass.To - pass.From >= 2) // a reader stops only between passes
+                _order.Sort(sorted.Slice((int)(pass.From - start), (int)(pass.To - pass.From)), ref _sorting);
+        }
+        return sorted;
+    }
+
     /// <summary>The passes from <paramref name="seen"/> on: a reader stops only between passes.</summary>
     internal ReadOnlySpan<EventPass> PassesFrom(long seen)
     {

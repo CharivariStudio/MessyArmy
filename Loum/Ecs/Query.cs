@@ -58,6 +58,7 @@ public sealed class QueryBuilder
     private readonly List<int> _words = []; // each term's size in words, 0 for a typed one
     private int _vars;
     private Relationship? _groupBy; // decision 256: the relationship the tables are grouped by
+    private readonly bool _readOnly; // decision 417: a view's, every term read or excluded
 
     // Where a term's value comes from: a caller names Default or Self (Source); a term read up a
     // relationship gets Up from its own overload, which carries the relationship.
@@ -68,7 +69,11 @@ public sealed class QueryBuilder
         Up = Native.SourceUp,
     }
 
-    internal QueryBuilder(World world) => _world = world;
+    internal QueryBuilder(World world, bool readOnly = false)
+    {
+        _world = world;
+        _readOnly = readOnly;
+    }
 
     /// <summary>A new variable for this query.</summary>
     public QueryVar Var()
@@ -262,7 +267,10 @@ public sealed class QueryBuilder
         var terms = _terms.ToArray();
         var groupBy = _groupBy?.Entity.Id ?? 0;
         Status.Check(Native.QueryNew(_world.Handle, terms, groupBy, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0);
+        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], groupBy != 0)
+        {
+            ReadOnly = _readOnly,
+        };
     }
 
     /// <summary>
@@ -276,7 +284,10 @@ public sealed class QueryBuilder
             throw new InvalidOperationException("A query for one walk isn't grouped: Flecs keeps groups in a cache.");
         var terms = _terms.ToArray();
         Status.Check(Native.QueryNewTransient(_world.Handle, terms, out var query), "Creating a query");
-        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], false);
+        return new Query(_world, query, Array.ConvertAll(terms, term => term.First), [.. _words], false)
+        {
+            ReadOnly = _readOnly,
+        };
     }
 
     // A component a query may name: never a sparse one (decision 259), looked up on its entity.
@@ -306,6 +317,12 @@ public sealed class QueryBuilder
     {
         if (_terms.Count == Native.MaxTerms)
             throw new InvalidOperationException($"A query has at most {Native.MaxTerms} terms.");
+        if (_readOnly && oper != Oper.Not && access != Access.Read)
+        {
+            throw new InvalidOperationException(
+                "A query built from a WorldView reads only (decision 417): build one that writes from the World."
+            );
+        }
         _terms.Add(
             new LoumTerm
             {
@@ -378,6 +395,9 @@ public sealed class Query : IDisposable
 
     /// <summary>Whether the query was built with <see cref="QueryBuilder.GroupBy"/>.</summary>
     internal bool Grouped { get; }
+
+    /// <summary>Built from a <see cref="WorldView"/> (decision 417): its chunks give read-only spans only.</summary>
+    internal bool ReadOnly { get; init; }
 
     /// <summary>The loop: one chunk per table (and per value of the variables).</summary>
     public Enumerator GetEnumerator() => new(this);
@@ -637,6 +657,28 @@ public sealed class Query : IDisposable
         public Span<T> Field<T>(int term)
             where T : unmanaged
         {
+            RefuseIfReadOnly();
+            return Column<T>(term);
+        }
+
+        /// <summary>Term <paramref name="term"/>'s values, read only, as <see cref="Field{T}"/>: what a read term gives.</summary>
+        public ReadOnlySpan<T> ReadField<T>(int term)
+            where T : unmanaged => Column<T>(term);
+
+        // A query built from a view (decision 417) hands out nothing writable.
+        private void RefuseIfReadOnly()
+        {
+            if (Owner.ReadOnly)
+            {
+                throw new InvalidOperationException(
+                    "A query built from a WorldView reads only (decision 417): read its terms with ReadField and ReadStat."
+                );
+            }
+        }
+
+        private Span<T> Column<T>(int term)
+            where T : unmanaged
+        {
             Check<T>(term);
             if (!IsSet(term))
                 return default;
@@ -676,14 +718,17 @@ public sealed class Query : IDisposable
         /// (<see cref="QueryBuilder.Stat(QueryVar, Access)"/>), written in place. For generated code.
         /// </summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
-        public BoundedSpan Stat(int first) =>
-            new(
+        public BoundedSpan Stat(int first)
+        {
+            RefuseIfReadOnly();
+            return new(
                 Ints<StatValue>(first),
                 Ints<StatMin>(first + 1),
                 Ints<StatMax>(first + 2),
                 Ints<StatFlat>(first + 3),
                 Ints<StatPercent>(first + 4)
             );
+        }
 
         /// <summary>The stat whose five terms start at <paramref name="first"/>, read only. For generated code.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
@@ -796,9 +841,20 @@ public sealed class Query : IDisposable
 public static class QueryRegistration
 {
     /// <summary>A builder for a query of <paramref name="world"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public static QueryBuilder Start(World world)
     {
         ArgumentNullException.ThrowIfNull(world);
         return world.Query();
+    }
+
+    /// <summary>A builder for a read-only query of <paramref name="view"/>'s world (decision 417): a term that writes throws.</summary>
+    /// <exception cref="InvalidOperationException">The view's watcher is made: its queries are built in its factory.</exception>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static QueryBuilder Start(WorldView view)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        view.CheckBuilding();
+        return new QueryBuilder(view.World, readOnly: true);
     }
 }

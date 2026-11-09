@@ -31,7 +31,7 @@ internal readonly partial struct UnitsQuery;
 
 /// <summary>
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
-/// of each stat's average every few ticks, read by a census system added with <c>sim.Add</c>.
+/// of each stat's average every few ticks, read by a census watching the sim, added with <c>sim.Watch</c> (decision 406): no save holds it.
 /// </summary>
 internal static class RunCommand
 {
@@ -99,9 +99,9 @@ internal static class RunCommand
             .AsValueEnumerable()
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
         var shown = Shown(data, picks, options.Template);
-        sim.Add(setup => census = new Census(setup, data, Stats(data), units, shown, options, output));
+        sim.Watch(setup => census = new Census(setup, data, Stats(data), units, shown, options, output));
         // Refused by what the census looks for, so the two can't disagree.
-        if (options.Unit is { } unit && census!.Unit is null) // !: Add ran the factory
+        if (options.Unit is { } unit && census!.Unit is null) // !: Watch ran the factory
         {
             output.WriteLine($"There's no unit {unit}: the start spawns units 1 to {units}.");
             return 1;
@@ -133,9 +133,8 @@ internal static class RunCommand
         if (options.Explorer is { } port && !Serve(sim, port, options.StatsClock ?? ExplorerClock.Wall, output))
             return 1;
         var clock = Stopwatch.StartNew();
-        census!.WriteHeader(); // !: Add ran the factory
-        // The census reads at the start of each tick what the ticks before left: one step more
-        // than the ticks asked for, so the last row is after the last of them.
+        census!.WriteHeader(); // !: Watch ran the factory
+        census.WriteRow(0); // the start; each tick's row after it, as the census watches it end
         IReadOnlyList<TraitLine>? traits = null,
             templateTraits = null;
         SaveData? taken = null;
@@ -148,14 +147,14 @@ internal static class RunCommand
                 if (!TryBeginSave(capture ?? sim.Capture, options.SaveTo!, output, out taken, out saving))
                     return 1;
             }
-            // Decisions 178 and 243: the unit's and template's traits as the last row shows the sim,
-            // after the ticks asked for and before the step that writes that row; written after it.
+            // Decisions 178 and 243: the unit's and template's traits after the ticks asked for, as the last row,
+            // written by the last tick's watching, shows the sim; written after the table.
             if (step == options.Ticks && census.Unit is { } entity)
                 traits = sim.TraitsOf(entity);
             if (step == options.Ticks && template is not null)
                 templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
-            if (stop.IsCancellationRequested)
-                break; // Ctrl+C: stopped after the tick that ran
+            if (step == options.Ticks || stop.IsCancellationRequested)
+                break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
             if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
                 break;
             sim.Step();
@@ -469,7 +468,7 @@ internal static class RunCommand
     /// <c>--events</c>, each zone change as it's read, units' and templates', then each effect a
     /// hook applied (decision 248), with the amount it added.
     /// </summary>
-    internal sealed class Census : ISystem
+    internal sealed class Census : IWatcher
     {
         private const int Width = 10;
 
@@ -481,19 +480,18 @@ internal static class RunCommand
         private readonly (string Name, string Gauge, string[] Zones, Entity Template, AverageQuery Query)[] _averages;
         private readonly Dictionary<Entity, string> _templates; // each companion's entry, `factions.skeleton`; looked up only
         private readonly UnitsQuery _units;
-        private readonly EventReader<ZoneChanged> _changes;
-        private readonly EventReader<TemplateZoneChanged> _averageChanges;
-        private readonly EventReader<EffectApplied> _effects;
-        private readonly SystemSetup _setup; // each effect's text, each companion's name
+        private readonly WatchReader<ZoneChanged> _changes;
+        private readonly WatchReader<TemplateZoneChanged> _averageChanges;
+        private readonly WatchReader<EffectApplied> _effects;
+        private readonly WatchSetup _setup; // each effect's text, each companion's name
         private readonly long _every;
         private readonly long _last;
         private readonly bool _events;
 
-        // S1: the command's console, not sim state: the census only reads the sim and writes out.
         private readonly TextWriter _output;
 
         public Census(
-            SystemSetup setup,
+            WatchSetup setup,
             GameData data,
             (string Name, TraitKey<StatData> Key)[] stats,
             long units,
@@ -508,7 +506,7 @@ internal static class RunCommand
                     (
                         stat.Name,
                         Math.Max(Width, stat.Name.Length + 1), // a stat's name, `happiness.value`, may pass the width
-                        StatQuery.Build(setup.World, stat: setup.KeyOf(stat.Key))
+                        StatQuery.Build(setup.View, stat: setup.KeyOf(stat.Key))
                     )
                 )
                 .ToArray();
@@ -531,7 +529,7 @@ internal static class RunCommand
                         name,
                         zones,
                         Math.Max(widest, ZonesTitle(name).Length),
-                        ZoneQuery.Build(setup.World, gauge: setup.GaugeOf(id))
+                        ZoneQuery.Build(setup.View, gauge: setup.GaugeOf(id))
                     );
                 })
                 .ToArray();
@@ -541,7 +539,7 @@ internal static class RunCommand
             var averages = new List<(string Entry, string Path, string[] Zones, Entity Template, AverageQuery Query)>();
             foreach (var id in data.Gauges)
             {
-                var query = AverageQuery.Build(setup.World, gauge: setup.GaugeOf(id));
+                var query = AverageQuery.Build(setup.View, gauge: setup.GaugeOf(id));
                 var path = data.Key(id); // `happiness.value`
                 var zones = Zones(data, id);
                 foreach (var chunk in query)
@@ -564,7 +562,7 @@ internal static class RunCommand
                     .Select((a, i) => (names[i], a.Path, a.Zones, a.Template, a.Query))
                     .OrderBy(static a => a.Item1, StringComparer.Ordinal),
             ];
-            _units = UnitsQuery.Build(setup.World);
+            _units = UnitsQuery.Build(setup.View);
             // The start's units are spawned before any tick: the one `--unit` names is found now.
             foreach (var chunk in _units)
             {
@@ -641,11 +639,11 @@ internal static class RunCommand
                     + Math.Max("no units".Length, average.Zones.AsValueEnumerable().Max(static z => z.Length))
             );
 
-        public void Run(in Tick tick)
+        public void Watch(in Tick tick)
         {
-            var elapsed = tick.Number - 1; // what the ticks before this one left
+            var elapsed = tick.Number; // what this tick left
             // X5: a command's report, not a game's tick: it allocates its lines.
-            var changes = _changes.Read(); // the last tick's: read every tick, so none is left for later
+            var changes = _events ? _changes.ReadSorted() : _changes.Read(); // this tick's, as a system reads them: every tick, so none is left
             if (_events)
             {
                 foreach (var change in changes)
@@ -661,7 +659,7 @@ internal static class RunCommand
                     );
                 }
             }
-            var averageChanges = _averageChanges.Read(); // read every tick, as the units'
+            var averageChanges = _events ? _averageChanges.ReadSorted() : _averageChanges.Read(); // as the units'
             if (_events)
             {
                 foreach (var change in averageChanges)
@@ -679,7 +677,7 @@ internal static class RunCommand
                     );
                 }
             }
-            var effects = _effects.Read(); // decision 248: what the tick's hooks did, after its zone changes
+            var effects = _events ? _effects.ReadSorted() : _effects.Read(); // decision 248: what the tick's hooks did, after its zone changes
             if (_events)
             {
                 foreach (var effect in effects)
@@ -700,8 +698,13 @@ internal static class RunCommand
                     );
                 }
             }
-            if (elapsed % _every != 0 && elapsed != _last)
-                return;
+            if (elapsed % _every == 0 || elapsed == _last)
+                WriteRow(elapsed);
+        }
+
+        /// <summary>The row of the sim as it stands, after <paramref name="elapsed"/> ticks.</summary>
+        public void WriteRow(long elapsed)
+        {
             var units = 0;
             foreach (var chunk in _units)
                 units += chunk.Count;

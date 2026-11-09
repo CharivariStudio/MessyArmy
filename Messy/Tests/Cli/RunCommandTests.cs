@@ -53,6 +53,8 @@ public sealed class RunCommandTests
             using var dump = new StringWriter();
             Assert.Equal(0, Loum.Core.SaveCommand.Run(["dump", path], dump, TextWriter.Null));
             Assert.Contains("tick 20", dump.ToString(), StringComparison.Ordinal);
+            // Decision 406: the census watches, so the save holds no stream or reader of it.
+            Assert.DoesNotContain("Census", dump.ToString(), StringComparison.Ordinal);
         }
         finally
         {

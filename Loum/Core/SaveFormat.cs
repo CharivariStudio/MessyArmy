@@ -9,7 +9,7 @@ namespace Loum.Core;
 /// <summary>Why a file can't be read as a save: a typed value, for the presenter to translate (decision 383).</summary>
 public enum SaveRefusal
 {
-    /// <summary>The file can't be opened or read: it isn't a regular file, or a block asks more memory than there is.</summary>
+    /// <summary>The file can't be opened or read: it isn't a regular file, or the system refuses it.</summary>
     Unreadable = 1,
 
     /// <summary>The file doesn't start as a save does.</summary>
@@ -32,6 +32,12 @@ public enum SaveRefusal
 
     /// <summary>A block doesn't decompress, or what it holds isn't what the header says.</summary>
     BlockCorrupt,
+
+    /// <summary>
+    /// Its rows hold more than this machine's memory (decision 408), refused before anything is read or built; or reading
+    /// it ran out of memory: the machine lacks it, whatever the file is.
+    /// </summary>
+    TooLarge,
 }
 
 /// <summary>What a save's group of rows is (decisions 392 and 394).</summary>
@@ -758,8 +764,9 @@ internal static class SaveFormat
             for (var f = 0; f < fields.Length; f++)
             {
                 fields[f] = ReadField(ref r, name, size, lists, keys);
-                // By offset, none over another, as every list is: otherwise one byte can read a thousand ways, and a
-                // bit field scans the whole row for each, printing nothing, so a small file takes a dump minutes.
+                // By offset, none over another, as every list is: otherwise one byte can read a thousand ways, a
+                // thousand fields each printing it. One bit field as wide as its row is still allowed, and a dump
+                // skips its zeros a word at a time (SaveDump.WriteBits), so its cost goes by the row's bytes.
                 if (fields[f].Offset < covered)
                     throw new SaveCorruptException($"{name}.{fields[f].Name} at {fields[f].Offset}, under {covered}.");
                 covered = fields[f].Offset + fields[f].Width;
@@ -856,6 +863,13 @@ internal static class SaveFormat
                 throw new SaveCorruptException($"Component {column.Component} of {h.Components.Count}.");
             Cell(column.Target);
             var size = h.Components[column.Component].Size;
+            // A load puts a sparse component's values apart from the tables, and a table's in them: the mark says which.
+            if (column.Sparse != (h.Components[column.Component].Kind == ComponentKind.Sparse))
+            {
+                throw new SaveCorruptException(
+                    $"Column {c}, sparse {column.Sparse}, of component {column.Component} marked {h.Components[column.Component].Kind}."
+                );
+            }
             if (column.Rows < 0 || column.Rows > int.MaxValue || (!column.Sparse && column.Rows != counted[c]))
                 throw new SaveCorruptException($"Column {c} says {column.Rows} rows, its groups {counted[c]}.");
             if (column.Sparse)
@@ -1252,12 +1266,16 @@ internal sealed class SaveFile : IDisposable
     public static SaveRefusal? ReadHead(string path, out SaveHeader? header)
     {
         header = null;
-        if (!SaveBlock.IsRegularFile(path))
-            return SaveRefusal.Unreadable;
         try
         {
+            if (!SaveBlock.IsRegularFile(path))
+                return SaveRefusal.Unreadable;
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             return ReadHead(file, out header, out _);
+        }
+        catch (OutOfMemoryException) // a header's lists, or a path's native copy (InsufficientMemoryException)
+        {
+            return SaveRefusal.TooLarge;
         }
         catch (Exception error) when (CantBeOpened(error))
         {
@@ -1269,11 +1287,11 @@ internal sealed class SaveFile : IDisposable
     public static SaveRefusal? Open(string path, out SaveFile? opened)
     {
         opened = null;
-        if (!SaveBlock.IsRegularFile(path))
-            return SaveRefusal.Unreadable;
         FileStream? file = null;
         try
         {
+            if (!SaveBlock.IsRegularFile(path))
+                return SaveRefusal.Unreadable;
             file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var refusal = ReadHead(file, out var header, out var valuesStart);
             if (refusal is not null)
@@ -1284,6 +1302,11 @@ internal sealed class SaveFile : IDisposable
             opened = new SaveFile(file, header!, valuesStart); // !: no refusal, a header
             return null;
         }
+        catch (OutOfMemoryException) // as above
+        {
+            file?.Dispose();
+            return SaveRefusal.TooLarge;
+        }
         catch (Exception error) when (CantBeOpened(error))
         {
             file?.Dispose();
@@ -1291,7 +1314,8 @@ internal sealed class SaveFile : IDisposable
         }
     }
 
-    // All opening what is a regular file can fail with: gone or locked since, or a path .NET won't take.
+    // All opening what is a regular file can fail with: gone or locked since, or a path .NET won't take. Memory
+    // running out is the machine's, not the file's: TooLarge.
     private static bool CantBeOpened(Exception error) =>
         error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
@@ -1311,6 +1335,42 @@ internal sealed class SaveFile : IDisposable
         file.ReadExactly(head, prefix.Length, head.Length - prefix.Length);
         valuesStart = head.Length;
         return SaveFormat.Parse(head, length, out header);
+    }
+
+    /// <summary>
+    /// Whether what its rows hold fits in this machine's memory (decision 408), from the header alone, before any
+    /// block is read: <see cref="SaveRefusal.TooLarge"/> or null. A file of a few kilobytes can say billions of rows
+    /// of zeros, valid compressed data; refused here, it can't make a load or a dump run out of memory midway.
+    /// </summary>
+    public SaveRefusal? CheckSize() => Fits(Header, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
+    /// <summary>
+    /// <see cref="CheckSize"/> against <paramref name="memory"/> bytes: what every block holds once decompressed, the
+    /// least a load or a dump needs, compared with it. .NET's figure for the machine is its physical memory, or a
+    /// container's or a heap's limit when one is set.
+    /// </summary>
+    internal static SaveRefusal? Fits(SaveHeader header, long memory) =>
+        RowBytes(header) > memory ? SaveRefusal.TooLarge : null;
+
+    // Every block's raw size: no overflow, as each is under 2 GB and a header holds under a million.
+    private static long RowBytes(SaveHeader header)
+    {
+        var bytes = 0L;
+        foreach (var column in header.Columns)
+        {
+            foreach (var block in column.Targets)
+                bytes += block.RawSize;
+            foreach (var block in column.Blocks)
+                bytes += block.RawSize;
+            foreach (var block in column.Values)
+                bytes += block.RawSize;
+        }
+        foreach (var kind in header.Events)
+        {
+            foreach (var block in kind.Blocks)
+                bytes += block.RawSize;
+        }
+        return bytes;
     }
 
     /// <summary>Compares the file's bytes with the checksum at its end: a refusal, or null when they match.</summary>
@@ -1360,7 +1420,11 @@ internal sealed class SaveFile : IDisposable
         {
             return SaveRefusal.Truncated;
         }
-        catch (Exception error) when (error is IOException or OutOfMemoryException) // what a block may ask for, forged or from a bigger machine
+        catch (OutOfMemoryException) // what a block may ask for, forged or from a bigger machine
+        {
+            return SaveRefusal.TooLarge;
+        }
+        catch (IOException)
         {
             return SaveRefusal.Unreadable;
         }
@@ -1391,7 +1455,11 @@ internal sealed class SaveFile : IDisposable
         {
             return SaveRefusal.Truncated;
         }
-        catch (Exception error) when (error is IOException or OutOfMemoryException) // as above
+        catch (OutOfMemoryException) // as above
+        {
+            return SaveRefusal.TooLarge;
+        }
+        catch (IOException)
         {
             return SaveRefusal.Unreadable;
         }
@@ -1475,15 +1543,16 @@ internal sealed class SaveCells
         if (_held[_at] is not { } rows)
         {
             var block = _blocks[_at];
-            BlocksRead++;
-            Refusal = _file.ReadBlock(block, out rows);
-            if (Refusal is not null)
-                return false;
+            // Cleared before the read, so what's held and the new block are never both in memory: one block at most.
             if (_heldBytes + block.RawSize + BlockCost > MostHeld)
             {
                 Array.Clear(_held);
                 _heldBytes = 0;
             }
+            BlocksRead++;
+            Refusal = _file.ReadBlock(block, out rows);
+            if (Refusal is not null)
+                return false;
             _held[_at] = rows;
             _heldBytes += block.RawSize + BlockCost;
         }

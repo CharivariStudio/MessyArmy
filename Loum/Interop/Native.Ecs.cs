@@ -193,7 +193,11 @@ internal static partial class Native
         out int count
     );
 
-    /// <summary>Every live target a pair of the sparse <paramref name="component"/> was given (loum_ecs.h); an empty span asks how many.</summary>
+    /// <summary>
+    /// What to ask for the holders of the sparse <paramref name="component"/> (loum_ecs.h): the id alive at each index a target of
+    /// it was noted at, so every live target with a pair, and perhaps a later entity at a dead target's index, with none;
+    /// an empty span asks how many.
+    /// </summary>
     internal static LoumStatus SparseTargets(ulong world, ulong component, Span<ulong> targets, out int count) =>
         loum_ecs_sparse_targets(world, component, targets, targets.Length, out count);
 
@@ -210,7 +214,7 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_sparse_target_note(ulong world, ulong component, ulong target);
 
-    /// <summary>Whether <paramref name="entity"/> is a plain id no live entity has (loum_ecs.h).</summary>
+    /// <summary>Whether <paramref name="entity"/> is a plain id whose index Flecs issued and no live entity holds at that generation (loum_ecs.h).</summary>
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_is_gone(
         ulong world,

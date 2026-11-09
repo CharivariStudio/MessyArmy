@@ -474,7 +474,14 @@ public sealed partial class World : IDisposable
     internal void Delete(Entity entity) =>
         Status.Check(Native.loum_ecs_entity_delete(Handle, entity.Id), "Deleting an entity");
 
-    internal bool IsAlive(Entity entity)
+    /// <summary>
+    /// Whether <paramref name="entity"/> is alive (decision 410): what a game asks of a reference it keeps in a field,
+    /// as a wolf's <c>Mate</c>, which nothing clears when its target dies, so <c>IsNone</c> stays false on purpose.
+    /// <see cref="Entity.None"/> isn't alive. A handle reads as dead until its id's generation comes round again,
+    /// after 65,536 reuses of that id (decision 400). One native call.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The world is disposed.</exception>
+    public bool IsAlive(Entity entity)
     {
         Status.Check(Native.loum_ecs_is_alive(Handle, entity.Id, out var alive), "Checking an entity");
         return alive;

@@ -24,6 +24,14 @@ partial class Systems
             return new NestedQuery(__loumBuilder.Build());
         }
 
+        /// <summary>Builds this query, which writes nothing, in <paramref name="view"/>'s world (decision 417), once, when its watcher is made.</summary>
+        public static NestedQuery Build(global::Loum.Ecs.WorldView view)
+        {
+            var __loumBuilder = global::Loum.Ecs.QueryRegistration.Start(view);
+            __loumBuilder.With<global::Game.Rules.Speed>(global::Loum.Ecs.Access.Read);
+            return new NestedQuery(__loumBuilder.Build());
+        }
+
         private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
             "This NestedQuery wasn't made by NestedQuery.Build (a default value holds no query).");
 
@@ -74,7 +82,7 @@ partial class Systems
             public global::System.ReadOnlySpan<global::Loum.Ecs.Entity> Entities => __loumChunk.Entities;
 
             /// <summary>Speed: one per row, read only.</summary>
-            public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(0);
+            public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.ReadField<global::Game.Rules.Speed>(0);
         }
     }
 }

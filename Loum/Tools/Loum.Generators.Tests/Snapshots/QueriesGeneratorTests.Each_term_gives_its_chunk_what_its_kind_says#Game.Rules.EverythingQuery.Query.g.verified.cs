@@ -26,6 +26,18 @@ readonly partial struct EverythingQuery : global::System.IDisposable
         return new EverythingQuery(__loumBuilder.Build());
     }
 
+    /// <summary>Builds this query, which writes nothing, in <paramref name="view"/>'s world (decision 417), once, when its watcher is made.</summary>
+    public static EverythingQuery Build(global::Loum.Ecs.WorldView view, global::Loum.Ecs.Entity food, global::Loum.Ecs.Entity thirst)
+    {
+        var __loumBuilder = global::Loum.Ecs.QueryRegistration.Start(view);
+        __loumBuilder.With<global::Game.Rules.Speed>(global::Loum.Ecs.Access.Read);
+        __loumBuilder.Optional<global::Game.Rules.Morale>(global::Loum.Ecs.Access.Read);
+        __loumBuilder.Optional<global::Game.Rules.NeedValue>(food, global::Loum.Ecs.Access.Read);
+        __loumBuilder.With<global::Game.Rules.Asleep>(global::Loum.Ecs.Access.Read);
+        __loumBuilder.Without<global::Game.Rules.NeedValue>(thirst);
+        return new EverythingQuery(__loumBuilder.Build());
+    }
+
     private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
         "This EverythingQuery wasn't made by EverythingQuery.Build (a default value holds no query).");
 
@@ -76,7 +88,7 @@ readonly partial struct EverythingQuery : global::System.IDisposable
         public global::System.ReadOnlySpan<global::Loum.Ecs.Entity> Entities => __loumChunk.Entities;
 
         /// <summary>Speed: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(0);
+        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.ReadField<global::Game.Rules.Speed>(0);
 
         /// <summary>Whether this chunk has Morale.</summary>
         public bool HasMorale => __loumChunk.IsSet(1);
@@ -89,6 +101,6 @@ readonly partial struct EverythingQuery : global::System.IDisposable
         public bool HasFood => __loumChunk.IsSet(2);
 
         /// <summary>NeedValue: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.NeedValue> Food => __loumChunk.Field<global::Game.Rules.NeedValue>(2);
+        public global::System.ReadOnlySpan<global::Game.Rules.NeedValue> Food => __loumChunk.ReadField<global::Game.Rules.NeedValue>(2);
     }
 }

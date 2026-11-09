@@ -1018,9 +1018,9 @@ public sealed class HooksTests
     public void A_draw_refuses_the_words_that_would_bias_it()
     {
         // Lemire's method: for 3, the word 0 is the one refused (2^32 mod 3 is 1).
-        Assert.False(EffectsSystem.Scaled(0, 3, out _));
-        Assert.True(EffectsSystem.Scaled(1, 3, out var low));
-        Assert.True(EffectsSystem.Scaled(uint.MaxValue, 3, out var high));
+        Assert.False(SimRandom.Scaled(0, 3, out _));
+        Assert.True(SimRandom.Scaled(1, 3, out var low));
+        Assert.True(SimRandom.Scaled(uint.MaxValue, 3, out var high));
         Assert.Equal((0u, 2u), (low, high));
     }
 }

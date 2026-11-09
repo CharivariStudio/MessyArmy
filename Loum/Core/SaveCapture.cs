@@ -595,7 +595,7 @@ internal sealed class SaveWalk
             var found = _world.SparseHolders(id, size, holders.AsSpan(count), values.AsSpan(count * size));
             if (found > holders.Length - count)
             {
-                var room = checked(Math.Max(holders.Length * 2, count + found));
+                var room = Grown(holders.Length, checked(count + found), size);
                 Array.Resize(ref holders, room);
                 Array.Resize(ref values, checked(room * size));
                 found = _world.SparseHolders(id, size, holders.AsSpan(count), values.AsSpan(count * size));
@@ -617,6 +617,20 @@ internal sealed class SaveWalk
             byTarget.Add((target.IsNone ? 0 : Cell(target, whose), count, kept));
             count += kept;
         }
+    }
+
+    /// <summary>
+    /// How many holders a sparse column's buffers grow to, from <paramref name="length"/>, to hold <paramref name="needed"/>
+    /// values of <paramref name="size"/> bytes: doubled, but never past what an array of values holds, so the limit is
+    /// that array's, about 2 GB, not half of it.
+    /// </summary>
+    /// <exception cref="OverflowException">The values needed are past what an array holds.</exception>
+    internal static int Grown(int length, int needed, int size)
+    {
+        var most = Array.MaxLength / size;
+        if (needed > most)
+            throw new OverflowException($"{needed} values of {size} bytes are past what an array holds.");
+        return (int)Math.Clamp(length * 2L, needed, most);
     }
 
     // A table's tags and relationships, from its first row (decision 392).

@@ -2173,6 +2173,19 @@ internal sealed partial class SimContent
         }
     }
 
+    /// <summary>An effect as the data writes it, by its number in an <see cref="EffectApplied"/> (decision 325's text).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
+    public string EffectText(EffectRef effect) => EffectOf(effect).Text;
+
+    /// <summary>True for an effect that changes a stat's value by an amount, the one-shot <c>add</c>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
+    public bool EffectHasAmount(EffectRef effect) => EffectOf(effect).Kind == EffectKind.Amount;
+
+    private CompiledEffect EffectOf(EffectRef effect) =>
+        Hooks is { } hooks && !effect.IsNone && effect.Index < hooks.Effects.Length
+            ? hooks.Effects[effect.Index]
+            : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
+
     /// <summary>The entry a companion is of, as the data names it: <c>factions.skeleton</c>; null for another entity.</summary>
     public string? CompanionName(Entity entity)
     {

@@ -233,18 +233,13 @@ internal readonly partial struct NestQuery;
 /// <summary>Raises <see cref="Hatched"/> on some zone changes and lays an egg in some nests: a stream, a reader, a publisher.</summary>
 public sealed class Nesting : ISystem
 {
+    private static readonly DrawPurpose Lay = DrawPurpose.Of("lay"); // decision 418: what this system draws a nest's roll for
+
     private readonly SimRandom _random;
     private readonly EventReader<ZoneChanged> _changes;
     private readonly EventPublisher<Hatched> _hatches;
     private readonly NestQuery _nests;
     private readonly Ref<PlaceEntry> _place;
-
-    // S1: this tick's nests by SimId and what each one drew: meaningless between ticks, grown once.
-    [NotSimState("scratch")]
-    private SimId[] _ids = new SimId[64];
-
-    [NotSimState("scratch")]
-    private bool[] _lays = new bool[64];
 
     /// <summary>A system of this game, as <c>sim.Add</c> makes it.</summary>
     public Nesting(SystemSetup setup, Ref<PlaceEntry> place)
@@ -266,36 +261,15 @@ public sealed class Nesting : ISystem
             if (_random.Chance(50))
                 _hatches.Publish(new Hatched(change.Entity, change.Gauge, change.To, _place));
         }
-        LayEggs();
-    }
-
-    // Decision 402: rows drift from SimId order and a load puts them back, so a draw per row would
-    // give each nest another number. Each nest draws in SimId order, then its row reads what it drew.
-    private void LayEggs()
-    {
-        var count = 0;
-        foreach (var chunk in _nests)
-        {
-            var ids = chunk.SimId;
-            if (count + ids.Length > _ids.Length)
-            {
-                Array.Resize(ref _ids, Math.Max(_ids.Length * 2, count + ids.Length));
-                Array.Resize(ref _lays, _ids.Length);
-            }
-            ids.CopyTo(_ids.AsSpan(count));
-            count += ids.Length;
-        }
-        var sorted = _ids.AsSpan(0, count);
-        sorted.Sort(); // D5: a SimId is one unit's
-        for (var i = 0; i < count; i++)
-            _lays[i] = _random.Chance(10);
+        // Decisions 409 and 418: a draw per row is keyed by the nest's SimId, the tick and its purpose, so it's the same
+        // in any row order.
         foreach (var chunk in _nests)
         {
             var ids = chunk.SimId;
             var nests = chunk.Nest;
             for (var row = 0; row < nests.Length; row++)
             {
-                if (_lays[sorted.BinarySearch<SimId, SimId>(ids[row])])
+                if (_random.For(ids[row], tick, Lay).Chance(10))
                     nests[row].Eggs++;
             }
         }

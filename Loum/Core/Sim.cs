@@ -44,6 +44,7 @@ public sealed class Sim : IDisposable
 #endif
     private readonly SimStateCell _simState; // decision 386: the tick, the SimId counter, what the services remember
     private ISystem[] _systems = []; // the game's, in Add order
+    private IWatcher[] _watchers = []; // decision 406: after every system, in Watch order; no part of the sim
     private readonly ISystem[] _after; // Loum's, after the game's (decisions 149, 164 and 334): the stats, the new units' first zones, the decay, the zones and the types' own stats, their grants, the stats again, the types' own settled
     private readonly StatsSystem _stats; // _after's first, every stat: a rebuild's too (decision 382)
     private readonly WhileService _whiles; // _after's: a rebuild's sums
@@ -329,10 +330,12 @@ public sealed class Sim : IDisposable
     /// <summary>
     /// The checksum of what a save holds (decision 384), its values and not the build's stamp: the same
     /// walk as <see cref="Capture()"/>, pointed at a hash, so nothing is held and there's no second list.
+    /// Two sims alike give one checksum, whatever their rows' order or their threads, and a load compares
+    /// its own with the file's (decision 407). Between two ticks; nothing a watcher reads is in it (decision 406).
     /// </summary>
     /// <exception cref="InvalidOperationException">As for <see cref="Capture()"/>, but for the last capture, which it doesn't wait for.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    internal ulong Checksum()
+    public ulong Checksum()
     {
         Claim();
         try
@@ -483,9 +486,10 @@ public sealed class Sim : IDisposable
             var random = new SimRandom(_seed, key);
             var readers = _events.Readers.Count;
             T? system = null;
+            var setup = new SystemSetup(_world, random, _content, _events, type.FullName!); // !: as above
             try
             {
-                system = create(new SystemSetup(_world, random, _content, _events, type.FullName!)); // !: as above
+                system = create(setup);
                 if (system is null)
                     throw new InvalidOperationException($"The factory for {type.Name} returned null.");
                 if (system.GetType() != type)
@@ -500,6 +504,10 @@ public sealed class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 throw;
             }
+            finally
+            {
+                setup.End(); // decision 417: a setup kept or leaked reaches the world no more
+            }
 
             _streamKeys.Add(key);
             _streams.Add((type.FullName!, random)); // !: as above
@@ -511,6 +519,42 @@ public sealed class Sim : IDisposable
         }
         finally
         {
+            Release();
+        }
+    }
+
+    /// <summary>
+    /// Adds a watcher after those already added (decision 406): after every tick's systems, Loum's among them, it
+    /// reads what the tick left. It has no random stream and publishes nothing, and no save or checksum holds
+    /// anything of it, so a sim ticks alike with it or without it, and any build can load the save. Between two
+    /// ticks, at any tick: a watcher added after a load starts from there.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="create"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread, the factory returned null, or the watcher is a system too.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Watch<T>(Func<WatchSetup, T> create)
+        where T : class, IWatcher
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        Claim();
+        var setup = new WatchSetup(_world, _content, _events);
+        try
+        {
+            var watcher =
+                create(setup)
+                ?? throw new InvalidOperationException($"The factory for {typeof(T).Name} returned null.");
+            if (watcher is ISystem)
+            {
+                // A system holds what its setup gave, the whole world among it: as a watcher too, it would write unseen.
+                throw new InvalidOperationException(
+                    $"{watcher.GetType().Name} is a system too (decision 417): a watcher is an object of its own, made from its WatchSetup."
+                );
+            }
+            _watchers = [.. _watchers, watcher];
+        }
+        finally
+        {
+            setup.End(); // decision 417: its view builds nothing more, and a setup kept reaches nothing
             Release();
         }
     }
@@ -593,13 +637,14 @@ public sealed class Sim : IDisposable
             throw;
         }
         var number = 0L; // what a fault says: a world gone can't be asked
+        Tick tick = default;
         try
         {
             var state = _simState.Read();
             number = ++state.Tick;
             _simState.Write(state);
             var spawned = state.Spawned; // the rest of it is the systems' to write: not held past them
-            var tick = new Tick(number);
+            tick = new Tick(number);
             _events.NextTick();
             for (var i = 0; i < _systems.Length; i++)
                 Run(_systems[i], tick, i, loum: false);
@@ -618,6 +663,25 @@ public sealed class Sim : IDisposable
         }
         try
         {
+            // Decision 406: the tick is whole before any watcher reads it, so one that throws leaves it whole too, and
+            // its frame closed, or the next tick couldn't open one.
+            try
+            {
+                for (var i = 0; i < _watchers.Length; i++)
+                    _watchers[i].Watch(tick);
+            }
+            catch when (framed)
+            {
+                try
+                {
+                    _world.EndFrame();
+                }
+                catch (Interop.LoumNativeException)
+                {
+                    // B1: the watcher's error is the one to tell; a frame that won't close says so on the next tick.
+                }
+                throw;
+            }
             if (framed)
                 _world.EndFrame();
             if (_world.Serving)
@@ -865,7 +929,7 @@ public sealed class Sim : IDisposable
                 );
             default:
                 throw new InvalidOperationException(
-                    "The sim is busy (Step, Add, Rebuild, Capture, Checksum or MoveToCurrentThread running): one operation at a time; a system or a factory can't step, extend or dispose the sim it runs in."
+                    "The sim is busy (Step, Add, Watch, Rebuild, Capture, Checksum or MoveToCurrentThread running): one operation at a time; a system, a watcher or a factory can't step, extend or dispose the sim it runs in."
                 );
         }
     }

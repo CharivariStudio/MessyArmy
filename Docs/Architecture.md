@@ -3807,9 +3807,11 @@ back into C# everywhere.
   (decision 119, in sim units: what the line is, never how it's spaced or which units it's
   written in), a twin by its count (`units.goblin.on_enter_starving/` then the line's dump, `#0`),
   so a line added or edited, anywhere, changes no other line's draws; an edited line draws anew. A
-  firing's stream is that key xor its subject's (a unit's `SimId`, a type's entry name) times a
-  constant; it reads four blocks from tick × 4, each draw unbiased (Lemire's method with its
-  rejection, `EffectsSystem.Scaled`: `chance` from [0, 100), a range inclusive).
+  firing draws on decision 418's layout (s4a; first built as the key xor the subject's times a constant, over four
+  blocks from tick × 4): the line's key is the stream, the subject (a unit's `SimId`, a type's entry name) the unit,
+  1 or 2 the purpose for a unit's firing or a type's, each in a ChaCha8 lane of its own, the counter `tick << 24 |
+  block`, as many blocks as its draws need, each draw unbiased (Lemire's method with its rejection,
+  `SimRandom.Scaled`: `chance` from [0, 100), a range inclusive).
 - **An effect is declared as a word is, one struct per form** (decided 2026-11-07, decision 341;
   e1-1a's fourth question; carries decision 320 to effects). `[EffectData("add")] public partial
   struct AddAmount { StatPath Stat; Amount Amount; }` is `add: { stat, amount }`; e1-1b's
@@ -5234,11 +5236,21 @@ back into C# everywhere.
   publishing. It's in no save and no checksum, and after a load its readers start from there. Set aside: every build
   adding the same reporters (a headless tool would carry Godot's) and ignoring saved readers with no match (a real
   system removed by mistake would look the same). Decision 417 makes read-only something the compiler keeps.
+  Built in s4a (`Watchers.cs`): `sim.Watch(setup => new Census(...))` takes an `IWatcher`, whose `Watch(in Tick)` runs
+  after Loum's systems, once the tick is whole, so a watcher that throws leaves the tick whole and the sim unfaulted.
+  Its `WatchSetup` has a read-only view of the world (decision 417), the data's keys, gauges, companions' names and
+  effects' texts, and `Events<T>()`, but no stream and no publisher. Its `WatchReader<T>` is in no list a save or checksum walks, and reads as published,
+  so no sort is counted for it; `ReadSorted()` gives a system's order from a copy of its own, for a report people read,
+  the stream left as it was. A watcher can be added at any tick, and it's no system, so LOUM2003 doesn't hold it. `run`'s
+  `Census` watches: its row after each tick is written by the watcher of that tick, the start's row before the first,
+  and the loop runs the ticks asked for, not one more. A save at 600 no longer lists its stream or its three readers,
+  and `run`'s output is byte for byte what it was, with and without `--events`, `--unit`, `--template` and 4 threads.
 - **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
   recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
   sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
   this catches it. After a data edit (s5a) values differ on purpose, so it's skipped. Set aside: tests only (what the
   test data doesn't reach hits players silently) and a flag (players never have it on).
+  Built in s4a: `Sim.Checksum()` is public; the load that compares it is s4b's.
 - **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
   settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
   compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
@@ -5246,6 +5258,13 @@ back into C# everywhere.
   machine gets the same clear refusal. A forged file asking for 20 GB on a 30 GB machine still passes and really uses
   it. Set aside: a fixed limit (arbitrary for any game, and no protection on a small machine) and leaving it (a crafted
   file crashing the game, since running out of memory inside Flecs isn't a refusal).
+  Built in s4a: `SaveFile.CheckSize()`, from the header alone, sums every block's raw size, columns, sparse targets,
+  holders and values, and events, and compares it with `GC.GetGCMemoryInfo().TotalAvailableMemoryBytes`, the machine's
+  memory or a container's or a heap's limit: `SaveRefusal.TooLarge`. That sum is the least a load needs, the rows' own
+  bytes; a load builds more around them (737 against 136 bytes a unit at 1M), which s4b may count. `save dump` asks it
+  first, before the checksum is read: a file of a few tens of kilobytes saying 2 TB of events is refused with nothing printed.
+  Running out of memory reading a save, its header's lists, a block, or a dump's own lines or an output kept in memory, is
+  `TooLarge` too: the machine lacks it, so the file isn't blamed as `Unreadable`.
 - **A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
   Q5; on decisions 62 and 402). `foreach (ref var nest in chunk.Nest) if (_random.Chance(10)) nest.Eggs++;` depends on
   row order: with rows `[1, 5, 3, 4]`, then `[1, 3, 4, 5]` after a load, nest 3 gets the roll nest 5 had. `if
@@ -5253,6 +5272,15 @@ back into C# everywhere.
   Loum's own hooks already draw (decision 340). A plain draw inside a query's loop is a compile error. Set aside: a keyed
   draw with no error (the continuation test catches a mistake only if its scenario reaches it) and neither (every game
   sorting by hand, the natural code a silent bug). Decision 418 adds the draw's purpose, and pairs.
+  Built in s4a: `SimRandom.For(unit, tick, purpose)` gives a `KeyedRandom` (decision 418 has its key), a `ref struct`
+  holding its words itself, so it allocates nothing, and moves the stream nowhere. `Next`, `NextUInt`, `Range` and
+  `Chance` as a stream has, unbiased past 2^32 too (an effect's range past 2^32 sim units took a modulo before; no
+  stat's range is that wide). LOUM2004 refuses a `SimRandom` draw in a `foreach` over a query's chunks, nested loops,
+  lambdas and local functions among it, a nested chunk loop reporting its own. The test game's `Nesting` drew in `SimId`
+  order: it copied every nest's `SimId` into a buffer, sorted it, drew one roll each in that order, then looked each
+  row's up by binary search. It now draws `_random.For(ids[row], tick, Lay).Chance(10)` in its row, with no buffer: its
+  stream moves only for hatches, so its saved position and its nests' eggs changed in the dump snapshots.
+  `EventOrderTests` still holds one future for every row order at 1 and 4 threads.
 - **A game asks whether a reference is alive** (decided 2026-11-09, decision 410; s4 Q6; settles decision 400's open
   point). Flecs removes a pair when its target dies, so `(Grudge, wolf 7)` goes by itself, but it can't clear a plain
   `Entity` field in a struct: wolf 7 dies, and wolf 3's `Mate` still holds its handle, `Mate.IsNone` false on purpose. So
@@ -5261,6 +5289,9 @@ back into C# everywhere.
   `on_die` waits for its event. Set aside: each game listening for deaths and clearing its own references (one missed
   is a silent bug, and no such event exists yet) and keeping it internal until a game asks (a game couldn't write `if
   (!alive) LookForMate();`).
+  Built in s4a: `World.IsAlive` is public. `loum_ecs_is_gone` refuses an id with any bit past its index and generation,
+  not only a flag, so a capture refuses such a `Mate` instead of saving it as dead; Flecs keeps an index's current
+  generation only, so a generation it never reached reads as gone, which no handle Loum gives out can hold.
 - **The movement slice builds the whole chain first, from the request to the display** (decided 2026-11-09, decision 411; m
   Q1; on decision 374). m1: the map, positions, `mobile`, the command queue, `MoveUnit`, a straight walk, and `run` printing
   positions. m2: the snapshot and the Godot presenter, click to move, units walking straight through walls for now. m3: JPS as
@@ -5316,6 +5347,15 @@ back into C# everywhere.
   it, and so do `IsAlive` and its event readers. A write query, a call that changes the world, or `Dispose` doesn't compile,
   in a helper the watcher calls too. Set aside: an analyzer refusing writes inside a watcher (cheaper, but a helper it
   calls escapes) and the doc comment alone (nothing stops it, and a test catches it only by luck).
+  Built in s4a (`WorldView.cs`): `WatchSetup.View` is a `WorldView`, whose only member is `IsAlive`; its world is
+  internal. The query generator writes `Build(WorldView view, ...)` beside `Build(World world, ...)` only for a query
+  with no write term, a tag term read, so `NeedsQuery.Build(view)` for a `[Write<...>]` query is CS1503, and `Dispose` or
+  `view.World` is CS1061 (`WorldViewTests`, compiling against this assembly's generated queries). Generated read terms
+  read through `Chunk.ReadField<T>`, a `ReadOnlySpan<T>`. The door generated code builds through,
+  `QueryRegistration.Start(view)`, is public, hidden from completion, so hand-written code can reach it: there, a term
+  that writes throws as it's added, and a chunk of a query built from a view throws on `Field<T>` and `Stat`, its
+  writable spans, so nothing hands a watcher memory to write to. `WatchTests` checks a sim with a watcher building a
+  query gives the same checksum every tick and the same save's readers and streams as one without.
 - **A keyed draw names its purpose, and a pair is keyed by both** (decided 2026-11-09, decision 418; s4a's review; on
   decision 409). A system has one random stream, and s4a's `For(unit, tick)` took nothing more. A system laying eggs with
   `For(u, t).Chance(10)` and hatching them with `For(u, t).Chance(10)` read the same word twice, so a unit laid and hatched
@@ -5327,6 +5367,28 @@ back into C# everywhere.
   moves where effects read their words, so Messy's random outcomes change once. Set aside: several named streams per
   system (`setup.Random("lay")`: two loops fixed, but a pair needing an overload of its own) and one key per unit and tick
   (two loops couldn't share it, and a pair couldn't be drawn without depending on row order).
+  Built in s4a: `DrawPurpose.Of("lay")`, a name's FNV-1a key, declared in a `static readonly` or `readonly` field;
+  `_random.For(unit, tick, Lay)` and `.And(other)`, which pairs once (a third unit throws) and refuses `default`. A key
+  is no hash of its parts: the seed, the system's stream (an effect's line), the purpose and the other unit each fill a
+  quarter of ChaCha8's key through SplitMix64's finalizer, a bijection, and the unit fills its nonce, so two keys that
+  differ in any part differ in ChaCha's input and share no word. What can still meet: two purpose names of one system,
+  or a system's stream and an effect line, hashing alike, once in 2^64 for a pair of names; and effects' purposes, 1 for
+  a unit's firing and 2 for a type's, against a name hashing to either, as rare. The counter is the tick above 24 bits
+  and the block below: 268 million words a key a tick, which no tick reaches (reading past them would read the next
+  tick's), for 2^40 ticks, 1,700 years at 20 a second. A key never throws for words. `default` or `new KeyedRandom()`
+  throws on its first draw, its key all zeros. Effects draw on the same layout, so their words moved; in Messy no
+  effect that fires in `run`'s scenarios draws a chance or a range, and `run`'s output is unchanged, and in the test
+  game `Nesting`'s eggs changed in one dump snapshot. A `KeyedRandom` is passed only by `ref`: LOUM2005 refuses a
+  parameter by value, `in` or `out`, a variable or a condition's branch set from another, and a return by value, since a
+  copy draws the same words again, `ref readonly` locals among them, whose draws each run on a copy. LOUM2004 requires
+  the purpose to be a `readonly` field, takes a key made anywhere in the row's loop (the outermost loop around the
+  draw inside the chunk's), several draws, a rejection loop and a local function of the row taking it by `ref` with no
+  loop of its own around the draw among it, and refuses a key from outside passed on by `ref`, aliased or
+  ref-reassigned, or one made once a chunk that a function of the file loops over; it also follows local functions,
+  methods, getters, setters, indexers, constructors and operators of the same file, each worked out once a
+  compilation for each file it's seen from, never a getter only assigned or a member named in `nameof`, and refuses a
+  stream's draw in any lambda,
+  or as a delegate, a same-file method drawing one among it. What it can't see is listed in CSharpRules D3.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

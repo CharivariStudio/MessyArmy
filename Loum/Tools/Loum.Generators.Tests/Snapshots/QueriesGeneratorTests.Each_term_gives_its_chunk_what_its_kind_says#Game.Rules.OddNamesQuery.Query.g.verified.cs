@@ -27,6 +27,17 @@ readonly partial struct OddNamesQuery : global::System.IDisposable
         return new OddNamesQuery(__loumBuilder.Build(), __loumVar_query);
     }
 
+    /// <summary>Builds this query, which writes nothing, in <paramref name="view"/>'s world (decision 417), once, when its watcher is made.</summary>
+    public static OddNamesQuery Build(global::Loum.Ecs.WorldView view, global::Loum.Ecs.Entity builder)
+    {
+        var __loumBuilder = global::Loum.Ecs.QueryRegistration.Start(view);
+        var __loumVar_query = __loumBuilder.Var();
+        __loumBuilder.With<global::Game.Rules.NeedValue>(__loumVar_query, global::Loum.Ecs.Access.Read);
+        __loumBuilder.With<global::Game.Rules.NeedLimits>(__loumVar_query, global::Loum.Ecs.Access.Read);
+        __loumBuilder.With<global::Game.Rules.Speed>(builder, global::Loum.Ecs.Access.Read);
+        return new OddNamesQuery(__loumBuilder.Build(), __loumVar_query);
+    }
+
     private global::Loum.Ecs.Query __loumBuilt => __loumQuery ?? throw new global::System.InvalidOperationException(
         "This OddNamesQuery wasn't made by OddNamesQuery.Build (a default value holds no query).");
 
@@ -81,14 +92,14 @@ readonly partial struct OddNamesQuery : global::System.IDisposable
         public global::System.ReadOnlySpan<global::Loum.Ecs.Entity> Entities => __loumChunk.Entities;
 
         /// <summary>NeedValue: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.NeedValue> @class => __loumChunk.Field<global::Game.Rules.NeedValue>(0);
+        public global::System.ReadOnlySpan<global::Game.Rules.NeedValue> @class => __loumChunk.ReadField<global::Game.Rules.NeedValue>(0);
 
         /// <summary>NeedLimits: one value for every row, read from their prefab.</summary>
         [global::System.Diagnostics.CodeAnalysis.UnscopedRef]
         public ref readonly global::Game.Rules.NeedLimits NeedLimits => ref __loumChunk.Shared<global::Game.Rules.NeedLimits>(1);
 
         /// <summary>Speed: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.Field<global::Game.Rules.Speed>(2);
+        public global::System.ReadOnlySpan<global::Game.Rules.Speed> Speed => __loumChunk.ReadField<global::Game.Rules.Speed>(2);
 
         /// <summary>The target $query matched in this chunk.</summary>
         public global::Loum.Ecs.Entity Query => __loumChunk.Var(__loumVar_query);

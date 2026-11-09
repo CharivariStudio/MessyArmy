@@ -64,7 +64,8 @@ internal static class SaveBlock
     /// <summary>
     /// Whether <paramref name="path"/> names a regular file, asked natively since .NET can't tell a pipe from one
     /// without opening it, and opening a pipe with no writer waits for one for good. On Windows, where no opening
-    /// waits so, .NET answers: it takes a path past 260 characters, which the native call finds nothing at.
+    /// waits so, .NET answers: it takes a path past 260 characters, which the native call finds nothing at. Memory
+    /// running out copying the path is <see cref="InsufficientMemoryException"/>, which a reader refuses as unreadable.
     /// </summary>
     internal static bool IsRegularFile(string path)
     {

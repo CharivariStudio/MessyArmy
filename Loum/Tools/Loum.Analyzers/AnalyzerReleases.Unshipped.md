@@ -7,3 +7,6 @@ Rule ID | Category | Severity | Notes
 LOUM2001 | Loum.Binding | Error | Nothing that points into memory leaves a chunk's loop
 LOUM2002 | Loum.Binding | Error | A query is iterated with foreach
 LOUM2003 | Loum.State | Error | A system holds no state of its own
+LOUM2004 | Loum.Determinism | Error | A per-row draw is keyed
+LOUM2005 | Loum.Determinism | Error | Keyed draws are never copied
+LOUM2006 | Loum.Binding | Error | A door for generated code is used only by generated code

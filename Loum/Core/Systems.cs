@@ -43,23 +43,51 @@ public readonly struct Tick
 /// What a system gets when it's made: the world for its queries, its random stream, the entities
 /// of the data's keys and entries, the fixed targets of its queries, and readers of the sim's events.
 /// </summary>
+/// <remarks>
+/// Its world, keys, readers and publishers are the factory's alone (decision 417): once the system is made, they're
+/// refused, so a setup kept, or leaked to a watcher, reaches the world no more. Its stream and the names of companions
+/// and effects stay readable.
+/// </remarks>
 public sealed class SystemSetup
 {
     private readonly SimContent _content;
     private readonly SimEvents _events;
     private readonly string _system;
+    private readonly World _world;
+    private bool _ended;
 
     internal SystemSetup(World world, SimRandom random, SimContent content, SimEvents events, string system)
     {
-        World = world;
+        _world = world;
         Random = random;
         _content = content;
         _events = events;
         _system = system;
     }
 
+    /// <summary>Ends the setup: what only a factory may use is refused from now on.</summary>
+    internal void End() => _ended = true;
+
+    private void Open()
+    {
+        if (_ended)
+        {
+            throw new InvalidOperationException(
+                "A SystemSetup is the system's factory's (decision 417): take its world, keys, readers and publishers there."
+            );
+        }
+    }
+
     /// <summary>The sim's world, to build the system's queries (<c>NeedsQuery.Build(setup.World)</c>).</summary>
-    public World World { get; }
+    /// <exception cref="InvalidOperationException">The system is made: setup has ended.</exception>
+    public World World
+    {
+        get
+        {
+            Open();
+            return _world;
+        }
+    }
 
     /// <summary>The system's own stream: seeded from the sim's seed and the system's type.</summary>
     public SimRandom Random { get; }
@@ -74,6 +102,7 @@ public sealed class SystemSetup
         where T : struct, ITraitData<T>
     {
         ArgumentNullException.ThrowIfNull(key);
+        Open();
         return _content.KeyOf(key);
     }
 
@@ -88,6 +117,7 @@ public sealed class SystemSetup
     public Entity GaugeOf(TraitKey<StatData> stat)
     {
         ArgumentNullException.ThrowIfNull(stat);
+        Open();
         return _content.GaugeOf(stat);
     }
 
@@ -101,6 +131,7 @@ public sealed class SystemSetup
         where T : struct, ISectionData<T>
     {
         ArgumentNullException.ThrowIfNull(id);
+        Open();
         return _content.CompanionOf(id);
     }
 
@@ -112,10 +143,7 @@ public sealed class SystemSetup
     /// <c>add: { stat: happiness.value, amount: -10 }</c> (decision 325's text).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
-    public string EffectText(EffectRef effect) =>
-        _content.Hooks is { } hooks && !effect.IsNone && effect.Index < hooks.Effects.Length
-            ? hooks.Effects[effect.Index].Text
-            : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
+    public string EffectText(EffectRef effect) => _content.EffectText(effect);
 
     /// <summary>
     /// True for an effect that changes a stat's value by an amount, the one-shot <c>add</c>: its
@@ -123,10 +151,7 @@ public sealed class SystemSetup
     /// <c>remove</c> (decision 249) has none: 0.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">No effect of the data has that number.</exception>
-    public bool EffectHasAmount(EffectRef effect) =>
-        _content.Hooks is { } hooks && !effect.IsNone && effect.Index < hooks.Effects.Length
-            ? hooks.Effects[effect.Index].Kind == EffectKind.Amount
-            : throw new ArgumentOutOfRangeException(nameof(effect), "No effect of the data has that number.");
+    public bool EffectHasAmount(EffectRef effect) => _content.EffectHasAmount(effect);
 
     /// <summary>
     /// A reader of the sim's events of kind <typeparamref name="T"/> (decision 162), such as
@@ -135,7 +160,11 @@ public sealed class SystemSetup
     /// </summary>
     /// <exception cref="InvalidOperationException">The sim has no events of that kind.</exception>
     public EventReader<T> Events<T>()
-        where T : unmanaged => _events.Reader<T>(_system);
+        where T : unmanaged
+    {
+        Open();
+        return _events.Reader<T>(_system);
+    }
 
     /// <summary>
     /// What raises a declared event (decision 342), <typeparamref name="T"/> marked
@@ -144,7 +173,11 @@ public sealed class SystemSetup
     /// </summary>
     /// <exception cref="InvalidOperationException">The event isn't declared in the data's game.</exception>
     public EventPublisher<T> Publisher<T>()
-        where T : unmanaged, IHookEvent => new(_events.Of<T>());
+        where T : unmanaged, IHookEvent
+    {
+        Open();
+        return new(_events.Of<T>());
+    }
 }
 
 /// <summary>Publishes a declared event (decision 342): its hooks fire on its subject this tick.</summary>

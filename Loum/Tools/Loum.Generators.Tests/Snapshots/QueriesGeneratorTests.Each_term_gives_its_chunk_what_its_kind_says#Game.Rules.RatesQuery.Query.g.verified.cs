@@ -76,6 +76,6 @@ readonly partial struct RatesQuery : global::System.IDisposable
         public global::System.Span<global::Game.Rules.NeedRate> NeedRate => __loumChunk.Field<global::Game.Rules.NeedRate>(0);
 
         /// <summary>NeedRate: one per row, read only.</summary>
-        public global::System.ReadOnlySpan<global::Game.Rules.NeedRate> FoodRate => __loumChunk.Field<global::Game.Rules.NeedRate>(1);
+        public global::System.ReadOnlySpan<global::Game.Rules.NeedRate> FoodRate => __loumChunk.ReadField<global::Game.Rules.NeedRate>(1);
     }
 }

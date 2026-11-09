@@ -909,4 +909,25 @@ public sealed class SparseComponentTests
             return gone;
         }
     }
+
+    [Fact]
+    public void An_id_with_a_bit_past_its_index_and_generation_is_never_gone()
+    {
+        using var world = new World();
+        var alive = world.CreateEntity();
+        var dead = world.CreateEntity();
+        world.Delete(dead);
+        const ulong Between = 1UL << 50; // past the generation's 16 bits, under the flags' 8
+
+        Assert.False(Gone(dead.Id | Between));
+        Assert.False(Gone(alive.Id | Between));
+        // Flecs keeps an index's current generation only, so one it never reached reads as gone: no handle holds one.
+        Assert.True(Gone(dead.Id + (5UL << 32)));
+
+        bool Gone(ulong id)
+        {
+            Assert.Equal(LoumStatus.Ok, Native.loum_ecs_is_gone(world.Handle, id, out var gone));
+            return gone;
+        }
+    }
 }

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -21,7 +22,17 @@ internal static class SaveDump
         if (refusal is not null)
             return refusal;
         using var file = opened!; // !: no refusal, a file
-        return file.VerifyChecksum() ?? new Printer(file, output).Print();
+        try
+        {
+            return file.CheckSize() ?? file.VerifyChecksum() ?? new Printer(file, output).Print();
+        }
+        catch (OutOfMemoryException)
+        {
+            // The machine's, not the file's: a forged header's names can read as far more text than its bytes, as a line
+            // listing them builds, and an output kept in memory grows. What was written before stays, as for any
+            // refusal partway (a broken one writes what's before the break).
+            return SaveRefusal.TooLarge;
+        }
     }
 
     private sealed class Printer
@@ -396,20 +407,30 @@ internal static class SaveDump
                 : $"#{Place(place)}";
         }
 
-        // The names of the bits set, in order, as they come.
+        // The names of the bits set, in order, as they come. The zeros are skipped by a vector scan, so a forged field as
+        // wide as a row of megabytes costs about a read of it, not a test per bit.
         private void WriteBits(SavedField field, ReadOnlySpan<byte> at)
         {
             var bits = field.Bits ?? [];
             var first = true;
             _out.Write('[');
-            for (var bit = 0L; bit < at.Length * 8L; bit++)
+            for (var start = 0; start < at.Length; )
             {
-                if ((at[(int)(bit / 8)] & (1 << (int)(bit % 8))) == 0)
-                    continue;
-                if (!first)
-                    _out.Write(", ");
-                first = false;
-                _out.Write(bit < bits.Count ? Whole(bits[(int)bit]) : $"#{bit.ToString(CultureInfo.InvariantCulture)}");
+                var found = at[start..].IndexOfAnyExcept((byte)0);
+                if (found < 0)
+                    break;
+                var index = start + found;
+                for (var set = (uint)at[index]; set != 0; set &= set - 1)
+                {
+                    var bit = (index * 8L) + BitOperations.TrailingZeroCount(set);
+                    if (!first)
+                        _out.Write(", ");
+                    first = false;
+                    _out.Write(
+                        bit < bits.Count ? Whole(bits[(int)bit]) : $"#{bit.ToString(CultureInfo.InvariantCulture)}"
+                    );
+                }
+                start = index + 1;
             }
             _out.Write(']');
         }

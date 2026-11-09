@@ -22,8 +22,8 @@ public sealed partial class SaveFileTests
         using var file = Written(sim);
         var block = new SaveBlockEntry(0, int.MaxValue, sizeof(long)); // past any array, so nothing is touched
 
-        Assert.Equal(SaveRefusal.Unreadable, file.ReadBlock(block, new byte[sizeof(long)]));
-        Assert.Equal(SaveRefusal.Unreadable, file.ReadBlock(block, out _));
+        Assert.Equal(SaveRefusal.TooLarge, file.ReadBlock(block, new byte[sizeof(long)]));
+        Assert.Equal(SaveRefusal.TooLarge, file.ReadBlock(block, out _));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed partial class SaveFileTests
         using (var sim = Beasts.New(Data)) // gone before anything awaits: a sim goes on its own thread
             _ = Bytes(sim);
         var size = HeaderOf("a.sav").EventKinds[HeaderOf("a.sav").Events[^1].Kind].Size;
-        var raw = 128 * 1024 * 1024 / size * size; // a column of zeros: what its 32 bytes may say, past the 64 MiB allowed below
+        var raw = 128 * 1024 * 1024 / size * size; // a column of zeros: what its 32 bytes may say, past the 64 MiB allowed
         var zeros = CompressedRows(new byte[raw]);
         var path = Forged(
             InFolder("a.sav"),
@@ -46,25 +46,9 @@ public sealed partial class SaveFileTests
             blocks => [.. blocks, zeros]
         );
 
-        // A process of its own, its heap's limit set from its start: nothing here can lower this one's for a moment.
-        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } set ? set : "dotnet";
-        var info = new ProcessStartInfo(
-            host,
-            [typeof(SaveFileTests).Assembly.Location, ExitProbe.SaveDumpArgument, path]
-        )
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        info.Environment["DOTNET_GCHeapHardLimit"] = "4000000"; // hexadecimal: 64 MiB
-        using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, off here
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token); // both at once: a full pipe would block
-        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
-
-        Assert.True(process.ExitCode == 0, $"It exited with {process.ExitCode}:\n{await output}{await errors}");
-        Assert.Equal(nameof(SaveRefusal.Unreadable), (await output).Trim());
+        // A process whose heap is limited to 64 MiB: decision 408 refuses the block before any of it is read. Running out
+        // of memory reading one is Unreadable, A_block_larger_than_an_array_holds_is_refused_not_thrown.
+        Assert.Equal(nameof(SaveRefusal.TooLarge), await Probe(ExitProbe.SaveDumpArgument, path));
     }
 
     // ---------- what isn't a file

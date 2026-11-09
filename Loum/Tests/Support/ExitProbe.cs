@@ -15,11 +15,19 @@ internal static class ExitProbe
     /// <summary>The argument that asks for a save's dump, the file's path after it: it prints what's refused, or <c>read</c>.</summary>
     internal const string SaveDumpArgument = "save-dump-probe";
 
+    /// <summary>The argument that asks for a save's header, the file's path after it: it prints what's refused, or <c>read</c>.</summary>
+    internal const string SaveInfoArgument = "save-info-probe";
+
     private static void Main(string[] args)
     {
         if (args is [SaveDumpArgument, var path])
         {
             Console.WriteLine(SaveDump.Write(path, TextWriter.Null)?.ToString() ?? "read");
+            return;
+        }
+        if (args is [SaveInfoArgument, var head])
+        {
+            Console.WriteLine(SaveInfo.Read(head).Refusal?.ToString() ?? "read");
             return;
         }
 #if LOUM_PROFILE

@@ -296,7 +296,9 @@ public sealed class SimExplorerTests
 
         var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", sim.AnswerExplorer);
 
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0); // ticks 3 ms apart
+        // Ticks 3 ms apart, further on a busy machine (#82): the floor only tells the wall clock from
+        // the sim's 20 ticks a second.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
         Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 10, stats);
     }
 

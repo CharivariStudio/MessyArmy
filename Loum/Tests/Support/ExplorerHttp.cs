@@ -11,7 +11,12 @@ namespace Loum.Tests.Support;
 /// </summary>
 internal static class ExplorerHttp
 {
-    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(10) };
+    // A request's whole wait, long enough that only a real hang reaches it: a busy CI machine has
+    // left one unanswered for more than 10 s (#82).
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+    // The front's own patience (ExplorerFront.Patience): past it, it closes a connection unanswered.
+    private static readonly TimeSpan FrontPatience = TimeSpan.FromSeconds(10);
 
     /// <summary>A port nothing listens on now.</summary>
     public static int FreePort()
@@ -50,9 +55,11 @@ internal static class ExplorerHttp
     /// <summary>
     /// Sends <paramref name="method"/> <paramref name="path"/> to 127.0.0.1:<paramref name="port"/>,
     /// calling <paramref name="answer"/> until its reply comes. The server starts listening on its
-    /// own thread, so a connection refused at first is tried again, for a few seconds. A request
-    /// left unanswered past the timeout of <paramref name="client"/> (10 s by default) throws
-    /// <see cref="TimeoutException"/>.
+    /// own thread, so a connection refused at first is tried again, for a few seconds. One the front
+    /// closed unanswered, its patience spent, HttpClient sends again itself, on a new connection;
+    /// should it give up, so does this, a busy machine being no hang. A request
+    /// left unanswered past the timeout of <paramref name="client"/> (60 s by default) throws
+    /// <see cref="TimeoutException"/>, saying what the wait was spent on.
     /// </summary>
     public static (HttpStatusCode Code, string Body) Send(
         int port,
@@ -62,14 +69,24 @@ internal static class ExplorerHttp
         HttpClient? client = null
     )
     {
+        var used = client ?? Client;
         var clock = Stopwatch.StartNew();
+        var sends = 0;
+        var answers = 0;
+        var longestGap = 0L;
         while (true)
         {
+            sends++;
+            var attempt = Stopwatch.StartNew();
             using var request = new HttpRequestMessage(method, $"http://127.0.0.1:{port}{path}");
-            var sent = (client ?? Client).SendAsync(request);
+            var sent = used.SendAsync(request);
+            var gap = Stopwatch.StartNew();
             while (!sent.IsCompleted)
             {
+                longestGap = Math.Max(longestGap, gap.ElapsedMilliseconds);
+                gap.Restart();
                 answer();
+                answers++;
                 Thread.Sleep(5);
             }
             if (sent.IsCompletedSuccessfully)
@@ -79,11 +96,31 @@ internal static class ExplorerHttp
             }
             // The client's timeout, the only thing here that cancels: a canceled task holds no exception.
             if (sent.IsCanceled)
-                throw new TimeoutException($"{method} {path}: no answer after {clock.ElapsedMilliseconds} ms");
+                throw NoAnswer(null);
+            // The front's own giving up, HttpClient's own sending again given up too (its timer a
+            // little early on Windows' coarse clock): sent again. Closed sooner, it's tried again
+            // only while the server may still be starting, below.
+            if (attempt.Elapsed >= FrontPatience - TimeSpan.FromSeconds(1))
+            {
+                if (clock.Elapsed > used.Timeout)
+                    throw NoAnswer(sent.Exception?.InnerException);
+                continue;
+            }
             if (clock.Elapsed > TimeSpan.FromSeconds(5))
                 throw sent.Exception!.InnerException!; // !: a faulted send holds its exception
             Thread.Sleep(20); // not listening yet
         }
+
+        // Where the wait went: a long gap between answers is this thread held up; answers on time
+        // with work queued is the server's side, whose sockets the thread pool serves.
+        // The last connection's end, when the front closed it, is kept as the inner exception.
+        TimeoutException NoAnswer(Exception? last) =>
+            new(
+                $"{method} {path}: no answer after {clock.ElapsedMilliseconds} ms, {sends} send(s), "
+                    + $"{answers} answer call(s), longest gap between them {longestGap} ms; "
+                    + $"thread pool: {ThreadPool.ThreadCount} threads, {ThreadPool.PendingWorkItemCount} items queued",
+                last
+            );
     }
 
     /// <summary>A GET answered with 200, its body.</summary>

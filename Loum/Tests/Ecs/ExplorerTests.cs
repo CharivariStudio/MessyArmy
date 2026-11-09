@@ -2,6 +2,7 @@ using Loum.Ecs;
 using Loum.Interop;
 using Loum.Tests.Support;
 #if LOUM_EXPLORER
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -256,23 +257,28 @@ public sealed class ExplorerTests
         var port = ExplorerHttp.Open(p => world.OpenExplorer(p));
         var before = ExplorerHttp.Get(port, "/stats/world", world.AnswerExplorer);
 
+        var framing = Stopwatch.StartNew();
         for (var frame = 0; frame < 20; frame++)
         {
             world.BeginFrame();
             Thread.Sleep(3); // a tick's work
             world.EndFrame();
         }
+        var framed = framing.Elapsed.TotalSeconds;
         var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
         var pipeline = ExplorerHttp.Get(port, "/stats/pipeline?name=all", world.AnswerExplorer);
         var (code, _) = ExplorerHttp.Send(port, HttpMethod.Get, "/stats/world?period=1y", world.AnswerExplorer);
 
         Assert.Contains("\"entities.count\":{\"avg\":[0,", before, StringComparison.Ordinal);
         Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 0, stats);
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.frame_time"), 0.0029, 1.0); // the frame's own time
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0); // frames 3 ms apart
+        // The frame's own time, in seconds: no more than all the frames took, however busy the machine.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.frame_time"), 0.0029, framed);
+        // Frames 3 ms apart, further on a busy machine: the floor only tells the wall clock from a
+        // sim's 20 frames a second.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
         // Decision 364: the window's 60 slots turn on the wall clock, so 20 frames of about 3 ms
-        // fill a few; at a sim's 1/20 s a frame, they'd be 1 s and fill them all.
-        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 1, 45);
+        // fill a few, more on a busy machine; at a sim's 1/20 s a frame, they'd be 1 s and fill 55 or more.
+        Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 1, 54);
         Assert.Contains(
             "\"name\":\"flecs.stats.WorldStats.Monitor1s\",\"disabled\":false",
             pipeline,
@@ -304,7 +310,8 @@ public sealed class ExplorerTests
         var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", world.AnswerExplorer);
 
         Assert.InRange(ExplorerHttp.Sampled(stats, "entities.count"), 55, 60); // 20 frames of 1/20 s: the whole second
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 50.0, 340.0);
+        // Over the sim's 20 a second, what it would read if measured on sim time.
+        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
     }
 
     [Fact]

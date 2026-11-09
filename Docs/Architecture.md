@@ -5001,7 +5001,7 @@ back into C# everywhere.
   **A sparse column** (`(Stacks, source)`, in no table) is two chunks: holders as entity cells, strictly ascending,
   `[12, 40]`, and values at their width, `[3, 1]`; the reader refuses holders out of order and counts that differ.
   Set aside: one chunk of (cell, value) rows, which mixes widths and compresses worse; a presence bitmap per group,
-  whose bits mean something only in the group they were written for.
+  whose bits mean something only in the group they were written for. A component's pairs share one column: decision 403.
   **A prefab's group** holds its `[SharedState]` columns only, and a prefab with none isn't listed: spawning gives
   the rest (decision 397), and its name is in the header's entities anyway. Nothing refuses Loum's own `World.Set`
   on a prefab in play, and such a value would silently return to the data's on a load, so a `SaveKit` call runs some
@@ -5092,6 +5092,41 @@ back into C# everywhere.
   bytes a unit, tied to Flecs' internal table order, lost when a data edit re-groups tables, and hiding every breach of
   the rule); sorting only in `EffectsSystem` and in what the checksum hashes (cheapest, but a game's natural reader of
   the events still diverges silently, as our own test game's `Nesting` did).
+- **A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
+  decision 401's column per target, on decision 394). Each target had a column of its own: 77 bytes in the header and at
+  least 64 in blocks. With a header's limit of 16 MiB, a game pairing on more than about 216,000 targets played on, then
+  couldn't save.
+  ```
+  Grudge: targets [12, 12, 13]  holders [40, 77, 40]  values [3, 1, 2]
+  ```
+  Three chunks and one entry in the header, whatever the count, the pairs compressing together. Rows are strictly
+  ascending by target cell, then holder cell; the reader refuses rows out of order and counts that differ. A value with
+  no target has target cell 0, so there's one form. The format stays 1: no save exists yet to keep. A relationship that
+  makes a table per target still costs a group in the header per table, about 141 bytes with 33 columns, so about 119,000
+  tables (extrapolated from 2,000); that stays refused at write, and raising the limit refuses no save already written. A
+  capture still asks for holders one target at a time (decision 401's note on Flecs' walk), so its pause at 225,000
+  targets is to measure. Set aside: keeping a column per target; raising the limit to 256 MiB, about 3.4M targets, at
+  least 141 bytes a target (141 MB at 1M against 18 MB for a normal save of 1M units), and a forged file able to ask for
+  about 3.2 GB.
+- **A first stack may allocate in Flecs, once per page of its pair** (decided 2026-11-09, decision 404; #76's review; an
+  exception to decision 49). Flecs keeps each sparse pair in its own pages of 64 ids, and makes a page the first time a
+  unit in its range gets that pair, which a hook does within a tick. A page is kept once made.
+  ```
+  (Stacks, famine_scar)   ids 0–63 | 64–127 | 128–191 | 192–255 | ...
+
+  tick 500  unit 70 gets its first stack    page 64–127 created: allocates
+  tick 510  unit 90 gets its first stack    same page: nothing
+  tick 520  unit 70 loses it, regains it    page kept: nothing
+  tick 530  unit 200 gets its first stack   page 192–255 created: allocates
+  ```
+  Measured at 1M units in Release, the first stack from one new source, all in one tick: 1,000 units spread out, about
+  1 ms more and 4,048 allocations; 10,000 spread out, about 9 ms and 38,067; all 1M, about 92 ms and 46,415. The same units
+  again: nothing more and no allocation. They are native allocations, so there's no garbage collector pause, and
+  neighbouring units share a page. A test with no warm-up pins it: a first stack in a new page allocates, and one in a page
+  already made, the same stack again, or a remove and a set allocate nothing. Set aside: allocating at spawn, about 8 MB
+  per source at 1M units (calculated: 512 bytes a page for a 4-byte value), even for stacks that never happen; replacing
+  Flecs' sparse storage, since any storage gets its memory at first use or ahead of it, and one growing buffer would copy
+  everything within a tick at each doubling, in code we'd then own.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -6619,7 +6654,7 @@ Measured in `Samples/BindingTrial` (see its README):
 - **C++ kernels are for algorithms** (A*, flow fields, ORCA, spatial queries) and for portable
   SIMD, not for simple loops.
 
-**Measuring** (decided 2026-10-30, decision 49): allocation and speed are checked from the start,
+**Measuring** (decided 2026-10-30, decision 49; a first stack's exception, decision 404): allocation and speed are checked from the start,
 while the code is small, by two tools; a frame profiler (Tracy) comes with the tick loop.
 
 - **Allocation guards in the tests.** `AllocationGuard.AssertNone` (`Loum/Tests/Support`) runs a

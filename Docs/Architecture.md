@@ -4843,7 +4843,7 @@ back into C# everywhere.
   group, in `SimId` order inside each, groups ordered by first `SimId`, keys for what has none; so each
   table is a straight copy, and a save, a load and a save give the same bytes. A relationship's target
   is a `SimId` or a key. Events get generated field lists as components do, and an `Entity` in a value is
-  saved as a number: above 0 a `SimId`, below 0 a name in the header, 0 none. A position in a value, as
+  saved as a number: above 0 a `SimId`, below 0 a name in the header, 0 none (a dead one: decision 400). A position in a value, as
   `GaugeZone.Index` or an event's `From`, is written as it is, with each gauge's stat and zone names in
   the header, for `save dump` and for s5 to remap. Set aside: strict global `SimId` order (a merge on
   write and a split on load, at worst one run per unit), and rebuilding `Entity` by hand per kind (a
@@ -4960,6 +4960,55 @@ back into C# everywhere.
   edit would fail it, against decision 394. A test renames the data for real and finds the same names through
   the table.
   Applying the log is s6's.
+- **A reference to something dead stays dead across a load** (decided 2026-11-09, decision 400; s3c Q2;
+  extends decision 392's cells). A wolf's `Mate` dies at tick 500 and the game saves at 600: `Mate.IsNone` is
+  false, and it must still be false after a load, since `IsNone` and `==` are what a game can ask
+  (`World.IsAlive` is internal) and a loaded sim is the sim it continues (decision 386). Each distinct dead
+  reference gets a number from 1, in the order the save meets them, so the same state writes the same bytes;
+  its cell is `-(names + number)`, below the names' range, and the header holds only how many. A load makes one
+  dead handle per number, so two cells that named the same dead entity still compare equal, two that named
+  different ones still don't, and the checksum tells dead from none. It costs a map at capture, for dead cells
+  only, and a create and delete per number at load. A live entity with no `SimId` and no name is still refused
+  by `Capture`, naming the field. A continuation test has a test-game system read `Mate.IsNone`. A public way for
+  a game to ask whether a reference is alive is on s4's list. Set aside: saving it as 0, which is simple, and
+  nothing in Loum or Messy asks `IsNone` of a saved `Entity` today, but a game's `if (beast.Mate.IsNone)
+  LookForMate();` would change only after a load, with the checksum unable to see why; refusing the save, when a
+  dead mate is normal play; one shared dead handle, which would make two different dead mates compare equal.
+- **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
+  s3c Q1 and Q3 to Q6; on decisions 377, 385 and 392).
+  ```
+  "LOUMSAVE" | u32 format = 1 | u32 0 | u64 header length
+  header (binary, little-endian, fixed order)
+  u64 XXH64 of the above
+  compressed blocks
+  u64 XXH64 of the whole file before it
+  ```
+  **The writing:** every block is compressed first, so the header knows every offset and nothing is patched
+  afterwards. Each raw block is freed once compressed, keeping the peak near one copy plus one block, about
+  150 MB at 1M units (decision 383, to measure); compressed blocks stay until the write succeeds, so a full disk
+  can retry. Running out of memory happens before the temporary file exists. The values checksum is in the header,
+  so `save info` compares with `sim.Checksum()` without decompressing. Set aside: reserving the header and patching
+  it after the blocks, which saves that memory only before the freeing, and hashes the file out of its order.
+  **A sparse column** (`(Stacks, source)`, in no table) is two chunks: holders as entity cells, strictly ascending,
+  `[12, 40]`, and values at their width, `[3, 1]`; the reader refuses holders out of order and counts that differ.
+  Set aside: one chunk of (cell, value) rows, which mixes widths and compresses worse; a presence bitmap per group,
+  whose bits mean something only in the group they were written for.
+  **A prefab's group** holds its `[SharedState]` columns only, and a prefab with none isn't listed: spawning gives
+  the rest (decision 397), and its name is in the header's entities anyway. Nothing refuses Loum's own `World.Set`
+  on a prefab in play, and such a value would silently return to the data's on a load, so a `SaveKit` call runs some
+  ticks and compares each template's other columns, tags and relationships with a freshly built sim's. Set aside:
+  listing every prefab, no saved value and one more line for a load to handle when a template is gone; saving every
+  prefab value, which decision 42 ruled out, since a data fix would stop reaching old saves.
+  **Streams, reader places and event counters** are in the header: one entry per system, reader or event kind, so
+  tens, whatever the units, under the header's hash before anything is decompressed; the checksum adds them as values,
+  and events' rows are chunks per kind. Set aside: a block of their own, one more form for the reader.
+  **The header** is binary, in fixed order, its text length-prefixed UTF-8, with no parser. XXH64 is no proof against
+  a forged file, so a test cuts a header at every length and flips every byte with the hash recomputed: each gives a
+  typed refusal, no crash and no huge allocation. Golden saves cover old formats (decision 384). Set aside: JSON,
+  readable with no tool and with a mature parser, but bigger, and `save dump` already gives the text.
+  **Also settled:** the build stamp is `<assembly>@<informational version>` for Loum and the game, so Debug and Release
+  count as one build; the content hash is XXH64 of `data.Dump()`; `SaveInfo.Read` reads the header only, so a flipped
+  value byte is caught by `save dump` and a load.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -118,9 +118,9 @@ public sealed class Sim : IDisposable
                     Spawned = _world.Spawned,
                 }
             );
-            var zoneChanges = _events.Add<ZoneChanged>();
+            var zoneChanges = _events.AddSorted<ZoneChanged, ZoneChangedBySimId>();
             var averageChanges = _events.Add<TemplateZoneChanged>();
-            _events.Add<EffectApplied>();
+            _events.AddSorted<EffectApplied, EffectAppliedBySimId>();
             for (var e = 0; e < data.Events.Count; e++)
                 data.Events[e].Accept(new EventStreams(_events), e); // decision 342: each declared event's stream
             var marks = new StatMarks();
@@ -558,6 +558,9 @@ public sealed class Sim : IDisposable
             Release();
         }
     }
+
+    /// <summary>How often events were looked at to be sorted (decision 405), for a test or a benchmark.</summary>
+    internal EventSortCount EventSorts => _events.Sorts;
 
     /// <summary>
     /// One tick: the events move on first (decision 162), so a reader sees the last tick's and this

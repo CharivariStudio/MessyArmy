@@ -20,7 +20,9 @@ namespace Loum.Core;
 /// while service and the stats system, and counted (decision 181); its trait bits changed
 /// (decision 209) are what the <c>while</c> service compares (decision 216). Split over the
 /// workers one gauge, then one stat, at a time (decision 186): a unit's bits and mark are written
-/// by one worker a pass, and the events merged after each gauge come out in the sequential order.
+/// by one worker a pass, and the events merged after each gauge are one pass of the stream, which
+/// sorts it by <see cref="SimId"/> only when something can depend on that (decisions 402 and 405),
+/// the same whatever the rows and the split.
 /// The pass after the decay also takes each watched template's average (decisions 197, 239 and
 /// 258): its gauge queries grouped by unit type, each worker sums the values as read of the units
 /// it moves into its own slot for their type, the part's group; after the gauge's barrier the
@@ -177,6 +179,7 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         for (var i = 0; i < gauges.Count; i++)
             _gauges[i] = (gauges[i], Gauge(world, gauges[i], bits, type));
         _changes = changes;
+        _changes.ReservePasses(gauges.Count);
         // Each stat's thresholds together, stats in the order first met: one pass a stat (decision 217).
         if (bits is null && thresholds is { Count: > 0 })
         {
@@ -224,8 +227,8 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
     // A gauge's query, its stat its trait's own (decision 286).
     // Grouped by unit type when the content has types (decision 258): a part's group is its type,
     // whose slot an average sums into. Grouped whatever is watched, so the order units are visited
-    // in, and their changes published in, never hinges on what a far-away `while` reads: Flecs'
-    // group order, the same on every run.
+    // in never hinges on what a far-away `while` reads: Flecs' group order, the same on every run.
+    // What they publish needn't follow it: a read sorts each pass by SimId (decision 405).
     private static Query Gauge(World world, SimContent.GaugeInfo gauge, TraitBits? bits, Relationship? type)
     {
         var stat = gauge.Stat;
@@ -267,8 +270,12 @@ internal sealed class ThresholdsSystem : ISystem, IPartJob
         {
             var query = _gauges[gauge].Query;
             ClearSums(gauge); // what a pass that threw left can't count twice
+            var published = _changes.End;
             _workers.Run(query, gauge, _set, this);
-            _changes.Merge(); // the other workers' changes after the sim thread's: rows in order
+            _changes.Merge(); // the other workers' changes after the sim thread's
+            // Decision 405: rows drift from SimId order and a load puts them back, so what can depend
+            // on the order sorts this pass by SimId when it's read, and nothing does here.
+            _changes.EndPass(published);
             Count();
             if (_averages.Length > 0)
                 Settle(gauge);

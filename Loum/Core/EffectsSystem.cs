@@ -8,7 +8,8 @@ namespace Loum.Core;
 /// the data's, and the amount it added, drawn when ranged (decision 340). Published by the effects
 /// pass when a one-shot reached a holder of its stat, and when a traits' effect is applied at the end
 /// of the pass, on the unit or the type's companion it changed (decision 347), for what shows them
-/// (<c>run --events</c>), after the tick's zone events.
+/// (<c>run --events</c>), after the tick's zone events. A read sorts each tick's by
+/// <see cref="Unit"/>, a type's first (decision 405), since a hook on a unit fires in any order.
 /// </summary>
 /// <param name="Subject">Whom the hook fired on: a unit, or a type's companion.</param>
 /// <param name="Unit">The unit's stable id, for a presenter; <c>default</c> for a type's.</param>
@@ -19,6 +20,17 @@ namespace Loum.Core;
 /// </param>
 [SavedEvent]
 public readonly record struct EffectApplied(Entity Subject, SimId Unit, EffectRef Effect, long Amount);
+
+/// <summary>
+/// A tick's <see cref="EffectApplied"/> by unit (decision 405). D5: stable, so one unit's keep the
+/// order it fired them in, the same in every history, and a type's, all 0, the order they fired in,
+/// since whatever aims at a type from a unit is fired sorted.
+/// </summary>
+internal readonly struct EffectAppliedBySimId : IEventKey<EffectApplied>
+{
+    /// <inheritdoc/>
+    public ulong Of(in EffectApplied value) => (ulong)value.Unit.Value;
+}
 
 /// <summary>
 /// The effects pass (decisions 248, 252, 270, 271 and 337 to 343), on the sim's thread after the
@@ -36,8 +48,12 @@ public readonly record struct EffectApplied(Entity Subject, SimId Unit, EffectRe
 /// noted in the pass's order and applied once the pass's last hook has run (decision 347): a unit's
 /// effect bits and its own bits made whole, marked for the <c>while</c> service; a type's effect
 /// and removed bits, its <c>Live</c> rebuilt by the types' side (decisions 346 and 348). A few
-/// events a tick: no pass over the units unless an effect aims at a type. Holds no sim state: what
-/// it changes is the stats' own columns and the traits' bits, saved with them.
+/// events a tick: no pass over the units unless an effect aims at a type. The zone events and each
+/// declared event are read as published and those a hook answers kept (decision 405): a unit's own
+/// keep their order, and if none aims at something shared nothing else can matter, since a hook on
+/// the unit itself reads nothing of another unit, so nothing is sorted. If one does, the zone events
+/// are sorted by <see cref="SimId"/> pass by pass, and a declared event by its subject's. Holds no
+/// sim state: what it changes is the stats' own columns and the traits' bits, saved with them.
 /// </summary>
 internal sealed class EffectsSystem : ISystem
 {
@@ -51,9 +67,13 @@ internal sealed class EffectsSystem : ISystem
     private readonly TypeStats? _typeStats;
     private readonly IReadOnlyList<SimContent.GaugeInfo> _gauges;
     private readonly ulong _seed;
+    private readonly Events<ZoneChanged> _zoneEvents;
     private readonly EventReader<ZoneChanged> _zones;
     private readonly EventReader<TemplateZoneChanged> _types;
     private readonly Events<EffectApplied> _applied;
+
+    [NotSimState("a count for tests and benchmarks, never saved")]
+    private readonly EventSortCount _sorts;
 
     // Its readers' places are keyed by its type (decision 162), as a game's system's are.
     private static readonly string SystemName = typeof(EffectsSystem).FullName!; // !: a concrete type's
@@ -110,6 +130,39 @@ internal sealed class EffectsSystem : ISystem
     [NotSimState("scratch")]
     private readonly uint[] _block = new uint[16];
 
+    // S1: the tick's zone events a hook answers (decision 405), each pass's start among them:
+    // meaningless between ticks, grown once, never per tick.
+    [NotSimState("scratch")]
+    private ZoneChanged[] _keptZones = new ZoneChanged[64];
+
+    [NotSimState("scratch")]
+    private readonly List<int> _keptPasses;
+
+    [NotSimState("scratch")]
+    private ZoneChanged[] _sortingZones = [];
+
+    // S1: one declared kind's subjects a hook answers (decision 405), likewise.
+    [NotSimState("scratch")]
+    private Subject[] _keptSubjects = new Subject[16];
+
+    [NotSimState("scratch: zero between ticks")]
+    private int _keptSubjectCount;
+
+    [NotSimState("scratch: false between ticks")]
+    private bool _keptAimsAtShared;
+
+    [NotSimState("scratch")]
+    private Subject[] _sortingSubjects = [];
+
+    // A declared event's subject as it's fired: its SimId, 0 for what the sim doesn't number.
+    private readonly record struct Subject(Entity Entity, SimId Id);
+
+    // D5: a tie, one subject twice or two with no SimId, keeps its game's order.
+    private readonly struct SubjectBySimId : IEventKey<Subject>
+    {
+        public ulong Of(in Subject value) => (ulong)value.Id.Value;
+    }
+
     public EffectsSystem(
         World world,
         HookTable hooks,
@@ -141,9 +194,13 @@ internal sealed class EffectsSystem : ISystem
         _typeStats = typeStats;
         _gauges = gauges;
         _seed = seed;
+        _zoneEvents = events.Of<ZoneChanged>();
         _zones = events.Reader<ZoneChanged>(SystemName);
         _types = events.Reader<TemplateZoneChanged>(SystemName);
         _applied = events.Of<EffectApplied>();
+        _applied.ReservePasses(1);
+        _sorts = events.Sorts;
+        _keptPasses = new List<int>(gauges.Count * 2);
         var readers = new Readers(events);
         for (var e = 0; e < declared.Count; e++)
             declared[e].Accept(readers, e);
@@ -181,7 +238,9 @@ internal sealed class EffectsSystem : ISystem
     public void Run(in Tick tick)
     {
         var now = tick.Number;
-        foreach (var change in _zones.Read())
+        var published = _applied.End;
+        var kept = KeepZones();
+        foreach (ref readonly var change in _keptZones.AsSpan(0, kept))
         {
             // Decision 339: each side in its zone, the exit in the one left, the enter in the one
             // entered, whatever else the gauge did this tick (placed, then moved).
@@ -210,17 +269,100 @@ internal sealed class EffectsSystem : ISystem
         foreach (var declared in _declared)
             declared.Fire(this, now);
         Settle();
+        _applied.EndPass(published);
     }
 
-    // A declared event (decision 342) on its subject: a type's companion, or an entity holding
-    // traits; one gone, or holding none, has no hook to fire.
-    private void FireDeclared(Entity subject, int index, long tick)
+    // Decision 405: the zone events a hook answers, as published, each pass's in a run of its own;
+    // when one aims at something shared, each run sorted by SimId, which is what a read of the stream
+    // gives (passes in the order they ran). A unit changes zone once a pass, so its own events keep
+    // their order either way. Returns how many.
+    private int KeepZones()
     {
-        var key = new HookKey(HookKind.Declared, index);
+        var count = 0;
+        var shared = false;
+        _keptPasses.Clear();
+        foreach (var pass in _zones.ReadPasses())
+        {
+            _keptPasses.Add(count);
+            foreach (ref readonly var change in _zoneEvents.In(pass))
+            {
+                var zones = _gauges[change.Gauge.Index].ZoneTraits;
+                var exit = Answering(HookKind.Exit, change.From, zones);
+                var enter = Answering(HookKind.Enter, change.To, zones);
+                if (exit is null && enter is null)
+                    continue; // no hook answers it: most events
+                shared |= exit?.AimsAtShared == true || enter?.AimsAtShared == true;
+                if (count == _keptZones.Length)
+                    Array.Resize(ref _keptZones, count * 2);
+                _keptZones[count++] = change;
+            }
+        }
+        if (!shared)
+            return count;
+        for (var p = 0; p < _keptPasses.Count; p++)
+        {
+            var start = _keptPasses[p];
+            var end = p + 1 < _keptPasses.Count ? _keptPasses[p + 1] : count;
+            if (end - start >= 2)
+            {
+                _sorts.Add(
+                    EventSort.By<ZoneChanged, ZoneChangedBySimId>(
+                        _keptZones.AsSpan(start, end - start),
+                        ref _sortingZones
+                    )
+                );
+            }
+        }
+        return count;
+    }
+
+    // The hooks answering one side of a zone change; null for none, or no zone on that side.
+    private HookTable.HookSet? Answering(HookKind kind, ZoneRef zone, int[] zones) =>
+        !zone.IsNone && _hooks.Events.TryGetValue(new HookKey(kind, zones[zone.Index]), out var set) ? set : null;
+
+    // A declared event (decision 342) on its subject, noted when a hook may answer it: a type's
+    // companion, or an entity holding traits; one gone, or holding none, has no hook to fire. A type
+    // is always shared: what it does reaches every unit below it.
+    private void KeepDeclared(Entity subject, int index)
+    {
+        if (!_hooks.Events.TryGetValue(new HookKey(HookKind.Declared, index), out var set))
+            return;
+        SimId id = default;
         if (_hooks.Places.ContainsKey(subject))
-            FireType(subject, key, tick);
+        {
+            _keptAimsAtShared = true;
+        }
         else if (_world.IsAlive(subject) && _world.HasWords(subject, _bits.Own))
-            Fire(subject, _world.Has<SimId>(subject) ? _world.Get<SimId>(subject) : default, key, tick);
+        {
+            _keptAimsAtShared |= set.AimsAtShared;
+            id = _world.Has<SimId>(subject) ? _world.Get<SimId>(subject) : default;
+        }
+        else
+        {
+            return;
+        }
+        if (_keptSubjectCount == _keptSubjects.Length)
+            Array.Resize(ref _keptSubjects, _keptSubjectCount * 2);
+        _keptSubjects[_keptSubjectCount++] = new Subject(subject, id);
+    }
+
+    // Decision 405: one declared kind's subjects kept, by SimId when one aims at something shared, a
+    // type's first, each answered by its own hooks, a type's or a unit's.
+    private void FireKept(int index, long tick)
+    {
+        var kept = _keptSubjects.AsSpan(0, _keptSubjectCount);
+        if (_keptAimsAtShared && kept.Length >= 2)
+            _sorts.Add(EventSort.By<Subject, SubjectBySimId>(kept, ref _sortingSubjects));
+        _keptSubjectCount = 0;
+        _keptAimsAtShared = false;
+        var key = new HookKey(HookKind.Declared, index);
+        foreach (ref readonly var subject in kept)
+        {
+            if (_hooks.Places.ContainsKey(subject.Entity))
+                FireType(subject.Entity, key, tick);
+            else
+                Fire(subject.Entity, subject.Id, key, tick);
+        }
     }
 
     // A unit's hooks for the event: those its template and own bits carry (decision 270), in bit
@@ -632,8 +774,9 @@ internal sealed class EffectsSystem : ISystem
 
         public void Fire(EffectsSystem system, long tick)
         {
-            foreach (var happened in _reader.Read())
-                system.FireDeclared(happened.Subject, _index, tick);
+            foreach (var happened in _reader.ReadAsPublished())
+                system.KeepDeclared(happened.Subject, _index);
+            system.FireKept(_index, tick);
         }
     }
 

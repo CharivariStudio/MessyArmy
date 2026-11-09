@@ -5111,6 +5111,18 @@ back into C# everywhere.
   bytes a unit, tied to Flecs' internal table order, lost when a data edit re-groups tables, and hiding every breach of
   the rule); sorting only in `EffectsSystem` and in what the checksum hashes (cheapest, but a game's natural reader of
   the events still diverges silently, as our own test game's `Nesting` did). Decision 405 narrows when the sort runs.
+  Built in s3d: the sort, `EventSort.By`, orders a span by a struct key, one scan first and nothing more if it's in order.
+  It's a stable radix sort by the bytes of the key that differ, over a buffer grown once, since `Span.Sort` doesn't fit: a
+  struct comparer is boxed and wrapped, 88 bytes a call, which `AllocationTests` caught, and a static lambda, which
+  allocates nothing, takes 0.12 to 0.34 ms on 10 000 events and 1.9 to 4.4 ms on 100 000 depending on their order, against
+  0.06 and 0.7 whatever it is. No tie can arise: a pass visits a row once, `World`'s entity calls are internal, so only the
+  sim's spawn makes a holder and it has its `SimId`, and a companion holding a gauge's columns has no `StatsDirty`, so it
+  isn't in the pass. Rows in order over a whole pass are rarer than they sound: a gauge's query is grouped by unit type in
+  Flecs' group order, so two types spawned in the other order are out of order on every tick with events, no unit ever
+  deleted. `TemplateZoneChanged` needed nothing. The test game's `Nesting` draws in `SimId` order with a reused buffer, as
+  a game's system has to until a keyed draw exists. `EventOrderTests` holds all this: the same checksum at every tick for
+  400 ticks, on Loum's systems and on the test game's, at 1 and 4 threads, whichever order units went or tables came in.
+  When the sort runs is decision 405's.
 - **A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
   decision 401's column per target, on decision 394). Each target had a column of its own: 77 bytes in the header and at
   least 64 in blocks. With a header's limit of 16 MiB, a game pairing on more than about 216,000 targets played on, then
@@ -5195,6 +5207,26 @@ back into C# everywhere.
   tables still give `4, 5, 6, 1, 2, 3`), one array by `SimId` outside Flecs (rewrites the stats core, with holes for
   good, since a `SimId` is never reused), Flecs' `order_by` (it hides the sort, not measured), events in a bitmap by
   `SimId` (15,625 words to scan per gauge at 1M units, even for 2 events).
+  Built in s3d: a stream made with `AddSorted` (`ZoneChanged` by its unit, `EffectApplied` by its unit, a type's 0 first)
+  keeps where each pass is, `EndPass` after `Merge`, a pass that published nothing noting nothing. `EventReader.Read`
+  sorts every pass not yet sorted, each on its own, in place, once for every reader; a save's `Rows` sorts a copy, so a
+  capture or a checksum changes nothing and counts no sort. `EffectsSystem` reads the passes as published
+  (`ReadPasses`), keeps the events a hook answers, and sorts each pass's run by `SimId` only when a kept event's hooks
+  aim at something shared: `HookSet.AimsAtShared`, any of its effects with a scope other than the unit itself, known at
+  build. A declared event is kept the same way, by its subject's `SimId`, a type's subject always counting as shared,
+  since what it does reaches its units; a game's reader of it still sees its game's order. What it publishes is one pass
+  of `EffectApplied`. The claim that a hook on the unit itself needs no order holds in the code: `AddTo` reads and clamps
+  only that unit's stat, a traits' effect is noted and `Settle` writes only that unit's bits and stacks (`StackCounts`
+  reads the unit's own pairs), and a draw is keyed by the unit's `SimId` and the tick (decision 340), so the only thing
+  shared is what a scope names. Pass by pass is what #79 gave: `One_pass_fires_before_the_next_whatever_their_SimIds`
+  pins it. Measured at 1M units, a whole tick's median, one scenario a process, `zone-order ... Holes`, two or three runs
+  each: with nothing answering, no scan and no sort, and the tick the same as with `EndPass` taken out by hand (1 %:
+  10.8 to 13.1 ms at 1 thread, 6.2 to 7.2 at 4, the two builds in turn within each other's noise; 10 %: 11.4 to 12.6 and
+  7.1 to 8.4). A game reading every change: 10.4 ms and 12.1 to 12.5 at 1 thread, 6.3 to 6.7 and 7.7 to 8.0 at 4, one sort
+  a tick. A hook on every change: on the unit itself, 22 to 24 ms at 1 %, 99 to 103 at 10 %, no sort; aiming at the faction,
+  23 to 27 and 99 to 121, one sort a tick; with every row shuffled, 138 at 10 %. The hooks' own work is most of it, about
+  1 µs a firing, which no sort changes. `run Messy/Data --ticks 2400`: 9 sorts, all `Census`'s reads, until it's a
+  watcher (s4).
 - **A reporter watches, and is no part of a save** (decided 2026-11-09, decision 406; s4 Q2; on decision 388). `run`
   added its `Census` as a system, so a real save held `Messy.Cli.RunCommand+Census of Loum::Core::ZoneChanged: seen 42`:
   a test or a Godot build without it couldn't load that file, and the checksum differed with and without a reporter.

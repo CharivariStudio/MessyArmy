@@ -36,6 +36,17 @@ public readonly record struct GaugeZone
 public readonly record struct ZoneChanged(Entity Entity, SimId Unit, GaugeRef Gauge, ZoneRef From, ZoneRef To);
 
 /// <summary>
+/// A pass's <see cref="ZoneChanged"/> by unit (decisions 402 and 405). D5: a pass visits a row once,
+/// and only a unit reaches it, each with its own <see cref="SimId"/>: no tie. A game can't make a
+/// holder without one, and a companion, holding no <see cref="StatsDirty"/>, isn't in the query.
+/// </summary>
+internal readonly struct ZoneChangedBySimId : IEventKey<ZoneChanged>
+{
+    /// <inheritdoc/>
+    public ulong Of(in ZoneChanged value) => (ulong)value.Unit.Value;
+}
+
+/// <summary>
 /// A template's watched average in one gauge, <c>(TemplateAverage, gauge)</c> on its companion
 /// (decisions 197, 228 and 239): the zone the average is in, none with no living unit below it; and
 /// the average and the count of units it was taken over, as of the last threshold pass. Kept by

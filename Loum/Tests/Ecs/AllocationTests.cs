@@ -236,6 +236,219 @@ public class AllocationTests
     }
 
     [Theory]
+    [InlineData(1, 16_384)]
+    [InlineData(4, 50)] // what each worker published merged first (decision 183), its allocations counted too (decision 188)
+    public void A_tick_sorting_every_units_zone_change_by_SimId_allocates_nothing(int threads, int rowsPerWorker)
+    {
+        // Decision 402: rows out of order, so the scan finds them so and the pass sorts what it published.
+        var data = Loum.Tests.Core.TestSims.Load(
+            """
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {} } } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm ], calm: { stats: { value: { start: 70, decay: { amount: 1, every: 1s } } } } } }
+            traits:
+              types:
+                calm: { stats: { value: { start: 0, max: 100, margin: 2, zones: { raging: { from: 0 }, tense: { from: 40 }, serene: { from: 60 } } } } }
+            """
+        );
+        using var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000),
+            threads,
+            rowsPerWorker
+        );
+        ZoneReader? reader = null;
+        sim.Add(setup => reader = new ZoneReader(setup));
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        var doomed = new List<Entity>();
+        foreach (var chunk in units)
+        {
+            var entities = chunk.Entities;
+            for (var i = 0; i < entities.Length; i += 2)
+                doomed.Add(entities[i]);
+        }
+        foreach (var unit in doomed)
+            sim.World.Delete(unit); // half of them: a row in two filled from the end
+        for (var tick = 0; tick < 235; tick++)
+            sim.Step(); // the first tick places every unit, growing the events and the sort's own once
+
+        var outOfOrder = false;
+        var last = default(Loum.Core.SimId);
+        foreach (var chunk in units)
+        {
+            foreach (var id in chunk.Field<Loum.Core.SimId>(0))
+            {
+                outOfOrder |= id < last;
+                last = id;
+            }
+        }
+        Assert.True(outOfOrder, "The rows are in SimId order: no sort to measure.");
+
+        // Tick 241 is one of these: all 500 leave serene.
+        var seen = reader!.Seen; // !: Add ran the factory
+        var sorts = sim.EventSorts.Sorts;
+        AllocationGuard.AssertNone(sim.Step, times: 10);
+        Assert.True(reader.Seen >= seen + 500, $"Only {reader.Seen - seen} changes: none of the ticks sorted much.");
+        Assert.True(sim.EventSorts.Sorts > sorts, "The reader's reads sorted nothing."); // decision 405
+    }
+
+    // Decision 405: 16 units, every one changing zone on one tick, `hook` answering it or not.
+    private static (Loum.Core.Sim Sim, Loum.Authoring.GameData Data) Hooked(string hook, int threads, int rowsPerWorker)
+    {
+        var data = Loum.Tests.Core.TestSims.Load(
+            $$"""
+            sim: { ticks_per_second: 20 }
+            families: { types: { brute: { traits: {} } } }
+            factions: { types: { orc: { is: brute, traits: {}, shared: { include: [ morale ] } } } }
+            units:
+              types:
+                sage: { is: orc, traits: { include: [ calm, pride ], {{hook}} } }
+            traits:
+              types:
+                morale: { stats: { value: { start: 50, max: 100000 } } }
+                pride: { stats: { value: { start: 50, max: 100000 } } }
+                calm: { stats: { value: { start: 70, max: 100, zones: { tense: { from: 0 }, serene: { from: 60 } } } } }
+            """
+        );
+        var sim = new Loum.Core.Sim(
+            9,
+            data,
+            Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 16),
+            threads,
+            rowsPerWorker
+        );
+        return (sim, data);
+    }
+
+    // Half of them deleted: a row in two filled from the end, so rows are out of SimId order.
+    private static void DeleteHalf(Loum.Core.Sim sim)
+    {
+        using var units = sim.World.Query().With<Loum.Core.SimId>(Access.Read).Build();
+        var doomed = new List<Entity>();
+        foreach (var chunk in units)
+        {
+            var entities = chunk.Entities;
+            for (var i = 0; i < entities.Length; i += 2)
+                doomed.Add(entities[i]);
+        }
+        foreach (var unit in doomed)
+            sim.World.Delete(unit);
+    }
+
+    // Moves every unit across calm's bound, so a Step publishes all of them.
+    private static void Flip(Query values)
+    {
+        foreach (var chunk in values)
+        {
+            foreach (ref var value in chunk.Ints<Loum.Ecs.StatValue>(0))
+                value = value >= 6_000 ? 1_000 : 9_000;
+        }
+    }
+
+    [Theory]
+    [InlineData(
+        "on_enter_tense: [ add: { stat: pride.value, amount: 1 } ], on_enter_serene: [ add: { stat: pride.value, amount: 1 } ]",
+        1,
+        16_384
+    )]
+    [InlineData(
+        "on_enter_tense: [ add: { stat: pride.value, amount: 1 } ], on_enter_serene: [ add: { stat: pride.value, amount: 1 } ]",
+        4,
+        1
+    )]
+    [InlineData(
+        "on_enter_tense: [ add: { stat: morale.value, amount: 1, scope: faction } ], on_enter_serene: [ add: { stat: morale.value, amount: 1, scope: faction } ]",
+        1,
+        16_384
+    )]
+    [InlineData(
+        "on_enter_tense: [ add: { stat: morale.value, amount: 1, scope: faction } ], on_enter_serene: [ add: { stat: morale.value, amount: 1, scope: faction } ]",
+        4,
+        1
+    )]
+    public void A_tick_of_hooks_answering_zone_changes_allocates_nothing_past_the_first_sort(
+        string hook,
+        int threads,
+        int rowsPerWorker
+    )
+    {
+        var (sim, data) = Hooked(hook, threads, rowsPerWorker);
+        using (sim)
+        {
+            DeleteHalf(sim);
+            using var values = sim
+                .World.Query()
+                .With<Loum.Ecs.StatValue>(
+                    sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("calm", "value"))),
+                    Access.ReadWrite
+                )
+                .Build();
+            sim.Step(); // placed: the only sort's buffer its hook grows, the shared one's
+            var sorts = sim.EventSorts.Sorts;
+            AllocationGuard.AssertNone(
+                () =>
+                {
+                    Flip(values);
+                    sim.Step();
+                },
+                times: 10
+            );
+            // Decision 405: a hook aiming at the faction sorts what it keeps; one on the unit, nothing.
+            Assert.Equal(hook.Contains("faction", StringComparison.Ordinal), sim.EventSorts.Sorts > sorts);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 16_384)] // one thread: a first split pass grows the workers' own room, 816 bytes at 4, no sort's
+    public void A_tick_with_rows_out_of_order_nobody_answers_allocates_nothing_from_its_first(
+        int threads,
+        int rowsPerWorker
+    )
+    {
+        // Decision 405's case with no warm-up of its own: a pass only says where it is, so a sim's first
+        // tick grows no buffer of the sort's, and a stream's own room is enough for these 8. Another sim
+        // runs the same code first, so the JIT's own allocations are counted by neither.
+        var (warm, warmData) = Hooked("on_enter_tense: []", threads, rowsPerWorker);
+        using (warm)
+        {
+            DeleteHalf(warm);
+            using var warmValues = CalmValues(warm, warmData);
+            Flip(warmValues);
+            warm.Step();
+            Flip(warmValues);
+            warm.Step();
+        }
+        var (sim, data) = Hooked("on_enter_tense: []", threads, rowsPerWorker);
+        using (sim)
+        {
+            DeleteHalf(sim);
+            using var values = CalmValues(sim, data);
+            Flip(values);
+            var managed = Allocations.ManagedBytes;
+
+            sim.Step(); // the first: every unit placed, each a zone change
+            Flip(values);
+            sim.Step(); // and every unit moved
+
+            Assert.Equal(0, Allocations.ManagedBytes - managed);
+            Assert.Equal(0, sim.EventSorts.Scans);
+        }
+    }
+
+    private static Query CalmValues(Loum.Core.Sim sim, Loum.Authoring.GameData data) =>
+        sim
+            .World.Query()
+            .With<Loum.Ecs.StatValue>(
+                sim.Content.KeyOf(data.Stat(new Loum.Authoring.StatKey("calm", "value"))),
+                Access.ReadWrite
+            )
+            .Build();
+
+    [Theory]
     [InlineData(1, 16_384, 0)]
     [InlineData(4, 50, 0)] // every pass split over 4 threads (decision 182): their allocations counted too (decision 188)
     [InlineData(1, 16_384, 70)] // 76 traits: two words of bits, the evaluation's path past one word

@@ -19,7 +19,21 @@ internal sealed class HookTable
     /// <param name="Carriers">The carrier bits holding a hook for it, <see cref="TraitBits.Template"/>'s words.</param>
     /// <param name="ByCarrier">By carrier bit: its hook's effects, in order; null where it has none.</param>
     /// <param name="ByCompanion">By companion place: its type's <c>shared</c> hooks' effects, its section's block's then its entry's; null where it has none.</param>
-    internal sealed record HookSet(ulong[] Carriers, CompiledEffect[]?[] ByCarrier, CompiledEffect[]?[] ByCompanion);
+    internal sealed record HookSet(ulong[] Carriers, CompiledEffect[]?[] ByCarrier, CompiledEffect[]?[] ByCompanion)
+    {
+        /// <summary>
+        /// Whether a hook a unit fires aims at something shared (decision 405): a scope that isn't the
+        /// unit itself, where the order of two units' firings can matter. A hook on the unit itself
+        /// reads and writes only that unit's stat, bits and stacks, whatever other units do.
+        /// </summary>
+        public bool AimsAtShared { get; } =
+            ByCarrier
+                .AsValueEnumerable()
+                .Any(static effects =>
+                    effects is not null
+                    && effects.AsValueEnumerable().Any(static e => e.Scope != WhileScope.ScopeKind.Self)
+                );
+    }
 
     /// <summary>The events answered, each with its hooks: looked up only (D2).</summary>
     public required Dictionary<HookKey, HookSet> Events { get; init; }

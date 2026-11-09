@@ -137,6 +137,303 @@ public sealed class EventsTests
     public void A_stream_needs_a_worker() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new SimEvents(workers: 0).Add<int>());
 
+    private readonly struct ByValue : IEventKey<long>
+    {
+        public ulong Of(in long value) => (ulong)value;
+    }
+
+    // Counts what the sort reads, so a test sees it did no more than a scan. Static, a key being a
+    // struct the sort makes itself; a class's tests don't run at once.
+    private readonly struct CountingKey : IEventKey<long>
+    {
+        public static int Reads { get; set; }
+
+        public ulong Of(in long value)
+        {
+            Reads++;
+            return (ulong)value;
+        }
+    }
+
+    // Sorts by the tens, so two events tie and their units show which came first.
+    private readonly struct ByTens : IEventKey<long>
+    {
+        public ulong Of(in long value) => (ulong)(value / 10);
+    }
+
+    [Fact]
+    public void A_sort_reaches_only_what_came_since()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        values.Publish(200); // gone by the sort, so its numbers don't start at 0
+        all.NextTick();
+        values.Publish(100); // the last tick's
+        all.NextTick();
+        values.Publish(50); // this tick's, an earlier pass's
+        var published = values.End;
+        foreach (var value in (long[])[3, 1, 2])
+            values.Publish(value);
+        Assert.Equal(1, values.First);
+
+        values.EndPass(published);
+        values.SortPasses();
+
+        Assert.Equal([100L, 50, 1, 2, 3], values.From(0).ToArray());
+    }
+
+    [Fact]
+    public void A_sort_of_what_is_in_order_only_scans_it()
+    {
+        var values = new SimEvents().AddSorted<long, CountingKey>();
+        var reader = values.Reader();
+        foreach (var value in (long[])[1, 2, 2, 3])
+            values.Publish(value);
+        values.EndPass(0);
+        CountingKey.Reads = 0;
+
+        values.SortPasses();
+
+        Assert.Equal(5, CountingKey.Reads); // the first, then each of them in the scan
+        Assert.Equal([1L, 2, 2, 3], reader.Read().ToArray());
+    }
+
+    [Fact]
+    public void A_sort_of_nothing_or_of_one_reads_nothing()
+    {
+        var values = new SimEvents().AddSorted<long, CountingKey>();
+        CountingKey.Reads = 0;
+
+        values.EndPass(values.End);
+        values.SortPasses();
+        values.Publish(1);
+        values.EndPass(0);
+        values.SortPasses();
+
+        Assert.Equal(0, CountingKey.Reads);
+    }
+
+    [Fact]
+    public void A_sort_after_a_merge_orders_every_workers_events_as_one()
+    {
+        var values = new SimEvents(workers: 3).AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        var published = values.End;
+
+        values.Publish(worker: 2, 5);
+        values.Publish(worker: 0, 4);
+        values.Publish(worker: 1, 1);
+        values.Publish(worker: 2, 2);
+        values.Merge();
+        values.EndPass(published);
+
+        Assert.Equal([1L, 2, 4, 5], reader.Read().ToArray());
+    }
+
+    [Theory]
+    [InlineData(1L)] // one byte differing: the sorted events end in the buffer, and come back
+    [InlineData(300L)] // two: they end where they began
+    [InlineData(70_000L)] // three: in the buffer again
+    [InlineData(1L << 40)] // one, with the bytes below it all alike
+    [InlineData((1L << 40) + 1)] // two, with bytes between them all alike
+    public void A_sort_orders_keys_that_differ_in_any_of_their_bytes(long step)
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        long[] shuffled = [.. ValueEnumerable.Range(0, 200).Select(i => (i + 1) * step)];
+        new Random(1).Shuffle(shuffled);
+        foreach (var value in shuffled)
+            values.Publish(value);
+
+        values.EndPass(0);
+
+        Assert.Equal(ValueEnumerable.Range(0, 200).Select(i => (i + 1) * step).ToArray(), reader.Read().ToArray());
+    }
+
+    [Fact]
+    public void A_sort_keeps_a_ties_events_in_the_order_they_were_published()
+    {
+        var values = new SimEvents().AddSorted<long, ByTens>();
+        var reader = values.Reader();
+        foreach (var value in (long[])[21, 12, 25, 11, 2, 19])
+            values.Publish(value);
+
+        values.EndPass(0);
+
+        Assert.Equal([2L, 12, 11, 19, 21, 25], reader.Read().ToArray());
+    }
+
+    [Fact]
+    public void A_sort_grows_its_buffer_to_what_it_sorts()
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        values.Publish(2);
+        values.Publish(1);
+        values.EndPass(0);
+        values.SortPasses(); // two events: its buffer holds two
+        var published = values.End;
+        for (var value = 1_000L; value > 0; value--)
+            values.Publish(value);
+
+        values.EndPass(published);
+
+        Assert.Equal(
+            [1L, 2, .. ValueEnumerable.Range(1, 1_000).Select(static i => (long)i).ToArray()],
+            reader.Read().ToArray()
+        );
+    }
+
+    // ---------- decision 405: when the sort runs
+
+    private static void Reversed(Events<long> values, long from)
+    {
+        foreach (var value in (long[])[3, 2, 1])
+            values.Publish(value);
+        values.EndPass(from);
+    }
+
+    [Fact]
+    public void A_stream_nobody_reads_sorts_nothing()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        Reversed(values, 0);
+
+        all.NextTick();
+        all.NextTick();
+
+        Assert.Equal(0, all.Sorts.Scans);
+    }
+
+    [Fact]
+    public void A_pass_stays_as_published_until_a_read()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        Reversed(values, 0);
+
+        Assert.Equal([3L, 2, 1], values.From(0).ToArray());
+    }
+
+    [Fact]
+    public void The_first_read_sorts_once_and_a_second_reader_gets_the_same_order()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        var first = values.Reader();
+        var second = values.Reader();
+        Reversed(values, 0);
+
+        Assert.Equal([1L, 2, 3], first.Read().ToArray());
+        Assert.Equal((1L, 1L), (all.Sorts.Scans, all.Sorts.Sorts));
+        Assert.Equal([1L, 2, 3], second.Read().ToArray());
+        Assert.Empty(first.Read().ToArray());
+        Assert.Equal((1L, 1L), (all.Sorts.Scans, all.Sorts.Sorts));
+    }
+
+    [Fact]
+    public void A_read_sorts_each_pass_on_its_own_passes_in_the_order_they_ran()
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        Reversed(values, 0);
+        var second = values.End;
+        foreach (var value in (long[])[9, 0])
+            values.Publish(value);
+        values.EndPass(second);
+
+        Assert.Equal([1L, 2, 3, 0, 9], reader.Read().ToArray());
+    }
+
+    [Fact]
+    public void A_reader_of_last_ticks_pass_then_this_ticks_gets_each_sorted()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        Reversed(values, 0);
+        Assert.Equal([1L, 2, 3], reader.Read().ToArray());
+
+        all.NextTick();
+        var second = values.End;
+        foreach (var value in (long[])[9, 0])
+            values.Publish(value);
+        values.EndPass(second);
+
+        Assert.Equal([0L, 9], reader.Read().ToArray());
+    }
+
+    [Fact]
+    public void A_pass_gone_with_its_tick_is_forgotten_and_the_next_still_sorts()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        Reversed(values, 0); // never read
+        all.NextTick();
+        var second = values.End;
+        foreach (var value in (long[])[6, 5])
+            values.Publish(value);
+        values.EndPass(second);
+        all.NextTick(); // the first pass goes, the second is the last tick's
+        var reader = values.Reader();
+        Assert.Equal([1L], [values.PassesFrom(0).Length]);
+        Assert.Empty(reader.Read().ToArray());
+
+        Assert.Equal([5L, 6], values.From(0).ToArray()); // sorted by that read, though it read none of them
+    }
+
+    [Fact]
+    public void A_stream_with_no_order_stays_as_published_when_read()
+    {
+        var all = new SimEvents();
+        var values = all.Add<long>();
+        var reader = values.Reader();
+        Reversed(values, 0);
+
+        Assert.Equal([3L, 2, 1], reader.Read().ToArray());
+        Assert.Equal(0, all.Sorts.Scans);
+    }
+
+    [Fact]
+    public void A_saves_rows_are_sorted_and_leave_the_stream_as_it_was()
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        Reversed(values, 0);
+
+        var rows = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, long>(values.Rows);
+
+        Assert.Equal([1L, 2, 3], rows.ToArray());
+        Assert.Equal([3L, 2, 1], values.From(0).ToArray());
+    }
+
+    [Fact]
+    public void A_saves_rows_read_twice_read_alike_and_count_no_sort()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        Reversed(values, 0);
+
+        var once = values.Rows.ToArray();
+        var twice = values.Rows.ToArray();
+
+        Assert.Equal(once, twice);
+        Assert.Equal(0, all.Sorts.Scans); // a save's copy is no sort of the stream's
+    }
+
+    [Fact]
+    public void A_saves_rows_of_a_stream_read_already_are_its_own()
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        var reader = values.Reader();
+        Reversed(values, 0);
+        reader.Read();
+
+        var rows = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, long>(values.Rows);
+
+        Assert.Equal([1L, 2, 3], rows.ToArray());
+    }
+
     [Fact]
     public void A_zones_pass_refuses_events_for_fewer_workers_than_its_pool()
     {

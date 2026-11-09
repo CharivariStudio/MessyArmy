@@ -32,10 +32,21 @@ internal static class SaveWorld
         """;
 
     /// <summary>A sim of <paramref name="count"/> units, a few ticks in; with <paramref name="outOfOrder"/>, 1 % of them deleted, so its tables' rows are out of <see cref="SimId"/> order.</summary>
-    public static Sim New(int count, bool outOfOrder, int threads)
+    /// <param name="count">How many units.</param>
+    /// <param name="outOfOrder">Whether 1 % of them are deleted.</param>
+    /// <param name="threads">The sim's threads.</param>
+    /// <param name="edit">What to change in the data, for a benchmark that needs hooks.</param>
+    /// <param name="systems">A game's systems to add, before its first tick.</param>
+    public static Sim New(
+        int count,
+        bool outOfOrder,
+        int threads,
+        Func<string, string>? edit = null,
+        Action<Sim>? systems = null
+    )
     {
         var load = GameData.Load(
-            [("data.yaml", Data)],
+            [("data.yaml", edit is null ? Data : edit(Data))],
             LoumGame.Definition,
             Path.Combine(Path.GetTempPath(), "loum-no-assets")
         );
@@ -44,6 +55,7 @@ internal static class SaveWorld
             .Empty.Spawn(data.Find<UnitEntry>("grunt"), count / 2)
             .Spawn(data.Find<UnitEntry>("brute"), count - (count / 2));
         var sim = new Sim(1, data, start, threads);
+        systems?.Invoke(sim);
         sim.Step();
         Randomize(sim, data);
         sim.Step();

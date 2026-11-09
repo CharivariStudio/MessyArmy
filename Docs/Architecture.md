@@ -5229,6 +5229,39 @@ back into C# everywhere.
   `on_die` waits for its event. Set aside: each game listening for deaths and clearing its own references (one missed
   is a silent bug, and no such event exists yet) and keeping it internal until a game asks (a game couldn't write `if
   (!alive) LookForMate();`).
+- **The movement slice builds the whole chain first, from the request to the display** (decided 2026-11-09, decision 411; m
+  Q1; on decision 374). m1: the map, positions, `mobile`, the command queue, `MoveUnit`, a straight walk, and `run` printing
+  positions. m2: the snapshot and the Godot presenter, click to move, units walking straight through walls for now. m3: JPS as
+  a C++ kernel and string pulling to the exact point, replacing the route inside the same step, so nothing is rewritten. m4:
+  the avoidance trial, then PIBT. m5: flow fields. Save follows: what a save holds of movement, decision 414's log and its
+  pending commands among it, comes once the chain works, not before. A unit's state still lives in the world (LOUM2003), so
+  that should be mostly automatic. Set aside: JPS before Godot (the chain first seen at m3), Godot before any walk (still
+  units drawn for a step) and one thin pass through everything (m1's search and presenter rewritten later).
+- **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
+  from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
+  a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
+  `rock`), `map: { size: 64 }` saying how big, and the kernel replaces it. A random map can't be named in a test, so a test
+  sets an exact grid through an internal door, which is no word of the data. Set aside: written by hand in the data
+  (exact and readable, and it would have stayed for tests) and the generator first (movement waiting for a map design).
+- **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
+  decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
+  the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
+  until it arrives. Nothing records who asked: a field added then loads like any other (decision 376).
+- **A save holds the whole command log since tick 0** (decided 2026-11-09, decision 414; m Q4; on decisions 374 and 386). A
+  click at tick 600 is stamped for tick 601, and a save between them holds that pending command, as it holds events.
+  Commands run first in the tick, in (tick, player, sequence) order, then the systems. Each one run joins the log, so one
+  file reproduces the whole game: the seed, the start and the log replay on the same build and data, and the end must
+  match the save's checksum. A bug report is one file. Loading an older save brings that save's own history. It grows
+  with every command, about 32 bytes each before compression (estimated). The checksum skips it, since two sims in one
+  state can hold different logs (decision 402). Commands since the last save are lost in a crash: accepted. Set aside:
+  a watcher writing a file beside the saves (the save stays state only, but a bug report is two files that can part) and
+  only in memory (a crash loses it all).
+- **A path is computed inside the tick, on the worker pool** (decided 2026-11-09, decision 415; m Q6; settles the open
+  point in "Space and the map"). `MoveUnit` arrives and the unit has its route the same tick, so nothing is pending. A mass
+  order costs one heavier tick, and flow fields (m5) take over shared destinations. m3 measures a mass order at 1,000 units.
+  Set aside: a budget per tick (a bound on the tick, but a waiting list, and units standing still on a mass order; it can
+  be added later) and dedicated workers across ticks (smooth on huge maps, but every click waits k ticks, and each search
+  needs its own copy of the grid).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

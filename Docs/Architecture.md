@@ -1174,8 +1174,9 @@ back into C# everywhere.
   registered once as components are. A stream keeps two ticks of events and then drops them, so
   a reader sees each event once whether it runs after the publisher in the same tick or before it
   in the next: nothing misses an event because of system order. Events keep their publishing
-  order, the systems' order (decision 62), so they're deterministic; a reader whose result depends
-  on order sorts by `SimId` (D5). Buffers are reused: no allocation per tick, a mass event growing
+  order, the systems' order (decision 62), and within one of Loum's passes over rows they're sorted
+  by `SimId` (decision 402), so they're deterministic; a game's own system publishing per row sorts
+  first (D5). Buffers are reused: no allocation per tick, a mass event growing
   them once. The presentation adapter drains the kinds marked for presentation after `Step()`
   ("Output: events and the snapshot"), so a presenter starting an animation when a unit starts
   starving is one more reader. Lasting status stays in columns (decision 159); a tag per level
@@ -5009,6 +5010,21 @@ back into C# everywhere.
   **Also settled:** the build stamp is `<assembly>@<informational version>` for Loum and the game, so Debug and Release
   count as one build; the content hash is XXH64 of `data.Dump()`; `SaveInfo.Read` reads the header only, so a flipped
   value byte is caught by `save dump` and a load.
+- **A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
+  review; on decisions 62, 162 and 392, whose rows a load puts back in `SimId` order). Rows drift from that order: units 1
+  to 5, delete 2, and Flecs moves the last row into the hole, `[1, 5, 3, 4]`; a load gives `[1, 3, 4, 5]`. A later hook
+  wins at one level (decision 347), so if 3 and 5 enter `starving` on one tick, 5's hook adding `riot` and 3's removing it,
+  the sim that ran on ends with no riot and the loaded one with a riot, for good. Neither the file nor the checksum can
+  see it, since both are in `SimId` order. So each of Loum's passes over rows sorts what it published by `SimId` once its
+  workers are merged, skipping the sort when it's already in order, and allocating nothing. Passes still publish in the
+  systems' order, and a template's events keep their fixed order, since those walk arrays set at build, not rows. Two
+  states alike now have one future, however they were reached: delete 2 then 5, or 5 then 2. There's no format change.
+  **What stays the game's:** a game's own system that publishes or draws per row still follows the rule (D5, "Systems
+  are order-independent"), since Loum can't sort what it doesn't see. The continuation test runs with rows out of order
+  (s4), so such a system fails a test instead of diverging for a player. Set aside: saving row and table order (about 8
+  bytes a unit, tied to Flecs' internal table order, lost when a data edit re-groups tables, and hiding every breach of
+  the rule); sorting only in `EffectsSystem` and in what the checksum hashes (cheapest, but a game's natural reader of
+  the events still diverges silently, as our own test game's `Nesting` did).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

@@ -5256,12 +5256,27 @@ back into C# everywhere.
   state can hold different logs (decision 402). Commands since the last save are lost in a crash: accepted. Set aside:
   a watcher writing a file beside the saves (the save stays state only, but a bug report is two files that can part) and
   only in memory (a crash loses it all).
-- **A path is computed inside the tick, on the worker pool** (decided 2026-11-09, decision 415; m Q6; settles the open
-  point in "Space and the map"). `MoveUnit` arrives and the unit has its route the same tick, so nothing is pending. A mass
-  order costs one heavier tick, and flow fields (m5) take over shared destinations. m3 measures a mass order at 1,000 units.
-  Set aside: a budget per tick (a bound on the tick, but a waiting list, and units standing still on a mass order; it can
-  be added later) and dedicated workers across ticks (smooth on huge maps, but every click waits k ticks, and each search
-  needs its own copy of the grid).
+- **A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
+  decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
+  whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes
+  that tick wait, so a result never depends on thread timing. Workers search a copy of the grid, one per map change, never
+  Flecs. A mass order of 1,000 units spreads over the workers instead of landing in one tick. k is m3's to set, with a
+  measure. What's in flight comes with movement's save (decision 411). Set aside: inside the tick on the worker pool
+  (the same tick, nothing pending and the simplest, but each mass order is a heavier tick, and large maps would move
+  later) and a budget per tick (a bound on the tick, but a waiting list, and units standing still on a mass order).
+- **A walking unit holds its goal and next waypoint, and searches again at each one** (decided 2026-11-09, decision 416; m
+  Q7; on decision 415). One plain component, 16 bytes a walker, with no route to go stale, so a tree cut changes the route at
+  the next waypoint; the unit also checks its next tile. With decision 415, a unit asks k ticks before it reaches a
+  waypoint, from that waypoint, so it doesn't pause at each corner, and waits there if the answer is late. The search is one
+  pure function, `next_waypoint(grid, from, goal)`, so JPS+, flow fields, hierarchical search and remembered answers can come
+  behind it without touching a unit. A remembered answer must be exact, keyed on `(tile, goal)`: reusing the rest of a
+  route could differ from a fresh search of equal length, and a cold cache after a load would diverge. Measured with plain
+  A*, a stand-in until m3 (one thread, busy machine): a search takes 10.5 µs on 64×64 with 10 % rock, 24 µs with 25 %, 144
+  and 343 µs on 256×256. So, by calculation, 1,000 units all walking search for at most about 0.4 and 1.5 ms a tick on 64×64,
+  and 4.5 and 18 ms on 256×256. m3 measures it with JPS, and stops and reports past 2 ms a tick at 1,000 walkers on 64×64.
+  Set aside: a fixed list of 16 waypoints (about 16 times fewer searches on a long route, but a stale route, and a fixed
+  buffer to allow; it stays a contained change if the cost asks for it) and lists of any length per entity (a new storage
+  primitive before anything but paths needs it).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -7017,11 +7032,10 @@ and every game's own rules (`Messy.Game` is C# by design).
   - **Ruled out:** learned crowd models (neural inference in floats, too costly and hard to keep
     deterministic for lockstep) and Implicit Crowds (Karamouzas et al. 2017: an iterative float
     solve every tick), despite being more recent.
-  - **Open, for the movement slice: when a path is computed** (2026-11-03). Either inside the
-    tick on Loum's worker pool (decisions 182 and 183), with paths, steering and the spatial
-    index in one stage and avoidance and moving in a second; or on dedicated path workers across
-    ticks, each path delivered exactly k ticks after its request, searched on a copy of the grid,
-    never on Flecs. Either way a kernel starts no thread of its own: the pool calls it per block.
+  - **When a path is computed:** on dedicated path workers across ticks, each path delivered
+    exactly k ticks after its request, searched on a copy of the grid, never on Flecs (decision 415).
+    Set aside: inside the tick on Loum's worker pool (decisions 182 and 183). A kernel starts no
+    thread of its own.
 - **Box2D v3.1 is a candidate for collisions and spatial queries** (radius queries for auras,
   workplaces and "nearest X"; raycasts), inside the native library. It's float-based but claims
   cross-platform determinism. To be decided in the same trial as the avoidance candidates, when

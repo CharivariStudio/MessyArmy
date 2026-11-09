@@ -5233,7 +5233,7 @@ back into C# everywhere.
   `sim.Watch(setup => new Census(...))` runs after the tick's systems, read-only, with no random stream and no
   publishing. It's in no save and no checksum, and after a load its readers start from there. Set aside: every build
   adding the same reporters (a headless tool would carry Godot's) and ignoring saved readers with no match (a real
-  system removed by mistake would look the same).
+  system removed by mistake would look the same). Decision 417 makes read-only something the compiler keeps.
 - **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
   recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
   sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
@@ -5252,7 +5252,7 @@ back into C# everywhere.
   (_random.For(unit, tick).Chance(10)) nest.Eggs++;` needs no sort, and works in any row order and on any worker, as
   Loum's own hooks already draw (decision 340). A plain draw inside a query's loop is a compile error. Set aside: a keyed
   draw with no error (the continuation test catches a mistake only if its scenario reaches it) and neither (every game
-  sorting by hand, the natural code a silent bug).
+  sorting by hand, the natural code a silent bug). Decision 418 adds the draw's purpose, and pairs.
 - **A game asks whether a reference is alive** (decided 2026-11-09, decision 410; s4 Q6; settles decision 400's open
   point). Flecs removes a pair when its target dies, so `(Grudge, wolf 7)` goes by itself, but it can't clear a plain
   `Entity` field in a struct: wolf 7 dies, and wolf 3's `Mate` still holds its handle, `Mate.IsNone` false on purpose. So
@@ -5309,6 +5309,24 @@ back into C# everywhere.
   Set aside: a fixed list of 16 waypoints (about 16 times fewer searches on a long route, but a stale route, and a fixed
   buffer to allow; it stays a contained change if the cost asks for it) and lists of any length per entity (a new storage
   primitive before anything but paths needs it).
+- **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
+  Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
+  struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
+  nothing in a save or a replay to say why. A watcher gets a read-only view instead: a query with no write term builds from
+  it, and so do `IsAlive` and its event readers. A write query, a call that changes the world, or `Dispose` doesn't compile,
+  in a helper the watcher calls too. Set aside: an analyzer refusing writes inside a watcher (cheaper, but a helper it
+  calls escapes) and the doc comment alone (nothing stops it, and a test catches it only by luck).
+- **A keyed draw names its purpose, and a pair is keyed by both** (decided 2026-11-09, decision 418; s4a's review; on
+  decision 409). A system has one random stream, and s4a's `For(unit, tick)` took nothing more. A system laying eggs with
+  `For(u, t).Chance(10)` and hatching them with `For(u, t).Chance(10)` read the same word twice, so a unit laid and hatched
+  together or not at all. In an attacker × target loop, `For(target, t)` gave every attacker the same roll. A draw now
+  names its purpose, a value the system declares once, and LOUM2004 requires one: `_random.For(unit, tick, Draws.Lay)`. A
+  pair is keyed by both: `_random.For(attacker, tick, Draws.Hit).And(target)`, the same roll in any row order. A key also
+  has room for as many words as its draws need. s4a's 64 words threw past the last, and since a draw refuses a word now
+  and then, 64 `Chance` draws in one row would fault the sim about 1.4 times a tick at 1M units (by calculation). That
+  moves where effects read their words, so Messy's random outcomes change once. Set aside: several named streams per
+  system (`setup.Random("lay")`: two loops fixed, but a pair needing an overload of its own) and one key per unit and tick
+  (two loops couldn't share it, and a pair couldn't be drawn without depending on row order).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

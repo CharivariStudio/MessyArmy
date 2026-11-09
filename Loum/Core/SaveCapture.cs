@@ -136,6 +136,7 @@ internal sealed class SaveWalk
     private readonly Dictionary<ulong, string> _relationshipOf = []; // looked up only (D2)
     private readonly Dictionary<string, int> _relationshipPlace = new(StringComparer.Ordinal); // looked up only (D2)
     private readonly string[] _wholeNames;
+    private readonly HashSet<Entity> _prefabs; // looked up only (D2)
     private readonly Dictionary<Entity, Group> _groupOf = []; // looked up only (D2)
     private readonly List<Group> _groups = [];
     private readonly Dictionary<(int Plan, Entity Target), Column> _columnOf = []; // looked up only (D2)
@@ -150,6 +151,7 @@ internal sealed class SaveWalk
         _content = content;
         _save = save;
         _sim = sim;
+        _prefabs = [.. content.SavedPrefabs()];
         _wholeNames = new string[save.Entities.Count];
         for (var i = 0; i < _wholeNames.Length; i++)
         {
@@ -264,9 +266,11 @@ internal sealed class SaveWalk
         public int Place { get; set; }
         public List<Group> Groups { get; } = [];
         public long Rows { get; set; }
-        public long[]? Holders { get; set; } // a sparse column's, ascending
-        public byte[] SparseValues { get; set; } = [];
-        public int[] SparseOrder { get; set; } = [];
+        public long[] SparseTargets { get; set; } = []; // a sparse column's, by row
+        public long[]? Holders { get; set; } // a sparse column's, by row
+        public byte[] SparseValues { get; set; } = []; // a sparse column's, as read
+        public int[] SparseOrder { get; set; } = []; // by row, its place among those values
+        public IReadOnlyList<SaveRawBlock> TargetBlocks { get; set; } = [];
         public IReadOnlyList<SaveRawBlock> Blocks { get; set; } = [];
         public IReadOnlyList<SaveRawBlock> ValueBlocks { get; set; } = [];
     }
@@ -544,36 +548,75 @@ internal sealed class SaveWalk
         }
     }
 
-    // A sparse component is in no table: itself, and each of its pairs, a column of its own, by holder.
+    // A sparse component is in no table: one column, whatever its targets (decision 403), its rows by target's cell,
+    // then holder's. Each target is asked for its holders alone, Flecs' walk over a component's pairs stopping early
+    // (World.SparseTargets), into one buffer, so its pause goes by how many there are and takes no array for each.
     private void SparseColumns(Plan plan)
     {
-        SparseColumn(plan, Entity.None);
+        var size = plan.Size;
+        var holders = new ulong[16];
+        var values = new byte[holders.Length * size];
+        var count = 0;
+        var byTarget = new List<(long Cell, int First, int Rows)>();
+        var whose = $"{plan.Layout.Name}'s pair"; // once: said only if it's refused
+        Read(Entity.None);
         foreach (var target in _world.SparseTargets(plan.Id))
-        {
-            if (_world.IsAlive(target)) // a pair is gone with its target
-                SparseColumn(plan, target);
-        }
-    }
-
-    private void SparseColumn(Plan plan, Entity target)
-    {
-        var (holders, values) = _world.SparseHolders(plan.Id, target, plan.Size);
-        if (holders.Length == 0)
+            Read(target);
+        if (count == 0)
             return;
-        var cells = new long[holders.Length];
-        var order = new int[holders.Length];
-        var where = $"a holder of {plan.Layout.Name}"; // once: said only if it's refused
-        for (var i = 0; i < cells.Length; i++)
+        byTarget.Sort(static (a, b) => a.Cell.CompareTo(b.Cell)); // D5: a cell is one target's
+
+        var targetCells = new long[count];
+        var holderCells = new long[count];
+        var order = new int[count];
+        var where = $"a holder of {plan.Layout.Name}"; // as above
+        var row = 0;
+        foreach (var (cell, first, rows) in byTarget)
         {
-            cells[i] = Cell(new Entity(holders[i]), where);
-            order[i] = i;
+            for (var i = first; i < first + rows; i++, row++)
+            {
+                targetCells[row] = cell;
+                holderCells[row] = Cell(new Entity(holders[i]), where);
+                order[row] = i;
+            }
+            Array.Sort(holderCells, order, row - rows, rows); // D5: a holder holds an id once
         }
-        Array.Sort(cells, order); // D5: a holder holds an id once
-        var column = ColumnOf(plan, target);
-        column.Rows = cells.Length;
-        column.Holders = cells;
+        var column = ColumnOf(plan, Entity.None);
+        column.Rows = count;
+        column.SparseTargets = targetCells;
+        column.Holders = holderCells;
         column.SparseValues = values;
         column.SparseOrder = order;
+
+        // A target with no holder but a prefab says nothing, and needs no cell: an index a dead target left, say.
+        void Read(Entity target)
+        {
+            var id = _world.SparseId(plan.Id, target);
+            var found = _world.SparseHolders(id, size, holders.AsSpan(count), values.AsSpan(count * size));
+            if (found > holders.Length - count)
+            {
+                var room = checked(Math.Max(holders.Length * 2, count + found));
+                Array.Resize(ref holders, room);
+                Array.Resize(ref values, checked(room * size));
+                found = _world.SparseHolders(id, size, holders.AsSpan(count), values.AsSpan(count * size));
+            }
+            var kept = 0;
+            for (var i = count; i < count + found; i++)
+            {
+                if (_prefabs.Contains(new Entity(holders[i])))
+                    continue; // decision 401: spawning gives a prefab's the rest, and SaveKit.TemplateChanges sees it change
+                if (i != count + kept)
+                {
+                    holders[count + kept] = holders[i];
+                    values.AsSpan(i * size, size).CopyTo(values.AsSpan((count + kept) * size));
+                }
+                kept++;
+            }
+            if (kept == 0)
+                return;
+            byTarget.Add((target.IsNone ? 0 : Cell(target, whose), count, kept));
+            count += kept;
+        }
     }
 
     // A table's tags and relationships, from its first row (decision 392).
@@ -645,7 +688,7 @@ internal sealed class SaveWalk
             switch (plan.Layout.Kind)
             {
                 case ComponentKind.Sparse:
-                    EmitSparse(plan, at, end, sink);
+                    EmitSparse(plan, _columns[at], sink);
                     break;
                 case ComponentKind.SharedState:
                     EmitPrefabs(plan, at, end, sink);
@@ -715,17 +758,15 @@ internal sealed class SaveWalk
         }
     }
 
-    private void EmitSparse(Plan plan, int at, int end, ISaveSink sink)
+    private void EmitSparse(Plan plan, Column column, ISaveSink sink)
     {
-        for (var i = at; i < end; i++)
-        {
-            var column = _columns[i];
-            var holders = column.Holders!; // !: a sparse column's are found with it
-            column.Blocks = sink.BeginColumn(holders.Length * (long)sizeof(long), sizeof(long));
-            sink.Write(MemoryMarshal.AsBytes(holders.AsSpan()));
-            column.ValueBlocks = sink.BeginColumn(holders.Length * (long)plan.Size, plan.Size);
-            WriteRows(plan, column.SparseValues, column.SparseOrder, holders.Length, sink);
-        }
+        var holders = column.Holders!; // !: a sparse column's are found with it
+        column.TargetBlocks = sink.BeginColumn(holders.Length * (long)sizeof(long), sizeof(long));
+        sink.Write(MemoryMarshal.AsBytes(column.SparseTargets.AsSpan()));
+        column.Blocks = sink.BeginColumn(holders.Length * (long)sizeof(long), sizeof(long));
+        sink.Write(MemoryMarshal.AsBytes(holders.AsSpan()));
+        column.ValueBlocks = sink.BeginColumn(holders.Length * (long)plan.Size, plan.Size);
+        WriteRows(plan, column.SparseValues, column.SparseOrder, holders.Length, sink);
     }
 
     // Rows in file order, through a scratch when any needs more than a straight copy.
@@ -791,6 +832,7 @@ internal sealed class SaveWalk
                     c.TargetCell,
                     c.Holders is not null,
                     c.Rows,
+                    c.TargetBlocks,
                     c.Blocks,
                     c.ValueBlocks
                 )),
@@ -806,6 +848,7 @@ internal readonly record struct SaveColumnDraft(
     long Target,
     bool Sparse,
     long Rows,
+    IReadOnlyList<SaveRawBlock> Targets,
     IReadOnlyList<SaveRawBlock> Blocks,
     IReadOnlyList<SaveRawBlock> Values
 );
@@ -840,6 +883,7 @@ internal sealed record SaveDraft(
                 c.Target,
                 c.Sparse,
                 c.Rows,
+                Entries(c.Targets),
                 Entries(c.Blocks),
                 Entries(c.Values)
             );

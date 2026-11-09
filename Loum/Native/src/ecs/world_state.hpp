@@ -123,27 +123,32 @@ private:
 // The targets each sparse component's pairs were given: what a save asks for one at a time, since Flecs'
 // wildcard walk over a component's pairs stops at the first with no holders left, which outlives its last
 // one, and would silently lose the pairs behind it. Kept here because every route to a pair passes through
-// the native side. Noting a target already known is a lookup and allocates nothing, so one noted ahead costs
-// a tick nothing of ours (Flecs makes its own record of a pair at its first holder). A dead target stays until a
-// save asks for the list: only a game pairing on what dies would see that grow between saves.
+// the native side. One bitmap per component, by entity index: noting a target is a lookup and a bit test, so
+// one noted ahead costs a tick nothing of ours, and a target that dies leaves no entry, only its bit, for
+// whatever takes its index next. So the bits say "ask this index", no more: listing them finds the id alive at
+// each, which may hold no pair at all (decision 403). Flecs makes its own record of a pair at its first holder,
+// and a page of it per 64 ids of its holders (decision 404).
 class SparseTargets {
 public:
+    static constexpr std::uint32_t bits_per_word = 64;
+
     // `component` is sparse from now on. Throws std::bad_alloc: only called inside `boundary`.
     void add_component(std::uint64_t component);
 
     // Notes `target` of a pair of `component`; nothing for a component that isn't sparse. Throws
-    // std::bad_alloc for a new one: only called inside `boundary`.
+    // std::bad_alloc when its index is past the bitmap: only called inside `boundary`.
     void note(std::uint64_t component, std::uint64_t target);
 
     // Whether `component` is sparse.
     [[nodiscard]] auto contains(std::uint64_t component) const noexcept -> bool;
 
-    // Returns `use(std::vector<std::uint64_t>&)` on a sparse component's targets, by id, lent for the call (O2);
+    // Returns `use(std::span<std::uint64_t>)` on a sparse component's bitmap, its words lent for the call (O2);
     // Status::bad_argument for one that isn't.
     template <class Fn>
     [[nodiscard]] auto with(std::uint64_t component, Fn&& use) -> Status {
         const auto found = by_component_.find(component);
-        return found == by_component_.end() ? Status::bad_argument : std::forward<Fn>(use)(found->second);
+        return found == by_component_.end() ? Status::bad_argument
+                                            : std::forward<Fn>(use)(std::span<std::uint64_t>{found->second});
     }
 
 private:

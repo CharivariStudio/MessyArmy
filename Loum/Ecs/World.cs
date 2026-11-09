@@ -200,10 +200,35 @@ public sealed partial class World : IDisposable
         return (holders, values);
     }
 
+    /// <summary>The id of the sparse component <paramref name="component"/>, or of its pair with <paramref name="target"/>, to ask <see cref="SparseHolders(ulong, int, Span{ulong}, Span{byte})"/> of.</summary>
+    internal ulong SparseId(ulong component, Entity target)
+    {
+        var id = component;
+        if (!target.IsNone)
+            Status.Check(Native.loum_ecs_pair(Handle, component, target.Id, out id), "Pairing a component");
+        return id;
+    }
+
     /// <summary>
-    /// Every live target a pair of the sparse component <paramref name="component"/> has been given, by any route,
-    /// in no promised order: what a save asks <see cref="SparseHolders"/> of, since Flecs' own walk over a
-    /// component's pairs stops at the first with no holders left, which outlives its last one. Never a tick's work.
+    /// Every holder of the sparse id <paramref name="id"/> that fits <paramref name="holders"/>, and its value at
+    /// <paramref name="size"/> bytes a row, <paramref name="values"/> being that many times as long: how many there
+    /// are, which past what fits means asking again with more room. Never a tick's work.
+    /// </summary>
+    internal int SparseHolders(ulong id, int size, Span<ulong> holders, Span<byte> values)
+    {
+        Status.Check(
+            Native.SparseHolders(Handle, id, holders, values, size, out var count),
+            "Listing a sparse id's holders"
+        );
+        return count;
+    }
+
+    /// <summary>
+    /// Whatever to ask <see cref="SparseHolders(ulong, Entity, int)"/> of for the sparse component
+    /// <paramref name="component"/>, in no promised order: the id alive at each index a pair's target was at, by any
+    /// route, since Flecs' own walk over a component's pairs stops at the first with no holders left, which outlives
+    /// its last one. So every pair's target is here, and something that took a dead one's index may be, with no holder.
+    /// Never a tick's work.
     /// </summary>
     internal Entity[] SparseTargets(ulong component)
     {

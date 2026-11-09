@@ -191,6 +191,76 @@ internal static class SavePeak
         return 0;
     }
 
+    /// <summary>
+    /// What a save costs with many targets of one sparse component (decision 403), each needing a query of its own:
+    /// <c>save-targets 225000</c>, a thousand units pairing on them in turn, each target an entity with a <see cref="SimId"/>.
+    /// What noting a target costs a set, too, a first pair of a new one and a set of one known.
+    /// </summary>
+    public static int RunTargets(int targets, TextWriter output)
+    {
+        using var sim = SaveWorld.New(1_000, outOfOrder: false, threads: 1);
+        var holders = new List<Entity>();
+        using (var query = sim.World.Query().With<SimId>(Access.Read).Build())
+        {
+            foreach (var chunk in query)
+                holders.AddRange(chunk.Entities.ToArray());
+        }
+        var made = new Entity[targets];
+        for (var i = 0; i < targets; i++)
+        {
+            made[i] = sim.World.CreateEntity();
+            sim.World.Set(made[i], new SimId(2_000_000L + i));
+            sim.World.Set(holders[i % holders.Count], made[i], new Stacks { Count = 1 });
+        }
+        var asked = Math.Min(1_000, targets);
+        var known = Stopwatch.StartNew();
+        for (var i = 0; i < asked; i++)
+            sim.World.Set(holders[i % holders.Count], made[i], new Stacks { Count = 2 });
+        var knownSet = known.Elapsed;
+        var fresh = new Entity[asked];
+        for (var i = 0; i < asked; i++)
+        {
+            fresh[i] = sim.World.CreateEntity();
+            sim.World.Set(fresh[i], new SimId(4_000_000L + i));
+        }
+        var first = Stopwatch.StartNew();
+        for (var i = 0; i < asked; i++)
+            sim.World.Set(holders[i % holders.Count], fresh[i], new Stacks { Count = 1 });
+        var firstSet = first.Elapsed;
+
+        var path = Path.Combine(Path.GetTempPath(), $"loum-targets-{Environment.ProcessId}.sav");
+        File.WriteAllText("/proc/self/clear_refs", "5");
+        var built = Resident("VmRSS");
+        var clock = Stopwatch.StartNew();
+        var capture = sim.Capture();
+        var stopped = clock.Elapsed;
+        var captured = Resident("VmHWM");
+        clock.Restart();
+        capture.WriteAsync(path).GetAwaiter().GetResult();
+        var written = clock.Elapsed;
+        var peak = Resident("VmHWM");
+        capture.Dispose();
+        clock.Restart();
+        _ = sim.Checksum();
+        var checksum = clock.Elapsed;
+        clock.Restart();
+        var again = sim.Capture();
+        var secondStop = clock.Elapsed;
+        again.Dispose();
+        var head = new byte[24];
+        using (var file = File.OpenRead(path))
+            file.ReadExactly(head);
+        var length = new FileInfo(path).Length;
+        File.Delete(path);
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{targets} targets: capture {stopped.TotalMilliseconds:F1} ms, again {secondStop.TotalMilliseconds:F1} ms, checksum {checksum.TotalMilliseconds:F1} ms, compress and write {written.TotalMilliseconds:F1} ms, header {BitConverter.ToInt64(head, 16)} bytes, file {length / 1048576.0:F1} MB; resident built {built / 1024.0:F0} MB, after the capture +{(captured - built) / 1024.0:F0} MB, peak of the write +{(peak - built) / 1024.0:F0} MB; a set of a new target {firstSet.TotalMicroseconds / asked:F2} us, of a known one {knownSet.TotalMicroseconds / asked:F2} us"
+            )
+        );
+        return 0;
+    }
+
     // A line of the kernel's status of this process, in KB.
     private static long Resident(string line)
     {

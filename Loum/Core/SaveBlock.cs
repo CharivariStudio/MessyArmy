@@ -1,3 +1,4 @@
+using System.Text;
 using Loum.Interop;
 
 namespace Loum.Core;
@@ -58,6 +59,20 @@ internal static class SaveBlock
     {
         LoumNative.EnsureCompatible();
         Status.Check(Native.SaveDecompress(block, target), "Decompressing a save block");
+    }
+
+    /// <summary>
+    /// Whether <paramref name="path"/> names a regular file, asked natively since .NET can't tell a pipe from one
+    /// without opening it, and opening a pipe with no writer waits for one for good. On Windows, where no opening
+    /// waits so, .NET answers: it takes a path past 260 characters, which the native call finds nothing at.
+    /// </summary>
+    internal static bool IsRegularFile(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return File.Exists(path);
+        LoumNative.EnsureCompatible();
+        Status.Check(Native.SaveIsRegularFile(Encoding.UTF8.GetBytes(path), out var regular), "Asking what a path is");
+        return regular;
     }
 
     /// <summary>XXH64 of <paramref name="data"/>; a result as the next block's seed checks several.</summary>

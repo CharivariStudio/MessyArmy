@@ -463,6 +463,100 @@ public sealed class SparseComponentTests
     }
 
     [Fact]
+    public void What_takes_a_dead_targets_index_is_listed_with_no_holders()
+    {
+        using var world = new World();
+        world.Register<Tally>(ComponentKind.Sparse);
+        var tally = world.Id<Tally>();
+        var target = world.CreateEntity();
+        var holder = world.CreateEntity();
+        world.Set(holder, target, new Tally { Count = 1 });
+        world.Delete(target);
+
+        var again = world.CreateEntity();
+
+        Assert.Equal((uint)target.Id, (uint)again.Id); // the same index, its next generation
+        Assert.Equal([again], world.SparseTargets(tally));
+        Assert.Empty(world.SparseHolders(tally, again, sizeof(int)).Holders);
+    }
+
+    [Fact]
+    public void A_query_taking_a_dead_targets_index_is_no_target_and_noting_the_index_again_speaks_for_it()
+    {
+        using var world = new World();
+        world.Register<Tally>(ComponentKind.Sparse);
+        world.Register<Plain>(ComponentKind.State);
+        var tally = world.Id<Tally>();
+        var target = world.CreateEntity();
+        world.Set(world.CreateEntity(), target, new Tally { Count = 1 });
+        world.Delete(target);
+
+        var query = world.Query().With<Plain>().Build(); // its own entity takes the id at the head of the free list
+        Assert.Equal((uint)target.Id, (uint)query.Id);
+        Assert.Empty(world.SparseTargets(tally)); // a pair can't name a query
+
+        query.Dispose();
+        var again = world.CreateEntity();
+        Assert.Equal((uint)target.Id, (uint)again.Id);
+        Assert.Empty(world.SparseTargets(tally)); // its bit was forgotten with the query
+        world.NoteSparseTarget<Tally>(again);
+        Assert.Equal([again], world.SparseTargets(tally));
+    }
+
+    [Fact]
+    public void Targets_across_many_words_are_each_listed_once()
+    {
+        using var world = new World();
+        world.Register<Tally>(ComponentKind.Sparse);
+        var tally = world.Id<Tally>();
+        var targets = new Entity[300];
+        for (var i = 0; i < targets.Length; i++)
+        {
+            targets[i] = world.CreateEntity();
+            world.NoteSparseTarget<Tally>(targets[i]);
+        }
+
+        var listed = world.SparseTargets(tally);
+
+        Assert.Equal(targets.Length, listed.Length);
+        Assert.Equal(targets.Length, new HashSet<Entity>(listed).Count);
+        Assert.All(targets, target => Assert.Contains(target, listed));
+    }
+
+    [Fact]
+    public void Listing_targets_writes_what_fits_and_says_how_many_there_are()
+    {
+        using var world = new World();
+        world.Register<Tally>(ComponentKind.Sparse);
+        var tally = world.Id<Tally>();
+        world.NoteSparseTarget<Tally>(world.CreateEntity());
+        world.NoteSparseTarget<Tally>(world.CreateEntity());
+        world.NoteSparseTarget<Tally>(world.CreateEntity());
+        var room = new ulong[3];
+
+        Assert.Equal(LoumStatus.Ok, Native.SparseTargets(world.Handle, tally, room.AsSpan(0, 2), out var count));
+
+        Assert.Equal(3, count);
+        Assert.NotEqual(0UL, room[1]);
+        Assert.Equal(0UL, room[2]);
+    }
+
+    [Fact]
+    public void A_set_of_a_pair_it_owns_keeps_its_target_and_its_value()
+    {
+        using var world = new World();
+        world.Register<Tally>(ComponentKind.Sparse);
+        var tally = world.Id<Tally>();
+        var (holder, target) = (world.CreateEntity(), world.CreateEntity());
+        world.Set(holder, target, new Tally { Count = 1 });
+
+        world.Set(holder, target, new Tally { Count = 2 });
+
+        Assert.Equal([target], world.SparseTargets(tally));
+        Assert.Equal(2, world.Get<Tally>(holder, target).Count);
+    }
+
+    [Fact]
     public unsafe void A_spawns_column_of_a_sparse_pair_notes_its_target()
     {
         using var world = new World();
@@ -802,6 +896,7 @@ public sealed class SparseComponentTests
         Assert.False(Gone(alive.Id));
         Assert.False(Gone(0));
         Assert.False(Gone(1)); // one of Flecs' own, alive
+        Assert.False(Gone(0x7FFF_FF00)); // an index never issued: no entity ever had it
         Assert.False(Gone(PairFlag));
         unsafe
         {

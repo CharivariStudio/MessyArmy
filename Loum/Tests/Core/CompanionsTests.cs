@@ -289,7 +289,7 @@ public sealed class CompanionsTests
             world,
             bits.TraitCount,
             bits.Template.Words + extraWords,
-            scopes ? [typeof(FactionEntry), typeof(FamilyEntry)] : []
+            scopes ? [(typeof(FactionEntry), "faction"), (typeof(FamilyEntry), "family")] : []
         );
         world.SealComponents();
 

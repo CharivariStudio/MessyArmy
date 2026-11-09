@@ -68,6 +68,18 @@ internal static class RunCommand
         string assets,
         TextWriter output,
         CancellationToken stop = default
+    ) => Run(args, assets, output, null, stop);
+
+    /// <summary>
+    /// <c>run</c> as above, a test's <paramref name="capture"/> taking a save in place of <see cref="Sim.Capture()"/>:
+    /// nothing a command line can reach makes that fail.
+    /// </summary>
+    internal static int Run(
+        IReadOnlyList<string> args,
+        string assets,
+        TextWriter output,
+        Func<SaveData>? capture,
+        CancellationToken stop
     )
     {
         if (Options.Parse(args) is not { } options)
@@ -126,14 +138,14 @@ internal static class RunCommand
         // than the ticks asked for, so the last row is after the last of them.
         IReadOnlyList<TraitLine>? traits = null,
             templateTraits = null;
-        SaveData? capture = null;
+        SaveData? taken = null;
         Task? saving = null;
         for (var step = 0L; step <= options.Ticks; step++)
         {
             if (step == options.SaveAt)
             {
                 // Between two ticks; written beside the run (decision 383). !: SaveAt comes with SaveTo.
-                if (!TryBeginSave(sim.Capture, options.SaveTo!, output, out capture, out saving))
+                if (!TryBeginSave(capture ?? sim.Capture, options.SaveTo!, output, out taken, out saving))
                     return 1;
             }
             // Decisions 178 and 243: the unit's and template's traits as the last row shows the sim,
@@ -155,7 +167,7 @@ internal static class RunCommand
         }
         if (saving is not null)
         {
-            using (capture)
+            using (taken)
             {
                 try
                 {
@@ -216,10 +228,17 @@ internal static class RunCommand
 
     /// <summary>
     /// What taking or writing a save fails with, said rather than thrown: <see cref="Loum.Interop.LoumNativeException"/> is
-    /// an <see cref="InvalidOperationException"/>, and <see cref="InsufficientMemoryException"/> native memory running out.
+    /// an <see cref="InvalidOperationException"/>, <see cref="InsufficientMemoryException"/> native memory running out,
+    /// <see cref="OutOfMemoryException"/> managed memory, and <see cref="OverflowException"/> a column past what an array holds.
     /// </summary>
     internal static bool IsSaveFailure(Exception error) =>
-        error is IOException or UnauthorizedAccessException or InvalidOperationException or InsufficientMemoryException;
+        error
+            is IOException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or InsufficientMemoryException
+                or OutOfMemoryException
+                or OverflowException;
 
     // Decision 357: serving on `port`, said with where to look; false, said, when it can't.
     private static bool Serve(Sim sim, int port, ExplorerClock clock, TextWriter output)

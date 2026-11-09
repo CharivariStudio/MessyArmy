@@ -6,8 +6,8 @@ section traits
 section units
 trait stats
 tag Loum::Core::TypeOwnStats
-relationship Loum::Scope::FactionEntry
-relationship Loum::Scope::FamilyEntry
+relationship Loum::Scope::faction
+relationship Loum::Scope::family
 relationship Loum::Type
 component Loum::Core::GaugeZone v1 State 4 bytes
   Zone Zone @0 4

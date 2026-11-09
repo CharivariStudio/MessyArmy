@@ -148,6 +148,9 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_save_block_check(void* source, long size, long expected);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_save_is_regular_file(byte* path, int pathLength, byte* regular);
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_is_gone(ulong world, ulong entity, byte* gone);
 
     [LibraryImport(LoumNative.Library)]

@@ -121,9 +121,11 @@ void SparseTargets::add_component(std::uint64_t component) {
 void SparseTargets::note(std::uint64_t component, std::uint64_t target) {
     const auto found = by_component_.find(component);
     if (found == by_component_.end()) { return; }
-    std::vector<std::uint64_t>& targets = found->second;
-    const auto place = std::ranges::lower_bound(targets, target);
-    if (place == targets.end() || *place != target) { targets.insert(place, target); }
+    std::vector<std::uint64_t>& words = found->second;
+    const auto index = static_cast<std::uint32_t>(target);   // an id's low half: its generation is above it
+    const std::size_t word = index / bits_per_word;
+    if (word >= words.size()) { words.resize(word + 1); }   // every bit stays as it was if this throws
+    words[word] |= std::uint64_t{1} << (index % bits_per_word);
 }
 
 auto SparseTargets::contains(std::uint64_t component) const noexcept -> bool {

@@ -14,7 +14,7 @@ namespace Loum.Tests.Save;
 /// A save's file (decisions 377, 383 to 385, 392, 400 and 401): what's taken from a sim, what's written,
 /// what can be read back by nothing but the file, and what a broken file is refused as. A load is s4's.
 /// </summary>
-public sealed class SaveFileTests : IDisposable
+public sealed partial class SaveFileTests : IDisposable
 {
     private static readonly string Assets = Path.Combine(Path.GetTempPath(), "loum-no-assets"); // never written
 
@@ -122,14 +122,30 @@ public sealed class SaveFileTests : IDisposable
         return save.Entities.AsValueEnumerable().First(e => e.Name.Whole(save.KeyTable) == name).Entity;
     }
 
-    private static long[] Holders(SaveFile file, SaveColumnEntry column)
+    // A sparse column's rows, each its target's cell and its holder's, as a reader finds them.
+    private static (long Target, long Holder)[] SparseRows(SaveFile file, SaveColumnEntry column)
     {
-        var cells = new SaveCells(file, column.Blocks);
-        var holders = new long[column.Rows];
-        for (var i = 0; i < holders.Length; i++)
-            Assert.True(cells.TryNextHolder(out holders[i]));
-        return holders;
+        var rows = new SaveSparseRows(file, column);
+        var read = new (long, long)[column.Rows];
+        for (var i = 0; i < read.Length; i++)
+        {
+            Assert.True(rows.TryNext(out var target, out var holder));
+            read[i] = (target, holder);
+        }
+        return read;
     }
+
+    private static long[] Holders(SaveFile file, SaveColumnEntry column) =>
+        [.. SparseRows(file, column).AsValueEnumerable().Select(static r => r.Holder)];
+
+    // The holders of one target of a sparse column, by its name.
+    private static long[] HoldersOf(SaveFile file, SaveColumnEntry column, string target) =>
+        [
+            .. SparseRows(file, column)
+                .AsValueEnumerable()
+                .Where(r => CellName(file.Header, r.Target) == target)
+                .Select(static r => r.Holder),
+        ];
 
     // ---------- what's written
 
@@ -224,7 +240,17 @@ public sealed class SaveFileTests : IDisposable
         {
             saved.Step();
             plain.Step();
-            if (tick % 17 == 0)
+            if (tick == 40)
+            {
+                // A spawn between two ticks: the capture writes SimState.Spawned, the value the next tick writes
+                // anyway (decision 383's note), so the two can differ only until that tick's end.
+                foreach (var sim in (Sim[])[saved, plain])
+                {
+                    var unit = sim.World.Spawn(sim.Content.PrefabOf(Data.Find<BeastEntry>("pup")));
+                    sim.World.Set(unit, new SimId(99));
+                }
+            }
+            if (tick % 17 == 0 || tick == 40)
             {
                 _ = saved.Checksum();
                 _ = Bytes(saved);
@@ -234,6 +260,7 @@ public sealed class SaveFileTests : IDisposable
         }
 
         SimColumns.Of(saved).RequireSame(SimColumns.Of(plain), "after a run taking saves");
+        Assert.Equal(plain.Checksum(), saved.Checksum());
     }
 
     [Fact]
@@ -285,11 +312,49 @@ public sealed class SaveFileTests : IDisposable
         return fields;
     }
 
+    // A value this test set, as its row reads, an Entity in it holding the cell it's saved as.
+    private static long[] Fields<T>(SavedLayout layout, T value)
+        where T : unmanaged => Decoded(layout, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)), -1);
+
     [Fact]
     public void Every_saved_column_of_a_sim_is_in_the_file_each_pair_its_own_with_its_values()
     {
         using var sim = Beasts.New(Data);
         Steps(sim, 90);
+        var (first, second) = (Cub(sim, 1), Cub(sim, 2));
+        var wolves = Named(sim, "companion clans.wolves");
+        sim.World.Set(
+            first,
+            new Pace
+            {
+                Gait = Gait.Run,
+                Stride = new Stride { Length = 3, Worn = 4 },
+                Santé = 5,
+            }
+        );
+        sim.World.Set(
+            second,
+            new Couples
+            {
+                Head = 1,
+                Wide = new Couple<byte, long> { First = 2, Second = 3 },
+                Last = 4,
+            }
+        );
+        var odds = new Odds
+        {
+            Letter = 'x',
+            Small = new Small { A = 1, B = 2 },
+            Count = 3,
+            Owner = new SimId(4),
+            Last = 5,
+        };
+        sim.World.Set(first, odds);
+        sim.World.Set(second, new Scent { Strength = 6 }); // no target
+        sim.World.Set(first, wolves, new Scent { Strength = 7 }); // a name's
+        sim.World.Set(second, first, new Scent { Strength = 8 }); // a unit's
+        sim.World.Set(first, new Grudge { Against = second });
+        sim.World.Set(wolves, second, new Grudge { Against = wolves });
         var expected = SimColumns.Of(sim).Rows.AsValueEnumerable().Where(static r => !r.Derived).ToArray();
         Assert.NotEmpty(expected);
         using var file = Written(sim);
@@ -316,10 +381,10 @@ public sealed class SaveFileTests : IDisposable
             var layout = header.Components[column.Component];
             var name = layout.Name[(layout.Name.LastIndexOf(':') + 1)..];
             layouts[name] = layout;
-            var cells = new List<long>();
+            var cells = new List<(long Target, long Holder)>();
             if (column.Sparse)
             {
-                cells.AddRange(Holders(file, column));
+                cells.AddRange(SparseRows(file, column));
             }
             else
             {
@@ -329,21 +394,54 @@ public sealed class SaveFileTests : IDisposable
                     if (!group.Columns.AsValueEnumerable().Contains(c))
                         continue;
                     for (var r = 0; r < group.Rows; r++)
-                        cells.Add(group.RowCells.Count > 0 ? group.RowCells[r] : ids[firstId[g] + r]);
+                        cells.Add((column.Target, group.RowCells.Count > 0 ? group.RowCells[r] : ids[firstId[g] + r]));
                 }
             }
             var rows = new byte[column.Rows * layout.Size];
             Assert.Null(file.ReadRows(column.Sparse ? column.Values : column.Blocks, rows));
             for (var r = 0; r < cells.Count; r++)
-                inFile.Add((name, column.Target, cells[r]), rows.AsSpan(r * layout.Size, layout.Size).ToArray());
+            {
+                var key = (name, cells[r].Target, cells[r].Holder);
+                inFile.Add(key, rows.AsSpan(r * layout.Size, layout.Size).ToArray());
+            }
+        }
+
+        var found = new HashSet<(string, long, long)>(); // looked up only (D2)
+        void Holds(string column, long target, long holder, long[] values)
+        {
+            var key = (column, target, holder);
+            Assert.True(found.Add(key), $"{key} twice in what's expected.");
+            Assert.True(inFile.TryGetValue(key, out var bytes), $"No {key} in the file.");
+            Assert.Equal(
+                values,
+                Decoded(layouts[column], bytes, values.Length == layouts[column].Fields.Count ? -1 : values.Length)
+            );
         }
 
         foreach (var row in expected)
+            Holds(row.Column, CellOf(row.Target), CellOf(row.Entity), row.Values);
+        // What SimColumns doesn't read: the sim's own row, and each of the test game's.
+        var state = sim.World.Get<SimState>(sim.State.Entity);
+        Holds(nameof(SimState), 0, CellOf(sim.State.Entity), Fields(layouts[nameof(SimState)], state));
+        foreach (var id in (long[])[1, 2, 3, 4, 5, 6, 7, 8])
         {
-            var key = (row.Column, CellOf(row.Target), CellOf(row.Entity));
-            Assert.True(inFile.TryGetValue(key, out var bytes), $"No {key} in the file.");
-            Assert.Equal(row.Values, Decoded(layouts[row.Column], bytes, row.Values.Length));
+            var unit = Cub(sim, id);
+            Holds(nameof(Nest), 0, id, Fields(layouts[nameof(Nest)], sim.World.Get<Nest>(unit)));
         }
+        Holds(nameof(Pace), 0, CellOf(first), Fields(layouts[nameof(Pace)], sim.World.Get<Pace>(first)));
+        Holds(nameof(Couples), 0, CellOf(second), Fields(layouts[nameof(Couples)], sim.World.Get<Couples>(second)));
+        Holds(nameof(Odds), 0, CellOf(first), Fields(layouts[nameof(Odds)], odds));
+        Holds(nameof(Banner), 0, CellOf(Named(sim, "prefab clans.wolves")), [7]); // as the data says
+        Holds(nameof(Banner), 0, CellOf(Named(sim, "prefab clans.bears")), [3]);
+        Holds(nameof(Scent), 0, CellOf(second), [6]);
+        Holds(nameof(Scent), CellOf(wolves), CellOf(first), [7]);
+        Holds(nameof(Scent), CellOf(first), CellOf(second), [8]);
+        Holds(nameof(Grudge), 0, CellOf(first), [CellOf(second)]);
+        Holds(nameof(Grudge), CellOf(second), CellOf(wolves), [CellOf(wolves)]);
+
+        // And the other way: nothing else is in the file.
+        var extra = inFile.Keys.AsValueEnumerable().Where(k => !found.Contains(k)).ToArray();
+        Assert.True(extra.Length == 0, $"In the file, and in no column read here: {string.Join(", ", extra)}");
     }
 
     [Fact]
@@ -568,7 +666,7 @@ public sealed class SaveFileTests : IDisposable
         Assert.Equal(1, asleep.Rows);
         Assert.Equal(["Loum::TestGame::Asleep"], asleep.Tags.AsValueEnumerable().Select(t => header.Tags[t]).ToArray());
         Assert.Contains(("Loum::Type", "companion beasts.cub"), Links(header, first));
-        Assert.Contains(("Loum::Scope::ClanEntry", "companion clans.wolves"), Links(header, first));
+        Assert.Contains(("Loum::Scope::clan", "companion clans.wolves"), Links(header, first));
         Assert.Contains(header.Groups, static g => g.Kind == SaveGroupKind.Companion);
         var sims = header.Groups.AsValueEnumerable().Where(static g => g.Kind == SaveGroupKind.Sim).ToArray();
         Assert.Equal("sim", CellName(header, Assert.Single(Assert.Single(sims).RowCells)));
@@ -862,7 +960,7 @@ public sealed class SaveFileTests : IDisposable
         sim.World.Set(target, new SimId(99));
         sim.World.Set(Cub(sim, 1), target, new Stacks { Count = 2 });
         using (var file = Written(sim, "before.sav"))
-            Assert.Equal([1L], Holders(file, Column(file.Header, "Loum::Core::Stacks")));
+            Assert.Equal([(99L, 1L)], SparseRows(file, Column(file.Header, "Loum::Core::Stacks")));
 
         sim.World.Delete(target);
         var again = sim.World.CreateEntity();
@@ -871,9 +969,7 @@ public sealed class SaveFileTests : IDisposable
         sim.World.Set(Cub(sim, 2), again, new Stacks { Count = 3 }); // one pair id with the old one's: Flecs' ids drop a generation
 
         using var after = Written(sim, "after.sav");
-        var column = Assert.Single(after.Header.Columns, static c => c.Target > 0);
-        Assert.Equal(100, column.Target);
-        Assert.Equal([2L], Holders(after, column));
+        Assert.Equal([(100L, 2L)], SparseRows(after, Column(after.Header, "Loum::Core::Stacks")));
     }
 
     [Fact]
@@ -1027,11 +1123,35 @@ public sealed class SaveFileTests : IDisposable
             LoumStatus.Ok,
             RawNative.loum_ecs_set(sim.World.Handle, Cub(sim, 1).Id, pair, sizeof(Stacks), &stacks)
         );
+        // A second pair, by spawn's column, with a target no set has noted: only the spawn can have.
+        var other = Named(sim, "companion clans.bears");
+        Assert.Equal(
+            LoumStatus.Ok,
+            Native.loum_ecs_pair(sim.World.Handle, sim.World.Id<Stacks>(), other.Id, out var spawned)
+        );
+        ulong unit;
+        var value = new Stacks { Count = 4 };
+        Assert.Equal(
+            LoumStatus.Ok,
+            RawNative.loum_ecs_spawn(
+                sim.World.Handle,
+                sim.Content.PrefabOf(Data.Find<BeastEntry>("pup")).Id,
+                1,
+                &unit,
+                1,
+                spawned,
+                sizeof(Stacks),
+                &value,
+                sizeof(Stacks)
+            )
+        );
+        sim.World.Set(new Entity(unit), new SimId(99));
 
         using var file = Written(sim);
 
-        var column = Column(file.Header, "Loum::Core::Stacks", "sim");
-        Assert.Equal([1L], Holders(file, column));
+        var column = Column(file.Header, "Loum::Core::Stacks");
+        Assert.Equal([1L], HoldersOf(file, column, "sim"));
+        Assert.Equal([99L], HoldersOf(file, column, "companion clans.bears"));
     }
 
     [Fact]
@@ -1112,10 +1232,7 @@ public sealed class SaveFileTests : IDisposable
         using var sim = Beasts.New(Data);
         Steps(sim, 82); // every cub uneasy: scarred, a stack
         var file = Written(sim);
-        return (
-            file,
-            Column(file.Header, "Loum::Core::Stacks", "source beasts.cub.on_enter_traits.uneasy add traits.scarred")
-        );
+        return (file, Column(file.Header, "Loum::Core::Stacks"));
     }
 
     [Fact]
@@ -1125,7 +1242,10 @@ public sealed class SaveFileTests : IDisposable
         using (file)
         {
             Assert.True(column.Sparse);
-            Assert.Equal([1L, 2, 3, 4, 5, 6, 7, 8], Holders(file, column));
+            Assert.Equal(
+                [1L, 2, 3, 4, 5, 6, 7, 8],
+                HoldersOf(file, column, "source beasts.cub.on_enter_traits.uneasy add traits.scarred")
+            );
             var values = new byte[column.Rows * sizeof(int)];
             Assert.Null(file.ReadRows(column.Values, values));
             Assert.All(MemoryMarshal.Cast<byte, int>(values).ToArray(), static stacks => Assert.Equal(1, stacks));
@@ -1156,10 +1276,9 @@ public sealed class SaveFileTests : IDisposable
 
         string[] sources =
         [
-            .. file
-                .Header.Columns.AsValueEnumerable()
-                .Where(c => file.Header.Components[c.Component].Name == "Loum::Core::Stacks")
-                .Select(c => CellName(file.Header, c.Target)),
+            .. SparseRows(file, Column(file.Header, "Loum::Core::Stacks"))
+                .AsValueEnumerable()
+                .Select(r => CellName(file.Header, r.Target)),
         ];
         Assert.Contains("source beasts.cub.on_enter_traits.uneasy add traits.scarred", sources);
         Assert.Contains("source beasts.cub.on_enter_traits.uneasy add traits.grit.value flat", sources);
@@ -1196,6 +1315,7 @@ public sealed class SaveFileTests : IDisposable
         var all = new List<SaveBlockEntry>();
         foreach (var column in header.Columns)
         {
+            all.AddRange(column.Targets);
             all.AddRange(column.Blocks);
             all.AddRange(column.Values);
         }
@@ -1223,7 +1343,7 @@ public sealed class SaveFileTests : IDisposable
         [
             .. header
                 .Columns.AsValueEnumerable()
-                .Select(c => c with { Blocks = Move(c.Blocks), Values = Move(c.Values) }),
+                .Select(c => c with { Targets = Move(c.Targets), Blocks = Move(c.Blocks), Values = Move(c.Values) }),
         ];
         SaveEventEntry[] events =
         [
@@ -1266,24 +1386,7 @@ public sealed class SaveFileTests : IDisposable
     [Fact]
     public void Holders_out_of_order_are_refused()
     {
-        var (opened, column) = Stacked();
-        var place = Array.IndexOf(AllBlocks(opened.Header), column.Blocks[0]);
-        opened.Dispose();
-
-        var path = Forged(
-            InFolder("a.sav"),
-            "forged.sav",
-            static header => header,
-            blocks =>
-            {
-                long[] holders = [1, 2, 3, 3, 5, 6, 7, 8]; // a holder twice: not strictly ascending
-                var bytes = MemoryMarshal.AsBytes(holders.AsSpan());
-                var room = new byte[SaveBlock.CompressBound(bytes.Length)];
-                var size = SaveBlock.Compress(bytes, sizeof(long), room);
-                blocks[place] = room.AsSpan(0, (int)size).ToArray();
-                return blocks;
-            }
-        );
+        var path = WithSparseCells([0, 0, 0], [1, 3, 3]); // a holder twice: not strictly ascending
 
         using var text = new StringWriter();
         Assert.Equal(SaveRefusal.BlockCorrupt, SaveDump.Write(path, text));
@@ -2065,16 +2168,6 @@ public sealed class SaveFileTests : IDisposable
     }
 
     [Fact]
-    public void A_header_says_the_format_of_the_file_it_was_read_from()
-    {
-        using var sim = Beasts.New(Data);
-        using var file = Written(sim);
-
-        Assert.Equal(1, file.Header.Format);
-        Assert.Contains("save format 1", Dump(InFolder("a.sav")), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void A_dump_makes_nothing_for_every_group_at_every_column()
     {
         const int Count = 2_000;
@@ -2083,7 +2176,9 @@ public sealed class SaveFileTests : IDisposable
         var original = HeaderOf("a.sav");
         var size = original.Components[0].Size;
         var row = CompressedRows(new byte[size]);
-        var inColumns = original.Columns.AsValueEnumerable().Sum(static c => c.Blocks.Count + c.Values.Count);
+        var inColumns = original
+            .Columns.AsValueEnumerable()
+            .Sum(static c => c.Targets.Count + c.Blocks.Count + c.Values.Count);
 
         // Each a column of one row, read for its label, of its own group.
         var path = Forged(
@@ -2096,7 +2191,7 @@ public sealed class SaveFileTests : IDisposable
                 for (var i = 0; i < Count; i++)
                 {
                     groups.Add(new SaveGroupEntry(SaveGroupKind.Plain, 0, [], [], 1, [-1], [columns.Count]));
-                    columns.Add(new SaveColumnEntry(0, 0, false, 1, [new SaveBlockEntry(0, row.Length, size)], []));
+                    columns.Add(new SaveColumnEntry(0, 0, false, 1, [], [new SaveBlockEntry(0, row.Length, size)], []));
                 }
                 return header with { Groups = groups, Columns = columns };
             },
@@ -2179,18 +2274,24 @@ public sealed class SaveFileTests : IDisposable
         return room.AsSpan(0, (int)SaveBlock.Compress(rows, 1, room)).ToArray();
     }
 
-    private string WithHolders(params long[] holders)
+    // A save holding one sparse column of as many rows as given, its cells replaced by these once it's written.
+    private string WithSparseCells(long[] targets, long[] holders)
     {
-        var (opened, column) = Stacked();
-        var place = Array.IndexOf(AllBlocks(opened.Header), column.Blocks[0]);
-        opened.Dispose();
+        using var sim = Beasts.New(Data);
+        for (var id = 1L; id <= targets.Length; id++)
+            sim.World.Set(Cub(sim, id), new Scent { Strength = (int)id });
+        _ = Bytes(sim);
+        var header = HeaderOf("a.sav");
+        var column = Column(header, ScentName);
+        var all = AllBlocks(header);
         return Forged(
             InFolder("a.sav"),
             "forged.sav",
-            static header => header,
+            static h => h,
             blocks =>
             {
-                blocks[place] = CompressedRows(MemoryMarshal.AsBytes(holders.AsSpan()));
+                blocks[Array.IndexOf(all, column.Targets[0])] = CompressedRows(MemoryMarshal.AsBytes(targets.AsSpan()));
+                blocks[Array.IndexOf(all, column.Blocks[0])] = CompressedRows(MemoryMarshal.AsBytes(holders.AsSpan()));
                 return blocks;
             }
         );
@@ -2199,17 +2300,22 @@ public sealed class SaveFileTests : IDisposable
     [Fact]
     public void A_holder_of_none_is_refused()
     {
-        var path = WithHolders(0, 2, 3, 4, 5, 6, 7, 8);
+        var path = WithSparseCells([0, 0, 0], [0, 2, 3]);
 
         Assert.Equal(SaveRefusal.BlockCorrupt, SaveDump.Write(path, TextWriter.Null));
     }
 
+    // The reader's own check, asked directly: a dump's printing would refuse the cell too, and hide its going.
     [Fact]
     public void A_holder_past_the_names_and_dead_references_is_refused()
     {
-        var path = WithHolders(long.MinValue, 2, 3, 4, 5, 6, 7, 8);
+        var path = WithSparseCells([0, 0, 0], [long.MinValue, 2, 3]);
+        Assert.Null(SaveFile.Open(path, out var opened));
+        using var file = opened!; // !: no refusal, a file
+        var rows = new SaveSparseRows(file, Column(file.Header, ScentName));
 
-        Assert.Equal(SaveRefusal.BlockCorrupt, SaveDump.Write(path, TextWriter.Null));
+        Assert.False(rows.TryNext(out _, out _));
+        Assert.Equal(SaveRefusal.BlockCorrupt, rows.Refusal);
     }
 
     [Fact]
@@ -2464,9 +2570,17 @@ public sealed class SaveFileTests : IDisposable
         using var sim = Beasts.New(Data, cubs: 1);
         _ = Bytes(sim);
         var header = HeaderOf("a.sav");
-        var mate = new SavedField("Mate", SavedKind.Entity, 8, sizeof(long), null, null, null);
+        const int Mates = 2_200;
+        var nest = Column(header, "Loum::TestGame::Nest");
+        var place = Array.IndexOf(AllBlocks(header), nest.Blocks[0]);
+        var row = new byte[Mates * sizeof(long)];
+        row.AsSpan().Fill(0xFF); // every cell -1
+        var compressed = CompressedRows(row);
+        var fields = new SavedField[Mates];
+        for (var i = 0; i < Mates; i++)
+            fields[i] = new SavedField("Mate", SavedKind.Entity, i * sizeof(long), sizeof(long), null, null, null);
 
-        // Fields overlap, each naming the first name: every cell -1.
+        // A row of many fields, each naming the first name.
         var path = Forged(
             InFolder("a.sav"),
             "forged.sav",
@@ -2480,25 +2594,35 @@ public sealed class SaveFileTests : IDisposable
                             .Components.AsValueEnumerable()
                             .Select(c =>
                                 c.Name == "Loum::TestGame::Nest"
-                                    ? new SavedLayout(c.Name, c.Kind, c.Version, c.Size, Fields(mate, 2_200))
+                                    ? new SavedLayout(c.Name, c.Kind, c.Version, row.Length, fields)
+                                    : c
+                            ),
+                    ],
+                    Columns =
+                    [
+                        .. h
+                            .Columns.AsValueEnumerable()
+                            .Select(c =>
+                                h.Components[c.Component].Name == "Loum::TestGame::Nest"
+                                    ? c with
+                                    {
+                                        Blocks = [c.Blocks[0] with { RawSize = row.Length }],
+                                    }
                                     : c
                             ),
                     ],
                 },
-            FilledWith(header, 0xFF)
+            blocks =>
+            {
+                blocks[place] = compressed;
+                return blocks;
+            }
         );
 
         Assert.Null(SaveDump.Write(path, TextWriter.Null));
     }
 
-    private static SavedField[] Fields(SavedField field, int count)
-    {
-        var fields = new SavedField[count];
-        Array.Fill(fields, field);
-        return fields;
-    }
-
-    // Every block but a sparse column's holders and the SimId column's, its rows all `fill`.
+    // Every block but a sparse column's targets and holders and the SimId column's, its rows all `fill`.
     private static Func<byte[][], byte[][]> FilledWith(SaveHeader header, byte fill) =>
         blocks =>
         {
@@ -2506,7 +2630,7 @@ public sealed class SaveFileTests : IDisposable
             var kept = header
                 .Columns.AsValueEnumerable()
                 .Where(c => c.Sparse || header.Components[c.Component].Name == "Loum::Core::SimId")
-                .SelectMany(static c => c.Blocks.AsValueEnumerable())
+                .SelectMany(static c => c.Blocks.AsValueEnumerable().Concat(c.Targets))
                 .ToArray();
             for (var i = 0; i < blocks.Length; i++)
             {
@@ -2672,19 +2796,19 @@ public sealed class SaveFileTests : IDisposable
         File.WriteAllText(InFolder("not.sav"), "nothing");
 
         using var info = new StringWriter();
-        Assert.Equal(0, SaveCommand.Run(["info", InFolder("a.sav")], info));
+        Assert.Equal(0, SaveCommand.Run(["info", InFolder("a.sav")], info, TextWriter.Null));
         Assert.Contains("tick 5", info.ToString(), StringComparison.Ordinal);
         using var dump = new StringWriter();
-        Assert.Equal(0, SaveCommand.Run(["dump", InFolder("a.sav")], dump));
+        Assert.Equal(0, SaveCommand.Run(["dump", InFolder("a.sav")], dump, TextWriter.Null));
         Assert.Contains("save format 1", dump.ToString(), StringComparison.Ordinal);
         using var notInfo = new StringWriter();
-        Assert.Equal(1, SaveCommand.Run(["info", InFolder("not.sav")], notInfo));
+        Assert.Equal(1, SaveCommand.Run(["info", InFolder("not.sav")], notInfo, TextWriter.Null));
         Assert.Contains("NotASave", notInfo.ToString(), StringComparison.Ordinal);
         using var notDump = new StringWriter();
-        Assert.Equal(1, SaveCommand.Run(["dump", InFolder("not.sav")], notDump));
+        Assert.Equal(1, SaveCommand.Run(["dump", InFolder("not.sav")], notDump, TextWriter.Null));
         Assert.Contains("NotASave", notDump.ToString(), StringComparison.Ordinal);
         using var usage = new StringWriter();
-        Assert.Equal(1, SaveCommand.Run([], usage));
+        Assert.Equal(1, SaveCommand.Run([], usage, TextWriter.Null));
         Assert.Contains("usage", usage.ToString(), StringComparison.Ordinal);
     }
 

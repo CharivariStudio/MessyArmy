@@ -7,7 +7,7 @@ trait stats
 hook hatch
 tag Loum::Core::TypeOwnStats
 tag Loum::TestGame::Asleep
-relationship Loum::Scope::ClanEntry
+relationship Loum::Scope::clan
 relationship Loum::Type
 component Loum::Core::GaugeZone v1 State 4 bytes
   Zone Zone @0 4

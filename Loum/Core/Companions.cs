@@ -23,7 +23,7 @@ internal sealed class Companions
     /// <param name="world">The world, its components not sealed yet.</param>
     /// <param name="traits">How many traits a unit's bits hold, thresholds' included: <see cref="TraitBits.TraitCount"/>.</param>
     /// <param name="view">A template's view's words: <see cref="TraitBits.Template"/>'s.</param>
-    /// <param name="scopes">The sections declaring a scope word, in the data's order.</param>
+    /// <param name="scopes">The sections declaring a scope word, in the data's order, each with its word.</param>
     /// <param name="whiles">How many bits a type's <c>while</c>s take: <see cref="WhileRegistry.TypeCount"/>.</param>
     /// <param name="stats">How many stats the data declares: <see cref="PassedMods"/> holds a sum for each.</param>
     /// <param name="ownable">How many of them a type may hold as its own: <see cref="Passed"/> says for each what still reaches the units.</param>
@@ -31,7 +31,7 @@ internal sealed class Companions
         World world,
         int traits,
         int view,
-        IReadOnlyList<Type> scopes,
+        IReadOnlyList<(Type Section, string Word)> scopes,
         int whiles = 0,
         int stats = 0,
         int ownable = 0
@@ -44,7 +44,7 @@ internal sealed class Companions
         ArgumentOutOfRangeException.ThrowIfNegative(whiles);
         ArgumentOutOfRangeException.ThrowIfNegative(stats);
         ArgumentOutOfRangeException.ThrowIfNegative(ownable);
-        Scopes = scopes;
+        Scopes = [.. scopes.AsValueEnumerable().Select(static s => s.Section)];
         Live = world.RegisterWords("Loum::LiveTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         View = world.RegisterWords("Loum::TemplateView", 2 * view, ComponentKind.State);
         Holds = world.RegisterWords("Loum::TypeHolds", TraitBits.WordsFor(whiles), ComponentKind.State);
@@ -62,8 +62,9 @@ internal sealed class Companions
         Removed = world.RegisterWords("Loum::RemovedTraits", TraitBits.WordsFor(traits), ComponentKind.State);
         Type = world.CreateRelationship("Loum::Type", RelationshipTraits.Exclusive);
         _scopes = new Relationship[scopes.Count];
+        // By its word, which names one section (DataShapes.Combine): two structs may share a short name in two namespaces.
         for (var i = 0; i < _scopes.Length; i++)
-            _scopes[i] = world.CreateRelationship($"Loum::Scope::{scopes[i].Name}", RelationshipTraits.Exclusive);
+            _scopes[i] = world.CreateRelationship($"Loum::Scope::{scopes[i].Word}", RelationshipTraits.Exclusive);
     }
 
     /// <summary>The sections declaring a scope word, in the data's order: one relationship each.</summary>

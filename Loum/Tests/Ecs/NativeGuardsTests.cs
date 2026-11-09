@@ -15,7 +15,8 @@ namespace Loum.Tests.Ecs;
 /// Flecs refusing something our checks let through (no query that passes them is refused: a
 /// variable only in a Not term, an Optional one, a Self source, all accepted) and Blosc2 failing
 /// otherwise than by running out of memory. <c>LOUM_OUT_OF_MEMORY</c> only a save buffer can
-/// provoke (SaveBlockTests).
+/// provoke (SaveBlockTests): the others asking for it, as a set or a spawn growing the list of a sparse
+/// component's targets, ask for what any machine running them has.
 /// </para>
 /// </summary>
 public unsafe class NativeGuardsTests
@@ -204,10 +205,13 @@ public unsafe class NativeGuardsTests
         var world = new World();
         world.Register<NeedValue>(ComponentKind.State);
         var query = world.Query().With<NeedValue>().BuildTransient();
+        var handle = world.Handle;
+        var id = query.Id;
 
         world.Dispose(); // it goes with its world
 
-        query.Dispose();
+        Assert.Equal(LoumStatus.BadWorld, RawNative.loum_ecs_query_free(handle, id)); // nothing a native call could free
+        Assert.Null(Record.Exception(query.Dispose)); // so it asks for none, a call to a freed world being refused
     }
 
     [Fact]

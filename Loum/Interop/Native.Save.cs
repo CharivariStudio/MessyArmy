@@ -36,6 +36,17 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_save_block_check(ReadOnlySpan<byte> source, long size, long expected);
 
+    /// <summary>Whether <paramref name="path"/>, as UTF-8, names a regular file (loum_save.h).</summary>
+    internal static LoumStatus SaveIsRegularFile(ReadOnlySpan<byte> path, out bool regular) =>
+        loum_save_is_regular_file(path, path.Length, out regular);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_save_is_regular_file(
+        ReadOnlySpan<byte> path,
+        int pathLength,
+        [MarshalAs(UnmanagedType.U1)] out bool regular
+    );
+
     /// <summary>Decompresses the block <paramref name="source"/> into <paramref name="target"/>, whose size it must hold.</summary>
     internal static LoumStatus SaveDecompress(ReadOnlySpan<byte> source, Span<byte> target) =>
         loum_save_decompress(source, source.Length, target, target.Length);

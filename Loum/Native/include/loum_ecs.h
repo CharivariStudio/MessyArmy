@@ -82,8 +82,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_delete(loum_world world, uin
 /* `out` is false for a dead entity, and for Flecs' own entities, which every function refuses;
  * only a bad world is an error. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_alive(loum_world world, uint64_t entity, bool* out);
-/* `out` is true when `entity` is a plain id, not 0, that no live entity has: what a save calls a dead reference.
- * False for a live one, and for an id with flag bits, a pair's, which was never an entity at all. */
+/* `out` is true when `entity` is a plain id, not 0, whose index Flecs issued and no live entity holds at that
+ * generation: what a save calls a dead reference. False for a live one, for an id with flag bits, a pair's, and for
+ * an index never issued: neither was ever an entity. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_is_gone(loum_world world, uint64_t entity, bool* out);
 
 /* A prefab: a template that queries skip and spawns copy. `base` is the prefab it inherits from
@@ -101,7 +102,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_prefab_new(loum_world world, const 
  * instance (an entity's SimId, decision 140), within the buffer's `values_length` bytes. It's a
  * per-unit component or pair, checked as loum_ecs_set checks one; a shared one, which lives on
  * prefabs, is LOUM_BAD_ARGUMENT. With `component` 0, `size` and `values_length` are 0 and
- * `values` NULL. */
+ * `values` NULL. A sparse pair's target is noted first, as for loum_ecs_set, so this can be
+ * LOUM_OUT_OF_MEMORY with nothing spawned. */
 /* After its first spawn, or the first prefab derived from it, a prefab (and every base above it)
  * keeps its list of per-unit components: adding a new one (set or add) or removing one it has is
  * LOUM_ALREADY_SPAWNED, since Flecs keeps building instances and derived prefabs with the list it
@@ -122,7 +124,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_pair(loum_world world, uint64_t fir
  * (LOUM_UNKNOWN_COMPONENT: loum_ecs_add adds it). A tag's pair over a sparse component is
  * LOUM_BAD_ARGUMENT: it would be in no table and under no list of targets, and so in no save. A component
  * inherited from prefabs (LOUM_INSTANTIATE_INHERIT; for a pair, its first's rule) is set on prefabs only, else
- * LOUM_NOT_A_PREFAB. A query's own entity holds nothing (LOUM_BAD_ARGUMENT). */
+ * LOUM_NOT_A_PREFAB. A query's own entity holds nothing (LOUM_BAD_ARGUMENT). A sparse pair the entity doesn't own yet
+ * has its target noted first (loum_ecs_sparse_target_note), whose list may have to grow, so this can be
+ * LOUM_OUT_OF_MEMORY with nothing set; noting it ahead leaves a set nothing of ours to ask for. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_set(loum_world world, uint64_t entity, uint64_t id,
                                                  int32_t size, const void* value);
 /* Copies the value, owned or inherited from the entity's prefab, into `out`; LOUM_NOT_FOUND if none. */
@@ -156,16 +160,19 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_entity_type(loum_world world, uint6
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_holders(loum_world world, uint64_t id, uint64_t* holders,
                                                             void* values, int64_t values_length, int32_t size,
                                                             int32_t capacity, int32_t* count);
-/* Every live target of `component`, a sparse component, in no promised order: each one noted, whether it has a
- * pair yet or not, which is what to ask loum_ecs_sparse_holders of. loum_ecs_set and loum_ecs_spawn note each one,
- * and every route to a pair passes them. At most `capacity` are written and `count` says how many there are; NULL
- * with capacity 0 asks how many. LOUM_UNKNOWN_COMPONENT for anything but one of ours, LOUM_BAD_ARGUMENT for one
- * that isn't sparse. Not while a loop runs (LOUM_ITERATING): never part of a tick. */
+/* What to ask loum_ecs_sparse_holders of for `component`, a sparse component, in no promised order: the id alive at
+ * each index a target of it was noted at, whether that has a pair yet or not, a later entity at a dead target's index
+ * among them, which simply has no holders. So nothing with a pair is left out, and something with none may be in.
+ * loum_ecs_set and loum_ecs_spawn note each target, and every route to a pair passes them. At most `capacity` are
+ * written and `count` says how many there are; NULL with capacity 0 asks how many. LOUM_UNKNOWN_COMPONENT for
+ * anything but one of ours, LOUM_BAD_ARGUMENT for one that isn't sparse. Not while a loop runs (LOUM_ITERATING):
+ * never part of a tick. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_targets(loum_world world, uint64_t component, uint64_t* targets,
                                                             int32_t capacity, int32_t* count);
 /* Notes `target` ahead of `component`'s first pair of it, so this list takes no memory for it in a tick, Flecs
- * still making its own record of the pair then: LOUM_UNKNOWN_COMPONENT and LOUM_BAD_ARGUMENT as above,
- * LOUM_DEAD_ENTITY for a target no pair can have. Allowed while a loop runs. */
+ * still making its own record of the pair then, and a page of it per 64 ids of its holders (decision 404):
+ * LOUM_UNKNOWN_COMPONENT and LOUM_BAD_ARGUMENT as above, LOUM_DEAD_ENTITY for a target no pair can have,
+ * LOUM_OUT_OF_MEMORY if the list can't grow. Allowed while a loop runs. */
 LOUM_API LOUM_NODISCARD loum_status loum_ecs_sparse_target_note(loum_world world, uint64_t component, uint64_t target);
 
 /* Adds `id`, a tag or a pair whose first is a tag: an id that holds data is LOUM_BAD_ARGUMENT (set

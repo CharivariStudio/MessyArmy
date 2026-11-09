@@ -1,7 +1,7 @@
-// loum_save.h: a save's blocks through Blosc2 and XXH64, and the native buffers holding them (decision
-// 385). Blosc2 is used by its contexts alone, which its documentation gives for use from several
-// threads at once: never blosc2_init, whose process-wide state a context doesn't need, and no plugin
-// is ever registered, so a chunk naming one is refused rather than loaded.
+// loum_save.h: a save's blocks through Blosc2 and XXH64, the native buffers holding them (decision 385),
+// and what a reader asks of a path before opening it. Blosc2 is used by its contexts alone, which its documentation
+// gives for use from several threads at once: never blosc2_init, whose process-wide state a context doesn't need, and
+// no plugin is ever registered, so a chunk naming one is refused rather than loaded.
 
 #include <algorithm>
 #include <array>
@@ -9,12 +9,16 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "blosc2.h"
@@ -391,6 +395,24 @@ auto loum_save_hash(const void* data, std::int64_t size, std::uint64_t seed, std
     return loum::boundary([&]() -> loum::Status {
         if (out == nullptr || !loum::save::is_memory(data, size)) { return loum::Status::bad_argument; }
         *out = XXH64(data, static_cast<std::size_t>(size), seed);
+        return loum::Status::ok;
+    });
+}
+
+auto loum_save_is_regular_file(const char* path, std::int32_t path_length, bool* out) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        if (out == nullptr || path_length < 0 || (path == nullptr && path_length != 0)) {
+            return loum::Status::bad_argument;
+        }
+        const std::string_view bytes{path == nullptr ? "" : path, static_cast<std::size_t>(path_length)};
+        if (bytes.empty() || bytes.find('\0') != std::string_view::npos) {
+            *out = false;
+            return loum::Status::ok;
+        }
+        // char8_t: read as UTF-8 on every platform, where plain chars would be the Windows code page's.
+        const std::filesystem::path name{std::u8string{bytes.begin(), bytes.end()}};
+        std::error_code ignored;   // E3: a path nothing can be asked of is no regular file, as `status` says
+        *out = std::filesystem::is_regular_file(std::filesystem::status(name, ignored));
         return loum::Status::ok;
     });
 }

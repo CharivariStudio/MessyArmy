@@ -9,7 +9,7 @@ namespace Loum.Core;
 /// <summary>Why a file can't be read as a save: a typed value, for the presenter to translate (decision 383).</summary>
 public enum SaveRefusal
 {
-    /// <summary>The file can't be opened or read.</summary>
+    /// <summary>The file can't be opened or read: it isn't a regular file, or a block asks more memory than there is.</summary>
     Unreadable = 1,
 
     /// <summary>The file doesn't start as a save does.</summary>
@@ -59,18 +59,20 @@ internal enum SaveGroupKind : byte
 /// <param name="RawSize">Its bytes once decompressed: a whole number of rows.</param>
 internal readonly record struct SaveBlockEntry(long Offset, long Size, long RawSize);
 
-/// <summary>A column: one component, or one pair of it, over the rows holding it.</summary>
+/// <summary>A column: one component, or one pair of it, over the rows holding it; a sparse component's pairs share one (decision 403).</summary>
 /// <param name="Component">Its place among the header's components.</param>
-/// <param name="Target">Its pair's target as a cell (decision 392), 0 for no pair.</param>
-/// <param name="Sparse">True for one in no table: <paramref name="Blocks"/> are its holders' cells, strictly ascending, and <paramref name="Values"/> their values.</param>
+/// <param name="Target">Its pair's target as a cell (decision 392), 0 for no pair; 0 for a sparse column, whose rows say theirs.</param>
+/// <param name="Sparse">True for one in no table: three chunks of as many rows, strictly ascending by target's cell, then holder's.</param>
 /// <param name="Rows">Its rows.</param>
-/// <param name="Blocks">Its rows' blocks; a sparse column's holders'.</param>
+/// <param name="Targets">A sparse column's rows' targets' cells' blocks, 0 for no target; none for any other.</param>
+/// <param name="Blocks">Its rows' blocks; a sparse column's holders' cells'.</param>
 /// <param name="Values">A sparse column's values' blocks; none for any other.</param>
 internal sealed record SaveColumnEntry(
     int Component,
     long Target,
     bool Sparse,
     long Rows,
+    IReadOnlyList<SaveBlockEntry> Targets,
     IReadOnlyList<SaveBlockEntry> Blocks,
     IReadOnlyList<SaveBlockEntry> Values
 );
@@ -280,8 +282,8 @@ internal sealed class SaveCorruptException : Exception
 /// <summary>
 /// A save's file (decisions 377, 383 to 385, 392, 399 to 401), binary and little-endian. A prefix (magic,
 /// format version, a reserved word, the header's length), the header, its XXH64; the compressed blocks,
-/// columns first, a sparse column's holders before its values, then the events'; the XXH64 of all of it
-/// before. Each list says its count first, and a string its bytes, so a reader never allocates more than
+/// columns first, a sparse column's targets, then its holders, then its values, then the events'; the XXH64 of
+/// all of it before. Each list says its count first, and a string its bytes, so a reader never allocates more than
 /// the file holds: each count is checked against the bytes left.
 /// </summary>
 internal static class SaveFormat
@@ -489,6 +491,7 @@ internal static class SaveFormat
                 w.I64(c.Target);
                 w.Byte(c.Sparse ? (byte)1 : (byte)0);
                 w.I64(c.Rows);
+                WriteBlocks(w, c.Targets);
                 WriteBlocks(w, c.Blocks);
                 WriteBlocks(w, c.Values);
             }
@@ -692,7 +695,7 @@ internal static class SaveFormat
             groups[i] = new SaveGroupEntry((SaveGroupKind)kind, template, groupTags, links, rows, r.Longs(), r.Ints());
         }
 
-        var columns = new SaveColumnEntry[r.Count(sizeof(int) + sizeof(long) + 1 + sizeof(long) + (2 * sizeof(int)))];
+        var columns = new SaveColumnEntry[r.Count(sizeof(int) + sizeof(long) + 1 + sizeof(long) + (3 * sizeof(int)))];
         for (var i = 0; i < columns.Length; i++)
         {
             var component = r.I32();
@@ -701,7 +704,7 @@ internal static class SaveFormat
             if (sparse > 1)
                 throw new SaveCorruptException($"A column saying sparse {sparse}.");
             var rows = r.I64();
-            columns[i] = new SaveColumnEntry(component, target, sparse == 1, rows, r.Blocks(), r.Blocks());
+            columns[i] = new SaveColumnEntry(component, target, sparse == 1, rows, r.Blocks(), r.Blocks(), r.Blocks());
         }
         if (!r.AtEnd)
             throw new SaveCorruptException("Bytes after the header's last list.");
@@ -751,8 +754,16 @@ internal static class SaveFormat
             if (version < 1 || size < 1 || width != ChunkWidth(size))
                 throw new SaveCorruptException($"{name} is version {version}, {size} bytes a row, at width {width}.");
             var fields = new SavedField[r.Count((2 * sizeof(int)) + 1 + (3 * sizeof(int)) + 1)];
+            var covered = 0;
             for (var f = 0; f < fields.Length; f++)
+            {
                 fields[f] = ReadField(ref r, name, size, lists, keys);
+                // By offset, none over another, as every list is: otherwise one byte can read a thousand ways, and a
+                // bit field scans the whole row for each, printing nothing, so a small file takes a dump minutes.
+                if (fields[f].Offset < covered)
+                    throw new SaveCorruptException($"{name}.{fields[f].Name} at {fields[f].Offset}, under {covered}.");
+                covered = fields[f].Offset + fields[f].Width;
+            }
             layouts[i] = new SavedLayout(name, mark == NoMark ? null : (ComponentKind)mark, version, size, fields);
         }
         return layouts;
@@ -837,6 +848,7 @@ internal static class SaveFormat
             }
         }
         var at = 0L;
+        var sparseOf = new bool[h.Components.Count];
         for (var c = 0; c < h.Columns.Count; c++)
         {
             var column = h.Columns[c];
@@ -850,13 +862,19 @@ internal static class SaveFormat
             {
                 if (counted[c] != 0)
                     throw new SaveCorruptException($"Sparse column {c} is in a group.");
+                if (column.Target != 0)
+                    throw new SaveCorruptException($"Sparse column {c} says target {column.Target}.");
+                if (sparseOf[column.Component])
+                    throw new SaveCorruptException($"A second sparse column of component {column.Component}.");
+                sparseOf[column.Component] = true;
+                at = CheckBlocks(column.Targets, column.Rows, sizeof(long), at);
                 at = CheckBlocks(column.Blocks, column.Rows, sizeof(long), at);
                 at = CheckBlocks(column.Values, column.Rows, size, at);
             }
             else
             {
-                if (column.Values.Count != 0)
-                    throw new SaveCorruptException($"Column {c} has a sparse column's values.");
+                if (column.Targets.Count != 0 || column.Values.Count != 0)
+                    throw new SaveCorruptException($"Column {c} has a sparse column's chunks.");
                 at = CheckBlocks(column.Blocks, column.Rows, size, at);
             }
         }
@@ -1234,6 +1252,8 @@ internal sealed class SaveFile : IDisposable
     public static SaveRefusal? ReadHead(string path, out SaveHeader? header)
     {
         header = null;
+        if (!SaveBlock.IsRegularFile(path))
+            return SaveRefusal.Unreadable;
         try
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -1249,6 +1269,8 @@ internal sealed class SaveFile : IDisposable
     public static SaveRefusal? Open(string path, out SaveFile? opened)
     {
         opened = null;
+        if (!SaveBlock.IsRegularFile(path))
+            return SaveRefusal.Unreadable;
         FileStream? file = null;
         try
         {
@@ -1269,7 +1291,7 @@ internal sealed class SaveFile : IDisposable
         }
     }
 
-    // All a path can be refused as: a missing or locked file, an empty or malformed path, or a device.
+    // All opening what is a regular file can fail with: gone or locked since, or a path .NET won't take.
     private static bool CantBeOpened(Exception error) =>
         error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
@@ -1278,8 +1300,6 @@ internal sealed class SaveFile : IDisposable
     {
         header = null;
         valuesStart = 0;
-        if (!file.CanSeek) // a pipe, say: blocks are read by where they are
-            return SaveRefusal.Unreadable;
         var length = file.Length;
         var prefix = new byte[Math.Min(length, SaveFormat.PrefixSize)];
         file.ReadExactly(prefix);
@@ -1328,9 +1348,9 @@ internal sealed class SaveFile : IDisposable
     /// <summary>Decompresses a block into <paramref name="target"/>, as long as the header says it holds, its bound checked with the header: null, or why not.</summary>
     public SaveRefusal? ReadBlock(in SaveBlockEntry block, Span<byte> target)
     {
-        var compressed = new byte[block.Size];
         try
         {
+            var compressed = new byte[block.Size];
             _file.Position = _valuesStart + block.Offset;
             _file.ReadExactly(compressed);
             SaveBlock.Decompress(compressed, target);
@@ -1340,7 +1360,7 @@ internal sealed class SaveFile : IDisposable
         {
             return SaveRefusal.Truncated;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or OutOfMemoryException) // what a block may ask for, forged or from a bigger machine
         {
             return SaveRefusal.Unreadable;
         }
@@ -1357,9 +1377,9 @@ internal sealed class SaveFile : IDisposable
     public SaveRefusal? ReadBlock(in SaveBlockEntry block, out byte[] rows)
     {
         rows = [];
-        var compressed = new byte[block.Size];
         try
         {
+            var compressed = new byte[block.Size];
             _file.Position = _valuesStart + block.Offset;
             _file.ReadExactly(compressed);
             SaveBlock.Check(compressed, block.RawSize);
@@ -1371,7 +1391,7 @@ internal sealed class SaveFile : IDisposable
         {
             return SaveRefusal.Truncated;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or OutOfMemoryException) // as above
         {
             return SaveRefusal.Unreadable;
         }
@@ -1402,7 +1422,7 @@ internal sealed class SaveFile : IDisposable
 }
 
 /// <summary>
-/// A column of cells, a <see cref="SimId"/> column's or a sparse column's holders, read as they're asked for:
+/// A column of cells, a <see cref="SimId"/> column's or a sparse column's targets or holders, read as they're asked for:
 /// rows that compress well can be far more than the file's bytes, so it holds what it read up to a limit, and
 /// past that one block, never the whole column. Walked again, as it is for each column naming its rows, it reads
 /// nothing again until that limit is passed.
@@ -1416,11 +1436,8 @@ internal sealed class SaveCells
     private readonly IReadOnlyList<SaveBlockEntry> _blocks;
     private readonly long[] _firstRows; // each block's first row, then the rows there are
     private readonly byte[]?[] _held;
-    private readonly long _lowest; // the lowest cell the file's names and dead references allow
     private long _heldBytes;
     private int _at; // the block last read
-    private long _read; // the next holder's row
-    private long _last;
 
     /// <summary>The column of <paramref name="blocks"/> in <paramref name="file"/>.</summary>
     public SaveCells(SaveFile file, IReadOnlyList<SaveBlockEntry> blocks)
@@ -1431,7 +1448,6 @@ internal sealed class SaveCells
         for (var i = 0; i < blocks.Count; i++)
             _firstRows[i + 1] = _firstRows[i] + (blocks[i].RawSize / sizeof(long));
         _held = new byte[blocks.Count][];
-        _lowest = -(file.Header.Entities.Count + file.Header.DeadCount);
     }
 
     /// <summary>Why a read failed: null until one has.</summary>
@@ -1474,22 +1490,54 @@ internal sealed class SaveCells
         cell = BinaryPrimitives.ReadInt64LittleEndian(rows.AsSpan((int)(row - _firstRows[_at]) * sizeof(long)));
         return true;
     }
+}
+
+/// <summary>
+/// A sparse column's rows' targets and holders (decision 403), read in order and checked as they come: what a
+/// header can't say, since it holds no row.
+/// </summary>
+internal sealed class SaveSparseRows
+{
+    private readonly SaveCells _targets;
+    private readonly SaveCells _holders;
+    private readonly long _lowest; // the lowest cell the file's names and dead references allow
+    private long _read; // the next row
+    private long _lastTarget;
+    private long _lastHolder;
+
+    /// <summary>The sparse <paramref name="column"/> of <paramref name="file"/>.</summary>
+    public SaveSparseRows(SaveFile file, SaveColumnEntry column)
+    {
+        _targets = new SaveCells(file, column.Targets);
+        _holders = new SaveCells(file, column.Blocks);
+        _lowest = -(file.Header.Entities.Count + file.Header.DeadCount);
+    }
+
+    /// <summary>Why a read failed: null until one has.</summary>
+    public SaveRefusal? Refusal { get; private set; }
 
     /// <summary>
-    /// A sparse column's next holder: a cell naming someone, in the file's range, each strictly above the
-    /// last (decision 401). False when it isn't, or its block can't be read, <see cref="Refusal"/> saying why.
+    /// The next row's target, 0 for none, and holder, a cell naming someone: each in the file's range, and the two
+    /// strictly above the last row's by target, then holder. False when they aren't, or a block can't be read,
+    /// <see cref="Refusal"/> saying why.
     /// </summary>
-    public bool TryNextHolder(out long holder)
+    public bool TryNext(out long target, out long holder)
     {
-        if (!TryGet(_read, out holder))
+        holder = 0;
+        if (!_targets.TryGet(_read, out target) || !_holders.TryGet(_read, out holder))
+        {
+            Refusal = _targets.Refusal ?? _holders.Refusal;
             return false;
-        if (holder == 0 || holder < _lowest || (_read > 0 && holder <= _last))
+        }
+        var inOrder = _read == 0 || target > _lastTarget || (target == _lastTarget && holder > _lastHolder);
+        if (!inOrder || target < _lowest || holder == 0 || holder < _lowest)
         {
             Refusal = SaveRefusal.BlockCorrupt;
             return false;
         }
         _read++;
-        _last = holder;
+        _lastTarget = target;
+        _lastHolder = holder;
         return true;
     }
 }

@@ -1,4 +1,5 @@
-/* loum_save.h: what a save's columns go through (decision 385). Each column is one block, compressed
+/* loum_save.h: what a save's columns go through (decision 385), and what a reader asks of a path before
+ * opening it. Each column is one block, compressed
  * with Blosc2: zstd level 1, bitshuffle, one thread, at the column's value width. XXH64 is the
  * checksum, zstd's. Every call makes its own Blosc2 context and shares nothing with another, so any
  * thread may call any of these at any time; none touches a world. Compressed bytes may differ between
@@ -7,6 +8,7 @@
 #ifndef LOUM_SAVE_H
 #define LOUM_SAVE_H
 
+#include <stdbool.h>
 #include "loum_native.h"
 
 #ifdef __cplusplus
@@ -56,6 +58,14 @@ LOUM_API LOUM_NODISCARD loum_status loum_save_block_check(const void* source, in
 /* XXH64 of `size` bytes with `seed`: the same on every platform, and each block's result as the next
  * one's seed gives a checksum of several. */
 LOUM_API LOUM_NODISCARD loum_status loum_save_hash(const void* data, int64_t size, uint64_t seed, uint64_t* out);
+
+/* Whether `path`, `path_length` bytes of UTF-8 with no terminator, names a regular file, through any symbolic link:
+ * what a reader asks before opening one, since opening a pipe with no writer waits for one for good, and .NET can't
+ * tell one apart without opening it. `out` is false for anything else: a folder, a device, nothing there, a path
+ * holding a NUL, and on Windows a path past 260 characters, where .NET is to be asked instead, no opening waiting
+ * there. A null `out`, a null `path` with a length, or a length below 0 is LOUM_BAD_ARGUMENT; bytes the platform can't
+ * read as UTF-8 may be LOUM_FAILED. */
+LOUM_API LOUM_NODISCARD loum_status loum_save_is_regular_file(const char* path, int32_t path_length, bool* out);
 
 /* Native memory behind a handle, so a capture's columns are never an array for the GC. `capacity`
  * bytes, all zero, reached only by the calls below, whose offsets and sizes are checked against it

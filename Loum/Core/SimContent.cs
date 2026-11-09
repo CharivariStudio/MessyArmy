@@ -222,13 +222,13 @@ internal sealed partial class SimContent
     }
 
     // The sections declaring a scope word, in the data's order: a relationship each.
-    private static List<Type> ScopeSections(GameData data)
+    private static List<(Type Section, string Word)> ScopeSections(GameData data)
     {
-        var scopes = new List<Type>();
+        var scopes = new List<(Type, string)>();
         foreach (var table in data.Tables)
         {
-            if (HasCompanions(table) && table.Shape.Scope is not null)
-                scopes.Add(table.Shape.Type);
+            if (HasCompanions(table) && table.Shape.Scope is { } word)
+                scopes.Add((table.Shape.Type, word));
         }
         return scopes;
     }
@@ -295,7 +295,9 @@ internal sealed partial class SimContent
     {
         if (
             companions.View.Words != 2 * bits.Template.Words
-            || !companions.Scopes.AsValueEnumerable().SequenceEqual(ScopeSections(data))
+            || !companions
+                .Scopes.AsValueEnumerable()
+                .SequenceEqual(ScopeSections(data).AsValueEnumerable().Select(static s => s.Section))
         )
         {
             throw new ArgumentException(

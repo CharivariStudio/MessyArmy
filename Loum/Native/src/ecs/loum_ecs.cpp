@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -182,6 +183,29 @@ struct SparseRows {
         }
     }
     return static_cast<std::int32_t>(found);
+}
+
+// Writes the id alive at each index `words` has a bit for, what fits; returns how many there are. A pair goes with
+// its target, so a dead one is done with, and what took its index is asked of too, having no pair if it never was
+// one. What no pair can name, a query's own entity, is forgotten as well: its index speaks again when it's noted.
+[[nodiscard]] auto write_sparse_targets(const ecs_world_t& world, std::span<std::uint64_t> words,
+                                        std::span<std::uint64_t> targets) noexcept -> std::size_t {
+    std::size_t found = 0;
+    std::uint64_t first_of_word = 0;
+    for (std::uint64_t& word : words) {
+        for (std::uint64_t bits = word; bits != 0; bits &= bits - 1) {
+            const auto bit = static_cast<std::uint64_t>(std::countr_zero(bits));
+            const std::uint64_t alive = ecs_get_alive(&world, first_of_word + bit);
+            if (alive == 0 || !is_id_part(world, alive)) {
+                word &= ~(std::uint64_t{1} << bit);
+                continue;
+            }
+            if (found < targets.size()) { targets[found] = alive; }
+            ++found;
+        }
+        first_of_word += loum::ecs::SparseTargets::bits_per_word;
+    }
+    return found;
 }
 
 [[nodiscard]] constexpr auto is_power_of_two(std::int32_t value) noexcept -> bool {
@@ -388,6 +412,14 @@ void free_query(ecs_world_t& world, WorldState& state, std::uint64_t query) noex
     (void)end_loop(world, state, query);
     state.uses.release(query);
     if (!state.transients.remove(query)) { ecs_delete(&world, query); }
+}
+
+// Whether a pair's first is a sparse component. Called after is_data_id, so a pair's halves are alive. A plain
+// component pays a bit test.
+[[nodiscard]] auto is_sparse_pair(const ecs_world_t& world, const WorldState& state,
+                                  std::uint64_t component_id) noexcept -> bool {
+    return (component_id & ECS_ID_FLAGS_MASK) == ECS_PAIR &&
+           state.targets.contains(ecs_get_alive(&world, ECS_PAIR_FIRST(component_id)));
 }
 
 // A pair given a value by any route: its target is known to a save before the pair exists, so running out of
@@ -706,7 +738,9 @@ auto loum_ecs_is_alive(loum_world handle, std::uint64_t entity, bool* out) -> lo
 auto loum_ecs_is_gone(loum_world handle, std::uint64_t entity, bool* out) -> loum_status {
     return with_world(handle, [&](const ecs_world_t& world, const WorldState& /*state*/) -> Status {
         if (out == nullptr) { return Status::bad_argument; }
-        *out = entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && !ecs_is_alive(&world, entity);
+        // ecs_exists: Flecs issued its index once. An id it never issued was no entity, and is no dead one.
+        *out = entity != 0 && (entity & ECS_ID_FLAGS_MASK) == 0 && ecs_exists(&world, entity) &&
+               !ecs_is_alive(&world, entity);
         return Status::ok;
     });
 }
@@ -811,17 +845,19 @@ auto loum_ecs_set(loum_world handle, std::uint64_t entity, std::uint64_t compone
         if (!is_ours(world, entity)) { return Status::dead_entity; }
         if (!is_holder(world, entity)) { return Status::bad_argument; }   // a query's own entity
         if (const Status status = check_data(world, state, component_id, size); status != Status::ok) { return status; }
-        if (is_sparse_by_target(world, state, component_id)) { return Status::bad_argument; }
+        // A sparse first holds data of its own, so it's no tag's pair over a sparse target: a stack pays one lookup.
+        const bool sparse_pair = is_sparse_pair(world, state, component_id);
+        if (!sparse_pair && is_sparse_by_target(world, state, component_id)) { return Status::bad_argument; }
         // A shared component lives on prefabs (decision 42): set on a unit, it would become the
         // unit's own copy, which stops following its prefab.
         if (is_inherited(world, component_id) && !is_prefab(world, entity)) { return Status::not_a_prefab; }
 
         // A value it already has changes; a new per-unit component on a spawned prefab doesn't.
-        if (!ecs_owns_id(&world, entity, component_id) && !may_add_or_remove(world, state, entity, component_id)) {
-            return Status::already_spawned;
-        }
+        const bool owned = ecs_owns_id(&world, entity, component_id);
+        if (!owned && !may_add_or_remove(world, state, entity, component_id)) { return Status::already_spawned; }
 
-        note_sparse_target(world, state, component_id);
+        // A pair it owns was noted when it got it, and a target's bit stays while the target lives.
+        if (sparse_pair && !owned) { note_sparse_target(world, state, component_id); }
         ecs_set_id(&world, entity, component_id, static_cast<std::size_t>(size), value);
         return Status::ok;
     });
@@ -917,15 +953,12 @@ auto loum_ecs_sparse_targets(loum_world handle, std::uint64_t component, std::ui
         if (count == nullptr || capacity < 0 || (capacity > 0 && targets == nullptr)) { return Status::bad_argument; }
         if (state.loops.any()) { return Status::iterating; }
         if (!is_ours(world, component)) { return Status::unknown_component; }
-        return state.targets.with(component, [&](std::vector<std::uint64_t>& known) -> Status {
-            // A pair goes with its target: a dead one is done with, and an id given out again is a new target.
-            std::erase_if(known, [&](std::uint64_t target) -> bool { return !ecs_is_alive(&world, target); });
-            if (std::cmp_greater(known.size(), std::numeric_limits<std::int32_t>::max())) {
+        return state.targets.with(component, [&](std::span<std::uint64_t> words) -> Status {
+            const std::size_t found = write_sparse_targets(world, words, {targets, static_cast<std::size_t>(capacity)});
+            if (std::cmp_greater(found, std::numeric_limits<std::int32_t>::max())) {
                 return Status::out_of_memory;   // I2: more than C# can hold in one buffer
             }
-            *count = static_cast<std::int32_t>(known.size());
-            const std::size_t room = std::min(known.size(), static_cast<std::size_t>(capacity));
-            std::copy_n(known.begin(), room, std::span{targets, room}.begin());
+            *count = static_cast<std::int32_t>(found);
             return Status::ok;
         });
     });

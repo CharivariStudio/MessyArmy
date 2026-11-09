@@ -115,7 +115,8 @@ public static class SaveKit
     /// change in play; and what's <c>[Fixed]</c> on anything else the build made, a companion, a key, a gauge or
     /// a source, a load's build gives it again. This runs a sim <paramref name="ticks"/> ticks and compares
     /// each entity the build made with a sim just built from the same data: a prefab's every column, tag and
-    /// relationship, a <c>[SharedState]</c> by whether it's there alone; anything else's <c>[Fixed]</c> columns.
+    /// relationship, its sparse values, a <c>[SharedState]</c> by whether it's there alone; anything else's
+    /// <c>[Fixed]</c> columns, a save holding its sparse values.
     /// Each line is a difference, naming the entity and the component; none when there's none.
     /// </summary>
     /// <param name="newSim">Makes a sim, as the game does; called twice.</param>
@@ -141,6 +142,8 @@ public static class SaveKit
         foreach (var (entity, name) in playedNames)
             playedByName.Add(name, entity);
         var prefabs = new HashSet<Entity>(fresh.Content.SavedPrefabs()); // looked up only (D2)
+        var playedSparse = SparseOnPrefabs(played, playedNames);
+        var freshSparse = SparseOnPrefabs(fresh, freshNames);
         var save = fresh.DescribeSave();
         foreach (var (entity, saved) in save.Entities)
         {
@@ -151,8 +154,8 @@ public static class SaveKit
                 continue;
             }
             var isPrefab = prefabs.Contains(entity);
-            var was = BuiltRows(fresh, entity, isPrefab, freshNames);
-            var rows = BuiltRows(played, now, isPrefab, playedNames);
+            var was = BuiltRows(fresh, entity, isPrefab, freshNames, freshSparse);
+            var rows = BuiltRows(played, now, isPrefab, playedNames, playedSparse);
             foreach (var (name, value) in was)
             {
                 if (!rows.TryGetValue(name, out var held))
@@ -179,6 +182,46 @@ public static class SaveKit
         return names;
     }
 
+    // What each prefab holds of a sparse component, in no table, so no type says it: only a walk of its holders can.
+    private static Dictionary<Entity, List<(string Row, byte[] Value)>> SparseOnPrefabs(
+        Sim sim,
+        Dictionary<Entity, string> names
+    )
+    {
+        var world = sim.World;
+        var prefabs = new HashSet<Entity>(sim.Content.SavedPrefabs()); // looked up only (D2)
+        var found = new Dictionary<Entity, List<(string, byte[])>>(); // looked up only (D2)
+        foreach (var layout in sim.DescribeSave().Components)
+        {
+            if (layout.Kind != ComponentKind.Sparse)
+                continue;
+            var id = layout.IdIn(world);
+            Holders(Entity.None);
+            foreach (var target in world.SparseTargets(id))
+                Holders(target);
+
+            void Holders(Entity target)
+            {
+                var (holders, values) = world.SparseHolders(id, target, layout.Size);
+                for (var i = 0; i < holders.Length; i++)
+                {
+                    var holder = new Entity(holders[i]);
+                    if (!prefabs.Contains(holder))
+                        continue;
+                    if (!found.TryGetValue(holder, out var rows))
+                        found.Add(holder, rows = []);
+                    var value = values.AsSpan(i * layout.Size, layout.Size).ToArray();
+                    rows.Add(($"{layout.Name}{TargetName(target, names)}", value));
+                }
+            }
+        }
+        return found;
+    }
+
+    // A pair's target as a row names it. With no name: its id, which a fresh sim building alike shares.
+    private static string TargetName(Entity target, Dictionary<Entity, string> names) =>
+        target.IsNone ? "" : $" of {names.GetValueOrDefault(target, $"entity {target.Id}")}";
+
     // What a load gives an entity from the build, by what each is, a pair's target by its name. A prefab: all it
     // holds, a save's [SharedState] with no value, since a save holds that. Anything else: what's fixed, since
     // a save's groups and columns say the rest.
@@ -186,7 +229,8 @@ public static class SaveKit
         Sim sim,
         Entity entity,
         bool isPrefab,
-        Dictionary<Entity, string> names
+        Dictionary<Entity, string> names,
+        Dictionary<Entity, List<(string Row, byte[] Value)>> sparse
     )
     {
         var world = sim.World;
@@ -197,11 +241,15 @@ public static class SaveKit
             if (!isPrefab && kind is not (ComponentKind.Fixed or ComponentKind.SharedFixed))
                 continue;
             var component = world.ComponentName(first) ?? RelationshipName(world, first);
-            var target = second == 0 ? "" : $" of {names.GetValueOrDefault(new Entity(second), $"entity {second}")}"; // with no name: its id, which a fresh sim building alike shares
             var value = new byte[kind == ComponentKind.SharedState ? 0 : size];
             if (value.Length > 0)
                 world.GetBytes(entity, first, second, value);
-            rows[$"{component}{target}"] = value;
+            rows[$"{component}{TargetName(new Entity(second), names)}"] = value;
+        }
+        if (sparse.TryGetValue(entity, out var held))
+        {
+            foreach (var (row, value) in held)
+                rows[row] = value;
         }
         return rows;
     }

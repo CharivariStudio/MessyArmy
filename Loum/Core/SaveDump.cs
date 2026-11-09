@@ -196,34 +196,32 @@ internal static class SaveDump
                 var target = column.Target == 0 ? "" : $" of {CellText(column.Target)}";
                 Line($"column {layout.Name}{target}: {column.Rows} rows");
                 var refusal = column.Sparse
-                    ? Sparse(column, layout)
-                    : Blocks(column.Blocks, layout, column.Target, RowsOf(c).GetEnumerator());
+                    ? Blocks(column.Values, layout, SparseRowsOf(column).GetEnumerator())
+                    : Blocks(column.Blocks, layout, RowsOf(c, column.Target).GetEnumerator());
                 if (refusal is not null)
                     return refusal;
             }
             return null;
         }
 
-        private SaveRefusal? Sparse(SaveColumnEntry column, SavedLayout layout) =>
-            Blocks(column.Values, layout, column.Target, HoldersOf(column).GetEnumerator());
-
-        private IEnumerable<string> HoldersOf(SaveColumnEntry column)
+        // Each row by its holder and, as a table's column says in its title, its target.
+        private IEnumerable<(string Label, long Target)> SparseRowsOf(SaveColumnEntry column)
         {
-            var holders = new SaveCells(_file, column.Blocks);
+            var rows = new SaveSparseRows(_file, column);
             for (var row = 0L; row < column.Rows; row++)
             {
-                if (!holders.TryNextHolder(out var holder))
+                if (!rows.TryNext(out var target, out var holder))
                 {
-                    _broken = holders.Refusal;
+                    _broken = rows.Refusal;
                     yield break;
                 }
-                yield return CellText(holder);
+                yield return (target == 0 ? CellText(holder) : $"{CellText(holder)} of {CellText(target)}", target);
             }
         }
 
         // Each row holding the column, in the column's order, by what says it: its group's row cells, or
         // its place in the SimId column.
-        private IEnumerable<string> RowsOf(int column)
+        private IEnumerable<(string Label, long Target)> RowsOf(int column, long target)
         {
             foreach (var g in _holding[column])
             {
@@ -232,7 +230,7 @@ internal static class SaveDump
                 {
                     if (cells.Count > 0)
                     {
-                        yield return CellText(cells[r]);
+                        yield return (CellText(cells[r]), target);
                         continue;
                     }
                     if (_ids?.TryGet(_idAt[g] + r, out var id) != true)
@@ -245,7 +243,7 @@ internal static class SaveDump
                         _broken = SaveRefusal.BlockCorrupt;
                         yield break;
                     }
-                    yield return CellText(id);
+                    yield return (CellText(id), target);
                 }
             }
         }
@@ -256,25 +254,24 @@ internal static class SaveDump
             {
                 var layout = _h.EventKinds[kind.Kind];
                 Line($"events {layout.Name}: {kind.Rows} rows, first {kind.First}, this tick's from {kind.ThisTick}");
-                var refusal = Blocks(kind.Blocks, layout, 0, Numbers(kind.First, kind.Rows).GetEnumerator());
+                var refusal = Blocks(kind.Blocks, layout, Numbers(kind.First, kind.Rows).GetEnumerator());
                 if (refusal is not null)
                     return refusal;
             }
             return null;
         }
 
-        private static IEnumerable<string> Numbers(long first, long count)
+        private static IEnumerable<(string Label, long Target)> Numbers(long first, long count)
         {
             for (var i = 0L; i < count; i++)
-                yield return (first + i).ToString(CultureInfo.InvariantCulture);
+                yield return ((first + i).ToString(CultureInfo.InvariantCulture), 0);
         }
 
         // A block at a time: a column can be far longer than an array holds.
         private SaveRefusal? Blocks(
             IReadOnlyList<SaveBlockEntry> blocks,
             SavedLayout layout,
-            long target,
-            IEnumerator<string> labels
+            IEnumerator<(string Label, long Target)> labels
         )
         {
             using (labels)
@@ -284,7 +281,7 @@ internal static class SaveDump
                     if (_file.ReadBlock(block, out var rows) is { } refusal)
                         return refusal;
                     for (var at = 0; at < rows.Length && _broken is null && labels.MoveNext(); at += layout.Size)
-                        Row(labels.Current, layout, rows.AsSpan(at, layout.Size), target);
+                        Row(labels.Current.Label, layout, rows.AsSpan(at, layout.Size), labels.Current.Target);
                     if (_broken is not null)
                         return _broken;
                 }
@@ -292,13 +289,14 @@ internal static class SaveDump
             return null;
         }
 
-        // As it comes, not built whole first: fields can overlap and all name one long name, so a row can read
-        // longer than a string holds.
+        // As it comes, not built whole first: many fields can name one long name, so a row can read longer than a
+        // string holds.
         private void Row(string label, SavedLayout layout, ReadOnlySpan<byte> row, long target)
         {
             _out.Write("  ");
             _out.Write(label);
             _out.Write(':');
+            var gauge = GaugeOf(layout, row, target); // once a row: asked for each of many zones, it's fields times fields
             foreach (var field in layout.Fields)
             {
                 _out.Write(' ');
@@ -307,12 +305,12 @@ internal static class SaveDump
                 if (field.Kind == SavedKind.Bits)
                     WriteBits(field, row.Slice(field.Offset, field.Width));
                 else
-                    _out.Write(Value(layout, field, row, target));
+                    _out.Write(Value(field, row, gauge));
             }
             _out.WriteLine();
         }
 
-        private string Value(SavedLayout layout, SavedField field, ReadOnlySpan<byte> row, long target)
+        private string Value(SavedField field, ReadOnlySpan<byte> row, int gauge)
         {
             var at = row.Slice(field.Offset, field.Width);
             var culture = CultureInfo.InvariantCulture;
@@ -332,7 +330,7 @@ internal static class SaveDump
                 SavedKind.Entity => CellText(BinaryPrimitives.ReadInt64LittleEndian(at)),
                 SavedKind.Ref => RefText(field, BinaryPrimitives.ReadInt32LittleEndian(at)),
                 SavedKind.Gauge => GaugeText(BinaryPrimitives.ReadInt32LittleEndian(at)),
-                SavedKind.Zone => ZoneText(layout, row, target, BinaryPrimitives.ReadInt32LittleEndian(at)),
+                SavedKind.Zone => ZoneText(gauge, BinaryPrimitives.ReadInt32LittleEndian(at)),
                 _ => EffectText(BinaryPrimitives.ReadInt32LittleEndian(at)), // bits are written as they come
             };
         }
@@ -378,18 +376,21 @@ internal static class SaveDump
             : $"#{Place(place)}";
 
         // A zone's gauge is its struct's own field, or else its pair's target (decision 398).
-        private string ZoneText(SavedLayout layout, ReadOnlySpan<byte> row, long target, int place)
+        private int GaugeOf(SavedLayout layout, ReadOnlySpan<byte> row, long target)
         {
-            if (place == 0)
-                return "none";
             var gauge = -1;
             foreach (var field in layout.Fields)
             {
                 if (field.Kind == SavedKind.Gauge)
                     gauge = BinaryPrimitives.ReadInt32LittleEndian(row[field.Offset..]) - 1;
             }
-            if (gauge < 0 && _gaugeOfCell.TryGetValue(target, out var paired))
-                gauge = paired;
+            return gauge < 0 && _gaugeOfCell.TryGetValue(target, out var paired) ? paired : gauge;
+        }
+
+        private string ZoneText(int gauge, int place)
+        {
+            if (place == 0)
+                return "none";
             return gauge >= 0 && gauge < _h.Gauges.Count && place > 0 && place <= _h.Gauges[gauge].Zones.Count
                 ? Whole(_h.Gauges[gauge].Zones[place - 1])
                 : $"#{Place(place)}";
@@ -424,11 +425,28 @@ public static class SaveCommand
     private const string Usage = "usage: " + Command;
 
     /// <summary>Runs <c>save info</c> or <c>save dump</c> with <paramref name="args"/>, the words after <c>save</c>.</summary>
-    /// <returns>The exit code: 0 when the save was read.</returns>
-    public static int Run(IReadOnlyList<string> args, TextWriter output)
+    /// <param name="args">The words after <c>save</c>.</param>
+    /// <param name="output">Where what's read goes.</param>
+    /// <param name="errors">Where <paramref name="output"/> failing is said, as it can't say so itself.</param>
+    /// <returns>The exit code: 0 when the save was read and written out.</returns>
+    public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter errors)
     {
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(errors);
+        try
+        {
+            return Perform(args, output);
+        }
+        catch (IOException error) // `save dump > /dev/full`, say
+        {
+            Say(errors, $"Couldn't write what was read: {error.Message}");
+            return 1;
+        }
+    }
+
+    private static int Perform(IReadOnlyList<string> args, TextWriter output)
+    {
         switch (args)
         {
             case ["info", var file]:
@@ -443,6 +461,18 @@ public static class SaveCommand
             default:
                 output.WriteLine(Usage);
                 return 1;
+        }
+    }
+
+    private static void Say(TextWriter errors, string line)
+    {
+        try
+        {
+            errors.WriteLine(line);
+        }
+        catch (IOException)
+        {
+            // Nowhere left to say it: the exit code does.
         }
     }
 

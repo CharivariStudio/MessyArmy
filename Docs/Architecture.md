@@ -4609,6 +4609,9 @@ back into C# everywhere.
   a.sav`. Save slots, names and when to autosave are the presenter's. Set aside: one blocking
   `sim.Save(path)` (the sim stopped for the disk too, about 0.3 s on an SSD and 1.5 s on a hard disk
   at 1M units, compression included).
+  Built in s3e, on "changing nothing": after a spawn between two ticks, a capture writes `SimState.Spawned`, the same value
+  the next tick writes (`Sim.NewWalk`), so a sim that took a save and one that didn't differ only until that tick's end, and
+  nothing diverges. `Taking_a_save_changes_nothing` takes a save at such a moment.
 - **Builds are compared twice: against checked-in values on test data, and against each other on
   the real data** (decided 2026-11-08, decision 384; s Q6). The checksum is a hash of the bytes a save
   writes, its values only, from the same writer pointed at a hash instead of a buffer, so there is no
@@ -4980,7 +4983,7 @@ back into C# everywhere.
   row's fields in order, then each kind's events. `save dump` prints one as `dead 1`, and refuses a cell past what
   the header counts. A handle reads as dead until its id's 16-bit generation comes round again, Flecs' limit on every
   handle, after 65,536 reuses of that id: a walk's own queries take no id, so saving doesn't bring that closer, and
-  the next entity's id is the same with or without saves. An id with flag bits, or one of Flecs' own, was never a
+  the next entity's id is the same with or without saves. An id with flag bits, one of Flecs' own, or an index Flecs never issued (`ecs_exists`, s3e) was never a
   reference: a capture refuses it, naming the field. The load's side, a dead handle per number and the continuation
   test, is s4's.
 - **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
@@ -4998,10 +5001,11 @@ back into C# everywhere.
   can retry. Running out of memory happens before the temporary file exists. The values checksum is in the header,
   so `save info` compares with `sim.Checksum()` without decompressing. Set aside: reserving the header and patching
   it after the blocks, which saves that memory only before the freeing, and hashes the file out of its order.
-  **A sparse column** (`(Stacks, source)`, in no table) is two chunks: holders as entity cells, strictly ascending,
-  `[12, 40]`, and values at their width, `[3, 1]`; the reader refuses holders out of order and counts that differ.
+  **A sparse column** (`Stacks`, in no table, and all its pairs) is three chunks since decision 403: targets and holders
+  as entity cells, `[12, 12, 13]` and `[40, 77, 40]`, strictly ascending by the two, and values at their width,
+  `[3, 1, 2]`; the reader refuses rows out of order and counts that differ.
   Set aside: one chunk of (cell, value) rows, which mixes widths and compresses worse; a presence bitmap per group,
-  whose bits mean something only in the group they were written for. A component's pairs share one column: decision 403.
+  whose bits mean something only in the group they were written for.
   **A prefab's group** holds its `[SharedState]` columns only, and a prefab with none isn't listed: spawning gives
   the rest (decision 397), and its name is in the header's entities anyway. Nothing refuses Loum's own `World.Set`
   on a prefab in play, and such a value would silently return to the data's on a load, so a `SaveKit` call runs some
@@ -5026,7 +5030,7 @@ back into C# everywhere.
   play invented; the components' lists, then the event kinds' (name, mark, version, size, chunk width, and each field's
   name, kind, offset, width, target, list of bits and text with holes); the streams; the readers; the events (kind,
   first, this tick's start, rows, blocks); the groups (kind, template, tags, relationships, rows, row cells, columns);
-  the columns (component, target's cell, sparse or not, rows, blocks, a sparse one's values' blocks). A list says its
+  the columns (component, target's cell, 0 for a sparse one, sparse or not, rows, a sparse one's targets' blocks, blocks, a sparse one's values' blocks). A list says its
   count as an `i32`, a string its bytes, a block its offset after the header's hash, size and raw size; a name is its
   twin and its parts, each literal text, a key's line, or a marked list of lines. **Reading it** refuses a header past
   16 MiB by its length alone, Messy's being 16 KB, and a capture parses its own header before it writes anything, so it
@@ -5036,22 +5040,28 @@ back into C# everywhere.
   Each owner is an earlier line, at most 8 deep; every name and part is charged, and all the names together read at most
   16 characters per byte of the header, since a hole costs a few bytes and reads as a whole key, which comes to less than
   a string holds (Messy's read under one a byte); each cell of the header, tag, relationship, column and event kind is
-  in range; a block starts where the last ended, holds whole rows, no more than a block may, takes at least its 32-byte
+  in range; each list's fields run by offset, none over another (s3e); a sparse column says no target and is its
+  component's only one (decision 403); a block starts where the last ended, holds whole rows, no more than a block may, takes at least its 32-byte
   header and no more room than its rows can, and with its column's others exactly what the groups' rows say. A flip with
   its hash recomputed is refused when any of that breaks, and a flip inside a value, a letter of a name or a digit of the
   tick, can't be told from a save saying that. **A block's rows** get their memory only once the native side found the
   block of a form the writer writes, saying that size (`loum_save_block_check`), so garbage asks for none; a column of
-  zeros says any size in 32 bytes, legitimately, so a forged one can still ask for one block's worth, up to 2 GB: bounding
-  that is s4's. `save dump` writes a row as it comes, and holds a column of cells a block at a time, up to 64 MiB of them
-  so a column walked for each column naming its rows reads nothing twice; what a value holds that no list has reads as
-  `#n`, and a holder of none, a `SimId` not above 0 or a cell past the names and dead references is `BlockCorrupt`. A path
-  that can't be opened, a pipe or an empty one among them, is `Unreadable`. **The temporary file** has a random name, opened
+  zeros says any size in 32 bytes, legitimately, so a forged one can still ask for one block's worth, up to 2 GB, and a dump can
+  hold four at once, the `SimId` column's and a sparse column's targets, holders and values, about 8 GB: bounding
+  that is s4's. Asking more than the process has is `Unreadable`, typed like any refusal (s3e). `save dump` writes a row as it comes, and holds a column of cells a block at a time, up to 64 MiB of them
+  so a column walked for each column naming its rows reads nothing twice; so a forged file can make it print a very large
+  amount, which is accepted, since it writes as it goes and Ctrl+C stops it. What a value holds that no list has reads as
+  `#n`, and a holder of none, a `SimId` not above 0, a cell past the names and dead references or a sparse column's rows out
+  of order is `BlockCorrupt`. A path that isn't a regular file, a pipe or an empty one among them, is `Unreadable`, asked
+  natively before opening it (`loum_save_is_regular_file`, s3e), since opening a pipe with no writer waits for one for good;
+  on Windows, where no opening waits so, by `File.Exists`, since the native call finds nothing at a path past 260 characters. **The temporary file** has a random name, opened
   only if it's new, and only what this writer opened is ever deleted; a crash can leave one, which nothing reuses, for
   whoever owns the save folder. **The values checksum** covers the groups' table,
   what each column is (component, target's cell, sparse or not, rows), every block's raw bytes in file order, then the
   streams', readers' and events' places, chained through XXH64 in fixed 64 KiB pieces; the end hash chains the same way
   over the file. **Rows:** a column is one component, or one pair of it, its rows group by group, in `SimId` order, through a
-  permutation when a table's rows aren't, runs of neighbours copied whole; columns by component name, then target's name.
+  permutation when a table's rows aren't, runs of neighbours copied whole; columns by component name, then target's name; a
+  sparse component's one column by target's cell, then holder's (decision 403).
   A prefab with a `[SharedState]` is a group of its own, its one row by name, since a query shows no prefab's table; a
   group with no `SimId` column lists its rows' names, in order. A row with neither is refused, whatever its table holds,
   every table holding anything registered being found, `[Fixed]` and `[Derived]` among them, as is a table mixing a
@@ -5059,15 +5069,15 @@ back into C# everywhere.
   a checksum touch no id** (decision 383): a walk's queries have no entity and no cache (`loum_ecs_query_new_transient`), where
   a query's own entity takes the id at the head of Flecs' free list and bumps its generation. Tags and relationships
   come from each table's first row, `loum_ecs_entity_type`; a sparse component's holders from `loum_ecs_sparse_holders`, one
-  id at a time, on Flecs' own query over a sparse term, the native side keeping each target a sparse pair was given
+  id at a time, on Flecs' own query over a sparse term, the native side keeping the index of each target a sparse pair was given
   (`loum_ecs_sparse_targets`, filled by `loum_ecs_set` and `loum_ecs_spawn`, the routes every pair takes, and noted ahead
   of a tick for a line's sources, so a tick takes no memory of ours for them, Flecs still making its own record of a pair
-  at its first holder; a tag's pair over a sparse component is refused, since no list would find it), because Flecs' wildcard walk over a component's pairs stops
+  at its first holder, a page of it per 64 ids of its holders (decision 404) and its list of holders doubling as it fills; a tag's pair over a sparse component is refused, since no list would find it), because Flecs' wildcard walk over a component's pairs stops
   at the first with no holders left, which outlives its last one, and would silently lose the pairs behind it (to report
   upstream). Tag and relationship names are recorded as they're registered, each its own in every build, and the schema
   lists them. A chunk's width is the row's up to Blosc2's 255, then 8, or 1 if the row isn't a multiple of it.
-  `SaveKit.TemplateChanges` compares every entity the build made: a prefab's every column, tag and relationship, a
-  `[SharedState]` by whether it's there, and anything else's `[Fixed]` columns. It finds no change in play on the test
+  `SaveKit.TemplateChanges` compares every entity the build made: a prefab's every column, tag, relationship and sparse
+  value (s3e), a `[SharedState]` by whether it's there, and anything else's `[Fixed]` columns. It finds no change in play on the test
   game or on `Messy/Data`.
   Measured at 1M units, two types with 8 stats each, every value random, what compresses worst, and no stacks (Release,
   one scenario a process): a capture takes 16.6 ms with rows in `SimId` order, 51.3 ms with 1 % of the units deleted, the
@@ -5075,8 +5085,17 @@ back into C# everywhere.
   97 and 144 ms on an SSD; `SaveInfo.Read` 21 µs; the file is 18.3 MB. Over the 737 MB the built sim holds, the capture
   adds 136 MB (146 out of order) and the write's peak 149 MB (160), as decision 383 expected. Its stop of 20 to 30 ms holds
   with rows in order; out of order it's past that, and at 20 ticks a second past a 50 ms tick. Noting a sparse pair's
-  target and checking a tag's pair add about 19 ns to a set of a sparse pair of about 159, and about 10 to one of any
-  other pair of about 127, measured by hand with no committed benchmark; a set of a plain component pays two bit tests.
+  target and checking a tag's pair add about 8 ns to a set of a sparse pair of about 102, and about 6 to one of any
+  other pair of about 74, against a library with those lines taken out, measured by hand with no committed benchmark (s3e:
+  a holder owning its pair notes nothing, a first pair is a bit test, and a sparse first asks no tag's check; before,
+  about 19 of 159 and 10 of 127); a set of a plain component pays two bit tests.
+  Built in s3e, what the last review of s3c found. Measured again as above: a capture takes 13.9 and 51.2 ms, the first in a
+  process 89 and 188 ms; `Sim.Checksum` 8.5 and 40.4 ms; over the built sim the capture adds 136 and 146 MB and the
+  write's peak 148 and 159 MB; the file is 18.3 MB: nothing moved past noise. A dump finds a row's gauge once a row, not
+  once per zone, and a list of overlapping fields is refused: each was a small forged file taking a dump minutes, a bit
+  field scanning the whole row for each of a thousand fields, a zone walking every field; 400 zones a row went from 1.87 to
+  0.09 µs a value. A scope's relationship goes by its word, `Loum::Scope::clan`, not its struct's short name, which two
+  sections could share. A failed write of `save info` or `save dump`, as `> /dev/full`, is said on the error stream and exits 1.
 - **A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
   review; on decisions 62, 162 and 392, whose rows a load puts back in `SimId` order). Rows drift from that order: units 1
   to 5, delete 2, and Flecs moves the last row into the hole, `[1, 5, 3, 4]`; a load gives `[1, 3, 4, 5]`. A later hook
@@ -5108,6 +5127,21 @@ back into C# everywhere.
   targets is to measure. Set aside: keeping a column per target; raising the limit to 256 MiB, about 3.4M targets, at
   least 141 bytes a target (141 MB at 1M against 18 MB for a normal save of 1M units), and a forged file able to ask for
   about 3.2 GB.
+  Built in s3e (`SaveWalk.SparseColumns`, `SaveSparseRows`, `SparseTargets`): a sparse column's entry says target 0 and its
+  three lists of blocks, and its rows are read in order with their cells in range, `BlockCorrupt` otherwise; the header
+  is refused for counts that differ, a sparse column saying a target, a component's second, and a table column with a sparse
+  one's chunks. `save dump` prints a row as `unit 1 of source ...: Count=1`, or as ever with no target, a zone reading
+  through its own row's target. A prefab's sparse value isn't in the file (decision 401), and `SaveKit.TemplateChanges`
+  sees one change. A capture reads each target's holders into one buffer, with no array per target, so one component's
+  values past what an array holds, 2 GB, refuse a capture, the CLI saying so. The list of targets is one bitmap per
+  component by entity index: noting is a lookup and a bit test, and listing finds the id alive at each bit, forgetting a
+  dead one and a query's own entity; something that took a dead target's index is listed, with no holders.
+  Measured at 225,000 targets, a thousand units holding them in turn, each target an entity with a `SimId`
+  (`save-targets 225000`, Release, one process): a capture takes about 375 ms the first time in a process and 240 ms after,
+  under the 500 #78 set as where to stop; `Sim.Checksum` about 250 ms; compressing and writing about 20 ms; the header
+  is 12,252 bytes, what it is with 10; the file 0.1 MB, rows this regular compressing well; the capture adds 26 MB and the
+  write's peak 28 MB. A set of a new target there takes about 1.6 µs, 111 before, and of a known one 0.37 µs, 0.56 before.
+  2M spawn, pair and delete cycles keep nothing of ours; 1M kept about 8 MiB before.
 - **A first stack may allocate in Flecs, once per page of its pair** (decided 2026-11-09, decision 404; #76's review; an
   exception to decision 49). Flecs keeps each sparse pair in its own pages of 64 ids, and makes a page the first time a
   unit in its range gets that pair, which a hook does within a tick. A page is kept once made.
@@ -5127,6 +5161,10 @@ back into C# everywhere.
   per source at 1M units (calculated: 512 bytes a page for a 4-byte value), even for stacks that never happen; replacing
   Flecs' sparse storage, since any storage gets its memory at first use or ahead of it, and one growing buffer would copy
   everything within a tick at each doubling, in code we'd then own.
+  Built in s3e (`SparseAllocationTests`, with no warm-up). One thing more than the table says: Flecs' list of a pair's holders
+  doubles as it fills (`ecs_vec_append`), so a first stack in a page already made allocates when the holders cross a power of
+  two, about 20 times over 1M holders, and no more past a remove, which keeps the room. The tests give it room first, so
+  each says one thing, and `First_stacks_in_a_page_made_allocate_only_as_flecs_list_of_holders_doubles` pins the rest.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

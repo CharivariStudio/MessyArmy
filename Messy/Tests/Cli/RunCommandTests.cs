@@ -51,7 +51,7 @@ public sealed class RunCommandTests
             Assert.Equal(20, info.Tick);
             Assert.Contains(info.Builds, static b => b.Assembly == "Messy.Game");
             using var dump = new StringWriter();
-            Assert.Equal(0, Loum.Core.SaveCommand.Run(["dump", path], dump));
+            Assert.Equal(0, Loum.Core.SaveCommand.Run(["dump", path], dump, TextWriter.Null));
             Assert.Contains("tick 20", dump.ToString(), StringComparison.Ordinal);
         }
         finally
@@ -104,34 +104,57 @@ public sealed class RunCommandTests
         Assert.Contains(lines, line => line.StartsWith($"Couldn't save to {path}: ", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void What_taking_or_writing_a_save_fails_with_is_said_rather_than_thrown()
+    // A whole run, the save at its first step, as what takes it says: nothing on a command line makes a capture fail.
+    private static (int Code, string Output) RunSaving(string path, Func<Loum.Core.SaveData> capture)
     {
-        Assert.True(RunCommand.IsSaveFailure(new IOException()));
-        Assert.True(RunCommand.IsSaveFailure(new UnauthorizedAccessException()));
-        Assert.True(RunCommand.IsSaveFailure(new InvalidOperationException()));
-        Assert.True(RunCommand.IsSaveFailure(new Loum.Interop.LoumNativeException("a native refusal")));
-        Assert.True(RunCommand.IsSaveFailure(new InsufficientMemoryException()));
+        var output = new StringWriter();
+        var code = RunCommand.Run(
+            [GameDataFileTests.Folder, "--factions", "goblin,orc", "--ticks", "1", "--save-at", "0", path],
+            Assets,
+            output,
+            capture,
+            default
+        );
+        return (code, output.ToString());
+    }
+
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(InvalidOperationException))]
+    [InlineData(typeof(Loum.Interop.LoumNativeException))]
+    [InlineData(typeof(InsufficientMemoryException))]
+    [InlineData(typeof(OutOfMemoryException))]
+    [InlineData(typeof(OverflowException))]
+    public void What_taking_or_writing_a_save_fails_with_is_said_rather_than_thrown(Type kind)
+    {
+        var failure = (Exception)Activator.CreateInstance(kind, "what went wrong")!; // !: each takes a message
+        Assert.True(RunCommand.IsSaveFailure(failure));
+
+        var (code, output) = RunSaving("a.sav", () => throw failure);
+
+        Assert.Equal(1, code);
+        Assert.Contains($"Couldn't save to a.sav: {failure.Message}", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void What_isnt_a_save_failing_is_thrown_as_the_bug_it_is()
+    {
         Assert.False(RunCommand.IsSaveFailure(new ArgumentException()));
+        Assert.Throws<ArgumentException>(() => RunSaving("a.sav", static () => throw new ArgumentException("a bug")));
     }
 
     [Fact]
     public void A_capture_refused_says_why_and_starts_no_write()
     {
-        var output = new StringWriter();
+        var path = Path.Combine(Path.GetTempPath(), $"messy-refused-{Guid.NewGuid():N}.sav");
 
-        var began = RunCommand.TryBeginSave(
-            static () => throw new InvalidOperationException("a row with no name"),
-            "a.sav",
-            output,
-            out var taken,
-            out var writing
-        );
+        var (code, output) = RunSaving(path, static () => throw new InvalidOperationException("a row with no name"));
 
-        Assert.False(began);
-        Assert.Null(taken);
-        Assert.Null(writing);
-        Assert.Contains("Couldn't save to a.sav: a row with no name", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, code);
+        Assert.Contains($"Couldn't save to {path}: a row with no name", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("Saved tick", output, StringComparison.Ordinal);
+        Assert.False(File.Exists(path));
     }
 
     [Theory]

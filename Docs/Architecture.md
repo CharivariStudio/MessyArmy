@@ -5464,6 +5464,17 @@ back into C# everywhere.
   is free, so decision 408's gap stays: a file needing 28 GB passes on a 30 GB machine whose other programs use 10.
   Set aside: the rows' bytes alone (the crash above) and the rows' bytes times a measured factor (5 for Messy today, but
   arbitrary for any game: too strict where a unit is mostly saved, crashing again where it's mostly derived).
+  Built in #92: the loader's `Room()` runs once the file's names and lists are read and the dead count bounded, before
+  the dead handles are made and before any unit spawns. It adds each unit group's rows times its template's bytes a
+  unit (`SaveLoader.UnitBytes`: the prefab's own [State], [Fixed] and [Derived] columns, a base's copied to it as it
+  derived, and its `SimId`; a test checks it against what a spawned unit holds) plus every column the group lists that
+  the template doesn't hold (a [State] a unit gained in play, which the load adds: else a forged file could list many on
+  the cheapest template), a plain entity's listed columns, Flecs' cost an entity for each and for each dead reference, and the sparse values' and events' raw bytes; a sum past a long is `TooLarge`
+  too. Flecs' cost is `SaveLoader.FlecsEntityBytes`, 35 bytes, measured on Flecs 4.1.6 by `Loum.Benchmarks
+  entity-cost 1000000` (the save benchmark's two templates spawned 500,000 units each into a sim built empty: +594 MB
+  for 589 bytes of columns a unit, 34.3 to 34.7 bytes left a unit; made and deleted, 32.7 each). At 1M units of the
+  save benchmark (Release, one thread, own process), `load-peak` estimates 595 MB against +701 to +710 MB of growth
+  (0.84 to 0.85) in `SimId` order, and 589 MB against +772 to +773 MB (0.76) out of it: below the measure, within 25 %.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

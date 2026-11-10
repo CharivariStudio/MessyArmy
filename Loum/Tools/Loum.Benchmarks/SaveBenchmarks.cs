@@ -322,6 +322,7 @@ internal static class SavePeak
         var peak = Resident("VmHWM");
         var after = Resident("VmRSS");
         using var sim = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+        var estimate = SaveLoader.LastNeeded; // decision 419's, what the load checked
         clock.Restart();
         sim.Rebuild();
         var rebuild = clock.Elapsed;
@@ -334,7 +335,54 @@ internal static class SavePeak
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"load {loading.TotalMilliseconds:F1} ms (a rebuild alone {rebuild.TotalMilliseconds:F1} ms, a checksum {checksum.TotalMilliseconds:F1} ms), first tick {tick.TotalMilliseconds:F1} ms; resident before {before / 1024.0:F0} MB, loaded +{(after - before) / 1024.0:F0} MB, peak +{(peak - before) / 1024.0:F0} MB"
+                $"load {loading.TotalMilliseconds:F1} ms (a rebuild alone {rebuild.TotalMilliseconds:F1} ms, a checksum {checksum.TotalMilliseconds:F1} ms), first tick {tick.TotalMilliseconds:F1} ms; resident before {before / 1024.0:F0} MB, loaded +{(after - before) / 1024.0:F0} MB, peak +{(peak - before) / 1024.0:F0} MB; estimated {estimate / 1048576.0:F0} MB, {estimate / 1024.0 / (after - before):F2} of the growth"
+            )
+        );
+        return 0;
+    }
+
+    /// <summary>
+    /// What Flecs takes for an entity beyond its columns' values (decision 419's <c>SaveLoader.FlecsEntityBytes</c>):
+    /// <c>entity-cost 1000000</c>, one run in its process, under a memory cap. The save benchmark's sim built with
+    /// nothing spawned, then its two templates spawned half the count each in one call, as a load spawns a group: the
+    /// growth of resident memory less the units' column bytes, over the units. Then as many entities made and deleted,
+    /// as a load's dead references are.
+    /// </summary>
+    public static int RunEntityCost(int count, TextWriter output)
+    {
+        var data = SaveWorld.DataOf();
+        using var sim = new Sim(1, data, SimStart.Empty, threads: 1);
+        var templates = (Id<UnitEntry>[])[data.Find<UnitEntry>("grunt"), data.Find<UnitEntry>("brute")];
+        var halves = (int[])[count / 2, count - (count / 2)];
+        var made = new Entity[count];
+        var ids = new SimId[count];
+        for (var i = 0; i < count; i++)
+            ids[i] = new SimId(i + 1L);
+        var columns = 0L;
+        for (var t = 0; t < templates.Length; t++)
+            columns += halves[t] * SaveLoader.UnitBytes(sim.World, sim.Content.PrefabOf(templates[t]));
+        made.AsSpan().Fill(Entity.None); // touched, so their pages count before
+        var before = Resident("VmRSS");
+        var at = 0;
+        for (var t = 0; t < templates.Length; t++)
+        {
+            sim.World.Spawn(sim.Content.PrefabOf(templates[t]), made.AsSpan(at, halves[t]), ids.AsSpan(at, halves[t]));
+            at += halves[t];
+        }
+        var spawned = Resident("VmRSS");
+        var dead = new Entity[count];
+        dead.AsSpan().Fill(Entity.None);
+        var beforeDead = Resident("VmRSS");
+        for (var i = 0; i < count; i++)
+            dead[i] = sim.World.CreateEntity();
+        foreach (var entity in dead)
+            sim.World.Delete(entity);
+        var afterDead = Resident("VmRSS");
+        var growth = (spawned - before) * 1024.0;
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{count} units: resident +{growth / 1048576.0:F1} MB, columns {columns / 1048576.0:F1} MB ({(double)columns / count:F1} bytes a unit), Flecs {(growth - columns) / count:F1} bytes a unit; {count} dead +{(afterDead - beforeDead) / 1024.0:F1} MB, {(afterDead - beforeDead) * 1024.0 / count:F1} bytes each"
             )
         );
         return 0;

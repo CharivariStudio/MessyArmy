@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Loum.Authoring;
 using Loum.Core;
@@ -558,5 +559,127 @@ public sealed partial class SaveFileTests
                     }
                 )
         );
+    }
+
+    // ---------- 6: the room the loaded sim takes (decision 419)
+
+    // A load checking its room against `memory` bytes, not the machine's.
+    private static SimLoad LoadIn(string path, long memory, Action<Sim>? systems = null) =>
+        Sim.Load(
+            path,
+            Data,
+            SaveCheck.Strict,
+            systems ?? (static sim => Beasts.AddSystems(sim, Data)),
+            threads: 0,
+            Workers.DefaultRowsPerWorker,
+            memory
+        );
+
+    // What a load of `path` estimates it adds to its sim, loaded with room to spare.
+    private static long NeededFor(string path)
+    {
+        var load = LoadIn(path, long.MaxValue);
+        load.Sim?.Dispose();
+        Assert.Null(load.Refusal);
+        return SaveLoader.LastNeeded;
+    }
+
+    [Fact]
+    public void A_templates_bytes_a_unit_are_every_column_its_spawned_unit_holds()
+    {
+        using var sim = Beasts.New(Data, cubs: 2);
+        var cub = Cub(sim, 1);
+        var held = 0L;
+        foreach (var (first, _, size) in sim.World.TypeOf(cub))
+        {
+            if (sim.World.KindOfId(first) != ComponentKind.Sparse)
+                held += size;
+        }
+
+        // Saved, fixed and derived columns alike; a shared one, the clan's Banner, read from the prefab.
+        Assert.Equal(held, SaveLoader.UnitBytes(sim.World, sim.Content.PrefabOf(Data.Find<BeastEntry>("cub"))));
+    }
+
+    [Fact]
+    public void A_loads_estimate_is_each_unit_at_its_templates_bytes_and_flecs_and_sparse_values_and_events_at_theirs()
+    {
+        const int Cubs = 16;
+        long unit;
+        using (var sim = Beasts.New(Data, Cubs))
+        {
+            Steps(sim, TickWithEvents);
+            sim.World.Set(Cub(sim, 1), new Grudge { Against = Cub(sim, 2) });
+            sim.World.Set(Cub(sim, 3), new Odds { Count = 4 }); // a [State] its template doesn't hold
+            var plain = sim.World.CreateEntity(); // of no template: its columns alone
+            sim.World.Set(plain, new SimId(99));
+            sim.World.Set(plain, new Odds { Count = 7 });
+            var state = sim.State.Read();
+            state.NextSimId = Math.Max(state.NextSimId, 100);
+            sim.State.Write(state);
+            unit = SaveLoader.UnitBytes(sim.World, sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")));
+            _ = Bytes(sim);
+        }
+        var header = HeaderOf("a.sav");
+        var values = 0L;
+        foreach (var column in header.Columns)
+            values += column.Values.AsValueEnumerable().Sum(static b => b.RawSize);
+        var events = header
+            .Events.AsValueEnumerable()
+            .Sum(static e => e.Blocks.AsValueEnumerable().Sum(b => b.RawSize));
+        Assert.True(values > 0 && events > 0, "Nothing sparse or no event: neither term is checked.");
+        Assert.Equal(
+            Cubs,
+            header.Groups.AsValueEnumerable().Where(static g => g.Kind == SaveGroupKind.Unit).Sum(static g => g.Rows)
+        );
+
+        Assert.Equal(
+            (Cubs * (unit + SaveLoader.FlecsEntityBytes))
+                + Unsafe.SizeOf<Odds>()
+                + (Unsafe.SizeOf<SimId>() + Unsafe.SizeOf<Odds>() + SaveLoader.FlecsEntityBytes) // the plain entity
+                + values
+                + events,
+            NeededFor(InFolder("a.sav"))
+        );
+    }
+
+    [Fact]
+    public void A_save_whose_units_dont_fit_is_refused_as_too_large_with_no_unit_spawned_and_the_sim_freed()
+    {
+        using (var sim = Beasts.New(Data, cubs: 64))
+            _ = Bytes(sim);
+        var needed = NeededFor(InFolder("a.sav"));
+        var fits = LoadIn(InFolder("a.sav"), needed);
+        fits.Sim?.Dispose();
+        Assert.Null(fits.Refusal); // the estimate is the least it loads in
+        Assert.True(SaveFile.RowBytes(HeaderOf("a.sav")) < needed - 1, "The rows' check would refuse it first.");
+        Sim? built = null;
+
+        RefusedAndFreed(
+            SaveRefusal.TooLarge,
+            () =>
+                LoadIn(
+                    InFolder("a.sav"),
+                    needed - 1,
+                    s =>
+                    {
+                        built = s;
+                        Beasts.AddSystems(s, Data);
+                    }
+                )
+        );
+        Assert.Equal(0, built!.World.Spawned); // !: the load built it
+    }
+
+    [Fact]
+    public void Dead_references_the_cells_can_hold_but_the_memory_cant_are_refused_as_too_large_and_the_sim_freed()
+    {
+        var path = ForgedHeader(h => h with { DeadCount = SaveLoader.DeadCells(h) });
+        var alive = NeededFor(InFolder("a.sav"));
+        var withDead = NeededFor(path);
+        var dead = HeaderOf("forged.sav").DeadCount - HeaderOf("a.sav").DeadCount;
+        Assert.Equal(alive + (dead * SaveLoader.FlecsEntityBytes), withDead);
+        Assert.True(alive <= withDead - 1, "The units alone would be refused.");
+
+        RefusedAndFreed(SaveRefusal.TooLarge, () => LoadIn(path, withDead - 1));
     }
 }

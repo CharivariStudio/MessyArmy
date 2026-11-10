@@ -1357,12 +1357,17 @@ internal sealed class SaveFile : IDisposable
     /// block is read: <see cref="SaveRefusal.TooLarge"/> or null. A file of a few kilobytes can say billions of rows
     /// of zeros, valid compressed data; refused here, it can't make a load or a dump run out of memory midway.
     /// </summary>
-    public SaveRefusal? CheckSize() => Fits(Header, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+    public SaveRefusal? CheckSize() => Fits(Header, MachineMemory);
+
+    /// <summary>
+    /// The machine's memory as .NET gives it, what a save is checked against (decisions 408 and 419): its physical
+    /// memory, or a container's or a heap's limit when one is set.
+    /// </summary>
+    internal static long MachineMemory => GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
 
     /// <summary>
     /// <see cref="CheckSize"/> against <paramref name="memory"/> bytes: what every block holds once decompressed, the
-    /// least a load or a dump needs, compared with it. .NET's figure for the machine is its physical memory, or a
-    /// container's or a heap's limit when one is set.
+    /// least a load or a dump needs, compared with it.
     /// </summary>
     internal static SaveRefusal? Fits(SaveHeader header, long memory) =>
         RowBytes(header) > memory ? SaveRefusal.TooLarge : null;

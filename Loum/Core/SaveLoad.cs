@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Loum.Authoring;
 using Loum.Ecs;
@@ -61,14 +62,18 @@ public sealed partial class Sim
     public static SimLoad Load(string path, GameData data, SaveCheck check, Action<Sim> addSystems, int threads = 0) =>
         Load(path, data, check, addSystems, threads, Workers.DefaultRowsPerWorker);
 
-    /// <summary>A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker: tests split a small world.</summary>
+    /// <summary>
+    /// A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker: tests split a small world. Its
+    /// room is checked against <paramref name="memory"/> bytes, null for the machine's: a test needs no terabytes.
+    /// </summary>
     internal static SimLoad Load(
         string path,
         GameData data,
         SaveCheck check,
         Action<Sim> addSystems,
         int threads,
-        int rowsPerWorker
+        int rowsPerWorker,
+        long? memory = null
     )
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -88,7 +93,8 @@ public sealed partial class Sim
         using var file = opened!; // !: no refusal, a file
         var header = file.Header;
         // Decisions 376 and 408: the whole file, then the build and the data, then the room, before anything is built.
-        if ((file.VerifyChecksum() ?? SameBuildAndData(header, data) ?? file.CheckSize()) is { } early)
+        var room = memory ?? SaveFile.MachineMemory;
+        if ((file.VerifyChecksum() ?? SameBuildAndData(header, data) ?? SaveFile.Fits(header, room)) is { } early)
             return new SimLoad(early);
         var sim = new Sim(header.Seed, data, SimStart.Empty, threads, rowsPerWorker);
         var kept = false;
@@ -101,7 +107,7 @@ public sealed partial class Sim
                     "AddSystems stepped the sim it was handed: it adds the game's systems only, and the load writes the save over them."
                 );
             }
-            var loaded = sim.LoadFrom(file);
+            var loaded = sim.LoadFrom(file, room);
             kept = loaded.Sim is not null;
             return loaded;
         }
@@ -120,8 +126,9 @@ public sealed partial class Sim
         return header.ContentHash == SimContent.ContentHashOf(data) ? null : SaveRefusal.OtherData;
     }
 
-    // Steps 4 to 8 of the load (#83), on a sim just built and given its systems: a refusal leaves it for the caller to dispose.
-    private SimLoad LoadFrom(SaveFile file)
+    // Steps 4 to 8 of the load (#83), on a sim just built and given its systems, refused when what it will hold doesn't fit
+    // in `memory` bytes (decision 419): a refusal leaves it for the caller to dispose.
+    private SimLoad LoadFrom(SaveFile file, long memory)
     {
         Claim();
         SaveDescription save;
@@ -136,7 +143,7 @@ public sealed partial class Sim
         }
         try
         {
-            var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity);
+            var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory);
             if (loader.Load() is { } refusal)
                 return new SimLoad(refusal, loader.Subject);
             var state = _simState.Read();
@@ -214,6 +221,7 @@ internal sealed class SaveLoader
     private readonly IReadOnlyList<(string System, SimRandom Random)> _streams;
     private readonly SaveDescription _save;
     private readonly Entity _sim;
+    private readonly long _memory; // the bytes the loaded sim must fit in (decision 419)
     private readonly HashSet<Entity> _prefabs; // looked up only (D2)
     private readonly List<(IReaderPlace Place, long Seen)> _readerPlaces = [];
     private readonly HashSet<Entity> _listed = []; // looked up only (D2): the named rows the file's groups list
@@ -232,7 +240,10 @@ internal sealed class SaveLoader
     private int[] _groupOf = []; // by entity index from _lowest: its group, -1 for none
     private int[] _rowOf = []; // and its row there
 
-    /// <summary>A loader of <paramref name="file"/> into the sim these are of, <paramref name="save"/> what the sim's own save describes.</summary>
+    /// <summary>
+    /// A loader of <paramref name="file"/> into the sim these are of, <paramref name="save"/> what the sim's own save
+    /// describes; a sim that wouldn't fit in <paramref name="memory"/> bytes is refused before any unit is made.
+    /// </summary>
     public SaveLoader(
         SaveFile file,
         World world,
@@ -240,7 +251,8 @@ internal sealed class SaveLoader
         SimEvents events,
         IReadOnlyList<(string System, SimRandom Random)> streams,
         SaveDescription save,
-        Entity sim
+        Entity sim,
+        long memory
     )
     {
         _file = file;
@@ -251,6 +263,7 @@ internal sealed class SaveLoader
         _streams = streams;
         _save = save;
         _sim = sim;
+        _memory = memory;
         _prefabs = [.. content.SavedPrefabs()];
     }
 
@@ -267,11 +280,21 @@ internal sealed class SaveLoader
 
     /// <summary>Writes the file over the sim: null, or why not, the sim then half written, to dispose.</summary>
     public SaveRefusal? Load() =>
-        Names() ?? Layouts() ?? Systems() ?? Spawn() ?? Shape() ?? Sparse() ?? Columns() ?? Events() ?? ReaderPlaces();
+        Names()
+        ?? Layouts()
+        ?? Room()
+        ?? Dead()
+        ?? Systems()
+        ?? Spawn()
+        ?? Shape()
+        ?? Sparse()
+        ?? Columns()
+        ?? Events()
+        ?? ReaderPlaces();
 
     // ---------- what the header names
 
-    // Every name the file's cells say, as this sim's entity; then one dead handle per number (decision 400).
+    // Every name the file's cells say, as this sim's entity, and as many dead references as cells can name (decision 400).
     private SaveRefusal? Names()
     {
         var byName = new Dictionary<string, Entity>(StringComparer.Ordinal); // looked up only (D2)
@@ -286,8 +309,12 @@ internal sealed class SaveLoader
             _names[i] = entity;
         }
         // Each number is met in a cell that can name the dead, so a count past them says nothing a file holds.
-        if (_header.DeadCount > DeadCells(_header))
-            return SaveRefusal.HeaderCorrupt;
+        return _header.DeadCount > DeadCells(_header) ? SaveRefusal.HeaderCorrupt : null;
+    }
+
+    // One dead handle per number (decision 400), once there's room for them.
+    private SaveRefusal? Dead()
+    {
         // All made, then all deleted: each its own index, so no two compare equal, however many there are.
         _dead = new Entity[_header.DeadCount];
         for (var d = 0; d < _dead.Length; d++)
@@ -323,6 +350,148 @@ internal sealed class SaveLoader
             cells += kind.Rows * fields;
         }
         return cells;
+    }
+
+    /// <summary>
+    /// What Flecs takes for an entity beyond its columns' values (decision 419): its record in the entity index and its
+    /// place in its table's list of entities, as a load builds them, in one bulk spawn a group.
+    /// </summary>
+    /// <remarks>
+    /// MEASURED, on Flecs 4.1.6: <c>Loum.Benchmarks entity-cost 1000000</c>, Release, one process under a memory cap.
+    /// It builds the save benchmark's sim with nothing spawned, then spawns its two templates 500,000 units each as a
+    /// load does, and takes the growth of resident memory less the units' column bytes, over the units: 34.3 to 34.7
+    /// bytes a unit over three runs (589 bytes of columns a unit, +594 MB). As many entities made and deleted, as a
+    /// load's dead references are, took 32.7 bytes each. Rounded up to the larger.
+    /// </remarks>
+    internal const long FlecsEntityBytes = 35;
+
+    /// <summary>What this thread's last load estimated it would add to its sim, in bytes: a test sets a load's memory by it, a benchmark compares it with the load.</summary>
+    // S1: diagnostics, not sim state: a test or a benchmark reads it after a load, the sim never does.
+    [field: ThreadStatic]
+    internal static long LastNeeded { get; private set; }
+
+    // Decision 419: what the sim will hold once loaded, against the memory it must fit in, before anything the file says
+    // is built: the sim holds the build's own entities alone so far.
+    private SaveRefusal? Room()
+    {
+        LastNeeded = 0; // none, until it's summed
+        try
+        {
+            LastNeeded = Needed();
+            return LastNeeded > _memory ? SaveRefusal.TooLarge : null;
+        }
+        catch (OverflowException)
+        {
+            return SaveRefusal.TooLarge; // past a long, past any machine
+        }
+    }
+
+    /// <summary>
+    /// What the load will add to the sim (decision 419), in bytes: each unit at its template's <see cref="UnitBytes"/>
+    /// and each plain entity at nothing, both with every column their group lists that the template doesn't hold, and
+    /// <see cref="FlecsEntityBytes"/>; each dead reference at <see cref="FlecsEntityBytes"/>; sparse values and events at
+    /// their rows' own bytes. A group <c>Spawn</c> refuses counts nothing, as the build's own entities, built already.
+    /// </summary>
+    /// <exception cref="OverflowException">The sum is past a long.</exception>
+    internal long Needed()
+    {
+        var bytes = checked(_header.DeadCount * FlecsEntityBytes);
+        // Looked up only (D2): a template's bytes a unit, and the columns it holds, by component and target.
+        var templates = new Dictionary<Entity, (long Bytes, HashSet<(ulong, ulong)> Held)>();
+        foreach (var group in _header.Groups)
+        {
+            if (group.RowCells.Count == 0 && BytesARow(group, templates) is { } each)
+                bytes = checked(bytes + (group.Rows * (each + FlecsEntityBytes)));
+        }
+        foreach (var column in _header.Columns)
+        {
+            foreach (var block in column.Values)
+                bytes = checked(bytes + block.RawSize);
+        }
+        foreach (var kind in _header.Events)
+        {
+            foreach (var block in kind.Blocks)
+                bytes = checked(bytes + block.RawSize);
+        }
+        return bytes;
+    }
+
+    // What a row of a group the load makes holds in its table: a unit its template's columns, then every column its group
+    // lists that the template doesn't hold, which Shape adds (a [State] a unit gained in play); null for a group Spawn
+    // refuses.
+    private long? BytesARow(
+        SaveGroupEntry group,
+        Dictionary<Entity, (long Bytes, HashSet<(ulong, ulong)> Held)> templates
+    )
+    {
+        (long Bytes, HashSet<(ulong, ulong)> Held) template;
+        if (group.Kind == SaveGroupKind.Plain)
+        {
+            if (group.Template != 0)
+                return null;
+            template = (0, []); // a plain entity's: none; looked up only (D2)
+        }
+        else
+        {
+            var place = -group.Template - 1;
+            if (
+                group.Kind != SaveGroupKind.Unit
+                || place < 0
+                || place >= _names.Length
+                || !_prefabs.Contains(_names[place])
+            )
+            {
+                return null;
+            }
+            var prefab = _names[place];
+            if (!templates.TryGetValue(prefab, out template))
+                templates.Add(prefab, template = (UnitBytes(_world, prefab), HeldBy(prefab)));
+        }
+        var bytes = template.Bytes;
+        foreach (var c in group.Columns)
+        {
+            var column = _header.Columns[c];
+            if (!column.Sparse && !template.Held.Contains((_ids[column.Component], NamedTarget(column.Target))))
+                bytes += _layouts[column.Component].Size; // sparse values are counted as their own
+        }
+        return bytes;
+    }
+
+    // The columns a unit of `prefab` holds, by component and target: the prefab's, and the SimId a spawn gives it.
+    private HashSet<(ulong, ulong)> HeldBy(Entity prefab)
+    {
+        var held = new HashSet<(ulong, ulong)> { (_world.Id<SimId>(), 0) }; // looked up only (D2)
+        foreach (var (first, second, _) in _world.TypeOf(prefab))
+            held.Add((first, second));
+        return held;
+    }
+
+    // A column's target as an entity id, when it's one of the build's: a unit or a dead one is no template's pair.
+    private ulong NamedTarget(long cell)
+    {
+        var place = -cell - 1;
+        return cell == 0 ? 0
+            : place >= 0 && place < _names.Length ? _names[place].Id
+            : ulong.MaxValue;
+    }
+
+    /// <summary>
+    /// What a unit of <paramref name="prefab"/> holds in its table, in bytes: every per-unit column of the prefab's own
+    /// table, a [State], a [Fixed] or a [Derived], saved or not, which Flecs copies to each instance (a base's included,
+    /// copied to the prefab as it derived), and its <see cref="SimId"/>, which a spawn gives it.
+    /// </summary>
+    internal static long UnitBytes(World world, Entity prefab)
+    {
+        var simId = world.Id<SimId>();
+        var bytes = 0L;
+        var held = false;
+        foreach (var (first, _, size) in world.TypeOf(prefab))
+        {
+            if (world.KindOfId(first) is ComponentKind.State or ComponentKind.Fixed or ComponentKind.Derived)
+                bytes += size;
+            held |= first == simId;
+        }
+        return held ? bytes : bytes + Unsafe.SizeOf<SimId>();
     }
 
     // Each list the file holds, as this sim's: the same build gives the same, so another is a forged header.

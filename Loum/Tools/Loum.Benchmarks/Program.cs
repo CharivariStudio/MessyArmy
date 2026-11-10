@@ -20,6 +20,13 @@ if (args is ["load-save", var saveCount, var saveOutOfOrder, var savePath])
 }
 if (args is ["load-peak", var loadPath])
     return Loum.Benchmarks.SavePeak.RunLoad(loadPath, Console.Out);
+if (args is ["entity-cost", var entities])
+{
+    return Loum.Benchmarks.SavePeak.RunEntityCost(
+        int.Parse(entities, System.Globalization.CultureInfo.InvariantCulture),
+        Console.Out
+    );
+}
 if (args is ["zone-order", var units, var percent, var rows, var threads, var reaction])
 {
     return Loum.Benchmarks.ZoneOrderCost.Run(

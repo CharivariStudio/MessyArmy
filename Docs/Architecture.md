@@ -5359,7 +5359,8 @@ back into C# everywhere.
   the avoidance trial, then PIBT. m5: flow fields. Save follows: what a save holds of movement, decision 414's log and its
   pending commands among it, comes once the chain works, not before. A unit's state still lives in the world (LOUM2003), so
   that should be mostly automatic. Set aside: JPS before Godot (the chain first seen at m3), Godot before any walk (still
-  units drawn for a step) and one thin pass through everything (m1's search and presenter rewritten later).
+  units drawn for a step) and one thin pass through everything (m1's search and presenter rewritten later). Decision
+  420 makes m3's search JPSW, over terrain costs.
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
@@ -5399,7 +5400,7 @@ back into C# everywhere.
   and 4.5 and 18 ms on 256×256. m3 measures it with JPS, and stops and reports past 2 ms a tick at 1,000 walkers on 64×64.
   Set aside: a fixed list of 16 waypoints (about 16 times fewer searches on a long route, but a stale route, and a fixed
   buffer to allow; it stays a contained change if the cost asks for it) and lists of any length per entity (a new storage
-  primitive before anything but paths needs it).
+  primitive before anything but paths needs it). Decision 420 makes the search JPSW, over terrain costs.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
@@ -5475,6 +5476,26 @@ back into C# everywhere.
   for 589 bytes of columns a unit, 34.3 to 34.7 bytes left a unit; made and deleted, 32.7 each). At 1M units of the
   save benchmark (Release, one thread, own process), `load-peak` estimates 595 MB against +701 to +710 MB of growth
   (0.84 to 0.85) in `SimId` order, and 589 MB against +772 to +773 MB (0.76) out of it: below the measure, within 25 %.
+- **Terrains have a movement cost, and m3's search is JPSW** (decided 2026-11-10, decision 420; m3's benchmark; on
+  decisions 411, 412 and 416). Each terrain's cost is the data's, beside `grass`, `dirt`, `water` and `rock` (decision
+  412), and the search finds the cheapest route over them with JPSW (Carlson et al., AAAI 2023), jump point search for
+  weighted grids. A step costs the average of the tiles it crosses: a straight one the two tiles', a diagonal √2 times
+  the four's, with no corner cutting; in integers, as the sim forbids floats, at a scale m3 picks. Measured on one
+  machine with Warthog's code, on Moving AI's real game maps, every route the cheapest: Warcraft III's 512×512 maps
+  take 2.1 ms a search with weighted A* and 0.50 ms with JPSW. Across Warcraft III, cities and islands, JPSW is 4.3 to
+  14.5 times as fast as weighted A*, and 3.0 to 4.9 times with its jump cache emptied before each search, as on a map
+  that just changed. On the small random maps behind decision 416 it gained only 1.2 to 1.5 times: its jumps go far
+  only across large areas of one terrain. JPSW is ported from Warthog (MIT, © 2012 Daniel Harabor; its notice joins
+  #57's) into `loum_native`, its costs made integers and its per-tile search state initialized: one route of 14,079 on
+  the cities came back costlier (275.8 against 265.0), most likely from state left uninitialized. Weighted A* stays as
+  the reference: a test compares every JPSW route with it, cost for cost, on the benchmark maps. String pulling
+  (decision 411) straightens a route only where the straight line costs no more than the part it replaces, so a unit
+  routed around a pond doesn't cut across it. m3 still measures on Messy's own maps, against decision 416's 2 ms a tick
+  at 1,000 walkers on 64×64. JPSW-FL at w=1.25 (1.2 to 3.1 times faster again on five of the seven map sets, slower on
+  two, routes up to 20 % longer) and flow fields (m5) can come later behind decision 416's `next_waypoint`. Set aside:
+  plain JPS (no costs), weighted A* alone (4 to 15 times slower on real maps), JPSW written from the paper (slower to
+  get right), Warthog as it is (floating-point costs and the uninitialized state); and for string pulling, straightening
+  freely (units cutting across the water they were routed around) or not at all (8-direction zigzags).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the
@@ -7214,7 +7235,8 @@ and every game's own rules (`Messy.Game` is C# by design).
     when the map changes, which happens rarely. **Goal bounding** only if maps are static: its
     precomputation is a flood per cell (~n²) and doesn't update incrementally.
   - **JPS and JPS+ need a uniform movement cost.** Giving terrains a cost (roads, mud) would mean
-    falling back to A* or a weighted-grid variant; worth weighing before adding move costs.
+    falling back to A* or a weighted-grid variant; worth weighing before adding move costs. Weighed in decision 420:
+    terrains have costs, and the search is JPSW, the jump point search for weighted grids.
   - **Local avoidance: not locked in.** The kernel is interchangeable: a pure function taking
     positions and preferred velocities and returning new velocities, reading only the previous
     tick's state so it stays order-independent. Three candidates get compared in a trial:

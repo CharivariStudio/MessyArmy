@@ -44,6 +44,15 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   is, `MemoryMarshal.GetReference` or `Unsafe.AsRef` writing through a read-only span or a `ref readonly`. A purpose
   chosen at run time is refused by design. A query iterated by hand, `GetEnumerator` and `MoveNext`,
   is refused by LOUM2002, and a `KeyedRandom` not made by `For`, `default` or `new`, throws on its first draw.)*
+  Beside reflection, `MemoryMarshal` and `Unsafe`, a misuse made on purpose that the compiler can't stop: a `World` a
+  system's factory took and handed to a watcher, `World w = null; sim.Add(s => { w = s.World; return new Sys(s); });
+  sim.Watch(_ => new MyWatcher(w));`, or a query built from it, so a watcher writes what no save or replay explains
+  (decision 417). *(run time (#90): while a watcher is made or watches, a query of the whole world neither builds
+  nor loops, a builder kept from a system's setup included, an `InvalidOperationException` its watcher throws, the
+  tick left whole; a query from its `WatchSetup.View` is the watcher's, and a query of the whole world isn't freed then either. Not caught, left to review: such a `World`
+  or query used outside a watcher's time, by an object of the game's own that keeps it; and a system's `SimRandom`,
+  `EventReader<T>` or `EventPublisher<T>` handed to a watcher, whose draws move the system's stream, whose reads take
+  the system's events and move the place a save holds, and whose events reach next tick's readers.)*
 - **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The exceptions are Loum's
   worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows,
   and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
@@ -73,12 +82,13 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   rule: the native-hardening tests call the raw ABI through `RawNative`. *(test:
   UnsafeSurfaceTests; analyzer, planned, for the imports' place)*
 - **A4.** `internal` by default; `public` only for what another assembly calls, and then as small
-  as small as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43), and only generated
+  as the need. A door for generated code is `[EditorBrowsable(Never)]` (decision 43), and only generated
   code uses one: `QueryRegistration`, which would let a watcher build a query that writes by hand (decision 417),
   among them. Only test projects reference `Loum.TestSupport`, whose doors reach Loum's internals (decision 382).
-  *(compiler: LOUM2006, a door used by code written by hand in a project the analyzers run on, the sim's and
-  the presenter's profiles; review elsewhere, `Messy/Cli`'s census among it, where a view's builder still refuses a
-  term that writes when run)*
+  *(compiler: LOUM2006, a door used by code written by hand in the sim's and the presenter's profiles and in every
+  project outside `Loum/`, a game's tools and tests among them, `Messy/Cli`'s census included (#90), where it's the
+  one Loum analyzer on; review in Loum's own tools and tests, where a view's builder still refuses a term that writes
+  when run)*
 - **A5.** Gameplay never reaches the native side or a kernel directly: it asks `Loum.Core`
   services. *(compiler: `internal`)*
 

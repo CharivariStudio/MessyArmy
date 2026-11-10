@@ -261,9 +261,11 @@ public sealed class QueryBuilder
     }
 
     /// <summary>Creates the query in the world.</summary>
-    /// <exception cref="InvalidOperationException">The query is grouped and has a variable.</exception>
+    /// <exception cref="InvalidOperationException">The query is grouped and has a variable, or it's a query of the whole world and a watcher of its Sim is made or watches (decision 417).</exception>
     public Query Build()
     {
+        if (!_readOnly)
+            _world.RefuseWhileWatching(); // decision 417: a builder kept from a system's setup builds nothing in a watcher's time
         if (_groupBy is not null && _terms.AsValueEnumerable().Any(static term => term.SecondVar != Native.NoVar))
         {
             throw new InvalidOperationException(
@@ -284,9 +286,11 @@ public sealed class QueryBuilder
     /// Creates the query for one walk between two ticks: with no entity, so neither making it nor freeing it
     /// touches an id (decision 383), and no cache, so the world keeps nothing up for it. Never grouped.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The query is grouped.</exception>
+    /// <exception cref="InvalidOperationException">The query is grouped, or it's a query of the whole world and a watcher of its Sim is made or watches (decision 417).</exception>
     internal Query BuildTransient()
     {
+        if (!_readOnly)
+            _world.RefuseWhileWatching(); // decision 417: as Build
         if (_groupBy is not null)
             throw new InvalidOperationException("A query for one walk isn't grouped: Flecs keeps groups in a cache.");
         var terms = _terms.ToArray();
@@ -462,8 +466,11 @@ public sealed class Query : IDisposable
     }
 
     /// <summary>Frees the query now; its world frees it anyway. Not during its own loop.</summary>
+    /// <exception cref="InvalidOperationException">It's looping, or it's a query of the whole world and a watcher of its Sim is made or watches (decision 417).</exception>
     public void Dispose()
     {
+        if (!ReadOnly)
+            _world.RefuseWhileWatching(); // decision 417: a system's query handed to a watcher stays the system's
         if (_looping)
         {
             throw new InvalidOperationException(
@@ -487,6 +494,8 @@ public sealed class Query : IDisposable
     // Starts a loop, over one group's tables when `group` is given.
     private int Begin(Entity? group)
     {
+        if (!ReadOnly)
+            _world.RefuseWhileWatching(); // decision 417: a watcher's queries are its view's
         Status.Check(
             group is { } only
                 ? Native.loum_ecs_iter_begin_group(_world.Handle, Id, only.Id)
@@ -553,6 +562,7 @@ public sealed class Query : IDisposable
                 : throw new InvalidOperationException("A query's Current exists only after MoveNext, inside its loop.");
 
         /// <summary>Moves to the next chunk, starting the native loop on the first call.</summary>
+        /// <exception cref="InvalidOperationException">It's a query of the whole world and a watcher of its Sim is made or watches (decision 417).</exception>
         public bool MoveNext()
         {
             if (_loop == 0)
@@ -848,11 +858,12 @@ public sealed class Query : IDisposable
 public static class QueryRegistration
 {
     /// <summary>A builder for a query of <paramref name="world"/>.</summary>
+    /// <exception cref="InvalidOperationException">A watcher of the world's Sim is made or watches (decision 417): its queries are its view's.</exception>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static QueryBuilder Start(World world)
     {
         ArgumentNullException.ThrowIfNull(world);
-        return world.Query();
+        return world.Query(); // refused while a watcher is made or watches
     }
 
     /// <summary>A builder for a read-only query of <paramref name="view"/>'s world (decision 417): a term that writes throws.</summary>

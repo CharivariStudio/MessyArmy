@@ -17,6 +17,7 @@ public sealed partial class World : IDisposable
     private readonly int _maxLoops; // how many may run at once
     private bool _ownedBySim; // a Sim's world: only the Sim frees it, and its components are fixed once its systems exist
     private bool _componentsSealed;
+    private bool _watching; // decision 417: a watcher of the Sim is made or watches, and sees a WorldView only
 
     // This world's Flecs id and kind for each component, indexed by ComponentIndex<T>.Value; id 0 =
     // not registered.
@@ -591,7 +592,12 @@ public sealed partial class World : IDisposable
     }
 
     /// <summary>Starts a query of this world; see <see cref="QueryBuilder"/>.</summary>
-    internal QueryBuilder Query() => new(this);
+    /// <exception cref="InvalidOperationException">A watcher of the world's Sim is made or watches (decision 417).</exception>
+    internal QueryBuilder Query()
+    {
+        RefuseWhileWatching(); // decision 417: a watcher's queries are its view's, Loum's own code included
+        return new(this);
+    }
 
     internal void Delete(Entity entity) =>
         Status.Check(Native.loum_ecs_entity_delete(Handle, entity.Id), "Deleting an entity");
@@ -607,6 +613,28 @@ public sealed partial class World : IDisposable
     {
         Status.Check(Native.loum_ecs_is_alive(Handle, entity.Id, out var alive), "Checking an entity");
         return alive;
+    }
+
+    /// <summary>
+    /// Marks the time a watcher is made or watches (decision 417, #90): from <paramref name="on"/> until it's turned
+    /// off, a query of the whole world neither builds, loops nor is freed, since only a watcher runs then, and a
+    /// watcher sees a <see cref="WorldView"/>. What it catches is a <see cref="World"/>, or a query built from one, that a system's
+    /// factory took and handed to a watcher on purpose (CSharpRules D3).
+    /// </summary>
+    internal void Watching(bool on) => _watching = on;
+
+    /// <summary>Refuses building, looping over or freeing a query of the whole world while a watcher runs (<see cref="Watching"/>).</summary>
+    /// <exception cref="InvalidOperationException">A watcher is made or watches.</exception>
+    internal void RefuseWhileWatching()
+    {
+        if (_watching)
+        {
+            throw new InvalidOperationException(
+                "A watcher sees the world through its WorldView (decision 417): a World, or a query built from one, taken "
+                    + "from a system's setup and handed to a watcher can't build, loop or be freed while it runs. Build the "
+                    + "watcher's queries from its WatchSetup.View."
+            );
+        }
     }
 
     /// <summary>

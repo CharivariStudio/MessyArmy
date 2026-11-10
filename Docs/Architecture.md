@@ -5391,6 +5391,8 @@ back into C# everywhere.
   `Census` watches: its row after each tick is written by the watcher of that tick, the start's row before the first,
   and the loop runs the ticks asked for, not one more. A save at 600 no longer lists its stream or its three readers,
   and `run`'s output is byte for byte what it was, with and without `--events`, `--unit`, `--template` and 4 threads.
+  Built in #90: LOUM2006 runs in every project outside `Loum/`, `Messy/Cli` among them, where `run`'s `Census` is
+  written, the one Loum analyzer on there (decision 417's note).
 - **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
   recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
   sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
@@ -5510,6 +5512,13 @@ back into C# everywhere.
   that writes throws as it's added, and a chunk of a query built from a view throws on `Field<T>` and `Stat`, its
   writable spans, so nothing hands a watcher memory to write to. `WatchTests` checks a sim with a watcher building a
   query gives the same checksum every tick and the same save's readers and streams as one without.
+  Built in #90: LOUM2006 refuses the door written by hand in every project outside `Loum/` too, a game's tools and
+  tests among them, with `LOUM2001` to `LOUM2005` off there (`Directory.Build.targets`): a hand-written
+  `QueryRegistration.Start(setup.View)` in `Messy/Cli` fails its build. A `World` a system's factory took and handed to
+  a watcher on purpose is plain C# no compiler stops (CSharpRules D3); at run time, while `Sim.Watch` runs a factory and
+  while the tick's watchers watch, the world refuses `QueryRegistration.Start(World)`, and a loop over or a `Dispose` of
+  a query not built from a view, one flag read a loop, so such a watcher throws, at once or on its tick, the tick left whole. No query of
+  the whole world runs then otherwise: a system's runs inside the tick, Loum's own behind the sim's claim.
 - **A keyed draw names its purpose, and a pair is keyed by both** (decided 2026-11-09, decision 418; s4a's review; on
   decision 409). A system has one random stream, and s4a's `For(unit, tick)` took nothing more. A system laying eggs with
   `For(u, t).Chance(10)` and hatching them with `For(u, t).Chance(10)` read the same word twice, so a unit laid and hatched

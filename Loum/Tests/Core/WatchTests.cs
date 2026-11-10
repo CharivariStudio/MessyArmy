@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
 using Loum.TestGame;
+using Loum.Tests.Ecs;
 
 namespace Loum.Tests.Core;
 
@@ -50,7 +51,7 @@ public sealed class WatchTests
     private sealed class Querying(WatchSetup setup) : IWatcher
     {
         private readonly WorldView _view = setup.View; // taken in its factory: the setup refuses it after
-        private readonly Loum.Tests.Ecs.UnitIdsQuery _units = Loum.Tests.Ecs.UnitIdsQuery.Build(setup.View);
+        private readonly UnitIdsQuery _units = UnitIdsQuery.Build(setup.View);
 
         public long Rows { get; private set; }
 
@@ -354,7 +355,7 @@ public sealed class WatchTests
         public void Watch(in Tick tick)
         {
             if (Building)
-                _ = Loum.Tests.Ecs.UnitIdsQuery.Build(_view); // one more query a tick, every new table matched to it
+                _ = UnitIdsQuery.Build(_view); // one more query a tick, every new table matched to it
             else
                 _ = setup.View;
         }
@@ -371,6 +372,140 @@ public sealed class WatchTests
         var refused = Assert.Throws<InvalidOperationException>(sim.Step);
 
         Assert.Contains(said, refused.Message, StringComparison.Ordinal);
+    }
+
+    // ---------- a World a system's factory took, handed to a watcher on purpose (CSharpRules D3, #90)
+
+    // A watcher given a World, building its query from it in its factory or in its Watch.
+    private sealed class Handed(World world, bool late) : IWatcher
+    {
+        private readonly UnitIdsQuery? _units = late ? null : UnitIdsQuery.Build(world);
+
+        public void Watch(in Tick tick) => _ = _units ?? UnitIdsQuery.Build(world);
+    }
+
+    // A watcher given a query a system's factory built from the world, one that writes.
+    private sealed class HandedQuery(Query query) : IWatcher
+    {
+        public void Watch(in Tick tick)
+        {
+            foreach (var chunk in query)
+                chunk.Field<SimId>(0)[0] = new SimId(-1);
+        }
+    }
+
+    // A watcher given a system's query, freeing it.
+    private sealed class Freeing(Query query) : IWatcher
+    {
+        public void Watch(in Tick tick) => query.Dispose();
+    }
+
+    // A watcher given a builder of the world's query, building it as it watches.
+    private sealed class BuilderWatcher(QueryBuilder builder, bool transient) : IWatcher
+    {
+        public void Watch(in Tick tick) => _ = transient ? builder.BuildTransient() : builder.Build();
+    }
+
+    // A system's factory taking the world, as Add hands it, for a watcher.
+    private static World TakeWorld(Sim sim)
+    {
+        World? world = null;
+        sim.Add(setup =>
+        {
+            world = setup.World;
+            return new Holder(setup);
+        });
+        return world!; // !: Add ran its factory
+    }
+
+    // A system's factory building a query of the world that writes, for a watcher.
+    private static Query HoldQuery(Sim sim)
+    {
+        Query? units = null;
+        sim.Add(setup =>
+        {
+            units = setup.World.Query().With<SimId>(Access.ReadWrite).Build();
+            return new Holder(setup);
+        });
+        return units!; // !: Add ran its factory
+    }
+
+    [Fact]
+    public void A_world_handed_to_a_watchers_factory_builds_no_query()
+    {
+        using var sim = New();
+        var world = TakeWorld(sim);
+
+        var refused = Assert.Throws<InvalidOperationException>(() => sim.Watch(_ => new Handed(world, late: false)));
+
+        Assert.Contains("WorldView", refused.Message, StringComparison.Ordinal);
+        sim.Step(); // the time of watchers is over: the systems' queries loop
+        Assert.Equal(1, sim.Tick);
+    }
+
+    [Fact]
+    public void A_world_handed_to_a_watcher_builds_no_query_as_it_watches()
+    {
+        using var sim = New();
+        var world = TakeWorld(sim);
+        sim.Watch(_ => new Handed(world, late: true));
+
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.Contains("WorldView", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(1, sim.Tick); // not faulted: it answers
+        Assert.NotEqual(Entity.None, Unit(sim, 1)); // a watcher that threw leaves the world's queries looping
+    }
+
+    [Fact]
+    public void A_query_of_the_world_handed_to_a_watcher_loops_over_nothing()
+    {
+        using var sim = New();
+        using var alone = New();
+        var units = HoldQuery(sim);
+        _ = HoldQuery(alone); // the same systems, with no watcher
+        sim.Watch(_ => new HandedQuery(units));
+
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
+        alone.Step();
+
+        Assert.Contains("WorldView", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(alone.Checksum(), sim.Checksum()); // nothing written
+        Assert.NotEqual(Entity.None, Unit(sim, 1)); // between two ticks, a query of the world loops again
+    }
+
+    [Fact]
+    public void A_query_of_the_world_handed_to_a_watcher_isnt_freed_by_it()
+    {
+        using var sim = New();
+        var units = HoldQuery(sim);
+        sim.Watch(_ => new Freeing(units));
+
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.Contains("WorldView", refused.Message, StringComparison.Ordinal);
+        Assert.True(units.Count() > 0); // still the system's, not freed
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_builder_of_the_world_handed_to_a_watcher_builds_nothing(bool transient)
+    {
+        using var sim = New();
+        QueryBuilder? builder = null;
+        sim.Add(setup =>
+        {
+            builder = setup.World.Query().With<SimId>(Access.ReadWrite);
+            return new Holder(setup);
+        });
+        sim.Watch(_ => new BuilderWatcher(builder!, transient)); // !: Add ran its factory
+
+        var refused = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.Contains("WorldView", refused.Message, StringComparison.Ordinal);
+        using var built = transient ? builder!.BuildTransient() : builder!.Build(); // between two ticks, it builds
+        Assert.True(built.Count() > 0);
     }
 
     [Fact]

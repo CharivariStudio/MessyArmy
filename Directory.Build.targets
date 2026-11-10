@@ -1,12 +1,20 @@
 <Project>
 
   <!-- Loum.Analyzers runs on every project with a profile (LOUM2001 to LOUM2006 so far; the
-       others are planned). The profile is passed to it so each rule knows where it applies. -->
-  <ItemGroup Condition="'$(LoumProfile)' != 'none'">
+       others are planned), and on every project outside Loum/, a game's tools and tests among
+       them (#90): there, with the profile none, only LOUM2006 is on, a door for generated code
+       being refused wherever a game writes code by hand (a watcher in Messy/Cli, say). A rule
+       added to Loum.Analyzers joins the NoWarn list below unless it holds in a game's tools and
+       tests too: that list, not the rules, is what keeps them off there. No rule reads the
+       profile yet; it's passed to the compiler for the planned ones that will. -->
+  <ItemGroup Condition="'$(LoumProfile)' != 'none' or !$(_LoumPath.StartsWith('Loum/'))">
     <ProjectReference Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/Loum.Analyzers.csproj"
                       OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <CompilerVisibleProperty Include="LoumProfile" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(LoumProfile)' == 'none' and !$(_LoumPath.StartsWith('Loum/'))">
+    <NoWarn>$(NoWarn);LOUM2001;LOUM2002;LOUM2003;LOUM2004;LOUM2005</NoWarn>
+  </PropertyGroup>
 
   <!-- artifacts/ is git-ignored, so its .gdignore (which hides it from Godot) is written by the
        build instead of committed. On a clean checkout, projects building in parallel can each find

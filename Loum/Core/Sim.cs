@@ -540,6 +540,7 @@ public sealed partial class Sim : IDisposable
         var setup = new WatchSetup(_world, _content, _events);
         try
         {
+            _world.Watching(true); // decision 417: a World handed to the watcher builds nothing
             var watcher =
                 create(setup)
                 ?? throw new InvalidOperationException($"The factory for {typeof(T).Name} returned null.");
@@ -554,6 +555,7 @@ public sealed partial class Sim : IDisposable
         }
         finally
         {
+            _world.Watching(false);
             setup.End(); // decision 417: its view builds nothing more, and a setup kept reaches nothing
             Release();
         }
@@ -667,8 +669,16 @@ public sealed partial class Sim : IDisposable
             // its frame closed, or the next tick couldn't open one.
             try
             {
-                for (var i = 0; i < _watchers.Length; i++)
-                    _watchers[i].Watch(tick);
+                _world.Watching(true); // decision 417: a World or its query handed to a watcher loops over nothing
+                try
+                {
+                    for (var i = 0; i < _watchers.Length; i++)
+                        _watchers[i].Watch(tick);
+                }
+                finally
+                {
+                    _world.Watching(false);
+                }
             }
             catch when (framed)
             {

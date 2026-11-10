@@ -1,0 +1,133 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Reflection;
+using Loum.Ecs;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+
+namespace Loum.Tests.Analyzers;
+
+/// <summary>
+/// The presenter profile (#104, "Presenters" in Docs/Architecture.md): BannedApiAnalyzers, run on the profile's own
+/// list (<c>Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt</c>, which <c>Directory.Build.props</c> gives the
+/// kit and the presenter), refuses any use of <c>Loum.Core</c>, <c>Loum.Authoring</c> and <c>Loum.Ecs</c>, and lets
+/// <c>Loum.Presentation</c> through, and a value of a banned type passed on untouched.
+/// </summary>
+public sealed class PresenterBanTests
+{
+    [Theory]
+    [InlineData(
+        "Loum.Core",
+        "_ = session.Snapshot.Time; var made = new Loum.Core.Sim(1, null!, Loum.Core.SimStart.Empty);"
+    )]
+    [InlineData("Loum.Core", "_ = Loum.Core.SimStart.Empty;")]
+    [InlineData("Loum.Authoring", "_ = new Loum.Authoring.StatKey(\"hunger\", \"value\").Key;")]
+    [InlineData("Loum.Ecs", "_ = Loum.Ecs.Entity.None;")]
+    public void A_presenter_using_the_sim_s_namespaces_doesnt_build(string banned, string line)
+    {
+        var errors = Analyze(line);
+
+        Assert.NotEmpty(errors);
+        Assert.All(errors, error => Assert.Contains(banned, error, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_presenter_reading_the_session_and_passing_a_sim_on_builds()
+    {
+        var errors = Analyze(
+            """
+            var looks = session.Looks;
+            _ = looks.TryColor(session.Snapshot.Templates.Current(0), "color", out var color);
+            _ = color.Red + session.Snapshot.Time.Seconds;
+            var clock = new TickClock(session.TickLength);
+            session.Step(clock.Advance(System.TimeSpan.Zero));
+            using var other = new SimSession(sim);
+            """
+        );
+
+        Assert.Empty(errors);
+    }
+
+    private static readonly MetadataReference[] References = AppDomain
+        .CurrentDomain.GetAssemblies()
+        .AsValueEnumerable()
+        .Where(assembly => !assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+        .Append(typeof(World).Assembly)
+        .Distinct()
+        .Select(assembly => (MetadataReference)MetadataReference.CreateFromFile(assembly.Location))
+        .ToArray();
+
+    private static string Metadata(string key) =>
+        typeof(PresenterBanTests)
+            .Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .AsValueEnumerable()
+            .First(attribute => attribute.Key == key)
+            .Value!; // !: Loum.Tests.csproj writes both
+
+    private static readonly ImmutableArray<DiagnosticAnalyzer> Bans = Load();
+
+    private static ImmutableArray<DiagnosticAnalyzer> Load()
+    {
+        var folder = Path.Combine(Metadata("BannedApiAnalyzers"), "analyzers", "dotnet", "cs");
+        var loader = new Loader();
+        var analyzers = ImmutableArray.CreateBuilder<DiagnosticAnalyzer>();
+        foreach (var file in Directory.GetFiles(folder, "*.dll"))
+            analyzers.AddRange(new AnalyzerFileReference(file, loader).GetAnalyzers(LanguageNames.CSharp));
+        Assert.NotEmpty(analyzers);
+        return analyzers.ToImmutable();
+    }
+
+    // The RS0030 errors of a presenter's method. A compile error, or the analyzer throwing (AD0001), fails the test first.
+    private static string[] Analyze(string body)
+    {
+        var source = $$"""
+            using Loum.Presentation;
+
+            class Presenter
+            {
+                void Frame(SimSession session, Loum.Core.Sim sim)
+                {
+                    {{body}}
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create(
+            "Presenter",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
+            References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+        );
+        var compileErrors = compilation
+            .GetDiagnostics()
+            .AsValueEnumerable()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.True(compileErrors.Length == 0, compileErrors.AsValueEnumerable().JoinToString("\n"));
+
+        var options = new AnalyzerOptions([new BanList(Metadata("PresenterBans"))]);
+        var all = compilation.WithAnalyzers(Bans, options).GetAnalyzerDiagnosticsAsync().Result;
+        Assert.DoesNotContain(all, d => d.Id == "AD0001");
+        return all.AsValueEnumerable()
+            .Where(d => d.Id == "RS0030")
+            .Select(d => d.GetMessage(CultureInfo.InvariantCulture))
+            .ToArray();
+    }
+
+    // The profile's list, under the name BannedApiAnalyzers looks for (BannedSymbols.*.txt).
+    private sealed class BanList(string path) : AdditionalText
+    {
+        public override string Path => path;
+
+        public override SourceText GetText(CancellationToken cancellationToken = default) =>
+            SourceText.From(File.ReadAllText(path));
+    }
+
+    private sealed class Loader : IAnalyzerAssemblyLoader
+    {
+        public void AddDependencyLocation(string fullPath) { }
+
+        public Assembly LoadFromPath(string fullPath) => Assembly.LoadFrom(fullPath);
+    }
+}

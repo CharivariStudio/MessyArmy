@@ -67,4 +67,12 @@
     <LoumProfile Condition="'$(_LoumPath)' == '/' or '$(_LoumPath)' == './'">presenter</LoumProfile>
   </PropertyGroup>
 
+  <!-- The presenter profile's bans (#104, "Presenters" in Docs/Architecture.md): the kit and the
+       presenter read the sim through Loum.Presentation only, never Loum.Core, Loum.Authoring or
+       Loum.Ecs. A value of their types may pass through untouched (a GameData handed to a
+       session); any use of one of their members is refused. -->
+  <ItemGroup Condition="'$(LoumProfile)' == 'presenter'">
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt" />
+  </ItemGroup>
+
 </Project>

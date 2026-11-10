@@ -1,0 +1,25 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://Messy/Presenter/MessySimHost.cs" id="1_host"]
+[ext_resource type="Script" path="res://Messy/Presenter/CameraRig.cs" id="2_camera"]
+[ext_resource type="Script" path="res://Messy/Presenter/Smoke.cs" id="3_smoke"]
+[ext_resource type="Script" path="res://Messy/Presenter/MapView.cs" id="4_map"]
+[ext_resource type="Script" path="res://Messy/Presenter/UnitsView.cs" id="5_units"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Sim" type="Node" parent="."]
+script = ExtResource("1_host")
+
+[node name="Map" type="Node2D" parent="."]
+script = ExtResource("4_map")
+
+[node name="Units" type="Node2D" parent="."]
+script = ExtResource("5_units")
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(512, 512)
+script = ExtResource("2_camera")
+
+[node name="Smoke" type="Node" parent="."]
+script = ExtResource("3_smoke")

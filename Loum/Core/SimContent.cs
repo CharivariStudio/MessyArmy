@@ -42,6 +42,26 @@ internal sealed partial class SimContent
         _modifierLines = ModifierLines(data);
     }
 
+    /// <summary>The data the sim was made with.</summary>
+    internal GameData Data => _data;
+
+    /// <summary>
+    /// Every entry's prefab, in the data's order of sections and entries, with its section's key, its entry's index and
+    /// the prefab of its <c>is</c> (<see cref="Entity.None"/> at the top): what a presenter's looks are read by (#104).
+    /// </summary>
+    internal List<(string Section, int Index, Entity Prefab, Entity Base)> Prefabs()
+    {
+        var prefabs = new List<(string, int, Entity, Entity)>();
+        foreach (var table in _data.Tables)
+        {
+            if (!_prefabs.TryGetValue(table.Shape.Type, out var made))
+                continue;
+            for (var i = 0; i < made.Length; i++)
+                prefabs.Add((table.Shape.Key, i, made[i], _bases.GetValueOrDefault(made[i])));
+        }
+        return prefabs;
+    }
+
     // Decision 253: every permanent modifier's line the hooks write, in BuildHooks' order (D2), each
     // a hidden trait after the thresholds', holding its one modifier.
     private static List<Effect<AddModifier>> ModifierLines(GameData data)

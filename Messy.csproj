@@ -1,4 +1,4 @@
-<Project Sdk="Godot.NET.Sdk/4.6.3">
+<Project Sdk="Godot.NET.Sdk/4.7.2">
 
   <!-- Godot's C# project: compiles the kit (addons/loum_godot) and the presenter
        (Messy/Presenter) into the game assembly, where Godot attaches node scripts. Everything

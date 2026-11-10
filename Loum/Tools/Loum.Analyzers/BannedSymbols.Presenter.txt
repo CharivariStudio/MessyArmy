@@ -1,0 +1,3 @@
+N:Loum.Core;Loum.Core is the sim's: a presenter reads it through Loum.Presentation only, its snapshot, looks and commands ("Presenters" in Docs/Architecture.md)
+N:Loum.Authoring;Loum.Authoring is the data's loader: a presenter reads the data through Loum.Presentation and Messy.Content's handles ("Presenters" in Docs/Architecture.md)
+N:Loum.Ecs;Loum.Ecs is the world's: a presenter reads the snapshot of Loum.Presentation instead ("Presenters" in Docs/Architecture.md)

@@ -1,0 +1,130 @@
+using System.Globalization;
+using Godot;
+using Loum.Interop;
+using Loum.Presentation;
+
+namespace Loum.GodotKit;
+
+/// <summary>
+/// The kit's sim node (#104, "Presenter layers" in Docs/Architecture.md): it starts the game's session, steps the sim
+/// at the data's tick rate from a fixed-step clock in <see cref="_Process"/>, and builds the snapshot once after a
+/// frame's steps. The presenter's nodes read <see cref="Session"/>'s snapshot and <see cref="Alpha"/> in their own
+/// <c>_Process</c>, which runs after this one (<see cref="Node.ProcessPriority"/>). A game makes its session in
+/// <see cref="Start"/>.
+/// </summary>
+public abstract partial class SimHost : Node
+{
+    private TickClock? _clock;
+
+    /// <summary>
+    /// The game's seed, so a demo is repeatable: set in the inspector, or on the command line after Godot's own
+    /// arguments, <c>godot-mono --path . -- --seed 7</c>, which wins.
+    /// </summary>
+    [Export]
+    public ulong Seed { get; set; } = 1;
+
+    /// <summary>Whether the sim stands still: no tick runs, the snapshot stays as it is.</summary>
+    [Export]
+    public bool Paused { get; set; }
+
+    /// <summary>The session, from <see cref="_Ready"/> on, while <see cref="Running"/>.</summary>
+    /// <exception cref="InvalidOperationException">The node isn't ready yet, or its sim failed: check <see cref="Running"/> first.</exception>
+    public SimSession Session =>
+        _session
+        ?? throw new InvalidOperationException(
+            "The SimHost has no session: it isn't ready yet, or its sim failed (see the error above). Check Running first."
+        );
+
+    private SimSession? _session;
+
+    /// <summary>Whether the session runs: false before <see cref="_Ready"/>, and after a start or a tick that failed.</summary>
+    public bool Running => _session is not null;
+
+    /// <summary>How far the frame is from the last tick to the next, 0 to 1: interpolate between a channel's previous and current values by it.</summary>
+    public float Alpha => _clock?.Alpha ?? 0;
+
+    /// <summary>The game's session, its sim made from <paramref name="seed"/>, the game's systems added: the session owns the sim.</summary>
+    protected abstract SimSession Start(ulong seed);
+
+    /// <inheritdoc/>
+    public override void _Ready()
+    {
+        ProcessPriority = int.MinValue; // before the presenter's nodes, which read the snapshot
+        // Godot loads the game's assemblies from memory, and .NET's probing misses loum_native beside them in the game's
+        // folder (its AppContext.BaseDirectory): it's said here, before the first world, as LoumNative asks of a host.
+        LoumNative.SetDirectory(AppContext.BaseDirectory);
+        var seed = SeedArgument() ?? Seed;
+        Seed = seed;
+        try
+        {
+            _session = Start(seed); // first, so a failure after it frees it
+            _clock = new TickClock(_session.TickLength);
+        }
+        catch (Exception error) // whatever failed, the game stops saying so, rather than running on without a sim
+        {
+            Fail("couldn't start", error);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        if (_session is null || _clock is null || Paused)
+            return;
+        var ticks = _clock.Advance(TimeSpan.FromSeconds(delta));
+        if (ticks == 0)
+            return;
+        try
+        {
+            _session.Step(ticks);
+        }
+        catch (Exception error) // a faulted sim refuses every step after: the game stops saying so
+        {
+            Fail("stopped", error);
+        }
+    }
+
+    // Says what failed and quits with 1: Godot would log it and run on, the sim gone or faulted.
+    private void Fail(string what, Exception error)
+    {
+        GD.PushError($"The sim {what}: {error}");
+        var session = _session;
+        _session = null;
+        GetTree().Quit(1); // first: freeing a faulted sim may refuse too
+        try
+        {
+            session?.Dispose();
+        }
+        catch (Exception freeing) // it's quitting either way: say it, and go on
+        {
+            GD.PushError($"The sim couldn't be freed: {freeing}");
+        }
+    }
+
+    /// <summary>Runs <paramref name="ticks"/> ticks at once, outside the clock, and builds the snapshot: for a headless check.</summary>
+    public void StepNow(int ticks) => Session.Step(ticks);
+
+    /// <inheritdoc/>
+    public override void _ExitTree()
+    {
+        _session?.Dispose();
+        _session = null;
+    }
+
+    // `-- --seed 7` on Godot's command line.
+    private static ulong? SeedArgument()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        for (var i = 0; i + 1 < args.Length; i++)
+        {
+            if (
+                args[i] == "--seed"
+                && ulong.TryParse(args[i + 1], NumberStyles.None, CultureInfo.InvariantCulture, out var seed)
+            )
+            {
+                return seed;
+            }
+        }
+        return null;
+    }
+}

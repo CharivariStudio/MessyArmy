@@ -22,6 +22,20 @@
          they see the constructs game code can write; Loum.Analyzers itself builds against the
          older Roslyn of Directory.Packages.props, which any newer compiler runs. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.9.0" />
+    <!-- The presenter profile's test (#104) runs BannedApiAnalyzers itself, from the package's folder,
+         on the profile's own list. -->
+    <PackageReference Update="Microsoft.CodeAnalysis.BannedApiAnalyzers" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BannedApiAnalyzers</_Parameter1>
+      <_Parameter2>$(PkgMicrosoft_CodeAnalysis_BannedApiAnalyzers)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PresenterBans</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)../Tools/Loum.Analyzers/BannedSymbols.Presenter.txt</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

@@ -5535,6 +5535,18 @@ back into C# everywhere.
   which reads every mobile unit's row each tick, costs 0.6 to 2.6 ms with nobody walking (decision 416's note). A tick
   running 1,000 orders took 21 to 29 ms once the JIT had settled (64 to 82 ms the first times), its pass looking each
   of the 1M rows up among the tick's orders; 100,000 orders 160 to 176 ms, 1M 596 to 755 ms, the first time.
+  Built in m2 (#104): Godot shows it and a click moves a unit. `Loum.Presentation`'s `SimSession` owns the sim, steps it
+  and builds the snapshot once after a frame's steps ("Reading the snapshot"'s note); `Send` stamps a game command through
+  `sim.Send` as its player, `MoveUnit` the first. The kit's `SimHost` (`addons/loum_godot/`) steps it from a fixed-step
+  clock at the data's 20 ticks a second, its seed set in the inspector or by `-- --seed N`; Messy's `Main.tscn` draws the
+  64×64 map as coloured tiles and each unit as a disc of its faction's look color, interpolated; left click selects,
+  right click sends `MoveUnit`, the camera pans and zooms. `godot-mono --headless --path . -- --smoke` sends one unit
+  across through the view's click path and checks it arrives (46 ticks at seed 1), a local check while Godot isn't on
+  CI. Terrains have no look in the data (the user's answer on #104): the sim knows a terrain's type, and later its
+  weights; terrain visuals will come from Godot's `TileSet`, keyed by terrain type, drawn by a `TileMapLayer`, and
+  "visuals come from data" holds through that resource. Until then, `TerrainColors` in `MapView.cs` is a stand-in
+  table of flat colors. Set aside for m2b: generated channels and commands, the binding analyzer, the inspector, presentation
+  events, Godot in CI.
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
@@ -6786,6 +6798,18 @@ Decided on 2026-10-27.
   `RenderingServer`, one buffer upload per frame instead of a call per node, and building the
   snapshot moves to native code (see "Moving parts to native").
 
+Built in m2 (#104), `Loum/Presentation/`: `SimSession.Step(n)` runs n ticks and builds the
+`Snapshot` once; with n above 1 each channel reads the tick before the last just before that
+last step, so `Previous` is always one tick from `Current`, and `Changed` covers all n. A
+`Channel<T>` is two columns by slot, `Has`, and its change list, a slot whose entity lost the
+value among it, its `Has` then false. A slot is given the first time a copy sees an entity, and
+kept for the session; a command names the entity by `Snapshot.IdOf(slot)`. Channels so far: each
+unit's template (for its look, through `ContentLooks`), and `Component<T>()`, a game component
+each entity owns, Messy's `Position`. A build allocates nothing (`SnapshotTests`, Messy's
+`SessionTests`, with walkers and a `MoveUnit` a frame). `SimTime` stands for a tick count,
+`TickClock` is the presenter's fixed step with `Alpha`, `Space` converts milli-tiles. Generated
+`Channels.*` and the binding analyzer are m2b's.
+
 ### Channels and bindings
 
 - A **view channel** is a value the adapter may read, as a `ChannelId` handle. Most come from
@@ -6916,6 +6940,15 @@ runs and answers `CommandRejected` if it no longer holds.
    `Loum.Analyzers` catches the rest at compile time (see "Enforcing the rules").
 
 The rule left for a presenter is: use the kit's nodes, and never compute gameplay.
+
+Built in m2 (#104): the kit's first node is `SimHost` (the `SimRunner` above, its accumulator a
+`TickClock` of `Loum.Presentation`, with pause; speed is m2b's), abstract, a game making its
+session in `Start`. It tells `LoumNative` where `loum_native` is (`AppContext.BaseDirectory`),
+since Godot loads the assemblies from memory and .NET's probing misses it, and stops the game,
+saying why, when its sim fails to start or faults. Messy's map and units views are in
+`Messy/Presenter/`, drawn with `_Draw` for now, not yet the kit's `MapView` and `EntityViews`.
+The presenter profile is `BannedSymbols.Presenter.txt`, given to the root project by
+`Directory.Build.props` ("Presenters"'s note).
 
 ## Traps between the sim and the presenter
 
@@ -7163,6 +7196,17 @@ Three levels, from the most reliable to the least:
 | no `Random` or real time in commands | analyzer heuristic: a `Commands.*` argument computed from `Random` or `Time` | partial |
 | every event kind and channel bound or ignored | analyzer: the lists are known at compile time (generated in `Messy.Content`), so unbound ones are reported like a non-exhaustive `switch` | full; replaces the runtime coverage check |
 | visuals come from data, never from a branch on a def id (mod content) | analyzer: no `switch` or comparison on a unit, building or resource id | full |
+
+Built in m2 (#104): the first row's list is `Loum/Tools/Loum.Analyzers/BannedSymbols.Presenter.txt`,
+which `Directory.Build.props` gives the projects of the presenter profile (the root project: the
+kit and the presenter). BannedApiAnalyzers refuses any use of a member or a type's creation in
+those namespaces, but not a value of their types passed on untouched: the presenter hands
+`BakedContent.Data` and a `Sim` to its session, and `Snapshot.IdOf`'s `SimId` to `MoveUnit`.
+`Messy.Game`'s command and data types (`MoveUnit`, `Position`, `MessyMap`) are allowed.
+`PresenterBanTests` runs the analyzer on the list itself. The second row holds; the others are
+m2b's. Terrain visuals will come from Godot's `TileSet`, keyed by terrain type, never from a branch
+in code nor from `GD.yaml`: the visuals row holds through that resource. Until the `TileMapLayer`
+comes, `TerrainColors` in `MapView.cs` is a stand-in table, the one branch on a terrain.
 
 ### What analyzers can't enforce
 

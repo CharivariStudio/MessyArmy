@@ -138,6 +138,20 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
+- The Godot presenter (#104; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
+  `dotnet build Messy.csproj` once, then `godot-mono --path .` and F5, or straight into the game,
+  `godot-mono --path . res://Messy/Presenter/Main.tscn`. The map's tiles take their terrain's
+  color (a stand-in table in `MapView.cs` until a `TileMapLayer` and its `TileSet`, keyed by
+  terrain type, draw the map: terrains have no look in the data), each unit
+  its faction's look color; left click selects a unit, right click sends it there
+  (`MoveUnit`); middle drag or the arrow keys pan, the wheel zooms. `-- --seed 7` after Godot's
+  own arguments picks the seed. The kit's nodes are in `addons/loum_godot/`, Messy's in
+  `Messy/Presenter/`; both use only `Loum.Presentation`, `Messy.Content` and `Messy.Game`'s
+  command and data types (the presenter profile's `BannedSymbols.Presenter.txt`). The headless
+  smoke run, local only (Godot isn't on the CI runners): `godot-mono --headless --path . --
+  --smoke` loads the main scene, sends one `MoveUnit` through the presenter's path, ticks until
+  the unit arrives and exits 0, or 1 saying what failed (under `systemd-run --user --scope -q -p
+  MemoryMax=4G` beside other builds).
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it

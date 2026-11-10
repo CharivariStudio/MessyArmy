@@ -1,0 +1,103 @@
+using Loum.Core;
+using Loum.Ecs;
+
+namespace Loum.Presentation;
+
+/// <summary>
+/// What a presenter reads of the sim ("Output: events and the snapshot", "Reading the snapshot" in
+/// Docs/Architecture.md, #104): built at most once per tick, after a frame's steps, as flat columns, one per channel,
+/// indexed by an entity's slot, each with the slots whose value changed since the snapshot before. A presenter reads
+/// only the snapshot, never the live sim. Building it allocates nothing, but for its columns growing past the most
+/// entities seen so far.
+/// </summary>
+public sealed class Snapshot
+{
+    private readonly Sim _sim;
+    private readonly int _perSecond;
+    private readonly SnapshotSlots _slots = new();
+    private readonly List<Channel> _channels = [];
+    private readonly Dictionary<Type, Channel> _components = []; // each component's one channel; looked up only (D2)
+    private bool _previousTaken;
+    private bool _built;
+
+    /// <summary>The snapshot of <paramref name="sim"/>, with its template channel; built by its session.</summary>
+    internal Snapshot(Sim sim, ContentLooks looks)
+    {
+        _sim = sim;
+        _perSecond = sim.Content.Data.TicksPerSecond;
+        Templates = Add(new TemplateSource(looks.Templates));
+    }
+
+    /// <summary>The sim's time at this snapshot: the tick it was built after.</summary>
+    public SimTime Time { get; private set; }
+
+    /// <summary>The entities seen so far: each has a slot below it, for the session.</summary>
+    public int Count => _slots.Count;
+
+    /// <summary>Each unit's template (#104): its number in <see cref="ContentLooks"/>, for its look.</summary>
+    public Channel<int> Templates { get; }
+
+    /// <summary>
+    /// A channel of the game's component <typeparamref name="T"/>, as each entity holding it has it (a unit's
+    /// position), filled at once; asked again, the same channel. Only a value each entity owns: one it shares from its
+    /// prefab (a <c>[SharedFixed]</c>, a <c>[SharedState]</c>) isn't in it. Generated channels (<c>Channels.*</c>) come in m2b.
+    /// </summary>
+    public Channel<T> Component<T>()
+        where T : unmanaged, IEquatable<T>
+    {
+        if (_components.TryGetValue(typeof(T), out var made))
+            return (Channel<T>)made;
+        var channel = Add(new ComponentSource<T>());
+        _components.Add(typeof(T), channel);
+        return channel;
+    }
+
+    /// <summary>The entity in <paramref name="slot"/>, by its <see cref="SimId"/>: what a command names it by.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No entity has that slot.</exception>
+    public SimId IdOf(int slot) => _slots.IdOf(slot);
+
+    /// <summary>The slots whose entity is in the snapshot: every slot from 0 below <see cref="Count"/>.</summary>
+    internal SnapshotSlots Slots => _slots;
+
+    /// <summary>A channel of one stat's value, by its key's entity, in sim units (#104's tests).</summary>
+    internal Channel<int> Stat(Entity key) => Add(new StatSource(key));
+
+    /// <summary>
+    /// Adds a channel read from <paramref name="source"/>, filled at once once a snapshot is built: every entity is new
+    /// to it, so in its change list, its previous value its current one.
+    /// </summary>
+    internal Channel<T> Add<T>(IChannelSource<T> source)
+        where T : unmanaged, IEquatable<T>
+    {
+        var channel = new Channel<T>(_sim.World, source);
+        if (_built)
+            channel.Copy(_slots, previousTaken: false);
+        _channels.Add(channel);
+        return channel;
+    }
+
+    /// <summary>Reads the tick before the frame's last into each channel's previous column: before that last step.</summary>
+    internal void TakePrevious()
+    {
+        foreach (var channel in _channels)
+            channel.TakePrevious(_slots);
+        _previousTaken = true;
+    }
+
+    /// <summary>Copies every channel from the sim, with what changed: after a frame's steps.</summary>
+    internal void Build()
+    {
+        foreach (var channel in _channels)
+            channel.Copy(_slots, _previousTaken);
+        _previousTaken = false;
+        _built = true;
+        Time = new SimTime(_sim.Tick, _perSecond);
+    }
+
+    /// <summary>Frees every channel's query.</summary>
+    internal void Free()
+    {
+        foreach (var channel in _channels)
+            channel.Free();
+    }
+}

@@ -838,6 +838,10 @@ entry between files doesn't break them: `icon: unit/goblin.png`. A mod reusing o
 It can only **add** fields, never change one: `icon: sound` when the section says
 `icon: texture` is an error naming both places.
 
+**What the Godot presenter shows today** (#104): a unit is drawn as a disc in its faction's
+`color` (the faction its unit type `is`); the unit type's own look has no color. Change a
+faction's `color` and its units change color, with no code touched.
+
 **Text, color and number fields are required, for now.** A `text`, `color` or `number` field missing from
 `look` is an error. If there's nothing to say yet, write it empty: `description: ""`.
 

@@ -11,16 +11,28 @@ public enum SaveCheck
 {
     /// <summary>
     /// The same build and the same data only, every system matched, the loaded sim's checksum the file's (decision 407):
-    /// anything else is refused. The only check until loading across a data edit (s5a) brings its own.
+    /// anything else is refused. For lockstep, replays and bug reports, which reproduce on the same build alone.
     /// </summary>
     Strict = 1,
+
+    /// <summary>
+    /// A player's load (s5a): on the same build and data it's <see cref="Strict"/>; across a data edit or a build's,
+    /// what the save holds is matched by name (decisions 376, 378, 388 and 398), what's gone dropped and what's new as a
+    /// spawn gives it, each in the <see cref="SimLoad.Report"/>, and the checksum skipped. A template gone and a
+    /// component whose meaning changed are refused (decisions 381 and 421).
+    /// </summary>
+    Tolerant,
 }
 
 /// <summary>What <see cref="Sim.Load(string, GameData, SaveCheck, Action{Sim}, int)"/> gives: a whole sim, or a typed reason why not, never both (decision 388).</summary>
 public sealed class SimLoad
 {
-    /// <summary>A load that gave <paramref name="sim"/>.</summary>
-    internal SimLoad(Sim sim) => Sim = sim;
+    /// <summary>A load that gave <paramref name="sim"/>, with what it matched by name.</summary>
+    internal SimLoad(Sim sim, IReadOnlyList<LoadNote> report)
+    {
+        Sim = sim;
+        Report = report;
+    }
 
     /// <summary>A load refused for <paramref name="refusal"/>, about <paramref name="subject"/> when it's a system's.</summary>
     internal SimLoad(SaveRefusal refusal, string? subject = null)
@@ -29,15 +41,51 @@ public sealed class SimLoad
         Subject = subject;
     }
 
+    /// <summary>A load refused for <paramref name="refusal"/>, with what it's about.</summary>
+    internal SimLoad(SaveRefusal refusal, SaveRefusalDetail detail)
+        : this(refusal, detail.Subject)
+    {
+        Field = detail.Field;
+        Saved = detail.Saved;
+        Built = detail.Built;
+    }
+
     /// <summary>The sim, on the thread that loaded it, between two ticks; null when refused. Its caller disposes it.</summary>
     public Sim? Sim { get; }
 
     /// <summary>Why it was refused, null when it wasn't: a typed value, for the presenter to translate.</summary>
     public SaveRefusal? Refusal { get; }
 
-    /// <summary>What a refusal is about, as a key: an <see cref="SaveRefusal.UnmatchedSystem"/>'s system, by its type's name; null otherwise.</summary>
+    /// <summary>
+    /// What a refusal is about, as a key: an <see cref="SaveRefusal.UnmatchedSystem"/>'s system, by its type's name; a
+    /// <see cref="SaveRefusal.TemplateRemoved"/>'s template; a <see cref="SaveRefusal.ComponentChanged"/>'s component or
+    /// event kind; what an <see cref="SaveRefusal.OtherData"/> of a matching load couldn't match; null otherwise.
+    /// </summary>
     public string? Subject { get; }
+
+    /// <summary>A <see cref="SaveRefusal.ComponentChanged"/>'s field whose kind changed; null otherwise.</summary>
+    public string? Field { get; }
+
+    /// <summary>A <see cref="SaveRefusal.ComponentChanged"/>'s version, kind or mark as the save holds it; null otherwise.</summary>
+    public string? Saved { get; }
+
+    /// <summary>A <see cref="SaveRefusal.ComponentChanged"/>'s version, kind or mark as the build has it; null otherwise.</summary>
+    public string? Built { get; }
+
+    /// <summary>
+    /// What a <see cref="SaveCheck.Tolerant"/> load matched by name, dropped or made new, each once: empty on the same
+    /// build and data, and for a refusal.
+    /// </summary>
+    public IReadOnlyList<LoadNote> Report { get; } = [];
 }
+
+/// <summary>What a refusal names: a <see cref="SimLoad"/>'s <see cref="SimLoad.Subject"/>, <see cref="SimLoad.Field"/>, <see cref="SimLoad.Saved"/> and <see cref="SimLoad.Built"/>.</summary>
+internal readonly record struct SaveRefusalDetail(
+    string Subject,
+    string? Field = null,
+    string? Saved = null,
+    string? Built = null
+);
 
 public sealed partial class Sim
 {
@@ -46,13 +94,13 @@ public sealed partial class Sim
     /// <paramref name="data"/> with nothing spawned and the save's seed, given its systems by
     /// <paramref name="addSystems"/>, the method a new game calls too, then everything the save holds written over
     /// it, so what it holds wins over anything a constructor wrote. Its derived columns are computed again, and its
-    /// checksum must be the file's. A bad file never throws: it's a <see cref="SimLoad.Refusal"/>, and whatever was
-    /// built on the way is disposed. It blocks, so a game can run it on any thread, then hand the sim to its own with
-    /// <see cref="MoveToCurrentThread"/>.
+    /// checksum must be the file's, on the same build and data. A bad file never throws: it's a
+    /// <see cref="SimLoad.Refusal"/>, and whatever was built on the way is disposed. It blocks, so a game can run it on
+    /// any thread, then hand the sim to its own with <see cref="MoveToCurrentThread"/>.
     /// </summary>
     /// <param name="path">The save's file.</param>
-    /// <param name="data">The checked data, the same the save was played on: other data is refused.</param>
-    /// <param name="check">How closely the save must match: <see cref="SaveCheck.Strict"/>.</param>
+    /// <param name="data">The checked data: the same the save was played on, or, for a tolerant load, an edit of it.</param>
+    /// <param name="check">How closely the save must match: <see cref="SaveCheck.Strict"/> or <see cref="SaveCheck.Tolerant"/>.</param>
     /// <param name="addSystems">Adds the game's systems, in the order a new game adds them: each takes its saved stream and readers' places by its type.</param>
     /// <param name="threads">Threads Loum's passes split over, as <see cref="Sim(ulong, GameData, SimStart, int)"/> takes them: a save doesn't keep it.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -103,21 +151,18 @@ public sealed partial class Sim
         ArgumentNullException.ThrowIfNull(addSystems);
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
         ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
-        if (check != SaveCheck.Strict)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(check),
-                check,
-                "A load is Strict until loading across a data edit comes (s5a)."
-            );
-        }
+        if (check is not (SaveCheck.Strict or SaveCheck.Tolerant))
+            throw new ArgumentOutOfRangeException(nameof(check), check, "A load is Strict or Tolerant.");
         if (SaveFile.Open(path, out var opened) is { } unopened)
             return new SimLoad(unopened);
         using var file = opened!; // !: no refusal, a file
         var header = file.Header;
         var room = memory ?? SaveFile.MachineMemory;
-        if (Unloadable(file, data, room) is { } early)
-            return new SimLoad(early);
+        // A tolerant load matches by name only what another build or other data wrote: the same, it's Strict.
+        var matching = check == SaveCheck.Tolerant && SameBuildAndData(header, data) is not null;
+        var early = matching ? file.VerifyChecksum() ?? SaveFile.Fits(file.Header, room) : Unloadable(file, data, room);
+        if (early is not null)
+            return new SimLoad(early.Value);
         var sim = new Sim(header.Seed, data, SimStart.Empty, threads, rowsPerWorker);
         var kept = false;
         try
@@ -129,7 +174,7 @@ public sealed partial class Sim
                     "AddSystems stepped the sim it was handed: it adds the game's systems only, and the load writes the save over them."
                 );
             }
-            var loaded = sim.LoadFrom(file, room);
+            var loaded = sim.LoadFrom(file, room, matching ? SimContent.BuildsOf(data) : null);
             kept = loaded.Sim is not null;
             return loaded;
         }
@@ -190,8 +235,9 @@ public sealed partial class Sim
     }
 
     // Steps 4 to 8 of the load (#83), on a sim just built and given its systems, refused when what it will hold doesn't fit
-    // in `memory` bytes (decision 419): a refusal leaves it for the caller to dispose.
-    private SimLoad LoadFrom(SaveFile file, long memory)
+    // in `memory` bytes (decision 419): a refusal leaves it for the caller to dispose. `builds` is this build's when the
+    // load matches by name what another build or other data wrote (s5a), null for a load of the same.
+    private SimLoad LoadFrom(SaveFile file, long memory, IReadOnlyList<SaveBuild>? builds)
     {
         Claim();
         SaveDescription save;
@@ -204,11 +250,20 @@ public sealed partial class Sim
             Release();
             throw;
         }
+        IReadOnlyList<LoadNote> report;
         try
         {
-            var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory);
+            var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
+            {
+                Builds = builds,
+            };
             if (loader.Load() is { } refusal)
-                return new SimLoad(refusal, loader.Subject);
+            {
+                return loader.Detail is { } detail
+                    ? new SimLoad(refusal, detail)
+                    : new SimLoad(refusal, loader.Subject);
+            }
+            report = loader.Report;
             var state = _simState.Read();
             // What a header says twice must agree, and the counter must be past every unit's: else a later spawn would
             // take a SimId a unit holds (decision 139).
@@ -222,6 +277,14 @@ public sealed partial class Sim
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             }
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
+            if (builds is not null)
+            {
+                // Decision 386: what `while`s hold may have changed, so the first evaluation visits every unit. A stat
+                // new to the data, or a zone gone, leaves a unit in no zone, which the next tick's thresholds place by its
+                // value, hearing that zone's hooks once (decisions 397 and 398).
+                state.VisitEvery = true;
+                _simState.Write(state);
+            }
             _whiles.RestoreKept();
         }
         catch (OutOfMemoryException) // the machine's, whatever the file is (decision 408)
@@ -238,10 +301,11 @@ public sealed partial class Sim
         }
         try
         {
-            // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself.
+            // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself, unless its
+            // values differ on purpose, another build or other data having written them.
             Rebuild();
-            return Checksum() == file.Header.ValuesChecksum
-                ? new SimLoad(this)
+            return builds is not null || Checksum() == file.Header.ValuesChecksum
+                ? new SimLoad(this, report)
                 : new SimLoad(SaveRefusal.ValuesMismatch);
         }
         catch (OutOfMemoryException)
@@ -274,7 +338,7 @@ public sealed partial class Sim
 /// events and the readers' places. Its own checks are the file's; what it can't check, the values, the load's
 /// checksum does (decision 407). Every refusal is a typed value: nothing here throws for what a file says.
 /// </summary>
-internal sealed class SaveLoader
+internal sealed partial class SaveLoader
 {
     private readonly SaveFile _file;
     private readonly SaveHeader _header;
@@ -286,11 +350,11 @@ internal sealed class SaveLoader
     private readonly Entity _sim;
     private readonly long _memory; // the bytes the loaded sim must fit in (decision 419)
     private readonly HashSet<Entity> _prefabs; // looked up only (D2)
-    private readonly List<(IReaderPlace Place, long Seen)> _readerPlaces = [];
+    private readonly List<(IReaderPlace Place, long Seen, string Kind)> _readerPlaces = [];
     private readonly HashSet<Entity> _listed = []; // looked up only (D2): the named rows the file's groups list
     private Entity[] _names = []; // by the file's place
     private Entity[] _dead = []; // by number, from 0
-    private SavedLayout[] _layouts = []; // by the file's component: this sim's list
+    private SavedLayout?[] _layouts = []; // by the file's component: this sim's list, null for one it hasn't (s5a)
     private ulong[] _ids = []; // by the file's component: its id here
     private int[][] _entityFields = []; // by the file's component: where its Entity fields are
     private ulong[] _tags = []; // by the file's tag
@@ -339,6 +403,21 @@ internal sealed class SaveLoader
     /// <summary>What a refusal is about, a system's name; null otherwise.</summary>
     public string? Subject { get; private set; }
 
+    /// <summary>What a refusal names besides its subject, a field and two versions or kinds; null when it names a subject alone.</summary>
+    public SaveRefusalDetail? Detail { get; private set; }
+
+    /// <summary>
+    /// This build, when the file is another build's or was played on other data, which the load then matches by name
+    /// (s5a); null for a load of the same, which refuses any difference as a forged file.
+    /// </summary>
+    public IReadOnlyList<SaveBuild>? Builds { get; init; }
+
+    /// <summary>What a matching load matched by name, dropped or made new, each once, in the order met; empty otherwise.</summary>
+    public IReadOnlyList<LoadNote> Report => _report;
+
+    // A matching load's, and its whole difference with a forged file: what a load of the same refuses, it matches.
+    private bool Matching => Builds is not null;
+
     /// <summary>The highest <see cref="SimId"/> a unit was given, 0 for none.</summary>
     public long HighestSimId => _unitIds.Length == 0 ? 0 : _unitIds[^1].Value;
 
@@ -368,12 +447,39 @@ internal sealed class SaveLoader
         foreach (var (entity, name) in _save.Entities)
             byName.Add(name.Whole(_save.KeyTable), entity);
         _names = new Entity[_header.Entities.Count];
+        _gone = new bool[_names.Length];
         var taken = new HashSet<Entity>(); // looked up only (D2)
+        if (Matching)
+            NoteBuilds();
         for (var i = 0; i < _names.Length; i++)
         {
-            if (!byName.TryGetValue(_header.Entities[i].Whole(_header.Keys), out var entity) || !taken.Add(entity))
+            var name = _header.Entities[i];
+            if (!byName.TryGetValue(name.Whole(_header.Keys), out var entity))
+            {
+                if (!Matching)
+                    return SaveRefusal.HeaderCorrupt;
+                // Decision 381: a template gone is refused, naming its key; any other entity of the build gone (a stat's
+                // key, a gauge, a stack's source) is dropped with what names it.
+                if (TemplateOf(name) is { } template)
+                    return Refused(SaveRefusal.TemplateRemoved, new SaveRefusalDetail(template));
+                _gone[i] = true;
+                Note(LoadChange.Dropped, LoadItem.Name, name.Whole(_header.Keys));
+                continue;
+            }
+            if (!taken.Add(entity))
                 return SaveRefusal.HeaderCorrupt;
             _names[i] = entity;
+        }
+        if (Matching)
+        {
+            foreach (var (entity, name) in _save.Entities)
+            {
+                if (!taken.Contains(entity))
+                {
+                    _new.Add(entity);
+                    Note(LoadChange.New, LoadItem.Name, name.Whole(_save.KeyTable));
+                }
+            }
         }
         // Each number is met in a cell that can name the dead, so a count past them says nothing a file holds.
         return _header.DeadCount > DeadCells(_header) ? SaveRefusal.HeaderCorrupt : null;
@@ -382,12 +488,24 @@ internal sealed class SaveLoader
     // One dead handle per number (decision 400), once there's room for them.
     private SaveRefusal? Dead()
     {
-        // All made, then all deleted: each its own index, so no two compare equal, however many there are.
+        // All made, then all deleted: each its own index, so no two compare equal, however many there are. And one for
+        // each entity of the build gone, which a value naming it reads as (decision 424).
         _dead = new Entity[_header.DeadCount];
         for (var d = 0; d < _dead.Length; d++)
             _dead[d] = _world.CreateEntity();
+        _goneDead = new Entity[_gone.Length];
+        for (var place = 0; place < _gone.Length; place++)
+        {
+            if (_gone[place])
+                _goneDead[place] = _world.CreateEntity();
+        }
         foreach (var dead in _dead)
             _world.Delete(dead);
+        foreach (var dead in _goneDead)
+        {
+            if (!dead.IsNone)
+                _world.Delete(dead);
+        }
         return null;
     }
 
@@ -458,7 +576,8 @@ internal sealed class SaveLoader
     /// less the [State] columns its group lost, and each plain entity at nothing, both with every column their group lists
     /// that the template doesn't hold, and <see cref="FlecsEntityBytes"/>; a unit of a group spawned from its template then
     /// moved (#94: its pairs or columns name a unit) at its template's bytes too, both tables holding it for a moment;
-    /// each dead reference at <see cref="FlecsEntityBytes"/>; sparse values and events at their rows' own bytes. A group
+    /// each dead reference, and each entity of the build gone a tolerant load reads as one (decision 424), at
+    /// <see cref="FlecsEntityBytes"/>; sparse values and events at their rows' own bytes. A group
     /// <c>Spawn</c> refuses counts nothing, as the build's own entities, built already. A changed group whose shaped spawn
     /// the native side refuses is spawned then moved, yet counted once: a pair at the chain's limit, or a template with
     /// children, which no build of ours has.
@@ -466,7 +585,9 @@ internal sealed class SaveLoader
     /// <exception cref="OverflowException">The sum is past a long.</exception>
     internal long Needed()
     {
-        var bytes = checked(_header.DeadCount * FlecsEntityBytes);
+        // A dead handle for each dead reference, and for each entity of the build gone (decision 424).
+        var gone = _gone.AsValueEnumerable().Count(static g => g);
+        var bytes = checked((_header.DeadCount + gone) * FlecsEntityBytes);
         var templates = new Dictionary<Entity, Template>(); // looked up only (D2)
         foreach (var group in _header.Groups)
         {
@@ -480,8 +601,11 @@ internal sealed class SaveLoader
         }
         foreach (var kind in _header.Events)
         {
+            var raw = 0L;
             foreach (var block in kind.Blocks)
-                bytes = checked(bytes + block.RawSize);
+                raw = checked(raw + block.RawSize);
+            // s5a: a kind a matching load converts is held at this build's row, which may be wider than the file's.
+            bytes = checked(bytes + Math.Max(raw, checked(kind.Rows * BuiltEventSize(kind.Kind))));
         }
         return bytes;
     }
@@ -500,6 +624,7 @@ internal sealed class SaveLoader
     // group Spawn refuses.
     private long? BytesARow(SaveGroupEntry group, Dictionary<Entity, Template> templates)
     {
+        HashSet<(ulong, ulong)>? gave = null; // what a unit's template gave at the save, on a matching load
         Template? template;
         if (group.Kind == SaveGroupKind.Plain)
         {
@@ -520,6 +645,7 @@ internal sealed class SaveLoader
                 return null;
             }
             var prefab = _names[place];
+            gave = _gave.TryGetValue(prefab, out var given) ? given.Gave : null;
             if (!templates.TryGetValue(prefab, out template))
             {
                 template = new Template(UnitBytes(_world, prefab), HeldBy(prefab), StatesOf(prefab));
@@ -531,16 +657,19 @@ internal sealed class SaveLoader
         foreach (var c in group.Columns)
         {
             var column = _header.Columns[c];
-            if (column.Sparse)
-                continue; // sparse values are counted as their own
+            if (column.Sparse || _dropped[c])
+                continue; // sparse values are counted as their own; a column dropped (s5a) isn't loaded
             var key = (_ids[column.Component], NamedTarget(column.Target));
             if (listed.Add(key) && !template.Held.Contains(key))
-                bytes += _layouts[column.Component].Size;
+                bytes += _layouts[column.Component]!.Size; // !: a column kept is of a component this sim has
         }
         foreach (var (first, second, size) in template.States)
         {
-            if (!listed.Contains((first, second)))
-                bytes -= size; // lost in play: the load's spawn doesn't make it (#94)
+            // Lost in play: the load's spawn doesn't make it (#94). On a matching load, only what the template gave at the
+            // save and the file can say: what it gives anew stays (decision 423), as does what the file can't say.
+            var lost = !Matching || (gave is not null && gave.Contains((first, second)) && Described(first, second));
+            if (!listed.Contains((first, second)) && lost)
+                bytes -= size;
         }
         return group.Kind == SaveGroupKind.Unit && NamesAUnit(group) ? bytes + template.Bytes : bytes;
     }
@@ -606,16 +735,50 @@ internal sealed class SaveLoader
         foreach (var layout in _save.Components)
             byName.Add(layout.Name, layout);
         var count = _header.Components.Count;
-        _layouts = new SavedLayout[count];
+        _layouts = new SavedLayout?[count];
+        _maps = new RowMap?[count];
         _ids = new ulong[count];
         _entityFields = new int[count][];
+        if (Matching && MatchPositions() is { } unmatched)
+            return unmatched;
+        var met = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
         for (var i = 0; i < count; i++)
         {
-            if (!byName.TryGetValue(_header.Components[i].Name, out var here) || !Alike(_header.Components[i], here))
+            var file = _header.Components[i];
+            if (!byName.TryGetValue(file.Name, out var here))
+            {
+                if (!Matching)
+                    return SaveRefusal.HeaderCorrupt;
+                Note(LoadChange.Dropped, LoadItem.Component, file.Name); // every field of it gone (decision 376)
+                _entityFields[i] = [];
+                continue;
+            }
+            if (!met.Add(file.Name) && Matching)
+                return SaveRefusal.HeaderCorrupt; // a list twice: which one a column's values follow is anyone's guess
+            if (Matching)
+            {
+                if (Changed(file, here) is { } changed)
+                    return changed;
+                _maps[i] = MapOf(file, here);
+                if (_twice)
+                    return SaveRefusal.HeaderCorrupt; // a bit named twice
+            }
+            else if (!Alike(file, here))
+            {
                 return SaveRefusal.HeaderCorrupt;
+            }
             _layouts[i] = here;
             _ids[i] = here.IdIn(_world);
             _entityFields[i] = EntityFields(here);
+            _described.Add(_ids[i]);
+        }
+        if (Matching)
+        {
+            foreach (var layout in _save.Components)
+            {
+                if (!met.Contains(layout.Name))
+                    Note(LoadChange.New, LoadItem.Component, layout.Name);
+            }
         }
         var tags = new Dictionary<string, ulong>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var (name, id) in _world.Tags)
@@ -623,8 +786,20 @@ internal sealed class SaveLoader
         _tags = new ulong[_header.Tags.Count];
         for (var i = 0; i < _tags.Length; i++)
         {
-            if (!tags.TryGetValue(_header.Tags[i], out _tags[i]))
+            if (tags.TryGetValue(_header.Tags[i], out _tags[i]))
+                _described.Add(_tags[i]);
+            else if (Matching)
+                Note(LoadChange.Dropped, LoadItem.Component, _header.Tags[i]); // 0: no group's rows get it
+            else
                 return SaveRefusal.HeaderCorrupt;
+        }
+        if (Matching)
+        {
+            foreach (var (name, _) in _world.Tags)
+            {
+                if (!_header.Tags.AsValueEnumerable().Contains(name))
+                    Note(LoadChange.New, LoadItem.Component, name); // no group's rows lose it
+            }
         }
         var relationships = new Dictionary<string, ulong>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var (name, relationship) in _world.Relationships)
@@ -635,18 +810,58 @@ internal sealed class SaveLoader
         _relationships = new ulong[_header.Relationships.Count];
         for (var i = 0; i < _relationships.Length; i++)
         {
-            if (!relationships.TryGetValue(_header.Relationships[i], out _relationships[i]))
+            if (relationships.TryGetValue(_header.Relationships[i], out _relationships[i]))
+                _described.Add(_relationships[i]);
+            else if (Matching)
+                Note(LoadChange.Dropped, LoadItem.Component, _header.Relationships[i]); // 0: no group's rows get its pairs
+            else
                 return SaveRefusal.HeaderCorrupt;
+        }
+        if (Matching)
+        {
+            foreach (var (name, _) in _world.Relationships)
+            {
+                if (name.Length > 0 && !_header.Relationships.AsValueEnumerable().Contains(name))
+                    Note(LoadChange.New, LoadItem.Component, name); // no group's rows lose its pairs
+            }
         }
         _holding = new List<int>[_header.Columns.Count];
         for (var c = 0; c < _holding.Length; c++)
             _holding[c] = [];
         for (var g = 0; g < _header.Groups.Count; g++)
         {
-            foreach (var column in _header.Groups[g].Columns)
+            var group = _header.Groups[g];
+            foreach (var column in group.Columns)
                 _holding[column].Add(g);
+            if (!Matching)
+                continue;
+            // Decision 424's counts: the groups a tag or a pair dropped was on, each row once.
+            foreach (var tag in group.Tags)
+            {
+                if (_tags[tag] == 0)
+                    NoteGroup(LoadChange.Dropped, LoadItem.Component, _header.Tags[tag], g);
+            }
+            foreach (var (relationship, cell) in group.Relationships)
+            {
+                if (_relationships[relationship] == 0)
+                    NoteGroup(LoadChange.Dropped, LoadItem.Component, _header.Relationships[relationship], g);
+                else if (Gone(cell))
+                    NoteGroup(LoadChange.Dropped, LoadItem.Name, FileName(cell), g);
+            }
         }
-        return null;
+        _dropped = new bool[_header.Columns.Count];
+        _skipped = new long[_header.Columns.Count];
+        for (var c = 0; c < _dropped.Length; c++)
+        {
+            var column = _header.Columns[c];
+            _dropped[c] = _layouts[column.Component] is null || Gone(column.Target);
+            // A sparse column's holders are counted once read (Sparse); its target is its rows', never gone here.
+            if (_layouts[column.Component] is null && !column.Sparse)
+                NoteColumnRows(LoadItem.Component, _header.Components[column.Component].Name, c);
+            else if (Gone(column.Target))
+                NoteColumnRows(LoadItem.Name, FileName(column.Target), c);
+        }
+        return Matching ? TemplatesGave() : null;
     }
 
     private static bool Alike(SavedLayout file, SavedLayout here)
@@ -693,18 +908,30 @@ internal sealed class SaveLoader
         var streams = new Dictionary<string, SimRandom>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var (system, random) in _streams)
             streams.Add(system, random);
+        var met = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
         foreach (var saved in _header.Streams)
         {
             if (!streams.Remove(saved.System, out var random))
-                return Unmatched(saved.System);
+            {
+                if (!Matching)
+                    return Unmatched(saved.System);
+                if (!met.Add(saved.System))
+                    return SaveRefusal.HeaderCorrupt; // a stream twice: which place it's at is anyone's guess
+                Note(LoadChange.Dropped, LoadItem.System, saved.System); // a system the build no longer has
+                continue;
+            }
             if (saved.Word >= SimRandom.BlockWords)
                 return SaveRefusal.HeaderCorrupt;
+            met.Add(saved.System);
             random.Position = (saved.Block, saved.Word);
         }
         foreach (var (system, _) in _streams)
         {
-            if (streams.ContainsKey(system))
+            if (!streams.ContainsKey(system))
+                continue;
+            if (!Matching)
                 return Unmatched(system); // one the save holds nothing of
+            Note(LoadChange.New, LoadItem.System, system); // its stream as the build made it, from its name
         }
         var places = new Dictionary<(string, string), Queue<IReaderPlace>>(); // looked up only (D2)
         foreach (var (system, kind, place) in _events.Readers)
@@ -717,13 +944,27 @@ internal sealed class SaveLoader
         foreach (var saved in _header.Readers)
         {
             if (!places.TryGetValue((saved.System, saved.Kind), out var made) || !made.TryDequeue(out var place))
-                return Unmatched(saved.System);
-            _readerPlaces.Add((place, saved.Seen)); // put back once the events are
+            {
+                if (!Matching)
+                    return Unmatched(saved.System);
+                // Decision 388: a reader the build no longer has, its system's or its system's one more of a kind (the
+                // effects pass reads each declared hook's events: a build declaring one fewer has one fewer). A save's
+                // reader has no slot but its order, so one listed twice reads the same as one more, and goes the same.
+                Note(LoadChange.Dropped, LoadItem.Reader, saved.Kind, saved.System);
+                continue;
+            }
+            _readerPlaces.Add((place, saved.Seen, saved.Kind)); // put back once the events are
         }
         foreach (var (system, kind, _) in _events.Readers)
         {
-            if (places[(system, SavedLayout.NameOf(kind))].Count > 0)
+            var key = (system, SavedLayout.NameOf(kind));
+            if (places[key].Count == 0)
+                continue;
+            if (!Matching)
                 return Unmatched(system);
+            // Decision 424: a reader the save holds none of starts at its stream's end, once the events are back.
+            _newReaders.Add((places[key].Dequeue(), key.Item2));
+            Note(LoadChange.New, LoadItem.Reader, key.Item2, system);
         }
         return null;
     }
@@ -745,30 +986,50 @@ internal sealed class SaveLoader
             return unread;
         _rows = new Entity[_header.Groups.Count][];
         _fitted = new bool[_header.Groups.Count];
+        _goneRows = new int[_header.Groups.Count];
         var relationships = new HashSet<ulong>(_relationships); // looked up only (D2)
         var instances = new Dictionary<Entity, (ulong First, ulong Second, int Size)[]>(); // looked up only (D2)
         var named = new bool[_names.Length]; // each name a row of one group at most
+        for (var g = 0; g < _rows.Length; g++)
+        {
+            var group = _header.Groups[g];
+            if (group.RowCells.Count == 0)
+                continue;
+            if (group.Kind == SaveGroupKind.Unit || group.Template != 0)
+                return SaveRefusal.HeaderCorrupt;
+            var rows = new Entity[group.Rows];
+            for (var r = 0; r < rows.Length; r++)
+            {
+                var place = -group.RowCells[r] - 1;
+                if (place < 0 || place >= _names.Length || named[place])
+                    return SaveRefusal.HeaderCorrupt;
+                named[place] = true;
+                if (_gone[place])
+                {
+                    if (group.Kind != SaveGroupKind.Plain)
+                        return SaveRefusal.HeaderCorrupt; // a template gone is refused by Names: only a plain one goes
+                    NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(group.RowCells[r]), null, (g, r));
+                    _goneRowOf[group.RowCells[r]] = (g, r);
+                    // Decision 381's note: an entity of the build gone (a stat's key, say) is dropped with what it held,
+                    // noted as gone by Names. Its row stays none: no column writes it, nothing fits it.
+                    _goneRows[g]++;
+                    continue;
+                }
+                if (KindOf(_names[place]) != group.Kind)
+                    return SaveRefusal.HeaderCorrupt;
+                rows[r] = _names[place];
+                _listed.Add(rows[r]);
+            }
+            _rows[g] = rows;
+        }
+        if (FitBuild(relationships) is { } unfit)
+            return unfit;
         var at = 0;
         for (var g = 0; g < _rows.Length; g++)
         {
             var group = _header.Groups[g];
             if (group.RowCells.Count > 0)
-            {
-                if (group.Kind == SaveGroupKind.Unit || group.Template != 0)
-                    return SaveRefusal.HeaderCorrupt;
-                var rows = new Entity[group.Rows];
-                for (var r = 0; r < rows.Length; r++)
-                {
-                    var place = -group.RowCells[r] - 1;
-                    if (place < 0 || place >= _names.Length || named[place] || KindOf(_names[place]) != group.Kind)
-                        return SaveRefusal.HeaderCorrupt;
-                    named[place] = true;
-                    rows[r] = _names[place];
-                    _listed.Add(rows[r]);
-                }
-                _rows[g] = rows;
                 continue;
-            }
             if (!group.Columns.AsValueEnumerable().Contains(idColumn))
                 return SaveRefusal.HeaderCorrupt;
             var own = ids.AsSpan(at, (int)group.Rows);
@@ -795,7 +1056,7 @@ internal sealed class SaveLoader
                         return refusal;
                     if (!instances.TryGetValue(template, out var instance))
                         instances.Add(template, instance = InstanceType(template));
-                    var (removed, added) = Changes(instance, wanted, adds, relationships);
+                    var (removed, added) = Changes(instance, wanted, adds, relationships, GivenOf(g));
                     if (removed.Length == 0 && added.Length == 0)
                     {
                         _world.Spawn(template, made, own); // in its template's table, where it stays: a plain spawn
@@ -806,8 +1067,9 @@ internal sealed class SaveLoader
                         GroupsShaped++;
                         break;
                     }
-                    // Refused as shaped, nothing spawned: a pair's chain is checked against build entities Shape hasn't
-                    // fitted yet, which it may shorten; or the template has children. Spawned, then moved, as before.
+                    // Refused as shaped, nothing spawned: a pair's chain is checked against a named row naming a unit,
+                    // which Shape fits once the units are made and may shorten; or the template has children. Spawned,
+                    // then moved, as before.
                     _world.Spawn(template, made, own);
                     _fitted[g] = true;
                     break;
@@ -900,6 +1162,8 @@ internal sealed class SaveLoader
         {
             foreach (var row in rows)
             {
+                if (row.IsNone)
+                    continue; // a row of an entity of the build gone (s5a)
                 lowest = Math.Min(lowest, Index(row));
                 highest = Math.Max(highest, Index(row));
             }
@@ -915,6 +1179,8 @@ internal sealed class SaveLoader
         {
             for (var r = 0; r < _rows[g].Length; r++)
             {
+                if (_rows[g][r].IsNone)
+                    continue;
                 var at = (int)(Index(_rows[g][r]) - lowest);
                 _groupOf[at] = g;
                 _rowOf[at] = r;
@@ -982,34 +1248,68 @@ internal sealed class SaveLoader
     private SaveRefusal? Shape()
     {
         var relationships = new HashSet<ulong>(_relationships); // looked up only (D2)
+        // #96: the named rows naming a unit first, which FitBuild left for the units to be made, then the groups of units
+        // spawned as their template gives and of plain entities: a unit's pair on a named row is checked against the
+        // chain the file gives it.
+        foreach (var named in (ReadOnlySpan<bool>)[true, false])
+        {
+            for (var g = 0; g < _rows.Length; g++)
+            {
+                var group = _header.Groups[g];
+                if (group.Kind == SaveGroupKind.Prefab)
+                    continue; // its [SharedState] values alone, set on it below
+                var due =
+                    group.RowCells.Count > 0
+                        ? named && NamesAUnit(group) // the others fitted before any unit was made (FitBuild)
+                        : !named && (group.Kind != SaveGroupKind.Unit || _fitted[g]); // a plain entity's, made bare
+                if (due && FitGroup(g, relationships) is { } refusal)
+                    return refusal;
+            }
+        }
+        return OneKindATable();
+    }
+
+    // #96: the build's own entities as the file has them before any unit spawns, so a unit's pair on one is checked
+    // against the chain play left it, not the one the build gave it: each named row whose group names no unit, which
+    // Shape fits once the units are made, and each entity of the build the file lists in no group.
+    private SaveRefusal? FitBuild(HashSet<ulong> relationships)
+    {
         for (var g = 0; g < _rows.Length; g++)
         {
             var group = _header.Groups[g];
-            if (group.Kind == SaveGroupKind.Prefab)
-                continue; // its [SharedState] values alone, set on it below
-            if (group.Kind == SaveGroupKind.Unit && !_fitted[g])
+            if (group.RowCells.Count == 0 || group.Kind == SaveGroupKind.Prefab || NamesAUnit(group))
                 continue;
-            if (Wanted(group, out var wanted, out var adds) is { } refusal)
+            if (FitGroup(g, relationships) is { } refusal)
                 return refusal;
-            // A unit's group is one table, spawned alike: its first row says them all. A named row is its own.
-            // A group of no row is still checked above: what it lists reaches the columns' holders.
-            var each = group.RowCells.Count > 0;
-            for (var r = 0; r < _rows[g].Length; r++)
-            {
-                if (r == 0 || each)
-                    Fit(_rows[g], each ? r : 0, each ? 1 : _rows[g].Length, wanted, adds, relationships);
-            }
         }
         // An entity of the build the file lists in no group held nothing saved: play took off all the build gave it, so a
         // load takes it off too. A prefab aside: only a [SharedState] is saved of one, play only sets it, and a prefab
-        // that has spawned can't lose a component.
+        // that has spawned can't lose a component. One the file doesn't name is new to the build, as the build made it.
         var none = new HashSet<(ulong, ulong)>(); // looked up only (D2)
         foreach (var (entity, _) in _save.Entities)
         {
-            if (!_listed.Contains(entity) && !_prefabs.Contains(entity))
+            if (!_listed.Contains(entity) && !_prefabs.Contains(entity) && !_new.Contains(entity))
                 Fit([entity], 0, 1, none, [], relationships);
         }
-        return OneKindATable();
+        return null;
+    }
+
+    // A group's rows given what it holds and nothing else of what a save says.
+    private SaveRefusal? FitGroup(int g, HashSet<ulong> relationships)
+    {
+        var group = _header.Groups[g];
+        if (Wanted(group, out var wanted, out var adds) is { } refusal)
+            return refusal;
+        // A unit's group is one table, spawned alike: its first row says them all. A named row is its own.
+        // A group of no row is still checked above: what it lists reaches the columns' holders.
+        var each = group.RowCells.Count > 0;
+        var given = GivenOf(g);
+        for (var r = 0; r < _rows[g].Length; r++)
+        {
+            if ((r == 0 || each) && !_rows[g][r].IsNone) // none: an entity of the build gone (s5a)
+                Fit(_rows[g], each ? r : 0, each ? 1 : _rows[g].Length, wanted, adds, relationships, given);
+        }
+        return null;
     }
 
     // Decision 392: a table's rows are one kind, which a capture asks. Shaped by what a file says, two named entities of
@@ -1047,19 +1347,26 @@ internal sealed class SaveLoader
         adds = [];
         foreach (var c in group.Columns)
         {
+            if (_dropped[c])
+                continue; // s5a: its component or its pair's target gone from the build
             var column = _header.Columns[c];
-            if (_layouts[column.Component].Kind != ComponentKind.State || !Target(column.Target, out var target))
+            var layout = _layouts[column.Component]!; // !: a column kept is of a component this sim has
+            if (layout.Kind != ComponentKind.State || !Target(column.Target, out var target))
                 return SaveRefusal.HeaderCorrupt;
             if (wanted.Add((_ids[column.Component], target.Id)))
-                adds.Add((_ids[column.Component], target.Id, _layouts[column.Component].Size));
+                adds.Add((_ids[column.Component], target.Id, layout.Size));
         }
         foreach (var tag in group.Tags)
         {
+            if (_tags[tag] == 0)
+                continue; // s5a: a tag gone from the build
             if (wanted.Add((_tags[tag], 0)))
                 adds.Add((_tags[tag], 0, 0));
         }
         foreach (var (relationship, cell) in group.Relationships)
         {
+            if (_relationships[relationship] == 0 || Gone(cell))
+                continue; // s5a: a relationship, or the entity of the build its pair is on, gone
             if (!Target(cell, out var target) || target.IsNone)
                 return SaveRefusal.HeaderCorrupt;
             if (wanted.Add((_relationships[relationship], target.Id)))
@@ -1096,12 +1403,15 @@ internal sealed class SaveLoader
     }
 
     // What rows holding `type` lose and are given so they hold exactly what's wanted of what a save says: each id they
-    // hold of a [State], a tag or a relationship's pair that isn't wanted, and each of `adds` they don't hold.
+    // hold of a [State], a tag or a relationship's pair that isn't wanted, and each of `adds` they don't hold. A unit
+    // group of a matching load goes by what its template gave at the save too (decision 423): what the template gives
+    // anew stays, and what it no longer gives isn't added.
     private (ulong[] Removed, (ulong First, ulong Second, int Size)[] Added) Changes(
         ReadOnlySpan<(ulong First, ulong Second, int Size)> type,
         HashSet<(ulong, ulong)> wanted,
         List<(ulong First, ulong Second, int Size)> adds,
-        HashSet<ulong> relationships
+        HashSet<ulong> relationships,
+        Given? given = null
     )
     {
         var held = new HashSet<(ulong, ulong)>(); // looked up only (D2)
@@ -1114,10 +1424,28 @@ internal sealed class SaveLoader
                 kind == ComponentKind.State
                 || (kind == ComponentKind.Tag && second == 0)
                 || (kind is null && relationships.Contains(first));
-            if (saved && !wanted.Contains((first, second)))
-                removed.Add(_world.PairOf(first, second));
+            // s5a: what the file can't say, of a component or on an entity new to the build, stays as the build gives it
+            // (decision 397): a stat added to the data, say.
+            if (!saved || wanted.Contains((first, second)) || !Described(first, second))
+                continue;
+            if (given is null || given.Gave.Contains((first, second)))
+                removed.Add(_world.PairOf(first, second)); // lost in play
+            else
+                NoteGiven(LoadChange.New, first, second, given); // new to its template: as the spawn gave it
         }
-        return ([.. removed], [.. adds.AsValueEnumerable().Where(a => !held.Contains((a.First, a.Second)))]);
+        var added = new List<(ulong First, ulong Second, int Size)>();
+        foreach (var add in adds)
+        {
+            if (held.Contains((add.First, add.Second)))
+                continue;
+            if (given is not null && given.Gave.Contains((add.First, add.Second)))
+                NoteGiven(LoadChange.Dropped, add.First, add.Second, given); // its template no longer gives it
+            else
+                added.Add(add); // gained in play
+        }
+        if (given is not null)
+            _givenDone[given.Group] = true;
+        return ([.. removed], [.. added]);
     }
 
     // As a list of ids, a pair's made by the world.
@@ -1136,10 +1464,11 @@ internal sealed class SaveLoader
         int count,
         HashSet<(ulong, ulong)> wanted,
         List<(ulong First, ulong Second, int Size)> adds,
-        HashSet<ulong> relationships
+        HashSet<ulong> relationships,
+        Given? given = null
     )
     {
-        var (removed, added) = Changes(_world.TypeOf(rows[from]), wanted, adds, relationships);
+        var (removed, added) = Changes(_world.TypeOf(rows[from]), wanted, adds, relationships, given);
         if (removed.Length == 0 && added.Length == 0)
             return;
         var zeros = Array.Empty<byte>();
@@ -1182,11 +1511,16 @@ internal sealed class SaveLoader
                 }
             }
         }
-        foreach (var column in _header.Columns)
+        for (var c = 0; c < _header.Columns.Count; c++)
         {
-            if (!column.Sparse)
+            var column = _header.Columns[c];
+            if (column.Sparse && _layouts[column.Component] is null && NoteSparseDropped(c) is { } unread)
+                return unread;
+            if (!column.Sparse || _dropped[c])
                 continue;
-            var size = _layouts[column.Component].Size;
+            var size = _header.Components[column.Component].Size; // the file's row: the build's, unless matched (s5a)
+            var map = _maps[column.Component];
+            var built = map is null ? [] : new byte[map.BuildSize];
             var rows = new SaveSparseRows(_file, column);
             foreach (var block in column.Values)
             {
@@ -1196,18 +1530,64 @@ internal sealed class SaveLoader
                 {
                     if (!rows.TryNext(out var targetCell, out var holderCell))
                         return rows.Refusal;
+                    if (Gone(targetCell) || Gone(holderCell))
+                    {
+                        // s5a: on or held by an entity the build no longer makes (a stack's source), noted as gone.
+                        var gone = FileName(Gone(targetCell) ? targetCell : holderCell);
+                        _ = Resolve(holderCell, out var held, out _);
+                        NoteRow(LoadChange.Dropped, LoadItem.Name, gone, null, RowOf(holderCell, held));
+                        continue;
+                    }
                     if (
                         !Resolve(holderCell, out var holder, out var dead)
                         || dead
                         || !Target(targetCell, out var target)
-                        || !Converted(column.Component, values.AsSpan(at, size))
                     )
                     {
                         return SaveRefusal.BlockCorrupt;
                     }
-                    _world.SetBytes(holder, _ids[column.Component], target.Id, values.AsSpan(at, size));
+                    var value = values.AsSpan(at, size);
+                    var whose = Matching ? RowOf(holderCell, holder) : default; // a matching load's counts
+                    if (map is not null)
+                    {
+                        built.AsSpan().Clear(); // a field the file doesn't hold: 0, there being no template's (decision 397)
+                        if (Convert(map, value, built, FileGaugeOf(target), whose, out _) is { } unconverted)
+                            return unconverted;
+                        value = built;
+                    }
+                    else if (Converted(column.Component, value, whose) is { } unconverted)
+                    {
+                        return unconverted;
+                    }
+                    _world.SetBytes(holder, _ids[column.Component], target.Id, value);
                 }
             }
+        }
+        return null;
+    }
+
+    // Decision 424: a sparse column of a component the build lacks, each holder counted once.
+    private SaveRefusal? NoteSparseDropped(int c)
+    {
+        var column = _header.Columns[c];
+        var rows = new SaveSparseRows(_file, column);
+        for (var v = 0L; v < column.Rows; v++)
+        {
+            if (!rows.TryNext(out var targetCell, out var holderCell))
+                return rows.Refusal;
+            // As a kept value's cells are checked: a holder alive, a target alive or none.
+            var holder = Entity.None;
+            if (!Gone(holderCell) && (!Resolve(holderCell, out holder, out var dead) || dead))
+                return SaveRefusal.BlockCorrupt;
+            if (!Gone(targetCell) && !Target(targetCell, out _))
+                return SaveRefusal.BlockCorrupt;
+            NoteRow(
+                LoadChange.Dropped,
+                LoadItem.Component,
+                _header.Components[column.Component].Name,
+                null,
+                RowOf(holderCell, holder)
+            );
         }
         return null;
     }
@@ -1224,16 +1604,30 @@ internal sealed class SaveLoader
         );
     }
 
-    // An Entity field's cells as this sim's handles (decision 392), in place: false for a cell naming nothing.
-    private bool Converted(int component, Span<byte> row)
+    // An Entity field's cells as this sim's handles (decision 392), in place: null, or why a cell can't say one. `whose`
+    // is the unit, value or event the row is, for a matching load's counts.
+    private SaveRefusal? Converted(int component, Span<byte> row, (int, long) whose)
     {
         foreach (var offset in _entityFields[component])
         {
-            if (!Resolve(BinaryPrimitives.ReadInt64LittleEndian(row[offset..]), out var entity, out _))
-                return false;
+            if (EntityOf(BinaryPrimitives.ReadInt64LittleEndian(row[offset..]), whose, out var entity) is { } refusal)
+                return refusal;
             BinaryPrimitives.WriteUInt64LittleEndian(row[offset..], entity.Id);
         }
-        return true;
+        return null;
+    }
+
+    // The entity an Entity field's cell says: BlockCorrupt for one naming nothing of the file's. One naming an entity of
+    // the build gone since (s5a) reads as a dead reference (decisions 400 and 424), noted.
+    private SaveRefusal? EntityOf(long cell, (int, long) whose, out Entity entity)
+    {
+        if (Gone(cell))
+        {
+            entity = _goneDead[-cell - 1];
+            NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(cell), null, whose);
+            return null;
+        }
+        return Resolve(cell, out entity, out _) ? null : SaveRefusal.BlockCorrupt;
     }
 
     // Step 6 of #83: every table's column block by block, so one past 2 GB needs no single span; a prefab's
@@ -1243,7 +1637,7 @@ internal sealed class SaveLoader
         for (var c = 0; c < _header.Columns.Count; c++)
         {
             var column = _header.Columns[c];
-            if (column.Sparse)
+            if (column.Sparse || _dropped[c])
                 continue;
             if (!Target(column.Target, out var target))
                 return SaveRefusal.HeaderCorrupt;
@@ -1251,7 +1645,7 @@ internal sealed class SaveLoader
             // table: a [SharedState] is a prefab group's alone. A prefab listing a [State] is in no query, so its rows go
             // unwritten, which TableColumn's count refuses.
             var refusal =
-                _layouts[column.Component].Kind == ComponentKind.SharedState
+                _layouts[column.Component]!.Kind == ComponentKind.SharedState // !: a column kept is of a component this sim has
                     ? SharedColumn(c, target)
                     : TableColumn(c, target);
             if (refusal is not null)
@@ -1263,7 +1657,9 @@ internal sealed class SaveLoader
     private SaveRefusal? SharedColumn(int c, Entity target)
     {
         var column = _header.Columns[c];
-        var size = _layouts[column.Component].Size;
+        var size = _header.Components[column.Component].Size; // the file's row: the build's, unless matched (s5a)
+        var map = _maps[column.Component];
+        var built = map is null ? [] : new byte[map.BuildSize];
         var next = 0;
         foreach (var block in column.Blocks)
         {
@@ -1271,9 +1667,23 @@ internal sealed class SaveLoader
                 return refusal;
             for (var at = 0; at < rows.Length; at += size, next++)
             {
-                if (!Converted(column.Component, rows.AsSpan(at, size)))
-                    return SaveRefusal.BlockCorrupt;
-                _world.SetBytes(_rows[_holding[c][next]][0], _ids[column.Component], target.Id, rows.AsSpan(at, size));
+                var prefab = _rows[_holding[c][next]][0];
+                var value = rows.AsSpan(at, size);
+                var whose = (_holding[c][next], 0L);
+                if (map is not null)
+                {
+                    // A field the file doesn't hold keeps what the build gave the prefab (decision 397).
+                    if (!_world.TryGetBytes(prefab, _ids[column.Component], target.Id, built))
+                        built.AsSpan().Clear();
+                    if (Convert(map, value, built, FileGaugeOf(target), whose, out _) is { } unconverted)
+                        return unconverted;
+                    value = built;
+                }
+                else if (Converted(column.Component, value, whose) is { } unconverted)
+                {
+                    return unconverted;
+                }
+                _world.SetBytes(prefab, _ids[column.Component], target.Id, value);
             }
         }
         return null;
@@ -1285,7 +1695,10 @@ internal sealed class SaveLoader
     private SaveRefusal? TableColumn(int c, Entity target)
     {
         var column = _header.Columns[c];
-        var size = _layouts[column.Component].Size;
+        var size = _header.Components[column.Component].Size; // the file's row
+        var map = _maps[column.Component]; // s5a: null when the file's rows are this sim's, as they are on the same build
+        var built = map?.BuildSize ?? size; // the chunk's row
+        var gauge = map is null ? -1 : FileGaugeOf(target);
         var straight = _entityFields[column.Component].Length == 0;
         var start = new long[_header.Groups.Count]; // each group's first row in the column, -1 for one not holding it
         start.AsSpan().Fill(-1);
@@ -1307,6 +1720,13 @@ internal sealed class SaveLoader
                 for (var i = 0; i < entities.Length; )
                 {
                     var row = RowOf(entities[i], start);
+                    if (row < 0 && (_new.Contains(entities[i]) || KeptGiven(entities[i], column.Component, target)))
+                    {
+                        // s5a: an entity new to the build (a new template's companion), or a unit whose template gives
+                        // the column anew (decision 423), holds what the build gave it.
+                        i++;
+                        continue;
+                    }
                     if (row < 0)
                         return SaveRefusal.HeaderCorrupt; // a row in no group the file lists with it: a game's, say
                     var run = 1;
@@ -1331,13 +1751,37 @@ internal sealed class SaveLoader
                     var from = Math.Max(row, first);
                     var to = Math.Min(row + length, end);
                     var source = bytes.AsSpan((int)(from - first) * size, (int)(to - from) * size);
-                    var into = set.WritableBytes(chunk, 0, size)
-                        .Slice((offset + (int)(from - row)) * size, source.Length);
-                    source.CopyTo(into);
-                    for (var r = 0; !straight && r < into.Length; r += size)
+                    var into = set.WritableBytes(chunk, 0, built)
+                        .Slice((offset + (int)(from - row)) * built, (int)(to - from) * built);
+                    if (map is not null)
                     {
-                        if (!Converted(column.Component, into.Slice(r, size)))
-                            return SaveRefusal.BlockCorrupt;
+                        // Field by field, onto what the spawn gave: a field the file doesn't hold keeps it (decision 397).
+                        var entities = set.Entities(chunk);
+                        for (var r = 0; r < to - from; r++)
+                        {
+                            var each = Convert(
+                                map,
+                                source.Slice(r * size, size),
+                                into.Slice(r * built, built),
+                                gauge,
+                                PlaceOf(entities[offset + (int)(from - row) + r]),
+                                out _
+                            );
+                            if (each is not null)
+                                return each;
+                        }
+                    }
+                    else
+                    {
+                        source.CopyTo(into);
+                        var entities = set.Entities(chunk);
+                        for (var r = 0; !straight && r < into.Length; r += size)
+                        {
+                            // The unit it is, for a matching load's counts: looked up only when one may be noted.
+                            var whose = Matching ? PlaceOf(entities[offset + (int)(from - row) + (r / size)]) : default;
+                            if (Converted(column.Component, into.Slice(r, size), whose) is { } unconverted)
+                                return unconverted;
+                        }
                     }
                     written += to - from;
                     if (row + length > end)
@@ -1345,7 +1789,10 @@ internal sealed class SaveLoader
                 }
                 first = end;
             }
-            return written == column.Rows ? null : SaveRefusal.HeaderCorrupt; // a holder its group's rows don't reach
+            // A holder its group's rows don't reach is a forged header; a row of an entity of the build gone, dropped (s5a).
+            // And the rows of a group whose template no longer gives it (decision 423).
+            var gone = _holding[c].AsValueEnumerable().Sum(g => (long)_goneRows[g]) + _skipped[c];
+            return written + gone == column.Rows ? null : SaveRefusal.HeaderCorrupt;
         }
         finally
         {
@@ -1374,39 +1821,83 @@ internal sealed class SaveLoader
         foreach (var entry in _header.Events)
         {
             var layout = _header.EventKinds[entry.Kind];
-            if (!kinds.TryGetValue(layout.Name, out var events) || !met.Add(layout.Name))
+            if (!kinds.TryGetValue(layout.Name, out var events))
+            {
+                if (!Matching || !met.Add(layout.Name))
+                    return SaveRefusal.HeaderCorrupt;
+                Note(LoadChange.Dropped, LoadItem.EventKind, layout.Name); // its readers' systems are gone with it
+                continue;
+            }
+            if (!met.Add(layout.Name))
                 return SaveRefusal.HeaderCorrupt;
             var here = _world.SavedEventOf(events.Kind)!; // !: as above
-            if (!Alike(layout, here) || entry.First > long.MaxValue - entry.Rows)
+            RowMap? map = null;
+            if (Matching)
+            {
+                if (Changed(layout, here) is { } changed)
+                    return changed;
+                map = MapOf(layout, here);
+                if (_twice)
+                    return SaveRefusal.HeaderCorrupt;
+            }
+            else if (!Alike(layout, here))
+            {
                 return SaveRefusal.HeaderCorrupt;
-            if (entry.Rows * layout.Size > Array.MaxLength)
-                return SaveRefusal.TooLarge; // more than a stream holds, whatever the machine
+            }
+            if (entry.First > long.MaxValue - entry.Rows)
+                return SaveRefusal.HeaderCorrupt;
+            if (entry.Rows * Math.Max(layout.Size, map?.BuildSize ?? 0) > Array.MaxLength)
+                return SaveRefusal.TooLarge; // more than a stream holds, whatever the machine, as the file's or this sim's
             var rows = new byte[entry.Rows * layout.Size];
             if (_file.ReadRows(entry.Blocks, rows) is { } refusal)
                 return refusal;
+            if (map is not null)
+            {
+                var (kept, thisTick, unconverted) = Remapped(map, entry, layout.Name, rows);
+                if (unconverted is not null)
+                    return unconverted;
+                events.Restore(entry.First, thisTick, kept);
+                continue;
+            }
             var fields = EntityFields(here);
             for (var at = 0; at < rows.Length; at += layout.Size)
             {
                 foreach (var offset in fields)
                 {
                     var row = rows.AsSpan(at, layout.Size);
-                    if (!Resolve(BinaryPrimitives.ReadInt64LittleEndian(row[offset..]), out var entity, out _))
-                        return SaveRefusal.BlockCorrupt;
+                    var cell = BinaryPrimitives.ReadInt64LittleEndian(row[offset..]);
+                    var whose = Matching ? EventRow(entry.Kind, at / layout.Size) : default; // a matching load's counts
+                    if (EntityOf(cell, whose, out var entity) is { } unnamed)
+                        return unnamed;
                     BinaryPrimitives.WriteUInt64LittleEndian(row[offset..], entity.Id);
                 }
             }
             events.Restore(entry.First, (int)entry.ThisTick, rows);
+        }
+        if (Matching)
+        {
+            foreach (var events in _events.Saved)
+            {
+                var name = _world.SavedEventOf(events.Kind)!.Name; // !: as above
+                if (!met.Contains(name))
+                    Note(LoadChange.New, LoadItem.EventKind, name); // its stream empty, as a new sim's
+            }
+            return null;
         }
         return met.Count == kinds.Count ? null : SaveRefusal.HeaderCorrupt;
     }
 
     private SaveRefusal? ReaderPlaces()
     {
-        foreach (var (place, seen) in _readerPlaces)
+        foreach (var (place, seen, kind) in _readerPlaces)
         {
-            if (!place.Restore(seen))
+            // s5a: events dropped before where it was are no longer there to have been read.
+            if (!place.Restore(seen - DroppedBefore(kind, seen)))
                 return SaveRefusal.HeaderCorrupt; // past its stream's last event, or a reader of passes not at it (#88)
         }
+        if (!NewReadersAtTheEnd())
+            throw new InvalidOperationException("A reader restored at its stream's end refused it: Loum's to fix.");
+        Counted();
         return null;
     }
 }

@@ -90,6 +90,58 @@ public sealed class SaveSchemaTests
         Assert.Empty(SaveKit.RoundTrip(sim, GameDataFileTests.Data, AddSystems));
     }
 
+    // A note of the report, whatever it counts.
+    private static void Noted(SimLoad load, LoadNote note) =>
+        Assert.Contains(load.Report, n => (n with { Count = 0 }) == note);
+
+    // On the sim's thread: an await would come back on another, which the sim refuses.
+    private static void Write(SaveData capture, string path) => capture.WriteAsync(path).GetAwaiter().GetResult();
+
+    [Fact]
+    public void A_save_of_the_real_data_loads_across_a_zone_inserted_and_ticks_on()
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-save-");
+        try
+        {
+            var saved = Path.Combine(folder.FullName, "a.sav");
+            using (var sim = Played(threads: 1, ticks: 600))
+            using (var capture = sim.Capture())
+                Write(capture, saved);
+            // A zone inside dissatisfied: every later zone and trait at another place, a bit and a key new.
+            const string Neutral = "            neutral: { from: 40,";
+            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            Assert.Contains(Neutral, text, StringComparison.Ordinal);
+            var data = Directory.CreateDirectory(Path.Combine(folder.FullName, "data"));
+            File.WriteAllText(
+                Path.Combine(data.FullName, "GD.yaml"),
+                text.Replace(
+                    Neutral,
+                    "            upset: { from: 25, look: { name: Upset, description: \"\" } }\n" + Neutral,
+                    StringComparison.Ordinal
+                )
+            );
+            var edited = GameData.LoadFolder(
+                data.FullName,
+                LoumGame.Definition,
+                Path.Combine(GameDataFileTests.Root, "Messy", "Art")
+            );
+            Assert.True(edited.Data is not null, string.Join("\n", edited.Diagnostics));
+
+            var load = Sim.Load(saved, edited.Data, SaveCheck.Tolerant, AddSystems);
+
+            using var loaded =
+                load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+            Noted(load, new LoadNote(LoadChange.New, LoadItem.Zone, "traits.upset", "traits.happiness.value"));
+            for (var tick = 0; tick < 100; tick++)
+                loaded.Step();
+            Assert.Equal(700, loaded.Tick);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void No_two_names_of_the_real_data_read_alike()
     {

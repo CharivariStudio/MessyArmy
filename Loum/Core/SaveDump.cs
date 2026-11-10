@@ -197,6 +197,17 @@ internal static class SaveDump
                 foreach (var (relationship, target) in group.Relationships)
                     Line($"    {_h.Relationships[relationship]} of {CellText(target)}");
             }
+            Line($"templates {_h.Templates.Count}"); // decision 423: what each gave its units
+            foreach (var template in _h.Templates)
+            {
+                Line($"  {CellText(template.Template)}");
+                foreach (var (component, target) in template.Columns)
+                    Line($"    {_h.Components[component].Name}{(target == 0 ? "" : $" of {CellText(target)}")}");
+                foreach (var tag in template.Tags)
+                    Line($"    tag {_h.Tags[tag]}");
+                foreach (var (relationship, target) in template.Relationships)
+                    Line($"    {_h.Relationships[relationship]} of {CellText(target)}");
+            }
         }
 
         private SaveRefusal? Columns()

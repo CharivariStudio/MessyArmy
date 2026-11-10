@@ -289,7 +289,7 @@ public enum SavedKind
     /// <summary>A <c>GaugeRef</c>: a gauge among the data's (decision 398), its place plus one, 0 for none.</summary>
     Gauge,
 
-    /// <summary>A <c>ZoneRef</c>: a zone in its gauge, its place plus one, 0 for none; its gauge is the struct's <see cref="Gauge"/> field, or else the pair's target (decision 398).</summary>
+    /// <summary>A <c>ZoneRef</c>: a zone in its gauge, its place plus one, 0 for none; its gauge is the struct's <see cref="Gauge"/> field, or else the pair's target (decision 398), which a capture refuses to be anything but a gauge.</summary>
     Zone,
 
     /// <summary>An <c>EffectRef</c>: an effect among the data's, its place plus one, 0 for none, a name in the header saying which line it is (decision 398).</summary>

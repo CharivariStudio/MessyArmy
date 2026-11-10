@@ -223,36 +223,54 @@ public sealed partial class SaveFileTests
         TickAlike(sim, loaded, 40);
     }
 
+    // A build giving the den's companion a chain of the most links there may be, which the file doesn't hold: a cub's pair
+    // on it is one too many until the load takes the den's off.
+    private static void GiveDenAChain(Sim sim)
+    {
+        // Prefabs, each based on the one before: links a chain counts, in no table a save walks.
+        var above = sim.World.CreatePrefab("chain::p0");
+        for (var i = 1; i < Loum.Interop.Native.MaxChain; i++)
+            above = sim.World.CreatePrefab($"chain::p{i}", above);
+        sim.World.Add(sim.Content.CompanionOf(Data.Find<PlaceEntry>("den")), Clan(sim), above);
+    }
+
+    // #96: the build's own entities are fitted before any unit spawns, so the cub's pair meets the den as the file has it.
     [Fact]
-    public void A_group_whose_pair_a_build_chain_makes_too_long_is_spawned_then_moved_as_before()
+    public void A_group_whose_pair_a_build_chain_makes_too_long_is_spawned_shaped_once_the_den_is_fitted()
     {
         using var sim = Beasts.New(Data);
         var den = Data.Find<PlaceEntry>("den");
         sim.World.Add<Asleep>(sim.Content.CompanionOf(den)); // so the save lists it, in a group of its own
         sim.World.Add(Cub(sim, 3), Clan(sim), sim.Content.CompanionOf(den)); // a pair its template doesn't give
         _ = Bytes(sim);
-        // Its named rows first, so Shape fits the den before the cub: the order in which spawning then moving loads it.
-        Loum.TestSupport.SaveReversal.Write(InFolder("a.sav"), InFolder("reversed.sav"), Data, AddSystems);
         var groups = SaveLoader.GroupsShaped;
         var moved = SaveLoader.RowsMoved;
 
-        // A build giving the den's companion a chain of the most links there may be, which the file doesn't hold: a
-        // cub's pair on it is one too many until Shape takes the den's off, so a shaped spawn of that cub is refused.
-        using var loaded = Loaded(
-            "reversed.sav",
-            before: s =>
-            {
-                // Prefabs, each based on the one before: links a chain counts, in no table a save walks.
-                var above = s.World.CreatePrefab("chain::p0");
-                for (var i = 1; i < Loum.Interop.Native.MaxChain; i++)
-                    above = s.World.CreatePrefab($"chain::p{i}", above);
-                s.World.Add(s.Content.CompanionOf(den), Clan(s), above);
-            }
-        );
+        using var loaded = Loaded(before: GiveDenAChain);
+
+        Assert.Equal(groups + 1, SaveLoader.GroupsShaped); // the cub's, shaped...
+        Assert.Equal(moved + 1, SaveLoader.RowsMoved); // ...and only the den moved, its link taken off first
+        Assert.True(loaded.World.Has(Cub(loaded, 3), Clan(loaded), loaded.Content.CompanionOf(den)));
+        Assert.Equal(sim.Checksum(), loaded.Checksum());
+    }
+
+    [Fact]
+    public void A_group_whose_pair_a_named_row_naming_a_unit_makes_too_long_is_spawned_then_moved_as_before()
+    {
+        using var sim = Beasts.New(Data);
+        var den = Data.Find<PlaceEntry>("den");
+        sim.World.Set(sim.Content.CompanionOf(den), Cub(sim, 5), new Odds { Count = 1 }); // fitted once the units are
+        sim.World.Add(Cub(sim, 3), Clan(sim), sim.Content.CompanionOf(den)); // a pair its template doesn't give
+        _ = Bytes(sim);
+        var groups = SaveLoader.GroupsShaped;
+        var moved = SaveLoader.RowsMoved;
+
+        using var loaded = Loaded(before: GiveDenAChain);
 
         Assert.Equal(groups, SaveLoader.GroupsShaped); // refused shaped...
-        Assert.Equal(moved + 2, SaveLoader.RowsMoved); // ...so spawned, then moved; and the den, its link taken off
+        Assert.Equal(moved + 2, SaveLoader.RowsMoved); // ...so spawned, then moved, after the den, its link taken off
         Assert.True(loaded.World.Has(Cub(loaded, 3), Clan(loaded), loaded.Content.CompanionOf(den)));
+        Assert.Equal(1, loaded.World.Get<Odds>(loaded.Content.CompanionOf(den), Cub(loaded, 5)).Count);
         Assert.Equal(sim.Checksum(), loaded.Checksum());
     }
 

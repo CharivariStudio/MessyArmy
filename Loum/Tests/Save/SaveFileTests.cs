@@ -1966,17 +1966,20 @@ public sealed partial class SaveFileTests : IDisposable
     }
 
     [Fact]
-    public void A_newer_format_is_refused_as_that_and_one_before_the_first_as_corrupt()
+    public void A_newer_format_is_refused_as_that_an_older_as_that_and_one_before_the_first_as_corrupt()
     {
         using var sim = Beasts.New(Data);
         var bytes = Bytes(sim);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), SaveFormat.Version + 1);
         File.WriteAllBytes(InFolder("newer.sav"), bytes);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), SaveFormat.Version - 1);
         File.WriteAllBytes(InFolder("older.sav"), bytes);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), 0);
+        File.WriteAllBytes(InFolder("before.sav"), bytes);
 
         Assert.Equal(SaveRefusal.NewerFormat, SaveInfo.Read(InFolder("newer.sav")).Refusal);
-        Assert.Equal(SaveRefusal.HeaderCorrupt, SaveInfo.Read(InFolder("older.sav")).Refusal);
+        Assert.Equal(SaveRefusal.OlderFormat, SaveInfo.Read(InFolder("older.sav")).Refusal);
+        Assert.Equal(SaveRefusal.HeaderCorrupt, SaveInfo.Read(InFolder("before.sav")).Refusal);
     }
 
     [Fact]
@@ -2777,7 +2780,7 @@ public sealed partial class SaveFileTests : IDisposable
 
         var dump = Dump(InFolder("a.sav"));
 
-        Assert.Contains("save format 1", dump, StringComparison.Ordinal);
+        Assert.Contains("save format 2", dump, StringComparison.Ordinal);
         Assert.Contains("tick 82", dump, StringComparison.Ordinal);
         Assert.Contains("column Loum::TestGame::Nest: 8 rows", dump, StringComparison.Ordinal);
         Assert.Contains("unit 1: Home=places.den Mate=none Eggs=", dump, StringComparison.Ordinal);
@@ -2800,7 +2803,7 @@ public sealed partial class SaveFileTests : IDisposable
         Assert.Contains("tick 5", info.ToString(), StringComparison.Ordinal);
         using var dump = new StringWriter();
         Assert.Equal(0, SaveCommand.Run(["dump", InFolder("a.sav")], dump, TextWriter.Null));
-        Assert.Contains("save format 1", dump.ToString(), StringComparison.Ordinal);
+        Assert.Contains("save format 2", dump.ToString(), StringComparison.Ordinal);
         using var notInfo = new StringWriter();
         Assert.Equal(1, SaveCommand.Run(["info", InFolder("not.sav")], notInfo, TextWriter.Null));
         Assert.Contains("NotASave", notInfo.ToString(), StringComparison.Ordinal);

@@ -437,6 +437,7 @@ public sealed partial class Sim : IDisposable
             Readers = readers,
             Events = events,
             Groups = walk.Groups,
+            Templates = walk.Templates,
             Columns = [],
         };
         return new SaveDraft(

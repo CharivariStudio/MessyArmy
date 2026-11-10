@@ -18,6 +18,15 @@ internal sealed partial class SimContent
     // How a field repeated for each stat names the stat in `SavedField.Name`, no key of the data being there.
     internal const string StatHole = "<stat>";
 
+    /// <summary>What a template's prefab's saved name starts with, before its entry's key: what tells a load across a data edit a template gone (decision 381) from any other entity of the build gone.</summary>
+    internal const string PrefabWord = "prefab ";
+
+    /// <summary>What a template's companion's saved name starts with, before its entry's key, as <see cref="PrefabWord"/>.</summary>
+    internal const string CompanionWord = "companion ";
+
+    /// <summary>What a gauge's saved name starts with, before its stat's key: what a load notes a gauge gone by.</summary>
+    internal const string GaugeWord = "gauge ";
+
     private ulong? _contentHash; // the dump is taken once, on the first save
 
     // A block by the data's own places, not by how its path reads: what tells twins from a collision.
@@ -377,8 +386,8 @@ internal sealed partial class SimContent
             for (var i = 0; i < table.Keys.Count; i++)
             {
                 var entry = _names.Entry(type, i);
-                entities.Add((_prefabs[type][i], new SavedTextBuilder().Text("prefab ").Key(entry).Build()));
-                entities.Add((_companions[type][i], new SavedTextBuilder().Text("companion ").Key(entry).Build()));
+                entities.Add((_prefabs[type][i], new SavedTextBuilder().Text(PrefabWord).Key(entry).Build()));
+                entities.Add((_companions[type][i], new SavedTextBuilder().Text(CompanionWord).Key(entry).Build()));
             }
         }
         foreach (var trait in _data.TraitShapes)
@@ -392,7 +401,7 @@ internal sealed partial class SimContent
         for (var g = 0; g < GaugeInfos.Count; g++)
         {
             var stat = _names.Stat(_data.GaugeStat(g));
-            entities.Add((GaugeInfos[g].Gauge, new SavedTextBuilder().Text("gauge ").Key(stat).Build()));
+            entities.Add((GaugeInfos[g].Gauge, new SavedTextBuilder().Text(GaugeWord).Key(stat).Build()));
         }
         entities.AddRange(Hooks?.SourceNames ?? []);
         return entities;

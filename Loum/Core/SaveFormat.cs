@@ -43,7 +43,10 @@ public enum SaveRefusal
     /// <summary>A load's: another build wrote it (decision 376), Loum's or the game's assembly at another version.</summary>
     OtherBuild,
 
-    /// <summary>A load's: it was played on other data (decision 376), its content hash another.</summary>
+    /// <summary>
+    /// A load's: it was played on other data (decision 376), its content hash another, which a strict load refuses. A
+    /// matching load refuses it only for what nothing decides yet how to match, <see cref="SimLoad.Subject"/> naming it.
+    /// </summary>
     OtherData,
 
     /// <summary>
@@ -54,6 +57,26 @@ public enum SaveRefusal
 
     /// <summary>A load's (decision 407): the sim it built doesn't give the checksum the file says, though the file is whole.</summary>
     ValuesMismatch,
+
+    /// <summary>
+    /// A matching load's (decision 381): a template the save holds is gone from the data, and no renames log says what it
+    /// became; <see cref="SimLoad.Subject"/> names its key, which carries its owner.
+    /// </summary>
+    TemplateRemoved,
+
+    /// <summary>
+    /// A matching load's (decision 421): a saved component or event kind changed what its values mean, which only a
+    /// migration reads. <see cref="SimLoad.Subject"/> names it; <see cref="SimLoad.Field"/> names the field whose kind
+    /// changed, null when its version did; <see cref="SimLoad.Saved"/> and <see cref="SimLoad.Built"/> say both versions,
+    /// both kinds, or both marks.
+    /// </summary>
+    ComponentChanged,
+
+    /// <summary>
+    /// The file was written in an earlier format than this build reads, as <see cref="NewerFormat"/> is a later one:
+    /// before a first release, an older save is simply refused (decisions 390 and 423).
+    /// </summary>
+    OlderFormat,
 }
 
 /// <summary>What a save's group of rows is (decisions 392 and 394).</summary>
@@ -115,6 +138,21 @@ internal sealed record SaveGroupEntry(
     long Rows,
     IReadOnlyList<long> RowCells,
     IReadOnlyList<int> Columns
+);
+
+/// <summary>
+/// What a template gave its units at the save (decision 423): the ids a spawn of it held then that a save says, so a load
+/// on edited data tells what play took off a unit from what the template no longer gives, or gives anew.
+/// </summary>
+/// <param name="Template">Its prefab as a cell.</param>
+/// <param name="Columns">Its [State] components, each a place among the header's and its pair's target as a cell, 0 for none; ascending.</param>
+/// <param name="Tags">Its tags, as places among the header's, ascending.</param>
+/// <param name="Relationships">Its named relationships' pairs, each a place among the header's and its target as a cell, ascending.</param>
+internal sealed record SaveTemplateEntry(
+    long Template,
+    IReadOnlyList<(int Component, long Target)> Columns,
+    IReadOnlyList<int> Tags,
+    IReadOnlyList<(int Relationship, long Target)> Relationships
 );
 
 /// <summary>One kind's events (decision 162).</summary>
@@ -220,6 +258,9 @@ internal sealed record SaveHeader
     /// <summary>Its groups of rows.</summary>
     public required IReadOnlyList<SaveGroupEntry> Groups { get; init; }
 
+    /// <summary>What each template its units come from gave them at the save (decision 423), in its groups' order.</summary>
+    public required IReadOnlyList<SaveTemplateEntry> Templates { get; init; }
+
     /// <summary>Its columns.</summary>
     public required IReadOnlyList<SaveColumnEntry> Columns { get; init; }
 }
@@ -310,8 +351,11 @@ internal sealed class SaveCorruptException : Exception
 /// </summary>
 internal static class SaveFormat
 {
-    /// <summary>The file format this build writes. It stays 1 until a first release (decision 390).</summary>
-    public const int Version = 1;
+    /// <summary>
+    /// The file format this build writes. Before a first release (decision 390) a file of another is simply refused:
+    /// 2 added what each template gave (decision 423).
+    /// </summary>
+    public const int Version = 2;
 
     /// <summary>What Blosc2 was told, as <c>loum_save.h</c> fixes it, named so it can change (decision 385).</summary>
     public const string Compression = "blosc2 zstd 1 bitshuffle";
@@ -506,6 +550,30 @@ internal static class SaveFormat
         );
         WriteGroups(w, header.Groups);
         w.List(
+            header.Templates,
+            t =>
+            {
+                w.I64(t.Template);
+                w.List(
+                    t.Columns,
+                    c =>
+                    {
+                        w.I32(c.Component);
+                        w.I64(c.Target);
+                    }
+                );
+                w.List(t.Tags, w.I32);
+                w.List(
+                    t.Relationships,
+                    r =>
+                    {
+                        w.I32(r.Relationship);
+                        w.I64(r.Target);
+                    }
+                );
+            }
+        );
+        w.List(
             header.Columns,
             c =>
             {
@@ -635,6 +703,8 @@ internal static class SaveFormat
             return SaveRefusal.NewerFormat;
         if (version < 1 || BinaryPrimitives.ReadInt32LittleEndian(head[12..]) != 0)
             return SaveRefusal.HeaderCorrupt;
+        if (version < Version)
+            return SaveRefusal.OlderFormat;
         bodyLength = BinaryPrimitives.ReadInt64LittleEndian(head[16..]);
         if (bodyLength < 0 || bodyLength > MostHeader)
             return SaveRefusal.HeaderCorrupt;
@@ -717,6 +787,20 @@ internal static class SaveFormat
             groups[i] = new SaveGroupEntry((SaveGroupKind)kind, template, groupTags, links, rows, r.Longs(), r.Ints());
         }
 
+        var templates = new SaveTemplateEntry[r.Count(sizeof(long) + (3 * sizeof(int)))];
+        for (var i = 0; i < templates.Length; i++)
+        {
+            var template = r.I64();
+            var held = new (int, long)[r.Count(sizeof(int) + sizeof(long))];
+            for (var c = 0; c < held.Length; c++)
+                held[c] = (r.I32(), r.I64());
+            var heldTags = r.Ints();
+            var pairs = new (int, long)[r.Count(sizeof(int) + sizeof(long))];
+            for (var p = 0; p < pairs.Length; p++)
+                pairs[p] = (r.I32(), r.I64());
+            templates[i] = new SaveTemplateEntry(template, held, heldTags, pairs);
+        }
+
         var columns = new SaveColumnEntry[r.Count(sizeof(int) + sizeof(long) + 1 + sizeof(long) + (3 * sizeof(int)))];
         for (var i = 0; i < columns.Length; i++)
         {
@@ -757,6 +841,7 @@ internal static class SaveFormat
             Readers = readers,
             Events = events,
             Groups = groups,
+            Templates = templates,
             Columns = columns,
         };
     }
@@ -843,6 +928,27 @@ internal static class SaveFormat
                 throw new SaveCorruptException($"Cell {cell} with {names} names and {h.DeadCount} dead.");
         }
         var counted = new long[h.Columns.Count];
+        foreach (var template in h.Templates)
+        {
+            Cell(template.Template);
+            foreach (var (component, target) in template.Columns)
+            {
+                if (component < 0 || component >= h.Components.Count)
+                    throw new SaveCorruptException($"A template's component {component} of {h.Components.Count}.");
+                Cell(target);
+            }
+            foreach (var tag in template.Tags)
+            {
+                if (tag < 0 || tag >= h.Tags.Count)
+                    throw new SaveCorruptException($"A template's tag {tag} of {h.Tags.Count}.");
+            }
+            foreach (var (relationship, target) in template.Relationships)
+            {
+                if (relationship < 0 || relationship >= h.Relationships.Count)
+                    throw new SaveCorruptException($"A template's pair {relationship} of {h.Relationships.Count}.");
+                Cell(target);
+            }
+        }
         foreach (var group in h.Groups)
         {
             Cell(group.Template);

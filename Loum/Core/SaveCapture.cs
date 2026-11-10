@@ -195,6 +195,9 @@ internal sealed class SaveWalk
     /// <summary>The groups, as a header writes them.</summary>
     public SaveGroupEntry[] Groups { get; private set; } = [];
 
+    /// <summary>What each template the units come from gave them (decision 423), in the groups' order.</summary>
+    public SaveTemplateEntry[] Templates { get; private set; } = [];
+
     /// <summary>How many dead references the walk has met so far (decision 400).</summary>
     public long DeadCount => _dead.Count;
 
@@ -225,7 +228,16 @@ internal sealed class SaveWalk
                 gaps.Add((covered, Size - covered));
             Entities = [.. entities];
             Gaps = [.. gaps];
+            ZoneOnPair =
+                layout.Fields.AsValueEnumerable().Any(static f => f.Kind == SavedKind.Zone)
+                && !layout.Fields.AsValueEnumerable().Any(static f => f.Kind == SavedKind.Gauge);
         }
+
+        /// <summary>
+        /// Whether a zone it holds is in its pair's gauge, having no gauge of its own (decision 398): saved only as a pair
+        /// on a gauge, so a load reads its zones by that gauge's names.
+        /// </summary>
+        public bool ZoneOnPair { get; }
 
         public int Place { get; }
 
@@ -250,6 +262,7 @@ internal sealed class SaveWalk
         public long FirstId { get; init; } // its first SimId, in order; 0 for one with none
         public string? FirstName { get; init; } // its first name, in order; null for one with SimIds
         public long Template { get; init; }
+        public Entity Prefab { get; init; } // a unit group's template; none for any other
         public long[] RowCells { get; init; } = [];
         public int[]? Order { get; init; } // each row in the file, as a row of its table; null for the same
         public List<int> Tags { get; } = [];
@@ -332,6 +345,41 @@ internal sealed class SaveWalk
                     [.. g.Columns.AsValueEnumerable().Select(static c => c.Place).Order()]
                 )),
         ];
+        var templates = new List<SaveTemplateEntry>();
+        var met = new HashSet<long>(); // looked up only (D2)
+        foreach (var group in _groups)
+        {
+            if (group.Kind == SaveGroupKind.Unit && met.Add(group.Template))
+                templates.Add(TemplateOf(group.Template, group.Prefab));
+        }
+        Templates = [.. templates];
+    }
+
+    // Decision 423: what a spawn of `prefab` holds that a save says, as its own table holds what Flecs copies to an
+    // instance, and the SimId a spawn adds.
+    private SaveTemplateEntry TemplateOf(long cell, Entity prefab)
+    {
+        var columns = new List<(int, long)>();
+        var tags = new List<int>();
+        var relationships = new List<(int, long)>();
+        var simId = _world.Id<SimId>();
+        var held = false;
+        foreach (var (first, second, _) in _world.TypeOf(prefab))
+        {
+            held |= first == simId;
+            if (_planOf.TryGetValue(first, out var plan) && _plans[plan].Layout.Kind == ComponentKind.State)
+                columns.Add((plan, second == 0 ? 0 : Cell(new Entity(second), "a template's pair")));
+            else if (_tagOf.TryGetValue(first, out var tag) && second == 0)
+                tags.Add(tag);
+            else if (_relationshipOf.TryGetValue(first, out var name) && name.Length > 0)
+                relationships.Add((_relationshipPlace[name], Cell(new Entity(second), $"{name}'s pair")));
+        }
+        if (!held)
+            columns.Add((_planOf[simId], 0));
+        columns.Sort(); // D5: a component holds a target once
+        tags.Sort();
+        relationships.Sort();
+        return new SaveTemplateEntry(cell, [.. columns], [.. tags], [.. relationships]);
     }
 
     private int CompareColumns(Column a, Column b)
@@ -356,9 +404,8 @@ internal sealed class SaveWalk
             for (var i = 1; i < ids.Length && sorted; i++)
                 sorted = ids[i - 1].Value < ids[i].Value;
             var order = sorted ? null : OrderOf(ids);
-            var template = _world.Has<OwnPrefab>(first)
-                ? Cell(_world.Get<OwnPrefab>(first).Prefab, "a unit's prefab")
-                : 0;
+            var prefab = _world.Has<OwnPrefab>(first) ? _world.Get<OwnPrefab>(first).Prefab : Entity.None;
+            var template = prefab.IsNone ? 0 : Cell(prefab, "a unit's prefab");
             var group = new Group
             {
                 First = first,
@@ -366,6 +413,7 @@ internal sealed class SaveWalk
                 Rows = ids.Length,
                 FirstId = ids[order?[0] ?? 0].Value,
                 Template = template,
+                Prefab = prefab,
                 Order = order,
             };
             _groups.Add(group);
@@ -444,6 +492,8 @@ internal sealed class SaveWalk
     {
         if (_columnOf.TryGetValue((plan.Place, target), out var column))
             return column;
+        if (plan.Layout.Kind != ComponentKind.Sparse)
+            ZoneGauge(plan, target); // a sparse column's targets are its rows', checked as they're read
         var cell = target.IsNone ? 0 : Cell(target, $"{plan.Layout.Name}'s pair");
         column = new Column
         {
@@ -455,6 +505,19 @@ internal sealed class SaveWalk
         _columnOf.Add((plan.Place, target), column);
         _columns.Add(column);
         return column;
+    }
+
+    // Decision 398: a zone with no gauge of its own is in its pair's, so a value of it held otherwise names no zone a load
+    // could match after a data edit. Refused here, before it reaches a save.
+    private void ZoneGauge(Plan plan, Entity target)
+    {
+        if (!plan.ZoneOnPair || _content.GaugeInfos.AsValueEnumerable().Any(g => g.Gauge == target))
+            return;
+        throw new InvalidOperationException(
+            $"{plan.Layout.Name} holds a zone and no gauge, so its zone is its pair's gauge's (decision 398), but it's held "
+                + (target.IsNone ? "with no pair" : "as a pair on something that isn't a gauge")
+                + ": a save couldn't say which zone it is. Give it a GaugeRef field, or hold it as a pair on a gauge."
+        );
     }
 
     // A table with no SimId: its rows go by name, so each must have one (decision 392).
@@ -614,6 +677,7 @@ internal sealed class SaveWalk
             }
             if (kept == 0)
                 return;
+            ZoneGauge(plan, target);
             byTarget.Add((target.IsNone ? 0 : Cell(target, whose), count, kept));
             count += kept;
         }

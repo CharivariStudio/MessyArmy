@@ -351,18 +351,28 @@ internal static class SavePeak
     /// </summary>
     public static int RunLoad(string path, LoadCase shape, TextWriter output)
     {
-        var data = SaveWorld.DataOf();
+        var data = SaveWorld.DataOf(
+            shape == LoadCase.Edited
+                ? static text => text.Replace("    a: {", "    aa: {}\n    a: {", StringComparison.Ordinal)
+                : null
+        );
         var grunt = data.Find<UnitEntry>("grunt");
         Action<Sim> systems =
             shape == LoadCase.Lost ? sim => sim.World.Add<Marked>(sim.Content.PrefabOf(grunt)) : static _ => { };
+        var check = shape == LoadCase.Edited ? SaveCheck.Tolerant : SaveCheck.Strict;
         File.WriteAllText("/proc/self/clear_refs", "5");
         var before = Resident("VmRSS");
         var clock = Stopwatch.StartNew();
-        var load = Sim.Load(path, data, SaveCheck.Strict, systems, threads: 1);
+        var load = Sim.Load(path, data, check, systems, threads: 1);
         var loading = clock.Elapsed;
         var peak = Resident("VmHWM");
         var after = Resident("VmRSS");
         using var sim = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+        if (shape == LoadCase.Edited)
+        {
+            var bits = load.Report.AsValueEnumerable().Count(static n => n.Item == LoadItem.Bit);
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{load.Report.Count} notes, {bits} of bits"));
+        }
         var estimate = SaveLoader.LastNeeded; // decision 419's, what the load checked
         clock.Restart();
         sim.Rebuild();
@@ -464,6 +474,12 @@ internal enum LoadCase
 
     /// <summary>One unit in two gained a <see cref="NeedValue"/> pair on the first unit: its group names a unit, so a load spawns it from its template and moves it.</summary>
     Named,
+
+    /// <summary>
+    /// None changed, saved as <see cref="Plain"/>; loaded tolerant on data with a trait inserted before every other, so
+    /// every unit's every bit moves by its name (s5a, decision 378): <c>load-peak a.sav edited</c>.
+    /// </summary>
+    Edited,
 }
 
 /// <summary>A tag a unit gains in play, for <see cref="LoadCase"/>.</summary>

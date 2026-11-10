@@ -1,4 +1,4 @@
-﻿save format 1
+﻿save format 2
 content hash 960a4214f0efe122
 data version 0
 mods none
@@ -257,6 +257,28 @@ groups 7
   prefab: 1 rows
   prefab: 1 rows
   sim: 1 rows
+templates 1
+  prefab beasts.cub
+    Loum::Core::GaugeZone of gauge traits.calm.value
+    Loum::Core::SimId
+    Loum::Ecs::StatAcc of key traits.wary.value
+    Loum::Ecs::StatAcc of key traits.grit.value
+    Loum::Ecs::StatAcc of key traits.calm.value
+    Loum::Ecs::StatEvery of key traits.wary.value
+    Loum::Ecs::StatEvery of key traits.grit.value
+    Loum::Ecs::StatEvery of key traits.calm.value
+    Loum::Ecs::StatValue of key traits.wary.value
+    Loum::Ecs::StatValue of key traits.grit.value
+    Loum::Ecs::StatValue of key traits.calm.value
+    Loum::Ecs::StatsDirty
+    Loum::EffectTraits
+    Loum::SeenTraits
+    Loum::StartedStats
+    Loum::TestGame::Nest
+    Loum::Traits
+    Loum::WhileHolds
+    Loum::Scope::clan of companion clans.wolves
+    Loum::Type of companion beasts.cub
 column Loum::Core::GaugeZone of gauge traits.calm.value: 3 rows
   unit 1: Zone=traits.uneasy
   unit 2: Zone=traits.uneasy

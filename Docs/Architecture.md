@@ -4475,6 +4475,16 @@ back into C# everywhere.
   too on each of its loads: save, load, save, the two files byte for byte alike, on the test game and on `Messy/Data` at
   600 ticks. A file whose load saves another, a dead count no cell reaches, is told apart at the byte where they part.
   Decision 421: until migrations exist, a version or a field's kind changed is refused.
+  Built in s5a1 (`SaveLoadMatch.cs`): `SaveCheck.Tolerant`. On the same build and data it's `Strict`, the checksum
+  compared and any difference a forged header; otherwise the load matches by name. Every component's and event kind's
+  fields by their names, a field a component of words repeats for each stat by its stat's: one the build lacks is
+  dropped, one the file lacks keeps what the spawn gave the row (the template's value; 0 for a sparse value or an
+  event), and a component the build lacks is dropped whole. A version, a mark or a field's kind changed is
+  `SaveRefusal.ComponentChanged` (decision 421). A load whose build or data differs also asks the first evaluation
+  to visit every unit (decision 386's `VisitEvery`). What it matched comes back with the sim as `SimLoad.Report`, typed
+  lines and keys, each once: `LoadNote(Change, Item, Key, Of)`, `Change` `Dropped`, `Remapped` or `New`, `Item` what
+  `Key` names (`Build`, `System`, `Reader`, `Component`, `Field`, `Bit`, `Name`, `Zone`, `Effect`, `Key`, `EventKind`,
+  `Event`), `Of` what it belongs to.
 - **A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
   377; s Q2). Fixed-width and little-endian, one column per component, so a load whose layouts match
   is a straight copy of each column (decision 376). `save dump <file>` prints a save as text, on a
@@ -4502,6 +4512,12 @@ back into C# everywhere.
   numbers that never move (an append-only table the build rewrites, which parallel branches would
   conflict on, a deleted trait's hole in every unit for good, and no one table across every mix of
   mods).
+  Built in s5a1: a component of words whose bits' names differ is moved a set bit at a time, each to its name's place;
+  one gone is dropped, a new one is 0, and each is noted once whichever components hold it. Measured at 1M units of the
+  save benchmark, loaded on data with a trait inserted before every other, so every unit's every bit moves (`load-save
+  1000000 false a.sav`, then `load-peak a.sav edited` and `load-peak a.sav plain`, Release, one thread, each in its own
+  process under a 5 GB cap, three runs each): 1,075 to 1,103 ms against 1,005 to 1,030 ms for the same file loaded
+  strictly, which also checks its checksum (9 ms): the move costs about 0.05 to 0.1 s, as estimated.
 - **A key renamed in the data is a line in a log by data version** (decided 2026-11-08, decision
   379; s Q3b, with the 376 and 378 notes on mods). A key means one thing at a given version:
   `grunt` renamed `brute` in version 3 and a new, different `grunt` in version 5 make a saved
@@ -4547,6 +4563,13 @@ back into C# everywhere.
   gone is still dropped and reported (decisions 376 and 378). Set aside: no line drops its units, the
   player confirming (an author's forgotten line costing players those units for good, and a dev
   save running without them, which can mislead while debugging).
+  Built in s5a1: a template's prefab or companion the save names and the data no longer makes is
+  `SaveRefusal.TemplateRemoved`, its key the refusal's `Subject`, before anything is spawned; a rename reads as one gone
+  (decision 396). Any other entity of the build gone, a stat's key, a gauge or a stack's source, is dropped with every
+  column, pair and sparse value on it, noted `LoadItem.Name`: a row of its own in a named group is left out of the columns
+  it held, and a sparse value it held is skipped. An entity new to the build, a new template's companion say, keeps
+  every column the build gave it. A list a forged header names twice (a gauge's stat, a zone, an effect, a key, a
+  bit), a bit list longer than its words, and a reader a system has once more than the build's, are `HeaderCorrupt`.
 - **A save holds only what can't be recomputed, and every load rebuilds the rest** (decided
   2026-11-08, decision 382; s Q4). `Effective` isn't saved (decision 145), but it has since
   been split into columns all marked `[State]`, and `[State]` means saved. A new mark, `[Derived]`,
@@ -4896,6 +4919,12 @@ back into C# everywhere.
   whose place isn't its stream's end, since a restored stream notes no pass (decision 405's note).
   Built in s4c: the continuation (decision 386's note) loads with the game's `addSystems` beside the sim that ran, and a
   system it doesn't add is refused, `UnmatchedSystem` with its name, as `SaveKit.RoundTrip` says it.
+  Built in s5a1: a tolerant load across a build's or the data's edit drops a saved stream or reader whose system the
+  build lacks and keeps a system new to the build on the stream the build made it from its name, each noted. A reader
+  the save doesn't hold starts at its stream's end (decision 424). A saved reader its system no longer has, one more of a
+  kind than the build makes (the effects pass reads each declared hook's events, so a build declaring one fewer has one
+  fewer), is dropped and noted too; a strict load still refuses it, `UnmatchedSystem`. A save's readers have no slot
+  but their order, so one listed twice reads as one more, and goes the same way.
 - **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
   decision 389; s5 Q1). `[SavedAs(1)] struct StatValueV1 { public int Value; }` and `static StatValue
   To2(in StatValueV1 old) => new() { Value = old.Value * 1000 };`: the generator writes the loop, and
@@ -5041,6 +5070,13 @@ back into C# everywhere.
   before; named rows are fitted as before. The test kit's reversed load (decision 402) still reverses every table:
   each group split into rows spawned last first lands in its table in descending `SimId`.
   Decision 423 tells what play took from what a template gained or dropped; decision 424 says when a new stat is placed.
+  Built in s5a1: what the file can't say stays as the spawn gave it. A tolerant load takes off no column, tag or pair
+  of a component the file doesn't list, nor one on an entity of the build it doesn't name (a stat new to the data: its
+  columns start as a spawn's, its zone none until the next tick places it), and fits no entity new to the build to
+  hold nothing. And, the user's answer to #94's question: the named rows, and the build's entities the file lists in no
+  group, are fitted before any unit spawns, those naming a unit once the units are made and before the groups spawned
+  then moved, so a unit's pair on one is checked against the chain play left it, on the shaped spawn and the old path
+  alike.
 - **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
   2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
   `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
@@ -5065,6 +5101,14 @@ back into C# everywhere.
   An effect's identity is its owner, hook and what it changes (`beasts.cub.on_hatch add traits.grit.value`, a
   traits' `add traits [traits.scarred]`), its amount, chance and scope left out, a twin `#1`. The remapping is s5a's.
   Decision 424 says what a gone key, a gone build entity and a new reader do.
+  Built in s5a1: each gauge by its stat, each zone by its name in its gauge, each effect by its identity, each key a
+  `Ref` points at by its name. A component's zone or gauge gone is none: the next tick's thresholds place the unit by its
+  value, from none, so it hears that zone's hooks once. An event whose gauge, zone or effect is gone is dropped, noted
+  with its kind and what's gone; each reader's place moves back over the events dropped before it, and the last tick's
+  end with them, so a reader of passes still at its stream's end stays there. What a key gone and an entity of the
+  build gone read as is decision 424's.
+  So a zone always names its gauge, `Capture` refuses a component holding a `ZoneRef` and no `GaugeRef` held anywhere
+  but as a pair on a gauge (`SaveCapture.ZoneGauge`, at runtime: its generator can't know how a component is held).
 - **A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
   decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
   of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
@@ -5426,6 +5470,7 @@ back into C# everywhere.
   Built in s4a: `Sim.Checksum()` is public; the load that compares it is s4b's.
   Built in s4b: a load compares it after its rebuild, `ValuesMismatch` when it differs, the sim disposed. It refused the
   first measure of a load at 1M units, which held remainders no play reaches (decision 401's s4b note).
+  Built in s5a1: a tolerant load skips it when the build or the data differs, and compares it when both are the same.
 - **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
   settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
   compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
@@ -5653,6 +5698,10 @@ back into C# everywhere.
   gaining a pair on the first unit (`named`, half a million units spawned then moved): +1,193 to +1,195 MB, estimated
   880 MB (0.74), 2.54 to 2.66 s; counted once, as before this note, it would have been about 600 MB (0.50). A group
   whose shaped spawn is refused and spawned then moved (decision 397's note) is still counted once.
+  Built in s5a1: a column a tolerant load drops isn't counted in its group's rows; its blocks' raw bytes still are. An
+  event kind it converts is counted at this build's row when that's wider than the file's. A [State] the template gives
+  that a unit group doesn't list is counted out of its rows only when the template gave it at the save and the file can
+  say it (decision 423): what it gives anew, or a column the file can't say, is kept, so it's counted.
 - **Terrains have a movement cost, and m3's search is JPSW** (decided 2026-11-10, decision 420; m3's benchmark; on
   decisions 411, 412 and 416). Each terrain's cost is the data's, beside `grass`, `dirt`, `water` and `rock` (decision
   412), and the search finds the cheapest route over them with JPSW (Carlson et al., AAAI 2023), jump point search for
@@ -5681,6 +5730,8 @@ back into C# everywhere.
   kinds. The old values can't be read as the new ones, and a refusal loses nothing in the file. A field added or
   removed by name still loads (decisions 376 and 397). Set aside: dropping that component's values with a report in
   `Dev` (dev saves stay usable, but units silently take template values).
+  Built in s5a1: `SaveRefusal.ComponentChanged`, for an event kind too, with `SimLoad.Subject` the component,
+  `SimLoad.Field` the field (null for a version or a mark), and `Saved` and `Built` both versions, kinds or marks.
 - **A hot reload is a save in memory, a build from the new data and a `Dev` load** (decided 2026-11-10, decision 422;
   s5a Q2; on decisions 395 and 396). `Sim.Reload(newData)` saves the running sim to memory, builds a sim from the
   edited data with the same systems, and loads the save into it with `SaveCheck.Dev`. It hands back the new sim and the
@@ -5706,6 +5757,15 @@ back into C# everywhere.
   other format, nothing being released. Set aside: a rule on what play can remove (stats never lost in play, say: no
   format change, but wrong as soon as a named trait added and removed in play carries a stat) and leaving it (units
   silently without what their template gives).
+  Built in s5a1: `SaveHeader.Templates`, a `SaveTemplateEntry` for each template a unit group comes from, in the groups'
+  order: its prefab, then its [State] components with their pairs' targets, its tags and its named relationships' pairs,
+  as the prefab's own table holds them, plus the `SimId` a spawn adds; `save dump` prints them under `templates`. The
+  format is 2, and a file of format 1 is `SaveRefusal.OlderFormat`, beside `NewerFormat`. A tolerant load reads each as this build's ids, a unit group
+  of a template the file doesn't list being a forged header, and goes by it in its spawn, shaped or not, and in `Shape`:
+  what the template gives anew is kept and noted `LoadItem.Given` `New`, `Loum::Ecs::StatValue of key
+  traits.pride.value` of `beasts.cub`, its units counted; what it no longer gives isn't added, noted `Dropped`, and that
+  column's rows are left unwritten. A unit holding a column its group doesn't list, because its template gives it anew,
+  keeps the spawn's value. A strict load doesn't read it.
 - **What a tolerant load does with what's new or gone** (decided 2026-11-10, decision 424; s5a1's questions; on
   decisions 388, 396 to 398 and 400). Five rules for what decisions 396 to 398 left open:
   - **A reader new to the build** starts at its stream's end, a new system's or one an existing system gains, as a
@@ -5727,6 +5787,17 @@ back into C# everywhere.
   - none for a gone entity, or refusing;
   - a separate placing pass at load;
   - counts left to s5a2.
+  Built in s5a1: a reader the save holds none of is noted `LoadItem.Reader` `New` and put at its stream's end once the
+  events are back. A key gone is 0 in a component, noted `LoadItem.Key` `Dropped`, and drops an event, noted
+  `LoadItem.Event` with the key. An entity of the build gone gets a dead handle of its own, made and deleted with the
+  dead references' and counted by the room check, which a value naming it reads as, noted `LoadItem.Name` `Dropped`.
+  `LoadNote.Count` is how many distinct units, values or events a note covers, each once however many ways it's met: a
+  stat gone counts each unit holding a column or a pair on it, its own row, a sparse value on or held by it, and each
+  unit or event whose value names it, once; a component, tag or relationship dropped, each unit holding it, two pair
+  columns of it on one unit being one; a bit dropped, each unit or companion that held it, whichever components; a zone,
+  gauge, effect or key gone, each unit or event holding it; a field dropped, each row read through it, an event dropped
+  for a position gone counted for none of its fields; a template's units, for what it gives anew or no longer gives.
+  Anything that holds no row (a system, a reader, a build, what's new or moved) is 0.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

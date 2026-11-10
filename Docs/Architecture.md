@@ -4462,6 +4462,7 @@ back into C# everywhere.
   Built in s4c: the round trip is `SaveKit.RoundTrip` (`Loum.TestSupport`), for any game, and the continuation does it
   too on each of its loads: save, load, save, the two files byte for byte alike, on the test game and on `Messy/Data` at
   600 ticks. A file whose load saves another, a dead count no cell reaches, is told apart at the byte where they part.
+  Decision 421: until migrations exist, a version or a field's kind changed is refused.
 - **A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
   377; s Q2). Fixed-width and little-endian, one column per component, so a load whose layouts match
   is a straight copy of each column (decision 376). `save dump <file>` prints a save as text, on a
@@ -4986,7 +4987,7 @@ back into C# everywhere.
   --dev`, which keeps dev saves usable across edits. A rename reads as one gone and one new there, the log
   being empty before a release. A player's load keeps decision 381: refused with nothing lost. Set aside:
   tolerant loads dropping it too (a mod's forgotten line costing players those units for good) and a
-  reload refusing as well (every deleted type failing every hot reload).
+  reload refusing as well (every deleted type failing every hot reload). Decision 422 says what a hot reload is.
 - **What a save doesn't hold stays as spawning gave it** (decided 2026-11-08, decision 397; s5a Q2;
   corrects decision 376's "loads as 0"). One rule for stats and fields: a load recreates units from their
   template, then writes what it has. A `morale` added to goblins with `start: 50` starts at 50, its zone
@@ -5561,6 +5562,22 @@ back into C# everywhere.
   plain JPS (no costs), weighted A* alone (4 to 15 times slower on real maps), JPSW written from the paper (slower to
   get right), Warthog as it is (floating-point costs and the uninitialized state); and for string pulling, straightening
   freely (units cutting across the water they were routed around) or not at all (8-direction zigzags).
+- **Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
+  Q1; on decisions 376 and 390). A component's version goes up only when what a value means changes, and its
+  migration comes with it (decision 376); migrations come with s5b. Until then, a save that holds `Hunger` at version
+  1, loaded by a build where it's at version 2, or holds a field `rate` as a whole number that the build now holds as
+  a `Rate`, is refused by every check, `Dev` included, naming the component and both versions, or the field and both
+  kinds. The old values can't be read as the new ones, and a refusal loses nothing in the file. A field added or
+  removed by name still loads (decisions 376 and 397). Set aside: dropping that component's values with a report in
+  `Dev` (dev saves stay usable, but units silently take template values).
+- **A hot reload is a save in memory, a build from the new data and a `Dev` load** (decided 2026-11-10, decision 422;
+  s5a Q2; on decisions 395 and 396). `Sim.Reload(newData)` saves the running sim to memory, builds a sim from the
+  edited data with the same systems, and loads the save into it with `SaveCheck.Dev`. It hands back the new sim and the
+  load's report, or the refusal with the old sim untouched; the caller disposes the sim it no longer runs. In dev
+  builds, `run <data> --watch` reloads whenever a file in the data folder changes, printing the report, and with
+  `--explorer` the Explorer shows the new sim: a designer edits `GD.yaml` and sees the running goblins take it up. A
+  data error or a refusal leaves the old sim running and prints why. Set aside: `Sim.Reload` alone with the trigger
+  left to Godot (no reload before m2) and the load alone (every host writing the same three steps).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

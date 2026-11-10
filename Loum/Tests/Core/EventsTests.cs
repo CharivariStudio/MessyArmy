@@ -1,3 +1,4 @@
+using Loum.Authoring;
 using Loum.Core;
 
 namespace Loum.Tests.Core;
@@ -432,6 +433,104 @@ public sealed class EventsTests
         var rows = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, long>(values.Rows);
 
         Assert.Equal([1L, 2, 3], rows.ToArray());
+    }
+
+    // ---------- #88: a reader of passes meets every event
+
+    private static ZoneChanged Change(long unit) =>
+        new(default, new SimId(unit), new GaugeRef(0), new ZoneRef(0), new ZoneRef(1));
+
+    [Theory]
+    [InlineData(0)] // before the passes
+    [InlineData(1)] // between two
+    [InlineData(2)] // after them
+    public void A_zone_change_published_outside_a_pass_is_refused_by_a_reader_of_passes(int stray)
+    {
+        var changes = new SimEvents().AddSorted<ZoneChanged, ZoneChangedBySimId>();
+        var reader = changes.PassesReader();
+        for (var pass = 0; pass < 2; pass++)
+        {
+            if (stray == pass)
+                changes.Publish(Change(9)); // no EndPass: event number `stray`
+            var published = changes.End;
+            changes.Publish(Change(pass + 1));
+            changes.EndPass(published);
+        }
+        if (stray == 2)
+            changes.Publish(Change(9));
+
+        var error = Assert.Throws<InvalidOperationException>(() => reader.ReadPasses().Length);
+
+        Assert.StartsWith($"Events of ZoneChanged {stray} to {stray} were published outside a pass", error.Message);
+    }
+
+    [Fact]
+    public void A_reader_of_passes_gets_every_pass_since_it_last_read()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        var reader = values.PassesReader();
+        Reversed(values, 0);
+        Assert.Equal([new EventPass(0, 3)], reader.ReadPasses().ToArray());
+        all.NextTick();
+        var second = values.End;
+        Reversed(values, second);
+        var third = values.End;
+        Reversed(values, third);
+
+        Assert.Equal([new EventPass(3, 6), new EventPass(6, 9)], reader.ReadPasses().ToArray());
+        Assert.Empty(reader.ReadPasses().ToArray());
+    }
+
+    [Fact]
+    public void A_reader_of_passes_left_behind_reads_what_the_two_ticks_kept()
+    {
+        var all = new SimEvents();
+        var values = all.AddSorted<long, ByValue>();
+        var reader = values.PassesReader();
+        Reversed(values, 0); // gone with its tick, unread
+        all.NextTick();
+        all.NextTick();
+        var kept = values.End;
+        Reversed(values, kept);
+
+        Assert.Equal([new EventPass(3, 6)], reader.ReadPasses().ToArray());
+    }
+
+    [Fact]
+    public void A_reader_not_made_for_passes_is_refused_by_ReadPasses()
+    {
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        var reader = values.Reader();
+
+        var error = Assert.Throws<InvalidOperationException>(() => reader.ReadPasses().Length);
+
+        Assert.StartsWith("This reader of Int64 wasn't made to read passes", error.Message);
+    }
+
+    [Fact]
+    public void A_reader_of_passes_is_put_back_only_at_its_streams_end()
+    {
+        // A restored stream notes no pass, so behind its end it would meet events outside every pass.
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        IReaderPlace passes = values.PassesReader();
+        Reversed(values, 0);
+
+        Assert.False(passes.Restore(2));
+        Assert.Equal(0, passes.Seen); // nothing moved
+        Assert.True(passes.Restore(3));
+    }
+
+    [Fact]
+    public void A_reader_of_events_is_put_back_behind_its_streams_end()
+    {
+        // It reads the events as they are, passes or none.
+        var values = new SimEvents().AddSorted<long, ByValue>();
+        IReaderPlace events = values.Reader();
+        Reversed(values, 0);
+
+        Assert.True(events.Restore(2));
+        Assert.Equal(2, events.Seen);
     }
 
     [Fact]

@@ -595,6 +595,38 @@ public sealed partial class SaveFileTests
     }
 
     [Fact]
+    public void A_reader_of_passes_behind_its_streams_end_is_refused_and_the_sim_freed()
+    {
+        // A restored stream notes no pass (#88): the effects pass would meet events outside every pass on its first
+        // tick.
+        using (var sim = Beasts.New(Data))
+        {
+            Steps(sim, TickWithEvents);
+            _ = Bytes(sim);
+        }
+        Assert.Contains(HeaderOf("a.sav").Readers, static r => IsEffectsZones(r) && r.Seen > 0);
+        var path = Forged(
+            InFolder("a.sav"),
+            "forged.sav",
+            static h =>
+                h with
+                {
+                    Readers =
+                    [
+                        .. h
+                            .Readers.AsValueEnumerable()
+                            .Select(static r => IsEffectsZones(r) ? r with { Seen = r.Seen - 1 } : r),
+                    ],
+                }
+        );
+
+        RefusedAndFreed(SaveRefusal.HeaderCorrupt, () => LoadOf(path));
+    }
+
+    private static bool IsEffectsZones(SaveReaderEntry reader) =>
+        reader.System == typeof(EffectsSystem).FullName && reader.Kind == SavedLayout.NameOf(typeof(ZoneChanged));
+
+    [Fact]
     public void Two_units_of_one_SimId_are_refused_and_the_sim_freed()
     {
         var start = SimStart.Empty.Spawn(Data.Find<BeastEntry>("cub"), 2).Spawn(Data.Find<BeastEntry>("pup"), 2);

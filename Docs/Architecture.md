@@ -4871,7 +4871,8 @@ back into C# everywhere.
   system by the order they're made, and given its place. A saved stream or reader with no match, or a system of the
   sim's whose stream or readers the save doesn't hold, is `UnmatchedSystem`, its name the refusal's `Subject`: on the
   same build that's a game adding other systems, which the checksum would refuse anyway, its streams and readers being
-  in it. A stream's word past its block is `HeaderCorrupt`.
+  in it. A stream's word past its block is `HeaderCorrupt`. Since #88, so is a reader of passes (the effects pass's)
+  whose place isn't its stream's end, since a restored stream notes no pass (decision 405's note).
   Built in s4c: the continuation (decision 386's note) loads with the game's `addSystems` beside the sim that ran, and a
   system it doesn't add is refused, `UnmatchedSystem` with its name, as `SaveKit.RoundTrip` says it.
 - **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
@@ -5364,6 +5365,16 @@ back into C# everywhere.
   23 to 27 and 99 to 121, one sort a tick; with every row shuffled, 138 at 10 %. The hooks' own work is most of it, about
   1 µs a firing, which no sort changes. `run Messy/Data --ticks 2400`: 9 sorts, all `Census`'s reads, until it's a
   watcher (s4).
+  Built in #88: `ReadPasses` checks that the passes it returns cover every event between its place (or the oldest kept,
+  for a reader left behind) and the stream's end, with no gap, a few comparisons a pass; an event published with no
+  `EndPass`, which the effects pass would skip with no hook firing, throws instead, faulting the sim as a bug in a tick
+  does. A load notes no pass (s4b), so a reader of passes behind its stream's end would throw on the next tick. A real
+  save never has one, and the continuation tests load at several ticks and tick on, but a forged header could, so the
+  load refuses it as `HeaderCorrupt`, the sim freed. What reads passes is known from the build, never the file: its
+  system makes it with `SimEvents.PassesReader` (`EffectsSystem`'s reader of `ZoneChanged`), and `ReadPasses` refuses
+  a reader made otherwise, so a reader of passes can't miss the check.
+  `A_stream_nobody_reads_sorts_nothing_with_rows_out_of_order` now counts the zone events published after the rows went
+  out of order, through a watcher, which sorts nothing, so a run publishing none fails it.
 - **A reporter watches, and is no part of a save** (decided 2026-11-09, decision 406; s4 Q2; on decision 388). `run`
   added its `Census` as a system, so a real save held `Messy.Cli.RunCommand+Census of Loum::Core::ZoneChanged: seen 42`:
   a test or a Godot build without it couldn't load that file, and the checksum differed with and without a reporter.

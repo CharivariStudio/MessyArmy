@@ -25,8 +25,10 @@ internal interface ISavedEvents
     /// Puts back what a save held (decision 383): <paramref name="rows"/>, the last tick's then this tick's, from
     /// <paramref name="first"/>, this tick's from <paramref name="thisTick"/> among them. Each pass was saved sorted, as a
     /// read sorts it, so <c>Read</c> has nothing left to sort. No pass is noted: a reader of passes
-    /// (<c>ReadPasses</c>, the effects pass's) behind its stream's end would find none. None is at a save, the effects
-    /// pass running after every publisher of what it reads; the continuation test (s4c) is what would see one that is.
+    /// (<c>ReadPasses</c>, the effects pass's) behind its stream's end would find none and throw (#88), so the
+    /// load refuses a save that puts one there (<see cref="IReaderPlace.Restore"/>). None is at a real save, the
+    /// effects pass running after every publisher of what it reads; the continuation test (s4c) is what would see one
+    /// that is.
     /// Between two ticks, before any reader reads.
     /// </summary>
     void Restore(long first, int thisTick, ReadOnlySpan<byte> rows);
@@ -38,7 +40,10 @@ internal interface IReaderPlace
     /// <summary>The number of the first event it hasn't read.</summary>
     long Seen { get; }
 
-    /// <summary>Puts the reader where a save had it (decision 162): false, moving nothing, past its stream's last event.</summary>
+    /// <summary>
+    /// Puts the reader where a save had it (decision 162): false, moving nothing, past its stream's last event, or for
+    /// a reader of passes anywhere but at it, since a restored stream notes no pass (#88).
+    /// </summary>
     bool Restore(long seen);
 }
 
@@ -385,7 +390,12 @@ internal sealed class Events<T> : ITicked, ISavedEvents
         _events.AsSpan((int)(pass.From - _first), (int)(pass.To - pass.From));
 
     /// <summary>A reader of this stream, seeing what's published from now on.</summary>
-    internal EventReader<T> Reader() => new(this);
+    internal EventReader<T> Reader() => new(this, passes: false);
+
+    /// <summary>
+    /// A reader of this stream's passes (<see cref="EventReader{T}.ReadPasses"/>), seeing what's published from now on.
+    /// </summary>
+    internal EventReader<T> PassesReader() => new(this, passes: true);
 }
 
 /// <summary>Moved on by the sim at the start of each tick.</summary>
@@ -456,6 +466,20 @@ internal sealed class SimEvents(int workers = 1)
         return reader;
     }
 
+    /// <summary>
+    /// A reader of the passes of kind <typeparamref name="T"/> for the system named <paramref name="system"/>, the
+    /// effects pass's: from now on, each pass once. What it is comes from the build, so a load can refuse a save that
+    /// puts it behind its stream's end (#88).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The sim has no such kind.</exception>
+    public EventReader<T> PassesReader<T>(string system)
+        where T : unmanaged
+    {
+        var reader = Of<T>().PassesReader();
+        _readers.Add((system, typeof(T), reader));
+        return reader;
+    }
+
     /// <summary>The events of kind <typeparamref name="T"/>.</summary>
     /// <exception cref="InvalidOperationException">The sim has no such kind.</exception>
     public Events<T> Of<T>()
@@ -482,11 +506,13 @@ public sealed class EventReader<T> : IReaderPlace
     where T : unmanaged
 {
     private readonly Events<T> _stream;
+    private readonly bool _passes; // reads passes only: made so by its system's build, never by a save
     private long _seen;
 
-    internal EventReader(Events<T> stream)
+    internal EventReader(Events<T> stream, bool passes)
     {
         _stream = stream;
+        _passes = passes;
         _seen = stream.End;
     }
 
@@ -494,7 +520,7 @@ public sealed class EventReader<T> : IReaderPlace
 
     bool IReaderPlace.Restore(long seen)
     {
-        if (seen < 0 || seen > _stream.End)
+        if (seen < 0 || seen > _stream.End || (_passes && seen != _stream.End))
             return false;
         _seen = seen;
         return true;
@@ -520,11 +546,41 @@ public sealed class EventReader<T> : IReaderPlace
         return events;
     }
 
-    /// <summary>The passes published since the last call, each to be read with <see cref="Events{T}.In"/>, unsorted when nobody has asked for that yet.</summary>
+    /// <summary>
+    /// The passes published since the last call, each to be read with <see cref="Events{T}.In"/>, unsorted when nobody
+    /// has asked for that yet. They cover every event since, with no gap: an event published outside a pass would be
+    /// skipped silently by what reads only passes (the effects pass's hooks), so it throws instead, a bug in the tick
+    /// faulting the sim (#88). What the two ticks kept no longer reach is gone, as for <see cref="Read"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// An event since the last call was outside every pass, or the reader wasn't made to read passes.
+    /// </exception>
     internal ReadOnlySpan<EventPass> ReadPasses()
     {
+        if (!_passes)
+        {
+            throw new InvalidOperationException(
+                $"This reader of {typeof(T).Name} wasn't made to read passes: "
+                    + "make it with PassesReader, so a load can check its place (#88)."
+            );
+        }
         var passes = _stream.PassesFrom(_seen);
+        var covered = Math.Max(_seen, _stream.First);
+        foreach (var pass in passes)
+        {
+            if (pass.From != covered)
+                throw OutsideAPass(covered, pass.From);
+            covered = pass.To;
+        }
+        if (covered != _stream.End)
+            throw OutsideAPass(covered, _stream.End);
         _seen = _stream.End;
         return passes;
     }
+
+    private static InvalidOperationException OutsideAPass(long from, long to) =>
+        new(
+            $"Events of {typeof(T).Name} {from} to {to - 1} were published outside a pass: "
+                + "whoever publishes them calls EndPass after, or what reads passes skips them (decision 405)."
+        );
 }

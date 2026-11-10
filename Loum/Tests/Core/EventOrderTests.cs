@@ -780,10 +780,24 @@ public sealed class EventOrderTests
         Steps(sim, 2);
         sim.World.Delete(Unit(sim, 2));
         sim.World.Delete(Unit(sim, 5));
+        ZoneCount? published = null;
+        sim.Watch(setup => published = new ZoneCount(setup)); // a watcher reads as published: no sort
 
         Steps(sim, FutureTicks);
 
+        // !: Watch ran the factory
+        Assert.True(published!.Changes > 0, "No zone event was published: nothing could have been sorted.");
         Assert.Equal(0, sim.EventSorts.Scans);
+    }
+
+    // How many zone changes were published since it was added (#88).
+    private sealed class ZoneCount(WatchSetup setup) : IWatcher
+    {
+        private readonly WatchReader<ZoneChanged> _changes = setup.Events<ZoneChanged>();
+
+        public long Changes { get; private set; }
+
+        public void Watch(in Tick tick) => Changes += _changes.Read().Length;
     }
 
     [Fact]

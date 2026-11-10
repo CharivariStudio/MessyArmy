@@ -192,7 +192,7 @@ internal sealed class EffectsSystem : ISystem
         _gauges = gauges;
         _seed = seed;
         _zoneEvents = events.Of<ZoneChanged>();
-        _zones = events.Reader<ZoneChanged>(SystemName);
+        _zones = events.PassesReader<ZoneChanged>(SystemName);
         _types = events.Reader<TemplateZoneChanged>(SystemName);
         _applied = events.Of<EffectApplied>();
         _applied.ReservePasses(1);

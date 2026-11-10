@@ -1382,7 +1382,7 @@ internal sealed class SaveLoader
         foreach (var (place, seen) in _readerPlaces)
         {
             if (!place.Restore(seen))
-                return SaveRefusal.HeaderCorrupt; // past its stream's last event
+                return SaveRefusal.HeaderCorrupt; // past its stream's last event, or a reader of passes not at it (#88)
         }
         return null;
     }

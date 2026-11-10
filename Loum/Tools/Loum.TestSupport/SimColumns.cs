@@ -320,8 +320,8 @@ public sealed class SimColumns
         }
     }
 
-    // True for a companion's stat gained in play and not held now.
-    private static bool Sleeps(Sim sim, Entity entity, Entity stat)
+    /// <summary>True for a companion's stat gained in play and not held now: its derived columns are stale, read by nothing.</summary>
+    internal static bool Sleeps(Sim sim, Entity entity, Entity stat)
     {
         if (sim.Content.TypeStats is not { } types)
             return false;

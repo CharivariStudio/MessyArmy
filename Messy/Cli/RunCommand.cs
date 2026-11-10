@@ -32,12 +32,13 @@ internal readonly partial struct UnitsQuery;
 /// <summary>
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
 /// of each stat's average every few ticks, read by a census watching the sim, added with <c>sim.Watch</c> (decision 406): no save holds it.
+/// With <c>--load</c> (decision 383), a save's sim instead, its tick, seed and units the save's, run on for the ticks asked.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -87,34 +88,52 @@ internal static class RunCommand
             output.WriteLine(Usage);
             return 1;
         }
+        // Decision 383: a save's seed and units are its own.
+        if (options.Load is not null && (options.Seed is not null || options.Factions is not null))
+        {
+            output.WriteLine("With --load, the seed and the factions are the save's: leave out --seed and --factions.");
+            return 1;
+        }
         if (DataCommands.Load(options.Folder, LoumGame.Definition, assets, output) is not { } data)
             return 1;
-        if (Picks(data, options.Factions, output) is not { } picks)
+        if (Started(data, options, output) is not { } started)
             return 1;
+        var (made, picks, units, seed) = started;
 
-        // The picks are checked: it doesn't throw. Threads change the speed, never the result (decision 182).
-        using var sim = new Sim(options.Seed, data, MessyStart.Of(data, picks), options.Threads ?? 0);
+        using var sim = made;
         Census? census = null;
-        var units = picks
-            .AsValueEnumerable()
-            .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
-        var shown = Shown(data, picks, options.Template);
-        sim.Watch(setup => census = new Census(setup, data, Stats(data), units, shown, options, output));
+        var shown = picks is null ? null : Shown(data, picks, options.Template);
+        var first = sim.Tick; // 0, or the save's
+        var last = first + options.Ticks;
+        sim.Watch(setup => census = new Census(setup, data, Stats(data), units, shown, options, last, output));
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Watch ran the factory
         {
-            output.WriteLine($"There's no unit {unit}: the start spawns units 1 to {units}.");
+            output.WriteLine(
+                picks is null
+                    ? $"There's no unit {unit} in {options.Load}."
+                    : $"There's no unit {unit}: the start spawns units 1 to {units}."
+            );
             return 1;
         }
-        // The data's order, the spawn order too, whatever order the command line gave.
-        var picked = data.Ids<FactionEntry>()
-            .AsValueEnumerable()
-            .Where(picks.Contains)
-            .Select(data.Key)
-            .JoinToString(", ");
-        output.WriteLine(
-            $"{data.Ids<FactionEntry>().Length} faction(s) in the data, picked: {picked}; seed {options.Seed}, {data.TicksPerSecond} ticks a second"
-        );
+        if (picks is null)
+        {
+            output.WriteLine(
+                $"Loaded {options.Load} at tick {first}: seed {seed}, {data.TicksPerSecond} ticks a second"
+            );
+        }
+        else
+        {
+            // The data's order, the spawn order too, whatever order the command line gave.
+            var picked = data.Ids<FactionEntry>()
+                .AsValueEnumerable()
+                .Where(picks.Contains)
+                .Select(data.Key)
+                .JoinToString(", ");
+            output.WriteLine(
+                $"{data.Ids<FactionEntry>().Length} faction(s) in the data, picked: {picked}; seed {seed}, {data.TicksPerSecond} ticks a second"
+            );
+        }
 #if LOUM_PROFILE
         // Decision 369: Tracy collects only while its viewer is connected, so it opens first.
         output.WriteLine(
@@ -134,11 +153,12 @@ internal static class RunCommand
             return 1;
         var clock = Stopwatch.StartNew();
         census!.WriteHeader(); // !: Watch ran the factory
-        census.WriteRow(0); // the start; each tick's row after it, as the census watches it end
+        census.WriteRow(first); // the start, or the save's tick; each tick's row after it, as the census watches it end
         IReadOnlyList<TraitLine>? traits = null,
             templateTraits = null;
         SaveData? taken = null;
         Task? saving = null;
+        var savedTick = 0L;
         for (var step = 0L; step <= options.Ticks; step++)
         {
             if (step == options.SaveAt)
@@ -146,6 +166,7 @@ internal static class RunCommand
                 // Between two ticks; written beside the run (decision 383). !: SaveAt comes with SaveTo.
                 if (!TryBeginSave(capture ?? sim.Capture, options.SaveTo!, output, out taken, out saving))
                     return 1;
+                savedTick = sim.Tick;
             }
             // Decisions 178 and 243: the unit's and template's traits after the ticks asked for, as the last row,
             // written by the last tick's watching, shows the sim; written after the table.
@@ -161,7 +182,7 @@ internal static class RunCommand
         }
         if (options.SaveAt is { } saveAt && saving is null) // Ctrl+C: the run never reached it
         {
-            output.WriteLine($"Stopped before tick {saveAt}: nothing saved to {options.SaveTo}.");
+            output.WriteLine($"Stopped before tick {first + saveAt}: nothing saved to {options.SaveTo}.");
             return 1;
         }
         if (saving is not null)
@@ -178,16 +199,16 @@ internal static class RunCommand
                     return 1;
                 }
             }
-            output.WriteLine($"Saved tick {options.SaveAt} to {options.SaveTo}.");
+            output.WriteLine($"Saved tick {savedTick} to {options.SaveTo}.");
         }
         if (traits is not null)
         {
-            output.WriteLine($"unit {options.Unit}, after tick {options.Ticks}:");
+            output.WriteLine($"unit {options.Unit}, after tick {sim.Tick}:");
             DataCommands.WriteTraits(traits, output);
         }
         if (templateTraits is not null)
         {
-            output.WriteLine($"{options.Template}, after tick {options.Ticks}:");
+            output.WriteLine($"{options.Template}, after tick {sim.Tick}:");
             DataCommands.WriteTraits(templateTraits, output);
         }
         if (options.Explorer is not null && !stop.IsCancellationRequested)
@@ -197,6 +218,39 @@ internal static class RunCommand
                 Answer(sim, stop);
         }
         return 0;
+    }
+
+    // The seed a run takes when none is given.
+    private const ulong DefaultSeed = 1;
+
+    // The sim the run goes on with, the factions picked, the units spawned and the seed: a new one from the start, the picks
+    // checked as MessyStart checks them; or the save `--load` names (decision 383), its picks and units then its own, the
+    // census finding them, its seed read from the file before it loads. Null, and why said, when there's none.
+    private static (Sim Sim, HashSet<Id<FactionEntry>>? Picks, long Units, ulong Seed)? Started(
+        GameData data,
+        Options options,
+        TextWriter output
+    )
+    {
+        if (options.Load is { } path)
+        {
+            // Messy adds no system of its own yet: Loum's are the build's, so a new game adds none either (decision 388).
+            var seed = SaveInfo.Read(path).Seed; // 0 for a file that can't be read, which the load then refuses
+            var load = Sim.Load(path, data, SaveCheck.Strict, static _ => { }, options.Threads ?? 0);
+            if (load.Sim is { } loaded)
+                return (loaded, null, -1, seed);
+            var subject = load.Subject is null ? "" : $" ({load.Subject})";
+            output.WriteLine($"Couldn't load {path}: refused, {load.Refusal}{subject}.");
+            return null;
+        }
+        if (Picks(data, options.Factions, output) is not { } picks)
+            return null;
+        var units = picks
+            .AsValueEnumerable()
+            .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
+        // The picks are checked: it doesn't throw. Threads change the speed, never the result (decision 182).
+        var given = options.Seed ?? DefaultSeed;
+        return (new Sim(given, data, MessyStart.Of(data, picks), options.Threads ?? 0), picks, units, given);
     }
 
     /// <summary>Takes a save and starts writing it, Ctrl+C not stopping that: false, and why said, when it can't.</summary>
@@ -284,7 +338,7 @@ internal static class RunCommand
         IReadOnlyList<string>? Factions,
         long Ticks,
         long Every,
-        ulong Seed,
+        ulong? Seed,
         bool Events,
         long? Unit = null,
         int? Threads = null,
@@ -292,7 +346,8 @@ internal static class RunCommand
         int? Explorer = null,
         ExplorerClock? StatsClock = null,
         long? SaveAt = null,
-        string? SaveTo = null
+        string? SaveTo = null,
+        string? Load = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -300,7 +355,7 @@ internal static class RunCommand
         {
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
-            var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: 1, Events: false);
+            var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: null, Events: false);
             for (var i = 1; i < args.Count; i += 2)
             {
                 if (args[i] == "--events")
@@ -378,6 +433,8 @@ internal static class RunCommand
                     {
                         Threads = (int)threads,
                     },
+                    // Decision 383: a save's sim, run on.
+                    "--load" when value.Length > 0 => options with { Load = value },
                     // Decision 372: the clock of Flecs' statistics, with the Explorer.
                     "--stats-clock" when value == "wall" => options with { StatsClock = ExplorerClock.Wall },
                     "--stats-clock" when value == "sim" => options with { StatsClock = ExplorerClock.Sim },
@@ -495,11 +552,15 @@ internal static class RunCommand
             GameData data,
             (string Name, TraitKey<StatData> Key)[] stats,
             long units,
-            IReadOnlySet<string> shown,
+            IReadOnlySet<string>? shown,
             Options options,
+            long last,
             TextWriter output
         )
         {
+            _units = UnitsQuery.Build(setup.View);
+            if (units < 0)
+                units = Count(_units); // a save's: as many as it holds
             _stats = stats
                 .AsValueEnumerable()
                 .Select(stat =>
@@ -536,6 +597,7 @@ internal static class RunCommand
             // Decision 243: a column per average shown, those the sim keeps on the picked factions'
             // companions and their families', and `--template`'s, by name.
             _templates = [];
+            shown ??= Held(setup, data, options.Template);
             var averages = new List<(string Entry, string Path, string[] Zones, Entity Template, AverageQuery Query)>();
             foreach (var id in data.Gauges)
             {
@@ -562,7 +624,6 @@ internal static class RunCommand
                     .Select((a, i) => (names[i], a.Path, a.Zones, a.Template, a.Query))
                     .OrderBy(static a => a.Item1, StringComparer.Ordinal),
             ];
-            _units = UnitsQuery.Build(setup.View);
             // The start's units are spawned before any tick: the one `--unit` names is found now.
             foreach (var chunk in _units)
             {
@@ -578,9 +639,42 @@ internal static class RunCommand
             _effects = setup.Events<EffectApplied>();
             _setup = setup;
             _every = options.Every;
-            _last = options.Ticks;
+            _last = last;
             _events = options.Events;
             _output = output;
+        }
+
+        private static long Count(UnitsQuery units)
+        {
+            var count = 0L;
+            foreach (var chunk in units)
+                count += chunk.Count;
+            return count;
+        }
+
+        // The averages a loaded run shows, as the run that saved it did: the factions holding units, picked then, and
+        // their families, found by their averages' counts; and `--template`'s.
+        private static HashSet<string> Held(WatchSetup setup, GameData data, string? template)
+        {
+            var held = new HashSet<string>(StringComparer.Ordinal); // looked up only
+            foreach (var id in data.Gauges)
+            {
+                using var query = AverageQuery.Build(setup.View, gauge: setup.GaugeOf(id));
+                foreach (var chunk in query)
+                {
+                    var averages = chunk.TemplateAverage;
+                    for (var i = 0; i < averages.Length; i++)
+                    {
+                        var entry = setup.CompanionName(chunk.Entities[i])!; // !: a TemplateAverage is only on a companion
+                        var section = entry[..entry.IndexOf('.', StringComparison.Ordinal)];
+                        if (averages[i].Count > 0 && section is "factions" or "families")
+                            held.Add(entry);
+                    }
+                }
+            }
+            if (template is not null)
+                held.Add(template);
+            return held;
         }
 
         // A gauge's column title, apart from its stat's average: `hunger.value zones`.

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
+using Loum.Authoring;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -437,27 +438,53 @@ internal static class SaveDump
     }
 }
 
-/// <summary>The commands that read a save, needing nothing but the file (decisions 377 and 383).</summary>
+/// <summary>
+/// The commands that read a save, needing nothing but the file (decisions 377 and 383); and, given the game's data,
+/// whether it would load on it.
+/// </summary>
 public static class SaveCommand
 {
     /// <summary>The command, as a usage line shows it.</summary>
-    public const string Command = "save info <file> | save dump <file>";
+    public const string Command = "save info <file> [<data folder>] | save dump <file>";
 
     private const string Usage = "usage: " + Command;
 
-    /// <summary>Runs <c>save info</c> or <c>save dump</c> with <paramref name="args"/>, the words after <c>save</c>.</summary>
+    /// <summary>
+    /// Runs <c>save info</c> or <c>save dump</c> with <paramref name="args"/>, the words after <c>save</c>, with no game:
+    /// <c>save info</c> with a data folder is refused with the usage.
+    /// </summary>
     /// <param name="args">The words after <c>save</c>.</param>
     /// <param name="output">Where what's read goes.</param>
     /// <param name="errors">Where <paramref name="output"/> failing is said, as it can't say so itself.</param>
     /// <returns>The exit code: 0 when the save was read and written out.</returns>
-    public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter errors)
+    public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter errors) =>
+        Run(args, null, "", output, errors);
+
+    /// <summary>
+    /// Runs <c>save info</c> or <c>save dump</c> with <paramref name="args"/>, the words after <c>save</c>; <c>save info</c>
+    /// with a data folder loads it with <paramref name="game"/> and says whether the save would load on it.
+    /// </summary>
+    /// <param name="args">The words after <c>save</c>.</param>
+    /// <param name="game">The game's declarations, as its data is loaded with; null for none.</param>
+    /// <param name="assets">The root its data's asset paths are checked against (decision 93).</param>
+    /// <param name="output">Where what's read goes.</param>
+    /// <param name="errors">Where <paramref name="output"/> failing is said, as it can't say so itself.</param>
+    /// <returns>The exit code: 0 when the save was read and written out, and would load on the data given.</returns>
+    public static int Run(
+        IReadOnlyList<string> args,
+        GameDefinition? game,
+        string assets,
+        TextWriter output,
+        TextWriter errors
+    )
     {
         ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(errors);
         try
         {
-            return Perform(args, output);
+            return Perform(args, game, assets, output);
         }
         catch (IOException error) // `save dump > /dev/full`, say
         {
@@ -466,12 +493,16 @@ public static class SaveCommand
         }
     }
 
-    private static int Perform(IReadOnlyList<string> args, TextWriter output)
+    private static int Perform(IReadOnlyList<string> args, GameDefinition? game, string assets, TextWriter output)
     {
         switch (args)
         {
             case ["info", var file]:
-                return Info(file, output);
+                return Info(SaveInfo.Read(file), output);
+            case ["info", var file, var folder] when game is not null:
+                return DataCommands.Load(folder, game, assets, output) is { } data
+                    ? Info(SaveInfo.Read(file, data), output)
+                    : 1;
             case ["dump", var file]:
                 if (SaveDump.Write(file, output) is { } refusal)
                 {
@@ -497,9 +528,8 @@ public static class SaveCommand
         }
     }
 
-    private static int Info(string file, TextWriter output)
+    private static int Info(SaveInfo info, TextWriter output)
     {
-        var info = SaveInfo.Read(file);
         if (info.Refusal is { } refusal)
         {
             output.WriteLine($"Refused: {refusal}");
@@ -514,6 +544,14 @@ public static class SaveCommand
         output.WriteLine(FormattableString.Invariant($"tick {info.Tick}"));
         output.WriteLine(FormattableString.Invariant($"checksum {info.Checksum:x16}"));
         output.WriteLine(FormattableString.Invariant($"length {info.Length}"));
-        return 0;
+        if (!info.LoadChecked)
+            return 0;
+        // Decision 383: what a load checks before it spawns a unit; the rest needs the game's systems and the units.
+        output.WriteLine(
+            info.LoadRefusal is { } load
+                ? $"checks before spawning units: refused, {load}"
+                : "checks before spawning units: passed"
+        );
+        return info.LoadRefusal is null ? 0 : 1;
     }
 }

@@ -3,7 +3,7 @@
 // Messy's own `run` (decision 157).
 const string Assets = "Messy/Art";
 if (args is ["save", .. var save])
-    return Loum.Core.SaveCommand.Run(save, Console.Out, Console.Error);
+    return Loum.Core.SaveCommand.Run(save, Messy.Game.LoumGame.Definition, Assets, Console.Out, Console.Error);
 if (args is not ["run", .. var rest])
 {
     return Loum.Authoring.DataCommands.Run(

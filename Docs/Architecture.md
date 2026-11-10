@@ -4459,6 +4459,9 @@ back into C# everywhere.
   forgot) and the continuation test ("Save and load"). Set aside: a version number with migrations
   alone (a migration for every layout change, even a field added) and the same build only (every
   patch breaks every save; what it gives lockstep is kept as the strict load).
+  Built in s4c: the round trip is `SaveKit.RoundTrip` (`Loum.TestSupport`), for any game, and the continuation does it
+  too on each of its loads: save, load, save, the two files byte for byte alike, on the test game and on `Messy/Data` at
+  600 ticks. A file whose load saves another, a dead count no cell reaches, is told apart at the byte where they part.
 - **A save's values are binary, and the CLI dumps any save as text** (decided 2026-11-08, decision
   377; s Q2). Fixed-width and little-endian, one column per component, so a load whose layouts match
   is a straight copy of each column (decision 376). `save dump <file>` prints a save as text, on a
@@ -4624,6 +4627,21 @@ back into C# everywhere.
   in order and with 1 % deleted (1.16 to 1.18 s before a column's runs were found once), its rebuild alone about 160 ms
   and its checksum 9 ms; the first tick after it 20 ms; the loaded sim's resident memory +702 to +774 MB, the peak no
   more than that, the file 17.3 MB.
+  Built in s4c, the command line: `run <data> --load a.sav --ticks 600` runs the save's sim 600 more ticks, its table
+  from the save's tick, the averages shown those of the factions holding units and their families, so a run saved at 20
+  and loaded prints from there the lines, events among them, of the run that never stopped (its column widths and averages
+  are worked out from the units the save holds, so they're the saving run's while no unit is born or dies, which nothing
+  does yet); `--seed` or `--factions` with
+  it is refused, the save holding both, and a refused load says its reason. `--save-at` counts the ticks of the run, a
+  save of a loaded run naming the tick it reached. Messy adds no system of its own, so its `AddSystems` adds none.
+  `save info a.sav <data>` (`SaveInfo.Read(path, data)`, `LoadRefusal`) says `checks before spawning units: passed` or
+  the refusal, exit 1 then, from what a load checks before it spawns a unit (`Sim.BeforeUnits`): the end checksum, which
+  reads the whole file, the build, the data and the rows against the machine (`Sim.Unloadable`, which the load calls
+  too); then, on a sim built from the data with nothing spawned and none of the game's systems, the loader's own first
+  steps: every name and list the file says, the dead count within its cells, and the units' room from each template
+  (decision 419). What a load checks after that needs the game's systems (their streams and readers, `UnmatchedSystem`)
+  or the units themselves (rows, columns and sparse values, `HeaderCorrupt` and `BlockCorrupt`, and the checksum,
+  `ValuesMismatch`), so only a load says it.
 - **Builds are compared twice: against checked-in values on test data, and against each other on
   the real data** (decided 2026-11-08, decision 384; s Q6). The checksum is a hash of the bytes a save
   writes, its values only, from the same writer pointed at a hash instead of a buffer, so there is no
@@ -4644,6 +4662,9 @@ back into C# everywhere.
   added); and a broken file (truncated, a flipped byte, a newer format), each refused with its reason.
   Set aside: either comparison alone (on one run the two are redundant, every build matching the same
   values already matching every other).
+  Built in s4c: the round trip and the continuation at 1 and 4 threads (decision 386's note); a broken file through a
+  load, cut short (`Truncated`), a flipped byte among the blocks (`ChecksumMismatch`, nothing built) or in the header
+  (`HeaderCorrupt`), a newer format (`NewerFormat`), beside s4b's other build, other data and forged size (`TooLarge`).
 - **A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
   s Q7 and s Q7b). Measured on the real save bytes at 1M units (goblins and orcs, 8 stats each, every
   value and remainder uniformly random in its column's range, 108 MB raw, before `StatEvery` was kept,
@@ -4782,6 +4803,34 @@ back into C# everywhere.
   nothing once its first is done (`Ticks_after_a_loads_first_allocate_nothing`): that first grows a few buffers its
   passes made empty, about 200 bytes, as any sim's first does. A save keeps no buffer's room, so the first burst of
   events past what the loaded sim holds grows its stream once: 1,000 zone changes at one thread, 61 KB.
+  Built in s4c: the continuation is `SaveKit.Continuation(data, played, addSystems, ticks)`, for any game: `played(threads)`
+  makes and plays a sim as the game does, at 1 and then 4 threads; it's saved, then loaded twice with the same split, as
+  saved and reversed (decision 402's note), each load saved again (the round trip), then each ticks beside the original,
+  compared right after the load and after every tick: `Sim.Checksum`, and every value either holds on what a save names
+  (`EveryColumn`): each unit by its `SimId` and each entity of the build by its name, every column, tag and pair it holds,
+  `[Fixed]` and `[Derived]` included, its sparse values, and what a unit reads from its prefab; a pair's target and an
+  `Entity` field as what they name, a dead one by the order it's met, so ids that differ compare alike. An `Entity`
+  field is found by the save's list, or, for a `[Fixed]`, `[Derived]` or `[SharedFixed]`, which has none, by its
+  struct's fields (`World.TypeOfId`); a live entity with no `SimId` and no name, which nothing could tell in another sim,
+  fails the comparison ("Can't compare"), rather than comparing ids. A sparse component's targets and holders are
+  walked by their keys, so dead ones in values are numbered alike in both sims. A companion's sleeping stat's derived
+  columns are left out, as decision 382's test leaves them. Each line is a load's first time apart, with what differed;
+  at 4 threads, the original and each load that kept up must have split a pass, or a line says none did. The test game,
+  played with rows out of order, a unit gone and dead references to it, a live one, a sparse value naming the dead, a
+  tag, a column of no template's, a plain entity with a `SimId` and a shared value changed, keeps up for 40 ticks;
+  `Messy/Data` saved at 1 and 600 ticks for 100; and the rebuild's test data saved with a type's own stat asleep, for 60.
+  Pinned, each by a test that fails with that check taken out: the columns (a `[Fixed]` set in play by `World.Set` or
+  given by `World.Spawn<T>`, the unit's table being its template's, which nothing else sees); what a unit reads from its
+  prefab (a `[SharedState]` on a `CreatePrefab` prefab: no save names that prefab, so its unit loads as a plain entity);
+  the sparse rows (a sparse value on a prefab, in no save and no checksum); the reversed load (a system laying by a row's
+  place, and one treating each table's first row apart, on the played sim); the per-tick checksum (a system keeping a
+  count in a field); the sleeping stats' skip; the split checks; the "can't compare" refusal. Not pinned alone: the
+  numbering of dead handles in values, which the checksum already tells apart for every saved component, and would
+  matter on its own only for an `Entity` field of a `[Fixed]` or `[Derived]`, which no game has; and the struct's fields
+  of those, tested on a struct of the test's own (`EveryColumn.EntityOffsets`) for the same reason. A `[Fixed]` set on a
+  unit whose template holds none moves it to a table of its own, which the checksum's groups see: that load is refused,
+  `ValuesMismatch`, and the reversed one with it. No event reader is behind its stream's end at a save on any of the
+  three: a pass boundary not saved (s4b's `Events.Restore`) would show here.
 - **A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
   decision 387; s3 Q2; corrects decision 376's "which the generator already emits for the Explorer").
   The generator writes a second list for every saved component, independent of what Flecs' reflection
@@ -4822,6 +4871,8 @@ back into C# everywhere.
   sim's whose stream or readers the save doesn't hold, is `UnmatchedSystem`, its name the refusal's `Subject`: on the
   same build that's a game adding other systems, which the checksum would refuse anyway, its streams and readers being
   in it. A stream's word past its block is `HeaderCorrupt`.
+  Built in s4c: the continuation (decision 386's note) loads with the game's `addSystems` beside the sim that ran, and a
+  system it doesn't add is refused, `UnmatchedSystem` with its name, as `SaveKit.RoundTrip` says it.
 - **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
   decision 389; s5 Q1). `[SavedAs(1)] struct StatValueV1 { public int Value; }` and `static StatValue
   To2(in StatValueV1 old) => new() { Value = old.Value * 1000 };`: the generator writes the loop, and
@@ -5024,6 +5075,11 @@ back into C# everywhere.
   Built in s4b: a load makes every dead handle first, then deletes them all, so each has an index of its own and no two
   compare equal however many there are (one made and deleted at a time would reuse an index, its generation coming round
   after 65,536). A count past the cells that can name the dead is `HeaderCorrupt` (decision 401's s4b note). `A_dead_reference_loads_dead_and_two_dead_ones_stay_apart`.
+  Built in s4c: the test game's `Nesting` asks each nest's `Mate.IsNone` and `World.IsAlive(Mate)`: a live mate keeps it
+  warm, a dead one cold and laying nothing, none lays as ever. The continuation's sim holds two nests naming one dead
+  mate, one naming a live one, and a sparse `Grudge` naming a dead unit, and keeps up across both loads; loaded as none,
+  the dead ones part at once (the checksum tells dead from none, refused `ValuesMismatch`), and
+  `A_dead_mate_keeps_its_nest_cold_across_a_load_and_a_live_one_warm` reads both nests after 40 ticks.
 - **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
   s3c Q1 and Q3 to Q6; on decisions 377, 385 and 392).
   ```
@@ -5178,6 +5234,15 @@ back into C# everywhere.
   a game's system has to until a keyed draw exists. `EventOrderTests` holds all this: the same checksum at every tick for
   400 ticks, on Loum's systems and on the test game's, at 1 and 4 threads, whichever order units went or tables came in.
   When the sort runs is decision 405's.
+  Built in s4c: the reversed load (`SaveReversal`, `Loum.TestSupport`) writes a save again with each group of units as
+  groups of one row, last first, so a table's rows come in descending `SimId`, and the groups last first, so their tables
+  are made in the other order. A load spawns every unit into its template's table, then moves those whose group holds
+  something else, and Flecs fills each hole with the table's last row: so the groups whose units stay there (asked of a
+  load of the file, each group's first unit's type against a unit just spawned) come first, and those that move after
+  them, whose holes only they fill. On the played test game, the cubs' table is `[16, 15, 14, 13, 10, 9, 5, 4, 3, 2,
+  1]`, every row elsewhere than in the load as saved but the middle one. The load's own spawn path is unchanged (#94's).
+  A group's rows stay in `SimId` order, as a load asks; the checksum is the file's. A system laying eggs by its row's
+  place, and one laying in each table's first nest, part with the reversed load.
 - **A sparse component is one column, whatever its targets** (decided 2026-11-09, decision 403; #76's review; replaces
   decision 401's column per target, on decision 394). Each target had a column of its own: 77 bytes in the header and at
   least 64 in blocks. With a header's limit of 16 MiB, a game pairing on more than about 216,000 targets played on, then

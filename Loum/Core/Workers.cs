@@ -72,6 +72,9 @@ internal sealed class Workers : IDisposable
     /// <summary>Threads in all, the sim's among them.</summary>
     public int Count => _threads.Length + 1;
 
+    /// <summary>M: the fewest rows a worker gets, as made: a test loads a sim split as the one it was saved from.</summary>
+    internal int RowsPerWorker => _rowsPerWorker;
+
     /// <summary>The passes split over more than one worker so far: for tests that check a split happened.</summary>
     internal long SplitPasses { get; private set; }
 

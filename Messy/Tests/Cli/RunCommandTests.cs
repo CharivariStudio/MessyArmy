@@ -892,6 +892,194 @@ public sealed class RunCommandTests
 #endif
     }
 
+    // ---------- --load (decision 383)
+
+    // A folder of its own for the test's saves, deleted after.
+    private static void InFolder(Action<string> test)
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-load-");
+        try
+        {
+            test(folder.FullName);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_run_loaded_from_a_save_goes_on_as_the_run_that_saved_it()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            var (_, whole) = Run(GameDataFileTests.Folder, "--ticks", "60", "--every", "20", "--events");
+            var (saved, _) = Run(GameDataFileTests.Folder, "--ticks", "20", "--save-at", "20", path);
+            Assert.Equal(0, saved);
+
+            var (code, lines) = Run(
+                GameDataFileTests.Folder,
+                "--load",
+                path,
+                "--ticks",
+                "40",
+                "--every",
+                "20",
+                "--events"
+            );
+
+            Assert.Equal(0, code);
+            Assert.Equal($"Loaded {path} at tick 20: seed 1, 20 ticks a second", lines[0]);
+            // The table from the save's tick on, with its events, the columns and rows of the run that never stopped.
+            Assert.Equal(whole[1], lines[1]);
+            var at = Array.FindIndex(whole, static l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0] == "20");
+            Assert.Equal(whole[at..], lines[2..]);
+        });
+    }
+
+    [Fact]
+    public void A_loaded_run_saves_at_the_tick_it_reaches_and_shows_a_unit_after_its_last()
+    {
+        InFolder(static folder =>
+        {
+            var (a, b) = (Path.Combine(folder, "a.sav"), Path.Combine(folder, "b.sav"));
+            Run(GameDataFileTests.Folder, "--ticks", "10", "--save-at", "10", a);
+
+            var (code, lines) = Run(
+                GameDataFileTests.Folder,
+                "--load",
+                a,
+                "--ticks",
+                "5",
+                "--save-at",
+                "5",
+                b,
+                "--unit",
+                "2",
+                "--template",
+                "factions.orc"
+            );
+
+            Assert.Equal(0, code);
+            Assert.Contains($"Saved tick 15 to {b}.", lines);
+            Assert.Contains("unit 2, after tick 15:", lines);
+            Assert.Contains("factions.orc, after tick 15:", lines);
+            Assert.Equal(15, Loum.Core.SaveInfo.Read(b).Tick);
+        });
+    }
+
+    [Theory]
+    [InlineData("--seed", "2")]
+    [InlineData("--factions", "goblin,orc")]
+    public void A_seed_or_factions_with_a_load_are_refused_as_the_saves(string option, string value)
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--load", "a.sav", option, value);
+
+        Assert.Equal(1, code);
+        Assert.Equal(
+            "With --load, the seed and the factions are the save's: leave out --seed and --factions.",
+            Assert.Single(lines)
+        );
+    }
+
+    [Fact]
+    public void A_load_refused_says_why_and_fails()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            File.WriteAllText(path, "not a save");
+
+            var (code, lines) = Run(GameDataFileTests.Folder, "--load", path);
+
+            Assert.Equal(1, code);
+            Assert.Equal($"Couldn't load {path}: refused, NotASave.", lines[^1]);
+        });
+    }
+
+    [Fact]
+    public void A_unit_the_save_doesnt_hold_is_refused()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            Run(GameDataFileTests.Folder, "--ticks", "1", "--save-at", "1", path);
+
+            var (code, lines) = Run(GameDataFileTests.Folder, "--load", path, "--unit", "99");
+
+            Assert.Equal(1, code);
+            Assert.Equal($"There's no unit 99 in {path}.", lines[^1]);
+        });
+    }
+
+    [Fact]
+    public void A_load_with_no_file_is_refused_with_the_usage()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--load", "");
+
+        Assert.Equal(1, code);
+        Assert.Equal(RunCommand.Usage, Assert.Single(lines));
+    }
+
+    // `save info <file> <data>`, as Messy's command line runs it.
+    private static (int Code, string[] Lines) Info(string path)
+    {
+        var output = new StringWriter();
+        var code = Loum.Core.SaveCommand.Run(
+            ["info", path, GameDataFileTests.Folder],
+            Messy.Game.LoumGame.Definition,
+            Assets,
+            output,
+            TextWriter.Null
+        );
+        return (code, output.ToString().ReplaceLineEndings("\n").TrimEnd().Split('\n'));
+    }
+
+    [Fact]
+    public void Save_info_with_the_data_says_a_save_would_load()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            Run(GameDataFileTests.Folder, "--ticks", "1", "--save-at", "1", path);
+
+            var (code, lines) = Info(path);
+
+            Assert.Equal(0, code);
+            Assert.Contains("tick 1", lines);
+            Assert.Equal("checks before spawning units: passed", lines[^1]);
+        });
+    }
+
+    [Fact]
+    public void Save_info_with_the_data_says_why_a_broken_save_wouldnt_load()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            Run(GameDataFileTests.Folder, "--ticks", "1", "--save-at", "1", path);
+            var bytes = File.ReadAllBytes(path);
+            bytes[^40] ^= 0x10; // among the blocks: the header still reads
+            File.WriteAllBytes(path, bytes);
+
+            var (code, lines) = Info(path);
+
+            Assert.Equal(1, code);
+            Assert.Contains("tick 1", lines);
+            Assert.Equal("checks before spawning units: refused, ChecksumMismatch", lines[^1]);
+        });
+    }
+
+    [Fact]
+    public void Save_info_with_the_data_of_a_file_that_isnt_there_says_so()
+    {
+        var (code, lines) = Info(Path.Combine(Path.GetTempPath(), $"messy-no-such-{Guid.NewGuid():N}.sav"));
+
+        Assert.Equal(1, code);
+        Assert.Equal("Refused: Unreadable", lines[^1]);
+    }
+
     [Fact]
     public void A_taken_port_is_said_and_the_run_ends()
     {

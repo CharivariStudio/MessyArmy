@@ -53,41 +53,34 @@ public sealed class SaveSchemaTests
         Assert.Empty(SaveKit.TemplateChanges(New, ticks: 600));
     }
 
-    // On the sim's thread: an await would come back on another, which the sim refuses.
-    private static void Write(SaveData capture, string path) => capture.WriteAsync(path).GetAwaiter().GetResult();
+    // Messy's start on its real data at that many threads, split from 4 rows a worker past one, played `ticks` ticks.
+    private static Sim Played(int threads, int ticks)
+    {
+        var data = GameDataFileTests.Data;
+        var factions = new HashSet<Id<FactionEntry>> { data.Id(Factions.Goblin), data.Id(Factions.Orc) };
+        var sim = SimColumns.NewSplit(1, data, MessyStart.Of(data, factions), threads, rowsPerWorker: 4);
+        for (var tick = 0; tick < ticks; tick++)
+            sim.Step();
+        return sim;
+    }
+
+    // Messy adds no system of its own yet: Loum's are the build's (decision 388).
+    private static readonly Action<Sim> AddSystems = static _ => { };
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(600, 1)]
-    [InlineData(600, 4)]
-    public void The_real_data_loads_as_the_sim_it_was_saved_from_and_ticks_on_alike(int ticks, int threads)
+    [InlineData(1)]
+    [InlineData(600)]
+    public void The_real_data_continues_across_a_load_as_saved_and_reversed(int ticks)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"messy-load-{Guid.NewGuid():N}.sav");
-        try
-        {
-            using var sim = New();
-            for (var tick = 0; tick < ticks; tick++)
-                sim.Step();
-            using (var capture = sim.Capture())
-                Write(capture, path);
+        Assert.Empty(SaveKit.Continuation(GameDataFileTests.Data, threads => Played(threads, ticks), AddSystems, 100));
+    }
 
-            var load = SimColumns.LoadSplit(path, GameDataFileTests.Data, static _ => { }, threads, rowsPerWorker: 4);
+    [Fact]
+    public void A_save_of_the_real_data_loaded_and_saved_again_is_the_same_file()
+    {
+        using var sim = Played(threads: 1, ticks: 600);
 
-            Assert.Null(load.Refusal);
-            using var loaded = load.Sim!; // !: no refusal, a sim
-            Assert.Equal(sim.Checksum(), loaded.Checksum());
-            for (var tick = 0; tick < 100; tick++)
-            {
-                sim.Step();
-                loaded.Step();
-                Assert.True(sim.Checksum() == loaded.Checksum(), $"Apart at tick {sim.Tick}.");
-            }
-            Assert.True(threads == 1 || SimColumns.SplitPasses(loaded) > 0); // its rebuild and its ticks did split
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        Assert.Empty(SaveKit.RoundTrip(sim, GameDataFileTests.Data, AddSystems));
     }
 
     [Fact]

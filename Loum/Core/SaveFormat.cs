@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using Loum.Authoring;
 using Loum.Ecs;
 
 namespace Loum.Core;
@@ -1199,8 +1200,10 @@ public sealed class SaveInfo
 {
     private SaveInfo(SaveRefusal refusal) => Refusal = refusal;
 
-    private SaveInfo(SaveHeader header)
+    private SaveInfo(SaveHeader header, bool loadChecked = false, SaveRefusal? loadRefusal = null)
     {
+        LoadChecked = loadChecked;
+        LoadRefusal = loadRefusal;
         Tick = header.Tick;
         Seed = header.Seed;
         Builds = header.Builds;
@@ -1238,6 +1241,19 @@ public sealed class SaveInfo
     /// <summary>The file's length in bytes.</summary>
     public long Length { get; }
 
+    /// <summary>True when it was read with data (<see cref="Read(string, GameData)"/>): <see cref="LoadRefusal"/> then says.</summary>
+    public bool LoadChecked { get; }
+
+    /// <summary>
+    /// Read with data, why a load of it on that data would be refused before it spawns a unit (decision 383): its bytes
+    /// not its end checksum's, another build, other data, more rows than this machine's memory holds, a name or a list
+    /// the data's build doesn't have, more dead references than its cells name, or units whose templates' room doesn't fit
+    /// (decision 419), the templates as the data builds them, before a game's systems touch them; null when none of that
+    /// holds, and when it wasn't read with data. What a load checks after that needs the game's systems (their streams
+    /// and readers) or the units themselves (their rows, columns and values, and the checksum): a load alone says it.
+    /// </summary>
+    public SaveRefusal? LoadRefusal { get; }
+
     /// <summary>Reads the header of the file at <paramref name="path"/>.</summary>
     public static SaveInfo Read(string path)
     {
@@ -1246,7 +1262,26 @@ public sealed class SaveInfo
         return refusal is { } reason ? new SaveInfo(reason) : new SaveInfo(header!); // !: no refusal, a header
     }
 
-    /// <summary>What <see cref="Read"/> finds in a file made of <paramref name="file"/>'s bytes, for a test to cut and flip.</summary>
+    /// <summary>
+    /// Reads the header of the file at <paramref name="path"/>, and whether a load of it on <paramref name="data"/> would
+    /// pass what it checks before spawning a unit (<see cref="LoadRefusal"/>): that reads the whole file, for its end
+    /// checksum, and builds a sim of the data with nothing spawned.
+    /// </summary>
+    /// <remarks>What building a sim of <paramref name="data"/> throws comes out of here, as it does from a new sim's constructor.</remarks>
+    public static SaveInfo Read(string path, GameData data) => Read(path, data, SaveFile.MachineMemory);
+
+    /// <summary>As <see cref="Read(string, GameData)"/>, the room checked against <paramref name="memory"/> bytes: a test needs no terabytes.</summary>
+    internal static SaveInfo Read(string path, GameData data, long memory)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(data);
+        if (SaveFile.Open(path, out var opened) is { } refusal)
+            return new SaveInfo(refusal);
+        using var file = opened!; // !: no refusal, a file
+        return new SaveInfo(file.Header, loadChecked: true, Sim.BeforeUnits(file, data, memory));
+    }
+
+    /// <summary>What <see cref="Read(string)"/> finds in a file made of <paramref name="file"/>'s bytes, for a test to cut and flip.</summary>
     internal static SaveInfo Of(ReadOnlySpan<byte> file, long length)
     {
         var refusal = SaveFormat.Parse(file, length, out var header);

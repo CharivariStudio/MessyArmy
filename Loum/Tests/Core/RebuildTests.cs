@@ -512,6 +512,33 @@ public sealed class RebuildTests
         Assert.Contains("A rebuild failed", refused.Message, StringComparison.Ordinal);
     }
 
+    // Played until orc has gained `pride` and lost it again: its derived columns of it are stale, read by nothing.
+    private static Sim PrideLost(int threads)
+    {
+        var sim = New(Data, threads);
+        var orc = Orc(sim, Data);
+        var pride = sim.Content.KeyOf(Data.Stat(new StatKey("pride", "value")));
+        var held = false;
+        for (var tick = 0; tick < 10_000; tick++)
+        {
+            sim.Step();
+            var now = sim.World.Get<StatEvery>(orc, pride).Value != 0;
+            if (held && !now)
+                return sim;
+            held |= now;
+        }
+        sim.Dispose();
+        throw new InvalidOperationException("orc never gained and lost pride in 10,000 ticks: pick another stat.");
+    }
+
+    [Fact]
+    public void A_sim_whose_type_lost_its_own_stat_continues_across_a_load_its_stale_columns_left_out()
+    {
+        // Every source the rebuild reads, saved with orc's `pride` asleep: a load leaves its derived columns as the build
+        // gave them, the sim that ran on as it last computed them, and the continuation leaves them out.
+        Assert.Empty(SaveKit.Continuation(Data, PrideLost, static _ => { }, ticks: 60));
+    }
+
     private sealed class RebuildingSystem(Sim sim) : ISystem
     {
         public void Run(in Tick tick) => sim.Rebuild();

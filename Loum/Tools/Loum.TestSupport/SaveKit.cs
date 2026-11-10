@@ -11,9 +11,9 @@ namespace Loum.TestSupport;
 /// <summary>
 /// What any game's tests call on its own data and systems (decision 394), through this assembly's
 /// public doors: what a save of its sim holds, as text a snapshot can hold, and whether what it says is
-/// so. The round trip and the continuation come with a load.
+/// so; and whether a load gives back the sim it was taken from: the round trip and the continuation.
 /// </summary>
-public static class SaveKit
+public static partial class SaveKit
 {
     /// <summary>
     /// The sim's schema (decision 376), to keep as a <c>.verified</c> file: every saved component's and
@@ -449,7 +449,7 @@ public static class SaveKit
     }
 
     // Every field a list names, a nested struct's flat, a position or an Entity as one: one int or long inside.
-    private static void Collect(Type type, string prefix, FieldInfo[] path, List<(string, FieldInfo[], Type)> into)
+    internal static void Collect(Type type, string prefix, FieldInfo[] path, List<(string, FieldInfo[], Type)> into)
     {
         foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
@@ -491,7 +491,7 @@ public static class SaveKit
     }
 
     // Every bit of the field at the end of `path` set, through the boxes of what holds it.
-    private static void SetAllOnes(object holder, FieldInfo[] path, int at)
+    internal static void SetAllOnes(object holder, FieldInfo[] path, int at)
     {
         var field = path[at];
         if (at == path.Length - 1)

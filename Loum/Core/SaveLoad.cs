@@ -92,9 +92,8 @@ public sealed partial class Sim
             return new SimLoad(unopened);
         using var file = opened!; // !: no refusal, a file
         var header = file.Header;
-        // Decisions 376 and 408: the whole file, then the build and the data, then the room, before anything is built.
         var room = memory ?? SaveFile.MachineMemory;
-        if ((file.VerifyChecksum() ?? SameBuildAndData(header, data) ?? SaveFile.Fits(header, room)) is { } early)
+        if (Unloadable(file, data, room) is { } early)
             return new SimLoad(early);
         var sim = new Sim(header.Seed, data, SimStart.Empty, threads, rowsPerWorker);
         var kept = false;
@@ -115,6 +114,47 @@ public sealed partial class Sim
         {
             if (!kept)
                 sim.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// What a load checks before it builds anything (decisions 376 and 408): the whole file against its end checksum, then
+    /// the build and the data, then its rows against <paramref name="room"/> bytes. Null when it passes.
+    /// </summary>
+    internal static SaveRefusal? Unloadable(SaveFile file, GameData data, long room) =>
+        file.VerifyChecksum() ?? SameBuildAndData(file.Header, data) ?? SaveFile.Fits(file.Header, room);
+
+    /// <summary>
+    /// What <c>save info</c> with data checks (decision 383): what a load checks before it builds anything
+    /// (<see cref="Unloadable"/>), then, on a sim built from <paramref name="data"/> with nothing spawned and none of the
+    /// game's systems, what it checks before spawning a unit: every name and list the file says is the build's, its
+    /// dead count within its cells (decision 400), and the room its units will take from each template against
+    /// <paramref name="room"/> bytes (decision 419), the templates as the data builds them, before any system of the
+    /// game's touches them. Null when all of it passes. What a load checks after that needs the
+    /// game's systems (their streams and readers) or the units themselves (their rows, columns and values, and the
+    /// checksum), so a load alone says it.
+    /// </summary>
+    internal static SaveRefusal? BeforeUnits(SaveFile file, GameData data, long room)
+    {
+        if (Unloadable(file, data, room) is { } early)
+            return early;
+        using var sim = new Sim(file.Header.Seed, data, SimStart.Empty, threads: 1);
+        try
+        {
+            return new SaveLoader(
+                file,
+                sim._world,
+                sim._content,
+                sim._events,
+                sim._streams,
+                sim.DescribeSave(),
+                sim._simState.Entity,
+                room
+            ).BeforeUnits();
+        }
+        catch (OutOfMemoryException)
+        {
+            return SaveRefusal.TooLarge;
         }
     }
 
@@ -277,6 +317,9 @@ internal sealed class SaveLoader
 
     /// <summary>The highest <see cref="SimId"/> a unit was given, 0 for none.</summary>
     public long HighestSimId => _unitIds.Length == 0 ? 0 : _unitIds[^1].Value;
+
+    /// <summary>What the load checks before any unit is made, the game's systems aside: null, or why not.</summary>
+    public SaveRefusal? BeforeUnits() => Names() ?? Layouts() ?? Room();
 
     /// <summary>Writes the file over the sim: null, or why not, the sim then half written, to dispose.</summary>
     public SaveRefusal? Load() =>

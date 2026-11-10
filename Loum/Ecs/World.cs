@@ -31,6 +31,7 @@ public sealed partial class World : IDisposable
     private readonly Dictionary<ulong, string> _componentNames = []; // looked up only (D2)
     private readonly List<(string Name, ulong Id, ComponentKind Kind, bool IsWords)> _registered = [];
     private readonly Dictionary<ulong, ComponentKind> _kindOfId = []; // looked up only (D2)
+    private readonly Dictionary<ulong, Type> _typeOfId = []; // looked up only (D2)
     private readonly Dictionary<Type, SavedLayout> _savedEvents = [];
 
     // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
@@ -136,6 +137,7 @@ public sealed partial class World : IDisposable
         _componentNames.Add(id, name);
         _registered.Add((name, id, kind, false));
         _kindOfId.Add(id, kind);
+        _typeOfId.Add(id, typeof(T));
         if (tag)
             _tags.Add((name, id));
     }
@@ -145,6 +147,9 @@ public sealed partial class World : IDisposable
 
     /// <summary>The kind the component <paramref name="id"/> was registered as, null for an id no registration made.</summary>
     internal ComponentKind? KindOfId(ulong id) => _kindOfId.TryGetValue(id, out var kind) ? kind : null;
+
+    /// <summary>The struct the component <paramref name="id"/> was registered from, null for a component of words or an id no registration made: a test reads its fields.</summary>
+    internal Type? TypeOfId(ulong id) => _typeOfId.GetValueOrDefault(id);
 
     /// <summary>Every tag, by its name in a save (decision 392), as registered.</summary>
     internal IReadOnlyList<(string Name, ulong Id)> Tags => _tags;
@@ -198,6 +203,17 @@ public sealed partial class World : IDisposable
         if (second != 0)
             Status.Check(Native.loum_ecs_pair(Handle, first, second, out id), "Pairing a component");
         Status.Check(Native.Get(Handle, entity.Id, id, value), "Reading a component's bytes");
+    }
+
+    /// <summary>As <see cref="GetBytes"/>, false when the entity holds none, owned or inherited: what a test reads of what a unit may inherit.</summary>
+    /// <exception cref="LoumNativeException">The entity is dead, or <paramref name="value"/> isn't the component's size.</exception>
+    internal bool TryGetBytes(Entity entity, ulong first, ulong second, Span<byte> value)
+    {
+        var status = Native.Get(Handle, entity.Id, PairOf(first, second), value);
+        if (status == LoumStatus.NotFound)
+            return false;
+        Status.Check(status, "Reading a component's bytes");
+        return true;
     }
 
     /// <summary>

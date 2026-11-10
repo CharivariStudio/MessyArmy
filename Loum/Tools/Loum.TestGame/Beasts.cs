@@ -230,7 +230,11 @@ public readonly record struct Hatched(Entity Subject, GaugeRef Gauge, ZoneRef Zo
 [Write<Nest>, Read<SimId>]
 internal readonly partial struct NestQuery;
 
-/// <summary>Raises <see cref="Hatched"/> on some zone changes and lays an egg in some nests: a stream, a reader, a publisher.</summary>
+/// <summary>
+/// Raises <see cref="Hatched"/> on some zone changes and lays an egg in some nests: a stream, a reader, a publisher. A
+/// nest's mate is asked of (decisions 400 and 410): alive, the nest is warm; gone, it's cold and lays nothing; none, it
+/// lays as ever. So a dead mate a load gave back as none, or alive, takes another course.
+/// </summary>
 public sealed class Nesting : ISystem
 {
     private static readonly DrawPurpose Lay = DrawPurpose.Of("lay"); // decision 418: what this system draws a nest's roll for
@@ -239,6 +243,7 @@ public sealed class Nesting : ISystem
     private readonly EventReader<ZoneChanged> _changes;
     private readonly EventPublisher<Hatched> _hatches;
     private readonly NestQuery _nests;
+    private readonly World _world; // asked whether a mate is alive
     private readonly Ref<PlaceEntry> _place;
 
     /// <summary>A system of this game, as <c>sim.Add</c> makes it.</summary>
@@ -249,6 +254,7 @@ public sealed class Nesting : ISystem
         _changes = setup.Events<ZoneChanged>();
         _hatches = setup.Publisher<Hatched>();
         _nests = NestQuery.Build(setup.World);
+        _world = setup.World;
         _place = place;
     }
 
@@ -269,6 +275,13 @@ public sealed class Nesting : ISystem
             var nests = chunk.Nest;
             for (var row = 0; row < nests.Length; row++)
             {
+                var mate = nests[row].Mate;
+                if (!mate.IsNone)
+                {
+                    nests[row].Warm = _world.IsAlive(mate);
+                    if (!nests[row].Warm)
+                        continue; // widowed: no egg
+                }
                 if (_random.For(ids[row], tick, Lay).Chance(10))
                     nests[row].Eggs++;
             }

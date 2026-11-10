@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 
 namespace Loum.Tests.Support;
 
@@ -129,6 +130,16 @@ internal static class ExplorerHttp
         var (code, body) = Send(port, HttpMethod.Get, path, answer);
         Assert.True(code == HttpStatusCode.OK, $"{path}: {code} {body}");
         return body;
+    }
+
+    /// <summary>
+    /// Flecs' summary of the world served on <paramref name="port"/>, which its pipeline copies as
+    /// each tick's frame ends, before Flecs counts that frame: the last tick's.
+    /// </summary>
+    public static JsonElement Summary(int port, Action answer)
+    {
+        using var reply = JsonDocument.Parse(Get(port, "/entity/flecs/core/World?values=true", answer));
+        return reply.RootElement.GetProperty("components").GetProperty("flecs.stats.WorldSummary").Clone();
     }
 
     /// <summary>The last average of statistic <paramref name="name"/> in a <c>/stats/world</c> reply (decision 358).</summary>

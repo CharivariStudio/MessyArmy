@@ -285,20 +285,34 @@ public sealed class SimExplorerTests
     public void A_serving_sims_ticks_are_flecs_frames()
     {
         // Decisions 358 and 364: each tick of a serving sim is one of Flecs' frames, on the wall
-        // clock; a sim not serving runs none.
-        using var sim = New(grunts: 10);
-        var port = ExplorerHttp.Open(p => sim.ServeExplorer(p));
-        for (var tick = 0; tick < 40; tick++)
+        // clock; a sim not serving runs none. Counted, never timed: a busy machine slows the ticks,
+        // it doesn't change how many there were (#103).
+        const int Ticks = 40;
+        using var wall = New(grunts: 10);
+        using var game = New(grunts: 10);
+        wall.Step(); // not serving yet: no frame
+        var wallPort = ExplorerHttp.Open(p => wall.ServeExplorer(p));
+        var gamePort = ExplorerHttp.Open(p => game.ServeExplorer(p, ExplorerClock.Sim));
+        for (var tick = 0; tick < Ticks; tick++)
         {
-            sim.Step();
-            Thread.Sleep(3);
+            wall.Step();
+            game.Step();
+            Thread.Sleep(3); // a few of Flecs' 1/60 s slots filled on the wall clock, however fast the ticks
         }
 
-        var stats = ExplorerHttp.Get(port, "/stats/world?period=1s", sim.AnswerExplorer);
+        var summary = ExplorerHttp.Summary(wallPort, wall.AnswerExplorer);
+        var onSimTime = ExplorerHttp.Summary(gamePort, game.AnswerExplorer);
+        var stats = ExplorerHttp.Get(wallPort, "/stats/world?period=1s", wall.AnswerExplorer);
 
-        // Ticks 3 ms apart, further on a busy machine (#82): the floor only tells the wall clock from
-        // the sim's 20 ticks a second.
-        Assert.InRange(ExplorerHttp.LastAverage(stats, "performance.fps"), 25.0, 340.0);
+        // Copied as the last tick's frame ends, before Flecs counts it: every tick but the last.
+        Assert.Equal(Ticks - 1, summary.GetProperty("frame_count").GetInt64());
+        // Sim time's 40 ticks are 2 s of the data's, whatever they took (summed from floats); the
+        // wall clock's are what they took, more or less, never those 2 s to the last digit (decision 372).
+        Assert.Equal(2.0, onSimTime.GetProperty("simulation_time").GetDouble(), 1e-5);
+        Assert.NotEqual(
+            onSimTime.GetProperty("simulation_time").GetDouble(),
+            summary.GetProperty("simulation_time").GetDouble()
+        );
         Assert.True(ExplorerHttp.LastAverage(stats, "entities.count") > 10, stats);
     }
 

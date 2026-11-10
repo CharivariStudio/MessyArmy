@@ -5323,7 +5323,8 @@ back into C# everywhere.
   Built in s4b: a load asks `CheckSize()` once the file's hash, build and data are checked, before any world is made
   (`A_save_of_terabytes_is_refused_as_too_large_with_nothing_built` counts the worlds made on its thread), and running
   out of memory on the way is `TooLarge` too. It compares the rows' own bytes, as `save dump` does: the loaded sim
-  takes about 5 times that (+690 to +774 MB for 136 MB of rows at 1M units), which it doesn't count.
+  takes about 5 times that (+690 to +774 MB for 136 MB of rows at 1M units), which it doesn't count. Decision 419
+  makes a load count it, from each template.
 - **A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
   Q5; on decisions 62 and 402). `foreach (ref var nest in chunk.Nest) if (_random.Chance(10)) nest.Eggs++;` depends on
   row order: with rows `[1, 5, 3, 4]`, then `[1, 3, 4, 5]` after a load, nest 3 gets the roll nest 5 had. `if
@@ -5448,6 +5449,21 @@ back into C# everywhere.
   compilation for each file it's seen from, never a getter only assigned or a member named in `nameof`, and refuses a
   stream's draw in any lambda,
   or as a delegate, a same-file method drawing one among it. What it can't see is listed in CSharpRules D3.
+- **A load counts what the units it builds will take, from each template** (decided 2026-11-10, decision 419; s4b's
+  question; on decision 408). s4b's load compared the file's rows with the machine's memory, but a loaded sim takes about
+  5 times its rows: 136 MB of rows at 1M Messy units is a sim of +690 to +774 MB. So a forged file claiming between about
+  a fifth of the machine and all of it passed the check, then ran Flecs out of memory, which crashes the game. A load now
+  checks twice. First the rows' own bytes, before any world is made, as decision 408 has it. Then, once the sim is built
+  with nothing spawned and before any unit spawns, what it will hold: each spawned group's rows times its template's size
+  a unit (every column of the prefab's table, saved or derived, plus Flecs' own cost an entity, a constant Loum
+  measures), each dead reference at Flecs' cost an entity, and sparse values and events at their own bytes at least.
+  Past the machine's memory, that's `TooLarge`. The empty sim is the build's own size, so nothing the file says is built
+  before the check. On a 30 GB machine, at Messy's 737 bytes a unit: a file claiming 44M units or more is refused, where
+  the rows alone let through 237M and those from 44M on crashed. The estimate is checked against a measured load at 1M
+  units. `save dump`, which builds nothing, keeps the rows' check alone. Both compare with the machine's memory, not what
+  is free, so decision 408's gap stays: a file needing 28 GB passes on a 30 GB machine whose other programs use 10.
+  Set aside: the rows' bytes alone (the crash above) and the rows' bytes times a measured factor (5 for Messy today, but
+  arbitrary for any game: too strict where a unit is mostly saved, crashing again where it's mostly derived).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

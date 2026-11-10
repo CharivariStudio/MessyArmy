@@ -87,12 +87,25 @@ public sealed partial class Sim : IDisposable
     public Sim(ulong seed, GameData data, SimStart start, int threads = 0)
         : this(seed, data, start, threads, Workers.DefaultRowsPerWorker) { }
 
-    /// <summary>A sim whose passes split from <paramref name="rowsPerWorker"/> rows a worker: tests split a small world.</summary>
-    internal Sim(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker)
+    /// <summary>
+    /// A sim as <see cref="Sim(ulong, GameData, SimStart, int)"/> makes it, whose passes split from
+    /// <paramref name="rowsPerWorker"/> rows a worker in place of <see cref="DefaultRowsPerWorker"/>: so a small world splits, for a test or a
+    /// command line checking that threads change nothing (decision 384). The result is the same whatever the number.
+    /// </summary>
+    /// <param name="seed">Every random stream comes from it.</param>
+    /// <param name="data">The checked data, loaded with the game's <c>LoumGame.Definition</c>.</param>
+    /// <param name="start">What exists at tick 0; <see cref="SimStart.Empty"/> for nothing.</param>
+    /// <param name="threads">Threads Loum's passes split over, as the other constructor takes them.</param>
+    /// <param name="rowsPerWorker">The fewest rows a worker gets, 1 or more.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative, or <paramref name="rowsPerWorker"/> below 1.</exception>
+    /// <remarks>What the other constructor throws comes out of here too.</remarks>
+    public Sim(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(start);
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
+        ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
         SimContent.Check(data, start);
         _seed = seed;
 #if LOUM_NAMES
@@ -231,6 +244,15 @@ public sealed partial class Sim : IDisposable
 
     /// <summary>The worker pool Loum's passes split over: for tests that check a split happened.</summary>
     internal Workers Workers => _workers;
+
+    /// <summary>The fewest rows a worker gets unless a constructor says otherwise (decision 187).</summary>
+    public const int DefaultRowsPerWorker = Workers.DefaultRowsPerWorker;
+
+    /// <summary>
+    /// How many of Loum's passes split over more than one worker so far: a run at several threads sees that they did
+    /// (decision 384), since a world under one worker's rows never splits.
+    /// </summary>
+    public long SplitPasses => _workers.SplitPasses;
 
     /// <summary>What the sim itself holds (decision 386), for Loum.Core's own services and tests.</summary>
     internal SimStateCell State => _simState;

@@ -33,12 +33,13 @@ internal readonly partial struct UnitsQuery;
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
 /// of each stat's average every few ticks, read by a census watching the sim, added with <c>sim.Watch</c> (decision 406): no save holds it.
 /// With <c>--load</c> (decision 383), a save's sim instead, its tick, seed and units the save's, run on for the ticks asked.
+/// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -149,6 +150,9 @@ internal static class RunCommand
             );
             return 1;
         }
+        using var checksums = options.Checksums is { } file ? OpenChecksums(file, output) : null;
+        if (options.Checksums is not null && checksums is null)
+            return 1;
         if (options.Explorer is { } port && !Serve(sim, port, options.StatsClock ?? ExplorerClock.Wall, output))
             return 1;
         var clock = Stopwatch.StartNew();
@@ -159,6 +163,7 @@ internal static class RunCommand
         SaveData? taken = null;
         Task? saving = null;
         var savedTick = 0L;
+        var checksumsFailed = false; // said; the run stops, and a save begun is still written
         for (var step = 0L; step <= options.Ticks; step++)
         {
             if (step == options.SaveAt)
@@ -179,8 +184,17 @@ internal static class RunCommand
             if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
                 break;
             sim.Step();
+            if (checksums is not null && sim.Tick % ChecksumEvery == 0)
+            {
+                checksumsFailed = !WriteChecksum(sim, checksums, options.Checksums!, output); // !: with its file
+                if (checksumsFailed)
+                    break;
+            }
         }
-        if (options.SaveAt is { } saveAt && saving is null) // Ctrl+C: the run never reached it
+        // The last lines written now, so a disk that fails says so: Dispose would throw instead.
+        if (checksums is not null && !checksumsFailed)
+            checksumsFailed = !Written(checksums.Flush, options.Checksums!, output); // !: with its file
+        if (options.SaveAt is { } saveAt && saving is null) // Ctrl+C or a failed checksum: the run never reached it
         {
             output.WriteLine($"Stopped before tick {first + saveAt}: nothing saved to {options.SaveTo}.");
             return 1;
@@ -201,6 +215,19 @@ internal static class RunCommand
             }
             output.WriteLine($"Saved tick {savedTick} to {options.SaveTo}.");
         }
+        if (checksumsFailed)
+            return 1;
+        // Decision 384: several threads asked, rows a worker given so a small world splits, ticks run, and no pass split.
+        if (options is { Threads: > 1, RowsPerWorker: { } rows } && sim.Tick > first && sim.SplitPasses == 0)
+        {
+            output.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"No pass split over the {options.Threads} threads at {rows} rows a worker: the run was one thread's. Give fewer rows a worker."
+                )
+            );
+            return 1;
+        }
         if (traits is not null)
         {
             output.WriteLine($"unit {options.Unit}, after tick {sim.Tick}:");
@@ -220,6 +247,49 @@ internal static class RunCommand
         return 0;
     }
 
+    /// <summary>How many ticks apart <c>--checksums</c> takes its checksums (decision 384): from tick 100.</summary>
+    internal const long ChecksumEvery = 100;
+
+    // The file `--checksums` names, created for its lines, each ending in "\n" on every OS; null, and why said, when it
+    // can't be.
+    private static StreamWriter? OpenChecksums(string path, TextWriter output)
+    {
+        try
+        {
+            // The writer's buffer alone, not the file's too: once its flush failed, nothing is left for Dispose to throw on.
+            var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 0);
+            return new StreamWriter(file, new UTF8Encoding(false)) { NewLine = "\n" };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            output.WriteLine($"Couldn't write the checksums to {path}: {error.Message}");
+            return null;
+        }
+    }
+
+    // One line of `--checksums`, `700 0123456789abcdef`: the tick, and the checksum as `save info` shows it; false, and
+    // why said, when it can't be written.
+    private static bool WriteChecksum(Sim sim, StreamWriter checksums, string path, TextWriter output)
+    {
+        var line = string.Create(CultureInfo.InvariantCulture, $"{sim.Tick} {sim.Checksum():x16}");
+        return Written(() => checksums.WriteLine(line), path, output);
+    }
+
+    // `write` done; false, and why said, when the checksums' file refused it (a full disk, a drive gone).
+    private static bool Written(Action write, string path, TextWriter output)
+    {
+        try
+        {
+            write();
+            return true;
+        }
+        catch (IOException error)
+        {
+            output.WriteLine($"Couldn't write the checksums to {path}: {error.Message}");
+            return false;
+        }
+    }
+
     // The seed a run takes when none is given.
     private const ulong DefaultSeed = 1;
 
@@ -236,7 +306,14 @@ internal static class RunCommand
         {
             // Messy adds no system of its own yet: Loum's are the build's, so a new game adds none either (decision 388).
             var seed = SaveInfo.Read(path).Seed; // 0 for a file that can't be read, which the load then refuses
-            var load = Sim.Load(path, data, SaveCheck.Strict, static _ => { }, options.Threads ?? 0);
+            var load = Sim.Load(
+                path,
+                data,
+                SaveCheck.Strict,
+                static _ => { },
+                options.Threads ?? 0,
+                options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
+            );
             if (load.Sim is { } loaded)
                 return (loaded, null, -1, seed);
             var subject = load.Subject is null ? "" : $" ({load.Subject})";
@@ -250,7 +327,14 @@ internal static class RunCommand
             .Sum(faction => data.Entry(faction).Recruits.Items.ToArray().AsValueEnumerable().Sum(static r => r.Value));
         // The picks are checked: it doesn't throw. Threads change the speed, never the result (decision 182).
         var given = options.Seed ?? DefaultSeed;
-        return (new Sim(given, data, MessyStart.Of(data, picks), options.Threads ?? 0), picks, units, given);
+        var sim = new Sim(
+            given,
+            data,
+            MessyStart.Of(data, picks),
+            options.Threads ?? 0,
+            options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
+        );
+        return (sim, picks, units, given);
     }
 
     /// <summary>Takes a save and starts writing it, Ctrl+C not stopping that: false, and why said, when it can't.</summary>
@@ -347,7 +431,9 @@ internal static class RunCommand
         ExplorerClock? StatsClock = null,
         long? SaveAt = null,
         string? SaveTo = null,
-        string? Load = null
+        string? Load = null,
+        string? Checksums = null,
+        int? RowsPerWorker = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -435,6 +521,14 @@ internal static class RunCommand
                     },
                     // Decision 383: a save's sim, run on.
                     "--load" when value.Length > 0 => options with { Load = value },
+                    // Decision 384: the checksums every 100 ticks, to that file.
+                    "--checksums" when value.Length > 0 => options with { Checksums = value },
+                    // Decision 384: a small world's passes split, so a run at several threads isn't one thread's.
+                    // Not in the usage line: CI's, not a player's.
+                    "--rows-per-worker" when Count(value, 1) is { } rows and <= int.MaxValue => options with
+                    {
+                        RowsPerWorker = (int)rows,
+                    },
                     // Decision 372: the clock of Flecs' statistics, with the Explorer.
                     "--stats-clock" when value == "wall" => options with { StatsClock = ExplorerClock.Wall },
                     "--stats-clock" when value == "sim" => options with { StatsClock = ExplorerClock.Sim },

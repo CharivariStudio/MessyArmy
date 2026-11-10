@@ -63,8 +63,30 @@ public sealed partial class Sim
         Load(path, data, check, addSystems, threads, Workers.DefaultRowsPerWorker);
 
     /// <summary>
-    /// A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker: tests split a small world. Its
-    /// room is checked against <paramref name="memory"/> bytes, null for the machine's: a test needs no terabytes.
+    /// A load as <see cref="Load(string, GameData, SaveCheck, Action{Sim}, int)"/> makes it, whose passes split from
+    /// <paramref name="rowsPerWorker"/> rows a worker, as <see cref="Sim(ulong, GameData, SimStart, int, int)"/>'s do.
+    /// </summary>
+    /// <param name="path">The save's file.</param>
+    /// <param name="data">The checked data, the same the save was played on.</param>
+    /// <param name="check">How closely the save must match: <see cref="SaveCheck.Strict"/>.</param>
+    /// <param name="addSystems">Adds the game's systems, in the order a new game adds them.</param>
+    /// <param name="threads">Threads Loum's passes split over: a save doesn't keep it.</param>
+    /// <param name="rowsPerWorker">The fewest rows a worker gets, 1 or more.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative, <paramref name="rowsPerWorker"/> below 1, or <paramref name="check"/> isn't one of <see cref="SaveCheck"/>'s.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="addSystems"/> stepped the sim; or what it throws, the sim disposed.</exception>
+    public static SimLoad Load(
+        string path,
+        GameData data,
+        SaveCheck check,
+        Action<Sim> addSystems,
+        int threads,
+        int rowsPerWorker
+    ) => Load(path, data, check, addSystems, threads, rowsPerWorker, memory: null);
+
+    /// <summary>
+    /// The load above, its room checked against <paramref name="memory"/> bytes, null for the machine's: a test needs
+    /// no terabytes.
     /// </summary>
     internal static SimLoad Load(
         string path,
@@ -73,13 +95,14 @@ public sealed partial class Sim
         Action<Sim> addSystems,
         int threads,
         int rowsPerWorker,
-        long? memory = null
+        long? memory
     )
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(addSystems);
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
+        ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
         if (check != SaveCheck.Strict)
         {
             throw new ArgumentOutOfRangeException(

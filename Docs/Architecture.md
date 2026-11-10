@@ -4666,6 +4666,15 @@ back into C# everywhere.
   Built in s4c: the round trip and the continuation at 1 and 4 threads (decision 386's note); a broken file through a
   load, cut short (`Truncated`), a flipped byte among the blocks (`ChecksumMismatch`, nothing built) or in the header
   (`HeaderCorrupt`), a newer format (`NewerFormat`), beside s4b's other build, other data and forged size (`TooLarge`).
+  Built in s7: `ChecksumTests` (`Loum.Tests`) runs the test game, 12 cubs and 4 pups, for 1,200 ticks at 1 and 4
+  threads against `Snapshots/Checksums.verified.txt`; a failure names the first different tick and which runs part, and
+  writes saves of this build's runs at that tick to `save dump`. `run <data> --checksums out.txt` writes `Sim.Checksum()`
+  every 100 ticks, `700 0123456789abcdef` a line, and `checksums <file or folder>...` (`Messy/Cli`) compares such files,
+  naming two that differ and their first different tick. CI runs `Messy/Data` for 1,200 ticks at 1 and 4 threads after
+  each configuration's tests, compares the job's 8 files, keeps them as an artifact, and a `compare` job checks Linux's
+  against Windows'. Messy/Data's start is 6 units, under one worker's 2,048 rows, so its 4-thread runs add
+  `--rows-per-worker 2` (`Sim`'s constructor and `Sim.Load` taking it), and split: a run at several threads given rows a
+  worker fails when no pass split (`Sim.SplitPasses`).
 - **A save's columns are compressed with Blosc2, in `loum_native`** (decided 2026-11-08, decision 385;
   s Q7 and s Q7b). Measured on the real save bytes at 1M units (goblins and orcs, 8 stats each, every
   value and remainder uniformly random in its column's range, 108 MB raw, before `StatEvery` was kept,

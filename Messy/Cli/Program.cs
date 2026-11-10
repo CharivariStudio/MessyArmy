@@ -1,9 +1,11 @@
 // Messy's commands: Loum's data commands with Messy's declarations and its assets root (decision 93),
 // the folder Messy.Content's bake also watches (`LoumBakeAssets`): the two name the same folder; and
-// Messy's own `run` (decision 157).
+// Messy's own `run` (decision 157), and `checksums`, which compares what `run --checksums` wrote (decision 384).
 const string Assets = "Messy/Art";
 if (args is ["save", .. var save])
     return Loum.Core.SaveCommand.Run(save, Messy.Game.LoumGame.Definition, Assets, Console.Out, Console.Error);
+if (args is ["checksums", .. var files])
+    return Messy.Cli.ChecksumsCommand.Run(files, Console.Out);
 if (args is not ["run", .. var rest])
 {
     return Loum.Authoring.DataCommands.Run(
@@ -11,7 +13,8 @@ if (args is not ["run", .. var rest])
         Messy.Game.LoumGame.Definition,
         Assets,
         Messy.Cli.RunCommand.Command,
-        Loum.Core.SaveCommand.Command
+        Loum.Core.SaveCommand.Command,
+        Messy.Cli.ChecksumsCommand.Command
     );
 }
 

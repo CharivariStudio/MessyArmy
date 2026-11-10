@@ -505,6 +505,69 @@ public sealed partial class World : IDisposable
     internal void Spawn<T>(Entity prefab, Span<Entity> into, ReadOnlySpan<T> values)
         where T : unmanaged
     {
+        CheckSpawnValues(into, values);
+        if (into.IsEmpty)
+            return;
+        Status.Check(
+            Native.Spawn(Handle, prefab.Id, into, Id<T>(), Unsafe.SizeOf<T>(), MemoryMarshal.AsBytes(values)),
+            "Spawning with",
+            typeof(T)
+        );
+        Spawned += into.Length;
+    }
+
+    /// <summary>
+    /// Spawns as <see cref="Spawn{T}(Entity, Span{Entity}, ReadOnlySpan{T})"/> does, each instance made in its final
+    /// table at once (#94): without the ids of <paramref name="removes"/>, each one an instance holds, and with those of
+    /// <paramref name="adds"/>, tags, pairs (<see cref="PairOf"/>) or per-unit columns, each one it doesn't, an added
+    /// column's value zeros. The table and the columns' values a spawn then <see cref="RemoveId"/>, <see cref="AddId"/>
+    /// or a set of zeros on every instance give, without moving one: a load builds a group of units changed in play so.
+    /// Not the rest of a spawn: Flecs' instantiate doesn't run, so a sparse value the chain's prefabs hold isn't copied
+    /// to an instance (a load writes every sparse value from its file anyway) and no OnSet is forwarded (Loum sets no
+    /// hook or observer); a prefab with children, which none of ours has, is refused.
+    /// </summary>
+    /// <returns>
+    /// False, nothing spawned, for a shape the native side refuses: an id to remove an instance doesn't hold, one to add
+    /// it holds, or that's shared, sparse or not a component, tag or relationship, a pair making too long a chain, a
+    /// prefab with children. A load then spawns that group as a plain spawn and moves it, which refuses it if it must.
+    /// The native side refuses a bad count or column with the same status: the values were checked here first.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="values"/> doesn't hold one value per instance.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered per-unit component with data.</exception>
+    /// <exception cref="LoumNativeException">Refused for another reason than its shape (not a prefab, an unknown id, during a loop).</exception>
+    internal bool TrySpawnShaped<T>(
+        Entity prefab,
+        Span<Entity> into,
+        ReadOnlySpan<T> values,
+        ReadOnlySpan<ulong> removes,
+        ReadOnlySpan<ulong> adds
+    )
+        where T : unmanaged
+    {
+        CheckSpawnValues(into, values);
+        if (into.IsEmpty)
+            return true;
+        var status = Native.SpawnShaped(
+            Handle,
+            prefab.Id,
+            into,
+            Id<T>(),
+            Unsafe.SizeOf<T>(),
+            MemoryMarshal.AsBytes(values),
+            removes,
+            adds
+        );
+        if (status == LoumStatus.BadArgument)
+            return false;
+        Status.Check(status, "Spawning shaped with", typeof(T));
+        Spawned += into.Length;
+        return true;
+    }
+
+    // One value of a per-unit component an instance: what a spawn with values takes.
+    private void CheckSpawnValues<T>(Span<Entity> into, ReadOnlySpan<T> values)
+        where T : unmanaged
+    {
         if (values.Length != into.Length)
         {
             throw new ArgumentException(
@@ -518,14 +581,6 @@ public sealed partial class World : IDisposable
                 $"{typeof(T).Name} isn't a [State], a [Derived] or a [Fixed]: a spawn gives each instance its own value, which a shared component or a tag doesn't have. Spawn with a per-unit component; set a shared value on the prefab."
             );
         }
-        if (into.IsEmpty)
-            return;
-        Status.Check(
-            Native.Spawn(Handle, prefab.Id, into, Id<T>(), Unsafe.SizeOf<T>(), MemoryMarshal.AsBytes(values)),
-            "Spawning with",
-            typeof(T)
-        );
-        Spawned += into.Length;
     }
 
     internal Entity Spawn(Entity prefab)

@@ -120,6 +120,53 @@ internal static partial class Native
         ReadOnlySpan<byte> values
     ) => loum_ecs_spawn(world, prefab, into.Length, into, into.Length, component, size, values, values.Length);
 
+    /// <summary>
+    /// As <see cref="Spawn(ulong, ulong, Span{Entity}, ulong, int, ReadOnlySpan{byte})"/>, each instance made without
+    /// the ids of <paramref name="removes"/> and with those of <paramref name="adds"/> (#94).
+    /// </summary>
+    internal static LoumStatus SpawnShaped(
+        ulong world,
+        ulong prefab,
+        Span<Entity> into,
+        ulong component,
+        int size,
+        ReadOnlySpan<byte> values,
+        ReadOnlySpan<ulong> removes,
+        ReadOnlySpan<ulong> adds
+    ) =>
+        loum_ecs_spawn_shaped(
+            world,
+            prefab,
+            into.Length,
+            into,
+            into.Length,
+            component,
+            size,
+            values,
+            values.Length,
+            removes,
+            removes.Length,
+            adds,
+            adds.Length
+        );
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_ecs_spawn_shaped(
+        ulong world,
+        ulong prefab,
+        int count,
+        Span<Entity> entities,
+        int outLength,
+        ulong component,
+        int size,
+        ReadOnlySpan<byte> values,
+        int valuesLength,
+        ReadOnlySpan<ulong> removes,
+        int removeCount,
+        ReadOnlySpan<ulong> adds,
+        int addCount
+    );
+
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_ecs_spawn(
         ulong world,

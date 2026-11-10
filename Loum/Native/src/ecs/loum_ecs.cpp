@@ -48,6 +48,7 @@ using loum::boundary;
 using loum::Status;
 using loum::ecs::may_derive;
 using loum::ecs::may_link;
+using loum::ecs::may_link_new;
 using loum::ecs::OwnedQuery;
 using loum::ecs::registry;
 using loum::ecs::var_names;
@@ -481,6 +482,114 @@ void fix_chain(ecs_world_t& world, const WorldState& state, std::uint64_t prefab
     return is_inherited(world, component) ? Status::bad_argument : Status::ok;   // shared: it lives on the prefab
 }
 
+// An id loum_ecs_spawn_shaped adds to each instance: a tag or a pair as loum_ecs_add checks one, a relationship's
+// as a link from an entity nothing links to yet, or a per-unit component or pair holding data as loum_ecs_set does,
+// neither inherited nor sparse. Throws std::bad_alloc (a relationship's walk): only called inside `boundary`.
+[[nodiscard]] auto check_shaped_add(const ecs_world_t& world, const WorldState& state, std::uint64_t component_id)
+    -> Status {
+    if (const Status status = check_id(world, state, component_id); status != Status::ok) { return status; }
+    if (!ecs_id_is_valid(&world, component_id)) { return Status::unknown_component; }
+    const std::uint64_t first = first_of(world, component_id);
+    // A tag, a component or a relationship: not any entity that happens to hold no data.
+    if (!is_component_or_tag(world, first)) { return Status::bad_argument; }
+    // Shared: it lives on the prefab (decision 42). Sparse: in no table, so no part of one.
+    if (is_inherited(world, component_id) || state.targets.contains(first) ||
+        is_sparse_by_target(world, state, component_id)) {
+        return Status::bad_argument;
+    }
+    if (component_id == first || !is_relationship(world, first)) { return Status::ok; }
+    return may_link_new(world, first, ecs_get_alive(&world, ECS_PAIR_SECOND(component_id))) ? Status::ok
+                                                                                            : Status::bad_argument;
+}
+
+// loum_ecs_spawn_shaped's lists, checked before any table is made from them: each id one of ours (check_id), none
+// twice in its list, a removed one held by `instance` and never the column, an added one checked by
+// check_shaped_add and not held once the removed ones are gone. Throws std::bad_alloc: only called inside `boundary`.
+[[nodiscard]] auto check_shape(const ecs_world_t& world, const WorldState& state, const ecs_table_t& instance,
+                               std::uint64_t component, std::span<const std::uint64_t> removes,
+                               std::span<const std::uint64_t> adds) -> Status {
+    for (std::size_t i = 0; i < removes.size(); ++i) {
+        const std::uint64_t removed = removes[i];
+        if (const Status status = check_id(world, state, removed); status != Status::ok) { return status; }
+        if (removed == component || !ecs_table_has_id(&world, &instance, removed) ||
+            std::ranges::find(removes.first(i), removed) != removes.first(i).end()) {
+            return Status::bad_argument;
+        }
+    }
+    for (std::size_t i = 0; i < adds.size(); ++i) {
+        const std::uint64_t added = adds[i];
+        if (const Status status = check_shaped_add(world, state, added); status != Status::ok) { return status; }
+        const bool held =
+            ecs_table_has_id(&world, &instance, added) && std::ranges::find(removes, added) == removes.end();
+        if (held || std::ranges::find(adds.first(i), added) != adds.first(i).end()) { return Status::bad_argument; }
+    }
+    return Status::ok;
+}
+
+// A prefab loum_ecs_spawn_shaped can spawn: Status::not_a_prefab for anything else, Status::bad_argument for one that,
+// or a base above it, has children. Filled straight into its final table, an instance gets the chain's per-unit
+// values (the table's copies of its bases' columns) but none of what Flecs' instantiate does when IsA is added: a
+// child isn't made for it. Our names are flat, so none of ours has one; a refusal keeps it so.
+[[nodiscard]] auto check_shaped_prefab(const ecs_world_t& world, std::uint64_t prefab) noexcept -> Status {
+    if (!is_prefab(world, prefab)) { return Status::not_a_prefab; }
+    for (std::uint64_t base = prefab; base != 0; base = ecs_get_target(&world, base, EcsIsA, 0)) {
+        ecs_iter_t children = ecs_children(&world, base);
+        if (ecs_children_next(&children)) {
+            ecs_iter_fini(&children);   // stopped before its end (O5)
+            return Status::bad_argument;
+        }
+    }
+    return Status::ok;
+}
+
+// The table a plain spawn of `prefab` fills, with `component` if not 0: the prefab's per-unit components and pairs,
+// which Flecs adds with the IsA pair. Null if Flecs makes none.
+[[nodiscard]] auto instance_table(ecs_world_t& world, std::uint64_t prefab, std::uint64_t component) noexcept
+    -> ecs_table_t* {
+    ecs_table_t* table = ecs_table_add_id(&world, nullptr, ecs_pair(EcsIsA, prefab));
+    return component == 0 || table == nullptr ? table : ecs_table_add_id(&world, table, component);
+}
+
+// The table loum_ecs_spawn_shaped fills: `instance` less `removes`, then plus `adds`, all checked by check_shape;
+// null if Flecs makes none.
+[[nodiscard]] auto shaped_table(ecs_world_t& world, ecs_table_t* instance, std::span<const std::uint64_t> removes,
+                                std::span<const std::uint64_t> adds) noexcept -> ecs_table_t* {
+    ecs_table_t* table = instance;
+    for (const std::uint64_t removed : removes) {
+        if (table == nullptr) { return nullptr; }
+        table = ecs_table_remove_id(&world, table, removed);
+    }
+    for (const std::uint64_t added : adds) {
+        if (table == nullptr) { return nullptr; }
+        table = ecs_table_add_id(&world, table, added);
+    }
+    return table;
+}
+
+// Zeros in each column of `adds` over the rows `spawned` took in `table`, one run at its end: an added column no prefab
+// gives has no value yet (our components have no constructor), and gets what a set of zeros would give.
+// Status::failed, the rows deleted, if they aren't where Flecs said it puts them.
+[[nodiscard]] auto zero_added(ecs_world_t& world, ecs_table_t& table, std::span<const std::uint64_t> spawned,
+                              std::span<const std::uint64_t> adds) noexcept -> Status {
+    if (spawned.empty() || adds.empty()) { return Status::ok; }
+    // Where the run starts, checked: Flecs ran no hook or observer that moved one (we have none), so it's all there.
+    const ecs_record_t* record = ecs_record_find(&world, spawned.front());
+    if (record == nullptr || record->table != &table ||
+        std::cmp_greater(static_cast<std::size_t>(ECS_RECORD_TO_ROW(record->row)) + spawned.size(),
+                         ecs_table_count(&table))) {
+        for (const std::uint64_t made : spawned) { ecs_delete(&world, made); }   // none left half made
+        return Status::failed;
+    }
+    const std::int32_t row = ECS_RECORD_TO_ROW(record->row);
+    for (const std::uint64_t added : adds) {
+        const std::int32_t column = ecs_table_get_column_index(&world, &table, added);
+        if (column < 0) { continue; }   // a tag or a relationship's pair: no value
+        const std::size_t width = ecs_table_get_column_size(&table, column);
+        std::memset(ecs_table_get_column(&table, column, row), 0, width * spawned.size());
+    }
+    return Status::ok;
+}
+
 // Reflection's name lists (loum_ecs_meta_bits, loum_ecs_meta_struct): `count` names (at most
 // LOUM_META_MAX_MEMBERS), each `name_lengths[i]` bytes of `names` in turn, every byte used, each a
 // plain segment, empty only where `empty` allows it, none twice. Throws std::bad_alloc: only
@@ -823,6 +932,52 @@ auto loum_ecs_spawn(loum_world handle, std::uint64_t prefab, std::int32_t count,
         std::copy_n(created, ids.size(), ids.begin());
         fix_chain(world, state, prefab);   // its per-unit component list is now fixed (decision 45)
         return Status::ok;
+    });
+}
+
+auto loum_ecs_spawn_shaped(loum_world handle, std::uint64_t prefab, std::int32_t count, std::uint64_t* out,
+                           std::int32_t out_length, std::uint64_t component, std::int32_t size, const void* values,
+                           std::int32_t values_length, const std::uint64_t* removes, std::int32_t remove_count,
+                           const std::uint64_t* adds, std::int32_t add_count) -> loum_status {
+    return with_world(handle, [&](ecs_world_t& world, WorldState& state) -> Status {
+        if (out == nullptr || count <= 0 || out_length < count || remove_count < 0 || add_count < 0 ||
+            (remove_count > 0 && removes == nullptr) || (add_count > 0 && adds == nullptr)) {
+            return Status::bad_argument;
+        }
+        if (const Status status = check_shaped_prefab(world, prefab); status != Status::ok) { return status; }
+        if (state.loops.any()) { return Status::iterating; }   // Flecs' bulk spawn can't be deferred
+        if (const Status status = check_column(world, state, count, component, size, values, values_length);
+            status != Status::ok) {
+            return status;
+        }
+        ecs_table_t* instance = instance_table(world, prefab, component);
+        if (instance == nullptr) { return Status::failed; }
+        const std::span<const std::uint64_t> removed{removes, static_cast<std::size_t>(remove_count)};
+        const std::span<const std::uint64_t> added{adds, static_cast<std::size_t>(add_count)};
+        if (const Status status = check_shape(world, state, *instance, component, removed, added);
+            status != Status::ok) {
+            return status;
+        }
+        if (component != 0) { note_sparse_target(world, state, component); }
+        ecs_table_t* table = shaped_table(world, instance, removed, added);
+        if (table == nullptr) { return Status::failed; }
+
+        const std::span<std::uint64_t> ids{out, static_cast<std::size_t>(count)};
+        // As loum_ecs_spawn's: Flecs only reads the values (a memcpy), its descriptor just isn't const.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+        std::array<void*, 1> data{const_cast<void*>(values)};
+        ecs_bulk_desc_t desc{};
+        desc.count = count;
+        desc.table = table;   // every id of it added, the chain's per-unit columns copied, as a spawn from ids would
+        if (component != 0) {
+            desc.ids[0] = component;   // decision 140: each instance's own value, set as it's made
+            desc.data = data.data();
+        }
+        const ecs_entity_t* created = ecs_bulk_init(&world, &desc);   // Flecs' storage: copied out at once
+        if (created == nullptr) { return Status::failed; }
+        std::copy_n(created, ids.size(), ids.begin());
+        fix_chain(world, state, prefab);   // its per-unit component list is now fixed (decision 45)
+        return zero_added(world, *table, ids, added);
     });
 }
 

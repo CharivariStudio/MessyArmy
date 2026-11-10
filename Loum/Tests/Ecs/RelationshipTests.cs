@@ -482,6 +482,38 @@ public sealed unsafe class RelationshipTests
     }
 
     [Fact]
+    public void A_pair_a_shaped_spawn_adds_is_a_link_checked_as_an_adds_is()
+    {
+        using var world = new World();
+        var follows = world.CreateRelationship("Tests::Follows");
+        var chain = Chain(world, follows, Native.MaxChain);
+        var prefab = world.CreatePrefab("units::p");
+        LoumStatus SpawnBelow(Entity target)
+        {
+            ulong unit;
+            var pair = world.Pair(follows, target);
+            return RawNative.loum_ecs_spawn_shaped(
+                world.Handle,
+                prefab.Id,
+                1,
+                &unit,
+                1,
+                0,
+                0,
+                null,
+                0,
+                null,
+                0,
+                &pair,
+                1
+            );
+        }
+
+        Assert.Equal(LoumStatus.BadArgument, SpawnBelow(chain[^1])); // MaxChain + 1 links
+        Assert.Equal(LoumStatus.Ok, SpawnBelow(chain[^2])); // MaxChain
+    }
+
+    [Fact]
     public void Joining_two_chains_counts_the_links_above_and_below()
     {
         using var world = new World();

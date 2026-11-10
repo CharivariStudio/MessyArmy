@@ -86,9 +86,54 @@ auto a_transient_query_is_freed_before_its_world_starts_to_go() -> void {
     check(!seen.world_going, "It went before the world started to: nothing it uses was gone yet.");
 }
 
+// A shaped spawn doesn't make a prefab's children (#94), which C# can't give one: a prefab with a child, or one whose
+// base has one, is refused with nothing spawned, and a plain spawn of it still works.
+auto a_shaped_spawn_refuses_a_prefab_with_children() -> void {
+    loum_world world = 0;
+    check(loum_ecs_world_new(0, 0, &world) == LOUM_OK, "A world is made.");
+    std::uint64_t base = 0;
+    std::uint64_t unit = 0;
+    std::uint64_t lone = 0;
+    check(loum_ecs_prefab_new(world, nullptr, 0, 0, &base) == LOUM_OK, "A base is made.");
+    check(loum_ecs_prefab_new(world, nullptr, 0, base, &unit) == LOUM_OK, "A prefab on it is made.");
+    check(loum_ecs_prefab_new(world, nullptr, 0, 0, &lone) == LOUM_OK, "A prefab alone is made.");
+    std::uint64_t made = 0;
+    check(loum_ecs_spawn_shaped(world, unit, 1, &made, 1, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0) == LOUM_OK,
+          "With no child anywhere, it spawns shaped.");
+    const loum_status given = loum::boundary([&]() -> loum::Status {
+        return loum::ecs::registry().with(
+            world, [&](ecs_world_t& flecs, loum::ecs::WorldState& /*state*/) -> loum::Status {
+                (void)ecs_new_w_pair(&flecs, EcsChildOf, base);   // what only Flecs itself can do here
+                (void)ecs_new_w_pair(&flecs, EcsChildOf, lone);
+                return loum::Status::ok;
+            });
+    });
+    check(given == LOUM_OK, "The base and the lone prefab get a child each.");
+    std::array<std::uint64_t, 2> spawned{};
+    check(loum_ecs_spawn_shaped(world, unit, 2, spawned.data(), 2, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0) ==
+              LOUM_BAD_ARGUMENT,
+          "A prefab whose base has a child is refused.");
+    check(loum_ecs_spawn_shaped(world, lone, 2, spawned.data(), 2, 0, 0, nullptr, 0, nullptr, 0, nullptr, 0) ==
+              LOUM_BAD_ARGUMENT,
+          "A prefab with a child is refused.");
+    check(spawned == std::array<std::uint64_t, 2>{}, "Nothing was written out.");
+    std::int32_t instances = -1;
+    const loum_status counted = loum::boundary([&]() -> loum::Status {
+        return loum::ecs::registry().with(
+            world, [&](const ecs_world_t& flecs, const loum::ecs::WorldState& /*state*/) -> loum::Status {
+                instances = ecs_count_id(&flecs, ecs_pair(EcsIsA, unit)) + ecs_count_id(&flecs, ecs_pair(EcsIsA, lone));
+                return loum::Status::ok;
+            });
+    });
+    check(counted == LOUM_OK && instances == 1, "Nothing was spawned: the one instance is the first spawn's.");
+    check(loum_ecs_spawn(world, unit, 1, &made, 1, 0, 0, nullptr, 0) == LOUM_OK, "A plain spawn of it still works.");
+    check(loum_ecs_world_free(world) == LOUM_OK, "Its world goes.");
+}
+
 }   // namespace
 
 auto loum::tests::ecs_tests() -> void {
+    a_shaped_spawn_refuses_a_prefab_with_children();
     a_transient_query_left_unfreed_goes_with_its_world();
     a_transient_query_in_a_loop_goes_with_its_world();
     a_transient_query_is_freed_before_its_world_starts_to_go();

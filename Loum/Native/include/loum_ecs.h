@@ -115,6 +115,27 @@ LOUM_API LOUM_NODISCARD loum_status loum_ecs_spawn(loum_world world, uint64_t pr
                                                    uint64_t* out, int32_t out_length, uint64_t component,
                                                    int32_t size, const void* values, int32_t values_length);
 
+/* Spawns as loum_ecs_spawn does, `component` and its values alike, each instance made in its final table at once
+ * (#94): what an instance of `prefab` holds with that column, less the `remove_count` ids of `removes`, each one it
+ * holds, then plus the `add_count` ids of `adds`, each one it doesn't hold by then. Each instance's table and values
+ * are what loum_ecs_spawn then loum_ecs_remove and loum_ecs_add or loum_ecs_set on each instance give, without the
+ * moves, which leave the rows they leave allocated in the prefab's table (a load of units changed in play). Flecs runs
+ * none of its on-add work for a row filled straight into a given table, its instantiate among it: a sparse value the
+ * chain's prefabs hold isn't copied to it, a prefab's children wouldn't be made (a prefab or a base with any is
+ * LOUM_BAD_ARGUMENT), and no OnSet is forwarded (Loum sets no hook or observer). An id to remove is a
+ * component, tag or pair of ours, not `component` (else LOUM_UNKNOWN_COMPONENT, or LOUM_BAD_ARGUMENT for one an
+ * instance doesn't hold or `component`). An id to add is checked as loum_ecs_add checks a tag or a pair, a
+ * relationship's pair as a link from a new instance, which nothing links to yet, or as loum_ecs_set checks a per-unit
+ * component or pair holding data, whose value is zeros: neither inherited, nor sparse, nor a tag's pair over a sparse
+ * component (LOUM_BAD_ARGUMENT). During a loop it is LOUM_ITERATING, as loum_ecs_spawn is. Each list is NULL when
+ * its count is 0. LOUM_FAILED, with nothing spawned, if Flecs makes no table or the rows aren't where it put them; on
+ * any status but LOUM_OK, `out` holds no live entity this call made. */
+LOUM_API LOUM_NODISCARD loum_status loum_ecs_spawn_shaped(loum_world world, uint64_t prefab, int32_t count,
+                                                          uint64_t* out, int32_t out_length, uint64_t component,
+                                                          int32_t size, const void* values, int32_t values_length,
+                                                          const uint64_t* removes, int32_t remove_count,
+                                                          const uint64_t* adds, int32_t add_count);
+
 /* The id of the pair (`first`, `second`), such as (NeedValue, hunger): a component and the entity
  * it's about. Both must be live entities, neither a pair nor a wildcard. The id stays valid while
  * both live; its encoding is Flecs' business, so it's only ever built here. */

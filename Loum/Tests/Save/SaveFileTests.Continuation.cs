@@ -98,7 +98,7 @@ public sealed partial class SaveFileTests
 
         using var loaded = Loaded("reversed.sav");
 
-        // The cubs' table: spawned 16 down to 1, the cubs that move to other tables after them, so no hole moves a row.
+        // The cubs' table: spawned 16 down to 1, each cub that changed in play spawned in a table of its own (#94).
         long[] rows = [];
         using (var query = loaded.World.Query().With<SimId>(Access.Read, Source.Self).BuildTransient())
         {

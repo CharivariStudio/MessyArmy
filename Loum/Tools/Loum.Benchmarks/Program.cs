@@ -18,8 +18,26 @@ if (args is ["load-save", var saveCount, var saveOutOfOrder, var savePath])
         Console.Out
     );
 }
+if (args is ["load-save", var shapedCount, var shapedOutOfOrder, var shapedPath, var saveShape])
+{
+    return Loum.Benchmarks.SavePeak.SaveForLoad(
+        int.Parse(shapedCount, System.Globalization.CultureInfo.InvariantCulture),
+        shapedOutOfOrder == "true",
+        shapedPath,
+        Enum.Parse<Loum.Benchmarks.LoadCase>(saveShape, ignoreCase: true),
+        Console.Out
+    );
+}
 if (args is ["load-peak", var loadPath])
     return Loum.Benchmarks.SavePeak.RunLoad(loadPath, Console.Out);
+if (args is ["load-peak", var shapedLoadPath, var loadShape])
+{
+    return Loum.Benchmarks.SavePeak.RunLoad(
+        shapedLoadPath,
+        Enum.Parse<Loum.Benchmarks.LoadCase>(loadShape, ignoreCase: true),
+        Console.Out
+    );
+}
 if (args is ["entity-cost", var entities])
 {
     return Loum.Benchmarks.SavePeak.RunEntityCost(

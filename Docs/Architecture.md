@@ -5002,6 +5002,22 @@ back into C# everywhere.
   what it holds that the spawn didn't give is added, then written. A sparse value a spawn copied from its prefab is
   removed with every other before the file's are set, so a unit that lost one in play doesn't get it back. `[Fixed]`
   and `[Derived]` are no group's to say, and stay as spawning gave them.
+  Built in #94: a unit group changed in play is spawned in the table it ends in, in one bulk call a group
+  (`World.TrySpawnShaped`, over `loum_ecs_spawn_shaped`): its template's instance less what the group lost of what the
+  template gives (a [State], a tag, a named relationship's pair) and plus what it gained, a gained column zeros until the
+  file's values are written. No unit moves after its spawn, so none leaves its room taken in its template's table
+  (decision 419's note). Its table and its columns' values are a plain spawn's then moved; not the rest of a spawn,
+  as the instance is made holding its IsA pair, so Flecs' instantiate doesn't run: a sparse value the template's
+  prefabs hold isn't copied to it (the load sets every sparse value from the file, having taken off every other), a
+  prefab's children wouldn't be made (our names are flat, so no prefab has any, and `loum_ecs_spawn_shaped` refuses
+  one that has), and no OnSet is forwarded (Loum sets no hook or observer). What a group lost and gained is read off
+  the prefab's own table, which holds what Flecs copies to an instance, and `loum_ecs_spawn_shaped` refuses an id to
+  remove that an instance doesn't hold and one to add that it does. An unchanged group is a plain spawn, as before. A
+  group whose pairs or columns name a unit, which the load may not have made yet, is spawned from its template and
+  moved once every unit is, as s4b did; so is one whose shaped spawn is refused, such as a pair on a build entity
+  whose chain is too long until `Shape` takes off the links the file doesn't hold, so it loads, or is refused, as
+  before; named rows are fitted as before. The test kit's reversed load (decision 402) still reverses every table:
+  each group split into rows spawned last first lands in its table in descending `SimId`.
 - **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
   2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
   `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
@@ -5542,6 +5558,26 @@ back into C# everywhere.
   for 589 bytes of columns a unit, 34.3 to 34.7 bytes left a unit; made and deleted, 32.7 each). At 1M units of the
   save benchmark (Release, one thread, own process), `load-peak` estimates 595 MB against +701 to +710 MB of growth
   (0.84 to 0.85) in `SimId` order, and 589 MB against +772 to +773 MB (0.76) out of it: below the measure, within 25 %.
+  Built in #94: Flecs keeps a table's room when a row leaves it, so a load that spawned a group of units changed in play
+  into its template's table, then moved each row to its own, took the group's room twice, which the estimate counts
+  once. Measured at 1M units of the save benchmark, `load-save 1000000 false a.sav <case>` then `load-peak a.sav <case>`
+  (Release, one thread, each in its own process under a cap, three runs a case, the old loader and the new on the same
+  machine the same day). Every unit gaining a tag: +1,375 to +1,379 MB (the estimate 0.43 of it) and 2.22 to 2.25 s
+  before; +788 to +796 MB (0.75) and 0.86 to 0.88 s now. Half of them gaining it: +1,103 to +1,105 MB, peaking at
+  +1,154 to +1,157 MB (0.54), 2.54 to 2.61 s before; +789 to +790 MB (0.75), 0.87 s now. The grunts, half the units,
+  losing a tag their template gives (`load-peak`'s `lost` gives it at the load): +1,081 to +1,090 MB (0.55), 1.58 to
+  1.62 s before; +788 MB (0.75 to 0.76), 0.84 to 0.92 s now. No unit changed: +788 to +795 MB (0.75 to 0.76) both,
+  0.99 to 1.02 s before and 0.88 to 0.92 s now. A changed group now takes what an unchanged one does, and the estimate,
+  unchanged, is 0.75 to 0.76 of every case, within 25 % still (this machine measured the unchanged load at +788 MB in
+  `SimId` order where #92 had +701 to +710 MB, once +700 MB in four runs). A group whose pairs or columns name a unit
+  still spawns then moves (decision 397's note), and takes its room twice: so the estimate now counts the template's
+  columns twice for each of its units, and leaves out of a unit's what its group lost (a [State] the template gives,
+  which neither spawn makes). Measured again after that change, three runs a case: every unit gaining a tag +789 MB
+  (0.75), 0.86 to 0.94 s; half of them +789 to +790 MB (0.75), 0.91 to 1.04 s; the grunts losing a tag +789 MB
+  (0.75), once +703 MB (0.85), 0.94 to 0.97 s; none changed +788 to +789 MB (0.75), 0.87 to 0.88 s. One unit in two
+  gaining a pair on the first unit (`named`, half a million units spawned then moved): +1,193 to +1,195 MB, estimated
+  880 MB (0.74), 2.54 to 2.66 s; counted once, as before this note, it would have been about 600 MB (0.50). A group
+  whose shaped spawn is refused and spawned then moved (decision 397's note) is still counted once.
 - **Terrains have a movement cost, and m3's search is JPSW** (decided 2026-11-10, decision 420; m3's benchmark; on
   decisions 411, 412 and 416). Each terrain's cost is the data's, beside `grass`, `dirt`, `water` and `rock` (decision
   412), and the search finds the cheapest route over them with JPSW (Carlson et al., AAAI 2023), jump point search for

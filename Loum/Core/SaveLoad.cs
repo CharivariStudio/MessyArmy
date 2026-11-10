@@ -273,6 +273,7 @@ internal sealed class SaveLoader
     private ulong[] _tags = []; // by the file's tag
     private ulong[] _relationships = []; // by the file's relationship
     private Entity[][] _rows = []; // by group: its rows, in the file's order
+    private bool[] _fitted = []; // by group: a unit group spawned as its template gives, for Shape to fit
     private List<int>[] _holding = []; // by column: the groups holding it, in order
     private SimId[] _unitIds = []; // every unit's SimId, ascending
     private Entity[] _units = []; // the unit of each
@@ -431,16 +432,19 @@ internal sealed class SaveLoader
 
     /// <summary>
     /// What the load will add to the sim (decision 419), in bytes: each unit at its template's <see cref="UnitBytes"/>
-    /// and each plain entity at nothing, both with every column their group lists that the template doesn't hold, and
-    /// <see cref="FlecsEntityBytes"/>; each dead reference at <see cref="FlecsEntityBytes"/>; sparse values and events at
-    /// their rows' own bytes. A group <c>Spawn</c> refuses counts nothing, as the build's own entities, built already.
+    /// less the [State] columns its group lost, and each plain entity at nothing, both with every column their group lists
+    /// that the template doesn't hold, and <see cref="FlecsEntityBytes"/>; a unit of a group spawned from its template then
+    /// moved (#94: its pairs or columns name a unit) at its template's bytes too, both tables holding it for a moment;
+    /// each dead reference at <see cref="FlecsEntityBytes"/>; sparse values and events at their rows' own bytes. A group
+    /// <c>Spawn</c> refuses counts nothing, as the build's own entities, built already. A changed group whose shaped spawn
+    /// the native side refuses is spawned then moved, yet counted once: a pair at the chain's limit, or a template with
+    /// children, which no build of ours has.
     /// </summary>
     /// <exception cref="OverflowException">The sum is past a long.</exception>
     internal long Needed()
     {
         var bytes = checked(_header.DeadCount * FlecsEntityBytes);
-        // Looked up only (D2): a template's bytes a unit, and the columns it holds, by component and target.
-        var templates = new Dictionary<Entity, (long Bytes, HashSet<(ulong, ulong)> Held)>();
+        var templates = new Dictionary<Entity, Template>(); // looked up only (D2)
         foreach (var group in _header.Groups)
         {
             if (group.RowCells.Count == 0 && BytesARow(group, templates) is { } each)
@@ -459,20 +463,26 @@ internal sealed class SaveLoader
         return bytes;
     }
 
-    // What a row of a group the load makes holds in its table: a unit its template's columns, then every column its group
-    // lists that the template doesn't hold, which Shape adds (a [State] a unit gained in play); null for a group Spawn
-    // refuses.
-    private long? BytesARow(
-        SaveGroupEntry group,
-        Dictionary<Entity, (long Bytes, HashSet<(ulong, ulong)> Held)> templates
-    )
+    // What a unit of a template holds: its bytes (UnitBytes), its columns by component and target (HeldBy; looked up
+    // only, D2), and those a group may lose, its [State]s with their sizes.
+    private sealed record Template(
+        long Bytes,
+        HashSet<(ulong, ulong)> Held,
+        (ulong First, ulong Second, int Size)[] States
+    );
+
+    // What a row of a group the load makes takes in its tables: a unit its template's columns less the [State]s its group
+    // doesn't list (lost in play), then every column its group lists that the template doesn't hold, which the load adds
+    // (a [State] a unit gained in play); a unit of a group spawned then moved, its template's columns again; null for a
+    // group Spawn refuses.
+    private long? BytesARow(SaveGroupEntry group, Dictionary<Entity, Template> templates)
     {
-        (long Bytes, HashSet<(ulong, ulong)> Held) template;
+        Template? template;
         if (group.Kind == SaveGroupKind.Plain)
         {
             if (group.Template != 0)
                 return null;
-            template = (0, []); // a plain entity's: none; looked up only (D2)
+            template = new Template(0, [], []); // a plain entity's: none
         }
         else
         {
@@ -488,16 +498,45 @@ internal sealed class SaveLoader
             }
             var prefab = _names[place];
             if (!templates.TryGetValue(prefab, out template))
-                templates.Add(prefab, template = (UnitBytes(_world, prefab), HeldBy(prefab)));
+            {
+                template = new Template(UnitBytes(_world, prefab), HeldBy(prefab), StatesOf(prefab));
+                templates.Add(prefab, template);
+            }
         }
         var bytes = template.Bytes;
+        var listed = new HashSet<(ulong, ulong)>(); // looked up only (D2)
         foreach (var c in group.Columns)
         {
             var column = _header.Columns[c];
-            if (!column.Sparse && !template.Held.Contains((_ids[column.Component], NamedTarget(column.Target))))
-                bytes += _layouts[column.Component].Size; // sparse values are counted as their own
+            if (column.Sparse)
+                continue; // sparse values are counted as their own
+            var key = (_ids[column.Component], NamedTarget(column.Target));
+            if (listed.Add(key) && !template.Held.Contains(key))
+                bytes += _layouts[column.Component].Size;
         }
-        return bytes;
+        foreach (var (first, second, size) in template.States)
+        {
+            if (!listed.Contains((first, second)))
+                bytes -= size; // lost in play: the load's spawn doesn't make it (#94)
+        }
+        return group.Kind == SaveGroupKind.Unit && NamesAUnit(group) ? bytes + template.Bytes : bytes;
+    }
+
+    // The [State] columns a unit of `prefab` holds, its SimId among them, with their sizes.
+    private (ulong First, ulong Second, int Size)[] StatesOf(Entity prefab)
+    {
+        var simId = _world.Id<SimId>();
+        var states = new List<(ulong First, ulong Second, int Size)>();
+        var held = false;
+        foreach (var (first, second, size) in _world.TypeOf(prefab))
+        {
+            if (_world.KindOfId(first) == ComponentKind.State)
+                states.Add((first, second, size));
+            held |= first == simId;
+        }
+        if (!held)
+            states.Add((simId, 0, Unsafe.SizeOf<SimId>()));
+        return [.. states];
     }
 
     // The columns a unit of `prefab` holds, by component and target: the prefab's, and the SimId a spawn gives it.
@@ -675,11 +714,16 @@ internal sealed class SaveLoader
     // ---------- the rows
 
     // Decision 397: each unit from its template, given its SimId as it's made; every other row is an entity the build made.
+    // #94: a unit group is spawned in the table it ends in, given what its rows hold that the template's don't and
+    // without what they lost, so none moves after, which would leave its row's room taken in the template's table.
     private SaveRefusal? Spawn()
     {
         if (Ids(out var ids, out var idColumn) is { } unread)
             return unread;
         _rows = new Entity[_header.Groups.Count][];
+        _fitted = new bool[_header.Groups.Count];
+        var relationships = new HashSet<ulong>(_relationships); // looked up only (D2)
+        var instances = new Dictionary<Entity, (ulong First, ulong Second, int Size)[]>(); // looked up only (D2)
         var named = new bool[_names.Length]; // each name a row of one group at most
         var at = 0;
         for (var g = 0; g < _rows.Length; g++)
@@ -717,7 +761,32 @@ internal sealed class SaveLoader
                     var prefab = -group.Template - 1;
                     if (prefab < 0 || prefab >= _names.Length || !_prefabs.Contains(_names[prefab]))
                         return SaveRefusal.HeaderCorrupt;
-                    _world.Spawn(_names[prefab], made, own);
+                    var template = _names[prefab];
+                    if (NamesAUnit(group))
+                    {
+                        _world.Spawn(template, made, own); // a unit it names may not be made yet: Shape fits it
+                        _fitted[g] = true;
+                        break;
+                    }
+                    if (Wanted(group, out var wanted, out var adds) is { } refusal)
+                        return refusal;
+                    if (!instances.TryGetValue(template, out var instance))
+                        instances.Add(template, instance = InstanceType(template));
+                    var (removed, added) = Changes(instance, wanted, adds, relationships);
+                    if (removed.Length == 0 && added.Length == 0)
+                    {
+                        _world.Spawn(template, made, own); // in its template's table, where it stays: a plain spawn
+                        break;
+                    }
+                    if (_world.TrySpawnShaped(template, made, own, removed, IdsOf(added)))
+                    {
+                        GroupsShaped++;
+                        break;
+                    }
+                    // Refused as shaped, nothing spawned: a pair's chain is checked against build entities Shape hasn't
+                    // fitted yet, which it may shorten; or the template has children. Spawned, then moved, as before.
+                    _world.Spawn(template, made, own);
+                    _fitted[g] = true;
                     break;
                 case SaveGroupKind.Plain when group.Template == 0:
                     for (var r = 0; r < made.Length; r++)
@@ -874,8 +943,19 @@ internal sealed class SaveLoader
     // A pair's target, a relationship's or a column's: an entity alive, or none for no pair.
     private bool Target(long cell, out Entity target) => Resolve(cell, out target, out var dead) && !dead;
 
+    /// <summary>How many rows this thread's loads moved to another table once made (#94): a test sees a group of units changed in play spawned where it ends.</summary>
+    // S1: diagnostics, not sim state: a test reads it before and after a load, the sim never does.
+    [field: ThreadStatic]
+    internal static long RowsMoved { get; private set; }
+
+    /// <summary>How many unit groups this thread's loads spawned shaped (#94): a test sees which spawn a group took.</summary>
+    // S1: diagnostics, not sim state: a test reads it before and after a load, the sim never does.
+    [field: ThreadStatic]
+    internal static long GroupsShaped { get; private set; }
+
     // Decision 397, and step 5 of #83: each row holds what its group says, tags, relationships and saved columns, and
-    // none of those it doesn't, whatever the spawn gave it. A prefab's group says its [SharedState] values only.
+    // none of those it doesn't, whatever the build or the spawn gave it. A prefab's group says its [SharedState] values
+    // only. A unit group Spawn shaped as it made it (#94) holds it already, its lists checked then.
     private SaveRefusal? Shape()
     {
         var relationships = new HashSet<ulong>(_relationships); // looked up only (D2)
@@ -884,28 +964,10 @@ internal sealed class SaveLoader
             var group = _header.Groups[g];
             if (group.Kind == SaveGroupKind.Prefab)
                 continue; // its [SharedState] values alone, set on it below
-            var wanted = new HashSet<(ulong, ulong)>(); // looked up only (D2)
-            var adds = new List<(ulong First, ulong Second, int Size)>(); // a column's size, 0 for a tag or a pair
-            foreach (var c in group.Columns)
-            {
-                var column = _header.Columns[c];
-                if (_layouts[column.Component].Kind != ComponentKind.State || !Target(column.Target, out var target))
-                    return SaveRefusal.HeaderCorrupt;
-                if (wanted.Add((_ids[column.Component], target.Id)))
-                    adds.Add((_ids[column.Component], target.Id, _layouts[column.Component].Size));
-            }
-            foreach (var tag in group.Tags)
-            {
-                if (wanted.Add((_tags[tag], 0)))
-                    adds.Add((_tags[tag], 0, 0));
-            }
-            foreach (var (relationship, cell) in group.Relationships)
-            {
-                if (!Target(cell, out var target) || target.IsNone)
-                    return SaveRefusal.HeaderCorrupt;
-                if (wanted.Add((_relationships[relationship], target.Id)))
-                    adds.Add((_relationships[relationship], target.Id, 0));
-            }
+            if (group.Kind == SaveGroupKind.Unit && !_fitted[g])
+                continue;
+            if (Wanted(group, out var wanted, out var adds) is { } refusal)
+                return refusal;
             // A unit's group is one table, spawned alike: its first row says them all. A named row is its own.
             // A group of no row is still checked above: what it lists reaches the columns' holders.
             var each = group.RowCells.Count > 0;
@@ -950,6 +1012,100 @@ internal sealed class SaveLoader
         return null;
     }
 
+    // What a group's rows hold of what a save says, by component and target, and the same as a list to add, a column with
+    // its size and a tag or a pair with 0: null, or why the file can't say it.
+    private SaveRefusal? Wanted(
+        SaveGroupEntry group,
+        out HashSet<(ulong, ulong)> wanted,
+        out List<(ulong First, ulong Second, int Size)> adds
+    )
+    {
+        wanted = []; // looked up only (D2)
+        adds = [];
+        foreach (var c in group.Columns)
+        {
+            var column = _header.Columns[c];
+            if (_layouts[column.Component].Kind != ComponentKind.State || !Target(column.Target, out var target))
+                return SaveRefusal.HeaderCorrupt;
+            if (wanted.Add((_ids[column.Component], target.Id)))
+                adds.Add((_ids[column.Component], target.Id, _layouts[column.Component].Size));
+        }
+        foreach (var tag in group.Tags)
+        {
+            if (wanted.Add((_tags[tag], 0)))
+                adds.Add((_tags[tag], 0, 0));
+        }
+        foreach (var (relationship, cell) in group.Relationships)
+        {
+            if (!Target(cell, out var target) || target.IsNone)
+                return SaveRefusal.HeaderCorrupt;
+            if (wanted.Add((_relationships[relationship], target.Id)))
+                adds.Add((_relationships[relationship], target.Id, 0));
+        }
+        return null;
+    }
+
+    // Whether a group's pairs or columns name a unit: one the load may not have made yet when it spawns the group.
+    private bool NamesAUnit(SaveGroupEntry group)
+    {
+        foreach (var (_, cell) in group.Relationships)
+        {
+            if (cell > 0)
+                return true;
+        }
+        foreach (var c in group.Columns)
+        {
+            if (_header.Columns[c].Target > 0)
+                return true;
+        }
+        return false;
+    }
+
+    // What an instance of `prefab` holds once spawned with its SimId, read off the prefab, none spawned: its own table
+    // holds every per-unit component and pair Flecs copies to an instance, a base's among them, and a spawn adds the SimId.
+    private (ulong First, ulong Second, int Size)[] InstanceType(Entity prefab)
+    {
+        var type = _world.TypeOf(prefab);
+        var simId = _world.Id<SimId>();
+        return type.AsValueEnumerable().Any(t => t.First == simId)
+            ? type
+            : [.. type, (simId, 0, Unsafe.SizeOf<SimId>())];
+    }
+
+    // What rows holding `type` lose and are given so they hold exactly what's wanted of what a save says: each id they
+    // hold of a [State], a tag or a relationship's pair that isn't wanted, and each of `adds` they don't hold.
+    private (ulong[] Removed, (ulong First, ulong Second, int Size)[] Added) Changes(
+        ReadOnlySpan<(ulong First, ulong Second, int Size)> type,
+        HashSet<(ulong, ulong)> wanted,
+        List<(ulong First, ulong Second, int Size)> adds,
+        HashSet<ulong> relationships
+    )
+    {
+        var held = new HashSet<(ulong, ulong)>(); // looked up only (D2)
+        var removed = new List<ulong>();
+        foreach (var (first, second, _) in type)
+        {
+            held.Add((first, second));
+            var kind = _world.KindOfId(first);
+            var saved =
+                kind == ComponentKind.State
+                || (kind == ComponentKind.Tag && second == 0)
+                || (kind is null && relationships.Contains(first));
+            if (saved && !wanted.Contains((first, second)))
+                removed.Add(_world.PairOf(first, second));
+        }
+        return ([.. removed], [.. adds.AsValueEnumerable().Where(a => !held.Contains((a.First, a.Second)))]);
+    }
+
+    // As a list of ids, a pair's made by the world.
+    private ulong[] IdsOf((ulong First, ulong Second, int Size)[] added)
+    {
+        var ids = new ulong[added.Length];
+        for (var i = 0; i < ids.Length; i++)
+            ids[i] = _world.PairOf(added[i].First, added[i].Second);
+        return ids;
+    }
+
     // What `rows`, alike, are given and lose so they hold exactly what's wanted.
     private void Fit(
         Entity[] rows,
@@ -960,28 +1116,16 @@ internal sealed class SaveLoader
         HashSet<ulong> relationships
     )
     {
-        var held = new HashSet<(ulong, ulong)>(); // looked up only (D2)
-        var removes = new List<ulong>();
-        foreach (var (first, second, _) in _world.TypeOf(rows[from]))
-        {
-            held.Add((first, second));
-            var kind = _world.KindOfId(first);
-            var saved =
-                kind == ComponentKind.State
-                || (kind == ComponentKind.Tag && second == 0)
-                || (kind is null && relationships.Contains(first));
-            if (saved && !wanted.Contains((first, second)))
-                removes.Add(_world.PairOf(first, second));
-        }
+        var (removed, added) = Changes(_world.TypeOf(rows[from]), wanted, adds, relationships);
+        if (removed.Length == 0 && added.Length == 0)
+            return;
         var zeros = Array.Empty<byte>();
         for (var r = from; r < from + count; r++)
         {
-            foreach (var id in removes)
+            foreach (var id in removed)
                 _world.RemoveId(rows[r], id);
-            foreach (var (first, second, size) in adds)
+            foreach (var (first, second, size) in added)
             {
-                if (held.Contains((first, second)))
-                    continue;
                 if (size == 0)
                 {
                     _world.AddId(rows[r], _world.PairOf(first, second));
@@ -992,6 +1136,7 @@ internal sealed class SaveLoader
                 _world.SetBytes(rows[r], first, second, zeros); // its value is the column's, written below
             }
         }
+        RowsMoved += count;
     }
 
     // ---------- the values

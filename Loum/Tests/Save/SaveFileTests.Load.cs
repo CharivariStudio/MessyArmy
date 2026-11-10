@@ -146,8 +146,125 @@ public sealed partial class SaveFileTests
         Assert.Equal(sim.Checksum(), loaded.Checksum());
     }
 
+    // 4 cubs, whose template gives Asleep, then 4 pups, whose template doesn't, spawned by hand as a start spawns them.
+    private static Sim Sleepers()
+    {
+        var sim = new Sim(1, Data, SimStart.Empty, threads: 1);
+        Beasts.AddSystems(sim, Data);
+        GiveCubsSleep(sim);
+        var units = new Entity[4];
+        sim.World.Spawn<SimId>(
+            sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")),
+            units,
+            [new(1), new(2), new(3), new(4)]
+        );
+        sim.World.Spawn<SimId>(
+            sim.Content.PrefabOf(Data.Find<BeastEntry>("pup")),
+            units,
+            [new(5), new(6), new(7), new(8)]
+        );
+        var state = sim.State.Read();
+        state.NextSimId = 9;
+        sim.State.Write(state);
+        return sim;
+    }
+
+    // What a build gives the cubs' template, before any cub spawns: a tag.
+    private static void GiveCubsSleep(Sim sim) =>
+        sim.World.Add<Asleep>(sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")));
+
     [Fact]
-    public void A_sparse_value_is_the_files_and_one_a_spawn_copied_from_its_prefab_goes()
+    public void A_group_changed_in_play_is_spawned_where_it_ends_and_no_row_moves()
+    {
+        using var sim = Sleepers();
+        var clan = sim
+            .World.Relationships.AsValueEnumerable()
+            .First(static r => r.Name == "Loum::Scope::clan")
+            .Relationship;
+        foreach (var id in (long[])[1, 2])
+        {
+            sim.World.Remove<Asleep>(Cub(sim, id)); // a tag its template gives, lost
+            sim.World.Remove<Nest>(Cub(sim, id)); // a column it gives, lost
+            sim.World.Set(Cub(sim, id), new Odds { Count = 3 }); // a column it doesn't, gained
+            sim.World.Add(Cub(sim, id), clan, sim.Content.CompanionOf(Data.Find<ClanEntry>("bears"))); // a pair, replaced
+        }
+        foreach (var id in (long[])[5, 6])
+            sim.World.Add<Asleep>(Cub(sim, id)); // a tag gained
+        Steps(sim, 3);
+        _ = Bytes(sim);
+        var moved = SaveLoader.RowsMoved;
+
+        using var loaded = Loaded(before: GiveCubsSleep);
+
+        Assert.Equal(moved, SaveLoader.RowsMoved); // every unit spawned in the table it ends in
+        Assert.Equal(sim.World.TypeOf(Cub(sim, 1)).Length, loaded.World.TypeOf(Cub(loaded, 1)).Length);
+        Assert.False(loaded.World.Has<Asleep>(Cub(loaded, 2)));
+        Assert.True(loaded.World.Has<Asleep>(Cub(loaded, 3)));
+        Assert.True(loaded.World.Has<Asleep>(Cub(loaded, 6)));
+        Assert.False(loaded.World.Has<Asleep>(Cub(loaded, 7)));
+        Assert.Equal(3, loaded.World.Get<Odds>(Cub(loaded, 2)).Count);
+        Assert.Equal(sim.Checksum(), loaded.Checksum());
+        TickAlike(sim, loaded, 40);
+    }
+
+    [Fact]
+    public void A_group_whose_column_names_a_unit_is_spawned_from_its_template_and_moved_once_its_units_are()
+    {
+        using var sim = Beasts.New(Data);
+        sim.World.Set(Cub(sim, 2), Cub(sim, 5), new Odds { Count = 4 }); // a pair on a unit, which a load makes later
+        _ = Bytes(sim);
+        var moved = SaveLoader.RowsMoved;
+
+        using var loaded = Loaded();
+
+        Assert.Equal(moved + 1, SaveLoader.RowsMoved); // that group's one row
+        Assert.Equal(4, loaded.World.Get<Odds>(Cub(loaded, 2), Cub(loaded, 5)).Count);
+        Assert.Equal(sim.Checksum(), loaded.Checksum());
+        TickAlike(sim, loaded, 40);
+    }
+
+    [Fact]
+    public void A_group_whose_pair_a_build_chain_makes_too_long_is_spawned_then_moved_as_before()
+    {
+        using var sim = Beasts.New(Data);
+        var den = Data.Find<PlaceEntry>("den");
+        sim.World.Add<Asleep>(sim.Content.CompanionOf(den)); // so the save lists it, in a group of its own
+        sim.World.Add(Cub(sim, 3), Clan(sim), sim.Content.CompanionOf(den)); // a pair its template doesn't give
+        _ = Bytes(sim);
+        // Its named rows first, so Shape fits the den before the cub: the order in which spawning then moving loads it.
+        Loum.TestSupport.SaveReversal.Write(InFolder("a.sav"), InFolder("reversed.sav"), Data, AddSystems);
+        var groups = SaveLoader.GroupsShaped;
+        var moved = SaveLoader.RowsMoved;
+
+        // A build giving the den's companion a chain of the most links there may be, which the file doesn't hold: a
+        // cub's pair on it is one too many until Shape takes the den's off, so a shaped spawn of that cub is refused.
+        using var loaded = Loaded(
+            "reversed.sav",
+            before: s =>
+            {
+                // Prefabs, each based on the one before: links a chain counts, in no table a save walks.
+                var above = s.World.CreatePrefab("chain::p0");
+                for (var i = 1; i < Loum.Interop.Native.MaxChain; i++)
+                    above = s.World.CreatePrefab($"chain::p{i}", above);
+                s.World.Add(s.Content.CompanionOf(den), Clan(s), above);
+            }
+        );
+
+        Assert.Equal(groups, SaveLoader.GroupsShaped); // refused shaped...
+        Assert.Equal(moved + 2, SaveLoader.RowsMoved); // ...so spawned, then moved; and the den, its link taken off
+        Assert.True(loaded.World.Has(Cub(loaded, 3), Clan(loaded), loaded.Content.CompanionOf(den)));
+        Assert.Equal(sim.Checksum(), loaded.Checksum());
+    }
+
+    private static Relationship Clan(Sim sim) =>
+        sim.World.Relationships.AsValueEnumerable().First(static r => r.Name == "Loum::Scope::clan").Relationship;
+
+    // Unshaped, the cubs' group spawns as a start does, each cub copying the prefab's sparse value, which the load then
+    // takes off. Shaped (#94: every cub gained a tag), the spawn copies none: either way, the file's values alone.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_sparse_value_is_the_files_and_one_a_spawn_copied_from_its_prefab_goes(bool shaped)
     {
         var cub = Data.Find<BeastEntry>("cub");
         using var sim = new Sim(1, Data, SimStart.Empty, threads: 1);
@@ -163,10 +280,18 @@ public sealed partial class SaveFileTests
             sim.World.Remove<Scent>(unit); // lost in play, all but two
         sim.World.Set(Cub(sim, 3), new Scent { Strength = 5 });
         sim.World.Set(Cub(sim, 4), Cub(sim, 6), new Scent { Strength = 2 });
+        if (shaped)
+        {
+            foreach (var unit in cubs)
+                sim.World.Add<Asleep>(unit);
+        }
         _ = Bytes(sim);
+        var groups = SaveLoader.GroupsShaped;
 
         // The build gives the loaded prefab the same before any unit spawns.
         using var loaded = Loaded(before: s => s.World.Set(s.Content.PrefabOf(cub), new Scent { Strength = 9 }));
+
+        Assert.Equal(groups + (shaped ? 1 : 0), SaveLoader.GroupsShaped); // the spawn it's about
 
         var holders = loaded.World.SparseHolders(loaded.World.Id<Scent>(), Entity.None, sizeof(int)).Holders;
         Assert.Equal(

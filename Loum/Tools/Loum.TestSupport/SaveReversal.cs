@@ -9,11 +9,13 @@ namespace Loum.TestSupport;
 /// <summary>
 /// A save written again so that its load builds every table the other way round (decisions 402 and 405): each group of
 /// units split into groups of one row, last first, so each table's rows come in descending <see cref="SimId"/>, and the
-/// groups last first, so their tables are made in the other order. A load spawns every unit into its template's table
-/// before giving it what its group holds, and Flecs fills the hole a unit moving out leaves with the table's last row:
-/// so the groups whose units stay in that table come first, and those that move after them, whose holes are then filled
-/// only by each other. A group's rows stay in <see cref="SimId"/> order, as a load asks (decision 392), and nothing it
-/// holds changes: the same sim, its checksum the file's, in other rows.
+/// groups last first, so their tables are made in the other order. A load spawns each group in the table it ends in
+/// (#94), its rows in the file's order, so that's all most need. A group whose pairs or columns name a unit is spawned
+/// into its template's table and moved once every unit is made, and Flecs fills the hole a unit moving out leaves with
+/// the table's last row: so the groups whose units stay in their template's table come first, and those that differ
+/// from it after them, whose holes are then filled only by each other. A group's rows stay in <see cref="SimId"/>
+/// order, as a load asks (decision 392), and nothing it holds changes: the same sim, its checksum the file's, in other
+/// rows.
 /// </summary>
 internal static class SaveReversal
 {

@@ -107,6 +107,11 @@ auto may_link(const ecs_world_t& world, std::uint64_t relationship, std::uint64_
     return above >= 0 && depth(world, relationship, entity, LOUM_MAX_CHAIN - 1 - above) >= 0;
 }
 
+auto may_link_new(const ecs_world_t& world, std::uint64_t relationship, std::uint64_t target) -> bool {
+    // above + the new link <= LOUM_MAX_CHAIN; 0 is no entity, so the walk up meets no loop to stop at
+    return height(world, relationship, target, 0, LOUM_MAX_CHAIN - 1) >= 0;
+}
+
 auto may_derive(const ecs_world_t& world, std::uint64_t base) noexcept -> bool {
     std::int32_t links = 1;   // the new prefab's own, to `base`; a prefab has one base at most
     for (std::uint64_t above = ecs_get_target(&world, base, EcsIsA, 0); above != 0;

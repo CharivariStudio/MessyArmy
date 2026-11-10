@@ -291,33 +291,74 @@ internal static class SavePeak
     /// Writes the save a load is measured on, <c>load-save 1000000 false a.sav</c>: in a process of its own, so the load's
     /// process holds nothing of the sim it was taken from.
     /// </summary>
-    public static int SaveForLoad(int count, bool outOfOrder, string path, TextWriter output)
+    public static int SaveForLoad(int count, bool outOfOrder, string path, TextWriter output) =>
+        SaveForLoad(count, outOfOrder, path, LoadCase.Plain, output);
+
+    /// <summary>
+    /// As <see cref="SaveForLoad(int, bool, string, TextWriter)"/>, its units changed in play as <paramref name="shape"/>
+    /// says (#94): <c>load-save 1000000 false a.sav all</c>, then <c>load-peak a.sav all</c>.
+    /// </summary>
+    public static int SaveForLoad(int count, bool outOfOrder, string path, LoadCase shape, TextWriter output)
     {
         using var saved = SaveWorld.New(count, outOfOrder, threads: 1);
+        if (shape is LoadCase.All or LoadCase.Half)
+            Mark(saved, every: shape == LoadCase.All ? 1 : 2, static (sim, unit, _) => sim.World.Add<Marked>(unit));
+        if (shape == LoadCase.Named)
+        {
+            Mark(saved, every: 2, static (sim, unit, first) => sim.World.Set(unit, first, new NeedValue { Value = 1 }));
+        }
         using var capture = saved.Capture();
         capture.WriteAsync(path).GetAwaiter().GetResult();
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"{count} units, out of order {outOfOrder}: {new FileInfo(path).Length / 1048576.0:F1} MB at {path}"
+                $"{count} units, out of order {outOfOrder}, {shape}: {new FileInfo(path).Length / 1048576.0:F1} MB at {path}"
             )
         );
         return 0;
     }
 
+    // What one unit in `every` gained in play, by their place in their tables: `change` given the sim, the unit, and the
+    // first unit of all.
+    private static void Mark(Sim sim, int every, Action<Sim, Entity, Entity> change)
+    {
+        var marked = new List<Entity>();
+        using (var query = sim.World.Query().With<SimId>(Access.Read).Build())
+        {
+            foreach (var chunk in query)
+            {
+                var entities = chunk.Entities;
+                for (var i = 0; i < entities.Length; i += every)
+                    marked.Add(entities[i]);
+            }
+        }
+        foreach (var entity in marked)
+            change(sim, entity, marked[0]);
+    }
+
     /// <summary>
     /// What a load costs (decision 383, #83's s4b): <c>load-peak a.sav</c>, one run in its process, under a memory cap,
-    /// the save written by <see cref="SaveForLoad"/>. Its time, and the kernel's peak of resident memory over what the
-    /// process held before it; then its rebuild and its checksum again on their own, the two passes of the load that
-    /// aren't the file's, and its first tick.
+    /// the save written by <see cref="SaveForLoad(int, bool, string, TextWriter)"/>. Its time, and the kernel's peak of
+    /// resident memory over what the process held before it; then its rebuild and its checksum again on their own, the
+    /// two passes of the load that aren't the file's, and its first tick.
     /// </summary>
-    public static int RunLoad(string path, TextWriter output)
+    public static int RunLoad(string path, TextWriter output) => RunLoad(path, LoadCase.Plain, output);
+
+    /// <summary>
+    /// As <see cref="RunLoad(string, TextWriter)"/>, for a save written with <paramref name="shape"/>
+    /// (<c>load-peak a.sav all</c>): for <see cref="LoadCase.Lost"/>, the grunts' template gives <see cref="Marked"/>
+    /// before any unit spawns, which none of the saved grunts holds.
+    /// </summary>
+    public static int RunLoad(string path, LoadCase shape, TextWriter output)
     {
         var data = SaveWorld.DataOf();
+        var grunt = data.Find<UnitEntry>("grunt");
+        Action<Sim> systems =
+            shape == LoadCase.Lost ? sim => sim.World.Add<Marked>(sim.Content.PrefabOf(grunt)) : static _ => { };
         File.WriteAllText("/proc/self/clear_refs", "5");
         var before = Resident("VmRSS");
         var clock = Stopwatch.StartNew();
-        var load = Sim.Load(path, data, SaveCheck.Strict, static _ => { }, threads: 1);
+        var load = Sim.Load(path, data, SaveCheck.Strict, systems, threads: 1);
         var loading = clock.Elapsed;
         var peak = Resident("VmHWM");
         var after = Resident("VmRSS");
@@ -335,7 +376,7 @@ internal static class SavePeak
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"load {loading.TotalMilliseconds:F1} ms (a rebuild alone {rebuild.TotalMilliseconds:F1} ms, a checksum {checksum.TotalMilliseconds:F1} ms), first tick {tick.TotalMilliseconds:F1} ms; resident before {before / 1024.0:F0} MB, loaded +{(after - before) / 1024.0:F0} MB, peak +{(peak - before) / 1024.0:F0} MB; estimated {estimate / 1048576.0:F0} MB, {estimate / 1024.0 / (after - before):F2} of the growth"
+                $"{shape}: load {loading.TotalMilliseconds:F1} ms (a rebuild alone {rebuild.TotalMilliseconds:F1} ms, a checksum {checksum.TotalMilliseconds:F1} ms), first tick {tick.TotalMilliseconds:F1} ms; resident before {before / 1024.0:F0} MB, loaded +{(after - before) / 1024.0:F0} MB, peak +{(peak - before) / 1024.0:F0} MB; estimated {estimate / 1048576.0:F0} MB, {estimate / 1024.0 / (after - before):F2} of the growth"
             )
         );
         return 0;
@@ -405,3 +446,26 @@ internal static class SavePeak
         throw new InvalidOperationException($"The kernel says no {line}.");
     }
 }
+
+/// <summary>How a load benchmark's units changed in play (#94), each change a table of their own a load builds.</summary>
+internal enum LoadCase
+{
+    /// <summary>None changed: every unit in its template's table.</summary>
+    Plain,
+
+    /// <summary>Every unit gained <see cref="Marked"/>.</summary>
+    All,
+
+    /// <summary>One unit in two gained <see cref="Marked"/>.</summary>
+    Half,
+
+    /// <summary>The grunts' template gives <see cref="Marked"/> at the load, and none of them holds it: half the units lost it.</summary>
+    Lost,
+
+    /// <summary>One unit in two gained a <see cref="NeedValue"/> pair on the first unit: its group names a unit, so a load spawns it from its template and moves it.</summary>
+    Named,
+}
+
+/// <summary>A tag a unit gains in play, for <see cref="LoadCase"/>.</summary>
+[Tag]
+public struct Marked;

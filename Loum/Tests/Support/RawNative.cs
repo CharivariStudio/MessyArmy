@@ -107,6 +107,23 @@ internal static unsafe partial class RawNative
     );
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_ecs_spawn_shaped(
+        ulong world,
+        ulong prefab,
+        int count,
+        ulong* entities,
+        int outLength,
+        ulong component,
+        int size,
+        void* values,
+        int valuesLength,
+        ulong* removes,
+        int removeCount,
+        ulong* adds,
+        int addCount
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_ecs_pair(ulong world, ulong first, ulong second, ulong* pair);
 
     [LibraryImport(LoumNative.Library)]

@@ -643,6 +643,29 @@ public sealed partial class SaveFileTests
     }
 
     [Fact]
+    public void A_loads_estimate_leaves_out_a_column_a_group_lost_and_counts_a_moved_groups_template_twice()
+    {
+        long unit;
+        using (var sim = Beasts.New(Data, cubs: 16))
+        {
+            unit = SaveLoader.UnitBytes(sim.World, sim.Content.PrefabOf(Data.Find<BeastEntry>("cub")));
+            _ = Bytes(sim);
+        }
+        var unchanged = NeededFor(InFolder("a.sav"));
+        using (var sim = Beasts.New(Data, cubs: 16))
+        {
+            sim.World.Remove<Nest>(Cub(sim, 2)); // a [State] its template gives, lost: its spawn doesn't make it (#94)
+            sim.World.Set(Cub(sim, 5), Cub(sim, 6), new Odds { Count = 1 }); // naming a unit: spawned, then moved
+            _ = Bytes(sim);
+        }
+
+        Assert.Equal(
+            unchanged - Unsafe.SizeOf<Nest>() + Unsafe.SizeOf<Odds>() + unit, // the moved cub in both tables at once
+            NeededFor(InFolder("a.sav"))
+        );
+    }
+
+    [Fact]
     public void A_save_whose_units_dont_fit_is_refused_as_too_large_with_no_unit_spawned_and_the_sim_freed()
     {
         using (var sim = Beasts.New(Data, cubs: 64))

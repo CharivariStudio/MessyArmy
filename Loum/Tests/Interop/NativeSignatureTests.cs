@@ -294,7 +294,7 @@ public class NativeSignatureTests
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
             IsOut(p, typeof(ulong))
-            || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name == "loum_ecs_spawn")
+            || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name is "loum_ecs_spawn" or "loum_ecs_spawn_shaped")
             || (
                 p.ParameterType == typeof(Span<ulong>)
                 && p.Member.Name is "loum_ecs_entity_type" or "loum_ecs_sparse_holders" or "loum_ecs_sparse_targets"

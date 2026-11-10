@@ -32,6 +32,15 @@ public class PrefabTests
 
     private struct Marked;
 
+    private struct Asleep;
+
+    private struct Odds
+    {
+        public int Count;
+    }
+
+    private readonly record struct Scent(int Strength);
+
     private static World NewWorld()
     {
         var world = new World();
@@ -231,6 +240,268 @@ public class PrefabTests
         Assert.Equal(ComponentKind.Derived, world.KindOf<StatQ>());
         Assert.Equal(3, world.Get<StatQ>(units[0]).Value);
         Assert.Equal(4, world.Get<StatQ>(units[1]).Value);
+    }
+
+    // A prefab giving each instance Hunger and Marked, and Speed from its base; HungerLimits shared.
+    private static Entity Shaped(World world)
+    {
+        var goblins = world.CreatePrefab("factions::goblins");
+        world.Set(goblins, new Speed { Value = 3 });
+        world.Set(goblins, new HungerLimits { Min = 0, Max = 10_000 });
+        var goblin = world.CreatePrefab("units::goblin", goblins);
+        world.Set(goblin, new Hunger { Value = 10_000 });
+        world.Add<Marked>(goblin);
+        return goblin;
+    }
+
+    [Fact]
+    public void A_shaped_spawn_holds_what_a_spawn_then_removes_and_adds_give_moving_none()
+    {
+        using var world = NewWorld();
+        world.Register<Odds>(ComponentKind.State);
+        world.Register<Asleep>(ComponentKind.Tag);
+        var goblin = Shaped(world);
+        var plain = new Entity[3];
+        world.Spawn(goblin, plain, [new Odds { Count = 1 }, new Odds { Count = 2 }, new Odds { Count = 3 }]);
+        foreach (var unit in plain)
+        {
+            world.Remove<Marked>(unit);
+            world.Remove<Hunger>(unit);
+            world.Add<Asleep>(unit);
+        }
+        var shaped = new Entity[3];
+
+        Assert.True(
+            world.TrySpawnShaped(
+                goblin,
+                shaped,
+                [new Odds { Count = 1 }, new Odds { Count = 2 }, new Odds { Count = 3 }],
+                [world.Id<Marked>(), world.Id<Hunger>()],
+                [world.Id<Asleep>()]
+            )
+        );
+
+        Assert.Equal(world.TypeOf(plain[0]), world.TypeOf(shaped[0])); // one table: no row moved to get there
+        for (var i = 0; i < shaped.Length; i++)
+        {
+            Assert.Equal(i + 1, world.Get<Odds>(shaped[i]).Count); // each its value, in order
+            Assert.Equal(3, world.Get<Speed>(shaped[i]).Value); // the base's copy still made
+            Assert.Equal(10_000, world.Get<HungerLimits>(shaped[i]).Max); // the shared one still read
+            Assert.False(world.Has<Marked>(shaped[i]));
+            Assert.True(world.Has<Asleep>(shaped[i]));
+        }
+        Assert.Equal(6, world.Spawned);
+    }
+
+    [Fact]
+    public void A_shape_the_native_side_refuses_is_false_with_nothing_spawned()
+    {
+        using var world = NewWorld();
+        world.Register<Asleep>(ComponentKind.Tag);
+        var goblin = Shaped(world);
+        var units = new Entity[2];
+
+        var spawned = world.TrySpawnShaped<Hunger>(goblin, units, new Hunger[2], [world.Id<Asleep>()], []); // not held
+
+        Assert.False(spawned);
+        Assert.Equal(new Entity[2], units);
+        Assert.Equal(0, world.Spawned);
+    }
+
+    [Fact]
+    public void A_shaped_spawn_refused_for_another_reason_than_its_shape_throws()
+    {
+        using var world = NewWorld();
+        var units = new Entity[2];
+
+        var error = Assert.Throws<LoumNativeException>(() =>
+            world.TrySpawnShaped<Hunger>(world.CreateEntity(), units, new Hunger[2], [], [])
+        );
+
+        Assert.Contains("not a prefab", error.Message);
+    }
+
+    [Fact]
+    public void A_column_a_shaped_spawn_adds_holds_zeros_whatever_the_table_held_before()
+    {
+        using var world = NewWorld();
+        world.Register<Odds>(ComponentKind.State);
+        var goblin = world.CreatePrefab("units::goblin");
+        world.Set(goblin, new Hunger { Value = 10_000 });
+        var first = new Entity[4];
+        Assert.True(world.TrySpawnShaped<Hunger>(goblin, first, new Hunger[4], [], [world.Id<Speed>()]));
+        foreach (var unit in first)
+        {
+            world.Set(unit, new Speed { Value = 7 });
+            world.Delete(unit); // its row freed, the column's bytes left where the next row goes
+        }
+        var again = new Entity[4];
+
+        Assert.True(world.TrySpawnShaped<Hunger>(goblin, again, new Hunger[4], [], [world.Id<Speed>()]));
+
+        Assert.All(again, unit => Assert.Equal(0, world.Get<Speed>(unit).Value)); // a set of zeros' value
+    }
+
+    [Fact]
+    public unsafe void The_native_shaped_spawn_checks_what_it_removes_and_adds()
+    {
+        using var world = NewWorld();
+        world.Register<Asleep>(ComponentKind.Tag);
+        world.Register<Scent>(ComponentKind.Sparse);
+        var goblin = Shaped(world);
+        var ids = stackalloc ulong[2];
+        var values = stackalloc long[2];
+        var hunger = world.Id<Hunger>();
+        var marked = world.Id<Marked>();
+        var asleep = world.Id<Asleep>();
+        var speed = world.Id<Speed>();
+        LoumStatus Shape(ulong[] removes, ulong[] adds)
+        {
+            fixed (ulong* removed = removes)
+            fixed (ulong* added = adds)
+            {
+                return RawNative.loum_ecs_spawn_shaped(
+                    world.Handle,
+                    goblin.Id,
+                    2,
+                    ids,
+                    2,
+                    hunger,
+                    sizeof(long),
+                    values,
+                    2 * sizeof(long),
+                    removed,
+                    removes.Length,
+                    added,
+                    adds.Length
+                );
+            }
+        }
+
+        Assert.Equal(LoumStatus.BadArgument, Shape([asleep], [])); // not an instance's
+        Assert.Equal(LoumStatus.BadArgument, Shape([hunger], [])); // the column given
+        Assert.Equal(LoumStatus.BadArgument, Shape([marked, marked], [])); // twice
+        Assert.Equal(LoumStatus.BadArgument, Shape([world.Id<HungerLimits>()], [])); // shared: on the prefab only
+        Assert.Equal(LoumStatus.UnknownComponent, Shape([world.CreateEntity().Id | (1UL << 60)], []));
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [marked])); // held
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [hunger])); // the column given, held
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [asleep, asleep])); // twice
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [world.Id<HungerLimits>()])); // shared
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [world.Id<Scent>()])); // sparse: in no table
+        Assert.Equal(LoumStatus.BadArgument, Shape([], [world.CreateEntity().Id])); // no component, tag or relationship
+        Assert.Equal(LoumStatus.UnknownComponent, Shape([], [world.CreateEntity().Id | (1UL << 60)]));
+        Assert.Equal(
+            LoumStatus.BadArgument, // a count past its list
+            RawNative.loum_ecs_spawn_shaped(world.Handle, goblin.Id, 2, ids, 2, 0, 0, null, 0, null, 1, null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn_shaped(world.Handle, goblin.Id, 2, ids, 2, 0, 0, null, 0, null, 0, null, 1)
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn_shaped(world.Handle, goblin.Id, 2, ids, 2, 0, 0, null, 0, null, -1, null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument,
+            RawNative.loum_ecs_spawn_shaped(world.Handle, goblin.Id, 0, ids, 2, 0, 0, null, 0, null, 0, null, 0)
+        );
+        Assert.Equal(
+            LoumStatus.NotAPrefab,
+            RawNative.loum_ecs_spawn_shaped(
+                world.Handle,
+                world.CreateEntity().Id,
+                2,
+                ids,
+                2,
+                0,
+                0,
+                null,
+                0,
+                null,
+                0,
+                null,
+                0
+            )
+        );
+        Assert.Equal(
+            LoumStatus.BadArgument, // the column checked as a plain spawn's
+            RawNative.loum_ecs_spawn_shaped(
+                world.Handle,
+                goblin.Id,
+                2,
+                ids,
+                2,
+                hunger,
+                sizeof(long),
+                null,
+                0,
+                null,
+                0,
+                null,
+                0
+            )
+        );
+        Assert.Equal(0, Units(world)); // nothing spawned by any of them
+
+        values[0] = 7;
+        values[1] = 8;
+        Assert.Equal(LoumStatus.Ok, Shape([marked, speed], [asleep])); // a base's column too
+        Assert.Equal(8, world.Get<Hunger>(new Entity(ids[1])).Value);
+        Assert.False(world.Has<Speed>(new Entity(ids[1])));
+        Assert.True(world.Has<Asleep>(new Entity(ids[1])));
+        Assert.Equal(LoumStatus.Ok, Shape([marked], [marked])); // removed, then given back
+        Assert.True(world.Has<Marked>(new Entity(ids[0])));
+        Assert.Equal(
+            LoumStatus.WrongSize, // the column checked as a set's
+            RawNative.loum_ecs_spawn_shaped(
+                world.Handle,
+                goblin.Id,
+                2,
+                ids,
+                2,
+                hunger,
+                sizeof(int),
+                values,
+                2 * sizeof(long),
+                null,
+                0,
+                null,
+                0
+            )
+        );
+        var during = LoumStatus.Ok;
+        using (var running = world.Query().With<Hunger>(Access.Read).Build())
+        {
+            foreach (var _ in running)
+                during = Shape([], []); // Flecs' bulk spawn can't wait for the loop's end
+        }
+        Assert.Equal(LoumStatus.Iterating, during);
+    }
+
+    [Fact]
+    public unsafe void A_shaped_spawn_in_a_freed_world_is_refused()
+    {
+        var world = NewWorld();
+        var goblin = world.CreatePrefab("units::goblin");
+        var handle = world.Handle;
+        world.Dispose();
+        ulong unit;
+
+        Assert.Equal(
+            LoumStatus.BadWorld,
+            RawNative.loum_ecs_spawn_shaped(handle, goblin.Id, 1, &unit, 1, 0, 0, null, 0, null, 0, null, 0)
+        );
+    }
+
+    // How many instances hold their own Hunger: prefabs aside, as every query sets them.
+    private static int Units(World world)
+    {
+        var count = 0;
+        using var query = world.Query().With<Hunger>(Access.Read, Source.Self).BuildTransient();
+        foreach (var chunk in query)
+            count += chunk.Count;
+        return count;
     }
 
     [Fact]

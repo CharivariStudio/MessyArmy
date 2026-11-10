@@ -35,6 +35,11 @@ static_assert((2 * LOUM_MAX_CHAIN) + 1 < FLECS_DAG_DEPTH_MAX, "every chain must 
 [[nodiscard]] auto may_link(const ecs_world_t& world, std::uint64_t relationship, std::uint64_t entity,
                             std::uint64_t target) -> bool;
 
+// Whether an instance being spawned may hold the pair (relationship, target): no chain through it would be longer
+// than LOUM_MAX_CHAIN. Nothing links to an instance not made yet, so it closes no loop and has nothing below it.
+// Allocates, as may_link does. Throws std::bad_alloc: only called inside `boundary`.
+[[nodiscard]] auto may_link_new(const ecs_world_t& world, std::uint64_t relationship, std::uint64_t target) -> bool;
+
 // Whether a prefab may be derived from `base`: the new prefab's chain of bases stays within
 // LOUM_MAX_CHAIN.
 [[nodiscard]] auto may_derive(const ecs_world_t& world, std::uint64_t base) noexcept -> bool;

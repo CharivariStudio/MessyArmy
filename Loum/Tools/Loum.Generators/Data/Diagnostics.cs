@@ -58,7 +58,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor FieldType = new(
         "LOUM1206",
         "A data field has a type the reader knows",
-        "{0}.{1}: a data field is a long with [Count], [Percent] or [Decimal], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
+        "{0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true
@@ -67,7 +67,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor NoUnit = new(
         "LOUM1207",
         "A data number says its unit",
-        "{0}.{1} is a number: say its unit with [Count], [Percent] or [Decimal] (a Rate with [Rate(UnitKind.…)])",
+        "{0}.{1} is a number: say its unit with [Count], [Percent], [Decimal] or [Speed] (a Rate with [Rate(UnitKind.…)])",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

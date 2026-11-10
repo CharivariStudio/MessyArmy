@@ -4424,6 +4424,18 @@ back into C# everywhere.
   Messy's first command, so the command queue, the envelope and the command log a replay reads
   come with it; replays wait for it. How a sent unit's walk combines with its own goals (its work,
   a need to eat) is the movement slice's to settle.
+  Built in m1 (`Loum/Core/Commands.cs`, `Messy/Game/Movement.cs`): `sim.Send(player, command)`, between two ticks on
+  the sim's thread, stamps it for the next tick with the player's next sequence number, from 1, and returns its
+  `CommandStamp`. The system handling a kind says so in its constructor, `setup.Handle<MoveUnit>(this)`, and is handed
+  each of its tick's commands before any system runs, in (player, sequence) order among every kind's; a handler that
+  isn't its system is refused, and a kind no system handles can't be sent. `CommandRejected(Player, Sequence, Reason)`
+  is Loum's event, its stream made with the first handler, the reason the kind's own code: `MoveRefusal` for
+  `MoveUnit`, `OffMap`, `NoWalkableTile`, `NoSuchUnit` or `NotMobile`. `MoveUnit { Unit, To }` checks its point as it
+  runs: off the map it's rejected; on a blocked tile it goes to the nearest point of the nearest walkable tile, by
+  distance in tiles, ties to the lower row then the lower column. The walk's pass then gives each order to its unit, a
+  later one replacing an earlier, and rejects, in the order they ran, those no living mobile unit took. No unit
+  index exists, so that pass looks each row's `SimId` up among the tick's orders, only on a tick with orders. The
+  command log, replays and saving what's waiting are decision 414's, later.
 - **Work runs on Forgejo, and a decision reaches master before the work on it** (decided 2026-11-08,
   decision 375). A milestone per slice, an issue per step with its plan in the body, `decision`
   issues for design questions in the same format as in a session, and the `status/*` labels saying
@@ -5404,6 +5416,8 @@ back into C# everywhere.
   and `run`'s output is byte for byte what it was, with and without `--events`, `--unit`, `--template` and 4 threads.
   Built in #90: LOUM2006 runs in every project outside `Loum/`, `Messy/Cli` among them, where `run`'s `Census` is
   written, the one Loum analyzer on there (decision 417's note).
+  Built in m1: `run --move`'s `Walkers` watcher prints each walker's position after each of the census's rows, each
+  arrival and each rejected order; a run without `--move` prints what it did.
 - **A load checks itself** (decided 2026-11-09, decision 407; s4 Q3; on decision 384). A load where build and data match
   recomputes `Sim.Checksum()` and compares it with the file's: 8 to 37 ms at 1M units. A mismatch is a refusal, with no
   sim. A bug that restored unit 12's `StatValue` as 300 instead of 500 passes the file's hash, the file being fine, and
@@ -5467,16 +5481,35 @@ back into C# everywhere.
   that should be mostly automatic. Set aside: JPS before Godot (the chain first seen at m3), Godot before any walk (still
   units drawn for a step) and one thin pass through everything (m1's search and presenter rewritten later). Decision
   420 makes m3's search JPSW, over terrain costs.
+  Built in m1: the map, positions, `mobile`, the command queue, `MoveUnit`, the straight walk and `run --move`
+  (decisions 374, 412, 413 and 416's notes). Measured at 1M goblins on a 2048-tile map, Release, each case in its own
+  process, the tick's median over 100 ticks, two rounds: at Loum's default threads (4 here), Messy's
+  systems left out 8.6 and 10.0 ms; with them and nobody walking 11.2 and 11.2; 1,000 walking 11.0 and 11.3; 100,000
+  walking 13.1 and 13.0; all 1M 26.2 and 26.6. At one thread: 21.6 and 22.6; 23.2 and 23.9; 22.8 and 23.2; 24.5 and
+  25.8; 36.8 and 40.0. So 1,000 walkers add nothing measurable to a tick with nobody walking, but the walk's pass,
+  which reads every mobile unit's row each tick, costs 0.6 to 2.6 ms with nobody walking (decision 416's note). A tick
+  running 1,000 orders took 21 to 29 ms once the JIT had settled (64 to 82 ms the first times), its pass looking each
+  of the 1M rows up among the tick's orders; 100,000 orders 160 to 176 ms, 1M 596 to 755 ms, the first time.
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
   `rock`), `map: { size: 64 }` saying how big, and the kernel replaces it. A random map can't be named in a test, so a test
   sets an exact grid through an internal door, which is no word of the data. Set aside: written by hand in the data
   (exact and readable, and it would have stayed for tests) and the generator first (movement waiting for a map design).
+  Built in m1 (`Messy/Game/MessyMap.cs`): `map: { size: 64 }`, 1 to 32768 tiles a side. The `Mapping` system makes it
+  in its constructor from its own stream, the one named by its type, as every system's: each tile in turn 60 % grass,
+  25 % dirt, 8 % water and 7 % rock. From the same stream it then places the start's mobile units, Messy's rule: the
+  2 × N walkable tiles nearest the centre, by distance then row then column, shuffled, the units in `SimId` order
+  taking the first N, each on its tile's centre; a map with fewer walkable tiles than units is refused. A load makes
+  it again, the same map from the save's seed with no unit to place yet, then writes the save over it. It does
+  nothing in a tick. `MessySystems.Add(sim, data)` adds it and the walk and returns the `MessyMap` a presenter reads
+  (`Size`, `Tiles` row by row, `At(x, y)`); a test gives an exact grid through `MessySystems.Add(sim, map)`, internal.
+  No save holds the terrain (#85).
 - **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
   until it arrives. Nothing records who asked: a field added then loads like any other (decision 376).
+  Built in m1: nothing weighs an order; a unit sent walks until it stands on its goal, or another order replaces it.
 - **A save holds the whole command log since tick 0** (decided 2026-11-09, decision 414; m Q4; on decisions 374 and 386). A
   click at tick 600 is stamped for tick 601, and a save between them holds that pending command, as it holds events.
   Commands run first in the tick, in (tick, player, sequence) order, then the systems. Each one run joins the log, so one
@@ -5486,6 +5519,8 @@ back into C# everywhere.
   state can hold different logs (decision 402). Commands since the last save are lost in a crash: accepted. Set aside:
   a watcher writing a file beside the saves (the save stays state only, but a bug report is two files that can part) and
   only in memory (a crash loses it all).
+  Built in m1: not yet. A save holds no command sent and not yet run, nor the players' sequence numbers: a save taken
+  between a `Send` and its tick loses the command, and a load counts each player's sequence from 1 again.
 - **A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
   decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
   whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes
@@ -5507,6 +5542,15 @@ back into C# everywhere.
   Set aside: a fixed list of 16 waypoints (about 16 times fewer searches on a long route, but a stale route, and a fixed
   buffer to allow; it stays a contained change if the cost asks for it) and lists of any length per entity (a new storage
   primitive before anything but paths needs it). Decision 420 makes the search JPSW, over terrain costs.
+  Built in m1: `Walk { Goal, Next, Left }` on every `mobile` unit, `Position` beside it, both `[State]`, and Next the
+  goal until m3. `Left` is 4 bytes more than this decision counts, 20 a walker: the milli-tiles left to `Next`, its
+  distance rounded when the unit set off, less the speed each tick. The walk counts it down and puts the unit that far
+  from `Next` along the line from where it stands, rounded to the nearest milli-tile, landing on `Next` once it's no
+  more than the speed: so a unit arrives at the tick its distance and speed say (7,725.8 milli-tiles at 125 a tick, on
+  the 62nd), where measuring the distance again each tick let each tick's rounding add up (3 milli-tiles off its
+  speed after 6 ticks). A unit standing still has `Position == Next`; every mobile unit is a row of the walk's query
+  each tick, walking or not (0.6 to 2.6 ms a tick at 1M units with nobody walking, decision 411's note): a game can't
+  yet add or remove a component in play, which would leave the walk's query only the walkers.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with

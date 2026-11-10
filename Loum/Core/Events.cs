@@ -480,6 +480,10 @@ internal sealed class SimEvents(int workers = 1)
         return reader;
     }
 
+    /// <summary>True when the sim has events of kind <typeparamref name="T"/>.</summary>
+    public bool Has<T>()
+        where T : unmanaged => _byType.ContainsKey(typeof(T));
+
     /// <summary>The events of kind <typeparamref name="T"/>.</summary>
     /// <exception cref="InvalidOperationException">The sim has no such kind.</exception>
     public Events<T> Of<T>()
@@ -492,6 +496,16 @@ internal sealed class SimEvents(int workers = 1)
 
     /// <summary>Forgets the readers made since there were <paramref name="count"/>: a system's whose factory failed.</summary>
     public void ForgetReaders(int count) => _readers.RemoveRange(count, _readers.Count - count);
+
+    /// <summary>Forgets the kinds added since there were <paramref name="count"/>: a failed system's, so a save lists none of them.</summary>
+    public void ForgetKinds(int count)
+    {
+        for (var i = count; i < _kinds.Count; i++)
+            _byType.Remove(_kinds[i]);
+        _all.RemoveRange(count, _all.Count - count);
+        _kinds.RemoveRange(count, _kinds.Count - count);
+        _saved.RemoveRange(count, _saved.Count - count);
+    }
 
     /// <summary>Moves every kind to the next tick.</summary>
     public void NextTick()

@@ -1,5 +1,6 @@
 ﻿section factions scope faction
 section families scope family
+section map
 section sim
 section start
 section traits
@@ -76,6 +77,19 @@ component Loum::TypeThresholds v1 State words
   traits Bits
 component Loum::WhileHolds v1 State words
   whiles Bits
+component Messy::Game::Position v1 State 8 bytes
+  X I32 @0 4
+  Y I32 @4 4
+component Messy::Game::Walk v1 State 20 bytes
+  Goal.X I32 @0 4
+  Goal.Y I32 @4 4
+  Next.X I32 @8 4
+  Next.Y I32 @12 4
+  Left I32 @16 4
+event Loum::Core::CommandRejected v1 24 bytes
+  Player I32 @0 4
+  Sequence I64 @8 8
+  Reason I32 @16 4
 event Loum::Core::EffectApplied v1 32 bytes
   Subject Entity @0 8
   Unit.Value I64 @8 8
@@ -92,5 +106,7 @@ event Loum::Core::ZoneChanged v1 32 bytes
   Gauge Gauge @16 4
   From Zone @20 4
   To Zone @24 4
+stream Messy.Game.Mapping
+stream Messy.Game.Walking
 reader Loum.Core.EffectsSystem Loum::Core::ZoneChanged
 reader Loum.Core.EffectsSystem Loum::Core::TemplateZoneChanged

@@ -50,6 +50,7 @@ public sealed partial class Sim : IDisposable
     private readonly WhileService _whiles; // _after's: a rebuild's sums
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
+    private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
@@ -507,8 +508,10 @@ public sealed partial class Sim : IDisposable
 
             var random = new SimRandom(_seed, key);
             var readers = _events.Readers.Count;
+            var kinds = _events.Kinds.Count;
+            var handlers = _commands.Count;
             T? system = null;
-            var setup = new SystemSetup(_world, random, _content, _events, type.FullName!); // !: as above
+            var setup = new SystemSetup(_world, random, _content, _events, type.FullName!, _commands); // !: as above
             try
             {
                 system = create(setup);
@@ -520,10 +523,22 @@ public sealed partial class Sim : IDisposable
                         $"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type."
                     );
                 }
+                foreach (var handler in setup.Handlers)
+                {
+                    if (!ReferenceEquals(handler, system))
+                    {
+                        // A handler is a system, so it keeps nothing a save would lose (LOUM2003).
+                        throw new InvalidOperationException(
+                            $"The factory for {type.Name} made a command handler that isn't the system: write setup.Handle<...>(this) in its constructor."
+                        );
+                    }
+                }
             }
             catch
             {
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
+                _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
+                _commands.Forget(handlers); // nor runs a command
                 throw;
             }
             finally
@@ -538,6 +553,31 @@ public sealed partial class Sim : IDisposable
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
             _gameZones = [.. _gameZones, .. Tracy.Zones([system])];
 #endif
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
+    /// <summary>
+    /// Sends a command (decision 374): stamped for the next tick, by <paramref name="player"/>, with that player's next
+    /// sequence number, it runs first in that tick, in (tick, player, sequence) order, by the system that handles its kind.
+    /// That system checks it again then, and what no longer holds is a <see cref="CommandRejected"/> naming the stamp
+    /// this returns. Between two ticks, on the sim's thread: a presenter's call after a click. No save holds a command
+    /// waiting, nor the players' sequence numbers, yet (decision 414).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative.</exception>
+    /// <exception cref="InvalidOperationException">No system handles the kind; or the sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public CommandStamp Send<T>(int player, in T command)
+        where T : unmanaged
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(player);
+        Claim();
+        try
+        {
+            return _commands.Send(_simState.Read().Tick + 1, player, command);
         }
         finally
         {
@@ -670,6 +710,7 @@ public sealed partial class Sim : IDisposable
             var spawned = state.Spawned; // the rest of it is the systems' to write: not held past them
             tick = new Tick(number);
             _events.NextTick();
+            _commands.Run(tick); // decisions 374 and 414: the commands first, in (tick, player, sequence) order
             for (var i = 0; i < _systems.Length; i++)
                 Run(_systems[i], tick, i, loum: false);
             for (var i = 0; i < _after.Length; i++)

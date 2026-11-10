@@ -29,6 +29,10 @@ internal readonly partial struct AverageQuery;
 [Read<SimId>]
 internal readonly partial struct UnitsQuery;
 
+// Every mobile unit: where it is and where it walks (decision 416).
+[Read<SimId>, Read<Position>, Read<Walk>]
+internal readonly partial struct WalkersQuery;
+
 /// <summary>
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
 /// of each stat's average every few ticks, read by a census watching the sim, added with <c>sim.Watch</c> (decision 406): no save holds it.
@@ -39,7 +43,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -107,6 +111,25 @@ internal static class RunCommand
         var first = sim.Tick; // 0, or the save's
         var last = first + options.Ticks;
         sim.Watch(setup => census = new Census(setup, data, Stats(data), units, shown, options, last, output));
+        Walkers? walkers = null;
+        if (options.Move is not null)
+            sim.Watch(setup => walkers = new Walkers(setup, options, last, output));
+        // Decision 374: the unit `--move` sends, found as the census finds `--unit`'s; its tick one the run reaches.
+        if (options.Move is { } move && walkers!.Moved is null) // !: Watch ran the factory
+        {
+            output.WriteLine(
+                picks is null
+                    ? $"There's no mobile unit {move.Unit} in {options.Load}."
+                    : $"There's no mobile unit {move.Unit}: the start spawns units 1 to {units}."
+            );
+            return 1;
+        }
+        var moveAt = options.Move?.At ?? first + 1;
+        if (options.Move is not null && (moveAt <= first || moveAt > last))
+        {
+            output.WriteLine($"--at {moveAt} isn't a tick this run reaches: {first + 1} to {last}.");
+            return 1;
+        }
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Watch ran the factory
         {
@@ -183,6 +206,9 @@ internal static class RunCommand
                 break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
             if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
                 break;
+            // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names.
+            if (options.Move is { } order && sim.Tick == moveAt - 1)
+                sim.Send(Player, new MoveUnit(walkers!.Moved!.Value, order.To)); // !: found above, or the run stopped
             sim.Step();
             if (checksums is not null && sim.Tick % ChecksumEvery == 0)
             {
@@ -293,6 +319,9 @@ internal static class RunCommand
     // The seed a run takes when none is given.
     private const ulong DefaultSeed = 1;
 
+    // The player `--move` sends as: the only one, headless.
+    private const int Player = 0;
+
     // The sim the run goes on with, the factions picked, the units spawned and the seed: a new one from the start, the picks
     // checked as MessyStart checks them; or the save `--load` names (decision 383), its picks and units then its own, the
     // census finding them, its seed read from the file before it loads. Null, and why said, when there's none.
@@ -304,16 +333,25 @@ internal static class RunCommand
     {
         if (options.Load is { } path)
         {
-            // Messy adds no system of its own yet: Loum's are the build's, so a new game adds none either (decision 388).
+            // Decision 388: Messy's systems, as a new game adds them.
             var seed = SaveInfo.Read(path).Seed; // 0 for a file that can't be read, which the load then refuses
-            var load = Sim.Load(
-                path,
-                data,
-                SaveCheck.Strict,
-                static _ => { },
-                options.Threads ?? 0,
-                options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
-            );
+            SimLoad load;
+            try
+            {
+                load = Sim.Load(
+                    path,
+                    data,
+                    SaveCheck.Strict,
+                    sim => MessySystems.Add(sim, data),
+                    options.Threads ?? 0,
+                    options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
+                );
+            }
+            catch (InvalidOperationException error) // data with no map, or one too small: said, as a new game says it
+            {
+                output.WriteLine(error.Message);
+                return null;
+            }
             if (load.Sim is { } loaded)
                 return (loaded, null, -1, seed);
             var subject = load.Subject is null ? "" : $" ({load.Subject})";
@@ -334,6 +372,16 @@ internal static class RunCommand
             options.Threads ?? 0,
             options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
         );
+        try
+        {
+            MessySystems.Add(sim, data);
+        }
+        catch (InvalidOperationException error) // a map too small for the start, said
+        {
+            sim.Dispose();
+            output.WriteLine(error.Message);
+            return null;
+        }
         return (sim, picks, units, given);
     }
 
@@ -433,7 +481,8 @@ internal static class RunCommand
         string? SaveTo = null,
         string? Load = null,
         string? Checksums = null,
-        int? RowsPerWorker = null
+        int? RowsPerWorker = null,
+        Order? Move = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -442,8 +491,17 @@ internal static class RunCommand
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
             var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: null, Events: false);
+            long? at = null; // `--at`, folded into the order once every word is read
             for (var i = 1; i < args.Count; i += 2)
             {
+                // Decision 374: the tick the order runs on; with --move only, checked below.
+                if (args[i] == "--at")
+                {
+                    if (i + 1 >= args.Count || Count(args[i + 1], 1) is not { } tick)
+                        return null;
+                    at = tick;
+                    continue;
+                }
                 if (args[i] == "--events")
                 {
                     options = options with { Events = true };
@@ -463,6 +521,21 @@ internal static class RunCommand
                         return null;
                     }
                     options = options with { SaveAt = tick, SaveTo = args[i + 2] };
+                    i++; // two values follow
+                    continue;
+                }
+                // Decision 374: a unit sent to a point, in tiles, `--at` a tick or the first.
+                if (args[i] == "--move")
+                {
+                    if (
+                        i + 2 >= args.Count
+                        || Count(args[i + 1], 1) is not { } unit
+                        || Point(args[i + 2]) is not { } point
+                    )
+                    {
+                        return null;
+                    }
+                    options = options with { Move = new Order(unit, point, null) };
                     i++; // two values follow
                     continue;
                 }
@@ -540,7 +613,36 @@ internal static class RunCommand
 
             if (options.SaveAt > options.Ticks)
                 return null; // a tick the run doesn't reach
+            if (at is not null)
+            {
+                if (options.Move is null)
+                    return null; // a tick for no order
+                options = options with { Move = options.Move with { At = at } };
+            }
             return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
+        }
+
+        /// <summary>A point written in tiles, <c>40.5,30</c>, as milli-tiles; null when it isn't one, or has more than three decimals.</summary>
+        internal static Position? Point(string text)
+        {
+            var parts = text.Split(',');
+            if (parts.Length != 2 || Tiles(parts[0]) is not { } x || Tiles(parts[1]) is not { } y)
+                return null;
+            return new Position(x, y);
+        }
+
+        // Tiles, `40.5`, as whole milli-tiles at most an int: null otherwise.
+        private static int? Tiles(string text)
+        {
+            if (
+                !decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var tiles)
+                || tiles > int.MaxValue / MessyMap.TileSize
+            )
+            {
+                return null;
+            }
+            var milli = tiles * MessyMap.TileSize;
+            return milli == decimal.Truncate(milli) ? (int)milli : null;
         }
 
         /// <summary>The most threads <c>--threads</c> takes.</summary>
@@ -611,6 +713,97 @@ internal static class RunCommand
         }
 
         return [.. stats];
+    }
+
+    /// <summary>What <c>--move</c> asks: the unit, by its id, the point in milli-tiles, and the tick, null for the run's first.</summary>
+    internal sealed record Order(long Unit, Position To, long? At);
+
+    /// <summary>
+    /// With <c>--move</c> (decision 374), each walker's position every few ticks, after the census's row, and each
+    /// arrival and rejected order as it happens: a watcher, read only, as the census is (decision 406).
+    /// </summary>
+    internal sealed class Walkers : IWatcher
+    {
+        private readonly WalkersQuery _walkers;
+        private readonly WatchReader<CommandRejected> _rejected;
+        private readonly HashSet<SimId> _walking = []; // last tick's walkers; looked up only
+        private readonly List<SimId> _arrived = [];
+        private readonly long _every;
+        private readonly long _last;
+        private readonly TextWriter _output;
+
+        public Walkers(WatchSetup setup, Options options, long last, TextWriter output)
+        {
+            _walkers = WalkersQuery.Build(setup.View);
+            _rejected = setup.Events<CommandRejected>();
+            _every = options.Every;
+            _last = last;
+            _output = output;
+            foreach (var chunk in _walkers)
+            {
+                foreach (var id in chunk.SimId)
+                {
+                    if (id.Value == options.Move?.Unit)
+                        Moved = id;
+                }
+            }
+        }
+
+        /// <summary>The unit <c>--move</c> sends, found at setup among the mobile units; null when none has its id.</summary>
+        public SimId? Moved { get; }
+
+        public void Watch(in Tick tick)
+        {
+            foreach (var rejected in _rejected.Read())
+            {
+                _output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  tick {tick.Number}  order {rejected.Sequence} rejected: {(MoveRefusal)rejected.Reason}"
+                    )
+                );
+            }
+            var row = tick.Number % _every == 0 || tick.Number == _last; // as the census's rows
+            _arrived.Clear();
+            foreach (var chunk in _walkers)
+            {
+                var ids = chunk.SimId;
+                var positions = chunk.Position;
+                var walks = chunk.Walk;
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    var walking = positions[i] != walks[i].Goal;
+                    if (walking && row)
+                    {
+                        _output.WriteLine(
+                            string.Create(
+                                CultureInfo.InvariantCulture,
+                                $"  unit {ids[i].Value}  at {Tiles(positions[i])} → {Tiles(walks[i].Goal)}"
+                            )
+                        );
+                    }
+                    if (!walking && _walking.Contains(ids[i]))
+                        _arrived.Add(ids[i]);
+                    if (walking)
+                        _walking.Add(ids[i]);
+                }
+            }
+            _arrived.Sort(); // D5: the report reads alike in any row order
+            foreach (var id in _arrived)
+            {
+                _walking.Remove(id);
+                _output.WriteLine(
+                    string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  unit {id.Value}  arrived")
+                );
+            }
+        }
+
+        // A point in tiles, three decimals: `31.500,30.500`.
+        private static string Tiles(Position point) =>
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{point.X / (decimal)MessyMap.TileSize:0.000},{point.Y / (decimal)MessyMap.TileSize:0.000}"
+            );
     }
 
     /// <summary>

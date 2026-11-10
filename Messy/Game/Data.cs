@@ -66,3 +66,35 @@ public partial struct UnitEntry
     /// <summary>The unit's own traits, the named traits it includes, its needs among them (decision 277).</summary>
     public TraitBlock Traits;
 }
+
+/// <summary>
+/// The map (<c>map:</c>, decision 412): how big it is, in tiles a side. A throwaway generator gives each tile its terrain
+/// from the sim's seed until the camp's own generator replaces it (<see cref="MessyMap"/>).
+/// </summary>
+[SectionData("map", Single = true)]
+public partial struct MapSettings
+{
+    /// <summary>Tiles a side, the map being square: at most 32768, so a point in milli-tiles fits an int.</summary>
+    [Count(Min = 1, Max = MessyMap.MaxSize)]
+    public long Size;
+}
+
+/// <summary>
+/// A unit that walks (<c>mobile: { speed: 2.5 }</c>, decisions 374 and 411): it gets a <see cref="Position"/>, a
+/// <see cref="Walk"/>, and its speed as a <see cref="Mobile"/>.
+/// </summary>
+[TraitData("mobile", On = [typeof(UnitEntry)], Sharing = Sharing.Never)]
+public partial struct MobileData
+{
+    /// <summary>Tiles per second, more than 0 and less than 1000: whole milli-tiles per tick (2.5 at 20 ticks a second is 125).</summary>
+    [Speed(Min = 0, Max = 1000, Exclusive = true)]
+    public long Speed;
+
+    // Its position and its walk are placed by Messy's start (Mapping), its goal where it stands.
+    private static void Bake(in MobileData mobile, TraitBake bake)
+    {
+        bake.Set(new Mobile { Speed = (int)mobile.Speed });
+        bake.Set(new Position());
+        bake.Set(new Walk());
+    }
+}

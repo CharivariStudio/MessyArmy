@@ -1,0 +1,184 @@
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// A command's envelope (decision 374): the tick it runs on, the player who sent it, and that player's sequence number
+/// for it, from 1. Commands run first in their tick, in (tick, player, sequence) order (decision 414), so the same
+/// commands run alike on every machine whatever order they were sent in.
+/// </summary>
+/// <param name="Tick">The tick it runs on: the one after the tick it was sent.</param>
+/// <param name="Player">Who sent it.</param>
+/// <param name="Sequence">The player's own count of the commands sent, from 1: what a <see cref="CommandRejected"/> names it by.</param>
+public readonly record struct CommandStamp(long Tick, int Player, long Sequence);
+
+/// <summary>A command as it runs: its envelope and what the game's command kind says.</summary>
+/// <typeparam name="T">The game's command kind, <c>MoveUnit</c>.</typeparam>
+/// <param name="Stamp">Its envelope.</param>
+/// <param name="Value">What it asks.</param>
+public readonly record struct Command<T>(CommandStamp Stamp, T Value)
+    where T : unmanaged;
+
+/// <summary>
+/// A command refused when it ran (decision 374), for the player who sent it: the sim checks a command again when it runs,
+/// and one that no longer holds does nothing but this. A presenter's watcher reads it, by the player and sequence the
+/// command was sent with.
+/// </summary>
+/// <param name="Player">Who sent it.</param>
+/// <param name="Sequence">Its sequence number, as <see cref="Sim.Send{T}"/> gave it.</param>
+/// <param name="Reason">Why, in the terms of the game's command kind: its handler's own codes, as the game documents them.</param>
+[SavedEvent]
+public readonly record struct CommandRejected(int Player, long Sequence, int Reason);
+
+/// <summary>
+/// Runs a game's commands of kind <typeparamref name="T"/> (decision 374): the system that handles them says so in its
+/// constructor, <c>setup.Handle&lt;MoveUnit&gt;(this)</c>. Each tick, before any system runs, the sim hands it that tick's
+/// commands, one call each, in (tick, player, sequence) order among every kind's.
+/// </summary>
+/// <typeparam name="T">The game's command kind.</typeparam>
+public interface ICommandHandler<T>
+    where T : unmanaged
+{
+    /// <summary>Runs <paramref name="command"/>, checking it again: what no longer holds is rejected. No allocation (CSharpRules X5).</summary>
+    void Handle(in Tick tick, in Command<T> command);
+}
+
+/// <summary>What a command handler publishes a <see cref="CommandRejected"/> with: made at setup, used in its tick.</summary>
+public sealed class CommandRejections
+{
+    private readonly Events<CommandRejected> _stream;
+
+    internal CommandRejections(Events<CommandRejected> stream) => _stream = stream;
+
+    /// <summary>Rejects the command sent as <paramref name="stamp"/>, for <paramref name="reason"/>, the handler's own code.</summary>
+    public void Reject(in CommandStamp stamp, int reason) =>
+        _stream.Publish(new CommandRejected(stamp.Player, stamp.Sequence, reason));
+}
+
+/// <summary>One command kind's handler and the values of its commands waiting.</summary>
+internal interface ICommandKind
+{
+    /// <summary>Runs the waiting command at <paramref name="index"/>, sent as <paramref name="stamp"/>.</summary>
+    void Run(int index, in Tick tick, in CommandStamp stamp);
+
+    /// <summary>Forgets the commands waiting: they ran.</summary>
+    void Clear();
+}
+
+/// <summary>A command kind's handler, and its waiting commands' values, grown once, as a stream's (decision 374).</summary>
+internal sealed class CommandKind<T>(ICommandHandler<T> handler) : ICommandKind
+    where T : unmanaged
+{
+    private T[] _values = new T[16];
+    private int _count;
+
+    /// <summary>Keeps <paramref name="value"/> until its tick: its place, for the queue's entry.</summary>
+    public int Add(in T value)
+    {
+        if (_count == _values.Length)
+            Array.Resize(ref _values, _values.Length * 2);
+        _values[_count] = value;
+        return _count++;
+    }
+
+    /// <inheritdoc/>
+    public void Run(int index, in Tick tick, in CommandStamp stamp) =>
+        handler.Handle(tick, new Command<T>(stamp, _values[index]));
+
+    /// <inheritdoc/>
+    public void Clear() => _count = 0;
+}
+
+/// <summary>
+/// The sim's command queue (decisions 374 and 414): what <see cref="Sim.Send{T}"/> stamps for the next tick, run first in
+/// it in (tick, player, sequence) order, each by its kind's handler. It's the one thing that allocates when used: it grows
+/// once, as a stream does, and a tick with no command touches nothing. No save holds it yet (decision 414 comes later): a
+/// command sent and not yet run, and each player's next sequence number, are lost by a save.
+/// </summary>
+internal sealed class CommandQueue
+{
+    private readonly Dictionary<Type, ICommandKind> _kinds = []; // looked up only (D2)
+    private readonly List<(Type Type, ICommandKind Kind)> _all = []; // the same, in the order their handlers came
+    private readonly Dictionary<int, long> _sequences = []; // each player's last sequence number; looked up only (D2)
+    private (int Player, long Sequence, ICommandKind Kind, int Index)[] _waiting = new (int, long, ICommandKind, int)[
+        16
+    ];
+    private int _count;
+
+    /// <summary>True when kind <typeparamref name="T"/> has a handler.</summary>
+    public bool Handles<T>()
+        where T : unmanaged => _kinds.ContainsKey(typeof(T));
+
+    /// <summary>Makes <paramref name="handler"/> the one that runs kind <typeparamref name="T"/>.</summary>
+    /// <exception cref="InvalidOperationException">The kind has a handler already.</exception>
+    public void Add<T>(ICommandHandler<T> handler)
+        where T : unmanaged
+    {
+        var kind = new CommandKind<T>(handler);
+        if (!_kinds.TryAdd(typeof(T), kind))
+        {
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} has a handler already: each command kind is run by one system."
+            );
+        }
+        _all.Add((typeof(T), kind));
+    }
+
+    /// <summary>How many kinds have a handler: what <see cref="Forget"/> goes back to.</summary>
+    public int Count => _all.Count;
+
+    /// <summary>Forgets the handlers added since there were <paramref name="count"/>: a system's whose factory failed.</summary>
+    public void Forget(int count)
+    {
+        for (var i = count; i < _all.Count; i++)
+            _kinds.Remove(_all[i].Type);
+        _all.RemoveRange(count, _all.Count - count);
+    }
+
+    /// <summary>Stamps <paramref name="command"/> for tick <paramref name="tick"/>, by <paramref name="player"/>, with its next sequence number.</summary>
+    /// <exception cref="InvalidOperationException">No system handles the kind.</exception>
+    public CommandStamp Send<T>(long tick, int player, in T command)
+        where T : unmanaged
+    {
+        if (!_kinds.TryGetValue(typeof(T), out var kind))
+        {
+            throw new InvalidOperationException(
+                $"No system handles {typeof(T).Name}: a game's system says it does in its constructor, setup.Handle<{typeof(T).Name}>(this)."
+            );
+        }
+        var sequence = _sequences.GetValueOrDefault(player) + 1;
+        _sequences[player] = sequence;
+        var index = ((CommandKind<T>)kind).Add(command);
+        if (_count == _waiting.Length)
+            Array.Resize(ref _waiting, _waiting.Length * 2);
+        _waiting[_count++] = (player, sequence, kind, index);
+        return new CommandStamp(tick, player, sequence);
+    }
+
+    /// <summary>
+    /// Runs every command waiting, all stamped for <paramref name="tick"/>, in (player, sequence) order, then forgets them.
+    /// A handler that throws faults the sim, as a system does.
+    /// </summary>
+    public void Run(in Tick tick)
+    {
+        if (_count == 0)
+            return;
+        var waiting = _waiting.AsSpan(0, _count);
+        // D5: a player's sequence numbers are its own and never repeat, so (player, sequence) breaks every tie.
+        waiting.Sort(
+            static (a, b) => a.Player != b.Player ? a.Player.CompareTo(b.Player) : a.Sequence.CompareTo(b.Sequence)
+        );
+        try
+        {
+            foreach (var (player, sequence, kind, index) in waiting)
+                kind.Run(index, tick, new CommandStamp(tick.Number, player, sequence));
+        }
+        finally
+        {
+            waiting.Clear(); // no handler kept past its tick
+            _count = 0;
+            foreach (var (_, kind) in _all)
+                kind.Clear();
+        }
+    }
+}

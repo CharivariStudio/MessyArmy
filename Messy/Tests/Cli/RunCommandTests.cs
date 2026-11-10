@@ -1099,6 +1099,165 @@ public sealed class RunCommandTests
         }
     }
 
+    [Fact]
+    public void Move_prints_the_walkers_position_after_each_row_while_it_walks()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "60", "--every", "20", "--move", "1", "40,30.5");
+
+        Assert.Equal(0, code);
+        var walked = lines
+            .AsValueEnumerable()
+            .Where(static l => l.StartsWith("  unit 1  at ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(3, walked.Length); // at 20, 40 and 60: under way all along
+        Assert.All(walked, static l => Assert.EndsWith(" → 40.000,30.500", l, StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, static l => l.Contains("arrived", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Move_prints_the_tick_its_unit_arrives()
+    {
+        var (_, longer) = Run(GameDataFileTests.Folder, "--ticks", "200", "--every", "100", "--move", "1", "40,30.5");
+        Assert.Single(longer, static l => l.EndsWith("  unit 1  arrived", StringComparison.Ordinal));
+        Assert.Contains(
+            longer,
+            static l =>
+                l.StartsWith("  tick ", StringComparison.Ordinal)
+                && l.EndsWith("  unit 1  arrived", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void Move_at_a_later_tick_leaves_the_unit_standing_until_then()
+    {
+        var (code, lines) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "40",
+            "--every",
+            "20",
+            "--move",
+            "1",
+            "40,30.5",
+            "--at",
+            "30"
+        );
+
+        Assert.Equal(0, code);
+        var walked = lines
+            .AsValueEnumerable()
+            .Where(static l => l.StartsWith("  unit 1  at ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Single(walked); // at 40, not at 20
+    }
+
+    [Fact]
+    public void A_move_off_the_map_is_printed_rejected()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--move", "1", "100,100");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  order 1 rejected: OffMap", lines);
+    }
+
+    [Fact]
+    public void A_move_for_a_unit_the_start_doesnt_spawn_is_refused()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--move", "99", "1,1");
+
+        Assert.Equal(1, code);
+        Assert.Contains("There's no mobile unit 99: the start spawns units 1 to 6.", lines);
+    }
+
+    [Fact]
+    public void A_move_at_a_tick_the_run_doesnt_reach_is_refused()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--move", "1", "1,1", "--at", "6");
+
+        Assert.Equal(1, code);
+        Assert.Contains("--at 6 isn't a tick this run reaches: 1 to 5.", lines);
+    }
+
+    // A run saved at tick 20, then `args` run on it with --load, its file the save's.
+    private static (int Code, string[] Lines, string Path) Loaded(params string[] args)
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-move-load-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+            var (saved, _) = Run(GameDataFileTests.Folder, "--ticks", "20", "--save-at", "20", path);
+            Assert.Equal(0, saved);
+            var (code, lines) = Run([GameDataFileTests.Folder, "--load", path, .. args]);
+            return (code, lines, path);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_loaded_run_moves_a_unit_of_the_save()
+    {
+        var (code, lines, _) = Loaded("--ticks", "20", "--move", "2", "30,30");
+
+        Assert.Equal(0, code);
+        Assert.Contains(lines, static l => l.StartsWith("  unit 2  at ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_loaded_runs_move_starts_after_the_saves_tick()
+    {
+        var (code, lines, _) = Loaded("--ticks", "20", "--move", "2", "30,30", "--at", "20");
+
+        Assert.Equal(1, code);
+        Assert.Contains("--at 20 isn't a tick this run reaches: 21 to 40.", lines);
+    }
+
+    [Fact]
+    public void A_move_for_a_unit_the_save_doesnt_hold_is_refused()
+    {
+        var (code, lines, path) = Loaded("--ticks", "5", "--move", "9", "30,30");
+
+        Assert.Equal(1, code);
+        Assert.Contains($"There's no mobile unit 9 in {path}.", lines);
+    }
+
+    [Theory]
+    [InlineData("--move", "1", "40,30.5")]
+    [InlineData("--move", "3", "0.001,7")]
+    public void Move_is_read_in_tiles_as_milli_tiles(params string[] words)
+    {
+        var options = RunCommand.Options.Parse(["folder", .. words])!; // !: a command line it reads
+
+        Assert.NotNull(options.Move);
+        Assert.Null(options.Move.At);
+        Assert.Equal(words[1] == "1" ? new Messy.Game.Position(40_000, 30_500) : new(1, 7_000), options.Move.To);
+    }
+
+    [Fact]
+    public void At_goes_with_move_in_either_order()
+    {
+        Assert.Equal(5, RunCommand.Options.Parse(["folder", "--move", "1", "1,1", "--at", "5"])!.Move!.At); // !: read
+        Assert.Equal(5, RunCommand.Options.Parse(["folder", "--at", "5", "--move", "1", "1,1"])!.Move!.At);
+    }
+
+    [Theory]
+    [InlineData("--at", "5")] // a tick for no order
+    [InlineData("--move", "1")] // no point
+    [InlineData("--move", "0", "1,1")] // no unit 0
+    [InlineData("--move", "1", "1")] // one coordinate
+    [InlineData("--move", "1", "1,2,3")]
+    [InlineData("--move", "1", "1.0001,2")] // past a milli-tile
+    [InlineData("--move", "1", "-1,2")]
+    [InlineData("--move", "1", "x,2")]
+    [InlineData("--move", "1", "9999999,2")] // past an int of milli-tiles
+    [InlineData("--move", "1", "1,1", "--at", "0")]
+    public void A_move_that_isnt_one_is_refused_with_the_usage(params string[] words)
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
+    }
+
     private static int FreePort()
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

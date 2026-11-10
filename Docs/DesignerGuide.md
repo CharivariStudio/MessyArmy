@@ -28,6 +28,18 @@ The one rule: **an id is unique within its section, across all files**. Two `gob
 two files is an error, and the message names both places. A unit and a faction can both be
 called `goblin`, though: they're in different sections.
 
+**The map** has a section of its own, written once, beside `sim:` and `start:`:
+
+```yaml
+map:
+  size: 64        # tiles a side, 1 to 32768
+```
+
+For now a throwaway generator gives each tile its terrain from the game's seed: grass and dirt,
+which units walk on, water and rock, which block. The same seed always makes the same map. The
+camp's own map generator, with rules you write, replaces it later ("Map layout" in
+`GD.backlog.md`).
+
 ---
 
 ## 2. The shape of an entry
@@ -136,6 +148,11 @@ game knows from its code (`mobile`, `builder`), or a named trait written in the 
       builder: { rate: 20 }            # construction points per second
       include: [ hunger ]              # a named trait, here a need (below)
 ```
+
+`mobile` is the first trait the game runs (movement, m1): a unit with it has a place on the map
+and walks where the player sends it, at its `speed` in tiles per second, in a straight line for
+now (it walks through rock and water until paths come). It goes on units only. Where the units
+start is the game's: on walkable tiles near the map's centre, one a tile.
 
 A host has at most one of each trait. Keys starting with `on_` (`on_enter_starving`, `on_die`)
 are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).
@@ -734,6 +751,10 @@ hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }   # loses 0.
 
 Speeds and work rates applied all the time are a plain number per second instead
 (`mobile: { speed: 2.5 }`, `builder: { rate: 20 }`).
+
+**Speeds** (`mobile.speed`) are tiles per second, more than 0 and under 1000, and like a duration
+they must land on a whole number of milli-tiles a tick: at 20 ticks a second, `2.5` is 125
+milli-tiles a tick, fine; `0.01` is half a milli-tile, an error.
 
 **Amounts**: a number, or a random range (both ends included):
 

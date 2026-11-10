@@ -1,0 +1,307 @@
+using Loum.Authoring;
+using Loum.Core;
+using Loum.TestGame;
+using Loum.Tests.Support;
+
+namespace Loum.Tests.Core;
+
+/// <summary>
+/// The command queue (decisions 374 and 414): <c>sim.Send</c> stamps a command for the next tick, in the envelope (tick,
+/// player, sequence), and the system handling its kind runs it first in that tick, in that order.
+/// </summary>
+public sealed class CommandTests
+{
+    private static readonly GameData Data = GameData
+        .Load(
+            [("beasts.yaml", Beasts.Text)],
+            Loum.TestGame.LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        )
+        .Data!; // !: the game's data has no error
+
+    // A game's command kind.
+    private readonly record struct Poke(int Value);
+
+    // Another, which no system handles.
+    private readonly record struct Prod(int Value);
+
+    // What the handler and the system saw, in the order they saw it: a command's stamp and value, or "run" for a tick.
+    private sealed class Poking : ISystem, ICommandHandler<Poke>
+    {
+        private readonly CommandRejections _rejections;
+
+        public Poking(SystemSetup setup)
+        {
+            _rejections = setup.Rejections();
+            setup.Handle(this);
+        }
+
+        public List<string> Seen { get; } = [];
+
+        public void Handle(in Tick tick, in Command<Poke> command)
+        {
+            if (command.Value.Value < 0)
+            {
+                _rejections.Reject(command.Stamp, -command.Value.Value);
+                return;
+            }
+            if (command.Value.Value == 666)
+                throw new InvalidOperationException("A handler's bug.");
+            var (at, player, sequence) = command.Stamp;
+            Seen.Add($"{tick.Number}: {at} {player} {sequence} {command.Value.Value}");
+        }
+
+        public void Run(in Tick tick) => Seen.Add($"{tick.Number}: run");
+    }
+
+    // What a watcher reads of the rejections.
+    private sealed class Rejected(WatchSetup setup) : IWatcher
+    {
+        private readonly WatchReader<CommandRejected> _rejected = setup.Events<CommandRejected>();
+
+        public List<CommandRejected> Seen { get; } = [];
+
+        public void Watch(in Tick tick) => Seen.AddRange(_rejected.Read());
+    }
+
+    private static Sim New(out Poking poking)
+    {
+        var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        Poking? made = null;
+        sim.Add(setup => made = new Poking(setup));
+        poking = made!; // !: Add ran the factory
+        return sim;
+    }
+
+    [Fact]
+    public void A_command_runs_first_in_the_next_tick_by_player_then_sequence()
+    {
+        using var sim = New(out var poking);
+
+        sim.Send(2, new Poke(1));
+        sim.Send(0, new Poke(2));
+        sim.Send(2, new Poke(3));
+        sim.Send(0, new Poke(4));
+        sim.Step();
+
+        Assert.Equal(["1: 1 0 1 2", "1: 1 0 2 4", "1: 1 2 1 1", "1: 1 2 2 3", "1: run"], poking.Seen);
+    }
+
+    [Fact]
+    public void A_send_returns_its_stamp_the_next_tick_and_the_players_next_sequence()
+    {
+        using var sim = New(out _);
+
+        Assert.Equal(new CommandStamp(1, 3, 1), sim.Send(3, new Poke(1)));
+        Assert.Equal(new CommandStamp(1, 3, 2), sim.Send(3, new Poke(1)));
+        Assert.Equal(new CommandStamp(1, 4, 1), sim.Send(4, new Poke(1)));
+        sim.Step();
+        Assert.Equal(new CommandStamp(2, 3, 3), sim.Send(3, new Poke(1)));
+    }
+
+    [Fact]
+    public void A_tick_runs_only_the_commands_sent_for_it()
+    {
+        using var sim = New(out var poking);
+
+        sim.Send(0, new Poke(1));
+        sim.Step();
+        sim.Step();
+
+        Assert.Equal(["1: 1 0 1 1", "1: run", "2: run"], poking.Seen);
+    }
+
+    [Fact]
+    public void A_queue_grown_past_its_first_room_keeps_every_command_in_order()
+    {
+        using var sim = New(out var poking);
+
+        for (var i = 0; i < 40; i++)
+            sim.Send(40 - i, new Poke(i));
+        sim.Step();
+
+        Assert.Equal(41, poking.Seen.Count);
+        Assert.Equal("1: 1 1 1 39", poking.Seen[0]);
+        Assert.Equal("1: 1 40 1 0", poking.Seen[39]);
+    }
+
+    [Fact]
+    public void A_rejected_command_is_read_by_its_player_and_sequence()
+    {
+        using var sim = New(out _);
+        Rejected? rejected = null;
+        sim.Watch(setup => rejected = new Rejected(setup));
+
+        sim.Send(1, new Poke(5));
+        sim.Send(1, new Poke(-7));
+        sim.Send(0, new Poke(-3));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 1, 3), new CommandRejected(1, 2, 7)], rejected!.Seen); // !: Watch ran the factory
+    }
+
+    [Fact]
+    public void A_kind_no_system_handles_is_refused()
+    {
+        using var sim = New(out _);
+
+        var error = Assert.Throws<InvalidOperationException>(() => sim.Send(0, new Prod(1)));
+
+        Assert.StartsWith("No system handles Prod", error.Message);
+    }
+
+    [Fact]
+    public void A_negative_player_is_refused()
+    {
+        using var sim = New(out _);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => sim.Send(-1, new Poke(1)));
+    }
+
+    // A second system handling the same kind.
+    private sealed class Poking2 : ISystem, ICommandHandler<Poke>
+    {
+        public Poking2(SystemSetup setup) => setup.Handle(this);
+
+        public void Handle(in Tick tick, in Command<Poke> command) { }
+
+        public void Run(in Tick tick) { }
+    }
+
+    [Fact]
+    public void A_kind_is_handled_by_one_system()
+    {
+        using var sim = New(out _);
+
+        var error = Assert.Throws<InvalidOperationException>(() => sim.Add(setup => new Poking2(setup)));
+
+        Assert.StartsWith("Poke has a handler already", error.Message);
+    }
+
+    // A system whose factory makes another object the handler.
+    private sealed class Lending : ISystem
+    {
+        public Lending(SystemSetup setup) => setup.Handle(new Poking2Handler());
+
+        public void Run(in Tick tick) { }
+    }
+
+    private sealed class Poking2Handler : ICommandHandler<Poke>
+    {
+        public void Handle(in Tick tick, in Command<Poke> command) { }
+    }
+
+    [Fact]
+    public void A_handler_that_isnt_its_system_is_refused_and_forgotten()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+
+        var error = Assert.Throws<InvalidOperationException>(() => sim.Add(setup => new Lending(setup)));
+
+        Assert.Contains("isn't the system", error.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => sim.Send(0, new Poke(1))); // no handler left
+        Poking? poking = null;
+        sim.Add(setup => poking = new Poking(setup)); // the kind is free again
+        sim.Send(0, new Poke(1));
+        sim.Step();
+        Assert.Equal(["1: 1 0 1 1", "1: run"], poking!.Seen); // !: Add ran the factory
+    }
+
+    // A system whose factory makes the rejections' stream, then fails.
+    private sealed class Failing : ISystem
+    {
+        public Failing(SystemSetup setup)
+        {
+            _ = setup.Rejections();
+            throw new InvalidOperationException("A factory's bug.");
+        }
+
+        public void Run(in Tick tick) { }
+    }
+
+    [Fact]
+    public void A_failed_factory_leaves_no_rejections_stream()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+
+        Assert.Throws<InvalidOperationException>(() => sim.Add(setup => new Failing(setup)));
+
+        Assert.Throws<InvalidOperationException>(() => sim.Watch(setup => new Rejected(setup))); // no such stream
+        Assert.DoesNotContain(sim.DescribeSave().Events, static e => e.Name == "Loum::Core::CommandRejected"); // no saved kind
+    }
+
+    [Fact]
+    public void A_handler_that_throws_faults_the_sim()
+    {
+        using var sim = New(out _);
+
+        sim.Send(0, new Poke(666));
+
+        Assert.Throws<InvalidOperationException>(sim.Step);
+        var error = Assert.Throws<InvalidOperationException>(() => sim.Send(0, new Poke(1)));
+        Assert.Contains("during tick 1", error.Message, StringComparison.Ordinal);
+    }
+
+    // A system that keeps its setup, to register after it's made.
+    private sealed class Keeping(SystemSetup setup) : ISystem
+    {
+        public SystemSetup Setup { get; } = setup;
+
+        public void Run(in Tick tick) { }
+    }
+
+    [Fact]
+    public void A_setup_registers_nothing_once_its_system_is_made()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+        Keeping? keeping = null;
+        sim.Add(setup => keeping = new Keeping(setup));
+
+        Assert.Throws<InvalidOperationException>(() => keeping!.Setup.Handle(new Poking2Handler())); // !: Add ran the factory
+        Assert.Throws<InvalidOperationException>(() => keeping!.Setup.Rejections());
+    }
+
+    [Fact]
+    public void A_sim_with_no_handler_has_no_rejections_stream()
+    {
+        using var sim = new Sim(1, Data, Beasts.Start(Data), threads: 1);
+
+        Assert.Throws<InvalidOperationException>(() => sim.Watch(setup => new Rejected(setup)));
+    }
+
+    // A handler that only counts what it ran.
+    private sealed class Counting : ISystem, ICommandHandler<Poke>
+    {
+        public Counting(SystemSetup setup) => setup.Handle(this);
+
+        public long Handled { get; private set; }
+
+        public void Handle(in Tick tick, in Command<Poke> command) => Handled += command.Value.Value;
+
+        public void Run(in Tick tick) { }
+    }
+
+    [Collection(AllocationGuardCollection.Name)]
+    public sealed class Allocations
+    {
+        [Fact]
+        public void A_tick_with_commands_or_none_allocates_nothing_once_the_queue_has_grown()
+        {
+            using var sim = new Sim(1, Data, SimStart.Empty, threads: 1); // no unit: what Loum does with units is tested apart
+            Counting? counting = null;
+            sim.Add(setup => counting = new Counting(setup));
+
+            AllocationGuard.AssertNone(
+                () =>
+                {
+                    sim.Send(1, new Poke(1));
+                    sim.Send(0, new Poke(1));
+                    sim.Step();
+                    sim.Step();
+                },
+                times: 100
+            );
+            Assert.Equal(202, counting!.Handled); // !: Add ran the factory
+        }
+    }
+}

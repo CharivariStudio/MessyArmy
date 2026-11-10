@@ -176,6 +176,24 @@ public sealed class DecimalAttribute : Attribute
 }
 
 /// <summary>
+/// A speed in tiles per second, <c>mobile: { speed: 2.5 }</c>: milli-tiles per tick, <c>x 1000 / ticks_per_second</c>,
+/// a whole number of them or refused, never rounded (2.5 tiles/s at 20 ticks a second is 125).
+/// </summary>
+/// <remarks>Bounds are in tiles per second, as the designer writes them (decision 99).</remarks>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class SpeedAttribute : Attribute
+{
+    /// <summary>The smallest value allowed, in tiles per second; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest value allowed, in tiles per second; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the value must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}
+
+/// <summary>
 /// A <see cref="Values.Rate"/>, <c>{ amount, every }</c>: <c>amount</c> of <paramref name="kind"/>,
 /// <c>every</c> a duration (<c>5s</c>) that is a whole number of ticks.
 /// </summary>

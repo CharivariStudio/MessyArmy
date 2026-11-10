@@ -461,6 +461,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                     is "CountAttribute"
                         or "PercentAttribute"
                         or "DecimalAttribute"
+                        or "SpeedAttribute"
                         or "RateAttribute"
             )
             .ToList();
@@ -499,6 +500,7 @@ public sealed class DataGenerator : IIncrementalGenerator
                 "CountAttribute" => "Integer",
                 "PercentAttribute" => "Percent",
                 "DecimalAttribute" => "Decimal",
+                "SpeedAttribute" => "TilesPerSecond",
                 _ => null,
             };
             if (kind is null)

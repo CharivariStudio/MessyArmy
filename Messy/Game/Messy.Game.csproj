@@ -7,6 +7,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Decision 412: a test sets an exact map through an internal door, no word of the data. -->
+    <InternalsVisibleTo Include="Messy.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../Loum/Loum.csproj" />
     <!-- Loum.Generators: this assembly's LoumComponents.Register, from its component marks. -->
     <ProjectReference Include="../../Loum/Tools/Loum.Generators/Loum.Generators.csproj"

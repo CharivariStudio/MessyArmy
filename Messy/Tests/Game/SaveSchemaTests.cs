@@ -18,7 +18,9 @@ public sealed class SaveSchemaTests
     private static Sim New(GameData data)
     {
         var factions = new HashSet<Id<FactionEntry>> { data.Id(Factions.Goblin), data.Id(Factions.Orc) };
-        return new Sim(1, data, MessyStart.Of(data, factions));
+        var sim = new Sim(1, data, MessyStart.Of(data, factions));
+        MessySystems.Add(sim, data);
+        return sim;
     }
 
     [Fact]
@@ -53,19 +55,24 @@ public sealed class SaveSchemaTests
         Assert.Empty(SaveKit.TemplateChanges(New, ticks: 600));
     }
 
-    // Messy's start on its real data at that many threads, split from 4 rows a worker past one, played `ticks` ticks.
+    // Messy's start on its real data at that many threads, split from 4 rows a worker past one, played `ticks` ticks,
+    // every unit sent across the map at the start and again 20 ticks before the end, so units walk across the save.
     private static Sim Played(int threads, int ticks)
     {
-        var data = GameDataFileTests.Data;
-        var factions = new HashSet<Id<FactionEntry>> { data.Id(Factions.Goblin), data.Id(Factions.Orc) };
-        var sim = SimColumns.NewSplit(1, data, MessyStart.Of(data, factions), threads, rowsPerWorker: 4);
+        var sim = MovementTests.New(threads: threads);
+        var ids = MovementTests.Ids(sim);
+        MovementTests.Send(sim, ids, turn: 0);
         for (var tick = 0; tick < ticks; tick++)
+        {
+            if (tick == ticks - 20)
+                MovementTests.Send(sim, ids, turn: 1);
             sim.Step();
+        }
         return sim;
     }
 
-    // Messy adds no system of its own yet: Loum's are the build's (decision 388).
-    private static readonly Action<Sim> AddSystems = static _ => { };
+    // Decision 388: Messy's systems, as a new game adds them.
+    private static readonly Action<Sim> AddSystems = static sim => MessySystems.Add(sim, GameDataFileTests.Data);
 
     [Theory]
     [InlineData(1)]

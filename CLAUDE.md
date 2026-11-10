@@ -86,7 +86,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182, 383 and 384:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182, 374, 383 and 384:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -97,6 +97,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   with it are refused, and a file that wouldn't load is refused with its reason (decisions 383, 388 and 407); its
   table's widths and averages come from the units the save holds, so they're the saving run's only while no unit is
   born or dies;
+  `--move`, that unit sent to that point, in tiles, by a command sent before tick `--at` (the first by default), and
+  each walker's position after each row, each arrival and each rejected order (decision 374; m1 walks straight, through
+  rock and water);
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares

@@ -323,6 +323,9 @@ start:
   factions: 2                     # how many factions the player picks; each brings its recruits
   resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value
 
+map:
+  size: 64                        # tiles a side; a throwaway generator gives each its terrain (decision 412)
+
 traits:                           # named traits (decisions 165 to 167); a zone's trait follows this schema too
   look_schema:
     name: text

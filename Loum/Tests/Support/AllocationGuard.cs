@@ -1,5 +1,3 @@
-using Loum.Ecs;
-
 namespace Loum.Tests.Support;
 
 /// <summary>
@@ -17,20 +15,7 @@ internal static class AllocationGuard
     /// </summary>
     internal static void AssertNone(Action work, int times = 1_000)
     {
-        GC.Collect();
-        GC.WaitForPendingFinalizers(); // an undisposed world's finalizer frees it through Flecs: not in the window
-        work(); // warm-up: first calls may allocate once (JIT, caches)
-        _ = (Allocations.Flecs, Allocations.OwnNative); // so does binding the counters' own native calls
-        var flecs = Allocations.Flecs;
-        var own = Allocations.OwnNative;
-        var managed = Allocations.ManagedBytes;
-
-        for (var i = 0; i < times; i++)
-            work();
-
-        var managedBytes = Allocations.ManagedBytes - managed;
-        var flecsCalls = Allocations.Flecs - flecs; // the native counts last: reading them allocates nothing native
-        var ownCalls = Allocations.OwnNative - own;
+        var (managedBytes, flecsCalls, ownCalls) = Loum.TestSupport.Allocated.By(work, times); // a game's tests' too
         Assert.True(
             managedBytes == 0 && flecsCalls == 0 && ownCalls == 0,
             $"{times} runs allocated {managedBytes} managed bytes, made {flecsCalls} Flecs allocations "

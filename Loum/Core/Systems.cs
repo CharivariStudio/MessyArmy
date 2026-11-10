@@ -52,18 +52,31 @@ public sealed class SystemSetup
 {
     private readonly SimContent _content;
     private readonly SimEvents _events;
+    private readonly CommandQueue _commands;
     private readonly string _system;
     private readonly World _world;
+    private readonly List<object> _handlers = [];
     private bool _ended;
 
-    internal SystemSetup(World world, SimRandom random, SimContent content, SimEvents events, string system)
+    internal SystemSetup(
+        World world,
+        SimRandom random,
+        SimContent content,
+        SimEvents events,
+        string system,
+        CommandQueue commands
+    )
     {
         _world = world;
         Random = random;
         _content = content;
         _events = events;
         _system = system;
+        _commands = commands;
     }
+
+    /// <summary>The handlers the factory registered, each to be the system it made.</summary>
+    internal IReadOnlyList<object> Handlers => _handlers;
 
     /// <summary>Ends the setup: what only a factory may use is refused from now on.</summary>
     internal void End() => _ended = true;
@@ -164,6 +177,32 @@ public sealed class SystemSetup
     {
         Open();
         return _events.Reader<T>(_system);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="handler"/>, the system being made, the one that runs the game's commands of kind
+    /// <typeparamref name="T"/> (decision 374): called in its constructor, <c>setup.Handle&lt;MoveUnit&gt;(this)</c>. Each
+    /// tick, before any system runs, it gets that tick's commands of the kind, in (tick, player, sequence) order.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The kind has a handler already, or setup has ended.</exception>
+    /// <remarks>The handler must be the system the factory returns: anything else is refused once it's made.</remarks>
+    public void Handle<T>(ICommandHandler<T> handler)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        Open();
+        _commands.Add(handler);
+        _handlers.Add(handler);
+        _ = Rejections(); // decision 374: a sim that runs commands can say one was rejected
+    }
+
+    /// <summary>What publishes a <see cref="CommandRejected"/>: made at setup, used in a tick by the system's handler.</summary>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    public CommandRejections Rejections()
+    {
+        Open();
+        return new(_events.Has<CommandRejected>() ? _events.Of<CommandRejected>() : _events.Add<CommandRejected>());
     }
 
     /// <summary>

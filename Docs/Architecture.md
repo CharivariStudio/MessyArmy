@@ -5734,6 +5734,7 @@ back into C# everywhere.
   plain JPS (no costs), weighted A* alone (4 to 15 times slower on real maps), JPSW written from the paper (slower to
   get right), Warthog as it is (floating-point costs and the uninitialized state); and for string pulling, straightening
   freely (units cutting across the water they were routed around) or not at all (8-direction zigzags).
+  Decision 425 says how a terrain's cost is written: per kind of movement, and it sets the pace.
 - **Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
   Q1; on decisions 376 and 390). A component's version goes up only when what a value means changes, and its
   migration comes with it (decision 376); migrations come with s5b. Until then, a save that holds `Hunger` at version
@@ -5810,6 +5811,21 @@ back into C# everywhere.
   gauge, effect or key gone, each unit or event holding it; a field dropped, each row read through it, an event dropped
   for a position gone counted for none of its fields; a template's units, for what it gives anew or no longer gives.
   Anything that holds no row (a system, a reader, a build, what's new or moved) is 0.
+- **A terrain's cost is per kind of movement, and it sets the pace as well as the route** (decided 2026-11-10,
+  decision 425; m3a's questions; on decisions 412, 416 and 420). Terrains are entries of a `terrains:` section in
+  `GD.yaml`, by key (`grass`, `dirt`, `water`, `rock`), replacing m1's C# `enum Terrain`. Each gives a cost for each
+  kind of movement that can cross it, and a kind it doesn't list can't:
+  `grass: { cost: { walk: 1 } }`, `dirt: { cost: { walk: 2 } }`, `water: { cost: {} }`. A swimmer would add
+  `swim: 2` to water, with no change elsewhere. A unit says how it moves in `mobile:` (`mobile: { speed: 2.5, moves:
+  walk }`), `walk` when it doesn't say. The search keeps one cost grid per kind of movement in use (only `walk` today).
+  A cost also sets the pace: on a tile costing 2, a unit takes twice as long, its speed divided by the tile's cost, in
+  integers. So the cheapest route is also the fastest, and a player sees why units go around the dirt. No look in the
+  data: the final tiles are Godot's TileSet's, by key, and the presenter's colours stand in until then. The
+  throwaway generator's shares (60 % grass, 25 % dirt, 8 % water, 7 % rock) stay in its code, WFC replacing it.
+  Set aside:
+  - `blocks: true` or `walkable: false`: one flag, reworked as soon as a boat, a swimmer or a flier comes;
+  - a cost that shapes the route only: units avoiding dirt at the same pace, for no reason a player sees;
+  - the generator's shares in the data: tuning for a generator WFC replaces.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

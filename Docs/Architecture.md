@@ -5019,6 +5019,7 @@ back into C# everywhere.
   whose chain is too long until `Shape` takes off the links the file doesn't hold, so it loads, or is refused, as
   before; named rows are fitted as before. The test kit's reversed load (decision 402) still reverses every table:
   each group split into rows spawned last first lands in its table in descending `SimId`.
+  Decision 423 tells what play took from what a template gained or dropped; decision 424 says when a new stat is placed.
 - **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
   2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
   `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
@@ -5042,6 +5043,7 @@ back into C# everywhere.
   thread count (one thread, a million units: 3.93 ms and 3.95 ms; with a modifier, 6.83 ms both).
   An effect's identity is its owner, hook and what it changes (`beasts.cub.on_hatch add traits.grit.value`, a
   traits' `add traits [traits.scarred]`), its amount, chance and scope left out, a twin `#1`. The remapping is s5a's.
+  Decision 424 says what a gone key, a gone build entity and a new reader do.
 - **A saved name is text with holes for its keys, so a rename edits one line** (decided 2026-11-08,
   decision 399; settles how decision 391's "the renames log runs first" works). The header holds a table
   of keys, and each name is its literal text with references into that table: `#7 = traits.scarred`,
@@ -5634,6 +5636,44 @@ back into C# everywhere.
   `--explorer` the Explorer shows the new sim: a designer edits `GD.yaml` and sees the running goblins take it up. A
   data error or a refusal leaves the old sim running and prints why. Set aside: `Sim.Reload` alone with the trigger
   left to Godot (no reload before m2) and the load alone (every host writing the same three steps).
+- **A save records what each template gave, so a load tells what play took from what the data changed** (decided
+  2026-11-10, decision 423; s5a1's review; on decisions 376 and 397). A load across a data edit compares a saved unit
+  with what its template gives now. Without more, the two cases look alike. Say `pride` is given to `pup` as well,
+  `pride` existing elsewhere: a saved pup lacks it, as it would if it had lost it in play, so it was taken off every
+  pup. And a stat taken off a template came back from the file. The header now lists, for each template the save's
+  units come from, what a fresh spawn of it held at save time: its components, tags and relationship pairs that count
+  as saved. The load compares that old template, the saved unit and the new template for each id:
+  - the old template gave it and the unit lacks it: lost in play, so it's taken off;
+  - the new template gives it and the old one didn't: new to the template, so it stays as the spawn gives it (decision
+    397), reported `New`;
+  - the old template gave it, the new one doesn't, and the unit holds it: the template dropped it, so it's taken off,
+    reported.
+
+  On the same build and data nothing changes. The file format version goes up, so earlier saves are refused like any
+  other format, nothing being released. Set aside: a rule on what play can remove (stats never lost in play, say: no
+  format change, but wrong as soon as a named trait added and removed in play carries a stat) and leaving it (units
+  silently without what their template gives).
+- **What a tolerant load does with what's new or gone** (decided 2026-11-10, decision 424; s5a1's questions; on
+  decisions 388, 396 to 398 and 400). Five rules for what decisions 396 to 398 left open:
+  - **A reader new to the build** starts at its stream's end, a new system's or one an existing system gains, as a
+    system new to the build gets a fresh stream (decision 388): it sees what happens after the load, and old events
+    don't fire its hooks a second time.
+  - **A `Ref` key that's gone** makes a value holding it none, and an event holding it is dropped, both reported, as
+    decision 398 does for a deleted zone.
+  - **An `Entity` value naming a build entity that's gone** loads as a dead reference (decision 400), reported: game code
+    already reads `IsAlive`.
+  - **Placing:** a unit with a new stat, or whose zone was deleted, gets its zone on the next tick's regular threshold
+    pass, after decay. That's decision 397's "as for a unit just spawned", since no test could tell a separate placing
+    pass apart from it.
+  - **The load report counts:** a `LoadNote` says how many rows, values or events it covers, so decision 396's `Dev`
+    warning can say "units.peon: 30 removed".
+
+  Set aside, in that order:
+  - a new reader at the oldest kept event (old hooks firing again), or refusing it;
+  - refusing a gone key, or dropping the whole value;
+  - none for a gone entity, or refusing;
+  - a separate placing pass at load;
+  - counts left to s5a2.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

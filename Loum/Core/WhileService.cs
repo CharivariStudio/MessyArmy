@@ -360,6 +360,16 @@ internal sealed class WhileService : ISystem, IPartJob
     /// </summary>
     internal void PassFromLoad() => _types?.PassFromLoad(_world);
 
+    /// <summary>
+    /// What the views and the types keep of their last composition, given back from the columns a load wrote
+    /// (decision 386), so the first tick after it is the one an uninterrupted run would have had.
+    /// </summary>
+    internal void RestoreKept()
+    {
+        _refresh?.Restore(_world);
+        _types?.Restore(_world);
+    }
+
     public void Run(in Tick tick)
     {
         // Decision 386: what this service remembers from the tick before, read once here for the

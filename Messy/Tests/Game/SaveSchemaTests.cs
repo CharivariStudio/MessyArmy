@@ -53,6 +53,43 @@ public sealed class SaveSchemaTests
         Assert.Empty(SaveKit.TemplateChanges(New, ticks: 600));
     }
 
+    // On the sim's thread: an await would come back on another, which the sim refuses.
+    private static void Write(SaveData capture, string path) => capture.WriteAsync(path).GetAwaiter().GetResult();
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(600, 1)]
+    [InlineData(600, 4)]
+    public void The_real_data_loads_as_the_sim_it_was_saved_from_and_ticks_on_alike(int ticks, int threads)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"messy-load-{Guid.NewGuid():N}.sav");
+        try
+        {
+            using var sim = New();
+            for (var tick = 0; tick < ticks; tick++)
+                sim.Step();
+            using (var capture = sim.Capture())
+                Write(capture, path);
+
+            var load = SimColumns.LoadSplit(path, GameDataFileTests.Data, static _ => { }, threads, rowsPerWorker: 4);
+
+            Assert.Null(load.Refusal);
+            using var loaded = load.Sim!; // !: no refusal, a sim
+            Assert.Equal(sim.Checksum(), loaded.Checksum());
+            for (var tick = 0; tick < 100; tick++)
+            {
+                sim.Step();
+                loaded.Step();
+                Assert.True(sim.Checksum() == loaded.Checksum(), $"Apart at tick {sim.Tick}.");
+            }
+            Assert.True(threads == 1 || SimColumns.SplitPasses(loaded) > 0); // its rebuild and its ticks did split
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void No_two_names_of_the_real_data_read_alike()
     {

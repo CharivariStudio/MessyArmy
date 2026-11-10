@@ -4614,6 +4614,16 @@ back into C# everywhere.
   Built in s3e, on "changing nothing": after a spawn between two ticks, a capture writes `SimState.Spawned`, the same value
   the next tick writes (`Sim.NewWalk`), so a sim that took a save and one that didn't differ only until that tick's end, and
   nothing diverges. `Taking_a_save_changes_nothing` takes a save at such a moment.
+  Built in s4b (`SaveLoad.cs`): `Sim.Load(path, data, SaveCheck.Strict, addSystems, threads)` returns a `SimLoad`, a
+  sim or a `SaveRefusal` with a key (`Subject`, a system's type name), never both. A bad file never throws: whatever
+  the file asks for that Flecs refuses, or that trips the rebuild, is `BlockCorrupt`, and the sim built on the way is
+  disposed; what `addSystems` throws comes out, the sim disposed too. It blocks, on any thread. `Strict` is the only
+  check; `OtherBuild` and `OtherData` refuse before anything is built (the builds and the content hash, taken from the
+  data alone). No mods argument yet (decision 380). Measured at 1M units, two types with 8 stats each, every value
+  random, a process for the save and one for each load (`load-save`, `load-peak`, Release, one thread): 1.02 to 1.04 s
+  in order and with 1 % deleted (1.16 to 1.18 s before a column's runs were found once), its rebuild alone about 160 ms
+  and its checksum 9 ms; the first tick after it 20 ms; the loaded sim's resident memory +702 to +774 MB, the peak no
+  more than that, the file 17.3 MB.
 - **Builds are compared twice: against checked-in values on test data, and against each other on
   the real data** (decided 2026-11-08, decision 384; s Q6). The checksum is a hash of the bytes a save
   writes, its values only, from the same writer pointed at a hash instead of a buffer, so there is no
@@ -4761,6 +4771,17 @@ back into C# everywhere.
   in 50,000 at 20 ticks a second; a tick with a flip from 7.73 and 7.78 µs to 8.08 and 7.91 µs; at 1M
   units within noise, 3,653 and 3,662 µs to 3,706 and 3,501 µs on one thread, 1,462 and 1,391 µs to
   1,567 and 1,433 µs on four; nothing allocated (at 1M, BenchmarkDotNet's few bytes either way).
+  Built in s4b: a load writes `SimState` as a column, gives `World.Spawned` back as it says (`RestoreSpawned`), so
+  the passes watching it don't take the spawned units as new, and gives the views and the types their kept state from
+  the columns (`WhileService.RestoreKept`): `TemplateViews.Restore` takes `Current` and `_last` from each `View`'s
+  first half and `Flipped` from its second, `TypeWhiles.Restore` composes again with nothing written for `_passing`,
+  copies it to `_lastPassing`, then takes `_passed` and `_last` from `PassedTraits`, less its flips, and `_mods` and
+  `_sumsTick` from `PassedMods`. Then the rebuild (decision 382). A save at tick 82 of the test game, at 1 and 4
+  threads, and at 600 ticks of `Messy/Data`, loads with the file's checksum and keeps it, tick for tick, for 40 and
+  100 ticks after; with `RestoreKept` taken out the test game's run parts at once. The tick after a load allocates
+  nothing once its first is done (`Ticks_after_a_loads_first_allocate_nothing`): that first grows a few buffers its
+  passes made empty, about 200 bytes, as any sim's first does. A save keeps no buffer's room, so the first burst of
+  events past what the loaded sim holds grows its stream once: 1,000 zone changes at one thread, 61 KB.
 - **A save has its own field lists, and what it can't describe doesn't compile** (decided 2026-11-08,
   decision 387; s3 Q2; corrects decision 376's "which the generator already emits for the Explorer").
   The generator writes a second list for every saved component, independent of what Flecs' reflection
@@ -4795,6 +4816,12 @@ back into C# everywhere.
   look at. Set aside: `Add` after `Load` (a half-loaded sim until the first `Step`, a missing system
   found only then, and a constructor overwriting what was loaded) and `Add` first and then
   `LoadFrom` (against decision 383: state could leak from the sim it loads into).
+  Built in s4b: the sim is built with nothing spawned and the save's seed, `addSystems` is called on it (stepping it
+  is refused), then each saved stream and reader is matched by its system's type name, two readers of one kind in a
+  system by the order they're made, and given its place. A saved stream or reader with no match, or a system of the
+  sim's whose stream or readers the save doesn't hold, is `UnmatchedSystem`, its name the refusal's `Subject`: on the
+  same build that's a game adding other systems, which the checksum would refuse anyway, its streams and readers being
+  in it. A stream's word past its block is `HeaderCorrupt`.
 - **A migration takes one old value and gives one new, the old struct kept** (decided 2026-11-08,
   decision 389; s5 Q1). `[SavedAs(1)] struct StatValueV1 { public int Value; }` and `static StatValue
   To2(in StatValueV1 old) => new() { Value = old.Value * 1000 };`: the generator writes the loop, and
@@ -4917,6 +4944,12 @@ back into C# everywhere.
   A value that must depend on the old state is a migration, once those are in force (decision 390). Set
   aside: always 0 (a new stat at 0 firing every unit's hooks for its lowest zone) and written by hand (a
   migration per new stat, in dev too).
+  Built in s4b, on the same data: units are spawned from their template with their `SimId` in one call a group
+  (`World.Spawn<SimId>`), and every row then holds exactly its group's saved columns, tags and named relationships'
+  pairs: what the spawn gave that the group doesn't hold is removed (a column lost in play, an exclusive pair replaced),
+  what it holds that the spawn didn't give is added, then written. A sparse value a spawn copied from its prefab is
+  removed with every other before the file's are set, so a unit that lost one in play doesn't get it back. `[Fixed]`
+  and `[Derived]` are no group's to say, and stay as spawning gave them.
 - **Positions are remapped by name after a data edit, and what's gone is new or dropped** (decided
   2026-11-08, decision 398; s5a Q3). A unit's zone by its name: `uneasy` inserted leaves a goblin in
   `furious`, and nothing fires. A zone deleted is treated as new: no zone yet, placed by its value as for a
@@ -4988,6 +5021,9 @@ back into C# everywhere.
   the next entity's id is the same with or without saves. An id with flag bits, one of Flecs' own, or an index Flecs never issued (`ecs_exists`, s3e) was never a
   reference: a capture refuses it, naming the field. The load's side, a dead handle per number and the continuation
   test, is s4's.
+  Built in s4b: a load makes every dead handle first, then deletes them all, so each has an index of its own and no two
+  compare equal however many there are (one made and deleted at a time would reuse an index, its generation coming round
+  after 65,536). A count past the cells that can name the dead is `HeaderCorrupt` (decision 401's s4b note). `A_dead_reference_loads_dead_and_two_dead_ones_stay_apart`.
 - **A save's file is written front to back, once everything is compressed** (decided 2026-11-09, decision 401;
   s3c Q1 and Q3 to Q6; on decisions 377, 385 and 392).
   ```
@@ -5098,6 +5134,23 @@ back into C# everywhere.
   field scanning the whole row for each of a thousand fields, a zone walking every field; 400 zones a row went from 1.87 to
   0.09 µs a value. A scope's relationship goes by its word, `Loum::Scope::clan`, not its struct's short name, which two
   sections could share. A failed write of `save info` or `save dump`, as `> /dev/full`, is said on the error stream and exits 1.
+  Built in s4b (`SaveLoader`): a load reads the `SimId` column whole, block by block into one array, and refuses an id
+  not above 0, out of order in its group, or held by two units (`BlockCorrupt`), and a row cell that names no name, a
+  name in two groups, or one of another kind than its group (`HeaderCorrupt`). Every name the file says must be one of
+  the loaded sim's, and every list the same, field by field. A table's column is written a block at a time, so a column
+  past 2 GB needs no single span: each chunk's rows found once by their entity's index, as runs of neighbours, then the
+  blocks read in order, each run taking its rows from the blocks covering it, so the work goes by rows plus blocks, a
+  forged column of a block a row costing a read a row; an `Entity` field's cell made a handle again; a row holding a
+  column its group doesn't list, or a column written to other than its rows (a prefab listing a table's column), is
+  `HeaderCorrupt`. A named entity of the build the file lists in no group is made to hold nothing saved, as play left
+  it. Two named rows of different kinds shaped into one table, which a build dropping names allows, is `HeaderCorrupt`:
+  a capture would refuse that table. A dead count past the cells that can name the dead (columns' and relationships'
+  targets, sparse rows' targets, and every `Entity` field of a column or an event, `SaveLoader.DeadCells`) is
+  `HeaderCorrupt`. A prefab's `[SharedState]` is set on the prefab; a sparse column's rows by
+  holder and target. The `SimId` counter at or below a unit's, or `SimState`'s seed or tick not the header's, is
+  `BlockCorrupt`. Events are put back as saved, each pass sorted already, so no pass is noted; a reader past its
+  stream's last event is `HeaderCorrupt`. The save benchmark's remainders are drawn within their period now: a whole
+  rate's past it was a state no play reaches, which the load's rebuild gave its phase again and so refused.
 - **A pass over rows publishes its events by `SimId`, never in row order** (decided 2026-11-09, decision 402; #76's
   review; on decisions 62, 162 and 392, whose rows a load puts back in `SimId` order). Rows drift from that order: units 1
   to 5, delete 2, and Flecs moves the last row into the hole, `[1, 5, 3, 4]`; a load gives `[1, 3, 4, 5]`. A later hook
@@ -5251,6 +5304,8 @@ back into C# everywhere.
   this catches it. After a data edit (s5a) values differ on purpose, so it's skipped. Set aside: tests only (what the
   test data doesn't reach hits players silently) and a flag (players never have it on).
   Built in s4a: `Sim.Checksum()` is public; the load that compares it is s4b's.
+  Built in s4b: a load compares it after its rebuild, `ValuesMismatch` when it differs, the sim disposed. It refused the
+  first measure of a load at 1M units, which held remainders no play reaches (decision 401's s4b note).
 - **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
   settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
   compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
@@ -5265,6 +5320,10 @@ back into C# everywhere.
   first, before the checksum is read: a file of a few tens of kilobytes saying 2 TB of events is refused with nothing printed.
   Running out of memory reading a save, its header's lists, a block, or a dump's own lines or an output kept in memory, is
   `TooLarge` too: the machine lacks it, so the file isn't blamed as `Unreadable`.
+  Built in s4b: a load asks `CheckSize()` once the file's hash, build and data are checked, before any world is made
+  (`A_save_of_terabytes_is_refused_as_too_large_with_nothing_built` counts the worlds made on its thread), and running
+  out of memory on the way is `TooLarge` too. It compares the rows' own bytes, as `save dump` does: the loaded sim
+  takes about 5 times that (+690 to +774 MB for 136 MB of rows at 1M units), which it doesn't count.
 - **A per-row draw is keyed, and a plain draw in a query's loop doesn't compile** (decided 2026-11-09, decision 409; s4
   Q5; on decisions 62 and 402). `foreach (ref var nest in chunk.Nest) if (_random.Chance(10)) nest.Eggs++;` depends on
   row order: with rows `[1, 5, 3, 4]`, then `[1, 3, 4, 5]` after a load, nest 3 gets the roll nest 5 had. `if

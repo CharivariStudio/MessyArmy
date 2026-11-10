@@ -45,12 +45,7 @@ internal static class SaveWorld
         Action<Sim>? systems = null
     )
     {
-        var load = GameData.Load(
-            [("data.yaml", edit is null ? Data : edit(Data))],
-            LoumGame.Definition,
-            Path.Combine(Path.GetTempPath(), "loum-no-assets")
-        );
-        var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
+        var data = DataOf(edit);
         var start = SimStart
             .Empty.Spawn(data.Find<UnitEntry>("grunt"), count / 2)
             .Spawn(data.Find<UnitEntry>("brute"), count - (count / 2));
@@ -66,6 +61,17 @@ internal static class SaveWorld
         return sim;
     }
 
+    /// <summary>The data <see cref="New"/> builds from, <paramref name="edit"/> changing it first.</summary>
+    public static GameData DataOf(Func<string, string>? edit = null)
+    {
+        var load = GameData.Load(
+            [("data.yaml", edit is null ? Data : edit(Data))],
+            LoumGame.Definition,
+            Path.Combine(Path.GetTempPath(), "loum-no-assets")
+        );
+        return load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
+    }
+
     private static void Randomize(Sim sim, GameData data)
     {
         var random = new Random(1);
@@ -78,11 +84,19 @@ internal static class SaveWorld
                 foreach (ref var value in chunk.Ints<StatValue>(0))
                     value = random.Next(0, 10_000);
             }
-            using var left = sim.World.Query().With<StatAcc>(stat, Access.ReadWrite).Build();
+            // Within its period, as play keeps it: a whole rate's, b's, past it would be a state no play reaches, which
+            // a load's rebuild gives its phase again and so refuses (decision 407).
+            using var left = sim
+                .World.Query()
+                .With<StatAcc>(stat, Access.ReadWrite)
+                .With<StatEvery>(stat, Access.Read)
+                .Build();
             foreach (var chunk in left)
             {
-                foreach (ref var value in chunk.Ints<StatAcc>(0))
-                    value = random.Next(0, 20);
+                var every = chunk.Ints<StatEvery>(1);
+                var acc = chunk.Ints<StatAcc>(0);
+                for (var i = 0; i < acc.Length; i++)
+                    acc[i] = random.Next(0, 20) % Math.Max(1, every[i]);
             }
         }
     }
@@ -268,6 +282,59 @@ internal static class SavePeak
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"{targets} targets: capture {stopped.TotalMilliseconds:F1} ms, again {secondStop.TotalMilliseconds:F1} ms, checksum {checksum.TotalMilliseconds:F1} ms, compress and write {written.TotalMilliseconds:F1} ms, header {BitConverter.ToInt64(head, 16)} bytes, file {length / 1048576.0:F1} MB; resident built {built / 1024.0:F0} MB, after the capture +{(captured - built) / 1024.0:F0} MB, peak of the write +{(peak - built) / 1024.0:F0} MB; a set of a new target {firstSet.TotalMicroseconds / asked:F2} us, of a known one {knownSet.TotalMicroseconds / asked:F2} us"
+            )
+        );
+        return 0;
+    }
+
+    /// <summary>
+    /// Writes the save a load is measured on, <c>load-save 1000000 false a.sav</c>: in a process of its own, so the load's
+    /// process holds nothing of the sim it was taken from.
+    /// </summary>
+    public static int SaveForLoad(int count, bool outOfOrder, string path, TextWriter output)
+    {
+        using var saved = SaveWorld.New(count, outOfOrder, threads: 1);
+        using var capture = saved.Capture();
+        capture.WriteAsync(path).GetAwaiter().GetResult();
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"{count} units, out of order {outOfOrder}: {new FileInfo(path).Length / 1048576.0:F1} MB at {path}"
+            )
+        );
+        return 0;
+    }
+
+    /// <summary>
+    /// What a load costs (decision 383, #83's s4b): <c>load-peak a.sav</c>, one run in its process, under a memory cap,
+    /// the save written by <see cref="SaveForLoad"/>. Its time, and the kernel's peak of resident memory over what the
+    /// process held before it; then its rebuild and its checksum again on their own, the two passes of the load that
+    /// aren't the file's, and its first tick.
+    /// </summary>
+    public static int RunLoad(string path, TextWriter output)
+    {
+        var data = SaveWorld.DataOf();
+        File.WriteAllText("/proc/self/clear_refs", "5");
+        var before = Resident("VmRSS");
+        var clock = Stopwatch.StartNew();
+        var load = Sim.Load(path, data, SaveCheck.Strict, static _ => { }, threads: 1);
+        var loading = clock.Elapsed;
+        var peak = Resident("VmHWM");
+        var after = Resident("VmRSS");
+        using var sim = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+        clock.Restart();
+        sim.Rebuild();
+        var rebuild = clock.Elapsed;
+        clock.Restart();
+        _ = sim.Checksum();
+        var checksum = clock.Elapsed;
+        clock.Restart();
+        sim.Step();
+        var tick = clock.Elapsed;
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"load {loading.TotalMilliseconds:F1} ms (a rebuild alone {rebuild.TotalMilliseconds:F1} ms, a checksum {checksum.TotalMilliseconds:F1} ms), first tick {tick.TotalMilliseconds:F1} ms; resident before {before / 1024.0:F0} MB, loaded +{(after - before) / 1024.0:F0} MB, peak +{(peak - before) / 1024.0:F0} MB"
             )
         );
         return 0;

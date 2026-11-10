@@ -1113,6 +1113,48 @@ public class AllocationTests
         Assert.Equal(watcher.Changes, watcher.Sorted);
     }
 
+    [Fact]
+    public void Ticks_after_a_loads_first_allocate_nothing()
+    {
+        var data = GaugeData();
+        var path = Path.Combine(Path.GetTempPath(), $"loum-load-{Environment.ProcessId}-{Guid.NewGuid():N}.sav");
+        try
+        {
+            using (
+                var sim = new Loum.Core.Sim(
+                    9,
+                    data,
+                    Loum.Core.SimStart.Empty.Spawn(data.Find<Loum.Tests.Authoring.UnitEntry>("sage"), 1_000)
+                )
+            )
+            {
+                for (var tick = 0; tick < 245; tick++)
+                    sim.Step(); // past tick 241, when every sage left serene
+                Save(sim, path);
+            }
+            var load = Loum.Core.Sim.Load(path, data, Loum.Core.SaveCheck.Strict, static _ => { });
+            using var loaded = load.Sim!; // !: a save of this data, or the next line fails
+
+            Assert.Null(load.Refusal);
+            // The guard's warm-up is the first tick after the load: as any sim's first, it grows a few buffers its
+            // passes made empty (about 200 bytes, measured by hand), nothing native. A save keeps no buffer's room, so
+            // the first burst of events past what the loaded sim holds grows its stream once, as a new sim's does.
+            AllocationGuard.AssertNone(loaded.Step, times: 10);
+            Assert.Equal(256, loaded.Tick);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // On the sim's thread, which an await would leave.
+    private static void Save(Loum.Core.Sim sim, string path)
+    {
+        using var capture = sim.Capture();
+        capture.WriteAsync(path).GetAwaiter().GetResult();
+    }
+
     // Decision 409: a draw per row, keyed by its unit and the tick.
     private sealed class KeyedDrawer(Loum.Core.SystemSetup setup) : Loum.Core.ISystem
     {

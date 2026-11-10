@@ -102,6 +102,13 @@ public sealed class QueryBuilder
     internal QueryBuilder WithId(ulong id, QueryVar var) =>
         Add(id, 0, var.Index, Access.Read, Oper.And, TermSource.Self);
 
+    /// <summary>
+    /// The component <paramref name="id"/>, or its pair with <paramref name="target"/> when that isn't none, on the rows
+    /// themselves, written: for what a load writes by a save's list.
+    /// </summary>
+    internal QueryBuilder Writing(ulong id, Entity target) =>
+        Add(id, target.Id, Native.NoVar, Access.Write, Oper.And, TermSource.Self);
+
     /// <summary>Matches with or without <typeparamref name="T"/>.</summary>
     public QueryBuilder Optional<T>(Access access = Access.Default, Source source = Source.Default)
         where T : unmanaged => Add(Term<T>(), 0, Native.NoVar, access, Oper.Optional, (TermSource)source);

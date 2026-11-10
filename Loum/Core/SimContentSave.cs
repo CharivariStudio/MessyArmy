@@ -99,10 +99,13 @@ internal sealed partial class SimContent
     }
 
     /// <summary>The build this sim runs on (decision 376): Loum's assembly and the game's, each with its informational version, which carries the commit, so Debug and Release are one build.</summary>
-    internal IReadOnlyList<SaveBuild> SavedBuilds()
+    internal IReadOnlyList<SaveBuild> SavedBuilds() => BuildsOf(_data);
+
+    /// <summary>The build a sim of <paramref name="data"/> runs on, as <see cref="SavedBuilds"/> says it: what a load compares before building anything.</summary>
+    internal static IReadOnlyList<SaveBuild> BuildsOf(GameData data)
     {
         var builds = new List<SaveBuild> { BuildOf(typeof(SimContent).Assembly) };
-        foreach (var origin in _data.Game.Origins)
+        foreach (var origin in data.Game.Origins)
         {
             var build = BuildOf(origin.Assembly);
             if (!builds.Contains(build))
@@ -118,7 +121,10 @@ internal sealed partial class SimContent
         );
 
     /// <summary>The hash of the data this sim was built from (decision 376), the same baked or loaded: its canonical dump's XXH64.</summary>
-    internal ulong SavedContentHash() => _contentHash ??= SaveBlock.Hash(Encoding.UTF8.GetBytes(_data.Dump()), 0);
+    internal ulong SavedContentHash() => _contentHash ??= ContentHashOf(_data);
+
+    /// <summary>The hash of <paramref name="data"/>, as <see cref="SavedContentHash"/> says it: what a load compares before building anything.</summary>
+    internal static ulong ContentHashOf(GameData data) => SaveBlock.Hash(Encoding.UTF8.GetBytes(data.Dump()), 0);
 
     /// <summary>The table the names below read through (decision 399), as it stands: each name's lines are made as it's written.</summary>
     internal IReadOnlyList<SavedKey> SavedKeyTable() => [.. _names.Table.Keys];

@@ -20,6 +20,16 @@ internal interface ISavedEvents
     /// two histories save alike. Valid until the next call.
     /// </summary>
     ReadOnlySpan<byte> Rows { get; }
+
+    /// <summary>
+    /// Puts back what a save held (decision 383): <paramref name="rows"/>, the last tick's then this tick's, from
+    /// <paramref name="first"/>, this tick's from <paramref name="thisTick"/> among them. Each pass was saved sorted, as a
+    /// read sorts it, so <c>Read</c> has nothing left to sort. No pass is noted: a reader of passes
+    /// (<c>ReadPasses</c>, the effects pass's) behind its stream's end would find none. None is at a save, the effects
+    /// pass running after every publisher of what it reads; the continuation test (s4c) is what would see one that is.
+    /// Between two ticks, before any reader reads.
+    /// </summary>
+    void Restore(long first, int thisTick, ReadOnlySpan<byte> rows);
 }
 
 /// <summary>Where a reader is in its stream, for a save (decision 162).</summary>
@@ -27,6 +37,9 @@ internal interface IReaderPlace
 {
     /// <summary>The number of the first event it hasn't read.</summary>
     long Seen { get; }
+
+    /// <summary>Puts the reader where a save had it (decision 162): false, moving nothing, past its stream's last event.</summary>
+    bool Restore(long seen);
 }
 
 /// <summary>What a stream of <typeparamref name="T"/> is sorted by (<see cref="EventSort"/>): a struct, so no call is indirect.</summary>
@@ -218,6 +231,21 @@ internal sealed class Events<T> : ITicked, ISavedEvents
 
     /// <summary>The number the next event will get: a reader made now starts there.</summary>
     internal long End => _first + _count;
+
+    /// <inheritdoc/>
+    public void Restore(long first, int thisTick, ReadOnlySpan<byte> rows)
+    {
+        var count = rows.Length / System.Runtime.CompilerServices.Unsafe.SizeOf<T>();
+        if (_events.Length < count)
+            _events = new T[System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count)]; // as publishing would grow it
+        rows.CopyTo(MemoryMarshal.AsBytes(_events.AsSpan(0, count)));
+        _count = count;
+        _thisTick = thisTick;
+        _first = first;
+        _passCount = 0;
+        _sortedPasses = 0;
+        _pendingCount.AsSpan().Clear();
+    }
 
     /// <summary>Adds an event to this tick's.</summary>
     internal void Publish(in T value)
@@ -463,6 +491,14 @@ public sealed class EventReader<T> : IReaderPlace
     }
 
     long IReaderPlace.Seen => _seen;
+
+    bool IReaderPlace.Restore(long seen)
+    {
+        if (seen < 0 || seen > _stream.End)
+            return false;
+        _seen = seen;
+        return true;
+    }
 
     /// <summary>
     /// The events published since the last call, valid until the next tick, so read them within this

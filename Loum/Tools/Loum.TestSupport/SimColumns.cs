@@ -31,6 +31,22 @@ public sealed class SimColumns
     public static Sim NewSplit(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker) =>
         new(seed, data, start, threads, rowsPerWorker);
 
+    /// <summary>A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker, so a game's tests split a small world's load and ticks.</summary>
+    public static SimLoad LoadSplit(
+        string path,
+        GameData data,
+        Action<Sim> addSystems,
+        int threads,
+        int rowsPerWorker
+    ) => Sim.Load(path, data, SaveCheck.Strict, addSystems, threads, rowsPerWorker);
+
+    /// <summary>How many of the sim's passes split over its workers so far: a game's test sees a split happen.</summary>
+    public static long SplitPasses(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Workers.SplitPasses;
+    }
+
     /// <summary>The sim's rebuild (decision 382), for a game's tests, which see only Loum's public side.</summary>
     public static void Rebuild(Sim sim)
     {

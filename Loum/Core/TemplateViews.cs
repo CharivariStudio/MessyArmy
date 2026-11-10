@@ -164,6 +164,25 @@ internal sealed class TemplateViews
         }
     }
 
+    /// <summary>
+    /// What it keeps, given back from the columns a load wrote (decision 386), between two ticks: each companion's
+    /// <see cref="Current"/> and what its units were last evaluated against are its View's first half, and
+    /// <see cref="Flipped"/> its second. Writes nothing.
+    /// </summary>
+    public void Restore(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var words = _data.Words;
+        for (var c = 0; c < _data.Companions.Length; c++)
+        {
+            world.GetWords(_data.Companions[c], _data.View, _both);
+            _both.AsSpan(0, words).CopyTo(Current.AsSpan(c * words, words));
+            _both.AsSpan(0, words).CopyTo(_last.AsSpan(c * words, words));
+            _both.AsSpan(words, words).CopyTo(Flipped.AsSpan(c * words, words));
+        }
+        Any = false;
+    }
+
     /// <summary>After the evaluation: its units are evaluated against the current views.</summary>
     public void Settled(World world)
     {

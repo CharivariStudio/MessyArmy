@@ -27,7 +27,7 @@ namespace Loum.Core;
 /// which only Dispose stops.
 /// </para>
 /// </remarks>
-public sealed class Sim : IDisposable
+public sealed partial class Sim : IDisposable
 {
     private const int Idle = 0,
         Busy = 1,

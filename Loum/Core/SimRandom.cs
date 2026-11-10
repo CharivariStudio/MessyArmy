@@ -81,6 +81,9 @@ public sealed class SimRandom
         return new(new DrawKey(_seed, _stream, purpose.Key, 0, (ulong)unit.Value), tick.Number);
     }
 
+    /// <summary>How many words a ChaCha block holds: a stream's place in one is below it.</summary>
+    internal const uint BlockWords = 16;
+
     /// <summary>Where the stream is, for a save: restoring it resumes the exact same numbers.</summary>
     internal (ulong Block, uint Word) Position
     {

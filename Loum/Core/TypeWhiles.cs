@@ -271,7 +271,9 @@ internal sealed class TypeWhiles
     /// <param name="first">True when the units never read what passes down: every bit reads as flipped.</param>
     public void Pass(World world, bool first) => Compose(world, writeBits: true, first);
 
-    private void Compose(World world, bool writeBits, bool first)
+    // writeMods false leaves PassedMods and _mods alone; with writeBits false too it writes nothing to the world: a
+    // load's composing again, for _passing only, Restore then setting what it kept from the columns.
+    private void Compose(World world, bool writeBits, bool first, bool writeMods = true)
     {
         ArgumentNullException.ThrowIfNull(world);
         Any = false;
@@ -377,7 +379,7 @@ internal sealed class TypeWhiles
             var sumsChanged = !_sum.AsSpan().SequenceEqual(sums);
             // Written when they change, with their last word saying so this tick, and again the
             // tick after to say they didn't (decision 332: the stats pass computes its units whole).
-            if (sumsChanged || _sumsTick[c] || first)
+            if (writeMods && (sumsChanged || _sumsTick[c] || first))
             {
                 _sum.AsSpan().CopyTo(sums);
                 for (var stat = 0; stat < stats; stat++)
@@ -476,6 +478,42 @@ internal sealed class TypeWhiles
     /// has every unit read every one.
     /// </summary>
     public void PassFromLoad(World world) => Compose(world, writeBits: false, first: true);
+
+    /// <summary>
+    /// What it keeps of its last composition, given back from the columns a load wrote (decision 386), between two
+    /// ticks: <c>_passed</c> and <c>_last</c> are the composed part of each companion's <see cref="Companions.Passed"/>,
+    /// <c>_mods</c> and <c>_sumsTick</c> its <see cref="Companions.PassedMods"/>, and <c>_passing</c>, in no column,
+    /// is composed again from what's saved (<c>Live</c>, <c>Holds</c>, <c>Removed</c> and the companions' stacks, which
+    /// nothing changes after a tick's <see cref="Pass"/>), then copied to <c>_lastPassing</c>. Writes nothing.
+    /// </summary>
+    public void Restore(World world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        Compose(world, writeBits: false, first: false, writeMods: false);
+        _passing.AsSpan().CopyTo(_lastPassing);
+        int own = _data.OwnWords,
+            stats = _data.Stats,
+            block = Block;
+        for (var c = 0; c < _data.Companions.Length; c++)
+        {
+            var companion = _data.Companions[c];
+            world.GetWords(companion, _companions.Passed, _word);
+            var composed = _passed.AsSpan(c * block, block);
+            _word.AsSpan(0, own).CopyTo(composed); // its bits; the flips that follow them aren't kept
+            _word.AsSpan(2 * own, block - own).CopyTo(composed[own..]); // then its slices
+            composed.CopyTo(_last.AsSpan(c * block, block));
+            world.GetWords(companion, _companions.PassedMods, _modWords);
+            for (var stat = 0; stat < stats; stat++)
+            {
+                _mods[(c * stats) + stat] = StatMods.Read(
+                    _modWords.AsSpan(stat * Companions.ModWords, Companions.ModWords)
+                );
+            }
+            _sumsTick[c] = _modWords[^1] != 0;
+        }
+        Any = false;
+        SumsChanged = false;
+    }
 
     /// <summary>After the units' evaluation: they read what passes down as it is now.</summary>
     /// <param name="world">The world the companions are in.</param>

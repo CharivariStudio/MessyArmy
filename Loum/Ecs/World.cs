@@ -52,7 +52,25 @@ public sealed partial class World : IDisposable
         Status.Check(Native.loum_ecs_world_new(maxLoops, maxPendingDeletes, out var handle), "Creating a world");
         _handle = handle;
         _maxLoops = maxLoops == 0 ? Native.DefaultLoops : maxLoops; // 0 is the native default
+        _madeOnThread = Environment.CurrentManagedThreadId;
+        MadeOnThisThread++;
+        AliveOnThisThread++;
     }
+
+    private readonly int _madeOnThread; // whose AliveOnThisThread it counts in
+
+    /// <summary>How many worlds this thread has made: a test sees a load refused before anything is built make none.</summary>
+    // S1: diagnostics, not sim state: a test reads it before and after a load (decision 383), the sim never does.
+    [field: ThreadStatic]
+    internal static long MadeOnThisThread { get; private set; }
+
+    /// <summary>
+    /// How many worlds this thread made that are still alive, as freed on this thread: a test sees a load refused partway
+    /// free what it built. One a finalizer frees, as one nobody disposed is, stays counted here.
+    /// </summary>
+    // S1: as above.
+    [field: ThreadStatic]
+    internal static long AliveOnThisThread { get; private set; }
 
     /// <summary>How many more query loops may start now: a pass gathering several queries' chunks groups them by it (decision 189).</summary>
     internal int FreeLoops => _maxLoops - _runningLoops;
@@ -181,6 +199,39 @@ public sealed partial class World : IDisposable
             Status.Check(Native.loum_ecs_pair(Handle, first, second, out id), "Pairing a component");
         Status.Check(Native.Get(Handle, entity.Id, id, value), "Reading a component's bytes");
     }
+
+    /// <summary>
+    /// Sets the value of component <paramref name="first"/>, or of its pair with <paramref name="second"/>, from its
+    /// bytes, adding it when the entity has none: what a load writes by a save's list (decision 383).
+    /// </summary>
+    /// <exception cref="LoumNativeException">The entity is dead, or <paramref name="value"/> isn't the component's size.</exception>
+    internal void SetBytes(Entity entity, ulong first, ulong second, ReadOnlySpan<byte> value) =>
+        Status.Check(Native.Set(Handle, entity.Id, PairOf(first, second), value), "Setting a component's bytes");
+
+    /// <summary>Adds the tag, or the pair, <paramref name="id"/> to <paramref name="entity"/>: what a load gives a row its save's group says.</summary>
+    /// <exception cref="LoumNativeException">The entity is dead, or the native side refuses the id.</exception>
+    internal void AddId(Entity entity, ulong id) =>
+        Status.Check(Native.loum_ecs_add(Handle, entity.Id, id), "Adding an id");
+
+    /// <summary>Removes the component, tag or pair <paramref name="id"/> from <paramref name="entity"/>: what a load takes off a row its save's group doesn't hold.</summary>
+    /// <exception cref="LoumNativeException">The entity is dead, or the native side refuses the id.</exception>
+    internal void RemoveId(Entity entity, ulong id) =>
+        Status.Check(Native.loum_ecs_remove(Handle, entity.Id, id), "Removing an id");
+
+    /// <summary>The id of <paramref name="first"/>, or of its pair with <paramref name="second"/> when that isn't 0.</summary>
+    internal ulong PairOf(ulong first, ulong second)
+    {
+        if (second == 0)
+            return first;
+        Status.Check(Native.loum_ecs_pair(Handle, first, second, out var id), "Pairing a component");
+        return id;
+    }
+
+    /// <summary>
+    /// Gives back what every spawn counted (<see cref="Spawned"/>) as a save says it was (decision 386): a load spawns
+    /// its units again, and the passes watching the count must not see them as new.
+    /// </summary>
+    internal void RestoreSpawned(long spawned) => Spawned = spawned;
 
     /// <summary>
     /// Every holder of the sparse component <paramref name="component"/>, or of its pair with
@@ -830,6 +881,8 @@ public sealed partial class World : IDisposable
             return;
         _ = Native.loum_ecs_world_free(_handle); // can only fail on a handle that's already gone
         _handle = 0;
+        if (Environment.CurrentManagedThreadId == _madeOnThread)
+            AliveOnThisThread--;
     }
 
     // A type's path as its Flecs name, `Messy::Game::NeedValue`, or none when Flecs' paths refuse

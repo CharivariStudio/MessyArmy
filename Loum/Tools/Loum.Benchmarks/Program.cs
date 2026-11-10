@@ -9,6 +9,17 @@ if (args is ["save-peak", var count, var outOfOrder])
         Console.Out
     );
 }
+if (args is ["load-save", var saveCount, var saveOutOfOrder, var savePath])
+{
+    return Loum.Benchmarks.SavePeak.SaveForLoad(
+        int.Parse(saveCount, System.Globalization.CultureInfo.InvariantCulture),
+        saveOutOfOrder == "true",
+        savePath,
+        Console.Out
+    );
+}
+if (args is ["load-peak", var loadPath])
+    return Loum.Benchmarks.SavePeak.RunLoad(loadPath, Console.Out);
 if (args is ["zone-order", var units, var percent, var rows, var threads, var reaction])
 {
     return Loum.Benchmarks.ZoneOrderCost.Run(

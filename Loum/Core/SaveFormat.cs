@@ -38,6 +38,21 @@ public enum SaveRefusal
     /// it ran out of memory: the machine lacks it, whatever the file is.
     /// </summary>
     TooLarge,
+
+    /// <summary>A load's: another build wrote it (decision 376), Loum's or the game's assembly at another version.</summary>
+    OtherBuild,
+
+    /// <summary>A load's: it was played on other data (decision 376), its content hash another.</summary>
+    OtherData,
+
+    /// <summary>
+    /// A load's (decision 388): a system it holds a stream or a reader of has no match among the sim's, or the sim has one
+    /// it holds none of; <see cref="SimLoad.Subject"/> names the system.
+    /// </summary>
+    UnmatchedSystem,
+
+    /// <summary>A load's (decision 407): the sim it built doesn't give the checksum the file says, though the file is whole.</summary>
+    ValuesMismatch,
 }
 
 /// <summary>What a save's group of rows is (decisions 392 and 394).</summary>
@@ -1352,8 +1367,8 @@ internal sealed class SaveFile : IDisposable
     internal static SaveRefusal? Fits(SaveHeader header, long memory) =>
         RowBytes(header) > memory ? SaveRefusal.TooLarge : null;
 
-    // Every block's raw size: no overflow, as each is under 2 GB and a header holds under a million.
-    private static long RowBytes(SaveHeader header)
+    /// <summary>Every block's raw size: no overflow, as each is under 2 GB and a header holds under a million.</summary>
+    internal static long RowBytes(SaveHeader header)
     {
         var bytes = 0L;
         foreach (var column in header.Columns)

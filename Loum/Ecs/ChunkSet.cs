@@ -140,6 +140,10 @@ internal sealed class ChunkSet
     public ReadOnlySpan<byte> Bytes(int index, int term, int rowSize) =>
         ChunkMemory.Column<byte>(_chunks[index].Fields[term], checked(_chunks[index].Count * rowSize));
 
+    /// <summary>Chunk <paramref name="index"/>'s term <paramref name="term"/> as bytes to write, <paramref name="rowSize"/> a row, while its loop runs: for what a load writes by a save's list.</summary>
+    public Span<byte> WritableBytes(int index, int term, int rowSize) =>
+        ChunkMemory.Column<byte>(_chunks[index].Fields[term], checked(_chunks[index].Count * rowSize));
+
     /// <summary>Chunk <paramref name="index"/>'s value of <paramref name="var"/>.</summary>
     public Entity Var(int index, QueryVar var) => new(_chunks[index].Vars[var.Index]);
 

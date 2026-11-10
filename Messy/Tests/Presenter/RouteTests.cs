@@ -1,0 +1,180 @@
+using Loum.Core;
+using Loum.Presentation;
+using Messy.Game;
+#if LOUM_NAMES
+using Messy.Tests.Game;
+#endif
+
+namespace Messy.Tests.Presenter;
+
+/// <summary>
+/// A unit's route for the presenter's debug view (#111): <see cref="SimSession"/>'s dev-only call, the waypoints the
+/// walk will ask, asked now, the same as those it then walks, changing nothing in the sim; and none of it in a release
+/// build.
+/// </summary>
+public sealed class RouteTests
+{
+    [Fact]
+    public void The_route_call_is_in_dev_builds_only()
+    {
+        var call = typeof(SimSession).GetMethod("Route");
+        var source = typeof(Sim).Assembly.GetType("Loum.Core.IRouteSource`1");
+        var walking = typeof(MessyMap).Assembly.GetType("Messy.Game.Walking", throwOnError: true)!; // !: thrown if not
+#if LOUM_NAMES
+        Assert.NotNull(call);
+        Assert.NotNull(source);
+        Assert.Contains(walking.GetInterfaces(), static type => type.Name == "IRouteSource`1");
+#else
+        Assert.Null(call);
+        Assert.Null(source);
+        Assert.DoesNotContain(walking.GetInterfaces(), static type => type.Name == "IRouteSource`1");
+#endif
+    }
+
+#if LOUM_NAMES
+    // A session on a sim on `map`, its first unit's id, and what a watcher reads of the walkers.
+    private static (SimSession Session, Sim Sim, MovementTests.Look Look) New(MessyMap map)
+    {
+        var sim = MovementTests.New(map: map);
+        var look = MovementTests.Look.On(sim);
+        return (new SimSession(sim), sim, look);
+    }
+
+    // Unit 1 sent 10 tiles south, through the zigzag's walls, and the tick run that gives it the order.
+    private static (SimId Unit, Position Goal) SendSouth(SimSession session, MovementTests.Look look)
+    {
+        var (unit, start, _) = look.Units()[0];
+        var goal = start with { Y = start.Y + 10_000 };
+        session.Send(new MoveUnit(unit, goal));
+        session.Step(1);
+        return (unit, goal);
+    }
+
+    // Steps until the unit stands on `goal`, calling `each` after every tick; the waypoints it walked to, in order.
+    private static List<Position> Walk(SimSession session, MovementTests.Look look, Position goal, Action<int> each)
+    {
+        var walked = new List<Position> { look.Units()[0].Walk.Next };
+        for (var tick = 0; look.Units()[0].At != goal && tick < 5_000; tick++)
+        {
+            session.Step(1);
+            var next = look.Units()[0].Walk.Next;
+            if (next != walked[^1])
+                walked.Add(next);
+            each(walked.Count - 1);
+        }
+        Assert.Equal(goal, look.Units()[0].At);
+        return walked;
+    }
+
+    [Fact]
+    public void A_unit_s_route_is_the_waypoints_it_then_walks_through_several_turns()
+    {
+        var (session, _, look) = New(MovementTests.Zigzag());
+        using var _ = session;
+        var (unit, goal) = SendSouth(session, look);
+        var route = new List<Position>();
+
+        Assert.True(session.Route(unit, route));
+
+        Assert.Equal(Walk(session, look, goal, static _ => { }), route);
+        Assert.True(route.Count >= 6, $"{route.Count} waypoints"); // it turned at least once for each wall
+        Assert.Equal(goal, route[^1]);
+    }
+
+    [Fact]
+    public void A_route_asked_on_the_way_is_what_is_left_of_the_first()
+    {
+        var (session, _, look) = New(MovementTests.Zigzag());
+        using var _ = session;
+        var (unit, goal) = SendSouth(session, look);
+        var route = new List<Position>();
+        Assert.True(session.Route(unit, route));
+        var now = new List<Position>();
+        var asked = 0;
+
+        Walk(
+            session,
+            look,
+            goal,
+            next =>
+            {
+                Assert.True(session.Route(unit, now));
+                if (look.Units()[0].At == goal)
+                    return; // arrived: it stands, with no route
+                Assert.Equal(route[next..], now); // from the waypoint it walks to, to the goal
+                asked++;
+            }
+        );
+
+        Assert.True(asked > 10, $"asked {asked} times on the way");
+    }
+
+    [Fact]
+    public void Asking_a_route_changes_nothing_in_the_sim()
+    {
+        var map = MovementTests.Zigzag();
+        var (asked, askedSim, askedLook) = New(map);
+        using var _ = asked;
+        var (twin, twinSim, twinLook) = New(map);
+        using var __ = twin;
+        var (unit, _) = SendSouth(asked, askedLook);
+        SendSouth(twin, twinLook);
+        var before = askedSim.Checksum();
+        var route = new List<Position>();
+
+        for (var i = 0; i < 3; i++)
+            Assert.True(asked.Route(unit, route));
+
+        Assert.Equal(before, askedSim.Checksum());
+        asked.Step(20);
+        twin.Step(20);
+        Assert.Equal(twinSim.Checksum(), askedSim.Checksum());
+        Assert.Equal(twinLook.Units(), askedLook.Units());
+    }
+
+    [Fact]
+    public void A_unit_standing_still_has_no_route()
+    {
+        var (session, _, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var route = new List<Position> { MessyMap.Centre(0, 0) };
+
+        Assert.True(session.Route(look.Units()[0].Id, route));
+
+        Assert.Empty(route); // cleared, and nothing added
+    }
+
+    [Fact]
+    public void A_unit_the_walk_doesn_t_know_has_no_route()
+    {
+        var (session, _, _) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var route = new List<Position> { MessyMap.Centre(0, 0) };
+
+        Assert.False(session.Route(default, route));
+
+        Assert.Empty(route);
+    }
+
+    [Fact]
+    public void A_route_of_points_no_system_gives_is_refused()
+    {
+        var (session, _, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+
+        Assert.Throws<InvalidOperationException>(() => session.Route(look.Units()[0].Id, new List<long>()));
+    }
+
+    [Fact]
+    public void A_disposed_session_refuses_a_route()
+    {
+        var (session, _, look) = New(MovementTests.Grid(64));
+        var unit = look.Units()[0].Id;
+        session.Dispose();
+
+        var refused = Assert.Throws<ObjectDisposedException>(() => session.Route(unit, new List<Position>()));
+
+        Assert.Equal(typeof(SimSession).FullName, refused.ObjectName); // the session's own check, not its sim's
+    }
+#endif
+}

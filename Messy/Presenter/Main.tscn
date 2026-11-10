@@ -1,10 +1,12 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://Messy/Presenter/MessySimHost.cs" id="1_host"]
 [ext_resource type="Script" path="res://Messy/Presenter/CameraRig.cs" id="2_camera"]
 [ext_resource type="Script" path="res://Messy/Presenter/Smoke.cs" id="3_smoke"]
 [ext_resource type="Script" path="res://Messy/Presenter/MapView.cs" id="4_map"]
 [ext_resource type="Script" path="res://Messy/Presenter/UnitsView.cs" id="5_units"]
+[ext_resource type="Script" path="res://Messy/Presenter/CostsView.cs" id="6_costs"]
+[ext_resource type="Script" path="res://Messy/Presenter/RoutesView.cs" id="7_routes"]
 
 [node name="Main" type="Node2D"]
 
@@ -14,8 +16,14 @@ script = ExtResource("1_host")
 [node name="Map" type="Node2D" parent="."]
 script = ExtResource("4_map")
 
+[node name="Costs" type="Node2D" parent="."]
+script = ExtResource("6_costs")
+
 [node name="Units" type="Node2D" parent="."]
 script = ExtResource("5_units")
+
+[node name="Routes" type="Node2D" parent="."]
+script = ExtResource("7_routes")
 
 [node name="Camera" type="Camera2D" parent="."]
 position = Vector2(512, 512)

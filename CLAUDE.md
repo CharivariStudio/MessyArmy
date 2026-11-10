@@ -145,12 +145,16 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   color (a stand-in table in `MapView.cs` until a `TileMapLayer` and its `TileSet`, keyed by
   terrain type, draw the map: terrains have no look in the data), each unit
   its faction's look color; left click selects a unit, right click sends it there
-  (`MoveUnit`); middle drag or the arrow keys pan, the wheel zooms. `-- --seed 7` after Godot's
+  (`MoveUnit`); middle drag or the arrow keys pan, the wheel zooms. Dev builds only (#111): the
+  selected unit's route shows as a line through its waypoints to its goal, the next waypoint ringed
+  (`SimSession.Route`, absent from Release); F1 toggles every walker's route, F2 an overlay of what
+  each tile costs a walker, darker the dearer, the tiles it can't cross hatched. `-- --seed 7` after Godot's
   own arguments picks the seed. The kit's nodes are in `addons/loum_godot/`, Messy's in
   `Messy/Presenter/`; both use only `Loum.Presentation`, `Messy.Content` and `Messy.Game`'s
   command and data types (the presenter profile's `BannedSymbols.Presenter.txt`). The headless
   smoke run, local only (Godot isn't on the CI runners): `godot-mono --headless --path . --
-  --smoke` loads the main scene, sends one `MoveUnit` through the presenter's path, ticks until
+  --smoke` loads the main scene, sends one `MoveUnit` through the presenter's path, asks its
+  route and checks it ends at the goal, ticks until
   the unit arrives and exits 0, or 1 saying what failed (under `systemd-run --user --scope -q -p
   MemoryMax=4G` beside other builds).
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.

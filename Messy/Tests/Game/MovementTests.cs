@@ -721,17 +721,15 @@ public sealed class MovementTests
         return (-1, origin, cost);
     }
 
-    [Fact]
-    public void A_route_with_several_waypoints_loses_no_time_at_the_turns()
+    // A 64-tile grass map with walls of rock south of where unit 1 starts, each with one gap, at the other end from the
+    // last: a route 10 tiles south zigzags through them, turning at every gap.
+    internal static MessyMap Zigzag()
     {
-        // Walls of rock across the way, each with one gap, at the other end from the last: the route zigzags through
-        // them, turning at every gap. Centre to centre, its effort is twice its cost, and what a leg leaves of a tick
-        // goes on into the next: it arrives at the tick that says, whatever number of turns.
         using var probe = New(map: Grid(64));
         var start = Look.On(probe).Units()[0].At;
         int sx = start.X / 1000,
             sy = start.Y / 1000;
-        var map = Grid(
+        return Grid(
             64,
             (x, y) =>
                 y > sy
@@ -741,6 +739,15 @@ public sealed class MovementTests
                 && x <= sx + 6
                 && x != ((y - sy) % 4 == 0 ? sx - 6 : sx + 6)
         );
+    }
+
+    [Fact]
+    public void A_route_with_several_waypoints_loses_no_time_at_the_turns()
+    {
+        // Walls of rock across the way, each with one gap, at the other end from the last: the route zigzags through
+        // them, turning at every gap. Centre to centre, its effort is twice its cost, and what a leg leaves of a tick
+        // goes on into the next: it arrives at the tick that says, whatever number of turns.
+        var map = Zigzag();
 
         var (ticks, from, cost) = Arrival(map, static p => p with { Y = p.Y + 10_000 });
 

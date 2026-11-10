@@ -203,7 +203,7 @@ internal sealed class Mapping : ISystem
 /// a unit's own goals (decision 413). A load across a data edit moves a unit standing where its kind can no longer go
 /// to the nearest tile it can cross, and has every other walker ask its way again (<see cref="Repair"/>).
 /// </summary>
-internal sealed class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
+internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
 {
     // What became of an order of this tick: not looked at yet, taken by its unit (or replaced by a later one), or
     // the refusal it's rejected for once the pass has run.

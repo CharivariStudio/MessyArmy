@@ -95,6 +95,29 @@ public sealed class SimSession : IDisposable
         return _sim.Send(Player, command).Sequence;
     }
 
+#if LOUM_NAMES
+    /// <summary>
+    /// A unit's route, for a debug view (#111): dev builds only, absent from a release build, so a release presenter
+    /// can't depend on it. <paramref name="waypoints"/> gets the waypoints the unit will walk to from where it stands,
+    /// its next first and its goal last, each asked as the walk will ask it (decision 416's <c>next_waypoint</c>, a
+    /// pure function), so asking changes nothing; nothing when it stands still. Between two steps, like
+    /// <see cref="Send{T}"/>. A search a waypoint, so a few per walker: for a debug view's walkers once a tick, not
+    /// every unit every frame.
+    /// </summary>
+    /// <param name="unit">The unit, by <see cref="Snapshot.IdOf"/>.</param>
+    /// <param name="waypoints">Cleared, then filled: the game's point, a <c>Position</c> in milli-tiles for Messy.</param>
+    /// <returns>False when the game walks no unit with that id: a unit gone, or one that doesn't move.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="waypoints"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">No system of the game gives routes of <typeparamref name="TPoint"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public bool Route<TPoint>(SimId unit, List<TPoint> waypoints)
+        where TPoint : unmanaged
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _sim.Route(unit, waypoints);
+    }
+#endif
+
     /// <summary>Frees the snapshot's queries, then the sim.</summary>
     public void Dispose()
     {

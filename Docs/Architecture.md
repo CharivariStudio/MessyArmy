@@ -5547,6 +5547,13 @@ back into C# everywhere.
   "visuals come from data" holds through that resource. Until then, `TerrainColors` in `MapView.cs` is a stand-in
   table of flat colors. Set aside for m2b: generated channels and commands, the binding analyzer, the inspector, presentation
   events, Godot in CI.
+  Built in #111, a debug view of routes and costs, dev builds only (`LOUM_NAMES`, so a release presenter can't depend
+  on it): `SimSession.Route(unit, waypoints)` asks the game's system that implements `IRouteSource<TPoint>` (Loum.Core,
+  Messy's walk), between two steps like `Send`, for a unit's waypoints from its next to its goal, each the
+  `next_waypoint` the walk will ask at the one before (decision 416): a pure search, so asking writes nothing and the
+  checksum holds. The presenter reaches it through `Loum.Presentation`, a `SimId` from the snapshot passed untouched.
+  Godot draws the selected unit's route (`RoutesView`), every walker's with F1, asked again once a tick, and with F2
+  each tile's walking cost over the map, the tiles a walker can't cross hatched (`CostsView`).
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,

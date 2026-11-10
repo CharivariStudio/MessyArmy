@@ -8,7 +8,8 @@ namespace Messy.Presenter;
 /// The headless smoke run (#104, #109): with <c>-- --smoke</c> on Godot's command line, it checks the main scene's
 /// chain from the click to the sim and back to the display, and that a unit goes round what it can't cross: the first
 /// unit sent through the units view's right-click path to a tile whose straight line from it crosses water, ticks run
-/// until it stands there, on no tick standing on a tile a walker can't cross. It prints what it saw and quits, 0 when
+/// until it stands there, on no tick standing on a tile a walker can't cross; in a dev build, its route asked first,
+/// as the debug view asks it (#111), ending there over tiles a walker crosses. It prints what it saw and quits, 0 when
 /// it held, 1 when it didn't. Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
@@ -79,10 +80,42 @@ public sealed partial class Smoke : Node
                 GD.Print("smoke: refused, no route leads there: trying the next");
                 continue;
             }
-            return Arrives(host, map, walk, to);
+            return Routed(host, map, walk, to) && Arrives(host, map, walk, to);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
         return false;
+    }
+
+    // The debug view's route of unit 0 (#111), asked of the session between ticks: in a dev build, it leads over tiles
+    // a walker crosses and ends on `to`, and asking it changes nothing the walk then does (Arrives checks the walk).
+    // A release build has no such call: nothing to check.
+    private static bool Routed(MessySimHost host, MessyMap map, int walk, Position to)
+    {
+#if LOUM_NAMES
+        var route = new List<Position>();
+        if (!host.Session.Route(host.Session.Snapshot.IdOf(0), route) || route.Count == 0)
+        {
+            GD.PrintErr("smoke: unit 0 walks, but has no route");
+            return false;
+        }
+        foreach (var waypoint in route)
+        {
+            if (map.Cost(walk, waypoint.X / MessyMap.TileSize, waypoint.Y / MessyMap.TileSize) == 0)
+            {
+                GD.PrintErr($"smoke: its route's waypoint {waypoint} is on a tile a walker can't cross");
+                return false;
+            }
+        }
+        if (route[^1] != to)
+        {
+            GD.PrintErr($"smoke: its route ends at {route[^1]}, not at {to}");
+            return false;
+        }
+        GD.Print($"smoke: its route, {route.Count} waypoints, ends at {to}");
+#else
+        _ = (host, map, walk, to);
+#endif
+        return true;
     }
 
     // Steps until unit 0 stands on `to`, checking each tick that it stands on a tile a walker crosses.

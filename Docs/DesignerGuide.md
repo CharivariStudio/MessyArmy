@@ -32,13 +32,43 @@ called `goblin`, though: they're in different sections.
 
 ```yaml
 map:
-  size: 64        # tiles a side, 1 to 32768
+  size: 64        # tiles a side, 1 to 2048
 ```
 
-For now a throwaway generator gives each tile its terrain from the game's seed: grass and dirt,
-which units walk on, water and rock, which block. The same seed always makes the same map. The
-camp's own map generator, with rules you write, replaces it later ("Map layout" in
-`GD.backlog.md`).
+For now a throwaway generator gives each tile its terrain from the game's seed: out of 100 tiles,
+60 `grass`, 25 `dirt`, 8 `water` and 7 `rock`. The same seed always makes the same map. Those four
+keys must be in `terrains:` (below), or `check` says which is missing. The camp's own map
+generator, with rules you write, replaces it later ("Map layout" in `GD.backlog.md`).
+
+**Terrains** are what a tile can be. Each is an entry of `terrains:`, with what crossing it costs:
+
+```yaml
+terrains:
+  look_schema: { name: text }
+  types:
+    grass: { look: { name: Grass }, cost: { walk: 1 } }
+    dirt:  { look: { name: Dirt },  cost: { walk: 2 } }
+    water: { look: { name: Water }, cost: {} }
+    rock:  { look: { name: Rock },  cost: {} }
+```
+
+- `cost` gives a number for each **kind of movement** that can cross the terrain: a whole number
+  from 1 to 255. `walk` is the kind of every unit that doesn't say another (`mobile`'s `moves`,
+  below). You name the kinds: there's no list of them elsewhere.
+- **A kind the terrain doesn't list can't cross it.** `cost: {}` is a terrain nothing crosses.
+  For a swimmer, add `swim: 2` to `water` and to what else it crosses, and write `moves: swim`
+  on the unit: nothing else changes.
+- **The cost sets the route and the pace.** A unit takes the cheapest route, and walks each step
+  from one tile to the next at its speed divided by the step's cost, the average of its two
+  tiles: on `dirt`, costing 2, a tile takes twice as long, and a step from grass onto dirt half
+  as long again. So the cheapest route is exactly the fastest, and you see why units go round
+  the dirt.
+- A diagonal step counts the two tiles beside it too, for the route and for the pace, and a unit
+  never cuts a corner: it doesn't pass diagonally between a rock and anything.
+- `check` warns about a kind no unit moves by (a typing mistake, usually), and refuses a unit
+  whose kind no terrain lists: it could go nowhere.
+- A terrain has no colour or image here: its look in the game comes from the engine, by its key.
+  Up to 256 terrains.
 
 ---
 
@@ -149,10 +179,21 @@ game knows from its code (`mobile`, `builder`), or a named trait written in the 
       include: [ hunger ]              # a named trait, here a need (below)
 ```
 
-`mobile` is the first trait the game runs (movement, m1): a unit with it has a place on the map
-and walks where the player sends it, at its `speed` in tiles per second, in a straight line for
-now (it walks through rock and water until paths come). It goes on units only. Where the units
-start is the game's: on walkable tiles near the map's centre, one a tile.
+`mobile` is the first trait the game runs (movement): a unit with it has a place on the map and
+walks where the player sends it, by the cheapest route, round what it can't cross. It goes on
+units only.
+
+- `speed` is in tiles per second on a terrain costing 1; on a terrain costing more, it's divided
+  by the cost.
+- `moves` is how it moves, a kind of movement the terrains list in their `cost` (above):
+  `mobile: { speed: 2.5, moves: walk }`. Leave it out for `walk`.
+- A point it can't stand on (water, for a walker) sends it to the nearest tile it can; a point no
+  route leads to is refused, and the unit goes on with what it was doing.
+- For now a route turns only in eight directions, so a unit crosses open ground along a diagonal,
+  then straight; straight lines to the exact point come next.
+
+Where the units start is the game's: on tiles every kind of movement in use can cross, near the
+map's centre, one a tile.
 
 A host has at most one of each trait. Keys starting with `on_` (`on_enter_starving`, `on_die`)
 are hooks: a list of effects that run when the event happens (see "Hooks and effects" below).

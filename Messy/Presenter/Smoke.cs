@@ -1,17 +1,20 @@
 using Godot;
+using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
-/// The headless smoke run (#104): with <c>-- --smoke</c> on Godot's command line, it checks the main scene's chain from
-/// the click to the sim and back to the display: the first unit sent through the units view's right-click path to a
-/// walkable tile a few tiles away, ticks run until it stands there. It prints what it saw and quits, 0 when it held,
-/// 1 when it didn't. Without the argument it does nothing.
+/// The headless smoke run (#104, #109): with <c>-- --smoke</c> on Godot's command line, it checks the main scene's
+/// chain from the click to the sim and back to the display, and that a unit goes round what it can't cross: the first
+/// unit sent through the units view's right-click path to a tile whose straight line from it crosses water, ticks run
+/// until it stands there, on no tick standing on a tile a walker can't cross. It prints what it saw and quits, 0 when
+/// it held, 1 when it didn't. Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
 {
     private const int MostTicks = 2_000;
+    private const int MostTries = 50;
 
     /// <summary>The host whose session it checks.</summary>
     [Export]
@@ -52,33 +55,67 @@ public sealed partial class Smoke : Node
         host.Paused = true; // the smoke run steps by itself, not by the clock
         var snapshot = host.Session.Snapshot;
         var positions = host.Positions;
-        GD.Print(
-            $"smoke: seed {host.Seed}, a {host.Map.Size}×{host.Map.Size} map, {snapshot.Count} units at {snapshot.Time}"
-        );
+        var map = host.Map;
+        GD.Print($"smoke: seed {host.Seed}, a {map.Size}×{map.Size} map, {snapshot.Count} units at {snapshot.Time}");
         if (snapshot.Count == 0 || !positions.Has(0))
             return false;
+        var walk = map.Terrains.Kind(MessyTerrains.Walk);
+        var water = map.Terrains.Place(Terrains.Water);
         var from = positions.Current(0);
-        var to = Target(host.Map, from);
-        GD.Print($"smoke: unit 0 at {from}, sent to {to}");
-        units.Send(
-            0,
-            new Vector2(Loum.Presentation.Space.Tiles(to.X), Loum.Presentation.Space.Tiles(to.Y)) * units.TileSize
-        );
-        for (var tick = 0; tick < MostTicks; tick++)
+        var tries = 0;
+        foreach (var (to, crossed) in Targets(map, from, walk, water))
         {
+            if (tries == MostTries)
+                break;
+            tries++;
+            GD.Print($"smoke: unit 0 at {from}, sent to {to}, across the water of tile {crossed}");
+            units.Send(
+                0,
+                new Vector2(Loum.Presentation.Space.Tiles(to.X), Loum.Presentation.Space.Tiles(to.Y)) * units.TileSize
+            );
             host.StepNow(1);
-            if (positions.Current(0) == to)
+            if (positions.Current(0) == from)
             {
-                GD.Print($"smoke: arrived at {to} after {snapshot.Time}, {tick + 1} ticks");
+                GD.Print("smoke: refused, no route leads there: trying the next");
+                continue;
+            }
+            return Arrives(host, map, walk, to);
+        }
+        GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
+        return false;
+    }
+
+    // Steps until unit 0 stands on `to`, checking each tick that it stands on a tile a walker crosses.
+    private static bool Arrives(MessySimHost host, MessyMap map, int walk, Position to)
+    {
+        var positions = host.Positions;
+        for (var tick = 1; tick <= MostTicks; tick++)
+        {
+            var at = positions.Current(0);
+            if (map.Cost(walk, at.X / MessyMap.TileSize, at.Y / MessyMap.TileSize) == 0)
+            {
+                GD.PrintErr($"smoke: at {at} after {tick} ticks, on a tile a walker can't cross");
+                return false;
+            }
+            if (at == to)
+            {
+                GD.Print($"smoke: arrived at {to} after {host.Session.Snapshot.Time}, {tick} ticks, round the water");
                 return true;
             }
+            host.StepNow(1);
         }
         GD.PrintErr($"smoke: still at {positions.Current(0)} after {MostTicks} ticks");
         return false;
     }
 
-    // The centre of the first walkable tile at least 4 tiles from the unit, looking along a growing square.
-    private static Position Target(MessyMap map, Position from)
+    // The centre of each tile a walker crosses, at least 4 tiles from the unit, whose straight line from it crosses
+    // a water tile, with that tile: nearest first, looking along a growing square.
+    private static IEnumerable<(Position To, (int X, int Y) Crossed)> Targets(
+        MessyMap map,
+        Position from,
+        int walk,
+        int water
+    )
     {
         var (fx, fy) = (from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
         for (var ring = 4; ring < map.Size; ring++)
@@ -89,19 +126,36 @@ public sealed partial class Smoke : Node
                 {
                     var (x, y) = (fx + dx, fy + dy);
                     if (
-                        Math.Max(Math.Abs(dx), Math.Abs(dy)) == ring
-                        && x >= 0
-                        && y >= 0
-                        && x < map.Size
-                        && y < map.Size
-                        && MessyMap.IsWalkable(map.At(x, y))
+                        Math.Max(Math.Abs(dx), Math.Abs(dy)) != ring
+                        || x < 0
+                        || y < 0
+                        || x >= map.Size
+                        || y >= map.Size
+                        || map.Cost(walk, x, y) == 0
                     )
                     {
-                        return MessyMap.Centre(x, y);
+                        continue;
                     }
+                    var to = MessyMap.Centre(x, y);
+                    if (Crossed(map, from, to, water) is { } crossed)
+                        yield return (to, crossed);
                 }
             }
         }
-        throw new InvalidOperationException("No walkable tile 4 tiles or more from unit 0.");
+    }
+
+    // The first water tile the straight line from `from` to `to` crosses, looked for every tenth of a tile.
+    private static (int X, int Y)? Crossed(MessyMap map, Position from, Position to, int water)
+    {
+        const int Step = MessyMap.TileSize / 10;
+        var steps = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)) / Step;
+        for (var i = 1; i < steps; i++)
+        {
+            var x = (from.X + ((to.X - from.X) * i / steps)) / MessyMap.TileSize;
+            var y = (from.Y + ((to.Y - from.Y) * i / steps)) / MessyMap.TileSize;
+            if (map.At(x, y) == water)
+                return (x, y);
+        }
+        return null;
     }
 }

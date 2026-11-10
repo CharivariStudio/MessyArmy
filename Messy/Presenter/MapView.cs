@@ -1,5 +1,5 @@
 using Godot;
-using Messy.Game;
+using Messy.Content;
 
 namespace Messy.Presenter;
 
@@ -33,33 +33,36 @@ public sealed partial class MapView : Node2D
             return;
         var map = _host.Map;
         var tiles = map.Tiles;
+        var colors = TerrainColors(map.Terrains);
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
                 var tile = new Rect2(x * TileSize, y * TileSize, TileSize, TileSize);
-                DrawRect(tile, TerrainColors.Of(tiles[(y * map.Size) + x]));
+                DrawRect(tile, colors[tiles[(y * map.Size) + x]]);
             }
         }
     }
-}
 
-/// <summary>
-/// A stand-in (#104): each terrain's flat color, until the map is a <c>TileMapLayer</c> drawn from a <c>TileSet</c>,
-/// keyed by terrain type, which replaces this table and <see cref="MapView"/>'s squares. Terrain visuals belong to
-/// that Godot resource, never to <c>GD.yaml</c>: the sim knows a terrain's type only (its weights later), and
-/// "visuals come from data" holds through the TileSet.
-/// </summary>
-internal static class TerrainColors
-{
-    /// <summary>The stand-in color of <paramref name="terrain"/>: grass green, dirt brown, water blue, rock grey.</summary>
-    public static Color Of(Terrain terrain) =>
-        terrain switch
+    // A stand-in (#104, decision 425): each terrain's flat color, by its place on the map, a tile holding its
+    // terrain's place. Grass green, dirt brown, water blue, rock grey, each named by its handle, so a terrain
+    // renamed in the data stops this build; magenta for a terrain the table doesn't know yet, so it shows. The map
+    // as a `TileMapLayer` drawn from a `TileSet`, keyed the same way, replaces this table and the squares: terrain
+    // visuals belong to that Godot resource, never to `GD.yaml`, the sim knowing a terrain's key and its costs
+    // only, and "visuals come from data" holds through the TileSet.
+    private static Color[] TerrainColors(Messy.Game.MessyTerrains terrains)
+    {
+        var colors = new Color[terrains.Count];
+        Array.Fill(colors, Colors.Magenta);
+        void Paint(int place, string color)
         {
-            Terrain.Grass => new Color("#5E8C3A"),
-            Terrain.Dirt => new Color("#8A6A45"),
-            Terrain.Water => new Color("#3A6EA5"),
-            Terrain.Rock => new Color("#6E6E6E"),
-            _ => Colors.Magenta,
-        };
+            if (place >= 0)
+                colors[place] = new Color(color);
+        }
+        Paint(terrains.Place(Terrains.Grass), "#5E8C3A");
+        Paint(terrains.Place(Terrains.Dirt), "#8A6A45");
+        Paint(terrains.Place(Terrains.Water), "#3A6EA5");
+        Paint(terrains.Place(Terrains.Rock), "#6E6E6E");
+        return colors;
+    }
 }

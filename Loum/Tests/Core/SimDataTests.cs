@@ -230,7 +230,7 @@ public sealed class SimDataTests
     public void A_TraitBake_writes_only_during_its_Bake()
     {
         using var sim = TestSims.New();
-        var bake = new TraitBake(sim.World);
+        var bake = new TraitBake(sim.World, TestSims.Minimal);
 
         var error = Assert.Throws<InvalidOperationException>(() => bake.Set(new Speed()));
 

@@ -51,6 +51,8 @@ public sealed class DataGeneratorTests
                 [Rate(UnitKind.Decimal)] public Rate? Drift;
                 public bool? Shown;
                 public bool Kept;
+                public string Gait;
+                public string? Pace;
                 private static void Bake(in NeedData need, TraitBake bake) { }
             }
             [TraitData("glows", On = [typeof(MapObjectEntry), typeof(FactionEntry)])]
@@ -351,7 +353,8 @@ public sealed class DataGeneratorTests
                     [Count, Percent] public long TwoUnits;
                     public Rate NoRateUnit;
                     [Percent] public Rate WrongRateUnit;
-                    public string Text;
+                    public double Text;
+                    [Count] public string Named;
                     public Id<NotASection> Elsewhere;
                     [Count] public IdMap<UnitEntry, int> NotLong;
                     [Count] public Stat Measured;

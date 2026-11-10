@@ -1,5 +1,5 @@
 /* loum_native.h: what every header of loum_native shares: the export macro, the status codes and
- * the library's ABI version. Each header (loum_ecs.h, later one per kernel family) includes it.
+ * the library's ABI version. Each header (loum_ecs.h, loum_path.h, one per kernel family) includes it.
  *
  * The boundary is a C ABI, the only thing C# can call: plain integers, `const` wherever it applies,
  * arrays and strings as pointer + length. Behind it the library is C++20. Every function checks its
@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 27
+#define LOUM_ABI_VERSION 28
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The
@@ -65,7 +65,8 @@ enum {
     LOUM_TOO_DEEP = 20,           /* zones nest deeper on this thread than LOUM_PROFILE_MAX_DEPTH */
     LOUM_TOO_SMALL = 21,          /* the target can't hold the compressed block */
     LOUM_CORRUPT = 22,            /* a compressed block that isn't what it should be: truncated, altered, another size */
-    LOUM_BAD_BUFFER = 23          /* not a live save buffer: freed, or never made */
+    LOUM_BAD_BUFFER = 23,         /* not a live save buffer: freed, or never made */
+    LOUM_BAD_GRID = 24            /* not a live path grid: freed, or never made */
 };
 
 /* How many allocations loum_native's own C++ has made in this process: every operator new, the

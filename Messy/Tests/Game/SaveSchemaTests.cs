@@ -71,6 +71,23 @@ public sealed class SaveSchemaTests
         return sim;
     }
 
+    [Fact]
+    public void The_units_played_across_a_save_are_between_two_waypoints_of_a_route_then()
+    {
+        // What the continuations below save: units walking, each to a waypoint that isn't its goal yet.
+        foreach (var ticks in new[] { 1, 600 })
+        {
+            using var sim = Played(threads: 1, ticks);
+
+            var units = MovementTests.Look.On(sim).Units();
+
+            var onTheirWay = units
+                .AsValueEnumerable()
+                .Count(static unit => unit.At != unit.Walk.Next && unit.Walk.Next != unit.Walk.Goal);
+            Assert.True(onTheirWay >= 3, $"{onTheirWay} of {units.Length} units mid-route after {ticks} ticks");
+        }
+    }
+
     // Decision 388: Messy's systems, as a new game adds them.
     private static readonly Action<Sim> AddSystems = static sim => MessySystems.Add(sim, GameDataFileTests.Data);
 

@@ -263,6 +263,19 @@ public static class Field
         where T : struct =>
         new NameMapField<T>(name, member, kind, required, new Bounds(min, max, exclusive), set, get);
 
+    /// <summary>
+    /// A name the designer picks, one word in snake_case, <c>moves: walk</c> (decision 425): what it names is the
+    /// game's to check, against whatever else names it.
+    /// </summary>
+    public static FieldShape<T> Name<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, string> set,
+        Getter<T, string?> get
+    )
+        where T : struct => new NameField<T>(name, member, required, set, get);
+
     /// <summary>A yes or no, written <c>true</c> or <c>false</c>: a stat's <c>fixed</c> (decision 284).</summary>
     public static FieldShape<T> Bool<T>(
         string name,
@@ -393,6 +406,52 @@ internal sealed class BoolField<T>(string name, string member, bool required, Se
 
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } flag ? (flag ? "true" : "false") : null;
+}
+
+/// <summary>A name, one unquoted word in snake_case: a kind of movement, <c>moves: walk</c> (decision 425).</summary>
+internal sealed class NameField<T>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, string> set,
+    Getter<T, string?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind => "a name, one word in snake_case";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is DataValue { IsNull: false, Quoted: false } text && DataKeys.IsSnakeCase(text.Text))
+        {
+            set(ref target, text.Text);
+            return;
+        }
+        reader.Diagnostics.Error(value.Range, $"`{Name}` is a name, one word in snake_case.");
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } value)
+            dump.Line($"{path}.{Name}", value);
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } value ? ContentCode.Text(value) : null;
+
+    // Decision 151: what the builder is given is a name the reader would take.
+    internal override string? Refusal(in T source) =>
+        get(in source) is { } value && !DataKeys.IsSnakeCase(value)
+            ? $"`{Name}` holds `{value}`, which isn't a name: one word in snake_case."
+            : null;
 }
 
 /// <summary>A <see cref="Rate"/>, from <c>{ amount, every }</c>.</summary>

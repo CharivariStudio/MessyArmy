@@ -3,8 +3,8 @@ project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-6
 
 # loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
 # (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
-# ABI over C++20 sources) and, later, the C++ kernels (src/kernels). See "The native library" in
-# Docs/Architecture.md.
+# ABI over C++20 sources) and the C++ kernels (src/kernels: the path search, decision 420). See "The
+# native library" in Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -27,7 +27,9 @@ add_library(loum_sources OBJECT
   src/ecs/explorer.cpp
   src/ecs/loum_ecs.cpp
   src/profile.cpp
-  src/save.cpp)
+  src/save.cpp
+  src/kernels/jpsw.cpp
+  src/kernels/path.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -39,6 +41,7 @@ add_library(loum_test_sources OBJECT
   tests/allocations_tests.cpp
   tests/save_tests.cpp
   tests/ecs_tests.cpp
+  tests/path_tests.cpp
   tests/profile_tests.cpp)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)

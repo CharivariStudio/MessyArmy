@@ -280,6 +280,21 @@ public partial struct ProbeEntry
     }
 }
 
+// Names the designer picks (decision 425's `moves`), one required and one not, and a check that warns.
+[SectionData("gaits")]
+public partial struct GaitEntry
+{
+    public string Moves;
+
+    public string? Else;
+
+    private static void Check(in GaitEntry gait, Id<GaitEntry> self, DataCheck check)
+    {
+        if (gait.Else == gait.Moves)
+            check.Warning(nameof(Else), $"`{check.Data.Key(self)}` moves by `{gait.Moves}` either way.");
+    }
+}
+
 // A game's own event (decision 342): `on_poke` hooks fire on the entity poked, raised by a test's system.
 [HookEvent("poke")]
 public readonly record struct Poked(Entity Target) : IHookEvent

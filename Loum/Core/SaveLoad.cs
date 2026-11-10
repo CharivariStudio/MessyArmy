@@ -73,8 +73,8 @@ public sealed class SimLoad
     public string? Built { get; }
 
     /// <summary>
-    /// What a <see cref="SaveCheck.Tolerant"/> load matched by name, dropped or made new, each once: empty on the same
-    /// build and data, and for a refusal.
+    /// What a <see cref="SaveCheck.Tolerant"/> load matched by name, dropped or made new, each once, then what the game's
+    /// systems repaired (<see cref="ILoadRepair"/>): empty on the same build and data, and for a refusal.
     /// </summary>
     public IReadOnlyList<LoadNote> Report { get; } = [];
 }
@@ -299,6 +299,11 @@ public sealed partial class Sim
         {
             Release();
         }
+        // What the save holds that the game's rules no longer allow, put right by the game's systems: only what another
+        // build or other data wrote can break them. Outside the try below: what a game's repair throws is the game's
+        // bug, never a forged file.
+        if (builds is not null)
+            report = Repaired(report);
         try
         {
             // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself, unless its
@@ -316,6 +321,26 @@ public sealed partial class Sim
         {
             return new SimLoad(SaveRefusal.BlockCorrupt);
         }
+    }
+
+    // Each system that repairs a load, in the order the game added them, then what they said after the load's own lines.
+    private IReadOnlyList<LoadNote> Repaired(IReadOnlyList<LoadNote> report)
+    {
+        var repairs = new LoadRepairs();
+        Claim();
+        try
+        {
+            foreach (var system in _systems)
+            {
+                if (system is ILoadRepair repair)
+                    repair.Repair(repairs);
+            }
+        }
+        finally
+        {
+            Release();
+        }
+        return repairs.Notes.Count == 0 ? report : [.. report, .. repairs.Notes];
     }
 
     // The header's hashes hold, but XXH64 proves nothing against a forged file (decision 401): what it says can still be

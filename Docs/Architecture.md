@@ -5562,6 +5562,13 @@ back into C# everywhere.
   nothing in a tick. `MessySystems.Add(sim, data)` adds it and the walk and returns the `MessyMap` a presenter reads
   (`Size`, `Tiles` row by row, `At(x, y)`); a test gives an exact grid through `MessySystems.Add(sim, map)`, internal.
   No save holds the terrain (#85).
+  Built in m3a (#109, decision 425): a tile holds its terrain's place in the data's `terrains:`, a byte, so at most
+  256 terrains, and `MessyMap.Terrains` (`MessyTerrains`) gives each place its key and what crossing it costs each kind
+  of movement; m1's `enum Terrain` is gone. The generator's shares are keyed by terrain key in its code
+  (`MessyMap.Shares`), drawn in m1's order, so a seed's map is the one m1 made. A key the data lacks is an error of
+  `check`, said once at the section's first terrain, a one-block section such as `map:` having no check of its own
+  yet; the generator refuses it too, for data built without `check`. Units start on the tiles every kind of movement
+  in use crosses, so any unit can take any of them.
 - **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
@@ -5608,6 +5615,33 @@ back into C# everywhere.
   speed after 6 ticks). A unit standing still has `Position == Next`; every mobile unit is a row of the walk's query
   each tick, walking or not (0.6 to 2.6 ms a tick at 1M units with nobody walking, decision 411's note): a game can't
   yet add or remove a component in play, which would leave the walk's query only the walkers.
+  Built in m3a (#109): `Walk { Goal, Next, StepEnd, Left, Pace }`, 32 bytes: the step the unit is on, from one
+  tile's centre to the next, its end, the effort left to it and the effort a milli-tile of it costs (decision 425's
+  note). `Walking.NextWaypoint(from, goal, moves)` is `next_waypoint`: the two points' tiles, asked of the path grid of
+  the unit's kind of movement (`PathGrid.NextWaypoint`, decision 420's note), and the answer's centre, or the goal
+  point itself when the answer is the goal's tile, so the last leg ends on the exact point. A waypoint is a tile the
+  search stopped at or turned on, and the walk to it one straight run of steps along a row, a column or a diagonal.
+  A unit landing on a waypoint that isn't its goal asks there, inside the tick, and goes on into the next leg with
+  what's left of the tick, so no turn costs it time. No route is kept, and a load asks again of the map the seed and
+  the data make again (a test loads with the data alone and gets the same tiles). An order is given in the walk's
+  pass, where the unit's place and kind are known: its point moved to the nearest tile its kind crosses, then its
+  first waypoint asked; no route, and the order is rejected (`MoveRefusal.Unreachable`) after the pass, in the order
+  it ran, the unit going on as it was. An order whose first step ends where the step the unit is on does keeps that
+  step's effort left, so an order each tick loses nothing to rounding. A unit whose route is gone when it asks
+  again, which only a load onto another map can do while the map never changes, stands at its waypoint. The unit
+  doesn't check its next tile yet, for the same reason. A load that matches another build or other data by name
+  (s5a) moves each unit standing off a map made smaller, or on a tile its kind can no longer cross, to the nearest
+  point of the nearest tile it can, by the rule an order's point is moved by, where it stands; the report says it as
+  one `LoadNote` per kind of movement, `Repaired`, `Component`, `Messy::Game::Position`, of the kind's key, counting
+  the units moved. A unit standing where it may that walks asks its way again from there, at the new costs, as an
+  order does, so no step leads it onto a tile the edit closed; it stands when no route is left. A unit whose kind
+  crosses no tile of the map stands where it is, uncounted, and its orders are refused `NoWalkableTile`, as before.
+  Loum calls the game's systems for the repair through `ILoadRepair`, after the save is written over the sim and
+  before its derived columns, on a matching load only, never on a load of the same, whose checksum must hold; what a
+  repair throws comes out of the load as the game's bug, never as a forged file. `Walk` is at version 2, its `Left`
+  effort where m1's was milli-tiles, so a save of an earlier build is refused (decision 421). Measured (decision
+  420's note): at 1,000 walkers on the generator's 64×64 map, where a waypoint comes at nearly every tile, 95
+  searches a tick and 1.9 ms a tick at the median, 2.5 at the 95th percentile: past 2 ms on 41 to 43 % of the ticks.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
@@ -5735,6 +5769,49 @@ back into C# everywhere.
   get right), Warthog as it is (floating-point costs and the uninitialized state); and for string pulling, straightening
   freely (units cutting across the water they were routed around) or not at all (8-direction zigzags).
   Decision 425 says how a terrain's cost is written: per kind of movement, and it sets the pace.
+  Built in m3a (#109): `loum_path.h`, the first kernel. `loum_path_grid_new` makes a grid from one cost a tile, a
+  byte, 0 for a tile nothing crosses; `loum_path_route` gives the cheapest route's tiles and its cost,
+  `loum_path_next_waypoint` the first of them to walk to; a freed or made-up handle is `LOUM_BAD_GRID`. Behind them,
+  `Loum/Native/src/kernels/jpsw.cpp` is the port and `path.cpp` the handles; in C#, `PathGrid` (Loum.Core), which a
+  system makes with `SystemSetup.PathGrid` and the sim frees. The scale: a straight step costs its two tiles' costs
+  added, times 1,000, and a diagonal its four tiles' added, times 707, so √2 is 1.414, 0.015 % under; a tile costs 1
+  to 255, a route's cost is 64 bits. Taken from Warthog as it is: the cost model, a tile's successors from the
+  cheapest ways across its neighbourhood, jumps through tiles whose neighbourhood is all one cost, the prospective
+  cost that prunes, and the order of expansion. Changed: whole-number costs; every tile's state marked with the search
+  it's of; costs a tile instead of terrain labels and a table; the jump table and the successors filled once when the
+  grid is made, the grid never changing, a jump's cost worked out from its length; the turn inside a jump kept, so a
+  route is straight walks; the open list breaking every tie, by the tile's place last. The file's head says the same,
+  with Warthog's notice, which `THIRD_PARTY_NOTICES.md` holds too (#57's list, begun with it). A grid has state of
+  its own, where "The native library" wants kernels pure functions over arrays: what a search reads, worked out
+  once, and what one search writes, sized once, so a search allocates nothing; one search of a grid runs at a time,
+  each grid having a lock. About 90 bytes a tile: 370 KB at 64×64, 6 MB at 256×256, 360 MB at 2,048, so `check`
+  refuses a `map.size` past 2,048 (`MessyMap.MaxDataSize`), a grid for each kind of movement in use. And the walk
+  calls it once a search, in its own pass, where that section has a queue drained once a tick: m3b's workers bring
+  the queue (decision 415).
+  The reference is `PathReference` (Loum.TestSupport), a plain weighted A* in C#. `PathGridReferenceTests` runs
+  both on the benchmark's twelve grids, drawn again from its two mt19937 seeds (its counts of open and dirt tiles are
+  asserted), on generated cities and regions of terrain in the manner of its real maps, which aren't ours to copy,
+  and on 300 small grids: a subset of the benchmark's pairs on each test run, all 150,000 with
+  `LOUM_PATH_EVERY_PAIR=1`, run once here, every route costing what the reference's does. Read from the benchmark's
+  folder and never copied, Moving AI's maps gave the same: 89,898 queries on Warcraft III, the cities at five
+  building costs and the islands, the 14,079 city queries among them where Warthog's doubles gave one costlier route.
+  On the benchmark's grids the port expands as many tiles as Warthog's JPSW, to the tile on eleven of the twelve
+  means and one apart on the last, and takes as long: 8 µs a search on 64×64 with 10 % rock and one cost, 54 to 61
+  with dirt tile by tile, 0.12 to 1.1 ms on 256×256. On Moving AI's maps, run as the benchmark ran them, it expands
+  exactly as many on all seven sets (2,887 a search on Warcraft III, 689 on the cities) and takes 0.49 ms a search on
+  Warcraft III where Warthog took 0.50, 95 µs on the cities for 113. The rules that only prune change no route's
+  cost, so `loum_native_tests` holds two counts instead (`path_tests.cpp`): on the benchmark's 64×64 grid with dirt in
+  patches, its 19,985 routes, 5,139,727 tiles expanded, Warthog's 257 a search, and 7,396,463 generated, the times a
+  search reached a tile, kept or not. Four of the rules move the tiles expanded when taken out; the fifth, a straight
+  way dropped no longer tried from the diagonal's tiles, moves only the tiles generated. Measured on Messy, Release, each case its own process, 1,000
+  ticks, two rounds alike: 1,000 walkers on the generator's 64×64 map, each sent to another tile as it arrives, are
+  96 searches a tick, 17 µs each, and a tick of 1.8 ms at the median, 2.3 at the 95th percentile and 2.8 at most,
+  27 to 29 % of the ticks past 2 ms, against 0.1 with nobody walking; on 256×256, 97 searches and 15.8 ms at the
+  median, 30.8 at the 95th percentile. The same at one thread and at four: the walk's pass isn't split. So decision
+  416's 2 ms holds at the median on 64×64, not on every tick, and not at all on 256×256: m3b's. Measured again on
+  64×64 once the walk spent its effort step by step at the search's pace (decision 425's note), the same way: 95
+  searches a tick, a tick of 1.92 to 1.93 ms at the median where it was 1.80, 2.50 to 2.56 at the 95th percentile,
+  3.1 to 3.6 at most, and 41 to 43 % of the ticks past 2 ms; 0.08 with nobody walking.
 - **Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
   Q1; on decisions 376 and 390). A component's version goes up only when what a value means changes, and its
   migration comes with it (decision 376); migrations come with s5b. Until then, a save that holds `Hunger` at version
@@ -5826,6 +5903,31 @@ back into C# everywhere.
   - `blocks: true` or `walkable: false`: one flag, reworked as soon as a boat, a swimmer or a flier comes;
   - a cost that shapes the route only: units avoiding dirt at the same pace, for no reason a player sees;
   - the generator's shares in the data: tuning for a generator WFC replaces.
+
+  Built in m3a (#109): `terrains:` is Messy's `TerrainEntry`, its `cost` names with whole numbers from 1 to 255
+  (the kernel's byte), required, `cost: {}` for a terrain nothing crosses. `mobile`'s `moves` is a name, a field
+  kind new to Loum.Authoring: a `string` in the trait's struct, one unquoted word in snake_case. The kinds of
+  movement are the names the terrains' costs list, numbered in ordinal order; `Mobile.Moves` holds the unit's kind's
+  place, which the trait's `Bake` reads from the data through `TraitBake.Data`, new too. `check`: a unit whose
+  `moves`, or `walk` when it says none, no terrain lists is an error at its `traits`; a kind no unit moves by is a
+  warning at each `cost` listing it (`DataCheck.Warning`, new), so a Release build refuses it. The walk keeps a path
+  grid for each kind some unit of the data moves by. The pace is the search's own cost, step by step, so the
+  cheapest route is exactly the fastest. A unit walks its route one step at a time, each from a tile's centre to the
+  next one's, and spends effort on it: the step's length in milli-tiles times its pace, the effort a milli-tile of it
+  costs, twice what the search counts it, to keep whole numbers: a straight step twice its two tiles' costs added, a
+  diagonal its four tiles' (the two it joins and the two beside it), so a straight step on grass is 4,000 and a
+  route's effort is twice its cost. A unit of speed `s` milli-tiles a tick on terrain costing 1 has `4 s` a tick
+  (500 for a goblin's 125). What a step leaves of a tick goes on into the next step at that step's pace, and at a
+  waypoint into the next leg; the tick's last step stops exactly on the goal, the rest let go. A start or a goal off
+  a tile's centre is the part of the step it belongs to: from an off-centre point to the next tile's centre, at the
+  pace of the step from its tile to that one; from the last centre to the goal, at the pace of the step onto the
+  goal's tile; a goal on the unit's own tile, four times that tile's cost. So five tiles of grass take 40 ticks and of
+  dirt 80, two of grass then three of dirt 60, and back 60; a diagonal between two tiles of dirt, 4,242 for the
+  search, takes 17 ticks where grass beside it would take 12. Mid-step the unit stands as far from the step's end as
+  its effort left says, rounded up to a whole milli-tile, so it's on a centre only once the step is walked; the
+  effort left counts down exactly, so nothing rounded adds up. Its `Walk` holds the step's end, its effort left and
+  its pace, so a save taken mid-step on dirt comes back with them. `MapView`'s stand-in colours are keyed by terrain
+  key. `check` caps `map.size` at 2,048 (decision 420's note).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

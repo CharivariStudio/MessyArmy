@@ -56,6 +56,7 @@ public sealed class SystemSetup
     private readonly string _system;
     private readonly World _world;
     private readonly List<object> _handlers = [];
+    private readonly List<PathGrid> _grids = [];
     private bool _ended;
 
     internal SystemSetup(
@@ -77,6 +78,9 @@ public sealed class SystemSetup
 
     /// <summary>The handlers the factory registered, each to be the system it made.</summary>
     internal IReadOnlyList<object> Handlers => _handlers;
+
+    /// <summary>The path grids the factory made: the sim's to free, or the factory's failure's.</summary>
+    internal IReadOnlyList<PathGrid> Grids => _grids;
 
     /// <summary>Ends the setup: what only a factory may use is refused from now on.</summary>
     internal void End() => _ended = true;
@@ -203,6 +207,23 @@ public sealed class SystemSetup
     {
         Open();
         return new(_events.Has<CommandRejected>() ? _events.Of<CommandRejected>() : _events.Add<CommandRejected>());
+    }
+
+    /// <summary>
+    /// A grid of movement costs to search for routes (decisions 416 and 420), <paramref name="width"/> by
+    /// <paramref name="height"/> tiles, from <paramref name="costs"/>, one a tile, row by row: what crossing the tile
+    /// costs, 1 to <see cref="Loum.Core.PathGrid.MaxCost"/>, or 0 for a tile nothing crosses. A game makes one per kind of
+    /// movement, from its map. The costs are copied and the grid never changes; the sim frees it when it's disposed.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.PathGrid.MaxSide"/>, or the costs aren't one a tile.</exception>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    /// <exception cref="InsufficientMemoryException">The grid's memory, about 90 bytes a tile, can't be had.</exception>
+    public PathGrid PathGrid(int width, int height, ReadOnlySpan<byte> costs)
+    {
+        Open();
+        var grid = new PathGrid(width, height, costs);
+        _grids.Add(grid);
+        return grid;
     }
 
     /// <summary>

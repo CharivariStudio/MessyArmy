@@ -22,20 +22,21 @@ public sealed class SessionTests
         return (session, session.Snapshot.Component<Position>(), game.Map);
     }
 
-    // A walkable tile's centre at least 4 tiles from `from`, as the smoke run picks one.
+    // The centre of a tile at least 4 tiles from `from` each way, that a route leads to from there.
     private static Position Away(MessyMap map, Position from)
     {
+        var reference = new PathReference(map.Size, map.Size, map.Costs(map.Terrains.Kind(MessyTerrains.Walk)));
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
                 var far =
                     Math.Abs(x - (from.X / MessyMap.TileSize)) >= 4 && Math.Abs(y - (from.Y / MessyMap.TileSize)) >= 4;
-                if (far && MessyMap.IsWalkable(map.At(x, y)))
+                if (far && reference.Cost(MovementTests.TileOf(map, from), (y * map.Size) + x) > 0)
                     return MessyMap.Centre(x, y);
             }
         }
-        throw new InvalidOperationException("No walkable tile far enough.");
+        throw new InvalidOperationException("No tile far enough has a route.");
     }
 
     [Fact]

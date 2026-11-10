@@ -16,6 +16,8 @@ namespace Game.Rules
             global::Loum.Authoring.Field.Rate<global::Game.Rules.NeedData>("drift", "Drift", global::Loum.Authoring.UnitKind.Decimal, false, long.MinValue, long.MaxValue, false, static (ref global::Game.Rules.NeedData d, global::Loum.Values.Rate v) => d.Drift = v, static (in global::Game.Rules.NeedData d) => d.Drift),
             global::Loum.Authoring.Field.Bool<global::Game.Rules.NeedData>("shown", "Shown", false, static (ref global::Game.Rules.NeedData d, bool v) => d.Shown = v, static (in global::Game.Rules.NeedData d) => d.Shown),
             global::Loum.Authoring.Field.Bool<global::Game.Rules.NeedData>("kept", "Kept", true, static (ref global::Game.Rules.NeedData d, bool v) => d.Kept = v, static (in global::Game.Rules.NeedData d) => d.Kept),
+            global::Loum.Authoring.Field.Name<global::Game.Rules.NeedData>("gait", "Gait", true, static (ref global::Game.Rules.NeedData d, string v) => d.Gait = v, static (in global::Game.Rules.NeedData d) => d.Gait),
+            global::Loum.Authoring.Field.Name<global::Game.Rules.NeedData>("pace", "Pace", false, static (ref global::Game.Rules.NeedData d, string v) => d.Pace = v, static (in global::Game.Rules.NeedData d) => d.Pace),
         ], bake: Bake);
 
         static global::Loum.Authoring.TraitShape<global::Game.Rules.NeedData> global::Loum.Authoring.ITraitData<global::Game.Rules.NeedData>.Shape => __LoumShape;

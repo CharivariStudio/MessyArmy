@@ -166,6 +166,42 @@ public class AllocationTests
 #endif
 
     [Fact]
+    public void A_search_of_a_path_grid_allocates_nothing()
+    {
+        // Decision 420: what a walker asks each time it reaches a waypoint, and the whole route into a span the
+        // caller holds, on terrain changing tile by tile, where a search touches the most tiles; with and without
+        // a route. Everything a search writes was reserved when the grid was made (CppRules A1).
+        var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
+        using var grid = new Loum.Core.PathGrid(map.Width, map.Height, map.Costs);
+        // And a pair that surely has no route: to a tile nothing crosses.
+        (int, int)[] pairs = [.. map.Pairs, (map.Pairs[0].From, Array.IndexOf(map.Costs, (byte)0))];
+        var tiles = new int[map.Costs.Length];
+        var routes = 0;
+        var none = 0;
+        var disagreed = 0;
+        var searched = 0;
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                var (from, goal) = pairs[searched++ % pairs.Length];
+                var next = grid.NextWaypoint(from, goal);
+                var count = grid.Route(from, goal, tiles, out _);
+                if (count == 0 && next == Loum.Core.PathGrid.NoTile)
+                    none++;
+                else if (count > 0 && next == (count > 1 ? tiles[1] : goal))
+                    routes++;
+                else
+                    disagreed++;
+            },
+            times: 650
+        );
+
+        Assert.True(routes > 300 && none >= 10, $"{routes} routes, {none} pairs with none");
+        Assert.Equal(0, disagreed); // the waypoint is the route's second tile, or neither is there
+    }
+
+    [Fact]
     public void A_system_timing_its_parts_allocates_nothing()
     {
         // Decision 371: Profile.Zone times a system's parts in the Profile build (its locations made

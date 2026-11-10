@@ -326,6 +326,21 @@ start:
 map:
   size: 64                        # tiles a side; a throwaway generator gives each its terrain (decision 412)
 
+terrains:                         # what a tile can be (decision 425); the generator above gives tiles these four keys
+  look_schema:
+    name: text
+
+  types:
+    # `cost`: what crossing a tile costs each kind of movement, a whole number from 1 to 255. A unit takes the
+    # cheapest route, and walks each step at its speed divided by the step's cost, its tiles' average: twice as
+    # long on dirt. So the cheapest route is the fastest. A kind a terrain
+    # doesn't list can't cross it. A unit says its kind in `mobile: { moves: ... }`, `walk` when it doesn't.
+    # TODO: values.
+    grass: { look: { name: Grass }, cost: { walk: 1 } }
+    dirt:  { look: { name: Dirt },  cost: { walk: 2 } }
+    water: { look: { name: Water }, cost: {} }           # a swimmer would add `swim: 2` here, and nowhere else
+    rock:  { look: { name: Rock },  cost: {} }
+
 traits:                           # named traits (decisions 165 to 167); a zone's trait follows this schema too
   look_schema:
     name: text
@@ -628,7 +643,7 @@ units:
       is: skeleton
       traits:
         destructible: { health: 100, defense: 10 }
-        mobile: { speed: 2.5 }                      # tiles per second; TODO: value
+        mobile: { speed: 2.5 }                      # tiles per second on a terrain costing 1; moves: walk unless written; TODO: value
         respawn: { max_deaths: 3 }
         happiness: { stats: { value: { start: 100 } } }
         joy: { stats: { value: { decay: { amount: 1, every: 5s } } } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate

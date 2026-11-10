@@ -11,6 +11,13 @@ public enum LoadChange
 
     /// <summary>The build holds it and the save doesn't: it starts as a new unit's would (decision 397).</summary>
     New,
+
+    /// <summary>
+    /// Both hold it, but what the save held breaks a rule of this build or data: the game's system that keeps the rule
+    /// put it right once the save was written over the sim (<see cref="ILoadRepair"/>), a unit off a map grown smaller
+    /// moved back onto it.
+    /// </summary>
+    Repaired,
 }
 
 /// <summary>What a <see cref="LoadNote"/> is about, which says what its <see cref="LoadNote.Key"/> names.</summary>
@@ -25,7 +32,11 @@ public enum LoadItem
     /// <summary>An event reader: the kind it reads, of the system <see cref="LoadNote.Of"/> names (decision 388).</summary>
     Reader,
 
-    /// <summary>A saved component, every field of it, or a tag or a relationship, every pair of it: by its name in a save (decision 376).</summary>
+    /// <summary>
+    /// A saved component, every field of it, or a tag or a relationship, every pair of it: by its name in a save (decision
+    /// 376). A <see cref="LoadChange.Repaired"/> one is <see cref="LoadNote.Of"/> what the rule its system keeps names,
+    /// the game's to say.
+    /// </summary>
     Component,
 
     /// <summary>A field, by its name, of the component or event kind <see cref="LoadNote.Of"/> names (decision 376).</summary>
@@ -76,3 +87,57 @@ public enum LoadItem
 /// values a zone, key or entity gone was in, events dropped; 0 for what no row holds, a system or a field new say.
 /// </param>
 public readonly record struct LoadNote(LoadChange Change, LoadItem Item, string Key, string? Of = null, long Count = 0);
+
+/// <summary>
+/// A system that puts right what a save holds and its rules no longer allow, once a tolerant load across another build
+/// or other data has written it over the sim (<see cref="SaveCheck.Tolerant"/>): a unit standing on a tile a data edit
+/// made one it can't cross. The game's rule, the game's repair; Loum only calls it and reports it.
+/// </summary>
+public interface ILoadRepair
+{
+    /// <summary>
+    /// Puts right what breaks the system's rules, and says it in <paramref name="repairs"/>: called once, on the sim's
+    /// thread, after the save is written over the sim and before its derived columns are computed again, on a load that
+    /// matched by name what another build or other data wrote, never on a load of the same, whose checksum must hold.
+    /// No tick runs in it, and nothing it does is an event. What it throws comes out of the load as it is, the sim
+    /// disposed: the game's bug, never a refusal of the file.
+    /// </summary>
+    /// <param name="repairs">Where it says what it put right, for the load's report.</param>
+    void Repair(LoadRepairs repairs);
+}
+
+/// <summary>What the <see cref="ILoadRepair"/> systems of a load put right: lines of its <see cref="SimLoad.Report"/>.</summary>
+public sealed class LoadRepairs
+{
+    private readonly List<LoadNote> _notes = [];
+
+    internal LoadRepairs() { }
+
+    /// <summary>The lines, in the order said, one per component and what it's of.</summary>
+    internal IReadOnlyList<LoadNote> Notes => _notes;
+
+    /// <summary>
+    /// Says that <paramref name="count"/> units' <typeparamref name="T"/> was put right, for the rule
+    /// <paramref name="of"/> names: a <see cref="LoadChange.Repaired"/> <see cref="LoadItem.Component"/> line keyed by
+    /// the component's name in a save. Said again for the same, it adds to that line's count.
+    /// </summary>
+    /// <typeparam name="T">The component the repair changed.</typeparam>
+    /// <param name="of">What the rule names, the game's to say (a kind of movement); null for nothing.</param>
+    /// <param name="count">How many units, 1 or more.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is below 1.</exception>
+    public void Repaired<T>(string? of, long count)
+        where T : unmanaged
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        var key = Ecs.SavedLayout.NameOf(typeof(T));
+        for (var i = 0; i < _notes.Count; i++)
+        {
+            if (_notes[i].Key == key && _notes[i].Of == of)
+            {
+                _notes[i] = _notes[i] with { Count = _notes[i].Count + count };
+                return;
+            }
+        }
+        _notes.Add(new LoadNote(LoadChange.Repaired, LoadItem.Component, key, of, count));
+    }
+}

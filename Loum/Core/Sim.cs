@@ -51,6 +51,7 @@ public sealed partial class Sim : IDisposable
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
+    private readonly List<PathGrid> _grids = []; // decision 420: what the systems' setups made, freed with the sim
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
@@ -540,6 +541,8 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
+                foreach (var grid in setup.Grids)
+                    grid.Dispose(); // nor keeps a grid it made
                 throw;
             }
             finally
@@ -550,6 +553,7 @@ public sealed partial class Sim : IDisposable
             _streamKeys.Add(key);
             _streams.Add((type.FullName!, random)); // !: as above
             _systems = [.. _systems, system];
+            _grids.AddRange(setup.Grids);
 #if LOUM_PROFILE
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
             _gameZones = [.. _gameZones, .. Tracy.Zones([system])];
@@ -943,7 +947,7 @@ public sealed partial class Sim : IDisposable
         Volatile.Write(ref _state, from);
     }
 
-    /// <summary>Frees the world and everything in it, the systems' queries included, and stops the workers. Allowed when faulted; a second call does nothing.</summary>
+    /// <summary>Frees the world and everything in it, the systems' queries included, their path grids too, and stops the workers. Allowed when faulted; a second call does nothing.</summary>
     public void Dispose()
     {
         if (Volatile.Read(ref _state) == Disposed)
@@ -960,6 +964,8 @@ public sealed partial class Sim : IDisposable
             throw;
         }
         _workers.Dispose(); // after the world: no worker reads it between passes, and the barrier ends each pass
+        foreach (var grid in _grids)
+            grid.Dispose(); // native memory of its own, not the world's
         Volatile.Write(ref _state, Disposed);
     }
 

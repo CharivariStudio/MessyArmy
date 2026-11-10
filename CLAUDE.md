@@ -98,8 +98,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   table's widths and averages come from the units the save holds, so they're the saving run's only while no unit is
   born or dies;
   `--move`, that unit sent to that point, in tiles, by a command sent before tick `--at` (the first by default), and
-  each walker's position after each row, each arrival and each rejected order (decision 374; m1 walks straight, through
-  rock and water);
+  each walker's position after each row, each arrival and each rejected order (decisions 374, 420 and 425: a unit takes
+  the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route and
+  the pace; a route turns in eight directions until m3b pulls it straight);
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares

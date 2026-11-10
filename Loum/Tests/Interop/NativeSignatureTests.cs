@@ -291,6 +291,7 @@ public class NativeSignatureTests
         ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
         ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
+        ["loum_path_grid"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p =>
             IsOut(p, typeof(ulong))
@@ -301,9 +302,11 @@ public class NativeSignatureTests
             ),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
         ["loum_save_buffer *"] = p => IsOut(p, typeof(ulong)),
+        ["loum_path_grid *"] = p => IsOut(p, typeof(ulong)),
         ["int64_t *"] = p => IsOut(p, typeof(long)),
         ["int32_t *"] = p =>
-            IsOut(p, typeof(int)) || (p.ParameterType == typeof(Span<int>) && p.Member.Name == "loum_ecs_entity_type"),
+            IsOut(p, typeof(int))
+            || (p.ParameterType == typeof(Span<int>) && p.Member.Name is "loum_ecs_entity_type" or "loum_path_route"),
         ["_Bool *"] = p =>
             IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,
         ["const char *"] = p => p.ParameterType == typeof(ReadOnlySpan<byte>),
@@ -314,6 +317,7 @@ public class NativeSignatureTests
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakeByRefType() && !p.IsOut,
         ["const int32_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<int>),
         ["const uint64_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<ulong>),
+        ["const uint8_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<byte>),
     };
 
     // C type -> the raw mirror's pointer type.
@@ -323,10 +327,12 @@ public class NativeSignatureTests
         ["int64_t"] = p => p.ParameterType == typeof(long),
         ["loum_world"] = p => p.ParameterType == typeof(ulong),
         ["loum_save_buffer"] = p => p.ParameterType == typeof(ulong),
+        ["loum_path_grid"] = p => p.ParameterType == typeof(ulong),
         ["int32_t"] = p => p.ParameterType == typeof(int),
         ["uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_world *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["loum_save_buffer *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
+        ["loum_path_grid *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
         ["int64_t *"] = p => p.ParameterType == typeof(long).MakePointerType(),
         ["int32_t *"] = p => p.ParameterType == typeof(int).MakePointerType(),
         ["_Bool *"] = p => p.ParameterType == typeof(byte).MakePointerType(),
@@ -338,6 +344,7 @@ public class NativeSignatureTests
         ["loum_chunk *"] = p => p.ParameterType == typeof(LoumChunk).MakePointerType(),
         ["const int32_t *"] = p => p.ParameterType == typeof(int).MakePointerType(),
         ["const uint64_t *"] = p => p.ParameterType == typeof(ulong).MakePointerType(),
+        ["const uint8_t *"] = p => p.ParameterType == typeof(byte).MakePointerType(),
     };
 
     private static readonly Dictionary<string, Type> Returns = new()

@@ -16,8 +16,8 @@ namespace Loum.Tests.Authoring;
 public sealed class BakeTests
 {
     // Every kind of value, and the corners of each: an id map and an empty one, a keyed trait with
-    // no key, the smallest number, a one-block section naming entries, and `probes`, a section with
-    // no entry. Keys are snake_case (decision 131), `finalize` among them (no member a handle would
+    // no key, the smallest number, a one-block section naming entries, names, and `probes`, a section
+    // with no entry. Keys are snake_case (decision 131), `finalize` among them (no member a handle would
     // hide); a look field's name may be anything.
     private static readonly string Content =
         SimDataTests
@@ -52,6 +52,7 @@ public sealed class BakeTests
                 a: { is: b, tiers: {} }
                 b: { traits: { mobile: { speed: 3 } }, tiers: { low: 1, high: 9 }, watched: calm.value }
             rules: { leader: grunt, garrison: {} }
+            gaits: { types: { stroll: { moves: walk }, dash: { moves: run_fast, else: walk } } }
             traits:
               look_schema: { name: text }
               types:
@@ -183,6 +184,7 @@ public sealed class BakeTests
                 "Critters",
                 "Factions",
                 "Families",
+                "Gaits",
                 "Grit",
                 "Hot",
                 "Probes",

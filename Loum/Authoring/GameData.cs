@@ -4571,6 +4571,13 @@ public sealed class DataCheck
         _diagnostics.Error(At(member, Data.Own(key)), message);
     }
 
+    /// <summary>
+    /// A warning at a field of the entry, for what the data can be used with but probably didn't mean:
+    /// <c>check.Warning(nameof(Cost), "...")</c>. A Release build fails on it, a Debug one lists it (decision 307).
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
+    public void Warning(string member, string message) => _diagnostics.Warning(At(member, -1), message);
+
     private FieldShape Field(string member) =>
         _table.Shape.Fields.AsValueEnumerable().FirstOrDefault(field => field.Member == member)
         ?? throw new ArgumentException(

@@ -374,7 +374,7 @@ internal sealed partial class SimContent
             content._companions.Add(table.Shape.Type, made);
         }
 
-        var bake = new TraitBake(world);
+        var bake = new TraitBake(world, data);
         content.Linked =
         [
             .. LinkedOf(data)

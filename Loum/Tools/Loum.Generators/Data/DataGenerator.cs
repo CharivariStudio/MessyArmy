@@ -595,6 +595,12 @@ public sealed class DataGenerator : IIncrementalGenerator
             var block = field.Name == "Shared" ? "Shared" : "Traits"; // decision 327: a type's own block beside its traits
             return unit is null ? $"{Ns}Field.{block}<{owner}>({req}, {Set($"{Ns}TraitBlock")}, {Get()})" : null;
         }
+        if (type.SpecialType == SpecialType.System_String) // a name the designer picks, `moves: walk` (decision 425)
+        {
+            return unit is null
+                ? $"{Ns}Field.Name<{owner}>(\"{name}\", \"{member}\", {req}, {Set("string")}, {Get()})"
+                : null;
+        }
         if (type.SpecialType == SpecialType.System_Boolean) // `true` or `false`, as `fixed: false` (decision 284)
         {
             return unit is null

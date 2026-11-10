@@ -22,7 +22,17 @@ public sealed class TraitBake
     private readonly List<Entity> _statKeys = []; // in the order the bake first met them
     private List<(Entity Key, Limits Limits, int Held)>? _typeStats; // set while writing to a type's companion
 
-    internal TraitBake(World world) => _world = world;
+    internal TraitBake(World world, GameData data)
+    {
+        _world = world;
+        Data = data;
+    }
+
+    /// <summary>
+    /// The data being baked, to read what the trait's own fields name elsewhere in it: a kind of movement among
+    /// those the terrains list (decision 425). Read only: a <c>Bake</c> writes with <see cref="Set{T}"/> alone.
+    /// </summary>
+    public GameData Data { get; }
 
     /// <summary>
     /// Sets <paramref name="value"/> on the prefab. For a keyed trait it's the pair with the key's

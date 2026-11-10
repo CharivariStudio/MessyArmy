@@ -1,7 +1,7 @@
 ﻿{
   Diagnostics: [
     {
-      Location: File0.cs: (26,23)-(26,28),
+      Location: File0.cs: (27,23)-(27,28),
       Message: UnitEntry.Check: an entry of a section checks itself with `static void Check(in UnitEntry entry, Id<UnitEntry> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
       Severity: Error,
       Descriptor: {
@@ -28,12 +28,12 @@
     },
     {
       Location: File0.cs: (7,33)-(7,41),
-      Message: UnitEntry.TwoUnits: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Message: UnitEntry.TwoUnits: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -54,12 +54,12 @@
     },
     {
       Location: File0.cs: (9,26)-(9,39),
-      Message: UnitEntry.WrongRateUnit: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Message: UnitEntry.WrongRateUnit: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -67,19 +67,32 @@
     },
     {
       Location: File0.cs: (10,18)-(10,22),
-      Message: UnitEntry.Text: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Message: UnitEntry.Text: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (11,27)-(11,36),
+      Location: File0.cs: (11,26)-(11,31),
+      Message: UnitEntry.Named: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1206,
+        Title: A data field has a type the reader knows,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (12,27)-(12,36),
       Message: UnitEntry.Elsewhere names NotASection, which isn't a [SectionData] of entries: an id, an IdList, an IdMap or a trait's On names a section's Entry type,
       Severity: Error,
       Descriptor: {
@@ -92,59 +105,59 @@
       }
     },
     {
-      Location: File0.cs: (12,41)-(12,48),
-      Message: UnitEntry.NotLong: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Location: File0.cs: (13,41)-(13,48),
+      Message: UnitEntry.NotLong: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (13,24)-(13,32),
-      Message: UnitEntry.Measured: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Location: File0.cs: (14,24)-(14,32),
+      Message: UnitEntry.Measured: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (14,16)-(14,24),
-      Message: UnitEntry.Required: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Location: File0.cs: (15,16)-(15,24),
+      Message: UnitEntry.Required: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (15,26)-(15,30),
-      Message: UnitEntry.Flag: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+      Location: File0.cs: (16,26)-(16,30),
+      Message: UnitEntry.Flag: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
       Severity: Error,
       Descriptor: {
         Id: LOUM1206,
         Title: A data field has a type the reader knows,
-        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
+        MessageFormat: {0}.{1}: a data field is a long with [Count], [Percent], [Decimal] or [Speed], a Rate with [Rate], an Amount with [Count], [Percent] or [Decimal], a bool, an Id<…>, an IdList<…>, an IdMap<…, long> (with [Count] for its bounds), a Stat? (required only in a line trait or an effect: elsewhere a stat not implemented yet leaves it unset), a StatPath, a Choice<an enum, long>, an enum (with no unit attribute), a string (a name in snake_case), a NameMap with [Count], [Percent] or [Decimal], or TraitBlock, each one nullable when optional, with at most one unit attribute,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
       }
     },
     {
-      Location: File0.cs: (16,19)-(16,27),
+      Location: File0.cs: (17,19)-(17,27),
       Message: UnitEntry.Unitless is a number: say its unit with [Count], [Percent], [Decimal] or [Speed] (a Rate with [Rate(UnitKind.…)]),
       Severity: Error,
       Descriptor: {
@@ -157,7 +170,7 @@
       }
     },
     {
-      Location: File0.cs: (18,22)-(18,27),
+      Location: File0.cs: (19,22)-(19,27),
       Message: UnitEntry.Words: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, a type's own block a field named Shared of type TraitBlock beside Traits, all only in a section of entries (decisions 96 and 327),
       Severity: Error,
       Descriptor: {
@@ -170,7 +183,7 @@
       }
     },
     {
-      Location: File0.cs: (19,16)-(19,18),
+      Location: File0.cs: (20,16)-(20,18),
       Message: UnitEntry.Is: the chain is a field named Is of type Id<…>, the traits a field named Traits of type TraitBlock, a type's own block a field named Shared of type TraitBlock beside Traits, all only in a section of entries (decisions 96 and 327),
       Severity: Error,
       Descriptor: {
@@ -183,7 +196,7 @@
       }
     },
     {
-      Location: File0.cs: (20,18)-(20,24),
+      Location: File0.cs: (21,18)-(21,24),
       Message: UnitEntry.Hidden isn't a public, writable field: the reader fills public instance fields that aren't readonly; make it one, or move it out of the data struct,
       Severity: Error,
       Descriptor: {
@@ -196,7 +209,7 @@
       }
     },
     {
-      Location: File0.cs: (21,33)-(21,38),
+      Location: File0.cs: (22,33)-(22,38),
       Message: UnitEntry.Fixed isn't a public, writable field: the reader fills public instance fields that aren't readonly; make it one, or move it out of the data struct,
       Severity: Error,
       Descriptor: {
@@ -209,7 +222,7 @@
       }
     },
     {
-      Location: File0.cs: (22,16)-(22,24),
+      Location: File0.cs: (23,16)-(23,24),
       Message: UnitEntry.Property isn't a public, writable field: the reader fills public instance fields that aren't readonly; make it one, or move it out of the data struct,
       Severity: Error,
       Descriptor: {
@@ -222,7 +235,7 @@
       }
     },
     {
-      Location: File0.cs: (23,24)-(23,28),
+      Location: File0.cs: (24,24)-(24,28),
       Message: UnitEntry.Look would be read from `look`, which is an entry's look key: rename the field,
       Severity: Error,
       Descriptor: {
@@ -235,7 +248,7 @@
       }
     },
     {
-      Location: File0.cs: (25,24)-(25,26),
+      Location: File0.cs: (26,24)-(26,26),
       Message: UnitEntry.Hp would be read from `hp`, which is HP's key: rename the field,
       Severity: Error,
       Descriptor: {

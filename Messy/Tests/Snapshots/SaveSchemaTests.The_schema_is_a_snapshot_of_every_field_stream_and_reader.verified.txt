@@ -3,6 +3,7 @@ section families scope family
 section map
 section sim
 section start
+section terrains
 section traits
 section units
 trait stats
@@ -80,12 +81,15 @@ component Loum::WhileHolds v1 State words
 component Messy::Game::Position v1 State 8 bytes
   X I32 @0 4
   Y I32 @4 4
-component Messy::Game::Walk v1 State 20 bytes
+component Messy::Game::Walk v2 State 32 bytes
   Goal.X I32 @0 4
   Goal.Y I32 @4 4
   Next.X I32 @8 4
   Next.Y I32 @12 4
-  Left I32 @16 4
+  StepEnd.X I32 @16 4
+  StepEnd.Y I32 @20 4
+  Left I32 @24 4
+  Pace I32 @28 4
 event Loum::Core::CommandRejected v1 24 bytes
   Player I32 @0 4
   Sequence I64 @8 8

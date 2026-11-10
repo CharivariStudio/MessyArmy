@@ -1,4 +1,5 @@
 using Loum.Authoring;
+using Loum.Core;
 
 namespace Messy.Game;
 
@@ -65,6 +66,74 @@ public partial struct UnitEntry
 
     /// <summary>The unit's own traits, the named traits it includes, its needs among them (decision 277).</summary>
     public TraitBlock Traits;
+
+    // Decision 425: a unit moves by a kind of movement some terrain lists, or it could cross nothing.
+    private static void Check(in UnitEntry unit, Id<UnitEntry> self, DataCheck check)
+    {
+        if (!unit.Traits.TryGet<MobileData>(out var mobile))
+            return;
+        var moves = mobile.Moves ?? MessyTerrains.Walk;
+        if (MessyTerrains.KindIn(check.Data, moves) >= 0)
+            return;
+        var said = mobile.Moves is null ? ", as a `mobile` unit that doesn't say `moves`" : "";
+        check.Error(
+            nameof(Traits),
+            $"`{check.Data.Key(self)}` moves by `{moves}`{said}, which no terrain lists in its `cost`: it could cross nothing. List `{moves}` in the `cost` of the terrains it crosses, or write another `moves`."
+        );
+    }
+}
+
+/// <summary>
+/// A terrain (<c>terrains:</c>, decision 425): what a tile of the map is, by its key, and what crossing it costs each
+/// kind of movement. A unit moving by a kind the terrain doesn't list can't cross it, so <c>cost: {}</c> is a terrain
+/// nothing crosses. What it looks like is the presenter's, by its key: no look color here.
+/// </summary>
+[SectionData("terrains")]
+public partial struct TerrainEntry
+{
+    /// <summary>
+    /// What crossing a tile of it costs, by kind of movement: a whole number from 1 to 255. A search takes the
+    /// cheapest route, and a unit's speed is divided by the cost of the tile it's on: on a terrain costing 2 it takes
+    /// twice as long.
+    /// </summary>
+    [Count(Min = 1, Max = PathGrid.MaxCost)]
+    public NameMap Cost;
+
+    private static void Check(in TerrainEntry terrain, Id<TerrainEntry> self, DataCheck check)
+    {
+        var terrains = MessyTerrains.Of(check.Data);
+        foreach (var (moves, _) in terrain.Cost)
+        {
+            // Decision 425: a kind no unit moves by makes no grid, and is likely a typing mistake.
+            if (!terrains.Used(terrains.Kind(moves)))
+            {
+                check.Warning(
+                    nameof(Cost),
+                    $"No unit moves by `{moves}` (a `mobile` unit's `moves`): `{check.Data.Key(self)}`'s cost for it is never read."
+                );
+            }
+        }
+        // What's of the whole section is said once, at its first terrain: a one-block section has no check yet.
+        if (!ReferenceEquals(check.Data.Ids<TerrainEntry>()[0], self))
+            return;
+        if (terrains.Count > MessyTerrains.MaxCount)
+        {
+            check.Error(
+                nameof(Cost),
+                $"`terrains:` has {terrains.Count} entries: a map tells at most {MessyTerrains.MaxCount} apart."
+            );
+        }
+        foreach (var (key, _) in MessyMap.Shares)
+        {
+            if (terrains.Place(key) < 0)
+            {
+                check.Error(
+                    nameof(Cost),
+                    $"The map's generator gives tiles `{key}` (decision 412), which `terrains:` doesn't have: add `{key}`."
+                );
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -74,26 +143,41 @@ public partial struct UnitEntry
 [SectionData("map", Single = true)]
 public partial struct MapSettings
 {
-    /// <summary>Tiles a side, the map being square: at most 32768, so a point in milli-tiles fits an int.</summary>
-    [Count(Min = 1, Max = MessyMap.MaxSize)]
+    /// <summary>
+    /// Tiles a side, the map being square: at most 2048, so the path grids, about 90 bytes a tile for each kind of
+    /// movement in use, fit in memory (about 360 MB a kind at 2048).
+    /// </summary>
+    [Count(Min = 1, Max = MessyMap.MaxDataSize)]
     public long Size;
 }
 
 /// <summary>
-/// A unit that walks (<c>mobile: { speed: 2.5 }</c>, decisions 374 and 411): it gets a <see cref="Position"/>, a
-/// <see cref="Walk"/>, and its speed as a <see cref="Mobile"/>.
+/// A unit that walks (<c>mobile: { speed: 2.5, moves: walk }</c>, decisions 374, 411 and 425): it gets a
+/// <see cref="Position"/>, a <see cref="Walk"/>, and its speed and its kind of movement as a <see cref="Mobile"/>.
 /// </summary>
 [TraitData("mobile", On = [typeof(UnitEntry)], Sharing = Sharing.Never)]
 public partial struct MobileData
 {
-    /// <summary>Tiles per second, more than 0 and less than 1000: whole milli-tiles per tick (2.5 at 20 ticks a second is 125).</summary>
+    /// <summary>
+    /// Tiles per second on a terrain costing 1, more than 0 and less than 1000: whole milli-tiles per tick (2.5 at 20
+    /// ticks a second is 125). On a terrain costing more it's divided by the cost.
+    /// </summary>
     [Speed(Min = 0, Max = 1000, Exclusive = true)]
     public long Speed;
 
-    // Its position and its walk are placed by Messy's start (Mapping), its goal where it stands.
+    /// <summary>
+    /// How it moves (decision 425): a kind of movement, one the terrains' <c>cost</c> list, <c>walk</c> when it
+    /// doesn't say. It crosses the terrains that list its kind, at the cost they give it.
+    /// </summary>
+    public string? Moves;
+
+    // Its position and its walk are placed by Messy's start (Mapping), its goal where it stands. Its kind of
+    // movement is one the terrains list, or `check` refused the data; were none to list it, its place is -1, a kind
+    // that crosses nothing and is never searched for.
     private static void Bake(in MobileData mobile, TraitBake bake)
     {
-        bake.Set(new Mobile { Speed = (int)mobile.Speed });
+        var moves = MessyTerrains.KindIn(bake.Data, mobile.Moves ?? MessyTerrains.Walk);
+        bake.Set(new Mobile { Speed = (int)mobile.Speed, Moves = moves });
         bake.Set(new Position());
         bake.Set(new Walk());
     }

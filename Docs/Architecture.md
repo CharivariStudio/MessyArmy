@@ -6308,6 +6308,18 @@ back into C# everywhere.
   compares, a warning naming the tile on a mismatch, nothing in Release. Set aside: tests and CI alone, which miss
   the edit sequences a real game makes, where the lab found its bugs; the check in play alone, which only runs
   when someone runs Dev.
+- **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
+  decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
+  is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
+  search chose, to the next side's leaf, where the next leg starts, so the way-on answer runs leg into leg and
+  decision 420's pulling straight reaches across the boundary as it does today. A step between a plain tile and a
+  4×4 sub-tile is priced as any step, the two leaves' costs by Messy's pricing, a sub-tile's length a quarter of a
+  tile's, which is what the tables assume. The lab measured it: on synth_dense the search alone is 1.9 ms and the
+  search with every leg realised 2.3 ms, about 15 µs a leg, each leg costing exactly what the piece's table says
+  on every pair. Set aside: B, an unweighted JPS inside the piece, since a piece has one cost, a second search of
+  ~300 lines that needs the piece rasterised at sub-tile resolution where footprints sit, 16× the cells exactly
+  where there are trees; C, a line of sight check before the A\*, ~50 lines, the cheap one to try first if decision
+  427's profile ever ranks the legs, which 0.4 ms a long route says it won't.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

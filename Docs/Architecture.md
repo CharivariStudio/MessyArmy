@@ -5681,7 +5681,9 @@ back into C# everywhere.
   at 1 and 4 threads, and at 4 with the workers held, so the ticks measured do wait for them. The tests run with dynamic PGO off (`TieredPGO`, in the two test projects): on .NET 10 its
   instrumented tier costs every thread then on a native call 112 managed bytes, once, about a fifth and a third of
   a second into a process that searches without pause, which is no tick's allocation but failed the test whenever
-  it landed among its ticks; with it off, 3,000 such ticks allocate on the first two only, as the lists grow.
+  it landed among its ticks; with it off, 3,000 such ticks allocate on the first two only, as the lists grow
+  (built in 2026-11-11, #120: tiered compilation off altogether in the test projects, and the bytes traced to
+  .NET binding an import again for its optimised code, decision 49's note).
   And nothing on a tick's path takes a `System.Threading.Lock` or waits on an event: the requests are under a spin
   lock, and the tick spins, its turn given away, while a worker ends a search it waits for, one search a worker at
   most since the sim's thread takes the rest itself. A `Lock` there made its wait event the first time a thread had
@@ -7799,6 +7801,17 @@ while the code is small, by two tools; a frame profiler (Tracy) comes with the t
   existing values and nested loops; every new hot path gets a case there. The guards found two
   allocations on day one: each checked native call formatted its error message even when it
   succeeded (now built in the throw path only).
+  Built in (2026-11-11, #120): what the JIT allocates in a tick. .NET binds an import at its
+  first call and again when it installs optimised code calling it inlined (tier 1 after its
+  delay; a worker's loop replaced on the stack after some 2,000 passes, into which PGO's
+  synthesized profile inlines Tracy's zones), each binding through `LoumNative`'s resolver on the
+  thread that runs the code: the resolver now answers from memory after its first search, so a
+  binding costs .NET's own 48 bytes (the name it passes) in place of 112, and the test projects
+  run with tiered compilation off (`<TieredCompilation>false</TieredCompilation>`, in place of
+  #118's PGO off, which left tier 1's bindings), so every import is bound in a test's warm-up;
+  the suite runs faster so (37 s against 51 s). The pool's first split pass allocates by design
+  (the threads it starts, decision 183; `SemaphoreSlim`'s class constructor at the process's
+  first wait, 64 bytes) and no later one.
 - **Benchmarks** (`Loum/Tools/Loum.Benchmarks`, BenchmarkDotNet with `[MemoryDiagnoser]`), at
   1,000 to 1,000,000 units. Built with the solution so they never rot, run by hand. First run
   (2026-10-30, Linux, Release), per tick at 1M units, none allocating:

@@ -27,9 +27,11 @@ internal interface IPartJob
 /// <remarks>
 /// The one place Loum makes threads (rule D4 keeps them out of every other file of the sim).
 /// Each thread starts the first time a pass needs it, so a sim whose passes never split makes
-/// none; a started thread lives until <see cref="Dispose"/>, which its owner must call. Waiting
-/// allocates nothing: semaphores, which spin a little before they sleep, each made with its lock
-/// (a <c>CountdownEvent</c> made its lock the first time it blocked, inside some later tick).
+/// none; a started thread lives until <see cref="Dispose"/>, which its owner must call. The
+/// first pass that splits allocates: the threads it starts, and <c>SemaphoreSlim</c>'s class
+/// constructor at the process's first wait (64 bytes, measured in #120). No later pass does: the
+/// semaphores, which spin a little before they sleep, each come with their lock (a
+/// <c>CountdownEvent</c> made its lock the first time it blocked, inside some later tick).
 /// </remarks>
 internal sealed class Workers : IDisposable
 {

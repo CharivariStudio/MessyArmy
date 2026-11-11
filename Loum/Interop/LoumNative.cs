@@ -24,13 +24,32 @@ public static class LoumNative
     private static string? _directory;
     private static bool _checked;
 
+    // The resolver's first answer, kept (#120): .NET asks for the library once per import, at its first call, and
+    // again when its JIT installs optimised code with the import inlined (tier 1, a loop replaced on the stack), on
+    // the thread that runs it, inside a tick. The search in Resolve allocates (the variable, the paths, the
+    // iterator), so it runs once a process (decision 49); what .NET itself allocates to ask (the name it passes)
+    // stays.
+    private static IntPtr _answer;
+    private static bool _answered;
+
     internal static string FileName =>
         OperatingSystem.IsWindows() ? "loum_native.dll"
         : OperatingSystem.IsMacOS() ? "loum_native.dylib"
         : "loum_native.so";
 
     /// <summary>Where the host keeps the library (Godot's export folder). Call before the first world.</summary>
-    public static void SetDirectory(string directory) => _directory = directory;
+    /// <exception cref="InvalidOperationException">The library is loaded already, from elsewhere.</exception>
+    public static void SetDirectory(string directory)
+    {
+        // The same folder again is fine (a scene reloaded); another, once an import is bound, would never be read.
+        if (Volatile.Read(ref _answered) && !string.Equals(directory, _directory, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"{FileName} is already loaded: call SetDirectory before the first world."
+            );
+        }
+        _directory = directory;
+    }
 
     /// <summary>Called by <see cref="Native"/>'s static constructor, so before any native call.</summary>
     internal static void InstallResolver() => InstallResolver(typeof(LoumNative).Assembly);
@@ -71,16 +90,26 @@ public static class LoumNative
     {
         if (name != Library)
             return IntPtr.Zero;
+        if (Volatile.Read(ref _answered))
+            return _answer;
 
         var variable = Environment.GetEnvironmentVariable(DirectoryVariable);
         foreach (var directory in Candidates(variable, _directory))
         {
             var path = Path.Combine(directory, FileName);
             if (NativeLibrary.TryLoad(path, out var handle))
-                return handle;
+                return Answer(handle);
             if (directory == variable)
                 throw new DllNotFoundException($"{DirectoryVariable} is set but {path} can't be loaded.");
         }
-        return IntPtr.Zero; // .NET's default probing: next to the assembly (tests, the CLI)
+        return Answer(IntPtr.Zero); // .NET's default probing: next to the assembly (tests, the CLI)
+    }
+
+    // Two threads binding an import each at once find the same answer: the order of the writes is what matters.
+    private static IntPtr Answer(IntPtr handle)
+    {
+        _answer = handle;
+        Volatile.Write(ref _answered, true);
+        return handle;
     }
 }

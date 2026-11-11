@@ -6218,6 +6218,26 @@ back into C# everywhere.
   between two dear side tiles, 4,242 for the search, takes 12 ticks where #112's pricing took 17), and exactly the
   fastest along rows and columns and on one terrain. The `exactly` claims of the data's comment and the designer's
   guide say so now.
+- **Movement m5 is a region hierarchy over a mixed-resolution leaf graph** (decided 2026-11-11, decision 426; #127,
+  the prototype's numbers in its comment; the team doc "Hierarchical grid and cost regions"). Above the tile grid, a
+  binary partition hierarchy (the quasi-flat zones on the cost difference of neighbouring leaves) over a graph whose
+  leaves are the plain tiles and the 4×4 sub-tiles of the tiles a footprint touches (a trunk one sub-tile, a boulder
+  four): α = 0 is the regions of equal cost, a trunk a hole in its region. Storage tiles of 64×64 are the unit of the
+  hierarchy's distribution (Lefèvre, Cousty, Perret, Phelippeau, JMIV 2025: a local tree per tile, border trees, an
+  outside summary of how a tile's boundary leaves connect through the rest of the map), never a level of it. Portals
+  of 8 leaves on region borders, the regions cut by storage tiles into connected pieces; a route is searched on the
+  portal graph and refined inside the pieces it crosses, JPSW staying that refiner; "can A reach B" is a region label
+  compared, no search; an edit rebuilds one storage tile and propagates only to the neighbours whose border tree
+  changed. Chosen over A, the flat grid with 4×4 masks in a side table (no reachability before a search, no local
+  edit, one search per hauler), and B, fixed clusters, HPA* or HAA* (the same portals without the regions' meaning).
+  The prototype (hierarchy-lab, Python with Higra, master 7c336e1, RESULTS.md): build 0.8 s and 1 GB on 2048² with
+  4.35 M leaves; 28,000 piece portals at α = 0 against 50,000 allowed; routes +1.4 % mean and +6 % max on the portal
+  graph alone, +0.26 % mean and +1.6 % max refined, against the optimal grid route; a wall of 20 tiles rebuilds one
+  tile and at most one border tree, 46 ms naive in Python; reachability by label in 0.05 µs. Four points to settle
+  before the kernel is designed (#128): the hierarchy is shallow with three costs, about a thousand nodes; the
+  regions double the portals of a plain tile cut; the speed against JPSW is unmeasured; a wood is not found from
+  trunk density by any merge rule tried, so the data declares it. The 4×4 masks go ahead as m4 whichever way those
+  come out. The kernel's design, what a save holds of the hierarchy, and its determinism rules are the next decisions.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

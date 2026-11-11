@@ -411,8 +411,8 @@ public sealed partial class Sim : IDisposable
             var chain = new ChainHash();
             chain.Add(SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()));
             walk.Emit(new SaveHashSink(chain));
-            var (streams, readers, events) = Places(walk);
-            chain.Add(SaveFormat.Places(streams, readers, events));
+            var (streams, readers, sequences, events) = Places(walk);
+            chain.Add(SaveFormat.Places(streams, readers, sequences, events));
             return chain.Finish();
         }
         finally
@@ -429,8 +429,14 @@ public sealed partial class Sim : IDisposable
         return new SaveWalk(_world, _content, _events, DescribeSave(), _simState.Entity);
     }
 
-    // Where each stream, reader and event kind is, as of now: a capture outlives the tick.
-    private (SaveStreamEntry[] Streams, SaveReaderEntry[] Readers, SaveEventEntry[] Events) Places(SaveWalk walk) =>
+    // Where each stream, reader and event kind is, and each player's next sequence number, as of now: a capture
+    // outlives the tick.
+    private (
+        SaveStreamEntry[] Streams,
+        SaveReaderEntry[] Readers,
+        SaveSequenceEntry[] Sequences,
+        SaveEventEntry[] Events
+    ) Places(SaveWalk walk) =>
         (
             [
                 .. _streams
@@ -442,6 +448,7 @@ public sealed partial class Sim : IDisposable
                     .Readers.AsValueEnumerable()
                     .Select(static r => new SaveReaderEntry(r.System, SavedLayout.NameOf(r.Kind), r.Place.Seen)),
             ],
+            _commands.Sequences(),
             [
                 .. walk
                     .EventPlaces.AsValueEnumerable()
@@ -454,7 +461,7 @@ public sealed partial class Sim : IDisposable
     {
         var state = _simState.Read();
         var save = walk.Save;
-        var (streams, readers, events) = Places(walk);
+        var (streams, readers, sequences, events) = Places(walk);
         var header = new SaveHeader
         {
             Builds = _content.SavedBuilds(),
@@ -479,6 +486,7 @@ public sealed partial class Sim : IDisposable
             EventKinds = save.Events,
             Streams = streams,
             Readers = readers,
+            Sequences = sequences,
             Events = events,
             Groups = walk.Groups,
             Templates = walk.Templates,
@@ -490,7 +498,7 @@ public sealed partial class Sim : IDisposable
             walk.EventBlocks,
             blocks,
             SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()),
-            SaveFormat.Places(streams, readers, events)
+            SaveFormat.Places(streams, readers, sequences, events)
         );
     }
 
@@ -623,8 +631,9 @@ public sealed partial class Sim : IDisposable
     /// Sends a command (decision 374): stamped for the next tick, by <paramref name="player"/>, with that player's next
     /// sequence number, it runs first in that tick, in (tick, player, sequence) order, by the system that handles its kind.
     /// That system checks it again then, and what no longer holds is a <see cref="CommandRejected"/> naming the stamp
-    /// this returns. Between two ticks, on the sim's thread: a presenter's call after a click. No save holds a command
-    /// waiting, nor the players' sequence numbers, yet (decision 414).
+    /// this returns. Between two ticks, on the sim's thread: a presenter's call after a click. A save holds each player's
+    /// next sequence number (#108), so a load stamps on from where the save left off; it holds no command waiting yet
+    /// (decision 414).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="player"/> is negative.</exception>
     /// <exception cref="InvalidOperationException">No system handles the kind; or the sim is stepping, faulted, or on another thread.</exception>

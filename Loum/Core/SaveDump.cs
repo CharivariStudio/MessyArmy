@@ -152,6 +152,9 @@ internal static class SaveDump
             Line($"readers {_h.Readers.Count}");
             foreach (var reader in _h.Readers)
                 Line($"  {reader.System} of {reader.Kind}: seen {reader.Seen}");
+            Line($"sequences {_h.Sequences.Count}");
+            foreach (var sequence in _h.Sequences)
+                Line($"  player {sequence.Player}: next {sequence.Next}");
         }
 
         private void Layout(string what, SavedLayout layout)

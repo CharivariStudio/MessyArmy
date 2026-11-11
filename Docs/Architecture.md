@@ -4436,6 +4436,12 @@ back into C# everywhere.
   later one replacing an earlier, and rejects, in the order they ran, those no living mobile unit took. No unit
   index exists, so that pass looks each row's `SimId` up among the tick's orders, only on a tick with orders. The
   command log, replays and saving what's waiting are decision 414's, later.
+  Built in #108: a point on a blocked tile goes to the tile whose nearest point is nearest the point, in milli-tiles
+  (decision 416's note). The orders no living mobile unit took are told apart in one pass over the units that aren't
+  mobile for the whole tick, each looked up among the tick's orders, where each such order scanned them all. Whether
+  a kind of movement crosses any tile of the map is known once, when the map is made (`MessyMap.Crossable`), so an
+  order of a kind that crosses none is refused without a search of the whole map (m3b knew it for all kinds together);
+  `map.size`'s maximum of 2,048 (`MessyMap.MaxDataSize`) and `PathGrid.Reaches` were m3a's and m3b's.
 - **Work runs on Forgejo, and a decision reaches master before the work on it** (decided 2026-11-08,
   decision 375). A milestone per slice, an issue per step with its plan in the body, `decision`
   issues for design questions in the same format as in a session, and the `status/*` labels saying
@@ -5601,6 +5607,13 @@ back into C# everywhere.
   `check`, said once at the section's first terrain, a one-block section such as `map:` having no check of its own
   yet; the generator refuses it too, for data built without `check`. Units start on the tiles every kind of movement
   in use crosses, so any unit can take any of them.
+  Built in #108: a `mobile` unit is `Position.Nowhere`, (−1, −1), until placed, where m1's stood at (0, 0), maybe on
+  water. Messy's start places the units it begins with, and the walk's pass places one spawned in play on its first
+  tick, as a starting unit is placed: on the centre of one of the two tiles any unit can stand on nearest the centre
+  (`MessyMap.SpawnPlaces`, found in one pass), drawn by its id and the tick (`SimRandom.For`, decision 418), so the
+  same at any number of threads and after a load; an order sent with it goes from there. On a map with no such tile
+  it stays nowhere, its orders refused, and a load's repair leaves it to the pass. Nothing spawns in play yet:
+  `SimUnits.Spawn` and `SimUnits.Delete` (`Loum.TestSupport`) are the tests' doors to a spawn and a death in play.
 - **How an order combines with a unit's own goals is the game's, later** (decided 2026-11-09, decision 413; m Q3; leaves
   decision 374's point open). A goblin is `starving`, assigned to chop wood, and the player clicks across the map: whether
   the click wins is a gameplay decision for when goals exist, and it isn't Loum's. m1 has no goals, so a unit sent walks
@@ -5617,6 +5630,12 @@ back into C# everywhere.
   only in memory (a crash loses it all).
   Built in m1: not yet. A save holds no command sent and not yet run, nor the players' sequence numbers: a save taken
   between a `Send` and its tick loses the command, and a load counts each player's sequence from 1 again.
+  Built in #108: each player's next sequence number is sim state. A save holds it (`SaveSequenceEntry`, by player, in
+  the header, file format 3), the checksum covers it as it covers the readers' places (two sims alike but for it
+  would reject a command differently), and a load stamps on from where the save left off, a player new to it from 1:
+  so a `CommandRejected` after a load names the sequence the run that never saved would, and a presenter pairing by
+  (player, sequence) pairs it with the right order. A save taken between a `Send` and its tick still loses the
+  command, its sequence number taken all the same. The log and its replay are still to come.
 - **A path is computed on dedicated workers, across ticks, and delivered exactly k ticks later** (decided 2026-11-09,
   decision 415; m Q6; settles the open point in "Space and the map"). A request made on tick t is delivered on tick t + k,
   whatever the machine: k = 2 is 100 ms after a click at 20 ticks a second. A search that hasn't finished by then makes
@@ -5800,6 +5819,12 @@ back into C# everywhere.
   with no worker, 6.8 with one, which the tick waits for, 1.4 with 31, a third of the ticks still past 2 ms. A mass
   order of 1,000 at 20 ticks a second: 0.6 ms on the due tick on 64×64 at one worker as at 31; on 256×256 it waits 295
   ms at one worker and 0.7 ms at 31 (its order's tick 0.6).
+  Built in #108, the user's choice: a click on a blocked tile goes to the walkable tile nearest the clicked point, not
+  the clicked tile. `MessyMap.Reachable` measures from the point, in milli-tiles, to the nearest point of each tile
+  the unit's kind crosses, ties to the lower row then the lower column, and gives that nearest point; so a click at
+  x = 10.999 on blocked tile 10 goes to tile 11, a milli-tile away, where m1, measuring in tiles from the clicked tile,
+  sent it to tile 9. Its rings stop once a ring's nearest possible point is past the best found. A load's repair moves
+  a unit standing where it may no longer by the same rule.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with

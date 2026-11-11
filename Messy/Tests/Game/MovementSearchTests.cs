@@ -173,6 +173,36 @@ public sealed class MovementSearchTests
         Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
     }
 
+    [Fact]
+    public void An_order_replacing_one_while_the_unit_waits_on_its_waypoint_is_answered_on_the_tick_the_old_one_was_due()
+    {
+        // As above: on the turn from tick 28, waiting for the way on due on tick 41. Sent back to its start on tick
+        // 31: it waits on, for the new way, on the old tick (#114's rule, the user's answer), then walks the tile up.
+        var map = RockEast(out var origin);
+        using var sim = MovementTests.New(map: map, delay: 20);
+        var look = MovementTests.Look.On(sim);
+        var unit = look.Units()[0].Id;
+        var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
+        var turn = new Position(origin.X, origin.Y + 1_000);
+        sim.Send(0, new MoveUnit(unit, goal));
+        MovementTests.Steps(sim, 30);
+        Assert.Equal(
+            (turn, Walking.Standing(turn) with { Goal = goal, Due = 41 }),
+            (look.Units()[0].At, look.Units()[0].Walk)
+        );
+        sim.Send(0, new MoveUnit(unit, origin));
+        sim.Step(); // tick 31
+
+        Assert.Equal(Walking.Standing(turn) with { Goal = origin, Due = 41 }, look.Units()[0].Walk);
+        MovementTests.Steps(sim, 9);
+        Assert.Equal((turn, 41L), (look.Units()[0].At, look.Units()[0].Walk.Due)); // tick 40: still waiting there
+        sim.Step(); // tick 41: the way to its new goal, the goal itself, and a tick up the column
+        Assert.Equal((origin, turn.Y - 125), (look.Units()[0].Walk.Next, look.Units()[0].At.Y));
+        MovementTests.Steps(sim, 7); // tick 48: a tile of 4,000 at 500 a tick
+        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Empty(look.Rejected);
+    }
+
     // A grass map with one tile of rock east of where unit 1 starts, which is `origin`: a line from there to a point
     // across the rock's row is refused, so a route east and down keeps its turn (decision 420's note).
     private static MessyMap RockEast(out Position origin)

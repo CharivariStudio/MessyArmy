@@ -1490,6 +1490,36 @@ public sealed partial class SaveFileTests : IDisposable
         Assert.Equal(SaveRefusal.HeaderCorrupt, SaveInfo.Read(path).Refusal);
     }
 
+    [Theory]
+    [InlineData(-1, 2, false)] // a player below 0, alone: nothing before it to be out of order with
+    [InlineData(0, 0, false)] // a next sequence number below 1, alone
+    [InlineData(5, 2, true)] // a player twice, after player 5
+    [InlineData(4, 2, true)] // a player out of order, after player 5
+    public void A_players_sequence_numbers_out_of_order_or_below_their_first_are_refused(
+        int player,
+        long next,
+        bool afterAnother
+    )
+    {
+        // #108: what the queue stamps with, players from 0, each once in order, their next number from 1.
+        using var sim = Beasts.New(Data);
+        _ = Bytes(sim);
+
+        var path = Forged(
+            InFolder("a.sav"),
+            "forged.sav",
+            header =>
+                header with
+                {
+                    Sequences = afterAnother
+                        ? [new SaveSequenceEntry(5, 3), new SaveSequenceEntry(player, next)]
+                        : [new SaveSequenceEntry(player, next)],
+                }
+        );
+
+        Assert.Equal(SaveRefusal.HeaderCorrupt, SaveInfo.Read(path).Refusal);
+    }
+
     [Fact]
     public void A_block_not_holding_what_the_rows_say_is_refused_before_decompressing()
     {
@@ -2780,7 +2810,7 @@ public sealed partial class SaveFileTests : IDisposable
 
         var dump = Dump(InFolder("a.sav"));
 
-        Assert.Contains("save format 2", dump, StringComparison.Ordinal);
+        Assert.Contains($"save format {SaveFormat.Version}", dump, StringComparison.Ordinal);
         Assert.Contains("tick 82", dump, StringComparison.Ordinal);
         Assert.Contains("column Loum::TestGame::Nest: 8 rows", dump, StringComparison.Ordinal);
         Assert.Contains("unit 1: Home=places.den Mate=none Eggs=", dump, StringComparison.Ordinal);
@@ -2803,7 +2833,7 @@ public sealed partial class SaveFileTests : IDisposable
         Assert.Contains("tick 5", info.ToString(), StringComparison.Ordinal);
         using var dump = new StringWriter();
         Assert.Equal(0, SaveCommand.Run(["dump", InFolder("a.sav")], dump, TextWriter.Null));
-        Assert.Contains("save format 2", dump.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"save format {SaveFormat.Version}", dump.ToString(), StringComparison.Ordinal);
         using var notInfo = new StringWriter();
         Assert.Equal(1, SaveCommand.Run(["info", InFolder("not.sav")], notInfo, TextWriter.Null));
         Assert.Contains("NotASave", notInfo.ToString(), StringComparison.Ordinal);

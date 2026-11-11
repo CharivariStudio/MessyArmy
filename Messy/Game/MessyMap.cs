@@ -26,6 +26,7 @@ public sealed class MessyMap
     public const int TileSize = 1000;
 
     private readonly byte[] _tiles; // row by row: tile (x, y) at y * Size + x, each a terrain's place
+    private readonly bool[] _crossable; // by kind of movement: whether it crosses some tile of the map (#108)
 
     /// <summary>
     /// A map of <paramref name="size"/> tiles a side, <paramref name="tiles"/> row by row, each a place in
@@ -39,12 +40,29 @@ public sealed class MessyMap
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, MaxSize);
         ArgumentNullException.ThrowIfNull(tiles);
         ArgumentOutOfRangeException.ThrowIfNotEqual(tiles.LongLength, (long)size * size, nameof(tiles));
+        var present = new bool[terrains.Count]; // which terrains the map has a tile of
         foreach (var tile in tiles)
+        {
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile, terrains.Count, nameof(tiles));
+            present[tile] = true;
+        }
         Terrains = terrains;
         Size = size;
         _tiles = tiles;
+        // Once, here: an order for a kind that crosses nothing is refused without a search of the whole map (#108).
+        _crossable = new bool[terrains.Moves.Count];
+        for (var moves = 0; moves < _crossable.Length; moves++)
+        {
+            for (var terrain = 0; terrain < present.Length; terrain++)
+                _crossable[moves] |= present[terrain] && terrains.Cost(moves, terrain) != 0;
+        }
     }
+
+    /// <summary>
+    /// True when the kind of movement at place <paramref name="moves"/> crosses some tile of the map: where an order
+    /// for a unit of it can lead, and a unit of it stand. False for a place that's no kind's.
+    /// </summary>
+    internal bool Crossable(int moves) => (uint)moves < (uint)_crossable.Length && _crossable[moves];
 
     /// <summary>Tiles a side.</summary>
     public int Size { get; }
@@ -164,7 +182,6 @@ public sealed class MessyMap
     /// <exception cref="InvalidOperationException">The map has fewer such tiles than units.</exception>
     internal Position[] Starts(int count, SimRandom random)
     {
-        var centre = Size / 2;
         var walkable = 0;
         for (var i = 0; i < _tiles.Length; i++)
         {
@@ -177,16 +194,12 @@ public sealed class MessyMap
                 $"The map has {walkable} walkable tiles for {count} units: make `map.size` bigger."
             );
         }
-        // Each walkable tile by its distance to the centre, then its place row by row: one key each, so the sort breaks every tie (D5).
         var keys = new long[walkable];
         var at = 0;
         for (var i = 0; i < _tiles.Length; i++)
         {
-            if (!AnyoneStands(i))
-                continue;
-            long dx = (i % Size) - centre,
-                dy = (i / Size) - centre;
-            keys[at++] = (((dx * dx) + (dy * dy)) * _tiles.Length) + i;
+            if (AnyoneStands(i))
+                keys[at++] = StartKey(i);
         }
         Array.Sort(keys);
         var near = (int)Math.Min(walkable, 2L * count);
@@ -197,11 +210,47 @@ public sealed class MessyMap
         }
         var starts = new Position[count];
         for (var i = 0; i < count; i++)
-        {
-            var tile = (int)(keys[i] % _tiles.Length);
-            starts[i] = Centre(tile % Size, tile / Size);
-        }
+            starts[i] = Centre(TileOfKey(keys[i]));
         return starts;
+    }
+
+    // A tile any unit can stand on, by its distance to the centre tile, then its place row by row: one key each, so a
+    // sort breaks every tie (D5), the nearest the centre first.
+    private long StartKey(int tile)
+    {
+        var centre = Size / 2;
+        long dx = (tile % Size) - centre,
+            dy = (tile / Size) - centre;
+        return (((dx * dx) + (dy * dy)) * _tiles.Length) + tile;
+    }
+
+    private int TileOfKey(long key) => (int)(key % _tiles.Length);
+
+    private Position Centre(int tile) => Centre(tile % Size, tile / Size);
+
+    /// <summary>
+    /// Where a mobile unit spawned in play is placed among (#108): the centres of the two tiles any unit can stand on
+    /// nearest the centre, by distance then row then column, as one starting unit's are drawn among
+    /// (<see cref="Starts"/>); one when the map has one such tile, none when it has none, where such a unit stays
+    /// nowhere. Found in one pass, no sort: a start sorts every such tile, once.
+    /// </summary>
+    internal Position[] SpawnPlaces()
+    {
+        long first = long.MaxValue,
+            second = long.MaxValue;
+        for (var i = 0; i < _tiles.Length; i++)
+        {
+            if (!AnyoneStands(i))
+                continue;
+            var key = StartKey(i);
+            if (key < first)
+                (first, second) = (key, first);
+            else if (key < second)
+                second = key;
+        }
+        return first == long.MaxValue ? []
+            : second == long.MaxValue ? [Centre(TileOfKey(first))]
+            : [Centre(TileOfKey(first)), Centre(TileOfKey(second))];
     }
 
     /// <summary>The centre point of tile <c>(x, y)</c>, in milli-tiles.</summary>
@@ -225,13 +274,16 @@ public sealed class MessyMap
 
     /// <summary>
     /// Where a unit moving by the kind at place <paramref name="moves"/>, sent to <paramref name="point"/>, goes
-    /// (decision 374, "Exact destinations"): the point itself on a tile of the map it can cross; anywhere else, the
-    /// nearest point of the nearest tile it can cross, by distance in tiles, ties to the lower row, then the lower
-    /// column. Null when it can cross no tile. The point may be off the map, where a load onto a smaller one leaves a
-    /// unit (<see cref="Walking.Repair"/>).
+    /// (decision 374, "Exact destinations"; decision 416's note, #108): the point itself on a tile of the map it can
+    /// cross; anywhere else, the nearest point of the tile it can cross whose nearest point is nearest the point, in
+    /// milli-tiles, ties to the lower row, then the lower column. So a click at x = 10.999 on a blocked tile 10 goes
+    /// to tile 11, a milli-tile away, not to tile 9. Null when it can cross no tile. The point may be off the map,
+    /// where a load onto a smaller one leaves a unit (<see cref="Walking.Repair"/>).
     /// </summary>
     internal Position? Reachable(int moves, Position point)
     {
+        if (!Crossable(moves))
+            return null; // nowhere to go, known at once: no search of the whole map for each order
         int x = TileAlong(point.X),
             y = TileAlong(point.Y);
         if (Holds(point) && Terrains.Cost(moves, _tiles[(y * Size) + x]) != 0)
@@ -240,12 +292,15 @@ public sealed class MessyMap
         // and every one is less than that and a side away.
         var outside = Math.Max(Math.Max(-x, x - (Size - 1)), Math.Max(-y, y - (Size - 1)));
         outside = Math.Max(0, outside);
-        // Ring by ring: a tile at ring r is at least r away, and at most r√2, so rings up to r√2 are searched before one is kept.
+        // Ring by ring round the point's tile: a tile at ring r is r tiles away along one axis at least, so its
+        // nearest point is r − 1 tiles and a milli-tile off at the least, and once that's past the best found, no
+        // later ring beats it.
         var best = -1;
         var bestDistance = long.MaxValue;
         for (var ring = Math.Max(1, outside); ring < Size + outside; ring++)
         {
-            if ((long)ring * ring > bestDistance)
+            var least = ((long)(ring - 1) * TileSize) + 1;
+            if (least * least > bestDistance)
                 break;
             for (var ty = Math.Max(0, y - ring); ty <= Math.Min(Size - 1, y + ring); ty++)
             {
@@ -253,37 +308,42 @@ public sealed class MessyMap
                 {
                     // The ring's top or bottom row, whole, as far as the map goes.
                     for (var tx = Math.Max(0, x - ring); tx <= Math.Min(Size - 1, x + ring); tx++)
-                        Nearer(moves, x, y, tx, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, tx, ty, ref best, ref bestDistance);
                 }
                 else
                 {
                     // Its other rows at its two ends only: inside was searched already.
                     if (x - ring >= 0 && x - ring < Size)
-                        Nearer(moves, x, y, x - ring, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, x - ring, ty, ref best, ref bestDistance);
                     if (x + ring >= 0 && x + ring < Size)
-                        Nearer(moves, x, y, x + ring, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, x + ring, ty, ref best, ref bestDistance);
                 }
             }
         }
-        if (best < 0)
-            return null;
-        int bx = best % Size,
-            by = best / Size;
+        return best < 0 ? null : NearestPoint(best, point);
+    }
+
+    // The point of tile `tile` nearest `point`: each coordinate held within the tile's milli-tiles.
+    private Position NearestPoint(int tile, Position point)
+    {
+        int x = tile % Size,
+            y = tile / Size;
         return new Position(
-            Math.Clamp(point.X, bx * TileSize, (bx * TileSize) + TileSize - 1),
-            Math.Clamp(point.Y, by * TileSize, (by * TileSize) + TileSize - 1)
+            Math.Clamp(point.X, x * TileSize, (x * TileSize) + TileSize - 1),
+            Math.Clamp(point.Y, y * TileSize, (y * TileSize) + TileSize - 1)
         );
     }
 
-    // Tile (tx, ty) of the map kept as the best when the kind at `moves` crosses it and it's nearer (x, y) than the
-    // best so far, or as near and before it row by row.
-    private void Nearer(int moves, int x, int y, int tx, int ty, ref int best, ref long bestDistance)
+    // Tile (tx, ty) of the map kept as the best when the kind at `moves` crosses it and its nearest point is nearer
+    // `point` than the best so far's, in milli-tiles, or as near and before it row by row.
+    private void Nearer(int moves, Position point, int tx, int ty, ref int best, ref long bestDistance)
     {
         var index = (ty * Size) + tx;
         if (Terrains.Cost(moves, _tiles[index]) == 0)
             return;
-        long dx = tx - x,
-            dy = ty - y;
+        var nearest = NearestPoint(index, point);
+        long dx = (long)nearest.X - point.X,
+            dy = (long)nearest.Y - point.Y;
         var distance = (dx * dx) + (dy * dy);
         if (distance < bestDistance || (distance == bestDistance && index < best))
         {

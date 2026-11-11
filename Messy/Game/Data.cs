@@ -172,14 +172,15 @@ public partial struct MobileData
     /// </summary>
     public string? Moves;
 
-    // Its position and its walk are placed by Messy's start (Mapping), its goal where it stands. Its kind of
-    // movement is one the terrains list, or `check` refused the data; were none to list it, its place is -1, a kind
-    // that crosses nothing and is never searched for.
+    // It's nowhere until placed: its position and its walk are placed by Messy's start (Mapping), or by the walk's
+    // first pass over a unit spawned in play (#108), its goal where it stands. Its kind of movement is one the
+    // terrains list, or `check` refused the data; were none to list it, its place is -1, a kind that crosses nothing
+    // and is never searched for.
     private static void Bake(in MobileData mobile, TraitBake bake)
     {
         var moves = MessyTerrains.KindIn(bake.Data, mobile.Moves ?? MessyTerrains.Walk);
         bake.Set(new Mobile { Speed = (int)mobile.Speed, Moves = moves });
-        bake.Set(new Position());
+        bake.Set(Position.Nowhere);
         bake.Set(new Walk());
     }
 }

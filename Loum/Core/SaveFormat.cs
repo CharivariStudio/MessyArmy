@@ -175,6 +175,13 @@ internal readonly record struct SaveStreamEntry(string System, ulong Block, uint
 /// <summary>An event reader by its system's type and its kind, and where it is (decision 162).</summary>
 internal readonly record struct SaveReaderEntry(string System, string Kind, long Seen);
 
+/// <summary>
+/// A player who sent a command, and the sequence number its next one gets (decision 414's note, #108): sim state, so a
+/// load stamps on from where the save left off, and a <see cref="CommandRejected"/> after it names what the run that
+/// never saved would. The commands waiting aren't saved.
+/// </summary>
+internal readonly record struct SaveSequenceEntry(int Player, long Next);
+
 /// <summary>An assembly of the build that wrote a save (decision 376).</summary>
 /// <param name="Assembly">Its name.</param>
 /// <param name="Version">Its informational version, which carries the commit.</param>
@@ -251,6 +258,9 @@ internal sealed record SaveHeader
 
     /// <summary>Where each event reader is.</summary>
     public required IReadOnlyList<SaveReaderEntry> Readers { get; init; }
+
+    /// <summary>Each player's next sequence number, by player (#108).</summary>
+    public required IReadOnlyList<SaveSequenceEntry> Sequences { get; init; }
 
     /// <summary>Each kind's events.</summary>
     public required IReadOnlyList<SaveEventEntry> Events { get; init; }
@@ -353,9 +363,9 @@ internal static class SaveFormat
 {
     /// <summary>
     /// The file format this build writes. Before a first release (decision 390) a file of another is simply refused:
-    /// 2 added what each template gave (decision 423).
+    /// 2 added what each template gave (decision 423); 3 the players' sequence numbers (decision 414's note, #108).
     /// </summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>What Blosc2 was told, as <c>loum_save.h</c> fixes it, named so it can change (decision 385).</summary>
     public const string Compression = "blosc2 zstd 1 bitshuffle";
@@ -433,10 +443,14 @@ internal static class SaveFormat
         return writer.ToArray();
     }
 
-    /// <summary>The streams', readers' and events' places, which the checksum covers (decision 384).</summary>
+    /// <summary>
+    /// The streams', readers' and events' places and the players' sequence numbers, which the checksum covers (decision
+    /// 384): two sims alike but for a sequence number would reject a command differently.
+    /// </summary>
     public static byte[] Places(
         IReadOnlyList<SaveStreamEntry> streams,
         IReadOnlyList<SaveReaderEntry> readers,
+        IReadOnlyList<SaveSequenceEntry> sequences,
         IReadOnlyList<SaveEventEntry> events
     )
     {
@@ -448,6 +462,11 @@ internal static class SaveFormat
         }
         foreach (var reader in readers)
             writer.I64(reader.Seen);
+        foreach (var sequence in sequences)
+        {
+            writer.I32(sequence.Player);
+            writer.I64(sequence.Next);
+        }
         foreach (var kind in events)
         {
             writer.I64(kind.First);
@@ -535,6 +554,14 @@ internal static class SaveFormat
                 w.String(r.System);
                 w.String(r.Kind);
                 w.I64(r.Seen);
+            }
+        );
+        w.List(
+            header.Sequences,
+            s =>
+            {
+                w.I32(s.Player);
+                w.I64(s.Next);
             }
         );
         w.List(
@@ -768,6 +795,17 @@ internal static class SaveFormat
         var readers = new SaveReaderEntry[r.Count((2 * sizeof(int)) + sizeof(long))];
         for (var i = 0; i < readers.Length; i++)
             readers[i] = new SaveReaderEntry(r.String(), r.String(), r.I64());
+        var sequences = new SaveSequenceEntry[r.Count(sizeof(int) + sizeof(long))];
+        for (var i = 0; i < sequences.Length; i++)
+        {
+            // A player from 0, each once, in order, as the queue's table is looked up by binary search and the checksum
+            // reads the list in order; its next sequence number from 1, what the queue stamps with.
+            var player = r.I32();
+            var next = r.I64();
+            if (player < 0 || next < 1 || (i > 0 && player <= sequences[i - 1].Player))
+                throw new SaveCorruptException($"Player {player}'s next sequence number {next}.");
+            sequences[i] = new SaveSequenceEntry(player, next);
+        }
         var events = new SaveEventEntry[r.Count(sizeof(int) + (3 * sizeof(long)) + sizeof(int))];
         for (var i = 0; i < events.Length; i++)
             events[i] = new SaveEventEntry(r.I32(), r.I64(), r.I64(), r.I64(), r.Blocks());
@@ -839,6 +877,7 @@ internal static class SaveFormat
             EventKinds = eventKinds,
             Streams = streams,
             Readers = readers,
+            Sequences = sequences,
             Events = events,
             Groups = groups,
             Templates = templates,

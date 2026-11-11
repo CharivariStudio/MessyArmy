@@ -450,10 +450,14 @@ public sealed class MovementTests
         Assert.Empty(look.Rejected); // replaced, not rejected
     }
 
-    [Fact]
-    public void A_points_rejections_come_as_the_orders_run_then_a_units_after_the_walks_pass()
+    // At 4 threads with 4 path workers too (#108): the walk's pass is one loop since m3b, never split over the
+    // workers, so its rejections come in the orders' order at any number of threads.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void A_points_rejections_come_as_the_orders_run_then_a_units_after_the_walks_pass(int threads)
     {
-        using var sim = New(map: Grid(64));
+        using var sim = New(threads: threads, map: Grid(64), workers: 4);
         var look = Look.On(sim);
         var on = new Position(1_000, 1_000);
         sim.Send(1, new MoveUnit(look.Units()[0].Id, new Position(64_000, 0))); // off the map, x past its edge
@@ -491,25 +495,40 @@ public sealed class MovementTests
         Grid(16, (x, y) => !open.AsValueEnumerable().Contains((x, y))).Reachable(ByFoot, point);
 
     [Fact]
-    public void A_point_on_a_blocked_tile_goes_to_the_nearest_walkable_one_ties_to_the_lower_row_then_column()
+    public void A_point_on_a_blocked_tile_goes_to_the_walkable_tile_nearest_the_point_ties_to_the_lower_row()
     {
+        // Decision 416's note (#108): measured from the point, in milli-tiles, to the nearest point of each tile.
         var click = new Position(10_500, 10_250);
 
         // Its own tile walkable: the point itself.
         Assert.Equal(click, Reached(click, (10, 10)));
-        // Nearest first: one tile away beats two, whatever their rows.
+        // Nearest first: (10, 11)'s nearest point, (10,500, 11,000), is 750 off, (10, 8)'s, (10,500, 8,999), 1,251.
         Assert.Equal(new Position(10_500, 11_000), Reached(click, (10, 11), (10, 8)));
-        // Tied, the lower row: (10, 9) above (9, 10) and (11, 10); the point the nearest of the tile.
+        // From the point, not the tile: (10, 9) is 251 off where (11, 10) is 500 and (9, 10) 501, a tile away all three.
         Assert.Equal(new Position(10_500, 9_999), Reached(click, (11, 10), (9, 10), (10, 9)));
-        // Tied in a row, the lower column.
-        Assert.Equal(new Position(9_999, 10_250), Reached(click, (11, 10), (9, 10)));
-        // A diagonal (2 away squared) loses to a straight one (1).
+        // A click at x = 10.999 on blocked tile 10 goes to tile 11, a milli-tile away, not to tile 9, 1,000 away.
+        var edge = new Position(10_999, 10_250);
+        Assert.Equal(new Position(11_000, 10_250), Reached(edge, (9, 10), (11, 10)));
+        Assert.Equal(new Position(9_999, 10_250), Reached(edge, (9, 10)));
+        // Tied exactly, from a tile's centre, (11, 10) and (10, 11) both 500 off: the lower row, then the lower column.
+        var centre = new Position(10_500, 10_500);
+        Assert.Equal(new Position(11_000, 10_500), Reached(centre, (10, 11), (11, 10)));
+        // A diagonal, (9, 9) at (501, 251) off, loses to a straight one, (11, 10) at 500.
         Assert.Equal(new Position(11_000, 10_250), Reached(click, (9, 9), (11, 10)));
-        // Rings past the first: (13, 10) is 9 away squared, (12, 13) 13: the nearest though found in a later ring.
+        // Rings past the first: (13, 10) is 2,500 off, (12, 13) 3,132: the nearest though found in a later ring.
         Assert.Equal(new Position(13_000, 10_250), Reached(click, (12, 13), (13, 10)));
         // No tile it can cross: nowhere to go, and a kind that isn't one crosses none.
         Assert.Null(Reached(click));
         Assert.Null(Grid(16).Reachable(ByFoot + 1, click));
+    }
+
+    [Fact]
+    public void A_point_off_the_map_goes_to_the_tile_of_the_map_nearest_it()
+    {
+        // Where a load onto a smaller map leaves a unit (Walking.Repair): past the map's right edge and above its top.
+        Assert.Equal(new Position(15_999, 3_250), Reached(new Position(20_500, 3_250), (15, 3), (15, 7)));
+        Assert.Equal(new Position(2_500, 0), Reached(new Position(2_500, -4_000), (2, 0), (3, 0)));
+        Assert.Equal(new Position(3_000, 0), Reached(new Position(2_999, -4_000), (2, 1), (3, 0)));
     }
 
     [Fact]
@@ -520,8 +539,113 @@ public sealed class MovementTests
         sim.Send(0, new MoveUnit(look.Units()[0].Id, new Position(40_700, 32_500)));
         sim.Step();
 
-        // (40, 31), (39, 32), (41, 32), (40, 33) are tied: the lower row, (40, 31), its nearest point.
-        Assert.Equal(new Position(40_700, 31_999), look.Units()[0].Walk.Goal);
+        // (41, 32)'s nearest point is 300 off, (40, 33)'s 500, (40, 31)'s 501 and (39, 32)'s 701: the first.
+        Assert.Equal(new Position(41_000, 32_500), look.Units()[0].Walk.Goal);
+    }
+
+    [Fact]
+    public void An_order_for_a_unit_that_has_died_is_rejected_as_no_such_unit()
+    {
+        using var sim = New(map: Grid(64));
+        var look = Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        var other = look.Units()[1].Id;
+        sim.Step();
+        SimUnits.Delete(sim, unit);
+        sim.Send(0, new MoveUnit(unit, origin with { X = origin.X + 1_000 }));
+        sim.Send(0, new MoveUnit(other, origin));
+        sim.Step();
+
+        Assert.Equal([new CommandRejected(0, 1, (int)MoveRefusal.NoSuchUnit)], look.Rejected);
+        Assert.Equal(5, look.Units().Length);
+        Assert.Equal(origin, look.Units()[0].Walk.Goal); // the living unit's order, given
+    }
+
+    [Fact]
+    public void A_unit_sent_to_where_it_stands_stays_standing_and_nothing_is_rejected()
+    {
+        using var sim = New(map: Grid(64));
+        var look = Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        sim.Send(0, new MoveUnit(unit, origin));
+        Steps(sim, Delay + 2);
+
+        Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Empty(look.Rejected);
+    }
+
+    [Fact]
+    public void A_move_of_one_milli_tile_arrives_on_the_tick_its_first_waypoint_comes()
+    {
+        // The goal's tile is the unit's own: the answer is the goal itself, and the step to it, 4 effort, is walked
+        // within the tick it comes.
+        var ticks = TicksTo(static p => p with { X = p.X + 1 }, threads: 1, out var arrived, out var start);
+
+        Assert.Equal(Delay + 1, ticks);
+        Assert.Equal(start with { X = start.X + 1 }, arrived);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void A_mobile_unit_spawned_in_play_is_placed_on_its_first_tick_as_a_starting_unit_is(int threads)
+    {
+        // #108: nowhere until the walk's pass places it, on one of the two tiles any unit can stand on nearest the
+        // centre, drawn by its id and the tick, so the same at any number of threads. Three ticks in, so a tick
+        // before the spawn is no first tick.
+        using var sim = New(out var map, threads: threads);
+        var look = Look.On(sim);
+        Steps(sim, 3);
+        var spawned = SimUnits.Spawn(sim, Data.Id(Units.Goblin));
+        var before = look.Units().AsValueEnumerable().First(u => u.Id == spawned);
+        Assert.Equal((Position.Nowhere, new Walk()), (before.At, before.Walk));
+        sim.Step();
+
+        var (_, at, walk) = look.Units().AsValueEnumerable().First(u => u.Id == spawned);
+        var places = map.SpawnPlaces();
+        Assert.Equal(2, places.Length);
+        Assert.Contains(at, places);
+        Assert.Equal(Walking.Standing(at), walk);
+        Assert.Equal(7, look.Units().Length);
+        using var other = New(threads: threads == 1 ? 4 : 1);
+        var otherLook = Look.On(other);
+        Steps(other, 3);
+        Assert.Equal(spawned, SimUnits.Spawn(other, Data.Id(Units.Goblin)));
+        other.Step();
+        Assert.Equal(at, otherLook.Units().AsValueEnumerable().First(u => u.Id == spawned).At);
+    }
+
+    [Fact]
+    public void A_unit_spawned_in_play_and_ordered_before_its_first_tick_walks_from_where_it_was_placed()
+    {
+        using var sim = New(out var map);
+        var look = Look.On(sim);
+        Steps(sim, 3);
+        var spawned = SimUnits.Spawn(sim, Data.Id(Units.Goblin));
+        var goal = Reachable(map, new PathReference(map.Size, map.Size, map.Costs(ByFoot)), map.SpawnPlaces()[0], 5, 6);
+        sim.Send(0, new MoveUnit(spawned, goal));
+        sim.Step();
+
+        var placed = look.Units().AsValueEnumerable().First(u => u.Id == spawned);
+        Assert.Contains(placed.At, map.SpawnPlaces());
+        Assert.Equal((goal, placed.At, 4 + Delay), (placed.Walk.Goal, placed.Walk.Next, (int)placed.Walk.Due));
+        Assert.Empty(look.Rejected);
+        Steps(sim, 2_000);
+        Assert.Equal(goal, look.Units().AsValueEnumerable().First(u => u.Id == spawned).At);
+    }
+
+    [Fact]
+    public void The_two_tiles_a_unit_spawned_in_play_is_placed_among_are_the_nearest_the_centre_any_unit_stands_on()
+    {
+        // On an 8-tile map the centre tile is (4, 4): with it rock, (3, 4) and (4, 3) are a tile off, the lower row
+        // and the lower column first; with the whole map rock there's nowhere, and with one tile, one place.
+        Assert.Equal(
+            [MessyMap.Centre(4, 3), MessyMap.Centre(3, 4)],
+            Grid(8, static (x, y) => (x, y) == (4, 4)).SpawnPlaces()
+        );
+        Assert.Equal([MessyMap.Centre(4, 4), MessyMap.Centre(4, 3)], Grid(8).SpawnPlaces());
+        Assert.Empty(Grid(8, static (_, _) => true).SpawnPlaces());
+        Assert.Equal([MessyMap.Centre(1, 7)], Grid(8, static (x, y) => (x, y) != (1, 7)).SpawnPlaces());
     }
 
     // A tile's place row by row, as the path grid and the reference name it.

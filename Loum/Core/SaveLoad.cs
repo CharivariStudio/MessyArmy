@@ -305,6 +305,7 @@ public sealed partial class Sim
                 return new SimLoad(SaveRefusal.BlockCorrupt);
             }
             _world.RestoreSpawned(state.Spawned); // decision 386: the units the load spawned aren't new to anything
+            _commands.Restore(file.Header.Sequences); // #108: the next command stamped as the saving run's would be
             if (builds is not null)
             {
                 // Decision 386: what `while`s hold may have changed, so the first evaluation visits every unit. A stat

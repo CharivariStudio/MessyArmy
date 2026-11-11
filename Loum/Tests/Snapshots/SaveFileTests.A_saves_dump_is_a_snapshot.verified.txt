@@ -1,4 +1,4 @@
-﻿save format 2
+﻿save format 3
 content hash 960a4214f0efe122
 data version 0
 mods none
@@ -246,6 +246,7 @@ readers 6
   Loum.TestGame.Nesting of Loum::Core::ZoneChanged: seen 6
   Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 4
   Loum.TestGame.Hatchery of Loum::TestGame::Hatched: seen 4
+sequences 0
 groups 7
   unit of prefab beasts.cub: 3 rows
     Loum::Scope::clan of companion clans.wolves

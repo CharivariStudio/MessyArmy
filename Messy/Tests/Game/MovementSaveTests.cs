@@ -126,10 +126,11 @@ public sealed class MovementSaveTests
         var (ticks, at) = UntilStill(loaded, look);
         Assert.Equal((1, saved), (ticks, at)); // it stands on the first tick
 
-        // An order to a point of the map: no route from where it stands.
+        // An order to a point of the map: no route from where it stands. Its sequence number counts on from the
+        // save's, the saving run having sent one (#108).
         loaded.Send(0, new MoveUnit(unit, new Position(8_500, 8_500)));
         loaded.Step();
-        Assert.Equal([new CommandRejected(0, 1, (int)MoveRefusal.Unreachable)], look.Rejected);
+        Assert.Equal([new CommandRejected(0, 2, (int)MoveRefusal.Unreachable)], look.Rejected);
         Assert.Equal(saved, look.Units()[0].At);
     }
 
@@ -589,9 +590,9 @@ public sealed class MovementSaveTests
                 using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
                 var after = MovementTests.Look.On(loaded).Units();
 
-                // To the nearest grass, the tile above, (x, y - 1), tied with three others and the lower row: the
-                // point's nearest there. One unit, said once.
-                var to = new Position(onDirt.X, (dirt.Y * 1000) - 1);
+                // To the nearest grass by the point (decision 416's note, #108): the tile east, (x + 1, y), 300 off,
+                // where the one above is 401; the point's nearest there. One unit, said once.
+                var to = new Position((dirt.X * 1000) + 1000, onDirt.Y);
                 Assert.Equal((to, Walking.Standing(to)), (after[0].At, after[0].Walk));
                 Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
                 Assert.Equal(before[1..], after[1..]);
@@ -1091,7 +1092,8 @@ public sealed class MovementSaveTests
                 loaded.Step();
                 var refused = Assert.Single(after.Rejected);
                 Assert.Equal((int)MoveRefusal.NoWalkableTile, refused.Reason);
-                Assert.Equal(walker.Id, units[(int)refused.Sequence - 1].Id);
+                // Its sequence number counts on from the save's two (#108): the loaded run's first is 3.
+                Assert.Equal(walker.Id, units[(int)refused.Sequence - 3].Id);
             }
         );
     }

@@ -92,14 +92,17 @@ internal sealed class CommandKind<T>(ICommandHandler<T> handler) : ICommandKind
 /// <summary>
 /// The sim's command queue (decisions 374 and 414): what <see cref="Sim.Send{T}"/> stamps for the next tick, run first in
 /// it in (tick, player, sequence) order, each by its kind's handler. It's the one thing that allocates when used: it grows
-/// once, as a stream does, and a tick with no command touches nothing. No save holds it yet (decision 414 comes later): a
-/// command sent and not yet run, and each player's next sequence number, are lost by a save.
+/// once, as a stream does, and a tick with no command touches nothing. Each player's next sequence number is sim state,
+/// which a save holds (<see cref="SaveSequenceEntry"/>, #108), so a loaded sim stamps on from where the save left off and
+/// a <see cref="CommandRejected"/> after it names what the run that never saved would; a command sent and not yet run
+/// isn't saved (decision 414's log comes later).
 /// </summary>
 internal sealed class CommandQueue
 {
     private readonly Dictionary<Type, ICommandKind> _kinds = []; // looked up only (D2)
     private readonly List<(Type Type, ICommandKind Kind)> _all = []; // the same, in the order their handlers came
-    private readonly Dictionary<int, long> _sequences = []; // each player's last sequence number; looked up only (D2)
+    private (int Player, long Next)[] _next = new (int, long)[4]; // each player's next sequence number, by player
+    private int _players;
     private (int Player, long Sequence, ICommandKind Kind, int Index)[] _waiting = new (int, long, ICommandKind, int)[
         16
     ];
@@ -146,13 +149,64 @@ internal sealed class CommandQueue
                 $"No system handles {typeof(T).Name}: a game's system says it does in its constructor, setup.Handle<{typeof(T).Name}>(this)."
             );
         }
-        var sequence = _sequences.GetValueOrDefault(player) + 1;
-        _sequences[player] = sequence;
+        var sequence = Take(player);
         var index = ((CommandKind<T>)kind).Add(command);
         if (_count == _waiting.Length)
             Array.Resize(ref _waiting, _waiting.Length * 2);
         _waiting[_count++] = (player, sequence, kind, index);
         return new CommandStamp(tick, player, sequence);
+    }
+
+    // The player's next sequence number, taken: from 1, a player new to the queue put in its place among the others.
+    private long Take(int player)
+    {
+        var at = PlaceOf(player);
+        if (at < _players && _next[at].Player == player)
+            return _next[at].Next++;
+        if (_players == _next.Length)
+            Array.Resize(ref _next, _next.Length * 2);
+        Array.Copy(_next, at, _next, at + 1, _players - at);
+        _next[at] = (player, 2);
+        _players++;
+        return 1;
+    }
+
+    // Where `player` is among the players, or would be: the first place whose player isn't below it.
+    private int PlaceOf(int player)
+    {
+        int low = 0,
+            high = _players;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (_next[middle].Player < player)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
+    }
+
+    /// <summary>Each player who sent a command and the sequence number its next one gets, by player: what a save holds (#108).</summary>
+    public SaveSequenceEntry[] Sequences()
+    {
+        var sequences = new SaveSequenceEntry[_players];
+        for (var i = 0; i < _players; i++)
+            sequences[i] = new SaveSequenceEntry(_next[i].Player, _next[i].Next);
+        return sequences;
+    }
+
+    /// <summary>
+    /// Gives back what a save holds of <see cref="Sequences"/>, replacing the queue's: on a load, before any command is
+    /// sent. The file's reader checked the list: players from 0, each once, in order, each next number from 1.
+    /// </summary>
+    public void Restore(IReadOnlyList<SaveSequenceEntry> sequences)
+    {
+        if (_next.Length < sequences.Count)
+            _next = new (int, long)[sequences.Count];
+        for (var i = 0; i < sequences.Count; i++)
+            _next[i] = (sequences[i].Player, sequences[i].Next);
+        _players = sequences.Count;
     }
 
     /// <summary>

@@ -11,7 +11,16 @@ namespace Messy.Game;
 /// <param name="X">Milli-tiles along the map's x.</param>
 /// <param name="Y">Milli-tiles along the map's y.</param>
 [State]
-public record struct Position(int X, int Y);
+public record struct Position(int X, int Y)
+{
+    /// <summary>
+    /// Where a <c>mobile</c> unit is before it's placed (#108): off every map, so never where a placed unit stands.
+    /// Messy's start places the units it begins with (decision 412); the walk's pass places one spawned in play on its
+    /// first tick, as a starting unit is placed, on one of the two tiles any unit can stand on nearest the centre, drawn
+    /// by its id and the tick; on a map with no such tile it stays here, and its orders are refused.
+    /// </summary>
+    public static Position Nowhere => new(-1, -1);
+}
 
 /// <summary>
 /// Where a unit walks (decision 416): its goal, and its next waypoint, the furthest turn of the cheapest route there
@@ -280,15 +289,21 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     /// <summary>The most turns an answer carries, what a route is pulled across at most before the unit asks again.</summary>
     internal const int MostTurns = PathSearches.MostTurns;
 
+    private static readonly DrawPurpose Placing = DrawPurpose.Of("place"); // decision 418: which tile a unit spawned in play takes
+
     private readonly MessyMap _map;
     private readonly WalkerQuery _walkers;
     private readonly StillQuery _still;
     private readonly CommandRejections _rejections;
     private readonly PathSearches _searches; // decision 415: Loum's path workers, asked on one tick and taken on a later one
+    private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
 
     [NotSimState("fixed at setup: a path grid per kind of movement in use, made from the map")]
     private readonly PathGrid?[] _grids;
+
+    [NotSimState("fixed at setup: the tiles a unit spawned in play is placed among, from the map")]
+    private readonly Position[] _spawnPlaces;
 
     private readonly bool _walkable; // whether any kind of movement in use crosses any tile of the map
 
@@ -319,15 +334,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _still = StillQuery.Build(setup.World);
         _rejections = setup.Rejections();
         _searches = setup.PathSearches();
+        _random = setup.Random;
+        _spawnPlaces = map.SpawnPlaces();
         // Decision 425: one grid per kind of movement some unit moves by, each a copy of what the map costs it.
         _grids = new PathGrid?[map.Terrains.Moves.Count];
         for (var moves = 0; moves < _grids.Length; moves++)
         {
             if (!map.Terrains.Used(moves))
                 continue;
-            var costs = map.Costs(moves);
-            _grids[moves] = setup.PathGrid(map.Size, map.Size, costs);
-            _walkable |= costs.AsSpan().IndexOfAnyExcept((byte)0) >= 0;
+            _grids[moves] = setup.PathGrid(map.Size, map.Size, map.Costs(moves));
+            _walkable |= map.Crossable(moves);
         }
         setup.Handle(this);
     }
@@ -378,6 +394,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             var mobiles = chunk.Mobile;
             for (var row = 0; row < positions.Length; row++)
             {
+                // A unit spawned in play, nowhere yet, placed first (#108): its order, if any, then goes from there.
+                if (positions[row] == Position.Nowhere)
+                    Place(units[row], tick, ref positions[row], ref walks[row]);
                 // Its tick walked first, an answer due now taken with it; then its order, which changes where it goes
                 // from the end of the step it's then on, and nothing of this tick. So an order doesn't void an answer
                 // that came this very tick: a unit ordered again every `_delay` ticks still moves.
@@ -388,8 +407,20 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         }
         if (_count == 0)
             return;
-        RejectRefused();
+        RejectRefused(byUnit);
         _count = 0;
+    }
+
+    // A unit spawned in play placed as a starting unit is (decision 412, #108): on the centre of one of the two tiles
+    // any unit can stand on nearest the map's centre, drawn by its id and the tick, so the same wherever its row is
+    // and after a load; standing there. On a map with no such tile it stays nowhere, its orders refused.
+    private void Place(SimId unit, in Tick tick, ref Position position, ref Walk walk)
+    {
+        if (_spawnPlaces.Length == 0)
+            return;
+        var draw = _random.For(unit, tick, Placing);
+        position = _spawnPlaces[draw.Next(_spawnPlaces.Length)];
+        walk = Standing(position);
     }
 
     // What the units have in flight handed to the path workers, on a sim's first tick: after a load, each search a
@@ -902,6 +933,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             {
                 var at = positions[row];
                 var moves = mobiles[row].Moves;
+                if (at == Position.Nowhere)
+                    continue; // spawned in play and not yet placed: the walk's pass places it on its first tick (#108)
                 if (_map.Holds(at) && _map.Cost(moves, at) != 0)
                 {
                     Reroute(at, ref walks[row], moves);
@@ -1002,30 +1035,59 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     // The tick's orders that changed nothing, each rejected in the order it ran: one its unit's pass refused, for
     // that; one no unit took, for a unit that isn't mobile, or none with the id. They come after the tick's
     // rejections of a point, published as each order ran, before any system.
-    private void RejectRefused()
+    private void RejectRefused(ReadOnlySpan<(long Unit, int Order)> byUnit)
     {
+        var pending = 0;
+        for (var i = 0; i < _count; i++)
+        {
+            if (_orders[i].Outcome == Pending)
+                pending++;
+        }
+        if (pending > 0)
+            MarkStill(byUnit);
         for (var i = 0; i < _count; i++)
         {
             var outcome = _orders[i].Outcome;
             if (outcome == Taken)
                 continue;
             if (outcome == Pending)
-                outcome = (int)(IsStill(_orders[i].Unit) ? MoveRefusal.NotMobile : MoveRefusal.NoSuchUnit);
+                outcome = (int)MoveRefusal.NoSuchUnit;
             _rejections.Reject(_orders[i].Stamp, outcome);
         }
     }
 
-    // True when `unit` is a living unit that isn't mobile.
-    private bool IsStill(SimId unit)
+    // The orders no living mobile unit took whose unit is a living one that isn't mobile, marked `NotMobile`: one pass
+    // over those units for the whole tick (#108), each looked up among the tick's orders, where each such order once
+    // scanned them all. No unit index exists (decision 374's note).
+    private void MarkStill(ReadOnlySpan<(long Unit, int Order)> byUnit)
     {
         foreach (var chunk in _still)
         {
             foreach (var id in chunk.SimId)
             {
-                if (id == unit)
-                    return true;
+                for (var i = FirstOf(byUnit, id.Value); i < byUnit.Length && byUnit[i].Unit == id.Value; i++)
+                {
+                    ref var order = ref _orders[byUnit[i].Order];
+                    if (order.Outcome == Pending)
+                        order.Outcome = (int)MoveRefusal.NotMobile;
+                }
             }
         }
-        return false;
+    }
+
+    // The first place among `byUnit`, sorted by unit, whose unit isn't below `unit`: where its orders start, if any.
+    private static int FirstOf(ReadOnlySpan<(long Unit, int Order)> byUnit, long unit)
+    {
+        int low = 0,
+            high = byUnit.Length;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            if (byUnit[middle].Unit < unit)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
     }
 }

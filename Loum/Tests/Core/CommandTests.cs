@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.TestGame;
 using Loum.Tests.Support;
+using Loum.TestSupport;
 
 namespace Loum.Tests.Core;
 
@@ -138,6 +139,105 @@ public sealed class CommandTests
         sim.Step();
 
         Assert.Equal([new CommandRejected(0, 1, 3), new CommandRejected(1, 2, 7)], rejected!.Seen); // !: Watch ran the factory
+    }
+
+    // A watcher that sends a command from inside a tick, once: what the sim refuses (decision 374: between two ticks).
+    private sealed class SendingWithin(Sim sim) : IWatcher
+    {
+        private bool _sent;
+
+        public void Watch(in Tick tick)
+        {
+            if (_sent)
+                return;
+            _sent = true;
+            sim.Send(0, new Poke(9));
+        }
+    }
+
+    [Fact]
+    public void A_send_from_a_watcher_during_a_tick_is_refused_and_the_tick_stays_whole()
+    {
+        using var sim = New(out var poking);
+        sim.Watch(setup => new SendingWithin(sim));
+
+        var error = Assert.Throws<InvalidOperationException>(sim.Step);
+
+        Assert.StartsWith("The sim is busy", error.Message);
+        sim.Step(); // the tick ran whole, the error being the watcher's own: the sim goes on
+        Assert.Equal(["1: run", "2: run"], poking.Seen);
+        Assert.Equal(new CommandStamp(3, 0, 1), sim.Send(0, new Poke(1))); // nothing was stamped from within
+    }
+
+    private static void AddPoking(Sim sim) => sim.Add(setup => new Poking(setup));
+
+    // `sim` saved to a file in `folder` and that file loaded, strictly, with a Poking of its own.
+    private static Sim Loaded(Sim sim, DirectoryInfo folder)
+    {
+        var path = Path.Combine(folder.FullName, "a.sav");
+        using (var capture = sim.Capture())
+            capture.WriteAsync(path).GetAwaiter().GetResult(); // on the sim's thread, as an await wouldn't be
+        var load = Sim.Load(path, Data, SaveCheck.Strict, AddPoking, threads: 1);
+        return load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+    }
+
+    [Fact]
+    public void A_command_sent_after_a_load_gets_the_sequence_the_run_that_never_saved_gives()
+    {
+        // #108: each player's next sequence number is sim state, so a load stamps on from where the save left off, a
+        // command waiting at the save counted though not saved (decision 414), and a player new to it starts at 1.
+        var folder = Directory.CreateTempSubdirectory("loum-sequences-");
+        try
+        {
+            using var played = New(out _);
+            played.Send(0, new Poke(1));
+            played.Send(0, new Poke(2));
+            played.Send(3, new Poke(3));
+            played.Step();
+            played.Send(0, new Poke(4));
+            using var loaded = Loaded(played, folder);
+
+            Assert.Equal(played.Checksum(), loaded.Checksum());
+            Assert.Equal(new CommandStamp(2, 0, 4), played.Send(0, new Poke(5)));
+            Assert.Equal(new CommandStamp(2, 0, 4), loaded.Send(0, new Poke(5)));
+            Assert.Equal(new CommandStamp(2, 3, 2), loaded.Send(3, new Poke(6)));
+            Assert.Equal(new CommandStamp(2, 7, 1), loaded.Send(7, new Poke(7)));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_command_rejected_after_a_save_and_a_round_trip_names_the_sequence_the_run_that_never_saved_does()
+    {
+        var folder = Directory.CreateTempSubdirectory("loum-sequences-");
+        try
+        {
+            using var played = New(out _);
+            played.Send(1, new Poke(5));
+            played.Send(1, new Poke(-7));
+            played.Step();
+            Assert.Empty(SaveKit.RoundTrip(played, Data, AddPoking)); // the sequence numbers survive the file as it is
+            using var loaded = Loaded(played, folder);
+            Rejected? playedRejected = null,
+                loadedRejected = null;
+            played.Watch(setup => playedRejected = new Rejected(setup));
+            loaded.Watch(setup => loadedRejected = new Rejected(setup));
+            played.Send(1, new Poke(-3));
+            loaded.Send(1, new Poke(-3));
+            played.Step();
+            loaded.Step();
+
+            Assert.Equal([new CommandRejected(1, 3, 3)], loadedRejected!.Seen); // !: Watch ran the factory
+            Assert.Equal(playedRejected!.Seen, loadedRejected.Seen); // !: the same
+            Assert.Equal(played.Checksum(), loaded.Checksum());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     [Fact]

@@ -6276,6 +6276,22 @@ back into C# everywhere.
   A, nothing at all, where a rebuild that differs goes unseen until a route diverges; B, the tables in the save, 24
   to 27 MB a kind on 2048² for a load a second faster, a second source of truth to keep in step with the map and a
   table format to version.
+- **The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
+  #129). `loum_map`, made from the map's width and height, its kinds, a cost a tile per kind, the footprints, and
+  how many searches run at once, which reserves every search's state and per-piece grid state so a search allocates
+  nothing (decision 415); the footprints are kept once, the tables per kind. Positions cross as milli-tiles, two
+  `int32`, the kernel flooring to its leaf, a tile or a 4×4 sub-tile, never a tile index. Its calls, each a
+  `loum_status`: `loum_map_edit`, the tiles touched with their costs and footprints, every kind rebuilt inside,
+  allowed only between ticks while no search runs, which the sim's thread enforces; `loum_map_way_on`, decision
+  415's answer, the next turns of the leg realised inside the piece then the portal sides; `loum_map_reaches`, a
+  label compare, no search; `loum_map_haul_sources` and `loum_map_haul_at`, a named field per set of sources, its
+  owner and distance at a position, updated in place when the sources change; `loum_map_tables_hash`, decision
+  428's checksum; `loum_map_free`. In C#, `PathGrid` becomes `Loum.Core.Map` with those methods on `Position`,
+  `PathSearches` keyed by map and kind, `Movement.cs` without tile-index conversions. `loum_path` and `PathGrid`
+  go when the kernel lands: JPSW wins only on grids of one cost (hierarchy-lab round 2), which Messy's maps aren't;
+  a JPS inside a piece, if decision 431 picks it, is a function of the kernel, not a second ABI. Set aside: B, a
+  handle per map and kind as today, the footprints copied per kind and C# keeping the handles in step on every
+  edit; C, the kernel owning the map's terrain and footprints, sim state on the native side of the boundary.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

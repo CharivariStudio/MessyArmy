@@ -6342,6 +6342,21 @@ back into C# everywhere.
   its step's end and its next ask finds no route; the hauling fields update in place from the portal edges the
   edit changed, as for a source added or removed, a full tree (9 to 28 ms on 2048²) the fallback if the profile
   says the update costs more than it saves.
+- **JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
+  2026-11-12, decision 433; it amends decision 429, whose `loum_path` and `PathGrid` stay). Both answer the same
+  `Loum.Core.Map` calls, so no game code knows which did; `--search jpsw` on the CLI and in the presenter's dev
+  builds picks JPSW, the kernel being the default, so the two are watched side by side on the same map, the same
+  orders and F2's overlay. JPSW gets no new feature: it routes on the tile grid as today, a tile a footprint
+  touches blocked whole where the kernel's leaves thread between the trunks (what the lab did to compare them);
+  its grid is immutable, so under the switch a map edit makes a new one, seconds on 2048², slow and right;
+  reachability under it is a search, as `Reaches` today; the hauling field is the kernel's, so under the switch
+  the hauling system asks a search per hauler. Each search is a pure function of its map, so decision 415 holds
+  under either; the checksum runs (decision 384) compare a build against itself under the default only. What the
+  switch compares is routes, their time and their memory on the same orders, the lab's claim (round 2: the kernel
+  1.6 to 3.1× faster at the median on Messy's maps, JPSW 1.5 to 3× faster on grids of one cost, the kernel 100×
+  lighter allocated), never the features JPSW never had. Set aside: B, JPSW kept only as a `path compare` command
+  running both on the same pairs, numbers without the game; C, JPSW retired, decision 429's first wording, since
+  the work in it is good and the comparison is what makes the kernel's numbers the game's.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

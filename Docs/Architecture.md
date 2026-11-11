@@ -6292,6 +6292,22 @@ back into C# everywhere.
   a JPS inside a piece, if decision 431 picks it, is a function of the kernel, not a second ABI. Set aside: B, a
   handle per map and kind as today, the footprints copied per kind and C# keeping the handles in step on every
   edit; C, the kernel owning the map's terrain and footprints, sim state on the native side of the boundary.
+- **The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
+  play** (decided 2026-11-12, decision 430; #129). Decision 428's hash demands it: the same tables on every
+  platform, with any thread count and after any sequence of edits. The rules: integer only, Messy's pricing (1000
+  straight, 707 diagonal) and an integer octile bound, no float in a table or a search; fixed tie orders, Kruskal
+  taking equal weights by position, the clique reduction walking sides by position, pieces and portals numbered by
+  their lowest leaf position, never by discovery; parallel by storage tile, each tile's local hierarchy built on
+  its own, the border trees and the piece union-find merged in tile order on one thread or a fixed reduction tree;
+  an edit's tables equal to a fresh build's of the edited map, byte for byte (the lab's validation); the search
+  breaking ties by node number, so a route is the same whichever thread ran it and whatever is memoised; the
+  hauling field giving a tie to the lower-numbered source; the hash a fixed 64-bit function implemented in the
+  kernel, never the platform's. Enforced three ways: the native tests build the lab's maps fresh and through every
+  edit sequence and compare hashes; CI's checksum runs (decision 384) compare the tables hash across its builds
+  too; and a Dev build, under `--dev` or `--watch`, runs a fresh build on a path worker after each edit tick and
+  compares, a warning naming the tile on a mismatch, nothing in Release. Set aside: tests and CI alone, which miss
+  the edit sequences a real game makes, where the lab found its bugs; the check in play alone, which only runs
+  when someone runs Dev.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

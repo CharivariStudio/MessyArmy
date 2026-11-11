@@ -572,6 +572,7 @@ public sealed partial class SaveFileTests
             systems ?? (static sim => Beasts.AddSystems(sim, Data)),
             threads: 0,
             Workers.DefaultRowsPerWorker,
+            Sim.DefaultPathWorkers,
             memory
         );
 

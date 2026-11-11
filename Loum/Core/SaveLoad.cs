@@ -130,7 +130,32 @@ public sealed partial class Sim
         Action<Sim> addSystems,
         int threads,
         int rowsPerWorker
-    ) => Load(path, data, check, addSystems, threads, rowsPerWorker, memory: null);
+    ) => Load(path, data, check, addSystems, threads, rowsPerWorker, DefaultPathWorkers);
+
+    /// <summary>
+    /// A load as <see cref="Load(string, GameData, SaveCheck, Action{Sim}, int, int)"/> makes it, with
+    /// <paramref name="pathWorkers"/> path workers, as <see cref="Sim(ulong, GameData, SimStart, int, int, int)"/>
+    /// takes them (decision 415): a save doesn't keep it.
+    /// </summary>
+    /// <param name="path">The save's file.</param>
+    /// <param name="data">The checked data, the same the save was played on.</param>
+    /// <param name="check">How closely the save must match: <see cref="SaveCheck.Strict"/>.</param>
+    /// <param name="addSystems">Adds the game's systems, in the order a new game adds them.</param>
+    /// <param name="threads">Threads Loum's passes split over: a save doesn't keep it.</param>
+    /// <param name="rowsPerWorker">The fewest rows a worker gets, 1 or more.</param>
+    /// <param name="pathWorkers">Path workers, 0 to <see cref="MostPathWorkers"/>.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> or <paramref name="pathWorkers"/> is out of range, <paramref name="rowsPerWorker"/> below 1, or <paramref name="check"/> isn't one of <see cref="SaveCheck"/>'s.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="addSystems"/> stepped the sim; or what it throws, the sim disposed.</exception>
+    public static SimLoad Load(
+        string path,
+        GameData data,
+        SaveCheck check,
+        Action<Sim> addSystems,
+        int threads,
+        int rowsPerWorker,
+        int pathWorkers
+    ) => Load(path, data, check, addSystems, threads, rowsPerWorker, pathWorkers, memory: null);
 
     /// <summary>
     /// The load above, its room checked against <paramref name="memory"/> bytes, null for the machine's: a test needs
@@ -143,6 +168,7 @@ public sealed partial class Sim
         Action<Sim> addSystems,
         int threads,
         int rowsPerWorker,
+        int pathWorkers,
         long? memory
     )
     {
@@ -151,6 +177,8 @@ public sealed partial class Sim
         ArgumentNullException.ThrowIfNull(addSystems);
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
         ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(pathWorkers);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(pathWorkers, MostPathWorkers);
         if (check is not (SaveCheck.Strict or SaveCheck.Tolerant))
             throw new ArgumentOutOfRangeException(nameof(check), check, "A load is Strict or Tolerant.");
         if (SaveFile.Open(path, out var opened) is { } unopened)
@@ -163,7 +191,7 @@ public sealed partial class Sim
         var early = matching ? file.VerifyChecksum() ?? SaveFile.Fits(file.Header, room) : Unloadable(file, data, room);
         if (early is not null)
             return new SimLoad(early.Value);
-        var sim = new Sim(header.Seed, data, SimStart.Empty, threads, rowsPerWorker);
+        var sim = new Sim(header.Seed, data, SimStart.Empty, threads, rowsPerWorker, pathWorkers);
         var kept = false;
         try
         {

@@ -58,16 +58,14 @@ terrains:
 - **A kind the terrain doesn't list can't cross it.** `cost: {}` is a terrain nothing crosses.
   For a swimmer, add `swim: 2` to `water` and to what else it crosses, and write `moves: swim`
   on the unit: nothing else changes.
-- **The cost sets the route and the pace.** A unit takes the cheapest route, and walks each step
-  from one tile to the next at its speed divided by the step's cost, the average of its two
-  tiles: on `dirt`, costing 2, a tile takes twice as long, and a step from grass onto dirt half
-  as long again. So the cheapest route is exactly the fastest from one tile's centre to
-  another's, and you see why units go round the dirt. A unit starting or stopping off a tile's
-  centre walks that part of a step at the same speed; the route counts whole tiles, so two
-  routes that cost alike can then differ by a few ticks (more on dear terrain), and the way back
-  with them.
-- A diagonal step counts the two tiles beside it too, for the route and for the pace, and a unit
-  never cuts a corner: it doesn't pass diagonally between a rock and anything.
+- **The cost sets the route and the pace.** A unit takes the cheapest route, and walks at its
+  speed divided by the cost of the tile under it: on `dirt`, costing 2, it goes half as fast, and
+  changes pace at the tile's edge. Along rows and columns, and on one terrain, the cheapest route
+  is exactly the fastest, and you see why units go round the dirt.
+- A diagonal step counts the two tiles beside it too, for the route, and a unit never cuts a
+  corner: it doesn't pass diagonally between a rock and anything. The walk prices only the two
+  tiles the diagonal joins, so where the two beside it cost otherwise, the cheapest route is the
+  fastest within a few ticks a step, not exactly.
 - `check` warns about a kind no unit moves by (a typing mistake, usually), and refuses a unit
   whose kind no terrain lists: it could go nowhere.
 - A terrain has no colour or image here: its look in the game comes from the engine, by its key.
@@ -192,8 +190,9 @@ units only.
   `mobile: { speed: 2.5, moves: walk }`. Leave it out for `walk`.
 - A point it can't stand on (water, for a walker) sends it to the nearest tile it can; a point no
   route leads to is refused, and the unit goes on with what it was doing.
-- For now a route turns only in eight directions, so a unit crosses open ground along a diagonal,
-  then straight; straight lines to the exact point come next.
+- A route is pulled straight where the line costs no more than its turns: across open ground a
+  unit walks the straight line to the point; round a pond or across a change of terrain it keeps
+  the route's turns, and it never cuts past a rock's corner.
 
 Where the units start is the game's: on tiles every kind of movement in use can cross, near the
 map's centre, one a tile.

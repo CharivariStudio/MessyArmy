@@ -27,24 +27,77 @@ public sealed class SimColumns
     /// <summary>The rows, each stat's columns first.</summary>
     public IReadOnlyList<Row> Rows => _rows;
 
-    /// <summary>A sim whose passes split from <paramref name="rowsPerWorker"/> rows a worker, so a game's tests split a small world.</summary>
-    public static Sim NewSplit(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker) =>
-        new(seed, data, start, threads, rowsPerWorker);
+    /// <summary>
+    /// A sim whose passes split from <paramref name="rowsPerWorker"/> rows a worker, so a game's tests split a small
+    /// world, with <paramref name="pathWorkers"/> path workers (decision 415).
+    /// </summary>
+    public static Sim NewSplit(
+        ulong seed,
+        GameData data,
+        SimStart start,
+        int threads,
+        int rowsPerWorker,
+        int pathWorkers = Sim.DefaultPathWorkers
+    ) => new(seed, data, start, threads, rowsPerWorker, pathWorkers);
 
-    /// <summary>A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker, so a game's tests split a small world's load and ticks.</summary>
+    /// <summary>
+    /// A load whose passes split from <paramref name="rowsPerWorker"/> rows a worker, so a game's tests split a small
+    /// world's load and ticks, with <paramref name="pathWorkers"/> path workers.
+    /// </summary>
     public static SimLoad LoadSplit(
         string path,
         GameData data,
         Action<Sim> addSystems,
         int threads,
-        int rowsPerWorker
-    ) => Sim.Load(path, data, SaveCheck.Strict, addSystems, threads, rowsPerWorker);
+        int rowsPerWorker,
+        int pathWorkers = Sim.DefaultPathWorkers
+    ) => Sim.Load(path, data, SaveCheck.Strict, addSystems, threads, rowsPerWorker, pathWorkers);
+
+    /// <summary>The sim's path grids (decision 420), in the order its systems made them: a game's test searches the route its walk pulls straight.</summary>
+    public static IReadOnlyList<PathGrid> PathGrids(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Grids;
+    }
 
     /// <summary>How many of the sim's passes split over its workers so far: a game's test sees a split happen.</summary>
     public static long SplitPasses(Sim sim)
     {
         ArgumentNullException.ThrowIfNull(sim);
         return sim.Workers.SplitPasses;
+    }
+
+    /// <summary>
+    /// Makes each of the sim's path workers hold the request it took, unsearched, until a tick waits for the workers
+    /// (decision 415), so an answer a worker has is surely not ready when it's due: a game's test sees its ticks wait,
+    /// and give the same. Before the sim's first order. Nothing for a sim no system searches paths in.
+    /// </summary>
+    public static void HoldPathWorkers(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        sim.Searches?.HoldWorkers();
+    }
+
+    /// <summary>
+    /// How many searches the sim's path workers ran so far, its own thread's not counted, and how many times a tick
+    /// waited for one still running (decision 415): a game's test sees the workers search, and a tick wait.
+    /// </summary>
+    public static (long ByWorkers, long Waits) PathSearches(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Searches is { } searches ? (searches.SearchedByWorkers, searches.Waits) : (0, 0);
+    }
+
+    /// <summary>
+    /// Waits until one of the sim's path workers has taken a request, <paramref name="timeout"/> at most: true when
+    /// one has. A game's test of a tick that waits (decision 415), its workers held by
+    /// <see cref="HoldPathWorkers"/>, is then sure a worker holds a search a tick will wait for. Between two ticks, so
+    /// the sim's thread searches nothing.
+    /// </summary>
+    public static bool PathWorkerSearching(Sim sim, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Searches is { } searches && SpinWait.SpinUntil(() => searches.Searching > 0, timeout);
     }
 
     /// <summary>The sim's rebuild (decision 382), for a game's tests, which see only Loum's public side.</summary>

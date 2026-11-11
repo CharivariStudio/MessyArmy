@@ -32,6 +32,8 @@ extern "C" {
 #define LOUM_PATH_DIAGONAL 707
 /* No tile: what loum_path_next_waypoint gives when there's no route. */
 #define LOUM_PATH_NO_TILE (-1)
+/* The most searches of one grid that run at once. */
+#define LOUM_PATH_MAX_SEARCHES 64
 
 /* A grid handle. A freed grid's handle never matches again (LOUM_BAD_GRID). 0 is no grid. */
 typedef uint64_t loum_path_grid;
@@ -40,13 +42,15 @@ typedef uint64_t loum_path_grid;
  * tile, row by row: what crossing the tile costs, 1 to LOUM_PATH_MAX_COST, or 0 for a tile nothing
  * crosses. The costs are copied, and everything a search reads of the grid is worked out here, once: how
  * far a jump goes from each tile, and where a route can go on from each. So the grid never changes: a map
- * that changes makes another. Its memory, about 90 bytes a tile, is all reserved here: a search
- * allocates nothing. Making it takes more for a moment, up to as much again where the costs change at
- * every tile: each different neighbourhood of nine costs is kept until the grid is made. A null pointer,
- * a side out of range or a `length` that isn't `width * height` is LOUM_BAD_ARGUMENT; LOUM_OUT_OF_MEMORY
- * when the memory can't be had. */
+ * that changes makes another. `searches` (1 to LOUM_PATH_MAX_SEARCHES) is how many searches of it run at
+ * once (decision 415): each writes a state of its own, sized here. Its memory is all reserved here, about
+ * 30 bytes a tile and 60 more a tile for each of its searches: a search allocates nothing. Making it takes
+ * more for a moment, up to about 60 bytes a tile where the costs change at every tile: each different
+ * neighbourhood of nine costs is kept until the grid is made. A null pointer, a side or `searches` out of
+ * range or a `length` that isn't `width * height` is LOUM_BAD_ARGUMENT; LOUM_OUT_OF_MEMORY when the memory
+ * can't be had. */
 LOUM_API LOUM_NODISCARD loum_status loum_path_grid_new(int32_t width, int32_t height, const uint8_t* costs,
-                                                       int64_t length, loum_path_grid* out);
+                                                       int64_t length, int32_t searches, loum_path_grid* out);
 LOUM_API LOUM_NODISCARD loum_status loum_path_grid_free(loum_path_grid grid);
 
 /* The cheapest route from tile `from` to tile `goal`: `count` is how many tiles it's given as, both ends
@@ -58,9 +62,10 @@ LOUM_API LOUM_NODISCARD loum_status loum_path_grid_free(loum_path_grid grid);
  * with that much room. `tiles` may be null when `capacity` is 0. A tile off the grid, a negative
  * `capacity` or a null pointer is LOUM_BAD_ARGUMENT.
  *
- * Any thread may call this, and loum_path_next_waypoint, at any time: searches of one grid run one after
- * the other, each grid having its own lock. A free while one runs returns at once: the handle is dead
- * from then, and the memory goes when that search ends. */
+ * Any thread may call this, and loum_path_next_waypoint, at any time: as many searches of one grid run
+ * at once as it was made for, each on a state of its own, and one more waits for one of them to end. What
+ * a search gives never depends on the state it ran on, nor on what else was searching. A free while some
+ * run returns at once: the handle is dead from then, and the memory goes when the last of them ends. */
 LOUM_API LOUM_NODISCARD loum_status loum_path_route(loum_path_grid grid, int32_t from, int32_t goal,
                                                     int32_t* tiles, int32_t capacity, int32_t* count,
                                                     int64_t* cost);

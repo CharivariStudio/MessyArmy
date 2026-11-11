@@ -1,9 +1,9 @@
 // jpsw.hpp: the cheapest route on a grid of movement costs (decision 420), by JPSW, jump point search for
 // weighted grids. Ported from Warthog's src/jpsw (MIT, copyright 2012 Daniel Harabor): jpsw.cpp holds its
 // notice, and says what was taken and what changed. Two parts: a Grid, everything a search reads, worked out
-// once and never changed after; and a Search, everything a search writes, so several could one day read one
-// grid (decision 415's workers). Tiles are whole numbers and so are costs (CppRules D1): the same grid
-// gives the same route on every build.
+// once and never changed after; and a Search, everything a search writes, so several read one grid at once,
+// each on its own (decision 415's workers; path.cpp keeps as many as a grid is made for). Tiles are whole
+// numbers and so are costs (CppRules D1): the same grid gives the same route on every build.
 
 #ifndef LOUM_KERNELS_JPSW_HPP
 #define LOUM_KERNELS_JPSW_HPP

@@ -52,6 +52,8 @@ public sealed partial class Sim : IDisposable
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
     private readonly List<PathGrid> _grids = []; // decision 420: what the systems' setups made, freed with the sim
+    private PathSearches? _searches; // decision 415: what a system's setup made, its workers stopped with the sim
+    private readonly int _pathWorkers; // decision 415: how many path workers a system's searches get, a setting
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
 #if LOUM_PROFILE
     private readonly (ulong Location, string Name)[] _loumZones = []; // decision 369: each of Loum's systems' Tracy zones, by its place
@@ -77,8 +79,9 @@ public sealed partial class Sim : IDisposable
     /// <param name="start">What exists at tick 0; <see cref="SimStart.Empty"/> for nothing.</param>
     /// <param name="threads">
     /// Threads Loum's passes split over, this one among them (decisions 182 and 187); 0 for the
-    /// default, half the cores, 2 to 4; 1 runs every pass on this thread. The result is the same
-    /// whatever the number: the runner picks it, a save doesn't keep it.
+    /// default, half the cores, 2 to 4; 1 runs every pass on this thread. A sim whose system searches
+    /// paths has <see cref="DefaultPathWorkers"/> path workers besides (decision 415), whatever this is. The
+    /// result is the same whatever the number: the runner picks it, a save doesn't keep it.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative.</exception>
@@ -87,7 +90,7 @@ public sealed partial class Sim : IDisposable
     /// <exception cref="Interop.LoumNativeException">The native side refuses a step of the build.</exception>
     /// <remarks>A trait's <c>Bake</c> is the game's code: what it throws comes out of here too, the world freed.</remarks>
     public Sim(ulong seed, GameData data, SimStart start, int threads = 0)
-        : this(seed, data, start, threads, Workers.DefaultRowsPerWorker) { }
+        : this(seed, data, start, threads, Workers.DefaultRowsPerWorker, DefaultPathWorkers) { }
 
     /// <summary>
     /// A sim as <see cref="Sim(ulong, GameData, SimStart, int)"/> makes it, whose passes split from
@@ -103,13 +106,34 @@ public sealed partial class Sim : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> is negative, or <paramref name="rowsPerWorker"/> below 1.</exception>
     /// <remarks>What the other constructor throws comes out of here too.</remarks>
     public Sim(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker)
+        : this(seed, data, start, threads, rowsPerWorker, DefaultPathWorkers) { }
+
+    /// <summary>
+    /// A sim as <see cref="Sim(ulong, GameData, SimStart, int, int)"/> makes it, with <paramref name="pathWorkers"/>
+    /// path workers in place of <see cref="DefaultPathWorkers"/> (decision 415): the threads its system's path
+    /// searches run on between the ticks, 0 for none, the searches then run on this thread when their answers are
+    /// due. The result is the same whatever the number: the runner picks it, a save doesn't keep it.
+    /// </summary>
+    /// <param name="seed">Every random stream comes from it.</param>
+    /// <param name="data">The checked data, loaded with the game's <c>LoumGame.Definition</c>.</param>
+    /// <param name="start">What exists at tick 0; <see cref="SimStart.Empty"/> for nothing.</param>
+    /// <param name="threads">Threads Loum's passes split over, as the other constructors take them.</param>
+    /// <param name="rowsPerWorker">The fewest rows a worker gets, 1 or more.</param>
+    /// <param name="pathWorkers">Path workers, 0 to <see cref="MostPathWorkers"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> or <paramref name="start"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="threads"/> or <paramref name="pathWorkers"/> is out of range, or <paramref name="rowsPerWorker"/> below 1.</exception>
+    /// <remarks>What the other constructors throw comes out of here too.</remarks>
+    public Sim(ulong seed, GameData data, SimStart start, int threads, int rowsPerWorker, int pathWorkers)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(start);
         ArgumentOutOfRangeException.ThrowIfNegative(threads);
         ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
+        ArgumentOutOfRangeException.ThrowIfNegative(pathWorkers);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(pathWorkers, MostPathWorkers);
         SimContent.Check(data, start);
         _seed = seed;
+        _pathWorkers = pathWorkers;
 #if LOUM_NAMES
         _game = data.Game;
         _tickMicroseconds = 1_000_000 / data.TicksPerSecond;
@@ -247,8 +271,27 @@ public sealed partial class Sim : IDisposable
     /// <summary>The worker pool Loum's passes split over: for tests that check a split happened.</summary>
     internal Workers Workers => _workers;
 
+    /// <summary>The path searches a system's setup made, null when none did: for tests that check the workers searched, or hold them.</summary>
+    internal PathSearches? Searches => _searches;
+
+    /// <summary>The path grids the systems' setups made, in that order: for a game's tests of the routes its walk pulls straight.</summary>
+    internal IReadOnlyList<PathGrid> Grids => _grids;
+
     /// <summary>The fewest rows a worker gets unless a constructor says otherwise (decision 187).</summary>
     public const int DefaultRowsPerWorker = Workers.DefaultRowsPerWorker;
+
+    /// <summary>
+    /// How many path workers a sim has unless told otherwise (decision 415): one, whatever its threads. Enough for a
+    /// game at its own pace on a map of Messy's size (#114's measures); a runner on a large map, or one that runs
+    /// several ticks a frame, gives more, up to the cores less one.
+    /// </summary>
+    public const int DefaultPathWorkers = 1;
+
+    /// <summary>The most path workers a sim takes: with its own thread, a path grid's searches at once.</summary>
+    public static int MostPathWorkers => PathSearches.MostWorkers;
+
+    /// <summary>The path workers the sim was made with (decision 415): a setting, no part of a save.</summary>
+    public int PathWorkers => _pathWorkers;
 
     /// <summary>
     /// How many of Loum's passes split over more than one worker so far: a run at several threads sees that they did
@@ -513,7 +556,16 @@ public sealed partial class Sim : IDisposable
             var kinds = _events.Kinds.Count;
             var handlers = _commands.Count;
             T? system = null;
-            var setup = new SystemSetup(_world, random, _content, _events, type.FullName!, _commands); // !: as above
+            var setup = new SystemSetup(
+                _world,
+                random,
+                _content,
+                _events,
+                type.FullName!, // !: as above
+                _commands,
+                _pathWorkers,
+                searching: _searches is not null
+            );
             try
             {
                 system = create(setup);
@@ -541,6 +593,7 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
+                setup.Searches?.Dispose(); // nor searches: before its grids go, as a worker may be on one
                 foreach (var grid in setup.Grids)
                     grid.Dispose(); // nor keeps a grid it made
                 throw;
@@ -554,6 +607,7 @@ public sealed partial class Sim : IDisposable
             _streams.Add((type.FullName!, random)); // !: as above
             _systems = [.. _systems, system];
             _grids.AddRange(setup.Grids);
+            _searches ??= setup.Searches;
 #if LOUM_PROFILE
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
             _gameZones = [.. _gameZones, .. Tracy.Zones([system])];
@@ -947,7 +1001,7 @@ public sealed partial class Sim : IDisposable
         Volatile.Write(ref _state, from);
     }
 
-    /// <summary>Frees the world and everything in it, the systems' queries included, their path grids too, and stops the workers. Allowed when faulted; a second call does nothing.</summary>
+    /// <summary>Frees the world and everything in it, the systems' queries included, their path grids too, and stops the workers, the path workers among them. Allowed when faulted; a second call does nothing.</summary>
     public void Dispose()
     {
         if (Volatile.Read(ref _state) == Disposed)
@@ -964,6 +1018,7 @@ public sealed partial class Sim : IDisposable
             throw;
         }
         _workers.Dispose(); // after the world: no worker reads it between passes, and the barrier ends each pass
+        _searches?.Dispose(); // decision 415: each path worker ends its search before the grid it's on goes
         foreach (var grid in _grids)
             grid.Dispose(); // native memory of its own, not the world's
         Volatile.Write(ref _state, Disposed);

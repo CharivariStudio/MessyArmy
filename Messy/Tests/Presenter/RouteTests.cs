@@ -77,8 +77,27 @@ public sealed class RouteTests
         Assert.True(session.Route(unit, route));
 
         Assert.Equal(Walk(session, look, goal, static _ => { }), route);
-        Assert.True(route.Count >= 6, $"{route.Count} waypoints"); // it turned at least once for each wall
+        Assert.True(route.Count >= 4, $"{route.Count} waypoints"); // it turned at least once for each wall
         Assert.Equal(goal, route[^1]);
+    }
+
+    [Fact]
+    public void A_unit_waiting_for_its_first_waypoint_shows_where_it_waits_then_the_way_it_will_be_given()
+    {
+        // Between the order and its answer (decision 415): the point it stands on, then the way from there.
+        var (session, _, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var unit = look.Units()[0].Id;
+        var origin = look.Units()[0].At;
+        var goal = new Position(origin.X + 10_000, origin.Y + 3_000);
+        session.Send(new MoveUnit(unit, goal));
+        session.Step(1);
+        var route = new List<Position>();
+
+        Assert.True(session.Route(unit, route));
+
+        Assert.Equal(origin, look.Units()[0].At);
+        Assert.Equal([origin, goal], route); // pulled to the one line (decision 420's note)
     }
 
     [Fact]

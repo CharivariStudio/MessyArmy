@@ -10,6 +10,11 @@
     <!-- Verify looks for the solution up to two folders up; it's two, but says where anyway. -->
     <SolutionDir>$(MSBuildThisFileDirectory)../../</SolutionDir>
     <SolutionName>Messy</SolutionName>
+    <!-- Dynamic PGO off for the tests (#114): its instrumented tier costs every thread then on a native call
+         112 managed bytes, once, at a moment no test chooses (measured on .NET 10: about 0.2 s and 0.35 s into
+         a process whose threads search paths without pause; none with it off), which fails an allocation test
+         it lands in. The tiers themselves stay on. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>

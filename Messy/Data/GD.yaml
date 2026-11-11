@@ -332,10 +332,11 @@ terrains:                         # what a tile can be (decision 425); the gener
 
   types:
     # `cost`: what crossing a tile costs each kind of movement, a whole number from 1 to 255. A unit takes the
-    # cheapest route, and walks each step at its speed divided by the step's cost, its tiles' average: twice as
-    # long on dirt. So the cheapest route is exactly the fastest from tile centre to tile centre; a start or a goal
-    # off a centre is walked at the same speed, so two routes that cost alike can differ by a few ticks, more on
-    # dear terrain. A kind a terrain doesn't list can't cross it. A unit says its kind in `mobile: { moves: ... }`,
+    # cheapest route, pulled straight where a line costs no more, and walks at its speed divided by the cost of
+    # the tile under it: twice as long on dirt, changing pace at the tile's edge. Along rows and columns, and on one
+    # terrain, the cheapest route is exactly the fastest; where a diagonal passes tiles costing otherwise than the
+    # two it joins, the route counts those too and the walk doesn't, so the cheapest is the fastest within a few
+    # ticks a step. A kind a terrain doesn't list can't cross it. A unit says its kind in `mobile: { moves: ... }`,
     # `walk` when it doesn't.
     # TODO: values.
     grass: { look: { name: Grass }, cost: { walk: 1 } }

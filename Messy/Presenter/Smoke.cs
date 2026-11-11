@@ -24,6 +24,10 @@ public sealed partial class Smoke : Node
     private const int MostTicks = 2_000;
     private const int MostTries = 50;
 
+    // The most ticks an order's first waypoint takes to come (decision 415), and more: a unit that hasn't moved by
+    // then was refused.
+    private const int MostTicksToSetOff = 10;
+
     /// <summary>The host whose session it checks.</summary>
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
@@ -103,8 +107,7 @@ public sealed partial class Smoke : Node
                 .ToVector2();
             if (!View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f) || !Click(units, MouseButton.Right, point))
                 return false;
-            host.StepNow(1);
-            if (positions.Current(0) == from)
+            if (!SetsOff(host, from))
             {
                 GD.Print("smoke: refused, no route leads there: trying the next");
                 continue;
@@ -112,6 +115,22 @@ public sealed partial class Smoke : Node
             return Routed(host, map, walk, to) && Arrives(host, map, walk, to);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
+        return false;
+    }
+
+    // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it
+    // runs (decision 415), the unit standing until then; refused, it stands on.
+    private static bool SetsOff(MessySimHost host, Position from)
+    {
+        for (var tick = 1; tick <= MostTicksToSetOff; tick++)
+        {
+            host.StepNow(1);
+            if (host.Positions.Current(0) != from)
+            {
+                GD.Print($"smoke: set off {tick} ticks after its order was sent");
+                return true;
+            }
+        }
         return false;
     }
 

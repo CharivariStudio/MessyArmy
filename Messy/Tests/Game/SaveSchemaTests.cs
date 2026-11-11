@@ -72,19 +72,31 @@ public sealed class SaveSchemaTests
     }
 
     [Fact]
-    public void The_units_played_across_a_save_are_between_two_waypoints_of_a_route_then()
+    public void The_units_played_across_a_save_have_a_search_in_flight_or_are_between_two_waypoints_then()
     {
-        // What the continuations below save: units walking, each to a waypoint that isn't its goal yet.
-        foreach (var ticks in new[] { 1, 600 })
+        // What the continuations below save. After one tick, every unit ordered and standing, its first waypoint
+        // asked and still to come (decision 415): a search in flight each.
+        using (var sim = Played(threads: 1, ticks: 1))
         {
-            using var sim = Played(threads: 1, ticks);
-
             var units = MovementTests.Look.On(sim).Units();
-
+            Assert.All(
+                units,
+                static unit =>
+                    Assert.Equal(
+                        (1L + MovementTests.Delay, unit.At, 0),
+                        (unit.Walk.Due, unit.Walk.Next, unit.Walk.Left)
+                    )
+            );
+            Assert.All(units, static unit => Assert.NotEqual(unit.At, unit.Walk.Goal));
+        }
+        // After 600, units walking, each to a waypoint that isn't its goal yet.
+        using (var sim = Played(threads: 1, ticks: 600))
+        {
+            var units = MovementTests.Look.On(sim).Units();
             var onTheirWay = units
                 .AsValueEnumerable()
                 .Count(static unit => unit.At != unit.Walk.Next && unit.Walk.Next != unit.Walk.Goal);
-            Assert.True(onTheirWay >= 3, $"{onTheirWay} of {units.Length} units mid-route after {ticks} ticks");
+            Assert.True(onTheirWay >= 3, $"{onTheirWay} of {units.Length} units mid-route after 600 ticks");
         }
     }
 

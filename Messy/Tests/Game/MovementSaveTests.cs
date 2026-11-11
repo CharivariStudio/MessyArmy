@@ -50,20 +50,21 @@ public sealed class MovementSaveTests
         return (ticks, look.Units()[0].At);
     }
 
-    // A new sim on open grass, unit 1 sent 10 tiles across and 3 down, a route of two legs, and walked 5 ticks:
-    // on its first leg, its waypoint the turn.
+    // A new sim on grass with a lake east of unit 1, which is sent across it, a route of several legs round an end
+    // of the lake, and walked 5 ticks once its first waypoint came (decision 415): on its first leg, its waypoint
+    // the turn, which the lake keeps from being pulled to the goal.
     private static Sim OnItsFirstLeg(out Position origin, out Position goal, out Position turn)
     {
-        var sim = MovementTests.New(map: MovementTests.Grid(64));
+        var sim = MovementTests.New(map: MovementTests.Lake());
         var look = MovementTests.Look.On(sim);
         var (unit, start, _) = look.Units()[0];
         origin = start;
-        goal = new Position(start.X + 10_000, start.Y + 3_000);
-        turn = new Position(start.X + 3_000, start.Y + 3_000);
+        goal = new Position(44_700, start.Y + 250);
         sim.Send(0, new MoveUnit(unit, goal));
-        for (var tick = 0; tick < 5; tick++)
-            sim.Step();
-        Assert.Equal((turn, goal), (look.Units()[0].Walk.Next, look.Units()[0].Walk.Goal));
+        MovementTests.Steps(sim, MovementTests.Delay + 5);
+        turn = look.Units()[0].Walk.Next;
+        Assert.Equal(goal, look.Units()[0].Walk.Goal);
+        Assert.True(turn != goal && turn != origin, $"next {turn}, from {origin} to {goal}");
         Assert.NotEqual(origin, look.Units()[0].At);
         return sim;
     }
@@ -72,14 +73,14 @@ public sealed class MovementSaveTests
     public void A_load_walks_on_to_its_waypoint_asks_again_and_arrives_when_the_sim_never_saved_does()
     {
         using var played = OnItsFirstLeg(out _, out var goal, out _);
-        using var loaded = LoadedOn(played, GameDataFileTests.Data, MovementTests.Grid(64));
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, MovementTests.Lake());
 
         var left = UntilStill(played, MovementTests.Look.On(played));
         var after = UntilStill(loaded, MovementTests.Look.On(loaded));
 
         Assert.Equal((goal, goal), (left.At, after.At));
         Assert.Equal(left.Ticks, after.Ticks);
-        Assert.True(left.Ticks > 60, $"{left.Ticks} ticks"); // both legs still to walk
+        Assert.True(left.Ticks > 60, $"{left.Ticks} ticks"); // the way round the lake still to walk
         Assert.Equal(played.Checksum(), loaded.Checksum());
     }
 
@@ -90,9 +91,13 @@ public sealed class MovementSaveTests
         // The same ground with water all round the goal's tile: where it stood and its waypoint still walked on.
         int gx = goal.X / 1000,
             gy = goal.Y / 1000;
+        var lake = MovementTests.Lake();
         var walled = MovementTests.Map(
             64,
-            (x, y) => Math.Max(Math.Abs(x - gx), Math.Abs(y - gy)) == 1 ? "water" : "grass"
+            (x, y) =>
+                Math.Max(Math.Abs(x - gx), Math.Abs(y - gy)) == 1 ? "water"
+                : lake.Cost(lake.Terrains.Kind(MessyTerrains.Walk), x, y) == 0 ? "water"
+                : "grass"
         );
         using var loaded = LoadedOn(played, GameDataFileTests.Data, walled);
         var look = MovementTests.Look.On(loaded);
@@ -100,7 +105,7 @@ public sealed class MovementSaveTests
         var (ticks, at) = UntilStill(loaded, look);
 
         Assert.Equal(turn, at); // it walked its leg out, asked, and no route answered
-        Assert.True(ticks is > 20 and < 60, $"{ticks} ticks"); // 3 diagonal steps, 16,968 at 500 a tick, less 5 ticks
+        Assert.True(ticks is > 2 and < 200, $"{ticks} ticks");
         Assert.Equal((turn, turn), (look.Units()[0].Walk.Goal, look.Units()[0].Walk.Next));
         Assert.Empty(look.Rejected); // no order to reject: it only stands
         Assert.NotEqual(origin, at);
@@ -197,18 +202,18 @@ public sealed class MovementSaveTests
     [Fact]
     public void A_save_taken_mid_step_on_dirt_carries_its_effort_over_and_arrives_on_time()
     {
-        // All dirt, 5 tiles along a row: 8,000 effort a step, 80 ticks at 500. Saved after 21, 2,500 into the second
-        // step: what's left of it, 5,500, comes back with the load, and the unit arrives on the 80th tick.
+        // All dirt, 5 tiles along a row: 4,000 effort for the half tile from its centre, then 8,000 a tile, 80 ticks
+        // at 500. Saved after 21 of them, 6,500 into the second stretch: what's left of it, 1,500, comes back with
+        // the load, and the unit arrives on the 80th tick.
         var map = MovementTests.Map(64, static (_, _) => "dirt");
         using var played = MovementTests.New(map: map);
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         var goal = origin with { X = origin.X + 5_000 };
         played.Send(0, new MoveUnit(unit, goal));
-        for (var tick = 0; tick < 21; tick++)
-            played.Step();
+        MovementTests.Steps(played, MovementTests.Delay + 21);
         var (_, at, walk) = look.Units()[0];
-        Assert.Equal((5_500, 8_000, origin.X + 1_312), (walk.Left, walk.Effort, at.X)); // 687.5 short of the step's end
+        Assert.Equal((1_500, 8_000, origin.X + 1_312), (walk.Left, walk.Effort, at.X)); // 187.5 short of the stretch's end
 
         using var loaded = LoadedOn(played, GameDataFileTests.Data, map);
         var after = MovementTests.Look.On(loaded);
@@ -250,6 +255,202 @@ public sealed class MovementSaveTests
                 static loaded => MessySystems.Add(loaded, GameDataFileTests.Data),
                 ticks: 300
             )
+        );
+    }
+
+    // Seed 1's units on the generated map, saved with searches in flight of both kinds (decision 415): unit 1 sent to
+    // a corner and walking, the way on from its next waypoint asked and not yet come; every other unit ordered to
+    // another corner on every tick, the last order's first waypoint still to come, so each stands where it waits.
+    private static Sim PlayedWithSearchesInFlight(int threads)
+    {
+        var sim = MovementTests.New(threads: threads);
+        var look = MovementTests.Look.On(sim);
+        var ids = MovementTests.Ids(sim);
+        sim.Send(0, new MoveUnit(ids[0], new Position(1_500, 1_500)));
+        for (var tick = 1; tick <= 400; tick++)
+        {
+            MovementTests.Send(sim, ids.GetRange(1, ids.Count - 1), tick);
+            sim.Step();
+            var first = look.Units()[0].Walk;
+            if (first.Left > 0 && first.Due > sim.Tick)
+                return sim;
+        }
+        throw new InvalidOperationException("Unit 1 never had its way on asked while walking.");
+    }
+
+    [Fact]
+    public void The_sim_saved_with_searches_in_flight_holds_a_walker_asking_its_way_on_and_units_waiting_for_their_first()
+    {
+        using var sim = PlayedWithSearchesInFlight(threads: 1);
+
+        var units = MovementTests.Look.On(sim).Units();
+
+        var (_, at, walking) = units[0];
+        Assert.True(walking.Left > 0 && walking.Due > sim.Tick && at != walking.Next && walking.Next != walking.Goal);
+        // Ordered to another corner every tick: each has an order's answer still to come, due on the tick the first
+        // order's was or, once it set off, the delay after its last (#114's rule), and none is on its goal.
+        Assert.All(units[1..], unit => Assert.True(unit.Walk.Due > sim.Tick, $"{unit.Walk} at {sim.Tick}"));
+        Assert.All(units[1..], static unit => Assert.NotEqual(unit.At, unit.Walk.Goal));
+        Assert.Contains(units[1..], static unit => unit.Walk.Left == 0 && unit.At == unit.Walk.Next); // waiting
+    }
+
+    [Fact]
+    public void A_sim_saved_with_searches_in_flight_continues_as_if_never_saved()
+    {
+        // Decision 415: what's in flight is each unit's `Walk`, which a save holds. A load asks again, and takes each
+        // answer on the tick it was due: as saved and with its rows the other way round, at 1 and 4 threads, the
+        // loaded sim keeps up with the one never saved, every column and the checksum, tick by tick.
+        Assert.Empty(
+            SaveKit.Continuation(
+                GameDataFileTests.Data,
+                PlayedWithSearchesInFlight,
+                static loaded => MessySystems.Add(loaded, GameDataFileTests.Data),
+                ticks: 300
+            )
+        );
+    }
+
+    [Fact]
+    public void A_load_whose_answer_is_due_further_off_than_this_build_asks_has_the_unit_ask_again()
+    {
+        // Saved by a sim whose answers take 20 ticks, the unit standing, its first waypoint due on tick 21; loaded by
+        // one whose answers take the game's delay. No build asks that far ahead, so what the file says is in flight
+        // isn't waited for: the unit asks again on its first tick, and sets off the delay later.
+        using var played = MovementTests.New(map: MovementTests.Grid(64), delay: 20);
+        var (unit, origin, _) = MovementTests.Look.On(played).Units()[0];
+        var goal = origin with { X = origin.X + 3_000 };
+        played.Send(0, new MoveUnit(unit, goal));
+        played.Step();
+        Assert.Equal(
+            Walking.Standing(origin) with
+            {
+                Goal = goal,
+                Due = 21,
+            },
+            MovementTests.Look.On(played).Units()[0].Walk
+        );
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, MovementTests.Grid(64));
+        var look = MovementTests.Look.On(loaded);
+        loaded.Step(); // tick 2
+
+        Assert.Equal(
+            Walking.Standing(origin) with
+            {
+                Goal = goal,
+                Due = 2 + MovementTests.Delay,
+            },
+            look.Units()[0].Walk
+        );
+        MovementTests.Steps(loaded, MovementTests.Delay);
+        Assert.Equal(origin with { X = origin.X + 125 }, look.Units()[0].At); // set off on tick 2 + Delay
+        Assert.Equal((24 - 1, goal), UntilStill(loaded, look)); // 3 steps of grass, 24 ticks
+    }
+
+    [Fact]
+    public void A_load_of_a_walker_whose_way_on_is_due_further_off_than_this_build_asks_asks_it_again_in_time()
+    {
+        // Sent across the lake by a sim whose answers take 20 ticks: it asks the way on from its first turn 20 ticks
+        // ahead, and is saved 2 ticks after. Loaded by a sim of the game's delay, that answer is further off than it
+        // asks: asked again as it nears the turn, it's there as the unit is, and no tick is lost: the loaded sim and
+        // the one played on arrive together.
+        var map = MovementTests.Lake();
+        using var played = MovementTests.New(map: map, delay: 20);
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        var goal = new Position(44_700, origin.Y + 250);
+        played.Send(0, new MoveUnit(unit, goal));
+        var asked = 0L;
+        for (var tick = 1; tick <= 500 && asked == 0; tick++)
+        {
+            played.Step();
+            var walking = look.Units()[0].Walk;
+            if (walking.Left > 0 && walking.Due > played.Tick && walking.Next != walking.Goal)
+                asked = played.Tick;
+        }
+        Assert.True(asked > 20, $"asked at {asked}");
+        MovementTests.Steps(played, 2);
+        Assert.True(look.Units()[0].Walk.Due - played.Tick > MovementTests.Delay, "not further off than the game asks");
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, map);
+        var after = MovementTests.Look.On(loaded);
+        loaded.Step();
+
+        Assert.Equal(0L, after.Units()[0].Walk.Due); // not waited for: nothing is asked yet
+        var (ticks, at) = UntilStill(loaded, after);
+        Assert.Equal((goal, goal), (at, UntilStill(played, look).At));
+        Assert.True(ticks > 0 && loaded.Tick == played.Tick, $"loaded at {loaded.Tick}, played at {played.Tick}");
+    }
+
+    [Fact]
+    public void A_tolerant_load_that_gives_a_walker_another_waypoint_lets_go_what_it_asked_from_the_old_one()
+    {
+        // The zigzag's walls, the first's gap a tile of dirt on the way to the next: sent 10 tiles south by a sim
+        // whose answers take 20 ticks, its route goes through the dirt, and it asks the way on from its first
+        // waypoint 20 ticks ahead. Saved then, on a stretch, and loaded with dirt made a terrain nothing crosses: its
+        // way asked again from the stretch's end goes through the other gap, to another waypoint, and what it had
+        // asked from the old one is let go, asked again in time for the new.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(probe).Units()[0].At;
+        int sx = start.X / 1000,
+            sy = start.Y / 1000;
+        string Ground(int x, int y) =>
+            (x, y) == (sx - 6, sy + 2) ? "dirt"
+            : y > sy
+            && y < sy + 10
+            && (y - sy) % 2 == 0
+            && x >= sx - 6
+            && x <= sx + 6
+            && x != ((y - sy) % 4 == 0 ? sx - 6 : sx + 6)
+                ? "rock"
+            : "grass";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground), delay: 20);
+        var look = MovementTests.Look.On(played);
+        var goal = start with { Y = start.Y + 10_000 };
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        Walk walking = default;
+        Position saved = default;
+        for (var tick = 1; tick <= 500 && walking.Due == 0; tick++)
+        {
+            played.Step();
+            (_, saved, walking) = look.Units()[0];
+            if (walking.Left == 0 || walking.Due <= played.Tick || walking.Next == walking.Goal)
+                walking.Due = 0;
+        }
+        Assert.True(walking.Due > played.Tick, $"due {walking.Due} at tick {played.Tick}");
+        Assert.NotEqual(walking.StepEnd, walking.Next); // its waypoint is further on
+        var dirt = MessyMap.Centre(sx - 6, sy + 2);
+        Assert.True(walking.Next.X < start.X, $"its way is through the dirt at {dirt}, not toward {walking.Next}");
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                );
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                var walk = map.Terrains.Kind(MessyTerrains.Walk);
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map, 20), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+
+                var (_, at, rerouted) = after.Units()[0];
+                Assert.Equal((saved, walking.StepEnd, walking.Left), (at, rerouted.StepEnd, rerouted.Left)); // its step kept
+                Assert.NotEqual(walking.Next, rerouted.Next);
+                Assert.Equal(0L, rerouted.Due);
+                var ticks = 0;
+                while (after.Units()[0].At != goal && ticks < 500)
+                {
+                    loaded.Step();
+                    ticks++;
+                    var now = after.Units()[0].At;
+                    Assert.True(map.Cost(walk, now.X / 1000, now.Y / 1000) != 0, $"On a closed tile at {now}.");
+                }
+                Assert.Equal((goal, Walking.Standing(goal)), (after.Units()[0].At, after.Units()[0].Walk));
+            }
         );
     }
 
@@ -402,9 +603,10 @@ public sealed class MovementSaveTests
     public void A_tolerant_load_reroutes_a_walker_whose_way_an_edit_closed_and_never_walks_it_onto_that()
     {
         // Grass, and dirt three tiles wide and nine high across unit 1's way east, 3 tiles on: sent 8 tiles east, its
-        // route crosses it, cheaper than going round, a leg to the dirt's edge and one across it. Saved after 18
-        // ticks, on grass, its step leading onto the dirt, and loaded with dirt made a terrain nothing crosses: it
-        // asks its way again at the load, so it goes round to its goal, stands on no dirt, and is moved by no repair.
+        // route crosses it, cheaper than going round, one line. Saved after 18 ticks, on grass, its stretch ending on
+        // the dirt's edge, and loaded with dirt made a terrain nothing crosses: that end is on the closed tile, so the
+        // stretch is let go and it asks its way again from where it stands, goes round to its goal, stands on no
+        // dirt, and is moved by no repair.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         int sx = start.X / 1000,
@@ -414,11 +616,10 @@ public sealed class MovementSaveTests
         var look = MovementTests.Look.On(played);
         var goal = start with { X = start.X + 8_000 };
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
-        for (var tick = 0; tick < 18; tick++)
-            played.Step();
+        MovementTests.Steps(played, MovementTests.Delay + 18);
         var (_, saved, walking) = look.Units()[0];
         Assert.Equal((sx + 2, start.Y), (saved.X / 1000, saved.Y)); // on grass, along its row
-        Assert.Equal(MessyMap.Centre(sx + 3, sy), walking.StepEnd); // stepping onto the dirt
+        Assert.Equal(start with { X = start.X + 2_500 }, walking.StepEnd); // the stretch ends on the dirt's edge
 
         Saved(
             played,
@@ -455,15 +656,14 @@ public sealed class MovementSaveTests
     public void A_tolerant_load_mid_step_that_changes_nothing_on_the_way_keeps_the_steps_effort()
     {
         // As above, all dirt, saved 21 ticks into a walk of 80, and loaded across an edit of a terrain's look: the
-        // walker asks its way again, gets the same step, keeps its 5,500 left, and arrives on the 80th tick.
+        // walker asks its way again, gets the same line, keeps its stretch's 1,500 left, and arrives on the 80th tick.
         var map = MovementTests.Map(64, static (_, _) => "dirt");
         using var played = MovementTests.New(map: map);
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         var goal = origin with { X = origin.X + 5_000 };
         played.Send(0, new MoveUnit(unit, goal));
-        for (var tick = 0; tick < 21; tick++)
-            played.Step();
+        MovementTests.Steps(played, MovementTests.Delay + 21);
 
         Saved(
             played,
@@ -481,14 +681,215 @@ public sealed class MovementSaveTests
         );
     }
 
+    // A sim on open grass saved by `played` with a search in flight, loaded across an edit of a terrain's look, a
+    // load that asks every walker's way again (the repair): the ticks the loaded sim and the one never saved take
+    // until unit 1 stands still, and where.
+    private static ((int Ticks, Position At) Loaded, (int Ticks, Position At) Played) AcrossAnEdit(Sim played)
+    {
+        ((int, Position), (int, Position)) both = default;
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(folder, "{ look: { name: Dirt },", "{ look: { name: Mud },");
+                var map = MovementTests.Grid(64);
+                var same = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
+                Assert.True(map.Tiles.SequenceEqual(same.Tiles));
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, same), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+                Assert.Equal(MovementTests.Look.On(played).Units(), after.Units()); // the repair changed nothing
+                both = (UntilStill(loaded, after), UntilStill(played, MovementTests.Look.On(played)));
+            }
+        );
+        return both;
+    }
+
+    [Fact]
+    public void A_tolerant_load_with_a_unit_waiting_for_its_first_waypoint_gives_it_on_the_tick_it_was_due()
+    {
+        // Ordered on tick 1 and saved there: standing, its way asked, due on tick 1 + Delay. The repair leaves what
+        // it asked as it is, and the answer comes on its tick, of the map the load has.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        var goal = new Position(origin.X + 6_000, origin.Y + 2_000);
+        played.Send(0, new MoveUnit(unit, goal));
+        played.Step();
+        Assert.Equal(
+            Walking.Standing(origin) with
+            {
+                Goal = goal,
+                Due = 1 + MovementTests.Delay,
+            },
+            look.Units()[0].Walk
+        );
+
+        var (loaded, never) = AcrossAnEdit(played);
+
+        Assert.Equal(never, loaded);
+        Assert.Equal(goal, loaded.At);
+        // The delay left of its wait, then the line, 6,325 milli-tiles at 4, 25,298 effort: 51 ticks.
+        Assert.Equal(MovementTests.Delay - 1 + 51, loaded.Ticks);
+    }
+
+    [Fact]
+    public void A_tolerant_load_with_an_order_in_flight_mid_step_walks_the_step_out_and_takes_its_answer_on_its_tick()
+    {
+        // Walking east, then ordered south 3 ticks into its first stretch and saved the tick the order ran, which
+        // landed it on the stretch's end and the next's start: on the stretch to the point it asked from, the answer
+        // still to come. The repair asks nothing again for it: nothing of its way is older than that answer.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        played.Send(0, new MoveUnit(unit, origin with { X = origin.X + 6_000 }));
+        MovementTests.Steps(played, MovementTests.Delay + 3);
+        var south = origin with { Y = origin.Y + 4_000 };
+        played.Send(0, new MoveUnit(unit, south));
+        played.Step();
+        var walk = look.Units()[0].Walk;
+        var end = origin with { X = origin.X + 1_500 };
+        Assert.Equal(
+            (end, end, south, played.Tick + MovementTests.Delay, 4_000),
+            (walk.StepEnd, walk.Next, walk.Goal, walk.Due, walk.Left)
+        );
+
+        var (loaded, never) = AcrossAnEdit(played);
+
+        Assert.Equal(never, loaded);
+        Assert.Equal(south, loaded.At);
+    }
+
+    [Fact]
+    public void A_tolerant_load_with_the_way_on_asked_as_a_walker_nears_its_waypoint_keeps_the_tick_it_arrives_on()
+    {
+        // Sent 1 tile down then 2 across round a rock: the first leg is the step down, 4,000 effort, 8 ticks. Saved 7
+        // ticks into it, the way on from the turn asked a tick before, due the tick it gets there. The repair asks
+        // its waypoint again, the same turn, so what it asked from there stays asked: no tick lost at the turn.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(probe).Units()[0].At;
+        var rock = ((start.X / 1000) + 1, start.Y / 1000);
+        using var played = MovementTests.New(map: MovementTests.Grid(64, (x, y) => (x, y) == rock));
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        Assert.Equal(start, origin);
+        var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
+        var turn = new Position(origin.X, origin.Y + 1_000);
+        played.Send(0, new MoveUnit(unit, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 7);
+        var walk = look.Units()[0].Walk;
+        Assert.Equal((turn, 500), (walk.Next, walk.Left));
+        Assert.True(walk.Due > played.Tick, $"due {walk.Due} at tick {played.Tick}");
+
+        var (loaded, never) = AcrossAnEdit(played);
+
+        Assert.Equal(never, loaded);
+        Assert.Equal((24 - 7, goal), loaded); // 8 ticks down, 16 across
+    }
+
+    [Fact]
+    public void A_tolerant_load_that_makes_the_way_to_a_waypoint_dearer_asks_the_way_on_again_in_time()
+    {
+        // A runner, 12,000 effort a tick, through the zigzag's walls: its first leg, pulled to a tile above the
+        // first wall, past its end, is 7 tiles, and it asks the way on from there a tick in, within 2 ticks of it,
+        // with 4 tiles still to go. Saved then, and loaded with grass made to cost 3: the repair asks its waypoint again,
+        // the same, the wall letting no line past it, and what's left to it is now 3 ticks' worth, more than the
+        // ticks left to the answer, which would come before the unit is there and be lost. The load lets that ask go
+        // and the unit asks again in time, so it takes the way on the tick it reaches the turn, waiting on no tick.
+        var load = MovementTests.LoadText(Runner);
+        var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
+        var factions = new HashSet<Id<FactionEntry>> { data.Find<FactionEntry>("band") };
+        var terrains = MessyTerrains.Of(data);
+        Position start;
+        using (var probe = new Sim(1, data, MessyStart.Of(data, factions), 1))
+        {
+            MessySystems.Add(probe, MovementTests.Map(64, static (_, _) => "grass", terrains));
+            start = MovementTests.Look.On(probe).Units()[0].At;
+        }
+        string Ground(int x, int y) => MovementTests.ZigzagWall(start, x, y) ? "rock" : "grass";
+        using var played = new Sim(1, data, MessyStart.Of(data, factions), 1);
+        MessySystems.Add(played, MovementTests.Map(64, Ground, terrains));
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        Assert.Equal(start, origin);
+        played.Send(0, new MoveUnit(unit, origin with { Y = origin.Y + 10_000 }));
+        Walk walking = default;
+        for (var tick = 1; tick <= 200 && !Ahead(walking, played.Tick); tick++)
+        {
+            played.Step();
+            walking = look.Units()[0].Walk;
+        }
+        Assert.True(Ahead(walking, played.Tick), $"{walking} at {played.Tick}");
+        var turn = walking.Next;
+        Assert.True(turn != origin && turn.Y / 1000 == (start.Y / 1000) + 1, $"turn {turn}"); // above the first wall
+        static bool Ahead(Walk walk, long tick) => walk.Left > 0 && walk.Due > tick && walk.StepEnd != walk.Next;
+
+        var dearer = MovementTests.LoadText(
+            Runner.Replace("grass: { cost: { walk: 1 } }", "grass: { cost: { walk: 3 } }", StringComparison.Ordinal)
+        );
+        var edited = dearer.Data ?? throw new InvalidOperationException(string.Join("\n", dearer.Diagnostics));
+        Saved(
+            played,
+            (path, _) =>
+            {
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                var loaded = Sim.Load(path, edited, SaveCheck.Tolerant, l => MessySystems.Add(l, map), 1);
+                using var sim = loaded.Sim ?? throw new InvalidOperationException($"Refused: {loaded.Refusal}");
+                var after = MovementTests.Look.On(sim);
+                var kept = after.Units()[0].Walk;
+                Assert.Equal(
+                    (walking.Next, walking.StepEnd, walking.Left, walking.Due),
+                    (kept.Next, kept.StepEnd, kept.Left, kept.Due)
+                );
+                // What's left to the turn at these costs, the stretch it's on kept at its effort: the tick it gets
+                // there, at 12,000 a tick, on which it takes the way on, waiting there on no tick.
+                var left = kept.Left + MovementTests.Line(map, kept.StepEnd, turn);
+                Assert.True(left > 24_000, $"{left} left: within the delay already");
+                sim.Step();
+                Assert.Equal(0L, after.Units()[0].Walk.Due); // let go: out of reach by its tick at these costs
+                var ticks = 1;
+                while (after.Units()[0].Walk.Next == turn && ticks < 200)
+                {
+                    sim.Step();
+                    ticks++;
+                    var (_, at, walk) = after.Units()[0];
+                    Assert.False(
+                        walk.Left == 0 && at == turn && walk.Next == turn,
+                        $"waiting on the turn at tick {ticks}"
+                    );
+                }
+                Assert.Equal((left + 11_999) / 12_000, ticks); // the way on taken the tick it got there
+            }
+        );
+    }
+
+    private static string LakeOrGrass(int x, int y) => x is 37 or 38 && y is >= 20 and < 44 ? "water" : "grass";
+
+    // Messy's terrains and one unit, a runner at 60 tiles a second: 3,000 milli-tiles a tick, 12,000 effort.
+    private const string Runner = """
+        sim: { ticks_per_second: 20 }
+        start: { factions: 1 }
+        map: { size: 64 }
+        terrains:
+          types:
+            grass: { cost: { walk: 1 } }
+            dirt: { cost: { walk: 2 } }
+            water: { cost: {} }
+            rock: { cost: {} }
+        families: { types: { folk: { traits: {} } } }
+        factions: { types: { band: { is: folk, recruits: { runner: 1 }, traits: {} } } }
+        units:
+          types:
+            runner: { is: band, traits: { mobile: { speed: 60 } } }
+        """;
+
     [Fact]
     public void A_tolerant_load_past_a_tile_boundary_on_a_step_onto_dirt_keeps_the_tick_it_arrives_on()
     {
         // Grass up to the start's column and two more, dirt from there; sent 6 tiles along the row, 38,000 effort, 76
-        // ticks. Saved after 23, on the step from grass onto dirt, 2,500 of its 6,000 left, so already on the dirt
-        // tile; loaded across an edit of a terrain's look. The walker walks that step out at its effort and asks from
-        // its end, so it arrives on the tick the sim never saved does, where setting off again from where it stands,
-        // past the boundary, would cost the next step whole from there.
+        // ticks. Saved after 23, on the first stretch of dirt, 6,500 of its 8,000 left; loaded across an edit of a
+        // terrain's look. The walker walks that stretch out at its effort and asks from its end, so it arrives on the
+        // tick the sim never saved does.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var column = MovementTests.Look.On(probe).Units()[0].At.X / 1000;
         string Ground(int x, int y) => x < column + 3 ? "grass" : "dirt";
@@ -497,10 +898,9 @@ public sealed class MovementSaveTests
         var (unit, origin, _) = look.Units()[0];
         var goal = origin with { X = origin.X + 6_000 };
         played.Send(0, new MoveUnit(unit, goal));
-        for (var tick = 0; tick < 23; tick++)
-            played.Step();
+        MovementTests.Steps(played, MovementTests.Delay + 23);
         var (_, saved, walking) = look.Units()[0];
-        Assert.Equal((2_500, 6_000, column + 3), (walking.Left, walking.Effort, saved.X / 1000));
+        Assert.Equal((6_500, 8_000, column + 3), (walking.Left, walking.Effort, saved.X / 1000));
 
         Saved(
             played,
@@ -522,9 +922,10 @@ public sealed class MovementSaveTests
     public void A_tolerant_load_lets_go_a_diagonal_past_a_tile_an_edit_closed_and_sets_off_from_where_it_stands()
     {
         // Grass but one tile of dirt east of the start; sent one tile north-east, the diagonal past the dirt, 3,535 for
-        // the search, beats going round, 4,000. Saved 5 ticks into it, and loaded with dirt made a terrain nothing
-        // crosses: the step's end is open still, but the search no longer passes the closed tile beside it, so the
-        // unit doesn't walk the step out. It sets off from where it stands, north, the way round.
+        // the search, beats going round, 4,000: the line through the corner, its first stretch to the corner. Saved 5
+        // ticks into it, and loaded with dirt made a terrain nothing crosses: the corner is the closed tile's, so
+        // the unit doesn't walk the stretch out. It sets off from where it stands toward the tile north, the way
+        // round, the line to the goal refused for that corner.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         int sx = start.X / 1000,
@@ -534,10 +935,9 @@ public sealed class MovementSaveTests
         var look = MovementTests.Look.On(played);
         var goal = new Position(start.X + 1_000, start.Y - 1_000);
         played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
-        for (var tick = 0; tick < 5; tick++)
-            played.Step();
+        MovementTests.Steps(played, MovementTests.Delay + 5);
         var (_, saved, walking) = look.Units()[0];
-        Assert.Equal((goal, 7_070 - 2_500), (walking.StepEnd, walking.Left));
+        Assert.Equal((new Position(start.X + 500, start.Y - 500), 2_828 - 2_500), (walking.StepEnd, walking.Left));
 
         Saved(
             played,
@@ -555,7 +955,7 @@ public sealed class MovementSaveTests
                 var after = MovementTests.Look.On(loaded);
 
                 var (_, at, step) = after.Units()[0];
-                Assert.Equal((saved, saved, MessyMap.Centre(sx, sy - 1)), (at, step.StepStart, step.StepEnd));
+                Assert.Equal((saved, saved, MessyMap.Centre(sx, sy - 1)), (at, step.StepStart, step.Next));
                 for (var tick = 0; tick < 100 && after.Units()[0].At != goal; tick++)
                 {
                     loaded.Step();
@@ -586,10 +986,19 @@ public sealed class MovementSaveTests
     [Fact]
     public void An_order_to_a_unit_whose_step_leads_onto_a_tile_its_kind_cant_cross_sets_off_from_where_it_stands()
     {
-        // Loaded strictly onto a map a test gives with rock where the unit's step ends: its step isn't walked out, as
-        // a step mid-way is for an order, since it would walk onto the rock. It sets off from where it stands.
-        using var played = OnItsFirstLeg(out var origin, out _, out _);
+        // Loaded strictly onto a map a test gives with rock on the tile the unit's stretch ends on: its stretch isn't
+        // walked out, as one mid-way is for an order, since it would end on the rock. It sets off from where it
+        // stands. Saved 3 ticks into that stretch: the order is looked at once its tick is walked, a fourth, which
+        // leaves it short of the rock's tile still.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var origin = MovementTests.Look.On(played).Units()[0].At;
+        played.Send(
+            0,
+            new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, new Position(origin.X + 10_000, origin.Y + 3_000))
+        );
+        MovementTests.Steps(played, MovementTests.Delay + 3);
         var end = MovementTests.Look.On(played).Units()[0].Walk.StepEnd;
+        Assert.Equal(new Position(origin.X + 500, origin.Y + 150), end); // the line's first stretch, to its tile's edge
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (end.X / 1000, end.Y / 1000));
         var walk = rocky.Terrains.Kind(MessyTerrains.Walk);
         using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);

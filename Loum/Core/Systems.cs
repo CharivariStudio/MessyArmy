@@ -57,6 +57,8 @@ public sealed class SystemSetup
     private readonly World _world;
     private readonly List<object> _handlers = [];
     private readonly List<PathGrid> _grids = [];
+    private readonly int _pathWorkers; // decision 415: the sim's setting
+    private readonly bool _searching; // a system added before this one searches paths already
     private bool _ended;
 
     internal SystemSetup(
@@ -65,7 +67,9 @@ public sealed class SystemSetup
         SimContent content,
         SimEvents events,
         string system,
-        CommandQueue commands
+        CommandQueue commands,
+        int pathWorkers = 0,
+        bool searching = false
     )
     {
         _world = world;
@@ -74,6 +78,8 @@ public sealed class SystemSetup
         _events = events;
         _system = system;
         _commands = commands;
+        _pathWorkers = pathWorkers;
+        _searching = searching;
     }
 
     /// <summary>The handlers the factory registered, each to be the system it made.</summary>
@@ -81,6 +87,9 @@ public sealed class SystemSetup
 
     /// <summary>The path grids the factory made: the sim's to free, or the factory's failure's.</summary>
     internal IReadOnlyList<PathGrid> Grids => _grids;
+
+    /// <summary>The path searches the factory made, if it did: the sim's to stop, or the factory's failure's.</summary>
+    internal PathSearches? Searches { get; private set; }
 
     /// <summary>Ends the setup: what only a factory may use is refused from now on.</summary>
     internal void End() => _ended = true;
@@ -214,16 +223,37 @@ public sealed class SystemSetup
     /// <paramref name="height"/> tiles, from <paramref name="costs"/>, one a tile, row by row: what crossing the tile
     /// costs, 1 to <see cref="Loum.Core.PathGrid.MaxCost"/>, or 0 for a tile nothing crosses. A game makes one per kind of
     /// movement, from its map. The costs are copied and the grid never changes; the sim frees it when it's disposed.
+    /// As many searches of it run at once as the sim has path workers and one more (decision 415): theirs and its own
+    /// thread's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.PathGrid.MaxSide"/>, or the costs aren't one a tile.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
-    /// <exception cref="InsufficientMemoryException">The grid's memory, about 90 bytes a tile, can't be had.</exception>
+    /// <exception cref="InsufficientMemoryException">The grid's memory, about 35 bytes a tile and 60 more a tile for each search at once, can't be had.</exception>
     public PathGrid PathGrid(int width, int height, ReadOnlySpan<byte> costs)
     {
         Open();
-        var grid = new PathGrid(width, height, costs);
+        var grid = new PathGrid(width, height, costs, _pathWorkers + 1);
         _grids.Add(grid);
         return grid;
+    }
+
+    /// <summary>
+    /// The sim's path searches (decision 415): what the system that walks units asks its way on of on one tick and
+    /// takes on a later one, searched meanwhile on workers of their own, as many as the sim was made with
+    /// (<see cref="Sim.PathWorkers"/>). One system has them: it calls <see cref="Loum.Core.PathSearches.Deliver"/>
+    /// first in its tick.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Setup has ended, or a system of the sim has them already.</exception>
+    public PathSearches PathSearches()
+    {
+        Open();
+        if (_searching || Searches is not null)
+        {
+            throw new InvalidOperationException(
+                "A system of this sim searches paths already: one system asks and takes them, first in its tick (decision 415)."
+            );
+        }
+        return Searches = new PathSearches(_pathWorkers);
     }
 
     /// <summary>

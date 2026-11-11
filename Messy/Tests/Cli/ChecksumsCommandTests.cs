@@ -126,6 +126,42 @@ public sealed class ChecksumsCommandTests : IDisposable
     }
 
     [Fact]
+    public void A_run_with_path_workers_writes_the_checksums_of_one_without_any()
+    {
+        // Decision 415: the searches run on workers between the ticks, or on the sim's thread when their answers are
+        // due, and the result is the same; the units walk, so searches there are.
+        var (none, noneOutput) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "300",
+            "--path-workers",
+            "0",
+            "--move",
+            "1",
+            "40,30.5",
+            "--checksums",
+            InFolder("0.txt")
+        );
+        var (three, threeOutput) = Run(
+            GameDataFileTests.Folder,
+            "--ticks",
+            "300",
+            "--path-workers",
+            "3",
+            "--move",
+            "1",
+            "40,30.5",
+            "--checksums",
+            InFolder("3.txt")
+        );
+
+        Assert.True(none == 0, noneOutput);
+        Assert.True(three == 0, threeOutput);
+        Assert.Equal(File.ReadAllLines(InFolder("0.txt")), File.ReadAllLines(InFolder("3.txt")));
+        Assert.Contains("arrived", noneOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_run_at_several_threads_whose_passes_never_split_is_refused()
     {
         var (code, output) = Run(

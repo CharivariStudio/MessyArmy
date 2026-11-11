@@ -33,7 +33,7 @@ extern "C" {
 
 /* One version for the whole library, bumped on every change to any of its headers, and checked
  * by Loum.Interop when it first loads the library. */
-#define LOUM_ABI_VERSION 28
+#define LOUM_ABI_VERSION 29
 LOUM_API int32_t loum_abi_version(void);
 
 /* What every function returns. Loum.Interop turns anything but LOUM_OK into an exception. The

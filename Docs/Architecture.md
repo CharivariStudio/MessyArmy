@@ -5568,6 +5568,17 @@ back into C# everywhere.
   one Godot draws in front where several do, and a unit faces the nearest of 8 screen directions to its last move
   (`Isometric.Facing`). The camera starts with the whole map in view and keeps its centre on the map's diamond. The
   routes and costs views draw every point projected.
+  Built in m3b (#114), plan items 1 to 3 and 5: the searches on Loum's path workers, and what a save holds of them
+  (decisions 415 and 416's notes). What a save holds of movement is each mobile unit's `Position` and `Walk`, [State]
+  both, and nothing beside them: a search in flight is its unit's `Walk`, where the way on is asked from, its goal and
+  the tick the answer is due, so there's no list of requests to save, and the path workers hold nothing a load needs.
+  `SaveKit.Continuation` holds on a sim saved with both kinds in flight, a walker whose way on is asked and five units
+  whose order's first waypoint is still to come, as saved and with its rows the other way round, at 1 and 4 threads,
+  over 300 ticks; with the load made to forget what was in flight (each `Due` zeroed on its first tick), all four
+  loads go apart one tick after the load. Decision 414's log and its pending commands are still not saved. String
+  pulling, item 4, is built too (decision 420's note), the user having chosen how a straight segment across several
+  tiles is walked and priced: a unit's pace is the tile under it, changing at the tile's edge (decision 425's note),
+  so `Walk` is at version 5, its step a stretch within one tile.
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
@@ -5614,6 +5625,55 @@ back into C# everywhere.
   measure. What's in flight comes with movement's save (decision 411). Set aside: inside the tick on the worker pool
   (the same tick, nothing pending and the simplest, but each mass order is a heavier tick, and large maps would move
   later) and a budget per tick (a bound on the tick, but a waiting list, and units standing still on a mass order).
+  Built in m3b (#114). `PathSearches` (Loum.Core), which `SystemSetup.PathSearches()` gives one system of the sim:
+  `Ask(due, unit, grid, from, goal)` on one tick, `Deliver(tick)` first in the system's tick, then `Answer(unit, grid,
+  from, goal)`. Its workers are threads of their own, `Loum path worker N`, beside the pool the passes split over, so
+  they search while a tick's passes run and between ticks: how many is a setting of the sim's, `pathWorkers` on
+  `Sim`'s and `Sim.Load`'s constructors beside `threads` (`--path-workers` on the command line), 1 unless said
+  (`Sim.DefaultPathWorkers`), whatever the threads, a sim of one thread included; 0 runs each search on the sim's
+  thread when its answers are due, 63 at most (with the sim's thread, a grid's 64 searches at once); started at the
+  first request. They search the path grid, which is the copy the decision asks for: made from the
+  map's costs when its system is, and never changed, the map being read-only, so no other copy is made yet. A worker
+  reads its grid and nothing else of the sim. `loum_path_grid_new` takes how many searches of a grid run at once
+  (`searches`, the path workers and the sim's thread; ABI 29), each on a state of its own, a call waiting when every
+  one is taken (decision 420's note).
+  What keeps a tick the same on every machine: an answer is `PathGrid.NextTurns`, the route's next turns, eight at
+  most (`PathSearches.MostTurns`, 32 bytes a request: on open ground a route has two or three, so it comes whole;
+  across mixed terrain a line that replaces more than a few seldom costs no more, and the next answer pulls on from
+  the turn reached), a pure function of the grid and two tiles, and the tick it's taken on is state, its unit's
+  `Walk.Due`, the tick asked and k more (decision 416's note). On that tick `Deliver` searches itself what no worker began, waits for what one did, and keeps the tick's
+  answers by unit, then in the order asked; each unit then takes its own in the walk's pass and writes its own row
+  only, so neither the order the searches end in nor the rows' own can show. The service holds no state of the sim's:
+  `Answer` searches, on the sim's thread, a request it was never asked, the same tile, which is all a load relies
+  on. What a search throws is told on the tick its request is due, whichever thread ran it and whenever. Tests: a
+  worker holding its search until the tick waits for it (`HoldWorkers`, a test's door), a tick's answers in order
+  though the first asked end last, sims alike tick by tick at 1 and 4 threads and with their workers held, the
+  continuation with its rows reversed (decision 411's note), and a tick with requests and answers allocating nothing
+  at 1 and 4 threads, and at 4 with the workers held, so the ticks measured do wait for them. The tests run with dynamic PGO off (`TieredPGO`, in the two test projects): on .NET 10 its
+  instrumented tier costs every thread then on a native call 112 managed bytes, once, about a fifth and a third of
+  a second into a process that searches without pause, which is no tick's allocation but failed the test whenever
+  it landed among its ticks; with it off, 3,000 such ticks allocate on the first two only, as the lists grow.
+  And nothing on a tick's path takes a `System.Threading.Lock` or waits on an event: the requests are under a spin
+  lock, and the tick spins, its turn given away, while a worker ends a search it waits for, one search a worker at
+  most since the sim's thread takes the rest itself. A `Lock` there made its wait event the first time a thread had
+  to block for it, 280 managed bytes in a tick of the coverage build, where the lock is held longer (measured alone:
+  552 bytes the first time in a process, 64 for a semaphore's first wait, and none for a `Monitor`, a spin lock or a
+  spin wait). The sim's thread can still give way in two places, neither allocating: the spin lock's own back-off
+  when a worker is put aside while it holds it, and the monitor inside the semaphore a request wakes a worker
+  through. Only a worker with nothing to search sleeps, on that semaphore, as the pool's do.
+  An order's route being k ticks away, whether one exists is known at once: `PathGrid.Reaches`, the areas straight
+  steps join (a diagonal step needs the two tiles beside it, so it joins no more than they do), worked out when the
+  grid is made, 4 bytes a tile; so an order no route answers is still refused the tick it runs (decision 374), the
+  unit going on as it was. k is `Walking.SearchDelay`, 2 ticks, the user's choice on the measures (decision 416's
+  note).
+  A mass order, 1,000 units sent to one point on one tick, eight times, 60 ticks apart, measured as decision 416's
+  note measures: on 64×64 the searches are 47 to 48 ms on one thread and 15 to 17 on four with ticks back to back,
+  all in the tick they're due; at 20 ticks a second the workers have done them before it at k = 1, 2 and 3, and
+  that tick takes 0.13 to 0.19 ms, the order's own 0.27 to 0.46 at the median and 3.4 to 4.8 at most. On 256×256
+  they're 0.68 to 0.73 s on one thread and 0.21 to 0.23 s on four, more than k ticks hold: at 20 ticks a second the
+  tick they're due waits 167 to 191 ms at k = 1, 132 to 139 at 2 and 84 to 92 at 3. So the order spreads over the
+  workers, and on a large map still lands on one tick: accepted until m5, flow fields being what many units sharing
+  a goal wait for (the user's answer on #114).
 - **A walking unit holds its goal and next waypoint, and searches again at each one** (decided 2026-11-09, decision 416; m
   Q7; on decision 415). One plain component, 16 bytes a walker, with no route to go stale, so a tree cut changes the route at
   the next waypoint; the unit also checks its next tile. With decision 415, a unit asks k ticks before it reaches a
@@ -5684,6 +5744,62 @@ back into C# everywhere.
   5 GB cap, two rounds, m3a's walk and this one alternating: 1,000 walkers on 64×64, 95 searches a tick, a tick of
   1.90 to 1.96 ms at the median where m3a's took 1.90 to 1.95 the same hour, 2.5 to 2.7 at the 95th percentile for
   both, 38 to 46 % of the ticks past 2 ms for both; 0.09 with nobody walking. The same at one thread and at four.
+  Built in m3b (#114): `Walk { Goal, Next, StepStart, StepEnd, Left, Effort, Due }`, 48 bytes, at version 5, so a
+  save of #112 is refused (decision 421): `Due` is new, and a step is a stretch within one tile (decision 425's
+  note). `Next` is the furthest turn of the route the unit walks straight to at no more effort (decision 420's
+  note), or the goal. `Due` is the tick the waypoint after `Next`, on the way to `Goal`, is due, 0 when nothing is
+  asked; while it's set, `Next` is also the point the way on was asked from, where the unit waits for it. A unit asks k ticks before it reaches its waypoint: at the end of the first tick on which the effort left
+  to `Next`, the step it's on and those after it, is no more than k ticks' worth, so the answer is due on the tick it
+  arrives, and it goes on into the next leg with what's left of that tick. A leg shorter than k ticks is asked as the
+  unit sets off on it, and it waits on the waypoint for the rest of the k ticks; a leg walked within a tick is asked
+  on the waypoint. By test at k = 1, 2, 3 and 5, a route of four turns through the zigzag's walls arrives k ticks,
+  once, after the tick its lines' effort says.
+  An order is looked at once its unit's tick is walked. The unit walks out the step it's on, as #112 has it, and asks
+  from its end, or from where it stands; the answer comes k ticks after the order ran, and the unit waits there if it
+  gets there first. So a unit standing sets off k ticks after its order. An order to where the unit is going already
+  asks nothing again, so the same order given each tick still arrives when one does. An order to another point
+  replaces what the unit had asked and is due on the same tick (the user's answer on #114): the new search replaces
+  the old, so a unit ordered to a new point every tick still sets off k ticks after the first, for whichever point
+  was last ordered, and keeps moving, each answer taken on the tick it's due before that tick's order is looked at;
+  the old search still runs to its tick and is dropped unused. A unit at the very start of a step, its tick spent
+  landing there, walks the step out and asks from its end, as one mid-step does (the user's answer on #114; #112 had
+  it wait where it stood). The debug view's route (#111) of a unit waiting begins with the point it waits on.
+  A load asks again, on its first tick, what its units have in flight, and each is answered on its tick (decision
+  411's note). A `Due` no build writes, gone by or further off than k ticks, is asked again, where it would have left
+  its unit standing for good. A load across a data edit (the repair) leaves what a unit asked as it is when it's
+  still asked from the same point, and has it asked again in time when its waypoint changed.
+  Measured, Release, each case its own process under a 5 GB cap, 1,000 ticks after a warm-up of 4 seconds and 300
+  ticks at least, two rounds, and a third once the requests were under their spin lock (decision 415's note), its
+  figures within the first two's or widening them a little: 1,000 walkers at 2.5 tiles a second (500 skeletons and 500 goblins) on the generator's
+  map, each sent to another tile the tick after it arrives, 94 to 96 searches a tick, as m3a measured. On 64×64, with
+  every search on the sim's thread as before m3b (one thread), a tick takes 1.80 ms at the median, 2.27 at the 95th
+  percentile and 2.76 at most, 23 to 25 % of the ticks past 2 ms (#112 had 1.90 to 1.96 at the median). At four threads
+  with ticks back to back, the workers given no time between two, 0.58 to 0.68 ms at the median, 0.76 to 0.87 at the
+  95th percentile and 0.95 to 1.05 at most, whatever k: no tick past 2 ms, against 0.04 with nobody walking. At the
+  game's 20 ticks a second, 0.24 to 0.30 ms at the median and 0.39 to 0.46 at the 95th percentile at k = 1, 2 and 3,
+  every search a worker's and done before its tick, no tick waiting, against 0.06 with nobody walking (a core that
+  slept 50 ms runs its tick slower than one kept busy; one tick in a thousand takes 5 to 6 ms in every such run,
+  with nobody walking too). So this decision's 2 ms holds on 64×64. On 256×256, 16.5 ms on one thread; back to back
+  at four threads 6.7 to 7.1, three workers and the sim's thread searching the whole time, whatever k; at 20 ticks a
+  second 0.29 ms and no tick waiting, at any k.
+  A frame that runs two ticks back to back, then waits their 100 ms out, as game speed ×2 does, or a
+  tick caught up (one round): at k = 1 the second tick waits for what the first asked, 0.42 to 0.43 ms at the median on 64×64
+  and 3.2 to 3.5 ms on 256×256, where half the ticks pass 2 ms; at k = 2 and 3 no tick waits, 0.09 to 0.11 ms at the median
+  and 0.33 to 0.36 at the 95th percentile on either map. A frame of three: at k = 1, 0.53 and 4.9 ms, two ticks in
+  three past 2 ms on 256×256; at k = 2 one tick in three waits, past 2 ms on 256×256 (8.8 ms at the 95th
+  percentile); at k = 3 none does (0.07 to 0.08 ms, 0.39 to 0.40 at the 95th percentile). So no tick waits while k
+  is at least the ticks a frame runs.
+  k = 2, the user's choice: 1 is enough while a frame runs one tick, 2 also covers a frame of two and is the 100 ms
+  decision 415 names, 3 covers game speed ×3 at 50 ms more on every order; each tick of k costs that much later a unit
+  sets off, and a wait on a waypoint for a unit that walks a leg in fewer ticks than k.
+  Measured again with string pulling (decision 420's note) and the path workers a setting (decision 415's note), the
+  same way, one round, k = 2: the open stretches come whole, so the 1,000 walkers ask 32 searches a tick where they
+  asked 95. On 64×64 back to back, 0.76 ms at the median with every search on the sim's thread (no worker), 0.43 with
+  the default of one worker, 0.16 with 31, the cores less one; at 20 ticks a second 0.14 with one worker and 0.18
+  with 31, every search a worker's, no tick waiting, on 256×256 too (0.13 and 0.21). Back to back on 256×256, 6.5 ms
+  with no worker, 6.8 with one, which the tick waits for, 1.4 with 31, a third of the ticks still past 2 ms. A mass
+  order of 1,000 at 20 ticks a second: 0.6 ms on the due tick on 64×64 at one worker as at 31; on 256×256 it waits 295
+  ms at one worker and 0.7 ms at 31 (its order's tick 0.6).
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
@@ -5854,6 +5970,38 @@ back into C# everywhere.
   64×64 once the walk spent its effort step by step at the search's pace (decision 425's note), the same way: 95
   searches a tick, a tick of 1.92 to 1.93 ms at the median where it was 1.80, 2.50 to 2.56 at the 95th percentile,
   3.1 to 3.6 at most, and 41 to 43 % of the ticks past 2 ms; 0.08 with nobody walking.
+  Built in m3b (#114): several searches of one grid at once (decision 415's note). `Held`, in `path.cpp`, keeps as
+  many `Search` states as the grid is made for, a call taking one that's free and giving it back; the `Grid` is only
+  read, and a state is set again before it's read, so what a search finds hangs neither on the state it ran on nor
+  on what else was searching: four threads, 400 routes each, twice over, find what one alone does, and a grid freed
+  while eight threads search it on two states ends each call with its route or `LOUM_BAD_GRID`, under the sanitizers
+  too. A grid takes about 30 bytes a tile and 60 more a search, where the one state m3a had made it about 90, and
+  `PathGrid`'s areas 4 more: at 2,048 a side, about 380 MB a kind of movement at one thread and 1.1 GB at four, where
+  `check`'s cap was set for 360 MB a kind; the cap is unchanged (the user's answer): at 2,048 a side, about 650 MB
+  a kind at the default of one path worker (two searches at once), 1.1 GB at four, 8.2 GB at 31 (decision 415's
+  note).
+  Built in m3b (#114), string pulling, the user's answers on #114: a unit's pace is the tile under it, changing at the
+  tile's edge (B), so a straight segment at any angle is walked stretch by stretch, each tile's part at that tile's
+  cost (decision 425's note); the answer carries the route's next turns, eight at most (decision 415's note); and the
+  walk straightens on the sim's thread as it takes each answer: `Walk.Next` becomes the furthest of the turns the
+  straight line from where the unit asked reaches at no more effort, in the walk's own, than the route's legs to it,
+  stopping at the first turn that fails; from a point off its tile's centre the first leg goes straight to the first
+  turn, as #112's first step did, or, when that line isn't open, to the centre first, where the search began. A line
+  is open when every tile it has a stretch in can be crossed, it passes through no exact corner of a tile that can't
+  (the four tiles round a corner it passes, as the search cuts no corner) and runs along no edge of one; its two ends
+  are exempt, a goal being the nearest point of its tile to a pond, say. `PathGrid.NextTurns(from, goal, turns)` is
+  `loum_path_route`'s tiles after the first, as many as asked, and how many there are; `NextWaypoint` stays, the
+  first of them. On open ground a route comes whole: 3 tiles across and 4 down are one line of 5,000 milli-tiles,
+  20,000 effort, where the 3 diagonal steps and the straight one were 20,968; 24 across and 8 down, 101,193 where the
+  route's steps were 109,248, 203 ticks against 219. Across mixed terrain a pull across a change of terrain seldom
+  costs no more, so the walk turns nearly every tile, as before. Tests: the lines' pricing, centre to centre along
+  rows, columns and diagonals and at an angle, stretch by stretch; a line through a rock's corner or along its edge
+  refused, its ends exempt; each pull the walk makes checked against the route's legs it replaced, on open grass,
+  round a lake and across the generated map, and the walk never on a tile it can't cross nor on a stretch through
+  one; on one terrain the lines walked cost no more than the route unpulled; a walker cutting no corner past a rock
+  and taking no line through dirt that costs more than the turns; every walk arriving on the tick its lines' effort
+  says, there and back; the same route pulled on the sim's thread alone, on three path workers, on seven and with
+  them held late; and the smoke run, which still clicks the unit across the water.
 - **Until migrations exist, a component whose meaning changed is refused** (decided 2026-11-10, decision 421; s5a
   Q1; on decisions 376 and 390). A component's version goes up only when what a value means changes, and its
   migration comes with it (decision 376); migrations come with s5b. Until then, a save that holds `Hunger` at version
@@ -5983,6 +6131,20 @@ back into C# everywhere.
   and between the same tiles' centres, there and back alike. A partial step is the same fraction of its effort: the
   walk keeps the step's start and its effort, and a unit with that much effort left stands that part of the way back
   from the step's end toward its start, rounded away from the end, so a save mid-step comes back where it was.
+  Built in m3b (#114), the user's choice for string pulling (decision 420's note), B: a unit's pace is the cost of the
+  tile under it, for its kind of movement, changing at the tile's edge. A step is the stretch of the unit's line
+  within one tile, from where the line enters the tile, or where the unit set off, to where it leaves it, on the
+  tile's edge, the edge's other coordinate rounded to the milli-tile, or to the waypoint; its effort is its length in
+  milli-tiles times four times the tile's cost. Integers only, each stretch starting where the last ended, and the
+  effort left counted down as #112 had it, so nothing rounded adds up and a save mid-stretch comes back exactly.
+  Centre to centre along a row or a column that's what the search counts, twice, as before: five tiles of grass 40
+  ticks, dirt 80, two of grass then three of dirt 60 and back 60. Across a corner the walk prices the two tiles the
+  diagonal joins, 707 milli-tiles in each, where the search counts the two beside it too: 1,414 effort a step apart
+  for each 1 the two pairs' costs differ by, so where a diagonal passes tiles costing otherwise than the two it joins
+  the cheapest route is the fastest within a few ticks a step, 2,828 effort on Messy's costs of 1 and 2 (the diagonal
+  between two dear side tiles, 4,242 for the search, takes 12 ticks where #112's pricing took 17), and exactly the
+  fastest along rows and columns and on one terrain. The `exactly` claims of the data's comment and the designer's
+  guide say so now.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

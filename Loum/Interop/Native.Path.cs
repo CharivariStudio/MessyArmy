@@ -8,9 +8,17 @@ namespace Loum.Interop;
 /// </summary>
 internal static partial class Native
 {
-    /// <summary>A grid of <paramref name="width"/> by <paramref name="height"/> tiles from <paramref name="costs"/>, one a tile, row by row.</summary>
-    internal static LoumStatus PathGridNew(int width, int height, ReadOnlySpan<byte> costs, out ulong grid) =>
-        loum_path_grid_new(width, height, costs, costs.Length, out grid);
+    /// <summary>
+    /// A grid of <paramref name="width"/> by <paramref name="height"/> tiles from <paramref name="costs"/>, one a tile,
+    /// row by row, <paramref name="searches"/> of which run at once.
+    /// </summary>
+    internal static LoumStatus PathGridNew(
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        int searches,
+        out ulong grid
+    ) => loum_path_grid_new(width, height, costs, costs.Length, searches, out grid);
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_path_grid_new(
@@ -18,6 +26,7 @@ internal static partial class Native
         int height,
         ReadOnlySpan<byte> costs,
         long length,
+        int searches,
         out ulong grid
     );
 

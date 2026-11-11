@@ -598,6 +598,9 @@ public sealed class RunCommandTests
     [InlineData("folder", "--threads", "0")] // 1 is the fewest: the sim's thread alone
     [InlineData("folder", "--threads", "65")] // past RunCommand.Options.MaxThreads
     [InlineData("folder", "--threads", "x")]
+    [InlineData("folder", "--path-workers", "-1")] // 0 is the fewest: searches on the sim's thread
+    [InlineData("folder", "--path-workers", "64")] // past the sim's most, a grid's searches less its own thread
+    [InlineData("folder", "--path-workers", "x")]
     public void A_command_line_it_cant_read_prints_the_usage(params string[] args)
     {
         var (code, lines) = Run(args);

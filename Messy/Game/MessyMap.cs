@@ -15,8 +15,10 @@ public sealed class MessyMap
     public const int MaxSize = 32_768;
 
     /// <summary>
-    /// The largest side the data's <c>map.size</c> can give: a path grid takes about 90 bytes a tile for each kind of
-    /// movement some unit moves by, about 360 MB a kind at 2,048 a side, so the grids fit in a player's memory.
+    /// The largest side the data's <c>map.size</c> can give, so the path grids fit in a player's memory: one for each
+    /// kind of movement some unit moves by, about 35 bytes a tile and 60 more for each thread of the sim, which each
+    /// searches on a state of its own (decision 415). At 2,048 a side that's about 380 MB a kind at one thread, and
+    /// 1.1 GB at four.
     /// </summary>
     public const int MaxDataSize = 2_048;
 

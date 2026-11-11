@@ -352,7 +352,14 @@ internal static unsafe partial class RawNative
     );
 
     [LibraryImport(LoumNative.Library)]
-    internal static partial LoumStatus loum_path_grid_new(int width, int height, byte* costs, long length, ulong* grid);
+    internal static partial LoumStatus loum_path_grid_new(
+        int width,
+        int height,
+        byte* costs,
+        long length,
+        int searches,
+        ulong* grid
+    );
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_path_grid_free(ulong grid);

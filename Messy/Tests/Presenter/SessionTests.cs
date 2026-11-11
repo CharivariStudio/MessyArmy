@@ -65,9 +65,11 @@ public sealed class SessionTests
         session.Send(new MoveUnit(session.Snapshot.IdOf(0), to));
 
         Assert.Equal(from, positions.Current(0)); // nothing runs before the next tick
+        session.Step(MovementTests.Delay);
+        Assert.Equal(from, positions.Current(0)); // the order ran, and its first waypoint is still to come (decision 415)
         session.Step(1);
         Assert.Equal(from, positions.Previous(0));
-        Assert.NotEqual(from, positions.Current(0)); // the order ran first in the tick, then the walk
+        Assert.NotEqual(from, positions.Current(0)); // its waypoint came first in the tick, then the walk
         Assert.Equal([0], positions.Changed.ToArray()); // only it moved
         var walked = 1;
         while (positions.Current(0) != to && walked < 1_000)
@@ -81,11 +83,12 @@ public sealed class SessionTests
     [Fact]
     public void Several_steps_give_the_tick_before_the_last_and_the_moves_of_them_all()
     {
-        // A first unit sent across the map walks every tick; a second sent a tenth of a tile arrives in the first.
+        // A first unit sent across the map walks every tick once its first waypoint has come, `Delay` ticks after
+        // the order ran (decision 415); a second sent a tenth of a tile arrives in the first tick it walks.
         var (session, positions, map) = New();
         using var _ = session;
         Send(session, positions, map);
-        session.Step(2);
+        session.Step(MovementTests.Delay + 2);
         var second = (positions.Current(0), positions.Current(1));
         session.Step(1);
         Assert.Equal([0], positions.Changed.ToArray()); // one tick alone: only the far one moved in it
@@ -94,11 +97,11 @@ public sealed class SessionTests
         using var __ = other;
         Send(other, otherPositions, map);
 
-        other.Step(3);
+        other.Step(MovementTests.Delay + 3);
 
         Assert.Equal(second, (otherPositions.Previous(0), otherPositions.Previous(1)));
         Assert.Equal(third, (otherPositions.Current(0), otherPositions.Current(1)));
-        Assert.Equal([0, 1], Sorted(otherPositions.Changed)); // the near one moved in the first tick of the three
+        Assert.Equal([0, 1], Sorted(otherPositions.Changed)); // the near one moved in the tick its waypoint came
     }
 
     private static void Send(SimSession session, Channel<Position> positions, MessyMap map)

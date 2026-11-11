@@ -86,21 +86,25 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182, 374, 383 and 384:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182, 374, 383 and 384:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
   that template's, its averages' zones among them;
-  `--threads`, how many threads Loum's passes split over, 1 for none: the result is the same;
+  `--threads`, how many threads Loum's passes split over, 1 for none; `--path-workers`, how many threads besides
+  search paths between the ticks (decision 415), 1 unless said, 0 for searches on the sim's thread when their
+  answers are due: the result is the same whatever either is;
   `--save-at`, a save after that many of the run's ticks written to that file, the run going on;
   `--load`, the save's sim run on for `--ticks` more, its seed, units and tick its own, so `--seed` and `--factions`
   with it are refused, and a file that wouldn't load is refused with its reason (decisions 383, 388 and 407); its
   table's widths and averages come from the units the save holds, so they're the saving run's only while no unit is
   born or dies;
   `--move`, that unit sent to that point, in tiles, by a command sent before tick `--at` (the first by default), and
-  each walker's position after each row, each arrival and each rejected order (decisions 374, 420 and 425: a unit takes
-  the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route and
-  the pace; a route turns in eight directions until m3b pulls it straight);
+  each walker's position after each row, each arrival and each rejected order (decisions 374, 415, 420 and 425: a unit
+  takes the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route
+  and the pace; its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it
+  sets off then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile
+  at that tile's cost, decision 420's note);
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares

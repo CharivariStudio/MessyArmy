@@ -30,10 +30,12 @@ internal sealed partial class Walking : IRouteSource<Position>
     }
 
     // The waypoints of `walk`, a unit's of the kind at `moves`: its next, then each the walk asks at the one before,
-    // until its goal; until a waypoint no route leaves, where the walk would stand. None when it stands.
+    // pulled straight as the walk pulls it (decision 420's note), until its goal; until a waypoint no route leaves,
+    // where the walk would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision
+    // 415), that point first, then the way it will be given.
     private void Trace(in Walk walk, int moves, List<Position> waypoints)
     {
-        if (walk.Left == 0)
+        if (walk.Left == 0 && walk.Next == walk.Goal)
             return; // standing
         var at = walk.Next;
         waypoints.Add(at);

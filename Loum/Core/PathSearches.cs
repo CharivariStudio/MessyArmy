@@ -1,0 +1,512 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using Loum.Ecs;
+
+namespace Loum.Core;
+
+/// <summary>
+/// A game's searches for the way on, run on dedicated workers across ticks (decision 415): a system asks on one
+/// tick for an answer it will take on a later one, <see cref="Ask"/>, and on that tick every answer due is there,
+/// <see cref="Deliver"/> waiting for a search still running, so what a tick finds never depends on how fast a
+/// thread ran. A system makes one with <see cref="SystemSetup.PathSearches"/>; the sim owns its threads and stops
+/// them when it's disposed.
+/// </summary>
+/// <remarks>
+/// <para>
+/// It holds no state of the sim's. An answer is <see cref="PathGrid.NextTurns"/>, the route's next few turns, a pure
+/// function of the grid and the two tiles, so asking only starts the search early: <see cref="Answer"/> gives the
+/// same turns for a request never asked, searched then on the sim's thread. What's in flight is therefore the asking
+/// system's to keep, in a component (the unit, where from, where to and the tick it's due), and a save holds it
+/// there: after a load the system asks again, or doesn't, and gets the same answers on the same ticks. An answer
+/// carries <see cref="MostTurns"/> turns at most, what a game pulls its route straight across (decision 420's note).
+/// </para>
+/// <para>
+/// The workers are threads of their own, not the pool Loum's passes split over (decision 183), so they search while
+/// a tick's passes run, and between ticks. How many is the sim's setting (<see cref="Sim.DefaultPathWorkers"/>, 1),
+/// whatever its threads: never more than a grid has searches at once less the sim's own, started the first time a
+/// system asks; with none, the searches run when the answers are due. The sim's thread searches too rather than wait
+/// idle: what's due and not begun, it takes itself. A worker reads its grid and nothing else of the sim: never Flecs.
+/// The answers due on a tick are kept by unit, then in the order asked, whatever order the searches ended in.
+/// </para>
+/// <para>
+/// The second place Loum makes threads (rule D4), after <c>Workers.cs</c>. A tick that asks and takes allocates
+/// nothing once the lists have grown to its requests (X5). To be sure of it, nothing on a tick's path takes a
+/// <c>System.Threading.Lock</c> or waits on an event: the requests are guarded by a spin lock, held for a few moves
+/// of memory, and the sim's thread spins, giving its turn away, while a worker ends a search it waits for. A
+/// <c>Lock</c> makes its wait event the first time a thread has to block for it, managed bytes that would land in
+/// some later tick: 280 in a tick of the coverage build, where the lock is held longer. The sim's thread can still
+/// give way in two places, neither of which allocates: the spin lock's own back-off, when a worker is put aside
+/// while it holds it, and the monitor inside the semaphore a request wakes a worker through. Only a worker with
+/// nothing to search sleeps.
+/// </para>
+/// </remarks>
+public sealed class PathSearches : IDisposable
+{
+    /// <summary>
+    /// The most turns an answer carries: what a route is pulled straight across at most before the unit asks again
+    /// from the turn it reached. On open ground a route has two or three, a diagonal and a straight leg, so it comes
+    /// whole; across mixed terrain a line that replaces more than a few turns seldom costs no more, and the next
+    /// answer pulls on from where the last one reached. 32 bytes a request.
+    /// </summary>
+    public const int MostTurns = 8;
+
+    private const int Waiting = 0, // asked, no search begun
+        Started = 1, // a thread is searching it
+        Done = 2;
+
+    // An answer's turns, inline: a request moves as one value.
+    [InlineArray(MostTurns)]
+    private struct Turns
+    {
+        private int _first;
+    }
+
+    // A request, from its asking to the tick it's due.
+    private struct Request
+    {
+        public long Due;
+        public long Unit;
+        public long Sequence; // its place among everything asked: a unit's own requests in the order it asked them
+        public PathGrid Grid;
+        public Exception? Error; // what its search threw, on whichever thread: thrown on the tick it's due
+        public Turns Next; // the route's next turns, the first `Count` of them, MostTurns at most
+        public int From;
+        public int Goal;
+        public int Count; // how many turns the route has after `From`: 0 on its goal's tile, NoTile for no route
+        public int State;
+    }
+
+    // The requests' lock, held for the length of a `using`: taken as it's made, given back as it's disposed.
+    private readonly ref struct Held
+    {
+        private readonly ref SpinLock _gate;
+        private readonly bool _taken;
+
+        public Held(ref SpinLock gate)
+        {
+            _gate = ref gate;
+            _taken = false;
+            _gate.Enter(ref _taken);
+        }
+
+        public void Dispose()
+        {
+            if (_taken)
+                _gate.Exit(useMemoryBarrier: false);
+        }
+    }
+
+    private readonly SemaphoreSlim _work = new(0); // released once a request asked: a worker wakes for it
+    private readonly Thread?[] _threads; // the workers, each made at the first request
+
+    // Guards the requests, their count and what's next; a search runs outside it. Not readonly: a spin lock is a
+    // struct that changes as it's taken. No owner tracking: nothing takes it twice, and it costs a thread's id each time.
+    private SpinLock _gate = new(enableThreadOwnerTracking: false);
+    private Request[] _requests = new Request[64]; // asked and not yet delivered, in the order asked
+    private int _count;
+    private int _next; // no request before this one is waiting for a search
+    private Request[] _due = new Request[64]; // this tick's answers, by unit then sequence
+    private int _dueCount;
+    private long _sequence;
+    private long _delivered; // the last tick delivered: a request is due after it
+    private long _workerBytes; // what the workers allocated since the last delivery (decision 188)
+    private long _searchedByWorkers;
+    private long _failed;
+    private volatile bool _stopping;
+    private volatile bool _hold; // a test's, see HoldWorkers
+    private volatile bool _waited; // a delivery waits for the workers: a test's held workers go on
+
+    /// <summary>
+    /// Searches with <paramref name="workers"/> path workers: 0 to one less than a grid has searches at once
+    /// (<see cref="PathGrid.MaxSearches"/>), the sim's thread being the other, so none ever waits for a search's
+    /// state on a grid the sim made.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="workers"/> is negative, or more than <see cref="MostWorkers"/>.</exception>
+    internal PathSearches(int workers)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(workers);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(workers, MostWorkers);
+        _threads = new Thread?[workers];
+    }
+
+    /// <summary>The most path workers a sim has: with its own thread, a grid's searches at once.</summary>
+    public static int MostWorkers => PathGrid.MaxSearches - 1;
+
+    /// <summary>The workers, the sim's thread not counted: none when the setting is 0.</summary>
+    public int Workers => _threads.Length;
+
+    /// <summary>The workers started so far: for tests of the lazy start.</summary>
+    internal int StartedWorkers => _threads.AsValueEnumerable().Count(static t => t is not null);
+
+    /// <summary>How many searches the workers ran so far, the sim's thread's not counted: for tests that check they did.</summary>
+    internal long SearchedByWorkers => Interlocked.Read(ref _searchedByWorkers);
+
+    /// <summary>How many searches threw so far, on any thread: for tests that check none ran on a grid already freed.</summary>
+    internal long Failed => Interlocked.Read(ref _failed);
+
+    /// <summary>How many requests were asked so far: for tests and measures.</summary>
+    internal long Asked => _sequence;
+
+    /// <summary>How many deliveries waited for a search a worker was still running: for tests that check a tick waits.</summary>
+    internal long Waits { get; private set; }
+
+    /// <summary>
+    /// A test's: from now on a worker holds the request it takes, unsearched, until a delivery waits for the workers,
+    /// so the answer of a request taken while none does is surely not ready when it's due, and its tick surely waits
+    /// for it (decision 415). One taken while a delivery waits goes straight on. For good: a worker held couldn't be
+    /// let go by turning it off.
+    /// </summary>
+    internal void HoldWorkers() => _hold = true;
+
+    /// <summary>
+    /// Asks where a unit on tile <paramref name="from"/> of <paramref name="grid"/> walks straight to next on the
+    /// cheapest route to tile <paramref name="goal"/>, for <paramref name="unit"/>, wanted on tick
+    /// <paramref name="due"/>: a worker begins the search as soon as one is free. On the sim's thread, in a tick.
+    /// </summary>
+    /// <param name="due">The tick the answer is taken on, after the last one delivered: the tick asked on plus the game's delay.</param>
+    /// <param name="unit">Who asks: the answers of a tick are kept by unit.</param>
+    /// <param name="grid">The grid to search, one the sim owns.</param>
+    /// <param name="from">The tile the route starts on, by its place row by row.</param>
+    /// <param name="goal">The tile it leads to.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="grid"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A tile isn't of the grid, or <paramref name="due"/> is a tick already delivered.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Ask(long due, SimId unit, PathGrid grid, int from, int goal)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        ObjectDisposedException.ThrowIf(_stopping, this);
+        var tiles = (long)grid.Width * grid.Height;
+        ArgumentOutOfRangeException.ThrowIfNegative(from);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(from, tiles);
+        ArgumentOutOfRangeException.ThrowIfNegative(goal);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(goal, tiles);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(due, _delivered);
+        using (Locked())
+        {
+            if (_count == _requests.Length)
+                Array.Resize(ref _requests, _requests.Length * 2);
+            _requests[_count++] = new Request
+            {
+                Due = due,
+                Unit = unit.Value,
+                Sequence = ++_sequence,
+                Grid = grid,
+                From = from,
+                Goal = goal,
+                Count = PathGrid.NoTile,
+                State = Waiting,
+            };
+        }
+        if (_threads.Length == 0)
+            return;
+        StartThreads();
+        _work.Release();
+    }
+
+    /// <summary>
+    /// Makes ready the answers due on <paramref name="tick"/>, the system's first call of its tick: every request due
+    /// on it is searched, by this thread when no worker began it, and a search a worker is still running is waited
+    /// for (decision 415). Then <see cref="Answer"/> gives each. What was due on an earlier tick and never taken is
+    /// dropped, unsearched unless a worker had begun it.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tick"/> isn't after the last one delivered.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    /// <remarks>
+    /// What a search threw comes out of here on the tick its request is due, on the sim's thread, whichever thread
+    /// searched it and whenever: the first of the tick's by unit, then in the order asked. It faults the sim as a
+    /// system's error does.
+    /// </remarks>
+    public void Deliver(in Tick tick)
+    {
+        ObjectDisposedException.ThrowIf(_stopping, this);
+        var now = tick.Number;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(now, _delivered, nameof(tick));
+        _delivered = now;
+        _dueCount = 0;
+        // What's due and no worker began: this thread's, which would only wait otherwise.
+        while (Take(now, out var mine))
+        {
+            if (mine.Due == now)
+                Search(ref mine); // one due on a tick gone by is dropped below: not searched for nothing
+            using (Locked())
+                Keep(mine);
+        }
+        // What a worker began, for this tick or one gone by: waited for, never skipped, so no request goes while a
+        // worker is on it. Spinning, its turn given to whoever is ready, never asleep: at most one search a worker,
+        // tens of microseconds to a few milliseconds, and nothing else of the tick can go on.
+        var first = 0;
+        if (AnyStarted(now, ref first))
+        {
+            Waits++;
+            _waited = true; // a test's held workers go on, now that the tick waits for them
+            var spinner = new SpinWait();
+            while (AnyStarted(now, ref first))
+                spinner.SpinOnce(sleep1Threshold: -1);
+            _waited = false;
+        }
+        using (Locked())
+            Gather(now);
+        Allocations.AddWorkerBytes(Interlocked.Exchange(ref _workerBytes, 0)); // counted as this thread's (decision 188)
+        var due = _due.AsSpan(0, _dueCount);
+        // D5: a unit's requests by the order it asked them; a sequence is never given twice.
+        due.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Sequence.CompareTo(b.Sequence));
+        foreach (ref readonly var answer in due)
+        {
+            if (answer.Error is { } error)
+                ExceptionDispatchInfo.Throw(error);
+        }
+    }
+
+    /// <summary>
+    /// The next turns of the cheapest route from tile <paramref name="from"/> of <paramref name="grid"/> to tile
+    /// <paramref name="goal"/> for <paramref name="unit"/>, as <see cref="PathGrid.NextTurns"/> gives them, into
+    /// <paramref name="turns"/>, <see cref="MostTurns"/> of them at most: the answer delivered this tick when the unit
+    /// asked it, and the same turns searched now, on this thread, when it didn't, as after a load. Returns what
+    /// <see cref="PathGrid.NextTurns"/> returns: how many turns the route has in all, 0 on the goal's tile,
+    /// <see cref="PathGrid.NoTile"/> for no route. After <see cref="Deliver"/>, in the same tick.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="grid"/> is null.</exception>
+    /// <exception cref="Interop.LoumNativeException">A tile isn't of the grid, or the grid is freed.</exception>
+    public int Answer(SimId unit, PathGrid grid, int from, int goal, Span<int> turns)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        if (turns.Length > MostTurns)
+            turns = turns[..MostTurns];
+        var due = _due.AsSpan(0, _dueCount);
+        int low = 0,
+            high = due.Length - 1;
+        while (low <= high) // the unit's first answer
+        {
+            var middle = low + ((high - low) / 2);
+            if (due[middle].Unit < unit.Value)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+        for (var i = low; i < due.Length && due[i].Unit == unit.Value; i++)
+        {
+            ref readonly var answer = ref due[i];
+            if (answer.From != from || answer.Goal != goal || !ReferenceEquals(answer.Grid, grid))
+                continue;
+            var kept = Math.Min(Math.Max(answer.Count, 0), MostTurns);
+            ((ReadOnlySpan<int>)answer.Next)[..Math.Min(kept, turns.Length)].CopyTo(turns);
+            return answer.Count;
+        }
+        return grid.NextTurns(from, goal, turns);
+    }
+
+    /// <summary>
+    /// This tick's answers, as <see cref="Deliver"/> left them: each one's unit, its two tiles and the first tile
+    /// answered (the goal itself on its tile, <see cref="PathGrid.NoTile"/> for no route), by unit then in the order
+    /// asked. For tests of the order.
+    /// </summary>
+    internal (SimId Unit, int From, int Goal, int Next)[] Delivered() =>
+        [
+            .. _due.AsSpan(0, _dueCount)
+                .ToArray()
+                .AsValueEnumerable()
+                .Select(static r => (new SimId(r.Unit), r.From, r.Goal, First(r))),
+        ];
+
+    // The first tile `request`'s answer gives: its first turn, its goal on the goal's tile, no tile for no route.
+    private static int First(in Request request) =>
+        request.Count > 0 ? request.Next[0]
+        : request.Count == 0 ? request.Goal
+        : PathGrid.NoTile;
+
+    /// <summary>How many requests are asked and not yet delivered: for tests.</summary>
+    internal int Pending
+    {
+        get
+        {
+            using (Locked())
+                return _count;
+        }
+    }
+
+    /// <summary>How many requests a thread is searching now, or holds to search: for tests that catch a worker at it.</summary>
+    internal int Searching
+    {
+        get
+        {
+            using (Locked())
+            {
+                var searching = 0;
+                for (var i = 0; i < _count; i++)
+                    searching += _requests[i].State == Started ? 1 : 0;
+                return searching;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stops the workers, each once the search it's on has ended, once: its sim's call when it's disposed, before it
+    /// frees its grids. Asking after it is refused.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_stopping)
+            return;
+        _stopping = true; // a test's held workers go on too, and end
+        foreach (var thread in _threads)
+        {
+            if (thread is not null)
+                _work.Release(); // one each: a worker that wakes sees it's stopping
+        }
+        foreach (var thread in _threads)
+            thread?.Join();
+        _work.Dispose();
+    }
+
+    private Held Locked() => new(ref _gate);
+
+    // Every worker's thread, made and started the first time a system asks.
+    private void StartThreads()
+    {
+        if (_threads[0] is not null)
+            return;
+        for (var worker = 0; worker < _threads.Length; worker++)
+        {
+            var thread = new Thread(Loop) { IsBackground = true, Name = $"Loum path worker {worker + 1}" };
+            thread.Start(worker + 1);
+            _threads[worker] = thread;
+        }
+    }
+
+    // A worker's thread: waits for a request, searches it outside the lock, keeps the answer.
+    private void Loop(object? state)
+    {
+        var worker = (int)state!; // !: Start always passes the worker's number
+        Tracy.NameThread($"Loum path worker {worker}"); // decision 369: named in Tracy, in the Profile build
+        while (true)
+        {
+            _work.Wait();
+            if (_stopping)
+                return;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            if (Take(long.MaxValue, out var mine))
+            {
+                if (_hold)
+                    Hold();
+                Search(ref mine);
+                Interlocked.Increment(ref _searchedByWorkers);
+                using (Locked())
+                    Keep(mine);
+            }
+            Interlocked.Add(ref _workerBytes, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+    }
+
+    // A test's (HoldWorkers): this worker kept from the search it took until a delivery waits for the workers, or
+    // they stop. It looks again every millisecond or so, spinning first: no event, whose first wait would make its
+    // lock in some search's count.
+    private void Hold()
+    {
+        var spinner = new SpinWait();
+        while (!_waited && !_stopping)
+            spinner.SpinOnce();
+    }
+
+    // The first request waiting for a search and due by `due`, marked as begun: false when there's none.
+    private bool Take(long due, out Request taken)
+    {
+        using (Locked())
+        {
+            while (_next < _count && _requests[_next].State != Waiting)
+                _next++;
+            for (var i = _next; i < _count; i++)
+            {
+                ref var request = ref _requests[i];
+                if (request.State != Waiting || request.Due > due)
+                    continue;
+                request.State = Started;
+                taken = request;
+                return true;
+            }
+        }
+        taken = default;
+        return false;
+    }
+
+    // The search itself, outside the lock. What it throws is kept with the request, for the tick it's due: a worker
+    // has no one to tell, and the tick a sim faults on mustn't hang on which thread searched.
+    private void Search(ref Request request)
+    {
+        try
+        {
+            request.Count = request.Grid.NextTurns(request.From, request.Goal, request.Next);
+        }
+        catch (Exception error)
+        {
+            request.Error = error;
+            Interlocked.Increment(ref _failed);
+        }
+    }
+
+    // `searched`'s answer written to its request, found again by its sequence: the requests move down when a tick's
+    // are delivered, and stay in the order asked. Under the lock.
+    private void Keep(in Request searched)
+    {
+        int low = 0,
+            high = _count - 1;
+        while (low <= high)
+        {
+            var middle = low + ((high - low) / 2);
+            ref var request = ref _requests[middle];
+            if (request.Sequence == searched.Sequence)
+            {
+                request.Next = searched.Next;
+                request.Count = searched.Count;
+                request.Error = searched.Error;
+                request.State = Done;
+                return;
+            }
+            if (request.Sequence < searched.Sequence)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+    }
+
+    // True when a worker is still searching a request due by `due`, looked for from `first` on, which moves up to
+    // the one found. Nothing before it is one, and nothing there becomes one while a delivery waits: this thread
+    // took every request due by now that was waiting, only it asks, and only it moves the requests.
+    private bool AnyStarted(long due, ref int first)
+    {
+        using (Locked())
+        {
+            for (; first < _count; first++)
+            {
+                if (_requests[first].State == Started && _requests[first].Due <= due)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    // The requests due on `due` moved to this tick's answers, those due before it dropped, the others moved down in
+    // the order asked. Under the lock, once no thread is on a request due by now: none goes under a worker.
+    private void Gather(long due)
+    {
+        var kept = 0;
+        var next = -1;
+        for (var i = 0; i < _count; i++)
+        {
+            if (_requests[i].Due > due)
+            {
+                if (next < 0 && i >= _next)
+                    next = kept;
+                _requests[kept++] = _requests[i];
+                continue;
+            }
+            if (_requests[i].Due < due)
+                continue;
+            if (_dueCount == _due.Length)
+                Array.Resize(ref _due, _due.Length * 2);
+            _due[_dueCount++] = _requests[i];
+        }
+        Array.Clear(_requests, kept, _count - kept); // no grid kept past its request
+        _count = kept;
+        _next = next < 0 ? kept : next;
+    }
+}

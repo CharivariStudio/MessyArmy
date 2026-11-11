@@ -112,6 +112,30 @@ public sealed class PathGridTests
     }
 
     [Fact]
+    public void The_next_turns_are_the_routes_tiles_after_the_first_as_many_as_asked_and_say_how_many_there_are()
+    {
+        // Decision 420's note: what a walk pulls its route straight across. (0, 2) to (6, 2) round the wall: the
+        // route's tiles but the first, into room for two, then for all, then for none; 0 on the goal's own tile, and
+        // no tile where no route leads.
+        using var grid = Grid("........", "...#....", "...#....", "...#....", "...#....", "........");
+        var (tiles, _) = Route(grid, 16, 22);
+        var turns = new int[2];
+
+        var count = grid.NextTurns(16, 22, turns);
+
+        Assert.Equal(tiles.Length - 1, count);
+        Assert.True(count > 2, $"{count} turns");
+        Assert.Equal(tiles[1..3], turns);
+        var all = new int[count];
+        Assert.Equal(count, grid.NextTurns(16, 22, all));
+        Assert.Equal(tiles[1..], all);
+        Assert.Equal(count, grid.NextTurns(16, 22, []));
+        Assert.Equal(tiles[1], grid.NextWaypoint(16, 22)); // the first turn is the waypoint
+        Assert.Equal(0, grid.NextTurns(22, 22, turns));
+        Assert.Equal(PathGrid.NoTile, grid.NextTurns(16, 11, turns)); // (3, 1): the wall
+    }
+
+    [Fact]
     public void A_route_goes_round_a_wall()
     {
         using var grid = Grid("........", "...#....", "...#....", "...#....", "...#....", "........");
@@ -311,8 +335,192 @@ public sealed class PathGridTests
         Assert.Equal(32_768, PathGrid.MaxSide);
     }
 
+    [Fact]
+    public void A_grid_made_for_no_search_or_more_than_the_most_is_refused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PathGrid(1, 1, [1], searches: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PathGrid(1, 1, [1], searches: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PathGrid(1, 1, [1], PathGrid.MaxSearches + 1));
+        using var most = new PathGrid(1, 1, [1], PathGrid.MaxSearches);
+        Assert.Equal((64, 64), (PathGrid.MaxSearches, most.Searches));
+        using var one = new PathGrid(1, 1, [1]);
+        Assert.Equal(1, one.Searches);
+    }
+
+    [Fact]
+    public void As_many_threads_as_a_grid_has_searches_search_it_at_once_and_find_what_one_alone_does()
+    {
+        // Decision 415: each search on a state of its own, the grid only read. Four threads, 400 routes each, twice,
+        // the second time the other way round, every state left by other searches.
+        var map = PathMaps.Regions(32, 32, [0, 1, 2], rounds: 1, seed: 11, pairs: 400);
+        using var grid = new PathGrid(map.Width, map.Height, map.Costs, searches: 4);
+        long[] alone =
+        [
+            .. map.Pairs.AsValueEnumerable().Select(pair => grid.Route(pair.From, pair.Goal, [], out var cost) + cost),
+        ];
+
+        var together = new long[4][];
+        var waypoints = new bool[4];
+        using var start = new Barrier(4);
+        var threads = new Thread[4];
+        for (var t = 0; t < threads.Length; t++)
+        {
+            var mine = t;
+            threads[t] = new Thread(() =>
+            {
+                start.SignalAndWait();
+                var found = new long[map.Pairs.Length];
+                var same = true;
+                for (var round = 0; round < 2; round++)
+                {
+                    for (var i = 0; i < found.Length; i++)
+                    {
+                        var at = round == 0 ? i : found.Length - 1 - i;
+                        var (from, goal) = map.Pairs[(at + (mine * 100)) % found.Length];
+                        var tiles = new int[2];
+                        var count = grid.Route(from, goal, tiles, out var cost);
+                        found[(at + (mine * 100)) % found.Length] = count + cost;
+                        var next =
+                            count == 0 ? PathGrid.NoTile
+                            : count > 1 ? tiles[1]
+                            : goal;
+                        same &= grid.NextWaypoint(from, goal) == next;
+                    }
+                }
+                together[mine] = found;
+                waypoints[mine] = same;
+            });
+        }
+        foreach (var thread in threads)
+            thread.Start();
+        foreach (var thread in threads)
+            thread.Join();
+
+        Assert.All(together, found => Assert.Equal(alone, found));
+        Assert.All(waypoints, Assert.True);
+    }
+
+    [Fact]
+    public void A_grid_freed_while_more_threads_search_it_than_it_has_searches_ends_each_call_with_its_route_or_a_refusal()
+    {
+        // The header's promise: a free while some searches run and others wait for a state returns at once, the
+        // handle dead from then, and the grid's memory goes when the last of them ends. Eight threads on two
+        // states, so six wait at any time; the grid freed while they search, each going on until it's refused.
+        // Under the sanitizers, a state or a lock freed under a call would show.
+        var map = PathMaps.Regions(48, 48, [0, 1, 2], rounds: 1, seed: 21, pairs: 300);
+        var grid = new PathGrid(map.Width, map.Height, map.Costs, searches: 2);
+        long[] alone =
+        [
+            .. map.Pairs.AsValueEnumerable().Select(pair => grid.Route(pair.From, pair.Goal, [], out var cost) + cost),
+        ];
+        var searched = 0;
+        var refused = 0;
+        var wrong = 0;
+        var others = 0;
+        var calls = 0;
+        using var start = new Barrier(9);
+        var threads = new Thread[8];
+        for (var t = 0; t < threads.Length; t++)
+        {
+            var mine = t;
+            threads[t] = new Thread(() =>
+            {
+                start.SignalAndWait();
+                // Until this thread is refused: the free comes while it searches, however fast it is. The cap is
+                // what a free that never came would end on.
+                var mineRefused = false;
+                for (var round = 0; !mineRefused && round < 1_000_000; round++)
+                {
+                    for (var i = mine; !mineRefused && i < map.Pairs.Length; i += 8)
+                    {
+                        Interlocked.Increment(ref calls);
+                        try
+                        {
+                            var found = grid.Route(map.Pairs[i].From, map.Pairs[i].Goal, [], out var cost) + cost;
+                            Interlocked.Increment(ref found == alone[i] ? ref searched : ref wrong);
+                        }
+                        catch (LoumNativeException error)
+                        {
+                            var bad = error.Message.EndsWith(
+                                Status.Describe(LoumStatus.BadGrid),
+                                StringComparison.Ordinal
+                            );
+                            Interlocked.Increment(ref bad ? ref refused : ref others);
+                            mineRefused = true;
+                        }
+                    }
+                }
+            });
+        }
+        foreach (var thread in threads)
+            thread.Start();
+        start.SignalAndWait();
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref searched) > 200, TimeSpan.FromSeconds(60)));
+
+        grid.Dispose();
+
+        foreach (var thread in threads)
+            thread.Join();
+        Assert.Equal((0, 0), (wrong, others)); // each call its route, or the freed grid's refusal: nothing else
+        Assert.Equal(8, refused); // every thread went on until the freed grid refused it
+        Assert.True(searched > 200, $"{searched} routes");
+        Assert.Equal(calls, searched + refused);
+    }
+
+    [Fact]
+    public void A_grid_knows_without_a_search_whether_a_route_leads_from_a_tile_to_another()
+    {
+        // Two rooms joined by no straight step: the gap between them is a diagonal past two walls, which no route
+        // takes. And an island of one tile.
+        using var grid = Grid("..#.", ".#..", "#...", "..#.", "###.", ".###");
+
+        Assert.True(grid.Reaches(0, 4)); // the first room's three tiles
+        Assert.True(grid.Reaches(4, 1));
+        Assert.True(grid.Reaches(3, 19)); // the second, down to the last open tile of column 3
+        Assert.True(grid.Reaches(12, 13)); // and round into the two tiles left of row 3
+        Assert.False(grid.Reaches(1, 6)); // across the diagonal gap: (1, 0) to (2, 1)
+        Assert.False(grid.Reaches(0, 3));
+        Assert.False(grid.Reaches(20, 0)); // the island at (0, 5)
+        Assert.True(grid.Reaches(20, 20)); // a tile reaches itself
+        Assert.False(grid.Reaches(2, 2)); // but not one nothing crosses
+        Assert.False(grid.Reaches(0, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => grid.Reaches(-1, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => grid.Reaches(0, 24));
+        Assert.Throws<ArgumentOutOfRangeException>(() => grid.Reaches(24, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => grid.Reaches(0, -1));
+    }
+
+    [Fact]
+    public void A_route_leads_between_two_tiles_exactly_when_a_search_finds_one()
+    {
+        // 40 random grids of 12 by 9, a third of their tiles shut, so each has several areas: every pair of tiles.
+        var random = new Mt19937(77);
+        var joined = 0;
+        var apart = 0;
+        for (var map = 0; map < 40; map++)
+        {
+            var costs = new byte[12 * 9];
+            for (var i = 0; i < costs.Length; i++)
+                costs[i] = (byte)(random.Below(3) == 0 ? 0 : 1 + random.Below(3));
+            using var grid = new PathGrid(12, 9, costs);
+            for (var from = 0; from < costs.Length; from++)
+            {
+                for (var goal = 0; goal < costs.Length; goal++)
+                {
+                    var found = grid.NextWaypoint(from, goal) != PathGrid.NoTile;
+                    Assert.True(
+                        found == grid.Reaches(from, goal),
+                        $"Grid {map}, {from} to {goal}: a search says {found}."
+                    );
+                    _ = found ? joined++ : apart++;
+                }
+            }
+        }
+        Assert.True(joined > 50_000 && apart > 50_000, $"{joined} joined, {apart} apart");
+    }
+
     // The status a refused call says, by its message.
-    private static LoumStatus StatusOf(Action call)
+    internal static LoumStatus StatusOf(Action call)
     {
         var error = Assert.Throws<LoumNativeException>(call);
         return Enum.GetValues<LoumStatus>()
@@ -400,23 +608,26 @@ public sealed class PathGridTests
 public sealed unsafe class PathGridRawTests
 {
     [Fact]
-    public void A_grid_refuses_null_pointers_sides_out_of_range_and_a_length_that_isnt_its_tiles()
+    public void A_grid_refuses_null_pointers_sides_or_searches_out_of_range_and_a_length_that_isnt_its_tiles()
     {
         ulong grid = 0;
         var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
 
         LoumStatus[] statuses =
         [
-            RawNative.loum_path_grid_new(3, 2, null, 6, &grid),
-            RawNative.loum_path_grid_new(3, 2, costs, 6, null),
-            RawNative.loum_path_grid_new(0, 2, costs, 0, &grid),
-            RawNative.loum_path_grid_new(3, 0, costs, 0, &grid),
-            RawNative.loum_path_grid_new(-3, -2, costs, 6, &grid),
-            RawNative.loum_path_grid_new(Native.PathMaxSide + 1, 1, costs, Native.PathMaxSide + 1, &grid),
-            RawNative.loum_path_grid_new(1, Native.PathMaxSide + 1, costs, Native.PathMaxSide + 1, &grid),
-            RawNative.loum_path_grid_new(3, 2, costs, 5, &grid),
-            RawNative.loum_path_grid_new(3, 2, costs, 7, &grid),
-            RawNative.loum_path_grid_new(3, 2, costs, -6, &grid),
+            RawNative.loum_path_grid_new(3, 2, null, 6, 1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, 6, 1, null),
+            RawNative.loum_path_grid_new(0, 2, costs, 0, 1, &grid),
+            RawNative.loum_path_grid_new(3, 0, costs, 0, 1, &grid),
+            RawNative.loum_path_grid_new(-3, -2, costs, 6, 1, &grid),
+            RawNative.loum_path_grid_new(Native.PathMaxSide + 1, 1, costs, Native.PathMaxSide + 1, 1, &grid),
+            RawNative.loum_path_grid_new(1, Native.PathMaxSide + 1, costs, Native.PathMaxSide + 1, 1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, 5, 1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, 7, 1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, -6, 1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, 6, 0, &grid), // made for no search
+            RawNative.loum_path_grid_new(3, 2, costs, 6, -1, &grid),
+            RawNative.loum_path_grid_new(3, 2, costs, 6, Native.PathMaxSearches + 1, &grid),
         ];
 
         Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
@@ -428,7 +639,7 @@ public sealed unsafe class PathGridRawTests
     {
         ulong grid = 0;
         var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(3, 2, costs, 6, &grid));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(3, 2, costs, 6, 1, &grid));
         var tiles = stackalloc int[4];
         int count = -5,
             next = -5;
@@ -460,7 +671,7 @@ public sealed unsafe class PathGridRawTests
     {
         ulong grid = 0;
         var costs = stackalloc byte[1] { 1 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(1, 1, costs, 1, &grid));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(1, 1, costs, 1, 1, &grid));
         Assert.NotEqual(0UL, grid);
         Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_free(grid));
         int count,
@@ -485,7 +696,7 @@ public sealed unsafe class PathGridRawTests
         for (var i = 0; i < 50; i++)
         {
             ulong grid = 0;
-            Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(1, 1, costs, 1, &grid));
+            Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_new(1, 1, costs, 1, 1, &grid));
             Assert.True(handles.Add(grid));
             Assert.Equal(LoumStatus.Ok, RawNative.loum_path_grid_free(grid));
         }

@@ -144,8 +144,9 @@ public partial struct TerrainEntry
 public partial struct MapSettings
 {
     /// <summary>
-    /// Tiles a side, the map being square: at most 2048, so the path grids, about 90 bytes a tile for each kind of
-    /// movement in use, fit in memory (about 360 MB a kind at 2048).
+    /// Tiles a side, the map being square: at most 2048, so the path grids, about 35 bytes a tile for each kind of
+    /// movement in use and 60 more for each thread of the sim, fit in memory (at 2048, about 380 MB a kind at one
+    /// thread and 1.1 GB at four).
     /// </summary>
     [Count(Min = 1, Max = MessyMap.MaxDataSize)]
     public long Size;

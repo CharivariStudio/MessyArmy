@@ -43,7 +43,7 @@ internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]";
 
     internal const string Usage = "usage: " + Command;
 
@@ -344,7 +344,8 @@ internal static class RunCommand
                     SaveCheck.Strict,
                     sim => MessySystems.Add(sim, data),
                     options.Threads ?? 0,
-                    options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
+                    options.RowsPerWorker ?? Sim.DefaultRowsPerWorker,
+                    options.PathWorkers ?? Sim.DefaultPathWorkers
                 );
             }
             catch (InvalidOperationException error) // data with no map, or one too small: said, as a new game says it
@@ -370,7 +371,8 @@ internal static class RunCommand
             data,
             MessyStart.Of(data, picks),
             options.Threads ?? 0,
-            options.RowsPerWorker ?? Sim.DefaultRowsPerWorker
+            options.RowsPerWorker ?? Sim.DefaultRowsPerWorker,
+            options.PathWorkers ?? Sim.DefaultPathWorkers
         );
         try
         {
@@ -482,6 +484,7 @@ internal static class RunCommand
         string? Load = null,
         string? Checksums = null,
         int? RowsPerWorker = null,
+        int? PathWorkers = null,
         Order? Move = null
     )
     {
@@ -592,6 +595,11 @@ internal static class RunCommand
                     {
                         Threads = (int)threads,
                     },
+                    // Decision 415: the path workers, 0 for searches on the sim's thread when their answers are due.
+                    "--path-workers" when Count(value, 0) is { } workers && workers <= MaxPathWorkers => options with
+                    {
+                        PathWorkers = (int)workers,
+                    },
                     // Decision 383: a save's sim, run on.
                     "--load" when value.Length > 0 => options with { Load = value },
                     // Decision 384: the checksums every 100 ticks, to that file.
@@ -647,6 +655,9 @@ internal static class RunCommand
 
         /// <summary>The most threads <c>--threads</c> takes.</summary>
         internal const int MaxThreads = 64;
+
+        /// <summary>The most path workers <c>--path-workers</c> takes: the sim's own most.</summary>
+        internal static int MaxPathWorkers => Sim.MostPathWorkers;
 
         private static bool IsOption(string arg) => arg.StartsWith("--", StringComparison.Ordinal);
 

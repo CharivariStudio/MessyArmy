@@ -176,9 +176,17 @@ public static partial class SaveKit
         capture.WriteAsync(path).GetAwaiter().GetResult();
     }
 
-    // A load split as `beside` is: at its threads and its rows a worker.
+    // A load split as `beside` is: at its threads, its rows a worker and its path workers.
     private static SimLoad LoadBeside(Sim beside, string path, GameData data, Action<Sim> addSystems) =>
-        Sim.Load(path, data, SaveCheck.Strict, addSystems, beside.Workers.Count, beside.Workers.RowsPerWorker);
+        Sim.Load(
+            path,
+            data,
+            SaveCheck.Strict,
+            addSystems,
+            beside.Workers.Count,
+            beside.Workers.RowsPerWorker,
+            beside.PathWorkers
+        );
 
     private static string Refused(string when, SimLoad load) =>
         $"{when}: refused, {load.Refusal}{(load.Subject is null ? "" : $" ({load.Subject})")}";

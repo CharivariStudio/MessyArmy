@@ -15,17 +15,18 @@ public record struct Position(int X, int Y);
 
 /// <summary>
 /// Where a unit walks (decision 416): its goal, and its next waypoint on the cheapest route there, which it asks for
-/// again each time it reaches one; and the step it's on, from one tile's centre to the next, at the pace the search
-/// costs it (decision 425). A unit standing still has every point where it stands and no effort left. One plain value
-/// with no route to go stale: 32 bytes, the 16 decision 416 counts, the step's end, and its effort.
+/// again each time it reaches one; and the step it's on, from one tile to the next, with the effort the search counts
+/// it (decision 425). A unit standing still has every point where it stands and no effort. One plain value with no
+/// route to go stale: 40 bytes, the 16 decision 416 counts, the step's two ends, its effort and what's left of it.
 /// </summary>
 /// <remarks>
-/// Effort is what a step costs to walk: its length in milli-tiles times its <see cref="Pace"/>, the effort a milli-tile
-/// of it costs, which is twice what the search counts it (decision 420): a straight step twice its two tiles' costs
-/// added, a diagonal its four tiles' added, a step within one tile four times its cost. So a straight step on terrain
-/// costing 1 is 4,000, a route's effort is twice its cost, and a unit of speed <c>s</c> has <c>4 s</c> a tick.
+/// Effort is what a step costs to walk, twice what the search counts it (decision 420), to keep whole numbers: a
+/// straight step, 1,000 milli-tiles, at twice its two tiles' costs added a milli-tile, a diagonal, 1,414, at its four
+/// tiles' added, and a step within one tile its length at four times that tile's cost. So a straight step on terrain
+/// costing 1 is 4,000, a route's effort centre to centre is twice its cost, and a unit of speed <c>s</c> has
+/// <c>4 s</c> a tick. A step from or to a point off its tile's centre is its length at its step's pace (#112).
 /// </remarks>
-[State(Version = 2)] // decision 421: `Left` was milli-tiles before m3a, effort now
+[State(Version = 3)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort
 public struct Walk
 {
     /// <summary>Where it's sent, in milli-tiles.</summary>
@@ -37,6 +38,9 @@ public struct Walk
     /// </summary>
     public Position Next;
 
+    /// <summary>Where the step it's on began, in milli-tiles: a tile's centre, or the point it set off from.</summary>
+    public Position StepStart;
+
     /// <summary>
     /// Where the step it's on ends, in milli-tiles: the centre of the next tile on the way to <see cref="Next"/>, or
     /// <see cref="Next"/> itself on the step to its tile.
@@ -44,14 +48,18 @@ public struct Walk
     public Position StepEnd;
 
     /// <summary>
-    /// The effort left to <see cref="StepEnd"/>: the step's length when the unit set off on it, rounded, times its
-    /// <see cref="Pace"/>, less what it spent each tick since. The walk counts down this, so a unit lands on each tile's
-    /// centre at the tick its pace says, whatever rounding its position took on the way. 0 standing.
+    /// The effort left to <see cref="StepEnd"/>: the step's <see cref="Effort"/>, less what the unit spent each tick
+    /// since it set off. The walk counts down this, so a unit lands on each tile's centre at the tick the step's effort
+    /// says, and stands that part of the way back from <see cref="StepEnd"/> to <see cref="StepStart"/>. 0 standing.
     /// </summary>
     public int Left;
 
-    /// <summary>The effort a milli-tile of the step costs (decision 425): 4 on a straight step of terrain costing 1.</summary>
-    public int Pace;
+    /// <summary>
+    /// The step's effort, set when the unit set off on it (decision 425): from a tile's centre to the next's, what the
+    /// search counts it, twice, 4,000 on a straight step of terrain costing 1; from or to a point off a centre, its
+    /// length at that pace.
+    /// </summary>
+    public int Effort;
 }
 
 /// <summary>A unit's speed and its kind of movement (<c>mobile</c>): from the data, never changed.</summary>
@@ -195,13 +203,14 @@ internal sealed class Mapping : ISystem
 /// The walk (decisions 374, 411, 416 and 425), and <see cref="MoveUnit"/>'s handler. An order is checked when it runs,
 /// first in the tick: a point off the map is rejected. The walk's pass then gives each order to its unit, a later
 /// order replacing an earlier one: the point moved to the nearest tile the unit's kind of movement crosses, and the
-/// first waypoint asked of that kind's path grid; an order no route answers is rejected and changes nothing, as is
-/// one whose unit isn't a living mobile one. Then each walker spends its tick's effort along its route, one step at a
-/// time from tile centre to tile centre, each at the pace the search costs it; what a step leaves of the tick goes on
-/// into the next, and at a waypoint that isn't its goal into the next leg, asked there (<see cref="NextWaypoint"/>).
-/// It stops exactly on its goal. No route is kept: a load asks again, of the same map. Nothing weighs an order against
-/// a unit's own goals (decision 413). A load across a data edit moves a unit standing where its kind can no longer go
-/// to the nearest tile it can cross, and has every other walker ask its way again (<see cref="Repair"/>).
+/// first waypoint asked of that kind's path grid, from the end of the step the unit is on, which it walks out first;
+/// an order no route answers is rejected and changes nothing, as is one whose unit isn't a living mobile one. Then
+/// each walker spends its tick's effort along its route, one step at a time from tile to tile, each the effort the
+/// search counts it; what a step leaves of the tick goes on into the next, and at a waypoint that isn't its goal into
+/// the next leg, asked there (<see cref="NextWaypoint"/>). It stops exactly on its goal. No route is kept: a load asks
+/// again, of the same map. Nothing weighs an order against a unit's own goals (decision 413). A load across a data
+/// edit moves a unit standing where its kind can no longer go to the nearest tile it can cross, and has every other
+/// walker ask its way again (<see cref="Repair"/>).
 /// </summary>
 internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
 {
@@ -210,8 +219,15 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private const int Pending = 0,
         Taken = -1;
 
-    /// <summary>The effort a tick at speed 1 gives: a straight step on terrain costing 1 is 4 effort a milli-tile (<see cref="Walk"/>).</summary>
-    internal const int EffortPerSpeed = 4;
+    /// <summary>
+    /// The effort a tick at speed 1 gives, and a milli-tile of terrain costing 1 takes: a straight step on it is twice
+    /// what the search counts it (decision 420's scale, <see cref="PathGrid.Straight"/> a tile's two costs) over a
+    /// tile's milli-tiles, 4 (<see cref="Walk"/>).
+    /// </summary>
+    internal const int EffortPerSpeed = 2 * 2 * PathGrid.Straight / MessyMap.TileSize;
+
+    // A diagonal step's length in milli-tiles, centre to centre: √2 tiles, rounded.
+    private const long DiagonalLength = 1_414;
 
     private readonly MessyMap _map;
     private readonly WalkerQuery _walkers;
@@ -304,8 +320,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _count = 0;
     }
 
-    // The tick's last order for `unit`, if any, given to it: its goal, its first waypoint on the way there, and the
-    // first step toward it.
+    // The tick's last order for `unit`, if any, given to it: its goal, and its first waypoint on the way there. A unit
+    // part-way through a step walks it out first, at its effort, and the route is asked from its end (#112): the same
+    // order given again each tick lands it on each tile's centre at the tick one order would. A unit standing, or at
+    // the very start of a step, sets off from where it stands.
     private void Give(
         ReadOnlySpan<(long Unit, int Order)> byUnit,
         SimId unit,
@@ -341,9 +359,17 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             order.Outcome = (int)MoveRefusal.NoWalkableTile; // its kind crosses no tile at all
             return;
         }
-        if (NextWaypoint(position, goal, moves) is not { } next)
+        var midStep = MidStep(walk, moves);
+        if (NextWaypoint(midStep ? walk.StepEnd : position, goal, moves) is not { } next)
         {
             order.Outcome = (int)MoveRefusal.Unreachable; // decision 425: refused, and the unit goes on as it was
+            return;
+        }
+        if (midStep)
+        {
+            // Its step walked out, it goes on from there: to the goal when that's the step's end, or toward `next`.
+            walk.Goal = goal;
+            walk.Next = next;
             return;
         }
         if (next == position)
@@ -351,25 +377,37 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             walk = Standing(position); // sent to where it stands
             return;
         }
-        var under = walk; // the step it's on, if it walks
         walk.Goal = goal;
         walk.Next = next;
         SetStep(position, ref walk, moves); // both points on the map: NextWaypoint answered
-        // The step it's on, when the new route's first is the same, goes on with what's left of it: an order to the
-        // same goal each tick, or to another the same way, takes nothing off what it walked, however it was rounded.
-        if (under.Left > 0 && under.StepEnd == walk.StepEnd)
-        {
-            walk.Left = under.Left;
-            walk.Pace = under.Pace;
-        }
     }
 
-    /// <summary>A unit standing at <paramref name="at"/>: every point there, and no effort left.</summary>
+    // True when the unit is part-way through a step it can finish: some of its effort spent and some left, both its
+    // ends on the map, the tile it ends on one its kind crosses, and on a diagonal the two tiles beside it too, as the
+    // search wants them. Not at a step's very start, where the unit stands on its tile's centre or the point it set
+    // off from; nor on a step a load across a data edit closed, or one off a map made smaller, which a repair sets off
+    // again from where the unit stands.
+    private bool MidStep(in Walk walk, int moves)
+    {
+        if (walk.Left <= 0 || walk.Left >= walk.Effort || !_map.Holds(walk.StepStart) || !_map.Holds(walk.StepEnd))
+            return false;
+        int x = walk.StepStart.X / MessyMap.TileSize,
+            y = walk.StepStart.Y / MessyMap.TileSize,
+            ex = walk.StepEnd.X / MessyMap.TileSize,
+            ey = walk.StepEnd.Y / MessyMap.TileSize;
+        if (Math.Abs(ex - x) > 1 || Math.Abs(ey - y) > 1)
+            return false; // no step of the walk's is longer: a forged file's
+        return _map.Cost(moves, ex, ey) != 0
+            && (x == ex || y == ey || (_map.Cost(moves, ex, y) != 0 && _map.Cost(moves, x, ey) != 0));
+    }
+
+    /// <summary>A unit standing at <paramref name="at"/>: every point there, and no effort.</summary>
     internal static Walk Standing(Position at) =>
         new()
         {
             Goal = at,
             Next = at,
+            StepStart = at,
             StepEnd = at,
         };
 
@@ -395,19 +433,20 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     }
 
     // A tick of the walk (decision 425): the unit's speed's worth of effort, spent along its route one step at a time.
-    // A step it finishes puts it exactly on its end, and what's left of the tick goes on into the next step, at that
-    // step's pace; at a waypoint that isn't its goal it asks there for the next one (decision 416), an answer that comes
-    // at once until m3b's workers, and goes on in the same tick. No route from there, which only a load onto another
-    // map can make, and it stands. Mid-step, it stands as far from the step's end as the effort left says, along the
-    // line from where it is, rounded up to a whole milli-tile: what's left counts down exactly, so nothing rounded adds
-    // up, and it's on each tile's centre at the tick its pace says, never a tick early.
+    // A step it finishes puts it exactly on its end, and what's left of the tick goes on into the next step; at a
+    // waypoint that isn't its goal it asks there for the next one (decision 416), an answer that comes at once until
+    // m3b's workers, and goes on in the same tick. No route from there, which only a load onto another map can make,
+    // and it stands. Mid-step, it stands the part of the step its effort left is of the whole back from the step's end
+    // toward its start, rounded away from the end to a whole milli-tile (#112): what's left counts down exactly, so
+    // nothing rounded adds up, and it's on each tile's centre at the tick the step's effort says, never a tick early.
     private void Step(ref Position position, ref Walk walk, in Mobile mobile)
     {
         if (walk.Left == 0)
             return; // standing
-        if (!_map.Holds(walk.StepEnd))
+        if (!_map.Holds(walk.StepEnd) || !_map.Holds(walk.StepStart))
         {
-            // A load onto a smaller map, which only a test gives a load of the same data: its step is gone.
+            // A load onto a smaller map, which only a test gives a load of the same data, or a forged file: its step
+            // is gone.
             walk = Standing(position);
             return;
         }
@@ -437,25 +476,32 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             }
         }
         walk.Left -= (int)effort;
-        long dx = walk.StepEnd.X - position.X,
-            dy = walk.StepEnd.Y - position.Y;
-        var length = SquareRoot((dx * dx) + (dy * dy));
-        var along = (long)walk.Pace * length; // the effort from here to the step's end
-        if (walk.Left >= along)
-            return; // it walked less than rounding moves it: it stands, its effort spent all the same
+        // None of the step walked: the tick was spent landing on its start, where the unit stands. (More left than the
+        // whole, which only a forged file holds, leaves it standing too, until what's left is less.)
+        if (walk.Left >= walk.Effort)
+            return;
+        // 0 < Left < Effort, and both ends on the map, under 2^25 milli-tiles a side: an offset times Left fits a long,
+        // and the point, between the step's ends, an int.
+        long dx = walk.StepEnd.X - walk.StepStart.X,
+            dy = walk.StepEnd.Y - walk.StepStart.Y;
         position = new Position(
-            walk.StepEnd.X - (int)Short(dx * walk.Left, along),
-            walk.StepEnd.Y - (int)Short(dy * walk.Left, along)
+            walk.StepEnd.X - (int)Short(dx * walk.Left, walk.Effort),
+            walk.StepEnd.Y - (int)Short(dy * walk.Left, walk.Effort)
         );
     }
 
     // The step from `from` toward the walk's waypoint, from a point of the map: to the centre of the next tile along
     // the leg, a row, a column or a diagonal, or to the waypoint itself on the step to its tile, and to the goal on the
-    // last one. Paced as the search costs it (decision 420), its tiles as they cost the unit's kind: a straight step
-    // twice its two tiles' costs added, a diagonal its four's (the two it joins and the two beside it), a step within
-    // one tile, from an off-centre point to the goal on it, four times that tile's. An off-centre first or last step is
-    // the part of the step it belongs to. A tile its kind can no longer cross, where only a load onto another map can
-    // leave a step, slows it no more than the cheapest. False when a point is off the map.
+    // last one. From a tile's centre to the next's, its effort is what the search counts it (decision 420), twice, in
+    // its scale, its tiles as they cost the unit's kind: a straight step its two tiles' costs added times 2,000, a
+    // diagonal its four's (the two it joins and the two beside it) times 1,414. So centre to centre, a route's effort
+    // is twice its cost, and the cheapest is exactly the fastest. From or to a point off its tile's centre (#112), it's
+    // its length in milli-tiles at that step's pace, what a milli-tile of the whole step takes, so the unit keeps a
+    // steady speed for its terrain. The search counts no part of a tile, so two routes it counts alike can then differ
+    // by what their off-centre ends' lengths differ by, at those steps' pace: a few ticks on grass, more on dear
+    // terrain. A step within one tile, from an off-centre point to the goal on it, is its length at
+    // what a straight one takes a milli-tile on that tile's cost. A tile its kind can no longer cross, where only a
+    // load onto another map can leave a step, slows it no more than the cheapest. False when a point is off the map.
     private bool SetStep(Position from, ref Walk walk, int moves)
     {
         var to = walk.Next;
@@ -469,14 +515,30 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             sy = Math.Sign(ty - y);
         int nx = x + sx,
             ny = y + sy;
+        walk.StepStart = from;
         walk.StepEnd = nx == tx && ny == ty ? to : MessyMap.Centre(nx, ny);
-        walk.Pace =
-            sx == 0 && sy == 0 ? 4 * CostAt(moves, x, y)
-            : sx != 0 && sy != 0
-                ? CostAt(moves, x, y) + CostAt(moves, nx, ny) + CostAt(moves, nx, y) + CostAt(moves, x, ny)
-            : 2 * (CostAt(moves, x, y) + CostAt(moves, nx, ny));
-        // At least one: the step's end isn't where it stands, and a tile costs at least 1.
-        walk.Left = (int)Math.Max(1, walk.Pace * Rounded(Squared(walk.StepEnd, from)));
+        long effort;
+        if (sx == 0 && sy == 0)
+        {
+            effort = EffortPerSpeed * CostAt(moves, x, y) * Rounded(Squared(to, from));
+        }
+        else
+        {
+            // The whole step, centre to centre, as the search counts it, twice; its pace, what a milli-tile of it
+            // takes; and from or to a point off a centre, its length at that pace.
+            var diagonal = sx != 0 && sy != 0;
+            long whole = diagonal
+                ? 2L
+                    * PathGrid.Diagonal
+                    * (CostAt(moves, x, y) + CostAt(moves, nx, ny) + CostAt(moves, nx, y) + CostAt(moves, x, ny))
+                : 2L * PathGrid.Straight * (CostAt(moves, x, y) + CostAt(moves, nx, ny));
+            var centred = from == MessyMap.Centre(x, y) && walk.StepEnd == MessyMap.Centre(nx, ny);
+            effort = centred
+                ? whole
+                : whole * Rounded(Squared(walk.StepEnd, from)) / (diagonal ? DiagonalLength : MessyMap.TileSize);
+        }
+        walk.Effort = (int)Math.Max(1, effort); // at least one: the step's end isn't where it stands
+        walk.Left = walk.Effort;
         return true;
     }
 
@@ -488,8 +550,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     /// tile its kind of movement can no longer cross, moved to the nearest point of the nearest tile it can, by the rule
     /// an order's point is moved by (<see cref="MessyMap.Reachable"/>), where it stands; each kind's count said once.
     /// A unit whose kind crosses no tile of the map stands where it is, and its orders are refused, as before. A unit
-    /// where it may be that walks asks its way again from there, so no step leads it onto a tile the edit closed, and
-    /// stands when no route is left.
+    /// where it may be that walks asks its way again, from the end of the step it's on when that's still open to it,
+    /// else from where it stands, so no step leads it onto a tile the edit closed; it stands when no route is left.
+    /// That's one search for each walker, on the load's thread: about 17 µs each on a 64×64 map (decision 420's note),
+    /// so some 17 ms at 1,000 walkers and 17 s at a million.
     /// </summary>
     public void Repair(LoadRepairs repairs)
     {
@@ -527,9 +591,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     }
 
     // A walk a data edit may have cut, from `at`, a point of the map its kind crosses: its waypoint asked again of the
-    // new map, as an order's is, and its first step set from there at the new costs; it stands when no route leads to
-    // its goal, or its goal is off the map. So no step leads onto a tile the edit closed, and a step's effort a build
-    // counted otherwise is counted again.
+    // new map, as an order's is. Part-way through a step onto a tile its kind still crosses, it walks the step out at
+    // the effort it set off with, and asks from the step's end (#112), so a load keeps the tick it lands there on; a
+    // step onto a tile the edit closed, or off the map, is let go, and it sets off again from `at` at the new costs.
+    // It stands when no route leads to its goal from where it would ask, or its goal is off the map. So no step leads
+    // onto a tile the edit closed.
     private void Reroute(Position at, ref Walk walk, int moves)
     {
         if (walk.Left == 0 || !_map.Holds(walk.Goal))
@@ -537,18 +603,15 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             walk = Standing(at);
             return;
         }
-        if (NextWaypoint(at, walk.Goal, moves) is not { } next || next == at)
+        var midStep = MidStep(walk, moves);
+        if (NextWaypoint(midStep ? walk.StepEnd : at, walk.Goal, moves) is not { } next || (!midStep && next == at))
         {
             walk = Standing(at);
             return;
         }
-        var under = walk;
         walk.Next = next;
-        SetStep(at, ref walk, moves);
-        // The same step at the same pace goes on with what's left of it, as an order's does: no tick lost to the
-        // position's rounding. Never more than the step costs from here, whatever the file says.
-        if (under.StepEnd == walk.StepEnd && under.Pace == walk.Pace && under.Left > 0 && under.Left <= walk.Left)
-            walk.Left = under.Left;
+        if (!midStep)
+            SetStep(at, ref walk, moves);
     }
 
     // The squared distance between two points, in milli-tiles.

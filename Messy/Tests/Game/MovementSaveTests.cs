@@ -208,7 +208,7 @@ public sealed class MovementSaveTests
         for (var tick = 0; tick < 21; tick++)
             played.Step();
         var (_, at, walk) = look.Units()[0];
-        Assert.Equal((5_500, 8, origin.X + 1_312), (walk.Left, walk.Pace, at.X)); // 687.5 short of the step's end
+        Assert.Equal((5_500, 8_000, origin.X + 1_312), (walk.Left, walk.Effort, at.X)); // 687.5 short of the step's end
 
         using var loaded = LoadedOn(played, GameDataFileTests.Data, map);
         var after = MovementTests.Look.On(loaded);
@@ -232,7 +232,12 @@ public sealed class MovementSaveTests
             {
                 sim.Step();
                 var (_, at, walk) = look.Units()[0];
-                if (walk.Left > 0 && walk.Pace > 4 && (at.X % 1000, at.Y % 1000) != (500, 500))
+                // A step from tile to tile that isn't grass's, 4,000 straight or 5,656 diagonal: dirt makes it dearer.
+                var across =
+                    (walk.StepStart.X / 1000, walk.StepStart.Y / 1000)
+                    != (walk.StepEnd.X / 1000, walk.StepEnd.Y / 1000);
+                var midStep = walk.Left > 0 && (at.X % 1000, at.Y % 1000) != (500, 500);
+                if (midStep && across && walk.Effort is not (4_000 or 5_656))
                     return sim;
             }
             throw new InvalidOperationException("Unit 1 never stepped on dirt.");
@@ -472,6 +477,166 @@ public sealed class MovementSaveTests
 
                 Assert.Equal(look.Units(), after.Units());
                 Assert.Equal((59, goal), UntilStill(loaded, after));
+            }
+        );
+    }
+
+    [Fact]
+    public void A_tolerant_load_past_a_tile_boundary_on_a_step_onto_dirt_keeps_the_tick_it_arrives_on()
+    {
+        // Grass up to the start's column and two more, dirt from there; sent 6 tiles along the row, 38,000 effort, 76
+        // ticks. Saved after 23, on the step from grass onto dirt, 2,500 of its 6,000 left, so already on the dirt
+        // tile; loaded across an edit of a terrain's look. The walker walks that step out at its effort and asks from
+        // its end, so it arrives on the tick the sim never saved does, where setting off again from where it stands,
+        // past the boundary, would cost the next step whole from there.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var column = MovementTests.Look.On(probe).Units()[0].At.X / 1000;
+        string Ground(int x, int y) => x < column + 3 ? "grass" : "dirt";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        var look = MovementTests.Look.On(played);
+        var (unit, origin, _) = look.Units()[0];
+        var goal = origin with { X = origin.X + 6_000 };
+        played.Send(0, new MoveUnit(unit, goal));
+        for (var tick = 0; tick < 23; tick++)
+            played.Step();
+        var (_, saved, walking) = look.Units()[0];
+        Assert.Equal((2_500, 6_000, column + 3), (walking.Left, walking.Effort, saved.X / 1000));
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(folder, "{ look: { name: Dirt },", "{ look: { name: Mud },");
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+
+                Assert.Equal((76 - 23, goal), UntilStill(loaded, after));
+                Assert.Equal((76 - 23, goal), UntilStill(played, look));
+            }
+        );
+    }
+
+    [Fact]
+    public void A_tolerant_load_lets_go_a_diagonal_past_a_tile_an_edit_closed_and_sets_off_from_where_it_stands()
+    {
+        // Grass but one tile of dirt east of the start; sent one tile north-east, the diagonal past the dirt, 3,535 for
+        // the search, beats going round, 4,000. Saved 5 ticks into it, and loaded with dirt made a terrain nothing
+        // crosses: the step's end is open still, but the search no longer passes the closed tile beside it, so the
+        // unit doesn't walk the step out. It sets off from where it stands, north, the way round.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(probe).Units()[0].At;
+        int sx = start.X / 1000,
+            sy = start.Y / 1000;
+        string Ground(int x, int y) => (x, y) == (sx + 1, sy) ? "dirt" : "grass";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground));
+        var look = MovementTests.Look.On(played);
+        var goal = new Position(start.X + 1_000, start.Y - 1_000);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        for (var tick = 0; tick < 5; tick++)
+            played.Step();
+        var (_, saved, walking) = look.Units()[0];
+        Assert.Equal((goal, 7_070 - 2_500), (walking.StepEnd, walking.Left));
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                );
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                var walk = map.Terrains.Kind(MessyTerrains.Walk);
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+
+                var (_, at, step) = after.Units()[0];
+                Assert.Equal((saved, saved, MessyMap.Centre(sx, sy - 1)), (at, step.StepStart, step.StepEnd));
+                for (var tick = 0; tick < 100 && after.Units()[0].At != goal; tick++)
+                {
+                    loaded.Step();
+                    var now = after.Units()[0].At;
+                    Assert.True(map.Cost(walk, now.X / 1000, now.Y / 1000) != 0, $"On a closed tile at {now}.");
+                }
+                Assert.Equal(goal, after.Units()[0].At);
+            }
+        );
+    }
+
+    [Fact]
+    public void A_strict_load_leaves_a_unit_on_a_tile_its_kind_cant_cross_as_the_save_holds_it()
+    {
+        // Saved walking on grass, and loaded strictly, the same build and data, onto a map a test gives with rock on
+        // the tile it's on: no repair runs on a load of the same, so the unit stays where it was, with its walk.
+        using var played = OnItsFirstLeg(out _, out _, out _);
+        var before = MovementTests.Look.On(played).Units();
+        var at = before[0].At;
+        var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (at.X / 1000, at.Y / 1000));
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+
+        Assert.Equal(before, MovementTests.Look.On(loaded).Units());
+        Assert.Equal(0, rocky.Cost(rocky.Terrains.Kind(MessyTerrains.Walk), at.X / 1000, at.Y / 1000));
+    }
+
+    [Fact]
+    public void An_order_to_a_unit_whose_step_leads_onto_a_tile_its_kind_cant_cross_sets_off_from_where_it_stands()
+    {
+        // Loaded strictly onto a map a test gives with rock where the unit's step ends: its step isn't walked out, as
+        // a step mid-way is for an order, since it would walk onto the rock. It sets off from where it stands.
+        using var played = OnItsFirstLeg(out var origin, out _, out _);
+        var end = MovementTests.Look.On(played).Units()[0].Walk.StepEnd;
+        var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (end.X / 1000, end.Y / 1000));
+        var walk = rocky.Terrains.Kind(MessyTerrains.Walk);
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        var look = MovementTests.Look.On(loaded);
+        var goal = origin with { Y = origin.Y + 5_000 };
+
+        loaded.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        var ticks = 0;
+        while (look.Units()[0].At != goal && ticks < 200)
+        {
+            loaded.Step();
+            ticks++;
+            var at = look.Units()[0].At;
+            Assert.True(rocky.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
+        }
+
+        Assert.Equal(goal, look.Units()[0].At);
+        Assert.Empty(look.Rejected);
+    }
+
+    [Fact]
+    public void A_tolerant_load_says_each_kind_of_movements_units_it_moved_on_a_line_of_its_own()
+    {
+        // The two kinds started on a shore both cross, near the middle of 16 tiles; the data edited, and loaded onto a
+        // map of 4, all shore: the walker and the swimmer are both off it, each moved back, one line each.
+        var (data, factions) = MovementTests.TwoKindsData();
+        using var played = new Sim(1, data, MessyStart.Of(data, factions), 1);
+        MessySystems.Add(
+            played,
+            MovementTests.Map(16, static (_, y) => y == 8 ? "shore" : "grass", MessyTerrains.Of(data))
+        );
+        played.Step();
+
+        Saved(
+            played,
+            (path, _) =>
+            {
+                var (edited, _) = MovementTests.TwoKindsData("shore: { cost: { walk: 3, swim: 1 } }");
+                var small = MovementTests.Map(4, static (_, _) => "shore", MessyTerrains.Of(edited));
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, small), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+
+                Assert.Equal(
+                    [WalkersMoved with { Of = "swim", Count = 1 }, WalkersMoved with { Count = 1 }],
+                    load.Report.AsValueEnumerable().Where(static n => n.Change == LoadChange.Repaired).ToArray()
+                );
+                Assert.All(MovementTests.Look.On(loaded).Units(), u => Assert.True(small.Holds(u.At), $"{u.At}"));
             }
         );
     }

@@ -61,8 +61,11 @@ terrains:
 - **The cost sets the route and the pace.** A unit takes the cheapest route, and walks each step
   from one tile to the next at its speed divided by the step's cost, the average of its two
   tiles: on `dirt`, costing 2, a tile takes twice as long, and a step from grass onto dirt half
-  as long again. So the cheapest route is exactly the fastest, and you see why units go round
-  the dirt.
+  as long again. So the cheapest route is exactly the fastest from one tile's centre to
+  another's, and you see why units go round the dirt. A unit starting or stopping off a tile's
+  centre walks that part of a step at the same speed; the route counts whole tiles, so two
+  routes that cost alike can then differ by a few ticks (more on dear terrain), and the way back
+  with them.
 - A diagonal step counts the two tiles beside it too, for the route and for the pace, and a unit
   never cuts a corner: it doesn't pass diagonally between a rock and anything.
 - `check` warns about a kind no unit moves by (a typing mistake, usually), and refuses a unit

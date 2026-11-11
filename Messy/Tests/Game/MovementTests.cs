@@ -701,6 +701,299 @@ public sealed class MovementTests
         Assert.Empty(look.Rejected);
     }
 
+    // The ticks unit 1 of `sim` takes to stand on `goal` once sent there, standing; -1 past 5,000.
+    private static int Trip(Sim sim, Look look, Position goal)
+    {
+        sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        for (var tick = 1; tick <= 5_000; tick++)
+        {
+            sim.Step();
+            var (_, at, walk) = look.Units()[0];
+            if (at == goal && walk.Left == 0)
+                return tick;
+        }
+        return -1;
+    }
+
+    // Unit 1 of `sim`, on `map`, sent from where it stands to `goal` and watched until it stands there: the tick it
+    // does, and the tick worked out apart from the walk, from the steps it was seen on. Fails on any tick it moves
+    // faster than the pace of the step it's on lets it, or than a goblin's speed on grass, 125 milli-tiles, when it
+    // ends one step and starts another, give or take the milli-tile each position is rounded to.
+    private static (long Ticks, long Expected) Watched(
+        Sim sim,
+        Look look,
+        MessyMap map,
+        PathReference reference,
+        Position goal
+    )
+    {
+        var from = look.Units()[0].At;
+        sim.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        var steps = new List<(Position Start, Position End)>();
+        var before = from;
+        for (var tick = 1; tick <= 5_000; tick++)
+        {
+            sim.Step();
+            var (_, at, walk) = look.Units()[0];
+            long dx = at.X - before.X,
+                dy = at.Y - before.Y;
+            var moved = Walking.SquareRoot((dx * dx) + (dy * dy));
+            var step = (walk.StepStart, walk.StepEnd);
+            var same = walk.Left > 0 && steps.Count > 0 && steps[^1] == step;
+            var pace = same ? Pace(map, reference, step.StepStart, step.StepEnd) : 4;
+            Assert.True(pace > 0, $"A step the reference can't take, {step}, on tick {tick}.");
+            Assert.True(moved <= ((500 + pace - 1) / pace) + 1, $"{moved} milli-tiles on tick {tick}, at {pace}.");
+            if (walk.Left > 0 && !same)
+                steps.Add(step);
+            before = at;
+            if (at == goal && walk.Left == 0)
+                return (tick, (Effort(map, reference, from, goal, steps) + 499) / 500);
+        }
+        return (-1, 0);
+    }
+
+    // The effort of a walk from `from` to `goal`, seen on `steps`, worked out from the reference's costs: the search's
+    // cost of the route from tile to tile, twice, less the first and last steps whole, plus each of them from or to
+    // its point, its length at its step's pace; within one tile, its length at four times the tile's cost. The route
+    // is the one walked: the first step ends at the first tile seen, and the last starts at the last.
+    private static long Effort(
+        MessyMap map,
+        PathReference reference,
+        Position from,
+        Position goal,
+        List<(Position Start, Position End)> steps
+    )
+    {
+        int a = TileOf(map, from),
+            b = TileOf(map, goal);
+        if (a == b)
+            return Pace(map, reference, from, goal) * Walking.Rounded(Squared(from, goal));
+        // A first step done inside the tick it began isn't seen: the first seen then starts where it ended.
+        var n =
+            steps.Count == 0 ? b
+            : steps[0].Start == from ? TileOf(map, steps[0].End)
+            : TileOf(map, steps[0].Start);
+        if (n == b)
+            return Pace(map, reference, from, goal) * Walking.Rounded(Squared(from, goal)); // one step
+        var m = steps[^1].End == goal ? TileOf(map, steps[^1].Start) : TileOf(map, steps[^1].End);
+        Position Centre(int tile) => MessyMap.Centre(tile % map.Size, tile / map.Size);
+        return (2 * reference.Cost(a, b))
+            - Whole(map, reference, a, n)
+            - Whole(map, reference, m, b)
+            + (Pace(map, reference, from, Centre(n)) * Walking.Rounded(Squared(from, Centre(n))))
+            + (Pace(map, reference, Centre(m), goal) * Walking.Rounded(Squared(Centre(m), goal)));
+    }
+
+    // A step from tile `from` to the next, `to`, whole, centre to centre: twice what the reference counts it.
+    private static long Whole(MessyMap map, PathReference reference, int from, int to)
+    {
+        int x = from % map.Size,
+            y = from / map.Size;
+        return 2 * reference.StepCost(x, y, (to % map.Size) - x, (to / map.Size) - y);
+    }
+
+    // The effort a milli-tile of a step takes, from the tile of `start` to the tile of `end`: the whole step over
+    // its length, 1,000 straight and 1,414 diagonal; within one tile, four times its cost.
+    private static long Pace(MessyMap map, PathReference reference, Position start, Position end)
+    {
+        int from = TileOf(map, start),
+            to = TileOf(map, end);
+        if (from == to)
+            return 4L * map.Cost(ByFoot, start.X / 1000, start.Y / 1000);
+        var diagonal = from % map.Size != to % map.Size && from / map.Size != to / map.Size;
+        return Whole(map, reference, from, to) / (diagonal ? 1_414 : 1_000);
+    }
+
+    [Fact]
+    public void From_a_point_off_its_tiles_centre_a_walk_takes_its_routes_cost_and_its_ends_lengths_at_their_pace()
+    {
+        // The review's case: on grass, a goblin a little up and right of its tile's centre, sent 2 tiles right and 1
+        // down, then back. Two routes cost alike, a diagonal step and a straight one in either order, and the search
+        // gives one each way. An off-centre end is its length at its step's pace, so the unit keeps its speed, and
+        // the two routes differ there: there, the diagonal first, 1,523 milli-tiles at 4, 6,092, then 4,000: 21
+        // ticks; back, the diagonal, 5,656, then 721 milli-tiles at 4, 2,884: 18.
+        var map = Grid(64);
+        var reference = new PathReference(64, 64, map.Costs(ByFoot));
+        using var sim = New(map: map);
+        var look = Look.On(sim);
+        var origin = look.Units()[0].At;
+        var near = new Position(origin.X + 400, origin.Y - 400);
+        var far = new Position(origin.X + 2_000, origin.Y + 1_000);
+        Assert.Equal((5L, 5L), Watched(sim, look, map, reference, near)); // 566 milli-tiles at 4, 2,264
+
+        var there = Watched(sim, look, map, reference, far);
+        var back = Watched(sim, look, map, reference, near);
+
+        Assert.Equal(((21L, 21L), (18L, 18L)), (there, back));
+    }
+
+    // Grass, dirt and rock mixed tile by tile, about half, a third and a sixth: routes that cost alike are many.
+    private static string Mixed(int x, int y) =>
+        ((((uint)((x * 73_856_093) ^ (y * 19_349_663)) * 2_654_435_761u) >> 16) % 10) switch
+        {
+            < 5 => "grass",
+            < 8 => "dirt",
+            _ => "rock",
+        };
+
+    // Pairs of points drawn anywhere on their tiles, tiles a route joins on mixed terrain, with `walk` given unit 1
+    // of a new sim on that map, the reference and the pair: 60 draws, those on two tiles.
+    private static void Pairs(Action<Sim, Look, MessyMap, PathReference, Position, Position> walk)
+    {
+        var map = Map(64, Mixed);
+        var reference = new PathReference(64, 64, map.Costs(ByFoot));
+        using var sim = New(map: map);
+        var look = Look.On(sim);
+        var origin = look.Units()[0].At;
+        var random = new Random(3); // a test's draw, outside the sim
+        Position Point()
+        {
+            while (true)
+            {
+                var point = new Position(origin.X - 4_000 + random.Next(9_000), origin.Y - 4_000 + random.Next(9_000));
+                if (reference.Cost(TileOf(map, origin), TileOf(map, point)) >= 0)
+                    return point;
+            }
+        }
+        var pairs = 0;
+        for (var pair = 0; pair < 60; pair++)
+        {
+            var (from, to) = (Point(), Point());
+            if (TileOf(map, from) == TileOf(map, to))
+                continue;
+            walk(sim, look, map, reference, from, to);
+            pairs++;
+        }
+        Assert.True(pairs > 50, $"{pairs} pairs");
+    }
+
+    [Fact]
+    public void Between_off_centre_points_a_walk_takes_what_its_route_and_its_ends_lengths_say_at_their_pace()
+    {
+        // Each walk, there and back, arrives on the tick its route's cost and its off-centre ends' lengths at their
+        // pace say, at 500 a tick, and never moves faster than its step's pace.
+        Pairs(
+            static (sim, look, map, reference, from, to) =>
+            {
+                Watched(sim, look, map, reference, from);
+                var there = Watched(sim, look, map, reference, to);
+                var back = Watched(sim, look, map, reference, from);
+                Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
+            }
+        );
+    }
+
+    [Fact]
+    public void Between_tile_centres_a_walk_takes_twice_the_routes_cost_and_the_way_back_as_long()
+    {
+        // The same pairs' tiles, centre to centre: cheapest is exactly fastest, whichever route the search gives.
+        Pairs(
+            static (sim, look, map, reference, from, to) =>
+            {
+                Position Centre(Position point) => MessyMap.Centre(point.X / 1000, point.Y / 1000);
+                var ticks = ((2 * reference.Cost(TileOf(map, from), TileOf(map, to))) + 499) / 500;
+                Watched(sim, look, map, reference, Centre(from));
+                var there = Watched(sim, look, map, reference, Centre(to));
+                var back = Watched(sim, look, map, reference, Centre(from));
+                Assert.Equal((ticks, ticks), (there.Ticks, back.Ticks));
+            }
+        );
+    }
+
+    private static long Squared(Position a, Position b) =>
+        ((long)(a.X - b.X) * (a.X - b.X)) + ((long)(a.Y - b.Y) * (a.Y - b.Y));
+
+    // The tick unit 1, sent to `to` from its start before tick 1, stands on it, on `map`: the order given once, or
+    // again before every tick.
+    private static int Arrives(MessyMap map, Func<Position, Position> to, bool everyTick)
+    {
+        using var sim = New(map: map);
+        var look = Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        var goal = to(origin);
+        for (var tick = 1; tick <= 5_000; tick++)
+        {
+            if (tick == 1 || everyTick)
+                sim.Send(0, new MoveUnit(unit, goal));
+            sim.Step();
+            if (look.Units()[0].At == goal)
+                return tick;
+        }
+        return -1;
+    }
+
+    [Theory]
+    [InlineData(true, 76)] // 4,000 twice, 6,000 onto the dirt and 8,000 three times: 38,000
+    [InlineData(false, 68)] // 8,000 twice, 6,000 onto the grass and 4,000 three times: 34,000
+    public void An_order_given_again_every_tick_across_a_change_of_terrain_arrives_when_one_order_does(
+        bool grassFirst,
+        int ticks
+    )
+    {
+        // Grass up to the start's column and two more, dirt from there, or the other way round; sent 6 tiles along
+        // the row. An order given again mid-step lets the unit walk the step out at its own effort, so a player
+        // clicking each tick arrives neither sooner nor later than one who clicked once.
+        using var probe = New(map: Grid(64));
+        var column = Look.On(probe).Units()[0].At.X / 1000;
+        var map = Map(64, (x, _) => (x < column + 3) == grassFirst ? "grass" : "dirt");
+
+        Assert.Equal(ticks, Arrives(map, static p => p with { X = p.X + 6_000 }, everyTick: false));
+        Assert.Equal(ticks, Arrives(map, static p => p with { X = p.X + 6_000 }, everyTick: true));
+    }
+
+    [Fact]
+    public void An_order_given_again_every_tick_at_a_turn_arrives_when_one_order_does()
+    {
+        // The long walk: 8 diagonal steps then 16 straight ones, 218.5 ticks, asked again from each step's end.
+        Assert.Equal(219, Arrives(Grid(64), static p => new Position(p.X - 24_000, p.Y + 8_000), everyTick: false));
+        Assert.Equal(219, Arrives(Grid(64), static p => new Position(p.X - 24_000, p.Y + 8_000), everyTick: true));
+    }
+
+    [Fact]
+    public void An_order_mid_step_walks_the_step_out_at_its_effort_then_takes_the_new_route_from_its_end()
+    {
+        // On grass, a tick into a step east, 3,500 of its 4,000 left: sent 2 tiles west, it walks on east to the
+        // step's end, 7 ticks, then back 3 steps, 12,000, 24 ticks.
+        using var sim = New(map: Grid(64));
+        var look = Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        sim.Send(0, new MoveUnit(unit, origin with { X = origin.X + 5_000 }));
+        sim.Step();
+        var west = origin with { X = origin.X - 2_000 };
+        sim.Send(0, new MoveUnit(unit, west));
+
+        var path = new List<Position>();
+        for (var tick = 0; tick < 31; tick++)
+        {
+            sim.Step();
+            path.Add(look.Units()[0].At);
+        }
+
+        Assert.Equal(origin with { X = origin.X + 1_000 }, path[6]); // on the step's end on its 7th tick, not before
+        Assert.True(path[5].X < origin.X + 1_000);
+        Assert.Equal(west, path[^1]);
+        Assert.NotEqual(west, path[^2]);
+        Assert.Equal(west, look.Units()[0].Walk.Goal);
+        Assert.Empty(look.Rejected);
+    }
+
+    [Fact]
+    public void An_order_on_a_tiles_centre_at_the_very_start_of_a_step_sets_off_from_there()
+    {
+        // On grass, 8 ticks into a walk east: exactly on the next tile's centre, its tick spent, the step after it
+        // set and none of it walked. Sent back west, it has no step to walk out: 2 steps, 16 ticks.
+        using var sim = New(map: Grid(64));
+        var look = Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        sim.Send(0, new MoveUnit(unit, origin with { X = origin.X + 5_000 }));
+        for (var tick = 0; tick < 8; tick++)
+            sim.Step();
+        var (_, at, walking) = look.Units()[0];
+        Assert.Equal((origin with { X = origin.X + 1_000 }, 4_000, 4_000), (at, walking.Left, walking.Effort));
+
+        Assert.Equal(16, Trip(sim, look, origin with { X = origin.X - 1_000 }));
+    }
+
     // The tick unit 1 of a new sim on `map`, sent from its start to `to` before tick 1, stands on it; -1 past 5,000.
     // Its start, and the route's cost as the reference counts it from its tile to the goal's.
     private static (int Ticks, Position From, long Cost) Arrival(MessyMap map, Func<Position, Position> to)
@@ -779,10 +1072,11 @@ public sealed class MovementTests
     }
 
     [Fact]
-    public void A_unit_sent_to_where_it_stands_stands_with_nothing_left_over()
+    public void A_unit_sent_mid_step_to_where_it_stands_walks_its_step_out_then_back_and_stands_with_nothing_left()
     {
-        // On dirt a goblin's tick is 62.5 milli-tiles of a step of 8,000 effort, rounded to 62; stopped there by an
-        // order to the very point, it holds what any standing unit does.
+        // On dirt a goblin's tick is 62.5 milli-tiles of a step of 8,000 effort, rounded to 62. Sent there to the very
+        // point, it walks its step out first, 7,500, 15 ticks, then the step back onto its tile, 8,000, 16 more; and
+        // there, sent to where it stands again, it holds what any standing unit does, at once.
         using var sim = New(map: Map(64, static (_, _) => "dirt"));
         var look = Look.On(sim);
         var (unit, origin, _) = look.Units()[0];
@@ -792,9 +1086,19 @@ public sealed class MovementTests
         Assert.Equal((origin.X + 62, 7_500), (at.X, walking.Left));
 
         sim.Send(0, new MoveUnit(unit, at));
+        for (var tick = 0; tick < 15; tick++)
+            sim.Step();
+        Assert.Equal(origin with { X = origin.X + 1_000 }, look.Units()[0].At); // the step's end, on the tick it said
+        for (var tick = 0; tick < 15; tick++)
+            sim.Step();
+        Assert.NotEqual(at, look.Units()[0].At);
         sim.Step();
-
         Assert.Equal((at, Walking.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
+
+        sim.Send(0, new MoveUnit(unit, at));
+        sim.Step();
+        Assert.Equal((at, Walking.Standing(at)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.Empty(look.Rejected);
     }
 
     [Fact]

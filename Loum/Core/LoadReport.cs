@@ -99,8 +99,11 @@ public interface ILoadRepair
     /// Puts right what breaks the system's rules, and says it in <paramref name="repairs"/>: called once, on the sim's
     /// thread, after the save is written over the sim and before its derived columns are computed again, on a load that
     /// matched by name what another build or other data wrote, never on a load of the same, whose checksum must hold.
-    /// No tick runs in it, and nothing it does is an event. What it throws comes out of the load as it is, the sim
-    /// disposed: the game's bug, never a refusal of the file.
+    /// No tick runs in it, and nothing it does is an event. It changes the values of the units the load made, and
+    /// spawns or despawns none: the load counted the room of what it builds before building it. Their derived columns
+    /// are stale inside it, holding what the spawn gave until the load computes them again once every repair has run,
+    /// so it reads what a save holds and the data gives ([State] and [Fixed]), never a [Derived]. What it throws comes
+    /// out of the load as it is, the sim disposed: the game's bug, never a refusal of the file.
     /// </summary>
     /// <param name="repairs">Where it says what it put right, for the load's report.</param>
     void Repair(LoadRepairs repairs);

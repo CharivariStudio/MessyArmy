@@ -5649,6 +5649,27 @@ back into C# everywhere.
   effort where m1's was milli-tiles, so a save of an earlier build is refused (decision 421). Measured (decision
   420's note): at 1,000 walkers on the generator's 64×64 map, where a waypoint comes at nearly every tile, 95
   searches a tick and 1.9 ms a tick at the median, 2.5 at the 95th percentile: past 2 ms on 41 to 43 % of the ticks.
+  Built in #112: `Walk { Goal, Next, StepStart, StepEnd, Left, Effort }`, 40 bytes, at version 3, so a save of m3a is
+  refused (decision 421): the step's two ends, the step's effort and what's left of it, `Pace` gone (decision 425's
+  note). A new order lets a unit part-way through a step walk it out, at its effort, and asks its first waypoint from
+  the step's end, not from where it stands; then it follows the new route from there. A refused order leaves the step
+  as it was. So the same order given each tick, as a player clicking again does, lands the unit on each tile's centre
+  at the tick one order does: across a change from grass to dirt, 76 ticks either way where it took 80 clicked each
+  tick, from dirt to grass 68 where it took 64, and at a turn 219 where it took 218. A unit at a step's very start,
+  its tick spent landing on a centre and none of the next step walked, sets off from there. A step the search no
+  longer takes, onto a tile the unit's kind can't cross or a diagonal past one, isn't walked out either: it sets off
+  from where it stands. Only a load onto another map can leave such a step (a strict load of the same data writes the
+  save as it is, and a unit on a closed tile stays there). The load's repair does the same as an order, keeping a step
+  part-way walked that the search still takes, so a tolerant load keeps the tick a unit arrives on, past a tile's
+  boundary on a step onto dirt too. The walk's effort is the search's scale (`PathGrid.Straight` and
+  `PathGrid.Diagonal`), not numbers of its own. The repair asks one search for each walker on the load's thread: about
+  17 µs each on 64×64, so some 17 ms at 1,000 walkers and about 17 s at a million, by calculation. Two kinds of
+  movement repaired in one load are two report lines, each with its own count. `ILoadRepair` says its contract: a
+  repair changes values of the units the load made, spawns or despawns none, and reads no [Derived] column, which is
+  stale until every repair has run. Measured again as m3a was (decision 420's note), each case its own process under a
+  5 GB cap, two rounds, m3a's walk and this one alternating: 1,000 walkers on 64×64, 95 searches a tick, a tick of
+  1.90 to 1.96 ms at the median where m3a's took 1.90 to 1.95 the same hour, 2.5 to 2.7 at the 95th percentile for
+  both, 38 to 46 % of the ticks past 2 ms for both; 0.09 with nobody walking. The same at one thread and at four.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with
@@ -5935,6 +5956,19 @@ back into C# everywhere.
   effort left counts down exactly, so nothing rounded adds up. Its `Walk` holds the step's end, its effort left and
   its pace, so a save taken mid-step on dirt comes back with them. `MapView`'s stand-in colours are keyed by terrain
   key. `check` caps `map.size` at 2,048 (decision 420's note).
+  Built in #112: an off-centre step stays the part of the step it belongs to, its length in milli-tiles at that step's
+  pace, so a unit walks at a steady speed for its terrain from and to any point (the user's choice, B, over pricing it
+  as the whole step the search counts, which made the way back take as long as the way there but sped a unit up to
+  1.58 times its pace on those steps). Centre to centre a walk's effort is exactly twice its route's cost, so the
+  cheapest route is exactly the fastest there, and the way back takes as long as the way there. The search counts
+  whole tiles, so from or to an off-centre point two routes that cost alike can take apart what their off-centre ends'
+  lengths differ by at those steps' pace, a few ticks on grass, more on dear terrain, and the way back with them: the
+  review's 21 ticks there and 18 back stay so. Tests check each such walk arrives on the tick worked out apart from
+  the walk, the route's cost from tile to tile, twice, less its first and last steps whole, plus their lengths at
+  their paces, on 60 random pairs on grass, dirt and rock, and that no tick moves a unit faster than its step's pace;
+  and between the same tiles' centres, there and back alike. A partial step is the same fraction of its effort: the
+  walk keeps the step's start and its effort, and a unit with that much effort left stands that part of the way back
+  from the step's end toward its start, rounded away from the end, so a save mid-step comes back where it was.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

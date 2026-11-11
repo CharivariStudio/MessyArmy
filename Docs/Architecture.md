@@ -6262,6 +6262,20 @@ back into C# everywhere.
   the portal search, a leg, a tile's rebuild, a hauling update), the numbers posted on its issue before it's called
   done. What a save holds of the hierarchy, the kernel's ABI, its determinism rules and the realiser inside a piece
   are the next decisions.
+- **A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
+  The hierarchy is derived from the map the save holds, so a load rebuilds it, per kind of movement, parallel per
+  storage tile on the path workers (the hierarchy is local per tile by design), and writes beside the map a 64-bit
+  hash of the tables a route depends on: the leaf costs, the pieces, the portals and the reduced intra-piece costs.
+  A load rebuilds, hashes and compares: a strict load refuses a different hash with its reason, a Dev load warns
+  (decision 396). So decision 415 holds after a load, a walker asking again gets the same turns, and the
+  determinism rule for the tables is checked by every save and load test rather than found late by CI's checksum
+  runs. The hash is the same build's to compare: across builds the header's build already refuses a strict load
+  (decision 383). What the hierarchy memoises (portal sequences by goal and piece) and the hauling field (a full
+  tree in 9 to 28 ms on 2048²) are rebuilt, never saved or hashed. A save written after an edit holds the edited
+  map, so the rebuild is of that map, which the edit's incremental rebuild must equal (the lab's check). Set aside:
+  A, nothing at all, where a rebuild that differs goes unseen until a route diverges; B, the tables in the save, 24
+  to 27 MB a kind on 2048² for a load a second faster, a second source of truth to keep in step with the map and a
+  table format to version.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

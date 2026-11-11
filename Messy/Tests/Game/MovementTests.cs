@@ -1279,6 +1279,24 @@ public sealed class MovementTests
         return Grid(64, (x, y) => ZigzagWall(start, x, y));
     }
 
+    // As `Zigzag`, with `walls` walls, every other row south of where unit 1 starts, in a box of rock 13 tiles wide
+    // that no route goes round: each wall's gap is at the other end from the last, so the route crosses the box's
+    // width for each wall, turning at every gap, 2 × walls + 2 rows to the box's far side.
+    internal static MessyMap Serpentine(int walls)
+    {
+        using var probe = New(map: Grid(64));
+        var start = Look.On(probe).Units()[0].At;
+        int sx = start.X / 1000,
+            sy = start.Y / 1000;
+        return Grid(
+            64,
+            (x, y) =>
+                y > sy
+                && y < sy + (2 * walls) + 2
+                && (x < sx - 6 || x > sx + 6 || ((y - sy) % 2 == 0 && x != ((y - sy) % 4 == 0 ? sx - 6 : sx + 6)))
+        );
+    }
+
     /// <summary>True where the zigzag's walls stand, south of <paramref name="start"/>, for tile <c>(x, y)</c>.</summary>
     internal static bool ZigzagWall(Position start, int x, int y)
     {
@@ -1309,6 +1327,41 @@ public sealed class MovementTests
         Assert.True(walked.Pulled < walked.Unpulled, $"{walked.Pulled} pulled, {walked.Unpulled} unpulled");
         // The unit's own waypoints: the route turned at least once for each of the four walls.
         Assert.True(walked.Waypoints.Count >= 4, $"{walked.Waypoints.Count} waypoints from {walked.From}");
+    }
+
+    [Fact]
+    public void A_route_with_more_turns_than_an_answer_carries_is_walked_to_its_end()
+    {
+        // Twelve walls in a box no route goes round: the route turns more than the `MostTurns` an answer carries
+        // (#119). The walk pulls across what each answer holds, asks again from the turn it reached, and so on to the
+        // goal, on the tick its lines' effort says.
+        const int Walls = 12;
+        var map = Serpentine(Walls);
+        Position goal = default;
+
+        var walked = Sent(map, origin => goal = origin with { Y = origin.Y + ((2 * Walls) + 2) * 1_000 });
+
+        Assert.Empty(walked.Rejected);
+        Assert.Equal(goal, walked.Path[^1]);
+        Assert.Equal(Delay + ((walked.Pulled + 499) / 500), walked.Path.Count);
+        Assert.True(walked.Waypoints.Count > Walking.MostTurns, $"{walked.Waypoints.Count} waypoints");
+        // The route itself, from the search: more turns than one answer holds.
+        using var probe = New(map: map);
+        var grid = SimColumns.PathGrids(probe)[0];
+        var tiles = new int[map.Size * map.Size];
+        var count = grid.Route(TileOf(map, walked.From), TileOf(map, goal), tiles, out _);
+        var turns = 0;
+        for (var i = 2; i < count; i++)
+        {
+            var before = (
+                tiles[i - 1] % map.Size - tiles[i - 2] % map.Size,
+                tiles[i - 1] / map.Size - tiles[i - 2] / map.Size
+            );
+            var after = (tiles[i] % map.Size - tiles[i - 1] % map.Size, tiles[i] / map.Size - tiles[i - 1] / map.Size);
+            if (before != after)
+                turns++;
+        }
+        Assert.True(turns > Walking.MostTurns, $"{turns} turns on the route, {count} tiles");
     }
 
     [Fact]
@@ -1911,6 +1964,7 @@ public sealed class MovementAllocationTests
         }
         if (threads > 1)
             Assert.True(SimColumns.PathSearches(sim).ByWorkers > 0, "No path worker searched.");
+        Assert.Equal(0L, SimColumns.UnaskedAnswers(sim)); // every answer taken was asked for (#119): a new sim's are
     }
 }
 

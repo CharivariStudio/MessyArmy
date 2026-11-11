@@ -15,6 +15,10 @@ public sealed class MovementSearchTests
 {
     private const int Delay = MovementTests.Delay;
 
+    // Every answer a tick took was asked for, the delay before (#119): none searched on the sim's thread as it was
+    // taken, which only a load's first tick does, and a walk that forgot to ask would hide behind.
+    private static void AllAsked(Sim sim) => Assert.Equal(0L, SimColumns.UnaskedAnswers(sim));
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(4, false)]
@@ -56,6 +60,7 @@ public sealed class MovementSearchTests
             Assert.Equal((0L, 0L), (byWorkers, waits)); // no worker: searched by the sim's thread as it was due
         if (held)
             Assert.Equal((1L, 1L), (byWorkers, waits)); // the worker's search, which the tick waited for
+        AllAsked(sim);
     }
 
     [Fact]
@@ -92,6 +97,10 @@ public sealed class MovementSearchTests
         var (byWorkers, waits) = SimColumns.PathSearches(late);
         Assert.True(byWorkers > 0 && waits > 0, $"{byWorkers} searches by held workers, {waits} waits");
         Assert.NotEqual(one.Checksum(), still.Checksum()); // and they did walk
+        AllAsked(one);
+        AllAsked(four);
+        AllAsked(many);
+        AllAsked(late);
     }
 
     [Theory]
@@ -134,6 +143,7 @@ public sealed class MovementSearchTests
         Assert.Equal(delay + ((effort + 499) / 500), ticks);
         Assert.Equal(delay, stood); // standing only before it sets off
         Assert.True(turns >= 4, $"{turns} waypoints"); // one for each wall at least
+        AllAsked(sim);
     }
 
     [Fact]
@@ -171,6 +181,7 @@ public sealed class MovementSearchTests
         Assert.NotEqual(goal, look.Units()[0].At);
         sim.Step(); // tick 56: 2 tiles of 4,000, 16 ticks from the turn
         Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
+        AllAsked(sim);
     }
 
     [Fact]
@@ -201,6 +212,7 @@ public sealed class MovementSearchTests
         MovementTests.Steps(sim, 7); // tick 48: a tile of 4,000 at 500 a tick
         Assert.Equal((origin, Walking.Standing(origin)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
+        AllAsked(sim);
     }
 
     // A grass map with one tile of rock east of where unit 1 starts, which is `origin`: a line from there to a point
@@ -269,6 +281,7 @@ public sealed class MovementSearchTests
         sim.Step(); // tick 1 + 2 × Delay: the way on, the goal itself, and the leg to it
 
         Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
+        AllAsked(sim);
     }
 
     [Fact]
@@ -293,6 +306,7 @@ public sealed class MovementSearchTests
         Assert.Equal((south, 0L), (look.Units()[0].Walk.Next, look.Units()[0].Walk.Due));
         Assert.Equal(origin with { Y = origin.Y + 125 }, look.Units()[0].At);
         Assert.Empty(look.Rejected);
+        AllAsked(sim);
     }
 
     [Fact]
@@ -328,6 +342,7 @@ public sealed class MovementSearchTests
 
         Assert.Equal((east, Walking.Standing(east)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
+        AllAsked(sim);
     }
 
     [Fact]
@@ -353,6 +368,47 @@ public sealed class MovementSearchTests
         var tiles = Math.Max(Math.Abs(at.X - origin.X), Math.Abs(at.Y - origin.Y)) / 1000;
         Assert.True(tiles >= 6, $"{tiles} tiles from where it started, at {at}");
         Assert.Empty(look.Rejected);
+        AllAsked(sim);
+    }
+
+    [Fact]
+    public void An_answer_due_mid_step_is_taken_then_and_the_unit_goes_straight_on_from_the_stretchs_end()
+    {
+        // On grass, 8 ticks into a walk east, 2,000 of its second stretch's 4,000 left, the first being its tile's
+        // half: sent south, it asks from the stretch's end, due 2 ticks on, before the stretch ends, 4 ticks on. The
+        // answer is taken on its tick, mid-step, so when the unit lands on the stretch's end it sets off south at
+        // once, and never waits there (#119): without the mid-step take, the answer would go by untaken and the unit
+        // would ask again from the end and stand there the delay.
+        using var sim = MovementTests.New(map: MovementTests.Grid(64), delay: 2);
+        var look = MovementTests.Look.On(sim);
+        var (unit, origin, _) = look.Units()[0];
+        sim.Send(0, new MoveUnit(unit, origin with { X = origin.X + 5_000 }));
+        MovementTests.Steps(sim, 2 + 8);
+        var end = origin with { X = origin.X + 1_500 };
+        Assert.Equal((end, 2_000), (look.Units()[0].Walk.StepEnd, look.Units()[0].Walk.Left));
+        var south = origin with { Y = origin.Y + 3_000 };
+        sim.Send(0, new MoveUnit(unit, south));
+
+        sim.Step(); // tick 11: a 9th tick walked, then the order, asked from the stretch's end, due on tick 13
+        Assert.Equal((end, south, 13L, 1_500), Of(look.Units()[0].Walk));
+        sim.Step(); // tick 12
+        Assert.Equal((end, south, 13L, 1_000), Of(look.Units()[0].Walk));
+        sim.Step(); // tick 13: the answer, taken mid-step: the way south from the stretch's end, no longer asked
+        var (_, at, taken) = look.Units()[0];
+        Assert.Equal((south, south, 0L, 500), Of(taken));
+        Assert.NotEqual(end, at); // 500 of the stretch still to walk
+        sim.Step(); // tick 14: on the stretch's end, and set off south from it, a new stretch at its start
+        var (_, landed, setOff) = look.Units()[0];
+        Assert.Equal(end, landed);
+        Assert.Equal((end, 0L), (setOff.StepStart, setOff.Due));
+        Assert.True(setOff.StepEnd.Y > end.Y && setOff.Left == setOff.Effort && setOff.Left > 0, $"{setOff}");
+        sim.Step(); // tick 15: walking south, no tick stood
+        Assert.True(look.Units()[0].At.Y > end.Y, $"at {look.Units()[0].At}");
+        Assert.Empty(look.Rejected);
+        AllAsked(sim);
+
+        static (Position Next, Position Goal, long Due, int Left) Of(Walk walk) =>
+            (walk.Next, walk.Goal, walk.Due, walk.Left);
     }
 
     [Fact]
@@ -384,6 +440,7 @@ public sealed class MovementSearchTests
         sim.Step(); // tick 21: its way, and a tick of it
         Assert.NotEqual(end, look.Units()[0].At);
         Assert.Equal(0L, look.Units()[0].Walk.Due);
+        AllAsked(sim);
 
         static (Position Next, Position Goal, long Due, int Left) Of(Walk walk) =>
             (walk.Next, walk.Goal, walk.Due, walk.Left);

@@ -112,6 +112,7 @@ public sealed class PathSearches : IDisposable
     private long _workerBytes; // what the workers allocated since the last delivery (decision 188)
     private long _searchedByWorkers;
     private long _failed;
+    private long _unasked; // answers searched on the sim's thread for a request never asked (#119)
     private volatile bool _stopping;
     private volatile bool _hold; // a test's, see HoldWorkers
     private volatile bool _waited; // a delivery waits for the workers: a test's held workers go on
@@ -146,6 +147,14 @@ public sealed class PathSearches : IDisposable
 
     /// <summary>How many requests were asked so far: for tests and measures.</summary>
     internal long Asked => _sequence;
+
+    /// <summary>
+    /// How many answers <see cref="Answer"/> searched on the sim's thread for a request never asked (#119). By design
+    /// on a load's first tick, one for each unit whose answer is due on it (the system asks again what's due later):
+    /// anywhere else it's a system that forgot to ask, which the sim's determinism hides, every search being inside
+    /// the tick. A game's tests assert it: 0, or the units due on a load's first tick.
+    /// </summary>
+    internal long UnaskedAnswers => _unasked;
 
     /// <summary>How many deliveries waited for a search a worker was still running: for tests that check a tick waits.</summary>
     internal long Waits { get; private set; }
@@ -292,6 +301,7 @@ public sealed class PathSearches : IDisposable
             ((ReadOnlySpan<int>)answer.Next)[..Math.Min(kept, turns.Length)].CopyTo(turns);
             return answer.Count;
         }
+        _unasked++; // on the sim's thread, as every call of this is
         return grid.NextTurns(from, goal, turns);
     }
 

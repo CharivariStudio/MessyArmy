@@ -16,9 +16,10 @@ public sealed class MessyMap
 
     /// <summary>
     /// The largest side the data's <c>map.size</c> can give, so the path grids fit in a player's memory: one for each
-    /// kind of movement some unit moves by, about 35 bytes a tile and 60 more for each thread of the sim, which each
-    /// searches on a state of its own (decision 415). At 2,048 a side that's about 380 MB a kind at one thread, and
-    /// 1.1 GB at four.
+    /// kind of movement some unit moves by, about 35 bytes a tile and 60 more for each search of it at once, the
+    /// sim's path workers and one more for its own thread, each searching on a state of its own (decision 415,
+    /// <c>SystemSetup.PathGrid</c>). At 2,048 a side that's about 650 MB a kind at the default of one path worker,
+    /// and 1.1 GB at three.
     /// </summary>
     public const int MaxDataSize = 2_048;
 

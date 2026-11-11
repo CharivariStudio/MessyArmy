@@ -5703,6 +5703,12 @@ back into C# everywhere.
   tick they're due waits 167 to 191 ms at k = 1, 132 to 139 at 2 and 84 to 92 at 3. So the order spreads over the
   workers, and on a large map still lands on one tick: accepted until m5, flow fields being what many units sharing
   a goal wait for (the user's answer on #114).
+  Built in (2026-11-11, #119): `PathSearches.UnaskedAnswers` counts the answers searched on the sim's thread for a
+  request never asked, which `Answer` gives silently: a load's first tick's, one for each unit whose answer is due on
+  that very tick, and nothing else's, a system that forgot to ask being deterministic all the same. Messy's search and
+  allocation tests assert 0 (`SimColumns.UnaskedAnswers`), its save tests exactly the units due on a load's first tick
+  and none after; and a save taken at 3 path workers loads at 0 and at 5, each ticking the checksum of the sim played
+  on, the setting being no part of a save.
 - **A walking unit holds its goal and next waypoint, and searches again at each one** (decided 2026-11-09, decision 416; m
   Q7; on decision 415). One plain component, 16 bytes a walker, with no route to go stale, so a tree cut changes the route at
   the next waypoint; the unit also checks its next tile. With decision 415, a unit asks k ticks before it reaches a
@@ -5835,6 +5841,19 @@ back into C# everywhere.
   x = 10.999 on blocked tile 10 goes to tile 11, a milli-tile away, where m1, measuring in tiles from the clicked tile,
   sent it to tile 9. Its rings stop once a ring's nearest possible point is past the best found. A load's repair moves
   a unit standing where it may no longer by the same rule.
+  Built in (2026-11-11, #119), from #118's review: a step the sim never writes, which only a file no build wrote or a
+  load onto another map can hold, is let go by the walk's tick (`Stepping`: off the map, more left than the whole, or
+  through a tile its kind can't cross), the unit standing where it is as one on a closed tile does; and a stretch
+  in a tile the kind can't cross, or ending on one's edge, which `TileOf` puts on that tile, is never set as a step,
+  the unit standing where the last step it could take ended, orders still reaching it, where it walked through at
+  the cheapest pace before. The load itself can't refuse such a `Walk`: Loum has no door for a game's
+  system to refuse a load (`ILoadRepair` runs on a matching load alone, and what it throws is the game's bug), so
+  that's a decision to come. The way on from a step's end, a point on its tile's edge, is asked from the tile
+  `TileOf` floors it onto: heading −x or −y that's the tile the unit is leaving, at worst one needless turn, which
+  the pull mostly takes out; asking from the tile entered would need the step's direction when the answer is
+  taken, which a unit waiting on the point no longer holds, so it stays. The mid-step take (an answer due before the
+  step ends, taken then, the unit going straight on from the stretch's end) has its own test, as does a route of more
+  turns than an answer carries walked to its end.
 - **A watcher sees the world through a read-only view** (decided 2026-11-09, decision 417; s4a's review; on decision 406).
   Decision 406 says read-only, but s4a handed a watcher the whole `World`: a watcher building `[Write<StatValue>] partial
   struct Q;` and running `q.Value[0].X++` changes stats, and the checksum then differs with and without that watcher, with

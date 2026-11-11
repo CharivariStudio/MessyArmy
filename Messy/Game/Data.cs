@@ -145,8 +145,9 @@ public partial struct MapSettings
 {
     /// <summary>
     /// Tiles a side, the map being square: at most 2048, so the path grids, about 35 bytes a tile for each kind of
-    /// movement in use and 60 more for each thread of the sim, fit in memory (at 2048, about 380 MB a kind at one
-    /// thread and 1.1 GB at four).
+    /// movement in use and 60 more for each search of it at once, the sim's path workers and one more for its own
+    /// thread (decision 415, <see cref="MessyMap.MaxDataSize"/>), fit in memory (at 2048, about 650 MB a kind at the
+    /// default of one path worker and 1.1 GB at three).
     /// </summary>
     [Count(Min = 1, Max = MessyMap.MaxDataSize)]
     public long Size;

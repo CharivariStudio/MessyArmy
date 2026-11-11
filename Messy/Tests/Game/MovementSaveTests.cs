@@ -35,6 +35,32 @@ public sealed class MovementSaveTests
         }
     }
 
+    // `sim` saved to a file, and that file loaded strictly on the generated map, with `pathWorkers` path workers
+    // (decision 415): a setting, no part of a save.
+    private static Sim LoadedWith(Sim sim, GameData data, int pathWorkers)
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-walk-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+            using (var capture = sim.Capture())
+                Write(capture, path);
+            var load = SimColumns.LoadSplit(
+                path,
+                data,
+                loaded => MessySystems.Add(loaded, data),
+                threads: 1,
+                rowsPerWorker: 4,
+                pathWorkers
+            );
+            return load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     // The ticks until unit 1 stands still, 2,000 at most, and where.
     private static (int Ticks, Position At) UntilStill(Sim sim, MovementTests.Look look)
     {
@@ -292,9 +318,9 @@ public sealed class MovementSaveTests
     // Seed 1's units on the generated map, saved with searches in flight of both kinds (decision 415): unit 1 sent to
     // a corner and walking, the way on from its next waypoint asked and not yet come; every other unit ordered to
     // another corner on every tick, the last order's first waypoint still to come, so each stands where it waits.
-    private static Sim PlayedWithSearchesInFlight(int threads)
+    private static Sim PlayedWithSearchesInFlight(int threads, int workers = -1)
     {
-        var sim = MovementTests.New(threads: threads);
+        var sim = MovementTests.New(threads: threads, workers: workers);
         var look = MovementTests.Look.On(sim);
         var ids = MovementTests.Ids(sim);
         sim.Send(0, new MoveUnit(ids[0], new Position(1_500, 1_500)));
@@ -334,11 +360,122 @@ public sealed class MovementSaveTests
         Assert.Empty(
             SaveKit.Continuation(
                 GameDataFileTests.Data,
-                PlayedWithSearchesInFlight,
+                static threads => PlayedWithSearchesInFlight(threads),
                 static loaded => MessySystems.Add(loaded, GameDataFileTests.Data),
                 ticks: 300
             )
         );
+    }
+
+    [Fact]
+    public void A_loads_first_tick_searches_what_is_due_on_it_as_it_is_taken_and_asks_the_rest_the_delay_ahead()
+    {
+        // Decision 415, #119: a load asks again, on its first tick, what the save holds in flight, except what's due
+        // on that very tick, searched on the sim's thread as each unit takes it: one unasked answer for each such
+        // unit, and never one after, each later answer asked the delay before.
+        using var played = PlayedWithSearchesInFlight(threads: 1);
+        var dueNow = MovementTests
+            .Look.On(played)
+            .Units()
+            .AsValueEnumerable()
+            .Count(unit => unit.Walk.Due == played.Tick + 1);
+        Assert.True(dueNow > 0, "No unit's answer is due on the load's first tick.");
+        using var loaded = LoadedWith(played, GameDataFileTests.Data, pathWorkers: 1);
+
+        loaded.Step();
+        Assert.Equal(dueNow, SimColumns.UnaskedAnswers(loaded));
+        MovementTests.Steps(loaded, 100);
+
+        Assert.Equal(dueNow, SimColumns.UnaskedAnswers(loaded));
+        Assert.Equal(0L, SimColumns.UnaskedAnswers(played));
+    }
+
+    [Theory]
+    [InlineData(0)] // every search the sim's thread's, as its answer is due
+    [InlineData(5)]
+    public void A_save_at_one_path_worker_count_loads_at_another_and_continues_as_if_never_saved(int pathWorkers)
+    {
+        // Decision 415: the path workers are a setting of the sim's, no part of a save, and a tick is the same at any
+        // count. Saved with searches in flight by a sim of 3, loaded by one of `pathWorkers`: tick by tick, the same
+        // checksum as the sim played on.
+        using var played = PlayedWithSearchesInFlight(threads: 1, workers: 3);
+        using var loaded = LoadedWith(played, GameDataFileTests.Data, pathWorkers);
+        Assert.Equal(pathWorkers, loaded.PathWorkers);
+        Assert.Equal(3, played.PathWorkers);
+
+        for (var tick = 0; tick < 100; tick++)
+        {
+            played.Step();
+            loaded.Step();
+            Assert.Equal(played.Checksum(), loaded.Checksum());
+        }
+
+        Assert.Equal(played.Tick, loaded.Tick);
+        if (pathWorkers > 0)
+            Assert.True(SimColumns.PathSearches(loaded).ByWorkers > 0, "No path worker searched after the load.");
+        else
+            Assert.Equal(0L, SimColumns.PathSearches(loaded).ByWorkers);
+    }
+
+    [Fact]
+    public void A_loaded_step_in_a_tile_its_kind_cant_cross_is_let_go_and_the_unit_stands_where_it_is()
+    {
+        // Saved mid-step on grass, and loaded strictly onto a map a test gives with rock on the step's tile, which
+        // only a file no build wrote could hold on the map the save was played on (#119): the step isn't walked, as
+        // it would carry the unit through the rock at a pace no tile sets; the unit stands where the save put it, as a
+        // unit on a closed tile does (decision 416's note), and keeps standing.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var origin = MovementTests.Look.On(played).Units()[0].At;
+        played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, origin with { X = origin.X + 5_000 }));
+        MovementTests.Steps(played, MovementTests.Delay + 6); // the first stretch, 4 ticks, then a quarter of the next
+        var before = MovementTests.Look.On(played).Units()[0];
+        Assert.Equal((origin.X + 750, 3_000), (before.At.X, before.Walk.Left));
+        var tile = (before.At.X / 1000, before.At.Y / 1000);
+        var rocky = MovementTests.Grid(64, (x, y) => (x, y) == tile);
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        var look = MovementTests.Look.On(loaded);
+        Assert.Equal(before, look.Units()[0]); // as the save holds it: a strict load repairs nothing
+        loaded.Step();
+
+        Assert.Equal((before.At, Walking.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
+        MovementTests.Steps(loaded, 20);
+        Assert.Equal((before.At, Walking.Standing(before.At)), (look.Units()[0].At, look.Units()[0].Walk));
+    }
+
+    [Fact]
+    public void A_loaded_waypoint_across_a_tile_its_kind_cant_cross_is_walked_to_the_last_step_before_it_and_no_further()
+    {
+        // As above, the rock two tiles ahead on the line to the waypoint instead: the step the unit is on is still
+        // one its kind crosses, so it walks it out, and the next; the stretch ending on the rock's edge, a point on
+        // the rock by `TileOf`, where no order could reach the unit, isn't set (#119), and the unit stands where the
+        // last one ended, never on the rock, where it walked through at the cheapest pace. An order still reaches it.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var origin = MovementTests.Look.On(played).Units()[0].At;
+        played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, origin with { X = origin.X + 5_000 }));
+        MovementTests.Steps(played, MovementTests.Delay + 6);
+        var before = MovementTests.Look.On(played).Units()[0];
+        Assert.Equal(origin with { X = origin.X + 5_000 }, before.Walk.Next); // pulled to the goal: open grass
+        var rock = ((before.At.X / 1000) + 2, before.At.Y / 1000);
+        var rocky = MovementTests.Grid(64, (x, y) => (x, y) == rock);
+        var walk = rocky.Terrains.Kind(MessyTerrains.Walk);
+        var stood = new Position((rock.Item1 - 1) * 1000, origin.Y); // the last step's end: the tile before the rock
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+        var look = MovementTests.Look.On(loaded);
+        for (var tick = 0; tick < 40; tick++)
+        {
+            loaded.Step();
+            var at = look.Units()[0].At;
+            Assert.True(rocky.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
+        }
+        Assert.Equal((stood, Walking.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
+
+        loaded.Send(0, new MoveUnit(look.Units()[0].Id, origin));
+        loaded.Step(); // the order: asked from where it stands, due the delay later
+        // The delay less that tick, then a tile of 4,000 at 500 and its own tile's half, 2,000: 12 ticks of walking.
+        Assert.Equal((MovementTests.Delay - 1 + 12, origin), UntilStill(loaded, look));
+        Assert.Empty(look.Rejected);
     }
 
     [Fact]

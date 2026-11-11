@@ -46,7 +46,7 @@ public record struct Position(int X, int Y)
 /// load asks again and takes the same answer on the same tick.
 /// </para>
 /// </remarks>
-[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort; m3b adds `Due`, `Next` is also where it waits, and a step is a stretch within one tile, priced by that tile (#114)
+[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114)
 public struct Walk
 {
     /// <summary>Where it's sent, in milli-tiles.</summary>
@@ -502,6 +502,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             return;
         }
         var stepping = Stepping(walk, moves);
+        // Mid-step, the way on is asked from the step's end, a point on its tile's edge: `TileOf` floors it, so a
+        // step crossing that edge toward -x or -y asks from the tile the unit is leaving, the one ahead when it
+        // crosses it toward +x or +y, the axis of the edge the step ends on deciding (#119).
+        // Deterministic, and the route from the tile behind goes through the one ahead, so at worst one needless
+        // turn, which the pull mostly takes out. Asking from the tile entered would need the step's direction when
+        // the answer is taken, which a unit waiting on that point no longer holds (`Standing` keeps every point where
+        // it stands): keeping it would change what a save holds for a waiting unit, so this stays as it is.
         var from = stepping ? walk.StepEnd : position;
         if (!Reaches(from, goal, moves))
         {
@@ -562,8 +569,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     // True when the unit is on a step it can go on with: some of its effort left, no more than the whole, both ends
     // on the map, the step one stretch of a tile its kind crosses, and its end on one too, where the unit will stand
     // and ask from. Not standing, with nothing left; nor on a step a load across a data edit closed, or one off a map
-    // made smaller, or one no build wrote, which a repair sets off again from where the unit stands. At a step's very
-    // start too, its tick spent landing there (#114): an order then has it walk the step out and ask from its end.
+    // made smaller, or one no build wrote, which a repair sets off again from where the unit stands, and which the
+    // walk's tick lets go (#119). At a step's very start too, its tick spent landing there (#114): an order then has
+    // it walk the step out and ask from its end. Once a tick for each walker: a stretch's integer arithmetic and two
+    // of the map's costs.
     private bool Stepping(in Walk walk, int moves)
     {
         if (
@@ -740,10 +749,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             if (!SetOff(unit, position, ref walk, mobile.Moves, now))
                 return; // standing: on its goal, or waiting for the way on
         }
-        else if (!_map.Holds(walk.StepEnd) || !_map.Holds(walk.StepStart))
+        else if (!Stepping(walk, mobile.Moves))
         {
-            // A load onto a smaller map, which only a test gives a load of the same data, or a forged file: its step
-            // is gone.
+            // A step the sim never writes, which only a load onto another map, which a test gives a load of the same
+            // data, or a file no build wrote can hold (#119): off the map, more left than the whole, or through a
+            // tile its kind can't cross. Let go: the unit stands where it is, as one on a closed tile does, rather than
+            // walk through the tile. The load can't refuse the file for it: no door of Loum's lets a game's system
+            // refuse a load, and `ILoadRepair` runs on a matching load alone.
             walk = Standing(position);
             return;
         }
@@ -770,8 +782,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             walk.Due = now + _delay;
             Ask(unit, walk, mobile.Moves);
         }
-        // None of the stretch walked: the tick was spent landing on its start, where the unit stands. (More left than
-        // the whole, which only a forged file holds, leaves it standing too, until what's left is less.)
+        // None of the stretch walked: the tick was spent landing on its start, where the unit stands.
         if (walk.Left >= walk.Effort)
             return;
         // 0 < Left < Effort, and both ends on the map, under 2^25 milli-tiles a side: an offset times Left fits a long,
@@ -827,10 +838,19 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     }
 
     // The stretch from `from` toward the walk's waypoint, from a point of the map, set as the step it's on: false when
-    // a point is off the map.
+    // a point is off the map, or the stretch is in a tile the kind at `moves` can't cross, or ends on one's edge, a
+    // point `TileOf` puts on that tile (#119), which only a file no build wrote, or a load onto another map, can ask:
+    // a waypoint the walk pulled to is reached over open tiles. What `Stepping` would refuse is never set, so the
+    // unit stands where the last step it could take ended, rather than walk through the tile, or stand on its edge
+    // where no order could reach it.
     private bool SetStep(Position from, ref Walk walk, int moves)
     {
-        if (!StepFrom(_map, moves, from, walk.Next, out var end, out var effort))
+        if (!_map.Holds(from) || !_map.Holds(walk.Next))
+            return false;
+        Stretch(from, walk.Next, out _, out var x, out var y);
+        if (_map.Cost(moves, x, y) == 0)
+            return false;
+        if (!StepFrom(_map, moves, from, walk.Next, out var end, out var effort) || _map.Cost(moves, end) == 0)
             return false;
         walk.StepStart = from;
         walk.StepEnd = end;

@@ -89,6 +89,17 @@ public sealed class SimColumns
     }
 
     /// <summary>
+    /// How many answers the sim's path searches gave for a request never asked, searched on the sim's thread as they
+    /// were taken (#119): what a load's first tick does for each unit whose answer is due on it, and nothing else
+    /// should. A game's test asserts 0, or that many after a load's first tick.
+    /// </summary>
+    public static long UnaskedAnswers(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Searches?.UnaskedAnswers ?? 0;
+    }
+
+    /// <summary>
     /// Waits until one of the sim's path workers has taken a request, <paramref name="timeout"/> at most: true when
     /// one has. A game's test of a tick that waits (decision 415), its workers held by
     /// <see cref="HoldPathWorkers"/>, is then sure a worker holds a search a tick will wait for. Between two ticks, so

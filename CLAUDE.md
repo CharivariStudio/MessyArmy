@@ -86,7 +86,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]]` (decisions 157, 163, 178, 182, 374, 383 and 384:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396 and 422:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -115,7 +115,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   its statistics pane shows ticks per second, the tick's time and the world's counts, its windows
   on the wall clock, or on sim time with `--stats-clock sim` (decision 372), frozen once the run
   stops ticking;
-  the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C. Every
+  the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C;
+  `--load a.sav` across a data edit loads tolerantly, what it matched by name printed a line a note, and `--dev`, dev
+  builds only, loads as a hot reload does (decision 396): a unit whose template is gone is dropped, with a warning naming
+  the template and how many, where a plain load refuses the save;
+  `--watch`, dev builds only (decision 422), paces the run at the data's speed and reloads the sim from the data folder
+  whenever a file in it changes, once the writes settle, printing the report; a data error or a refusal keeps the old sim
+  and says why; with `--explorer`, the new sim serves on the same port. Every
   component shows field by field, every bitset by its bits' names, companions as
   `factions::orc::companion`, stats as `stats::hunger::value`, a zone as the int it holds, its
   place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). A save, from its file

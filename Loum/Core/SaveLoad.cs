@@ -22,6 +22,16 @@ public enum SaveCheck
     /// component whose meaning changed are refused (decisions 381 and 421).
     /// </summary>
     Tolerant,
+
+#if LOUM_NAMES
+    /// <summary>
+    /// A dev load (decision 396), in dev builds only: as <see cref="Tolerant"/>, but a unit whose template is gone from
+    /// the data is removed, the <see cref="SimLoad.Report"/> naming the template and how many
+    /// (<see cref="LoadItem.Template"/>), and the sim carries on. What a hot reload uses (decision 422), and
+    /// <c>run --load a.sav --dev</c>, so dev saves stay usable across edits; a rename reads as one gone and one new.
+    /// </summary>
+    Dev,
+#endif
 }
 
 /// <summary>What <see cref="Sim.Load(string, GameData, SaveCheck, Action{Sim}, int)"/> gives: a whole sim, or a typed reason why not, never both (decision 388).</summary>
@@ -179,15 +189,41 @@ public sealed partial class Sim
         ArgumentOutOfRangeException.ThrowIfLessThan(rowsPerWorker, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(pathWorkers);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pathWorkers, MostPathWorkers);
-        if (check is not (SaveCheck.Strict or SaveCheck.Tolerant))
-            throw new ArgumentOutOfRangeException(nameof(check), check, "A load is Strict or Tolerant.");
+        CheckKind(check);
         if (SaveFile.Open(path, out var opened) is { } unopened)
             return new SimLoad(unopened);
         using var file = opened!; // !: no refusal, a file
+        return Load(file, data, check, addSystems, threads, rowsPerWorker, pathWorkers, memory);
+    }
+
+    // A check a load takes: Strict, Tolerant, and Dev in a dev build (decision 396).
+    private static void CheckKind(SaveCheck check)
+    {
+#if LOUM_NAMES
+        if (check is not (SaveCheck.Strict or SaveCheck.Tolerant or SaveCheck.Dev))
+            throw new ArgumentOutOfRangeException(nameof(check), check, "A load is Strict, Tolerant or Dev.");
+#else
+        if (check is not (SaveCheck.Strict or SaveCheck.Tolerant))
+            throw new ArgumentOutOfRangeException(nameof(check), check, "A load is Strict or Tolerant.");
+#endif
+    }
+
+    // The load of a save opened, a file's or a reload's in memory (decision 422), its arguments checked.
+    private static SimLoad Load(
+        SaveFile file,
+        GameData data,
+        SaveCheck check,
+        Action<Sim> addSystems,
+        int threads,
+        int rowsPerWorker,
+        int pathWorkers,
+        long? memory
+    )
+    {
         var header = file.Header;
         var room = memory ?? SaveFile.MachineMemory;
         // A tolerant load matches by name only what another build or other data wrote: the same, it's Strict.
-        var matching = check == SaveCheck.Tolerant && SameBuildAndData(header, data) is not null;
+        var matching = check != SaveCheck.Strict && SameBuildAndData(header, data) is not null;
         var early = matching ? file.VerifyChecksum() ?? SaveFile.Fits(file.Header, room) : Unloadable(file, data, room);
         if (early is not null)
             return new SimLoad(early.Value);
@@ -202,7 +238,7 @@ public sealed partial class Sim
                     "AddSystems stepped the sim it was handed: it adds the game's systems only, and the load writes the save over them."
                 );
             }
-            var loaded = sim.LoadFrom(file, room, matching ? SimContent.BuildsOf(data) : null);
+            var loaded = sim.LoadFrom(file, room, matching ? SimContent.BuildsOf(data) : null, check);
             kept = loaded.Sim is not null;
             return loaded;
         }
@@ -212,6 +248,51 @@ public sealed partial class Sim
                 sim.Dispose();
         }
     }
+
+#if LOUM_NAMES
+    /// <summary>
+    /// A hot reload (decision 422), in dev builds only: this sim saved to memory, a sim built from <paramref name="data"/>,
+    /// an edit of this one's, with the same threads and workers and given its systems by <paramref name="addSystems"/>,
+    /// and the save loaded into it with <see cref="SaveCheck.Dev"/>, what it matched by name in the
+    /// <see cref="SimLoad.Report"/>: a unit whose template is gone is removed, the report naming the template and how
+    /// many (decision 396). Or the refusal, this sim untouched. This sim runs on as it was either way: dispose the one
+    /// you no longer run. On this sim's thread, between two ticks; the new sim is on it too.
+    /// </summary>
+    /// <param name="data">The checked data, an edit of this sim's or the same.</param>
+    /// <param name="addSystems">Adds the game's systems, as <see cref="Load(string, GameData, SaveCheck, Action{Sim}, int)"/> takes it.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">This sim is busy, faulted or disposed, or the capture is refused; or what <paramref name="addSystems"/> throws, the new sim disposed.</exception>
+    /// <remarks>What building a sim of <paramref name="data"/> throws comes out of here too, as it does from a new sim's constructor.</remarks>
+    public SimLoad Reload(GameData data, Action<Sim> addSystems)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(addSystems);
+        var stream = new MemoryStream();
+        try
+        {
+            using (var capture = Capture())
+                capture.Write(stream);
+            if (SaveFile.Open(stream, out var opened) is { } unopened)
+                return new SimLoad(unopened);
+            using var save = opened!; // !: no refusal, a save; it owns the stream from here
+            stream = null;
+            return Load(
+                save,
+                data,
+                SaveCheck.Dev,
+                addSystems,
+                _workers.Count,
+                _workers.RowsPerWorker,
+                _pathWorkers,
+                memory: null
+            );
+        }
+        finally
+        {
+            stream?.Dispose();
+        }
+    }
+#endif
 
     /// <summary>
     /// What a load checks before it builds anything (decisions 376 and 408): the whole file against its end checksum, then
@@ -264,8 +345,9 @@ public sealed partial class Sim
 
     // Steps 4 to 8 of the load (#83), on a sim just built and given its systems, refused when what it will hold doesn't fit
     // in `memory` bytes (decision 419): a refusal leaves it for the caller to dispose. `builds` is this build's when the
-    // load matches by name what another build or other data wrote (s5a), null for a load of the same.
-    private SimLoad LoadFrom(SaveFile file, long memory, IReadOnlyList<SaveBuild>? builds)
+    // load matches by name what another build or other data wrote (s5a), null for a load of the same; `check` says
+    // whether a template gone drops its units (Dev, decision 396).
+    private SimLoad LoadFrom(SaveFile file, long memory, IReadOnlyList<SaveBuild>? builds, SaveCheck check)
     {
         Claim();
         SaveDescription save;
@@ -284,7 +366,13 @@ public sealed partial class Sim
             var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
             {
                 Builds = builds,
+#if LOUM_NAMES
+                DropsTemplates = check == SaveCheck.Dev,
+#endif
             };
+#if !LOUM_NAMES
+            _ = check; // a release build has no Dev: Load read all of it
+#endif
             if (loader.Load() is { } refusal)
             {
                 return loader.Detail is { } detail
@@ -466,6 +554,17 @@ internal sealed partial class SaveLoader
     /// </summary>
     public IReadOnlyList<SaveBuild>? Builds { get; init; }
 
+#if LOUM_NAMES
+    /// <summary>
+    /// Whether a template the save names and the data no longer makes drops its units, noted
+    /// <see cref="LoadItem.Template"/> with how many, instead of refusing the save: a <see cref="SaveCheck.Dev"/> load's
+    /// (decision 396), in dev builds only. Only with <see cref="Builds"/>: a load of the same has no template gone.
+    /// </summary>
+    public bool DropsTemplates { get; init; }
+#else
+    private static bool DropsTemplates => false; // a release build's load never drops a unit (decision 396)
+#endif
+
     /// <summary>What a matching load matched by name, dropped or made new, each once, in the order met; empty otherwise.</summary>
     public IReadOnlyList<LoadNote> Report => _report;
 
@@ -513,9 +612,16 @@ internal sealed partial class SaveLoader
                 if (!Matching)
                     return SaveRefusal.HeaderCorrupt;
                 // Decision 381: a template gone is refused, naming its key; any other entity of the build gone (a stat's
-                // key, a gauge, a stack's source) is dropped with what names it.
+                // key, a gauge, a stack's source) is dropped with what names it. A Dev load drops the template's units
+                // instead (decision 396), noted once the groups say how many (Spawn).
                 if (TemplateOf(name) is { } template)
-                    return Refused(SaveRefusal.TemplateRemoved, new SaveRefusalDetail(template));
+                {
+                    if (!DropsTemplates)
+                        return Refused(SaveRefusal.TemplateRemoved, new SaveRefusalDetail(template));
+                    _gone[i] = true;
+                    _goneTemplates.Add(i);
+                    continue;
+                }
                 _gone[i] = true;
                 Note(LoadChange.Dropped, LoadItem.Name, name.Whole(_header.Keys));
                 continue;
@@ -553,6 +659,10 @@ internal sealed partial class SaveLoader
             if (_gone[place])
                 _goneDead[place] = _world.CreateEntity();
         }
+        // Decision 396: a dead handle for each unit a Dev load drops with its template, which a value naming it reads as.
+        _droppedDead = new Entity[DroppedRows()];
+        for (var d = 0; d < _droppedDead.Length; d++)
+            _droppedDead[d] = _world.CreateEntity();
         foreach (var dead in _dead)
             _world.Delete(dead);
         foreach (var dead in _goneDead)
@@ -560,8 +670,26 @@ internal sealed partial class SaveLoader
             if (!dead.IsNone)
                 _world.Delete(dead);
         }
+        foreach (var dead in _droppedDead)
+            _world.Delete(dead);
         return null;
     }
+
+    // How many units the groups of a template gone hold, which a Dev load drops (decision 396); 0 on any other load.
+    private long DroppedRows()
+    {
+        var rows = 0L;
+        foreach (var group in _header.Groups)
+        {
+            if (TemplateDropped(group))
+                rows += group.Rows;
+        }
+        return rows;
+    }
+
+    // Whether a unit group's template is gone, its units dropped by a Dev load (decision 396).
+    private bool TemplateDropped(SaveGroupEntry group) =>
+        group.Kind == SaveGroupKind.Unit && group.RowCells.Count == 0 && _goneTemplates.Contains(-group.Template - 1);
 
     /// <summary>
     /// How many cells of a save can name a dead reference (decision 400): what the writer makes a cell of an entity that
@@ -640,7 +768,7 @@ internal sealed partial class SaveLoader
     internal long Needed()
     {
         // A dead handle for each dead reference, and for each entity of the build gone (decision 424).
-        var gone = _gone.AsValueEnumerable().Count(static g => g);
+        var gone = _gone.AsValueEnumerable().Count(static g => g) + DroppedRows(); // and each unit a Dev load drops
         var bytes = checked((_header.DeadCount + gone) * FlecsEntityBytes);
         var templates = new Dictionary<Entity, Template>(); // looked up only (D2)
         foreach (var group in _header.Groups)
@@ -887,8 +1015,8 @@ internal sealed partial class SaveLoader
             var group = _header.Groups[g];
             foreach (var column in group.Columns)
                 _holding[column].Add(g);
-            if (!Matching)
-                continue;
+            if (!Matching || TemplateDropped(group))
+                continue; // a Dev load's dropped units are in no count but their template's (decision 396)
             // Decision 424's counts: the groups a tag or a pair dropped was on, each row once.
             foreach (var tag in group.Tags)
             {
@@ -899,7 +1027,7 @@ internal sealed partial class SaveLoader
             {
                 if (_relationships[relationship] == 0)
                     NoteGroup(LoadChange.Dropped, LoadItem.Component, _header.Relationships[relationship], g);
-                else if (Gone(cell))
+                else if (Gone(cell) && !GoneTemplate(cell)) // a template gone has its own note (decision 396)
                     NoteGroup(LoadChange.Dropped, LoadItem.Name, FileName(cell), g);
             }
         }
@@ -912,7 +1040,7 @@ internal sealed partial class SaveLoader
             // A sparse column's holders are counted once read (Sparse); its target is its rows', never gone here.
             if (_layouts[column.Component] is null && !column.Sparse)
                 NoteColumnRows(LoadItem.Component, _header.Components[column.Component].Name, c);
-            else if (Gone(column.Target))
+            else if (Gone(column.Target) && !GoneTemplate(column.Target))
                 NoteColumnRows(LoadItem.Name, FileName(column.Target), c);
         }
         return Matching ? TemplatesGave() : null;
@@ -1060,9 +1188,16 @@ internal sealed partial class SaveLoader
                 named[place] = true;
                 if (_gone[place])
                 {
-                    if (group.Kind != SaveGroupKind.Plain)
-                        return SaveRefusal.HeaderCorrupt; // a template gone is refused by Names: only a plain one goes
-                    NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(group.RowCells[r]), null, (g, r));
+                    // A template gone is refused by Names: only a plain one goes, and on a Dev load the template's own
+                    // prefab and companion, its units dropped with them (decision 396).
+                    var template = _goneTemplates.Contains(place);
+                    var allowed = template
+                        ? group.Kind is SaveGroupKind.Prefab or SaveGroupKind.Companion
+                        : group.Kind == SaveGroupKind.Plain;
+                    if (!allowed)
+                        return SaveRefusal.HeaderCorrupt;
+                    if (!template)
+                        NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(group.RowCells[r]), null, (g, r));
                     _goneRowOf[group.RowCells[r]] = (g, r);
                     // Decision 381's note: an entity of the build gone (a stat's key, say) is dropped with what it held,
                     // noted as gone by Names. Its row stays none: no column writes it, nothing fits it.
@@ -1095,6 +1230,18 @@ internal sealed partial class SaveLoader
             var made = new Entity[own.Length];
             switch (group.Kind)
             {
+                case SaveGroupKind.Unit when TemplateDropped(group):
+                    // Decision 396: its template gone, a Dev load removes its units, the note naming the template and
+                    // counting them; its rows stay none, so no column writes them, as a gone entity's own row.
+                    Note(
+                        LoadChange.Dropped,
+                        LoadItem.Template,
+                        TemplateOf(_header.Entities[(int)(-group.Template - 1)])!, // !: a gone template's name
+                        null,
+                        group.Rows
+                    );
+                    _goneRows[g] = (int)group.Rows;
+                    break;
                 case SaveGroupKind.Unit:
                     var prefab = -group.Template - 1;
                     if (prefab < 0 || prefab >= _names.Length || !_prefabs.Contains(_names[prefab]))
@@ -1204,7 +1351,27 @@ internal sealed partial class SaveLoader
             if (_unitIds[i] == _unitIds[i - 1])
                 return SaveRefusal.BlockCorrupt;
         }
+        // Decision 396: a unit a Dev load dropped is none here, and its dead handle to whatever names it (Resolve).
+        _droppedUnit = new bool[_units.Length];
+        var dropped = 0;
+        for (var i = 0; i < _units.Length; i++)
+        {
+            if (!_units[i].IsNone)
+                continue;
+            _droppedUnit[i] = true;
+            _units[i] = _droppedDead[dropped++];
+        }
         return null;
+    }
+
+    // Whether a cell names a unit a Dev load dropped with its template (decision 396). Only once Units has filled
+    // _unitIds: before that (Wanted from FitBuild, say) no unit is known and it says false, which those callers rely on.
+    private bool DroppedUnit(long cell)
+    {
+        if (cell <= 0 || _droppedDead.Length == 0)
+            return false;
+        var found = Array.BinarySearch(_unitIds, new SimId(cell));
+        return found >= 0 && _droppedUnit[found];
     }
 
     // Each row's group and place in it, by its entity's index: what a chunk's rows are found by.
@@ -1267,6 +1434,7 @@ internal sealed partial class SaveLoader
             if (found < 0)
                 return false;
             entity = _units[found];
+            dead = _droppedUnit[found]; // decision 396: one a Dev load dropped reads as a dead reference
             return true;
         }
         var place = -cell - 1;
@@ -1401,8 +1569,8 @@ internal sealed partial class SaveLoader
         adds = [];
         foreach (var c in group.Columns)
         {
-            if (_dropped[c])
-                continue; // s5a: its component or its pair's target gone from the build
+            if (_dropped[c] || ColumnDropped(c))
+                continue; // s5a: its component or its pair's target gone from the build, or a unit a Dev load dropped
             var column = _header.Columns[c];
             var layout = _layouts[column.Component]!; // !: a column kept is of a component this sim has
             if (layout.Kind != ComponentKind.State || !Target(column.Target, out var target))
@@ -1421,6 +1589,8 @@ internal sealed partial class SaveLoader
         {
             if (_relationships[relationship] == 0 || Gone(cell))
                 continue; // s5a: a relationship, or the entity of the build its pair is on, gone
+            if (DroppedUnit(cell))
+                continue; // decision 396: a pair on a unit a Dev load dropped goes with it, counted by its template's note
             if (!Target(cell, out var target) || target.IsNone)
                 return SaveRefusal.HeaderCorrupt;
             if (wanted.Add((_relationships[relationship], target.Id)))
@@ -1584,12 +1754,16 @@ internal sealed partial class SaveLoader
                 {
                     if (!rows.TryNext(out var targetCell, out var holderCell))
                         return rows.Refusal;
+                    if (DroppedUnit(holderCell) || DroppedUnit(targetCell))
+                        continue; // decision 396: on or held by a unit a Dev load dropped, gone with it
                     if (Gone(targetCell) || Gone(holderCell))
                     {
-                        // s5a: on or held by an entity the build no longer makes (a stack's source), noted as gone.
-                        var gone = FileName(Gone(targetCell) ? targetCell : holderCell);
+                        // s5a: on or held by an entity the build no longer makes (a stack's source), noted as gone; a
+                        // template gone has its own note (decision 396).
+                        var cell = Gone(targetCell) ? targetCell : holderCell;
                         _ = Resolve(holderCell, out var held, out _);
-                        NoteRow(LoadChange.Dropped, LoadItem.Name, gone, null, RowOf(holderCell, held));
+                        if (!GoneTemplate(cell))
+                            NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(cell), null, RowOf(holderCell, held));
                         continue;
                     }
                     if (
@@ -1630,6 +1804,8 @@ internal sealed partial class SaveLoader
             if (!rows.TryNext(out var targetCell, out var holderCell))
                 return rows.Refusal;
             // As a kept value's cells are checked: a holder alive, a target alive or none.
+            if (DroppedUnit(holderCell) || DroppedUnit(targetCell))
+                continue; // decision 396: gone with the unit, as a kept one would be
             var holder = Entity.None;
             if (!Gone(holderCell) && (!Resolve(holderCell, out holder, out var dead) || dead))
                 return SaveRefusal.BlockCorrupt;
@@ -1678,7 +1854,8 @@ internal sealed partial class SaveLoader
         if (Gone(cell))
         {
             entity = _goneDead[-cell - 1];
-            NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(cell), null, whose);
+            if (!GoneTemplate(cell)) // a template gone has its own note (decision 396)
+                NoteRow(LoadChange.Dropped, LoadItem.Name, FileName(cell), null, whose);
             return null;
         }
         return Resolve(cell, out entity, out _) ? null : SaveRefusal.BlockCorrupt;
@@ -1693,6 +1870,8 @@ internal sealed partial class SaveLoader
             var column = _header.Columns[c];
             if (column.Sparse || _dropped[c])
                 continue;
+            if (ColumnDropped(c))
+                continue; // decision 396: a pair column on a unit a Dev load dropped goes with it
             if (!Target(column.Target, out var target))
                 return SaveRefusal.HeaderCorrupt;
             // Layouts made every column's kind this sim's, a saved one, and Shape refused any but a [State] on a row of a
@@ -1722,6 +1901,8 @@ internal sealed partial class SaveLoader
             for (var at = 0; at < rows.Length; at += size, next++)
             {
                 var prefab = _rows[_holding[c][next]][0];
+                if (prefab.IsNone)
+                    continue; // decision 396: a template a Dev load dropped, its shared value with it
                 var value = rows.AsSpan(at, size);
                 var whose = (_holding[c][next], 0L);
                 if (map is not null)

@@ -4576,6 +4576,7 @@ back into C# everywhere.
   it held, and a sparse value it held is skipped. An entity new to the build, a new template's companion say, keeps
   every column the build gave it. A list a forged header names twice (a gauge's stat, a zone, an effect, a key, a
   bit), a bit list longer than its words, and a reader a system has once more than the build's, are `HeaderCorrupt`.
+  Built in s5a2 (#96): a `Dev` load drops the template's units instead, with a warning (decision 396's note).
 - **A save holds only what can't be recomputed, and every load rebuilds the rest** (decided
   2026-11-08, decision 382; s Q4). `Effective` isn't saved (decision 145), but it has since
   been split into columns all marked `[State]`, and `[State]` means saved. A new mark, `[Derived]`,
@@ -5045,6 +5046,14 @@ back into C# everywhere.
   being empty before a release. A player's load keeps decision 381: refused with nothing lost. Set aside:
   tolerant loads dropping it too (a mod's forgotten line costing players those units for good) and a
   reload refusing as well (every deleted type failing every hot reload). Decision 422 says what a hot reload is.
+  Built in s5a2 (#96): `SaveCheck.Dev`, declared under `LOUM_NAMES` so a release build has no such check (a test says
+  so in each build), as `Tolerant` but for a template gone: its units aren't spawned, and the report says it once,
+  `LoadNote(Dropped, LoadItem.Template, "units.peon", null, 30)`, the count its units; its own prefab and companion rows
+  go with them, quietly. A value naming a dropped unit, an `Entity` field or a sparse value's, reads as a dead reference,
+  as one naming an entity of the build gone does (decision 424); a pair on one, a column of such pairs and a sparse value
+  on or held by one are dropped with it; the `SimId` counter stays past their ids. `run --load a.sav --dev` loads with
+  it, and without `--dev` a load is `Tolerant`, the report printed a line a note under the `Loaded` line, a template gone
+  as `warning: units.peon is gone from the data: its 30 unit(s) removed`; a release build takes neither flag.
 - **What a save doesn't hold stays as spawning gave it** (decided 2026-11-08, decision 397; s5a Q2;
   corrects decision 376's "loads as 0"). One rule for stats and fields: a load recreates units from their
   template, then writes what it has. A `morale` added to goblins with `start: 50` starts at 50, its zone
@@ -5477,6 +5486,7 @@ back into C# everywhere.
   Built in s4b: a load compares it after its rebuild, `ValuesMismatch` when it differs, the sim disposed. It refused the
   first measure of a load at 1M units, which held remainders no play reaches (decision 401's s4b note).
   Built in s5a1: a tolerant load skips it when the build or the data differs, and compares it when both are the same.
+  Built in s5a2 (#96): a `Dev` load the same, a reload on the same data being a strict load (decision 422's note).
 - **A save too big for the machine is refused before anything is built** (decided 2026-11-09, decision 408; s4 Q4;
   settles decision 401's "bounding that is s4's"). A 17 KB file can claim 2 billion units, all zeros, which is valid
   compressed data: about 1.5 TB at Messy's 737 bytes a unit. A load compares what the save's rows would need with the
@@ -6045,6 +6055,23 @@ back into C# everywhere.
   `--explorer` the Explorer shows the new sim: a designer edits `GD.yaml` and sees the running goblins take it up. A
   data error or a refusal leaves the old sim running and prints why. Set aside: `Sim.Reload` alone with the trigger
   left to Godot (no reload before m2) and the load alone (every host writing the same three steps).
+  Built in s5a2 (#96): `Sim.Reload(data, addSystems)`, under `LOUM_NAMES`, on the sim's thread between two ticks: the
+  capture written to a `MemoryStream` (`SaveData.Write(Stream)`, the bytes a file would get), opened as a `SaveFile`
+  over it, and loaded as `Sim.Load` loads a file, with `Dev`, the same threads, rows a worker and path workers as the
+  sim it's of; on the same data it's a strict load, as `Tolerant` is. What `addSystems` throws comes out as it does from
+  `Load`, the new sim disposed and the old one as it was. `run <data> --watch`: a `FileSystemWatcher` on the folder,
+  every file in it; a change reloads once the writes have settled, 300 ms after the last one (`DataWatch.Settle`, the
+  simplest choice, to be measured against a designer's editor), between two ticks, the run paced at the data's speed as
+  with `--explorer` so there's time to edit; the census and the walkers' watcher are made again on the new sim, the
+  table's header written again since its columns may have changed; with `--explorer`, the old sim's port is freed
+  by its dispose and the new sim serves on it. A data error prints `check`'s lines and `The sim runs on as it was.`;
+  a refusal prints it with its subject, the same way. Tested on the test game across each of s5a1's edits (a stat added
+  and one removed, which are a field added and one removed in the companions' sums; a zone inserted and one deleted; a
+  bit inserted and one removed; a system removed and one added, on an edited data since the same is strict; an event
+  whose zone is gone; a template gone, its units counted and a value naming one dead), on Messy's data with a walker in
+  flight, which arrives on the tick the sim never reloaded does, and through the command: a burst of five writes
+  reloading once with every one of them, a data error keeping the old sim, `--dev` dropping the skeletons of a save
+  whose template was renamed where a plain `--load` refuses it, and neither flag in a release build.
 - **A save records what each template gave, so a load tells what play took from what the data changed** (decided
   2026-11-10, decision 423; s5a1's review; on decisions 376 and 397). A load across a data edit compares a saved unit
   with what its template gives now. Without more, the two cases look alike. Say `pride` is given to `pup` as well,

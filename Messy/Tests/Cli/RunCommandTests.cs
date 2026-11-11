@@ -986,6 +986,271 @@ public sealed class RunCommandTests
         );
     }
 
+    // ---------- --dev and --watch (decisions 396 and 422)
+
+    // The data with the skeleton unit renamed: a template gone, one new, before a release (decision 396).
+    private static string SkeletonRenamed(string text) =>
+        text.Replace("recruits: { skeleton: 3 }", "recruits: { bones: 3 }", StringComparison.Ordinal)
+            .Replace(
+                "    skeleton:\n      look:\n        name: Skeleton\n        description: \"\"\n      is: skeleton",
+                "    bones:\n      look:\n        name: Skeleton\n        description: \"\"\n      is: skeleton",
+                StringComparison.Ordinal
+            );
+
+    // The data with a trait added: an edit a tolerant load takes.
+    private static string TraitAdded(string text) =>
+        text.Replace(
+            "    cheerful:",
+            "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
+            StringComparison.Ordinal
+        );
+
+    // A save at tick 20 of the data as it is, and a folder of it edited, the test given both; the folders deleted after.
+    private static void SavedThenEdited(Func<string, string> edit, Action<string, string> test)
+    {
+        InFolder(folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            var (saved, _) = Run(
+                GameDataFileTests.Folder,
+                "--factions",
+                "skeleton,goblin",
+                "--ticks",
+                "20",
+                "--save-at",
+                "20",
+                path
+            );
+            Assert.Equal(0, saved);
+            var edited = GameDataFileTests.EditedFolder(edit);
+            try
+            {
+                test(path, edited.FullName);
+            }
+            finally
+            {
+                edited.Delete(recursive: true);
+            }
+        });
+    }
+
+    [Fact]
+    public void A_load_across_a_data_edit_is_tolerant_and_prints_its_report()
+    {
+        SavedThenEdited(
+            TraitAdded,
+            static (path, edited) =>
+            {
+                var (code, lines) = Run(edited, "--load", path, "--ticks", "5", "--every", "5");
+
+                Assert.Equal(0, code);
+                Assert.Contains("  new bit traits.reloaded", lines);
+                Assert.Contains(lines, static line => line.TrimStart().StartsWith("25 ", StringComparison.Ordinal));
+            }
+        );
+    }
+
+    [Fact]
+    public void A_load_without_dev_refuses_a_template_gone_naming_it()
+    {
+        SavedThenEdited(
+            SkeletonRenamed,
+            static (path, edited) =>
+            {
+                var (code, lines) = Run(edited, "--load", path, "--ticks", "5");
+
+                Assert.Equal(1, code);
+                Assert.Equal($"Couldn't load {path}: refused, TemplateRemoved (units.skeleton).", lines[^1]);
+            }
+        );
+    }
+
+    [Fact]
+    public void A_load_with_dev_drops_a_gone_templates_units_with_a_warning()
+    {
+        SavedThenEdited(
+            SkeletonRenamed,
+            static (path, edited) =>
+            {
+                var (code, lines) = Run(edited, "--load", path, "--dev", "--ticks", "5", "--every", "5");
+
+#if LOUM_NAMES
+                Assert.Equal(0, code);
+                Assert.Contains("  warning: units.skeleton is gone from the data: its 3 unit(s) removed", lines);
+                Assert.Equal("3", Row(lines, 25)["units"]); // the goblins alone
+#else
+                Assert.Equal(1, code);
+                Assert.Equal(RunCommand.Usage, Assert.Single(lines)); // a release build has no --dev
+#endif
+            }
+        );
+    }
+
+    [Fact]
+    public void A_dev_without_a_load_is_refused_with_the_usage()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--dev", "--ticks", "1");
+
+        Assert.Equal(1, code);
+        Assert.Equal(RunCommand.Usage, Assert.Single(lines));
+    }
+
+    // A watched run of the folder, 40 ticks at the data's 20 a second, on a thread of its own, so the test edits the
+    // data while it runs: its exit code and lines once done.
+    private static (int Code, string[] Lines) WatchedRun(string folder, Action<string> edits)
+    {
+        using var watching = new ManualResetEventSlim();
+        var output = new Cued("Watching ", watching.Set);
+        var run = Task.Run(() =>
+            RunCommand.Run([folder, "--watch", "--ticks", "40", "--every", "20"], Assets, output, default)
+        );
+        AwaitWatching(watching, run);
+        edits(Path.Combine(folder, "GD.yaml"));
+        var code = run.GetAwaiter().GetResult();
+        return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
+    }
+
+    // The run watching its folder, said on its output: an edit before that would go unseen (a slow build, under
+    // coverage say, takes its time starting). A run that ends first (a release build's, refusing --watch with the
+    // usage) is left to the test's own assertions.
+    private static void AwaitWatching(ManualResetEventSlim watching, Task<int> run)
+    {
+        for (var waited = 0; waited < 60_000; waited += 50)
+        {
+            if (watching.Wait(50) || run.IsCompleted)
+                return;
+        }
+        Assert.Fail("No watch in 60 s.");
+    }
+
+    // A writer that calls `cue`'s action as a line starting with it is written, on the run's thread.
+    private sealed class Cued(string cue, Action action) : StringWriter
+    {
+        /// <summary>Called as a reload's first line, <c>... changed: reloading</c>, is written; null for nothing.</summary>
+        public Action? OnReloading { get; init; }
+
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value is null)
+                return;
+            if (value.StartsWith(cue, StringComparison.Ordinal))
+                action();
+            if (value.Contains(" changed: reloading", StringComparison.Ordinal))
+                OnReloading?.Invoke();
+        }
+    }
+
+    [Fact]
+    public void A_watched_run_reloads_once_for_a_burst_of_writes()
+    {
+        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        try
+        {
+            var (code, lines) = WatchedRun(
+                folder.FullName,
+                static file =>
+                {
+                    // Five writes back to back, well within the settle delay, each adding a trait: one reload, with
+                    // every one of them.
+                    for (var i = 0; i < 5; i++)
+                    {
+                        File.WriteAllText(
+                            file,
+                            File.ReadAllText(file)
+                                .Replace(
+                                    "    cheerful:",
+                                    $"    w{i}: {{ look: {{ name: W, description: \"\" }} }}\n    cheerful:",
+                                    StringComparison.Ordinal
+                                )
+                        );
+                    }
+                }
+            );
+
+#if LOUM_NAMES
+            Assert.Equal(0, code);
+            Assert.Single(lines, static l => l.StartsWith("Reloaded at tick ", StringComparison.Ordinal));
+            Assert.Contains("  new bit traits.w0", lines);
+            Assert.Contains("  new bit traits.w4", lines);
+            Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal)); // ran on
+#else
+            Assert.Equal(1, code);
+            Assert.Equal(RunCommand.Usage, Assert.Single(lines)); // a release build has no --watch
+#endif
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+#if LOUM_NAMES
+    // A watched run of the folder at 2 threads, stopped inside its reload (Ctrl+C as the reload's first line is
+    // written, on the run's thread), the edit written once it watches: its exit code and lines once done.
+    private static (int Code, string[] Lines) StoppedInReload(string folder)
+    {
+        using var stop = new CancellationTokenSource();
+        using var watching = new ManualResetEventSlim();
+        var output = new Cued("Watching ", watching.Set) { OnReloading = stop.Cancel };
+        var run = Task.Run(() =>
+            RunCommand.Run(
+                [folder, "--watch", "--ticks", "60", "--threads", "2", "--rows-per-worker", "2"],
+                Assets,
+                output,
+                stop.Token
+            )
+        );
+        AwaitWatching(watching, run);
+        var file = Path.Combine(folder, "GD.yaml");
+        File.WriteAllText(file, File.ReadAllText(file) + "\n# edited\n");
+        var code = run.GetAwaiter().GetResult();
+        return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
+    }
+
+    [Fact]
+    public void A_run_stopped_during_a_reload_ends_on_the_reloaded_sim()
+    {
+        // Ctrl+C inside the reload: the wait reloads, then says stopped, and what the run reads after it (the split
+        // check, with --threads and --rows-per-worker) must be the new sim's, the old one being disposed.
+        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        try
+        {
+            var (code, lines) = StoppedInReload(folder.FullName);
+
+            Assert.Equal(0, code);
+            Assert.Contains(lines, static l => l.StartsWith("Reloaded at tick ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_watched_run_keeps_the_old_sim_on_a_data_error_and_says_why()
+    {
+        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        try
+        {
+            var (code, lines) = WatchedRun(folder.FullName, static file => File.WriteAllText(file, "units: ["));
+
+            Assert.Equal(0, code);
+            Assert.Contains(
+                lines,
+                static l => l.EndsWith("error(s): `check` lists them all.", StringComparison.Ordinal)
+            );
+            Assert.Contains("The sim runs on as it was.", lines);
+            Assert.DoesNotContain(lines, static l => l.StartsWith("Reloaded at tick ", StringComparison.Ordinal));
+            Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+#endif
+
     [Fact]
     public void A_load_refused_says_why_and_fails()
     {
@@ -1188,7 +1453,16 @@ public sealed class RunCommandTests
         try
         {
             var path = Path.Combine(folder.FullName, "a.sav");
-            var (saved, _) = Run(GameDataFileTests.Folder, "--ticks", "20", "--save-at", "20", path);
+            var (saved, _) = Run(
+                GameDataFileTests.Folder,
+                "--factions",
+                "skeleton,goblin",
+                "--ticks",
+                "20",
+                "--save-at",
+                "20",
+                path
+            );
             Assert.Equal(0, saved);
             var (code, lines) = Run([GameDataFileTests.Folder, "--load", path, .. args]);
             return (code, lines, path);

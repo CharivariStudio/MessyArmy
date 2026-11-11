@@ -84,6 +84,36 @@ public sealed class MovementSaveTests
         Assert.Equal(played.Checksum(), loaded.Checksum());
     }
 
+#if LOUM_NAMES
+    // Decision 422: a reload across a data edit is a load (its searches asked again on the first tick, decision 415),
+    // so a walker in flight walks on and arrives when the sim never reloaded does.
+    [Fact]
+    public void A_reload_across_a_data_edit_walks_on_and_arrives_when_the_sim_never_reloaded_does()
+    {
+        using var played = OnItsFirstLeg(out _, out var goal, out _);
+        var edited = GameDataFileTests.Edited(static text =>
+            text.Replace(
+                "    cheerful:",
+                "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
+                StringComparison.Ordinal
+            )
+        );
+
+        var load = played.Reload(edited, sim => MessySystems.Add(sim, MovementTests.Lake()));
+
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+        Assert.Contains(
+            load.Report,
+            static n => n is { Item: LoadItem.Bit, Change: LoadChange.New, Key: "traits.reloaded" }
+        );
+        var left = UntilStill(played, MovementTests.Look.On(played));
+        var after = UntilStill(loaded, MovementTests.Look.On(loaded));
+        Assert.Equal((goal, goal), (left.At, after.At));
+        Assert.Equal(left.Ticks, after.Ticks);
+        Assert.True(left.Ticks > 60, $"{left.Ticks} ticks");
+    }
+#endif
+
     [Fact]
     public void A_unit_whose_route_is_gone_when_it_asks_again_stands_at_its_waypoint()
     {

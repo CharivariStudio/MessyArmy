@@ -1440,14 +1440,14 @@ public sealed class SaveInfo
             : string.Create(CultureInfo.InvariantCulture, $"tick {Tick}, {Length} bytes");
 }
 
-/// <summary>A save file opened for reading, its header read and checked.</summary>
+/// <summary>A save opened for reading, its header read and checked: a file, or a stream a reload holds in memory (decision 422).</summary>
 internal sealed class SaveFile : IDisposable
 {
     private const int ReadPiece = 1024 * 1024;
-    private readonly FileStream _file;
+    private readonly Stream _file;
     private readonly long _valuesStart;
 
-    private SaveFile(FileStream file, SaveHeader header, long valuesStart)
+    private SaveFile(Stream file, SaveHeader header, long valuesStart)
     {
         _file = file;
         Header = header;
@@ -1509,13 +1509,43 @@ internal sealed class SaveFile : IDisposable
         }
     }
 
+    /// <summary>
+    /// Opens a save held in <paramref name="stream"/>, a seekable one read from its start, as a reload holds its save
+    /// in memory (decision 422): a refusal, or null and the save, which owns the stream from here and disposes it.
+    /// </summary>
+    public static SaveRefusal? Open(Stream stream, out SaveFile? opened)
+    {
+        opened = null;
+        try
+        {
+            stream.Position = 0;
+            var refusal = ReadHead(stream, out var header, out var valuesStart);
+            if (refusal is not null)
+                return refusal;
+            opened = new SaveFile(stream, header!, valuesStart); // !: no refusal, a header
+            return null;
+        }
+        catch (OutOfMemoryException) // as above
+        {
+            return SaveRefusal.TooLarge;
+        }
+        catch (EndOfStreamException)
+        {
+            return SaveRefusal.Truncated;
+        }
+        catch (Exception error) when (CantBeOpened(error))
+        {
+            return SaveRefusal.Unreadable;
+        }
+    }
+
     // All opening what is a regular file can fail with: gone or locked since, or a path .NET won't take. Memory
     // running out is the machine's, not the file's: TooLarge.
     private static bool CantBeOpened(Exception error) =>
         error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
     // The prefix first: what it says is checked against the file's length before anything is allocated for it.
-    private static SaveRefusal? ReadHead(FileStream file, out SaveHeader? header, out long valuesStart)
+    private static SaveRefusal? ReadHead(Stream file, out SaveHeader? header, out long valuesStart)
     {
         header = null;
         valuesStart = 0;

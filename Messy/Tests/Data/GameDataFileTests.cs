@@ -21,6 +21,36 @@ public sealed partial class GameDataFileTests
         Path.Combine(Root, "Messy", "Art")
     );
 
+    /// <summary>
+    /// A folder of the data with <c>GD.yaml</c>'s text edited by <paramref name="edit"/>, for a test of a load or a
+    /// reload across a data edit (s5a); the caller deletes it. An edit that leaves the text as it was fails here.
+    /// </summary>
+    internal static DirectoryInfo EditedFolder(Func<string, string> edit)
+    {
+        var text = File.ReadAllText(Path.Combine(Folder, "GD.yaml"));
+        var edited = edit(text);
+        Assert.NotEqual(text, edited);
+        var folder = Directory.CreateTempSubdirectory("messy-edited-");
+        File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), edited);
+        return folder;
+    }
+
+    /// <summary>The data as <see cref="EditedFolder"/> edits it, loaded, which must load.</summary>
+    internal static GameData Edited(Func<string, string> edit)
+    {
+        var folder = EditedFolder(edit);
+        try
+        {
+            var load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
+            Assert.True(load.Data is not null, string.Join("\n", load.Diagnostics));
+            return load.Data;
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     // The repo root, found from the test's folder upward: the data is read where it's written.
     private static string FindRoot()
     {

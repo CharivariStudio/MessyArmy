@@ -36,14 +36,25 @@ internal readonly partial struct WalkersQuery;
 /// <summary>
 /// <c>run</c> (decision 157): the real data's start, headless, for a number of ticks, with a table
 /// of each stat's average every few ticks, read by a census watching the sim, added with <c>sim.Watch</c> (decision 406): no save holds it.
-/// With <c>--load</c> (decision 383), a save's sim instead, its tick, seed and units the save's, run on for the ticks asked.
+/// With <c>--load</c> (decision 383), a save's sim instead, its tick, seed and units the save's, run on for the ticks asked,
+/// tolerantly across a data edit, its report printed, and with <c>--dev</c> as a hot reload loads (decision 396).
 /// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
+/// With <c>--watch</c> (decision 422), dev builds only, the sim reloaded from the data folder whenever a file in it changes.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]";
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        + DevOptions;
+
+    // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
+    private const string DevOptions =
+#if LOUM_NAMES
+        " [--dev] [--watch]";
+#else
+        "";
+#endif
 
     internal const string Usage = "usage: " + Command;
 
@@ -103,17 +114,15 @@ internal static class RunCommand
             return 1;
         if (Started(data, options, output) is not { } started)
             return 1;
-        var (made, picks, units, seed) = started;
+        var (made, picks, units, seed, report) = started;
 
-        using var sim = made;
-        Census? census = null;
         var shown = picks is null ? null : Shown(data, picks, options.Template);
-        var first = sim.Tick; // 0, or the save's
+        var first = made.Tick; // 0, or the save's
         var last = first + options.Ticks;
-        sim.Watch(setup => census = new Census(setup, data, Stats(data), units, shown, options, last, output));
-        Walkers? walkers = null;
-        if (options.Move is not null)
-            sim.Watch(setup => walkers = new Walkers(setup, options, last, output));
+        using var run = new Running(made, data, units, shown, options, last, output);
+        var sim = run.Sim;
+        var census = run.Census;
+        var walkers = run.Walkers;
         // Decision 374: the unit `--move` sends, found as the census finds `--unit`'s; its tick one the run reaches.
         if (options.Move is { } move && walkers!.Moved is null) // !: Watch ran the factory
         {
@@ -145,6 +154,7 @@ internal static class RunCommand
             output.WriteLine(
                 $"Loaded {options.Load} at tick {first}: seed {seed}, {data.TicksPerSecond} ticks a second"
             );
+            WriteReport(report!, output); // !: a load's
         }
         else
         {
@@ -178,6 +188,9 @@ internal static class RunCommand
             return 1;
         if (options.Explorer is { } port && !Serve(sim, port, options.StatsClock ?? ExplorerClock.Wall, output))
             return 1;
+        using var watch = Watching(options, output);
+        if (options.Watch && watch is null)
+            return 1;
         var clock = Stopwatch.StartNew();
         census!.WriteHeader(); // !: Watch ran the factory
         census.WriteRow(first); // the start, or the save's tick; each tick's row after it, as the census watches it end
@@ -204,11 +217,14 @@ internal static class RunCommand
                 templateTraits = sim.TemplateTraitsOf(template[0], template[1]);
             if (step == options.Ticks || stop.IsCancellationRequested)
                 break; // the last tick asked for, or Ctrl+C: stopped after the tick that ran
-            if (options.Explorer is not null && !Wait(sim, clock, step, data.TicksPerSecond, stop))
+            // Paced at the data's speed with the Explorer, and with --watch, so there's time to edit (decision 422).
+            var waited = (options.Explorer is null && !options.Watch) || Wait(run, clock, step, watch, assets, stop);
+            (sim, census, walkers) = (run.Sim, run.Census, run.Walkers); // a reload's, or the same: the wait may have reloaded, stopped or not
+            if (!waited)
                 break;
             // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names.
-            if (options.Move is { } order && sim.Tick == moveAt - 1)
-                sim.Send(Player, new MoveUnit(walkers!.Moved!.Value, order.To)); // !: found above, or the run stopped
+            if (options.Move is { } order && sim.Tick == moveAt - 1 && walkers!.Moved is { } mover) // !: with --move
+                sim.Send(Player, new MoveUnit(mover, order.To)); // found above, or the run stopped; a reload may lose it
             sim.Step();
             if (checksums is not null && sim.Tick % ChecksumEvery == 0)
             {
@@ -244,7 +260,7 @@ internal static class RunCommand
         if (checksumsFailed)
             return 1;
         // Decision 384: several threads asked, rows a worker given so a small world splits, ticks run, and no pass split.
-        if (options is { Threads: > 1, RowsPerWorker: { } rows } && sim.Tick > first && sim.SplitPasses == 0)
+        if (options is { Threads: > 1, RowsPerWorker: { } rows } && sim.Tick > first && run.SplitPasses == 0)
         {
             output.WriteLine(
                 string.Create(
@@ -268,9 +284,188 @@ internal static class RunCommand
         {
             output.WriteLine("Still serving the Explorer, its last tick as it stands: Ctrl+C to stop.");
             while (!stop.IsCancellationRequested)
-                Answer(sim, stop);
+            {
+                if (watch is not null && watch.TryTake())
+                    Reload(run, assets); // decision 422: served as it stands, an edit still reaches it
+                Answer(run.Sim, stop);
+            }
         }
         return 0;
+    }
+
+    /// <summary>
+    /// What a reload replaces (decision 422): the sim, the data it runs on, and the watchers the run reads it through,
+    /// which are the sim's own, made again on the new one. Disposing it disposes the sim.
+    /// </summary>
+    private sealed class Running : IDisposable
+    {
+        private readonly long _units; // the start's, or -1 for a save's, which the census counts
+        private readonly IReadOnlySet<string>? _shown;
+        private readonly Options _options;
+        private readonly long _last;
+        private readonly TextWriter _output;
+        private long _splitBefore; // the passes the sims a reload replaced split
+
+        public Running(
+            Sim sim,
+            GameData data,
+            long units,
+            IReadOnlySet<string>? shown,
+            Options options,
+            long last,
+            TextWriter output
+        )
+        {
+            _units = units;
+            _shown = shown;
+            _options = options;
+            _last = last;
+            _output = output;
+            (Sim, Data) = (sim, data);
+            (Census, Walkers) = Watched(sim, data);
+        }
+
+        public Sim Sim { get; private set; }
+
+        public GameData Data { get; private set; }
+
+        public Census Census { get; private set; }
+
+        public Walkers? Walkers { get; private set; }
+
+        public Options Options => _options;
+
+        public TextWriter Output => _output;
+
+        /// <summary>How many passes split over the workers, the sims a reload replaced counted too (decision 384).</summary>
+        public long SplitPasses => _splitBefore + Sim.SplitPasses;
+
+        /// <summary>Takes <paramref name="sim"/> on <paramref name="data"/> in place of the one it held, which it disposes, its watchers made anew.</summary>
+        public void Replace(Sim sim, GameData data)
+        {
+            var old = Sim;
+            _splitBefore += old.SplitPasses;
+            (Sim, Data) = (sim, data); // held first: a dispose that throws can't leak it
+            (Census, Walkers) = Watched(sim, data);
+            old.Dispose();
+        }
+
+        // Decision 406: the census, and the walkers' watcher with --move, watching the sim.
+        private (Census, Walkers?) Watched(Sim sim, GameData data)
+        {
+            Census? census = null;
+            sim.Watch(setup => census = new Census(setup, data, Stats(data), _units, _shown, _options, _last, _output));
+            Walkers? walkers = null;
+            if (_options.Move is not null)
+                sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output));
+            return (census!, walkers); // !: Watch ran the factory
+        }
+
+        public void Dispose() => Sim.Dispose();
+    }
+
+    /// <summary>
+    /// Writes a load's report (s5a), one line a note, each as the load typed it: nothing on the same build and data.
+    /// A template gone is the warning decision 396 asks for, naming it and how many units a <c>Dev</c> load dropped.
+    /// </summary>
+    internal static void WriteReport(IReadOnlyList<LoadNote> report, TextWriter output)
+    {
+        foreach (var note in report)
+        {
+            if (note.Item == LoadItem.Template)
+            {
+                output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  warning: {note.Key} is gone from the data: its {note.Count} unit(s) removed"
+                    )
+                );
+                continue;
+            }
+            var of = note.Of is null ? "" : $" of {note.Of}";
+            var count = note.Count == 0 ? "" : string.Create(CultureInfo.InvariantCulture, $": {note.Count}");
+            output.WriteLine($"  {Word(note.Change)} {Word(note.Item)} {note.Key}{of}{count}");
+        }
+    }
+
+    // A report's words, as the load's enums name them, in lower case: `dropped`, `event kind`.
+    private static string Word<T>(T value)
+        where T : struct, Enum
+    {
+        var name = value.ToString();
+        var words = new StringBuilder(name.Length + 2);
+        foreach (var c in name)
+        {
+            if (char.IsUpper(c) && words.Length > 0)
+                words.Append(' ');
+            words.Append(char.ToLowerInvariant(c));
+        }
+        return words.ToString();
+    }
+
+    // Decision 422: a watch on the data folder with --watch, said; null, said, when the folder can't be watched, and
+    // in a release build, which has no reload.
+    private static DataWatch? Watching(Options options, TextWriter output)
+    {
+        if (!options.Watch)
+            return null; // and always in a release build, where Parse refuses --watch
+        try
+        {
+            var watch = new DataWatch(options.Folder);
+            output.WriteLine(
+                $"Watching {options.Folder}: a file changed reloads the sim from the data, between two ticks."
+            );
+            return watch;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            output.WriteLine($"Can't watch {options.Folder}: {error.Message}");
+            return null;
+        }
+    }
+
+    // Decision 422: the data read again and the sim reloaded from it, between two ticks, the report printed; a data
+    // error or a refusal keeps the old sim running, said. With --explorer, the new sim serves on the same port.
+    private static void Reload(Running run, string assets)
+    {
+#if LOUM_NAMES
+        var output = run.Output;
+        var options = run.Options;
+        output.WriteLine($"{options.Folder} changed: reloading at tick {run.Sim.Tick}.");
+        if (DataCommands.Load(options.Folder, LoumGame.Definition, assets, output) is not { } data)
+        {
+            output.WriteLine("The sim runs on as it was.");
+            return;
+        }
+        SimLoad load;
+        try
+        {
+            load = run.Sim.Reload(data, sim => MessySystems.Add(sim, data));
+        }
+        catch (Exception error) when (error is InvalidOperationException or IOException or OutOfMemoryException)
+        {
+            // Data with no map, or one too small, said as a new game says it; or the save too big for memory (a
+            // MemoryStream holds 2 GB, decision 422's "to memory"), said the same way.
+            output.WriteLine($"{error.Message}\nThe sim runs on as it was.");
+            return;
+        }
+        if (load.Sim is not { } reloaded)
+        {
+            var subject = load.Subject is null ? "" : $" ({load.Subject})";
+            output.WriteLine($"Reload refused, {load.Refusal}{subject}: the sim runs on as it was.");
+            return;
+        }
+        var serving = run.Sim.Serving;
+        run.Replace(reloaded, data);
+        output.WriteLine($"Reloaded at tick {reloaded.Tick}: {load.Report.Count} note(s).");
+        WriteReport(load.Report, output);
+        if (serving && options.Explorer is { } port)
+            _ = Serve(reloaded, port, options.StatsClock ?? ExplorerClock.Wall, output); // the same port, said; or why not
+        run.Census.WriteHeader(); // the columns may have changed with the data
+        run.Census.WriteRow(reloaded.Tick);
+#else
+        _ = (run, assets);
+#endif
     }
 
     /// <summary>How many ticks apart <c>--checksums</c> takes its checksums (decision 384): from tick 100.</summary>
@@ -325,11 +520,13 @@ internal static class RunCommand
     // The sim the run goes on with, the factions picked, the units spawned and the seed: a new one from the start, the picks
     // checked as MessyStart checks them; or the save `--load` names (decision 383), its picks and units then its own, the
     // census finding them, its seed read from the file before it loads. Null, and why said, when there's none.
-    private static (Sim Sim, HashSet<Id<FactionEntry>>? Picks, long Units, ulong Seed)? Started(
-        GameData data,
-        Options options,
-        TextWriter output
-    )
+    private static (
+        Sim Sim,
+        HashSet<Id<FactionEntry>>? Picks,
+        long Units,
+        ulong Seed,
+        IReadOnlyList<LoadNote>? Report
+    )? Started(GameData data, Options options, TextWriter output)
     {
         if (options.Load is { } path)
         {
@@ -341,7 +538,7 @@ internal static class RunCommand
                 load = Sim.Load(
                     path,
                     data,
-                    SaveCheck.Strict,
+                    Check(options),
                     sim => MessySystems.Add(sim, data),
                     options.Threads ?? 0,
                     options.RowsPerWorker ?? Sim.DefaultRowsPerWorker,
@@ -354,7 +551,7 @@ internal static class RunCommand
                 return null;
             }
             if (load.Sim is { } loaded)
-                return (loaded, null, -1, seed);
+                return (loaded, null, -1, seed, load.Report);
             var subject = load.Subject is null ? "" : $" ({load.Subject})";
             output.WriteLine($"Couldn't load {path}: refused, {load.Refusal}{subject}.");
             return null;
@@ -384,8 +581,17 @@ internal static class RunCommand
             output.WriteLine(error.Message);
             return null;
         }
-        return (sim, picks, units, given);
+        return (sim, picks, units, given, null);
     }
+
+    // How closely --load holds the save to the data: a player's load across an edit (decision 396's Tolerant, Strict on
+    // the same build and data), or --dev's, which drops a removed template's units with a warning.
+    private static SaveCheck Check(Options options) =>
+#if LOUM_NAMES
+        options.Dev ? SaveCheck.Dev : SaveCheck.Tolerant;
+#else
+        SaveCheck.Tolerant; // Parse refuses --dev in a release build
+#endif
 
     /// <summary>Takes a save and starts writing it, Ctrl+C not stopping that: false, and why said, when it can't.</summary>
     internal static bool TryBeginSave(
@@ -446,15 +652,24 @@ internal static class RunCommand
     }
 
     // Ticks at the data's speed, so the world can be watched changing (decision 357): answers the
-    // Explorer until `step`'s time comes; false once stopped.
-    private static bool Wait(Sim sim, Stopwatch clock, long step, long ticksPerSecond, CancellationToken stop)
+    // Explorer until `step`'s time comes, and reloads the sim when the data changed (decision 422); false once stopped.
+    private static bool Wait(
+        Running run,
+        Stopwatch clock,
+        long step,
+        DataWatch? watch,
+        string assets,
+        CancellationToken stop
+    )
     {
-        var due = TimeSpan.FromSeconds((double)step / ticksPerSecond);
+        var due = TimeSpan.FromSeconds((double)step / run.Data.TicksPerSecond);
         while (clock.Elapsed < due)
         {
             if (stop.IsCancellationRequested)
                 return false;
-            Answer(sim, stop);
+            if (watch is not null && watch.TryTake())
+                Reload(run, assets);
+            Answer(run.Sim, stop);
         }
         return !stop.IsCancellationRequested;
     }
@@ -485,7 +700,9 @@ internal static class RunCommand
         string? Checksums = null,
         int? RowsPerWorker = null,
         int? PathWorkers = null,
-        Order? Move = null
+        Order? Move = null,
+        bool Dev = false,
+        bool Watch = false
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -511,6 +728,21 @@ internal static class RunCommand
                     i--; // a flag: no value follows
                     continue;
                 }
+#if LOUM_NAMES
+                // Decisions 396 and 422: a dev build's flags, the Dev load and the reload on a data edit.
+                if (args[i] == "--dev")
+                {
+                    options = options with { Dev = true };
+                    i--;
+                    continue;
+                }
+                if (args[i] == "--watch")
+                {
+                    options = options with { Watch = true };
+                    i--;
+                    continue;
+                }
+#endif
                 // Decision 383: a save after that tick, the run going on.
                 if (args[i] == "--save-at")
                 {
@@ -621,6 +853,8 @@ internal static class RunCommand
 
             if (options.SaveAt > options.Ticks)
                 return null; // a tick the run doesn't reach
+            if (options.Dev && options.Load is null)
+                return null; // --dev says how a save is loaded: nothing without one
             if (at is not null)
             {
                 if (options.Move is null)

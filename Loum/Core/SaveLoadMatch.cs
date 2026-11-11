@@ -30,7 +30,10 @@ internal sealed partial class SaveLoader
     private readonly Dictionary<string, int[]> _refs = new(StringComparer.Ordinal); // looked up only (D2): by data struct, the file's key to this sim's, -1 gone
     private readonly HashSet<string> _refsMoved = new(StringComparer.Ordinal); // looked up only (D2): data structs whose keys moved
     private bool[] _gone = []; // by the file's name: an entity of the build no longer made
-    private int[] _goneRows = []; // by group: its named rows of an entity of the build gone
+    private readonly HashSet<long> _goneTemplates = []; // looked up only (D2): the file's names of templates gone, a Dev load dropping their units (decision 396)
+    private Entity[] _droppedDead = []; // a dead handle for each unit a Dev load drops, in the groups' order
+    private bool[] _droppedUnit = []; // by unit, as _units: one a Dev load dropped
+    private int[] _goneRows = []; // by group: its named rows of an entity of the build gone, or every row of a unit group a Dev load dropped
     private long[] _skipped = []; // by the file's column: rows of groups whose template no longer gives it (decision 423)
     private bool[] _givenDone = []; // by group: what its template gave noted already
     private readonly HashSet<(int, ulong, ulong)> _keptGiven = []; // looked up only (D2): by group, what its template gives anew
@@ -103,7 +106,10 @@ internal sealed partial class SaveLoader
     private void NoteColumnRows(LoadItem item, string key, int column)
     {
         foreach (var g in _holding[column])
-            NoteGroup(LoadChange.Dropped, item, key, g);
+        {
+            if (!TemplateDropped(_header.Groups[g])) // a Dev load's dropped units count for their template alone
+                NoteGroup(LoadChange.Dropped, item, key, g);
+        }
     }
 
     // An event as a row of the report's counts: its kind's place, below every group's and -1, and its place among its kind's.
@@ -205,6 +211,8 @@ internal sealed partial class SaveLoader
         foreach (var template in _header.Templates)
         {
             var place = -template.Template - 1;
+            if (_goneTemplates.Contains(place))
+                continue; // decision 396: its units dropped, what it gave matters to none
             if (place < 0 || place >= _names.Length || _gone[place] || !_prefabs.Contains(_names[place]))
                 return SaveRefusal.HeaderCorrupt;
             var gave = new HashSet<(ulong, ulong)>(); // looked up only (D2)
@@ -249,7 +257,7 @@ internal sealed partial class SaveLoader
     private Given? GivenOf(int g)
     {
         var group = _header.Groups[g];
-        if (!Matching || group.Kind != SaveGroupKind.Unit)
+        if (!Matching || group.Kind != SaveGroupKind.Unit || TemplateDropped(group))
             return null;
         var place = (int)(-group.Template - 1);
         var (gave, key) = _gave[_names[place]];
@@ -323,6 +331,12 @@ internal sealed partial class SaveLoader
         var place = -cell - 1;
         return cell < 0 && place < _gone.Length && _gone[place];
     }
+
+    // Whether a cell names a template's prefab or companion gone from the data, its units dropped by a Dev load (decision 396).
+    private bool GoneTemplate(long cell) => cell < 0 && _goneTemplates.Contains(-cell - 1);
+
+    // Whether a column is a pair's on a unit a Dev load dropped (decision 396), gone with it.
+    private bool ColumnDropped(int column) => DroppedUnit(_header.Columns[column].Target);
 
     // Whether the file can say a component, a tag or a relationship's pair on `second`: what it can't say stays as the
     // build gives it. Everything, on the same build and data.

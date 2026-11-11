@@ -72,6 +72,12 @@ public enum LoadItem
     /// spawn gave it; or no longer given, taken off the units holding it.
     /// </summary>
     Given,
+
+    /// <summary>
+    /// A template gone from the data, by its key, every unit of it removed by a <c>Dev</c> load (decision 396), the
+    /// note's count how many: the warning a hot reload prints. Only a dev build's load notes it; a player's refuses.
+    /// </summary>
+    Template,
 }
 
 /// <summary>

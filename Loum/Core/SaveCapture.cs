@@ -1028,22 +1028,56 @@ public sealed class SaveData : IDisposable
         lock (_gate)
         {
             if (_state != State.Ready)
-            {
-                throw new InvalidOperationException(
-                    _state switch
-                    {
-                        State.Writing => "This capture is being written: wait for it.",
-                        State.Written => "This capture is written, and what it held is freed: capture again.",
-                        _ => "This capture is disposed.",
-                    }
-                );
-            }
+                throw new InvalidOperationException(NotReady());
             _state = State.Writing;
             write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _write = write;
         }
         return Run(path, write, cancel);
     }
+
+    /// <summary>
+    /// Compresses what the capture holds and writes it to <paramref name="stream"/>, on this thread, as a reload keeps
+    /// its save in memory (decision 422): the same bytes <see cref="WriteAsync"/> would write to a file. Once written,
+    /// what it held is freed; if it fails, it can be called again, nothing compressed twice.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It's being written, or has been, or was disposed.</exception>
+    internal void Write(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        // Writing has a task to wait on, here too: Dispose or WaitUntilWritten from another thread waits on it.
+        var write = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            if (_state != State.Ready)
+                throw new InvalidOperationException(NotReady());
+            _state = State.Writing;
+            _write = write;
+        }
+        var finished = State.Ready;
+        try
+        {
+            Compress(CancellationToken.None);
+            WriteTo(stream, CancellationToken.None);
+            FreeBlocks();
+            finished = State.Written;
+        }
+        finally
+        {
+            lock (_gate)
+                _state = finished;
+            write.SetResult();
+        }
+    }
+
+    // Why a capture that isn't ready can't be written, as its state says.
+    private string NotReady() =>
+        _state switch
+        {
+            State.Writing => "This capture is being written: wait for it.",
+            State.Written => "This capture is written, and what it held is freed: capture again.",
+            _ => "This capture is disposed.",
+        };
 
     // An async method, so cancelling reads as cancelled whichever token said it: the work inside stops, and
     // puts the capture back, so it's never skipped by giving Task.Run the token.
@@ -1147,7 +1181,6 @@ public sealed class SaveData : IDisposable
         // A name of its own, so another writer's stays theirs. D3: it reaches no byte of a save, and no tick.
         var temporary = $"{path}.{Path.GetRandomFileName()}.tmp";
         var opened = false;
-        var head = _head!; // !: Compress made it
         try
         {
             using (
@@ -1155,27 +1188,7 @@ public sealed class SaveData : IDisposable
             )
             {
                 opened = true;
-                var chain = new ChainHash();
-                file.Write(head);
-                chain.Add(head);
-                var piece = new byte[WritePiece];
-                var step = _draft.Blocks.Count;
-                foreach (var block in _draft.Blocks)
-                {
-                    AtStep?.Invoke(step++);
-                    cancel.ThrowIfCancellationRequested();
-                    var compressed = block.Compressed!; // !: Compress made every one
-                    for (var at = 0L; at < block.Size; at += piece.Length)
-                    {
-                        var part = piece.AsSpan(0, (int)Math.Min(piece.Length, block.Size - at));
-                        compressed.Read(at, part);
-                        chain.Add(part);
-                        file.Write(part);
-                    }
-                }
-                Span<byte> end = stackalloc byte[SaveFormat.HashSize];
-                BinaryPrimitives.WriteUInt64LittleEndian(end, chain.Finish());
-                file.Write(end);
+                WriteTo(file, cancel);
                 file.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite: true);
@@ -1186,6 +1199,33 @@ public sealed class SaveData : IDisposable
                 TryDelete(temporary);
             throw;
         }
+    }
+
+    // The save's bytes, in order, to a file or a stream in memory: the head, each block compressed, the end hash.
+    private void WriteTo(Stream file, CancellationToken cancel)
+    {
+        var head = _head!; // !: Compress made it
+        var chain = new ChainHash();
+        file.Write(head);
+        chain.Add(head);
+        var piece = new byte[WritePiece];
+        var step = _draft.Blocks.Count;
+        foreach (var block in _draft.Blocks)
+        {
+            AtStep?.Invoke(step++);
+            cancel.ThrowIfCancellationRequested();
+            var compressed = block.Compressed!; // !: Compress made every one
+            for (var at = 0L; at < block.Size; at += piece.Length)
+            {
+                var part = piece.AsSpan(0, (int)Math.Min(piece.Length, block.Size - at));
+                compressed.Read(at, part);
+                chain.Add(part);
+                file.Write(part);
+            }
+        }
+        Span<byte> end = stackalloc byte[SaveFormat.HashSize];
+        BinaryPrimitives.WriteUInt64LittleEndian(end, chain.Finish());
+        file.Write(end);
     }
 
     private static void TryDelete(string path)

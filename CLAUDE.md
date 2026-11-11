@@ -139,24 +139,36 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `dotnet build` of `Messy/Cli` publishes it self-contained to `artifacts/server/<platform>/` when
   its sources changed, stamped with them; a stale one says so in each data file. Editor setup
   (VS Code extension, Rider's LSP4IJ) and the team demo: `Loum/Tools/Editors/`.
-- The Godot presenter (#104; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
+- The Godot presenter (#104, #116; Godot 4.7.2 .NET, pinned in `project.godot` and `Messy.csproj`):
   `dotnet build Messy.csproj` once, then `godot-mono --path .` and F5, or straight into the game,
-  `godot-mono --path . res://Messy/Presenter/Main.tscn`. The map's tiles take their terrain's
-  color (a stand-in table in `MapView.cs` until a `TileMapLayer` and its `TileSet`, keyed by
-  terrain type, draw the map: terrains have no look in the data), each unit
-  its faction's look color; left click selects a unit, right click sends it there
-  (`MoveUnit`); middle drag or the arrow keys pan, the wheel zooms. Dev builds only (#111): the
-  selected unit's route shows as a line through its waypoints to its goal, the next waypoint ringed
-  (`SimSession.Route`, absent from Release); F1 toggles every walker's route, F2 an overlay of what
-  each tile costs a walker, darker the dearer, the tiles it can't cross hatched. `-- --seed 7` after Godot's
-  own arguments picks the seed. The kit's nodes are in `addons/loum_godot/`, Messy's in
-  `Messy/Presenter/`; both use only `Loum.Presentation`, `Messy.Content` and `Messy.Game`'s
-  command and data types (the presenter profile's `BannedSymbols.Presenter.txt`). The headless
-  smoke run, local only (Godot isn't on the CI runners): `godot-mono --headless --path . --
-  --smoke` loads the main scene, sends one `MoveUnit` through the presenter's path, asks its
-  route and checks it ends at the goal, ticks until
-  the unit arrives and exits 0, or 1 saying what failed (under `systemd-run --user --scope -q -p
-  MemoryMax=4G` beside other builds).
+  `godot-mono --path . res://Messy/Presenter/Main.tscn`. The Godot project's root is the repo's, so
+  the whole repo shows in the FileSystem dock (see "Repo layout" in `Docs/Architecture.md`); a
+  `.gdignore` hides `Legacy/`, `Samples/`, `artifacts/`, `Loum/Native/extern/` and the generator
+  snapshots. Godot rewrites `project.godot`'s header on every save: keep its own. The map is 2:1
+  isometric, the sim keeping its square grid: `Loum.Presentation.Isometric` is the one conversion
+  between the sim's milli-tiles and the map's pixels, both ways (`screen = ((x − y) × W/2, (x + y) ×
+  H/2)`, a click floored once to milli-tiles), and every view goes through it. The map is a
+  `TileMapLayer`, cell `(x, y)` the sim's tile `(x, y)`, drawn from
+  `Messy/Presenter/Art/Tiles/Terrain.tres` (isometric, Diamond Down, 256×128 tiles: the tile size
+  is set there and nowhere else); `TerrainTiles` in `MapView.cs` is the one table from a terrain's
+  key to its tile: grass and dirt the first tile of the user's sheets, water and rock flat
+  diamonds until their art comes. Each unit is a disc of its faction's look color, Y-sorted by its
+  foot, with a marker of the way it faces (one of 8); left click selects the unit whose disc is
+  under the pointer, the front one where two overlap, right click sends it there (`MoveUnit`);
+  middle drag or the arrow keys pan, kept on the map's diamond, the wheel zooms at the pointer. Dev
+  builds only (#111): the selected unit's route shows as a line through its waypoints to its goal,
+  the next waypoint ringed (`SimSession.Route`, absent from Release); F1 toggles every walker's
+  route, F2 an overlay of what each tile costs a walker, darker the dearer, the tiles it can't
+  cross hatched. `-- --seed 7` after Godot's own arguments picks the seed. The kit's nodes are in
+  `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
+  `Messy.Content` and `Messy.Game`'s command and data types (the presenter profile's
+  `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
+  runners): `godot-mono --headless --path . -- --smoke` loads the main scene, checks the map's
+  cells lie on the projection's tiles, selects a unit by a left click pushed to the viewport and
+  sends it by a right click at another zoom and pan, asks its route and checks it ends at the
+  clicked milli-tile, ticks until the unit stands there and exits 0, or 1 saying what failed
+  (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
+  `godot-mono --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.
 - C++ in an IDE: Rider has no CMake C++ support, so the native code opens in **CLion**, on the
   `Loum/Native` folder (C# stays in Rider, on `Messy.slnx`). Run `dotnet build` once first: it

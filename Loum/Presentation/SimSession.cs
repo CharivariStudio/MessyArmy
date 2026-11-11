@@ -59,7 +59,8 @@ public sealed class SimSession : IDisposable
 
     /// <summary>
     /// Runs <paramref name="ticks"/> ticks, then builds the snapshot once: its previous values are those of the tick
-    /// before the last, its change lists cover every tick run. Nothing happens for 0.
+    /// before the last, its change lists cover every tick run. A frame calls it once, ticks or not: for 0 no tick
+    /// runs, the snapshot keeps its values and only its change lists are emptied, since nothing changed in the frame.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="ticks"/> is negative.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
@@ -68,7 +69,10 @@ public sealed class SimSession : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(ticks);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (ticks == 0)
+        {
+            Snapshot.ClearChanges();
             return;
+        }
         for (var t = 1; t < ticks; t++)
             _sim.Step();
         if (ticks > 1)

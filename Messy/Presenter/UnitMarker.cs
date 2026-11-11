@@ -1,0 +1,66 @@
+using Godot;
+using Loum.Presentation;
+
+namespace Messy.Presenter;
+
+/// <summary>
+/// One unit on the map (#116), placed by <see cref="UnitsView"/> at its foot, the point it stands on, by which Godot's
+/// Y-sort orders it: a disc of its faction's colour centred there, the shape a click picks it by, a small marker
+/// pointing the way it faces, and a ring while it's selected. A sprite takes its place later, its <see cref="Facing"/>
+/// choosing its frame. Redrawn only when what it shows changes, never as it moves.
+/// </summary>
+public sealed partial class UnitMarker : Node2D
+{
+    private bool _selected;
+    private ScreenDirection _facing = ScreenDirection.South;
+
+    /// <summary>Its faction's colour.</summary>
+    public Color Color { get; init; }
+
+    /// <summary>Its disc's radius, in the map's pixels.</summary>
+    public float Radius { get; init; }
+
+    /// <summary>Whether it's the selected unit, ringed.</summary>
+    public bool Selected
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value)
+                return;
+            _selected = value;
+            QueueRedraw();
+        }
+    }
+
+    /// <summary>The way it faces on screen: its last move's, south (toward the viewer) before its first.</summary>
+    public ScreenDirection Facing
+    {
+        get => _facing;
+        set
+        {
+            if (_facing == value)
+                return;
+            _facing = value;
+            QueueRedraw();
+        }
+    }
+
+    /// <summary>Whether <paramref name="point"/>, in its parent's space, is on its disc.</summary>
+    public bool Holds(Vector2 point) => Position.DistanceTo(point) <= Radius;
+
+    /// <inheritdoc/>
+    public override void _Draw()
+    {
+        DrawCircle(Vector2.Zero, Radius, Color);
+        // A small triangle past the disc's rim, toward the facing: one of eight, 45° apart clockwise from east.
+        var toward = Vector2.Right.Rotated((int)_facing * Mathf.Pi / 4);
+        var across = toward.Orthogonal() * Radius * 0.35f;
+        DrawColoredPolygon(
+            [toward * Radius * 1.45f, (toward * Radius * 0.95f) + across, (toward * Radius * 0.95f) - across],
+            Colors.White
+        );
+        if (_selected)
+            DrawArc(Vector2.Zero, Radius * 1.6f, 0, Mathf.Tau, 32, Colors.White, -1); // a hairline at any zoom
+    }
+}

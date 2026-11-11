@@ -8,7 +8,8 @@ namespace Loum.GodotKit;
 /// <summary>
 /// The kit's sim node (#104, "Presenter layers" in Docs/Architecture.md): it starts the game's session, steps the sim
 /// at the data's tick rate from a fixed-step clock in <see cref="_Process"/>, and builds the snapshot once after a
-/// frame's steps. The presenter's nodes read <see cref="Session"/>'s snapshot and <see cref="Alpha"/> in their own
+/// frame's steps, its change lists emptied after a frame with none. The presenter's nodes read <see cref="Session"/>'s
+/// snapshot and <see cref="Alpha"/> in their own
 /// <c>_Process</c>, which runs after this one (<see cref="Node.ProcessPriority"/>). A game makes its session in
 /// <see cref="Start"/>.
 /// </summary>
@@ -23,7 +24,7 @@ public abstract partial class SimHost : Node
     [Export]
     public ulong Seed { get; set; } = 1;
 
-    /// <summary>Whether the sim stands still: no tick runs, the snapshot stays as it is.</summary>
+    /// <summary>Whether the sim stands still: no tick runs, the snapshot keeps its values, its change lists empty.</summary>
     [Export]
     public bool Paused { get; set; }
 
@@ -69,11 +70,11 @@ public abstract partial class SimHost : Node
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
-        if (_session is null || _clock is null || Paused)
+        if (_session is null || _clock is null)
             return;
-        var ticks = _clock.Advance(TimeSpan.FromSeconds(delta));
-        if (ticks == 0)
-            return;
+        // Every frame steps, 0 ticks when paused or between two ticks, which empties the snapshot's change lists: a
+        // node reading them each frame never sees a frame before's changes again.
+        var ticks = Paused ? 0 : _clock.Advance(TimeSpan.FromSeconds(delta));
         try
         {
             _session.Step(ticks);

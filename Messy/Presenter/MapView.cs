@@ -1,68 +1,103 @@
 using Godot;
+using Loum.GodotKit;
+using Loum.Presentation;
 using Messy.Content;
+using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
-/// Messy's map (#104): each tile a square of its terrain's color, drawn once, as the sim made the map. Tile
-/// <c>(x, y)</c> covers pixels <c>(x, y) × TileSize</c>, the units view's convention.
+/// Messy's map (#104, #116): an isometric <c>TileMapLayer</c> whose cell <c>(x, y)</c> is the sim's tile <c>(x, y)</c>,
+/// each its terrain's tile, drawn once, as the sim made the map. Its <see cref="TileSet"/>
+/// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's
+/// <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
+/// Terrain visuals belong to that resource, never to <c>GD.yaml</c> (decision 425).
 /// </summary>
-public sealed partial class MapView : Node2D
+public sealed partial class MapView : TileMapLayer
 {
+    // The TileSet's atlas sources, as Terrain.tres numbers them.
+    private const int GrassSheet = 0; // Art/Tiles/GrassTileset.webp: the user's grass, 6 × 9 tiles for autotiling
+    private const int DirtSheet = 1; // Art/Tiles/DirtTileset.webp: the same at twice the size, imported at half
+    private const int FlatTiles = 2; // Art/Tiles/FlatTiles.png: flat diamonds standing in for art not made yet
+
     private MessySimHost? _host;
+    private Isometric? _projection;
 
     /// <summary>The host whose map it draws.</summary>
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
 
-    /// <summary>A tile's side, in pixels.</summary>
-    [Export]
-    public float TileSize { get; set; } = 16;
+    /// <summary>The 2:1 isometric projection of the map's tiles, as wide as its tile set's: from <c>_Ready</c> on.</summary>
+    public Isometric Projection =>
+        _projection
+        ?? throw new InvalidOperationException("The projection comes with the map's tile set: read it from _Ready on.");
+
+    /// <summary>The map's tiles a side, 0 while there's none to draw: its sim or its tile set failed, saying so.</summary>
+    public int Size => _projection is not null && _host is { Running: true } ? _host.Map.Size : 0;
 
     /// <inheritdoc/>
     public override void _Ready()
     {
         _host = GetNode<MessySimHost>(Host);
-        QueueRedraw();
-    }
-
-    /// <inheritdoc/>
-    public override void _Draw()
-    {
-        if (_host is not { Running: true })
+        if (Laid(TileSet) is { } error)
+        {
+            GD.PushError(error);
+            GetTree().Quit(1);
             return;
+        }
+        _projection = new Isometric(TileSet.TileSize.X);
+        if (!_host.Running)
+            return; // it failed to start, and says so
+        // Godot's diamond layout puts cell (0, 0)'s centre half a tile right of the projection's: moved onto it, every
+        // cell is on its tile, the smoke run checking a few.
+        Position = _projection.TileCentre(0, 0).ToVector2() - MapToLocal(Vector2I.Zero);
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps; // the whole map in view draws its tiles a tenth of their size
         var map = _host.Map;
-        var tiles = map.Tiles;
-        var colors = TerrainColors(map.Terrains);
+        var tiles = TerrainTiles(map.Terrains);
+        var terrains = map.Tiles;
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
-                var tile = new Rect2(x * TileSize, y * TileSize, TileSize, TileSize);
-                DrawRect(tile, colors[tiles[(y * map.Size) + x]]);
+                var (source, tile) = tiles[terrains[(y * map.Size) + x]];
+                SetCell(new Vector2I(x, y), source, tile);
             }
         }
     }
 
-    // A stand-in (#104, decision 425): each terrain's flat color, by its place on the map, a tile holding its
-    // terrain's place. Grass green, dirt brown, water blue, rock grey, each named by its handle, so a terrain
-    // renamed in the data stops this build; magenta for a terrain the table doesn't know yet, so it shows. The map
-    // as a `TileMapLayer` drawn from a `TileSet`, keyed the same way, replaces this table and the squares: terrain
-    // visuals belong to that Godot resource, never to `GD.yaml`, the sim knowing a terrain's key and its costs
-    // only, and "visuals come from data" holds through the TileSet.
-    private static Color[] TerrainColors(Messy.Game.MessyTerrains terrains)
+    // Whether the tile set is laid out as the projection: isometric, its cells diamonds matching the sim's grid one for
+    // one (Godot's "stacked" layouts shift every other row), 2:1 with a whole half-height. Null when it is.
+    private static string? Laid(TileSet? tileSet) =>
+        tileSet switch
+        {
+            null => "The Map node has no TileSet: give it Messy/Presenter/Art/Tiles/Terrain.tres.",
+            {
+                TileShape: TileSet.TileShapeEnum.Isometric,
+                TileLayout: TileSet.TileLayoutEnum.DiamondDown,
+                TileSize: { X: > 0 } size
+            } when size.X % 2 == 0 && size.Y * 2 == size.X => null,
+            _ => $"The map's TileSet is {tileSet.TileShape}, {tileSet.TileLayout}, {tileSet.TileSize}: make it "
+                + "Isometric, Diamond Down, its tiles twice as wide as tall, their width even.",
+        };
+
+    // Each terrain's tile, by its place on the map: the one table from a terrain's key to its look, an atlas source of
+    // the TileSet and the tile's atlas coordinates in it. Grass and dirt take their sheet's first tile, the plain one;
+    // the edges and corners around it are for autotiling, later, placed by measure (the sheets aren't an exact grid).
+    // Water and rock are flat blue and grey until their art comes; a terrain the table doesn't know yet is magenta, so
+    // it shows. Each terrain is named by its handle, so one renamed in the data stops this build.
+    private static (int Source, Vector2I Tile)[] TerrainTiles(MessyTerrains terrains)
     {
-        var colors = new Color[terrains.Count];
-        Array.Fill(colors, Colors.Magenta);
-        void Paint(int place, string color)
+        var tiles = new (int Source, Vector2I Tile)[terrains.Count];
+        Array.Fill(tiles, (FlatTiles, new Vector2I(2, 0)));
+        void Put(int place, int source, Vector2I tile)
         {
             if (place >= 0)
-                colors[place] = new Color(color);
+                tiles[place] = (source, tile);
         }
-        Paint(terrains.Place(Terrains.Grass), "#5E8C3A");
-        Paint(terrains.Place(Terrains.Dirt), "#8A6A45");
-        Paint(terrains.Place(Terrains.Water), "#3A6EA5");
-        Paint(terrains.Place(Terrains.Rock), "#6E6E6E");
-        return colors;
+        Put(terrains.Place(Terrains.Grass), GrassSheet, new Vector2I(0, 0));
+        Put(terrains.Place(Terrains.Dirt), DirtSheet, new Vector2I(0, 0));
+        Put(terrains.Place(Terrains.Water), FlatTiles, new Vector2I(0, 0));
+        Put(terrains.Place(Terrains.Rock), FlatTiles, new Vector2I(1, 0));
+        return tiles;
     }
 }

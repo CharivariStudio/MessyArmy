@@ -1,6 +1,8 @@
 using Godot;
 #if LOUM_NAMES
 using System.Globalization;
+using Loum.GodotKit;
+using Loum.Presentation;
 using Messy.Game;
 #endif
 
@@ -8,8 +10,8 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// The terrain costs' debug overlay (#111), dev builds only: F2 shows over the map what crossing each tile costs a
-/// walker, darker the dearer, its number written on it, and hatches the tiles a walker can't cross; F2 again hides
-/// it. The costs are the map's, read once: they never change in play. Nothing here reaches the sim.
+/// walker, its diamond darker the dearer (#116), its number written on it, and hatches the tiles a walker can't cross;
+/// F2 again hides it. The costs are the map's, read once: they never change in play. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -17,21 +19,23 @@ public sealed partial class CostsView : Node2D
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
 
-    /// <summary>The map view it lies over, whose tile side it takes.</summary>
+    /// <summary>The map view it lies over, whose projection it draws with.</summary>
     [Export]
     public NodePath Map { get; set; } = new("../Map");
 
 #if LOUM_NAMES
     private static readonly Color Hatch = new(0.1f, 0.05f, 0.05f, 0.85f);
     private static readonly Color Text = new(1, 1, 1, 0.9f);
+    private readonly Vector2[] _diamond = new Vector2[4]; // one tile's corners, filled per tile
     private MessySimHost? _host;
-    private float _tileSize; // the map view's, read once ready
+    private Isometric? _projection; // the map view's, read once ready
 
     /// <inheritdoc/>
     public override void _Ready()
     {
         _host = GetNode<MessySimHost>(Host);
-        _tileSize = GetNode<MapView>(Map).TileSize;
+        var map = GetNode<MapView>(Map);
+        _projection = map.Size > 0 ? map.Projection : null; // none when its sim or its tile set failed, saying so
         Visible = false; // F2 shows it
     }
 
@@ -48,7 +52,7 @@ public sealed partial class CostsView : Node2D
     /// <inheritdoc/>
     public override void _Draw()
     {
-        if (_host is not { Running: true })
+        if (_host is not { Running: true } || _projection is null)
             return;
         var map = _host.Map;
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
@@ -58,35 +62,51 @@ public sealed partial class CostsView : Node2D
         for (var terrain = 0; terrain < map.Terrains.Count; terrain++)
             dearest = Math.Max(dearest, map.Terrains.Cost(walk, terrain));
         var font = ThemeDB.FallbackFont;
-        var fontSize = Math.Max(6, (int)(_tileSize * 0.5f));
+        var (width, height) = (_projection.TileWidth, _projection.TileHeight);
+        var fontSize = Math.Max(6, height / 2);
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
-                var tile = new Rect2(x * _tileSize, y * _tileSize, _tileSize, _tileSize);
                 var cost = map.Cost(walk, x, y);
                 if (cost == 0)
                 {
-                    Hatched(tile);
+                    Hatched(x, y);
                     continue;
                 }
                 // The cheapest a light veil, the dearest nearly black: a shade the costs' range spreads over.
-                DrawRect(tile, new Color(0, 0, 0, 0.15f + (0.55f * (cost - 1) / Math.Max(1, dearest - 1))));
+                DrawColoredPolygon(
+                    Diamond(x, y),
+                    new Color(0, 0, 0, 0.15f + (0.55f * (cost - 1) / Math.Max(1, dearest - 1)))
+                );
                 var text = cost.ToString(CultureInfo.InvariantCulture);
-                var baseline = tile.Position + new Vector2(0, (_tileSize + (fontSize * 0.7f)) / 2);
-                DrawString(font, baseline, text, HorizontalAlignment.Center, _tileSize, fontSize, Text);
+                var centre = _projection.TileCentre(x, y).ToVector2();
+                var baseline = centre + new Vector2(-width / 2f, fontSize * 0.35f);
+                DrawString(font, baseline, text, HorizontalAlignment.Center, width, fontSize, Text);
             }
         }
     }
 
-    // A tile no walker crosses: dark, with three diagonal strokes.
-    private void Hatched(Rect2 tile)
+    // The tile's diamond: its corners projected, top, right, bottom, left.
+    private Vector2[] Diamond(int x, int y)
     {
-        DrawRect(tile, new Color(Hatch, 0.45f));
-        var (left, top, side) = (tile.Position.X, tile.Position.Y, _tileSize);
-        DrawLine(new Vector2(left, top + (side / 2)), new Vector2(left + (side / 2), top), Hatch, 1);
-        DrawLine(new Vector2(left, top + side), new Vector2(left + side, top), Hatch, 1);
-        DrawLine(new Vector2(left + (side / 2), top + side), new Vector2(left + side, top + (side / 2)), Hatch, 1);
+        _diamond[0] = Point(x, y);
+        _diamond[1] = Point(x + 1, y);
+        _diamond[2] = Point(x + 1, y + 1);
+        _diamond[3] = Point(x, y + 1);
+        return _diamond;
+    }
+
+    // A point of the map in fractional tiles, projected: every shape here is drawn in the sim's space first.
+    private Vector2 Point(double x, double y) => _projection!.TilesToScreen(x, y).ToVector2(); // !: drawn once ready
+
+    // A tile no walker crosses: dark, with three strokes across it, level on screen (each of one x + y).
+    private void Hatched(int x, int y)
+    {
+        DrawColoredPolygon(Diamond(x, y), new Color(Hatch, 0.45f));
+        DrawLine(Point(x, y + 0.5), Point(x + 0.5, y), Hatch, -1);
+        DrawLine(Point(x, y + 1), Point(x + 1, y), Hatch, -1);
+        DrawLine(Point(x + 0.5, y + 1), Point(x + 1, y + 0.5), Hatch, -1);
     }
 #endif
 }

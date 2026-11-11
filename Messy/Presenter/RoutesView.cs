@@ -1,5 +1,6 @@
 using Godot;
 #if LOUM_NAMES
+using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Game;
 #endif
@@ -8,10 +9,10 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// The routes' debug view (#111), dev builds only: the selected unit's route, a line from where it stands through
-/// its waypoints to its goal, its next waypoint ringed and its goal crossed; F1 shows every walker's too, fainter.
-/// Each route is asked of the session (<c>SimSession.Route</c>, absent from a release build, where this view draws
-/// nothing) after the frame's steps, never during one, and again only for a unit that moved in them; asking changes
-/// nothing in the sim.
+/// its waypoints to its goal, each point projected (#116), its next waypoint ringed and its goal crossed; F1 shows
+/// every walker's too, fainter. Each route is asked of the session (<c>SimSession.Route</c>, absent from a release
+/// build, where this view draws nothing) after the frame's steps, never during one, and again only for a unit that
+/// moved in them; asking changes nothing in the sim.
 /// </summary>
 public sealed partial class RoutesView : Node2D
 {
@@ -19,7 +20,7 @@ public sealed partial class RoutesView : Node2D
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
 
-    /// <summary>The units view: the selected unit, where each unit is drawn, and a tile's side.</summary>
+    /// <summary>The units view: the selected unit, where each unit is drawn, and the map's projection.</summary>
     [Export]
     public NodePath Units { get; set; } = new("../Units");
 
@@ -32,7 +33,6 @@ public sealed partial class RoutesView : Node2D
     private MessySimHost? _host;
     private UnitsView? _units;
     private List<Position>[] _routes = []; // by slot: each unit's route as last asked, empty for one not shown
-    private SimTime _asked; // the snapshot's time when the routes were asked
     private int _askedFor = -2; // the selection they were asked for, -1 for none: -2 asks at the first frame
     private bool _askedAll; // whether every unit's was
 
@@ -46,13 +46,13 @@ public sealed partial class RoutesView : Node2D
     /// <inheritdoc/>
     public override void _Process(double delta)
     {
-        if (_host is not { Running: true })
+        if (_host is not { Running: true } || _units is not { Shown: true })
             return;
         var snapshot = _host.Session.Snapshot;
-        var selected = _units!.Selected; // !: set in _Ready, which ran
+        var selected = _units.Selected;
         if (selected != _askedFor || All != _askedAll || _routes.Length < snapshot.Count)
             Ask(snapshot, selected);
-        else if (snapshot.Time != _asked)
+        else
             AskMoved(snapshot, selected);
         QueueRedraw();
     }
@@ -63,11 +63,12 @@ public sealed partial class RoutesView : Node2D
         Grow(snapshot.Count);
         for (var slot = 0; slot < snapshot.Count; slot++)
             AskFor(snapshot, slot, selected);
-        (_asked, _askedFor, _askedAll) = (snapshot.Time, selected, All);
+        (_askedFor, _askedAll) = (selected, All);
     }
 
-    // After ticks, only the routes of the units that moved in them asked again: a unit standing keeps its route, none,
-    // so F1 costs searches for the walkers alone, a few each, once a tick. One that just stopped moved, and loses it.
+    // Only the routes of the units that moved in the frame's ticks asked again, none in a frame with no tick (its
+    // change lists are empty then): a unit standing keeps its route, none, so F1 costs searches for the walkers alone,
+    // a few each, once a tick. One that just stopped moved, and loses it.
     private void AskMoved(Snapshot snapshot, int selected)
     {
         foreach (var slot in _host!.Positions.Changed) // !: called once running
@@ -75,7 +76,6 @@ public sealed partial class RoutesView : Node2D
             if (slot < _routes.Length)
                 AskFor(snapshot, slot, selected);
         }
-        _asked = snapshot.Time;
     }
 
     // The route of the unit in `slot`, if it's shown: a unit gone or still has none, and nothing is drawn.
@@ -103,16 +103,17 @@ public sealed partial class RoutesView : Node2D
     /// <inheritdoc/>
     public override void _Draw()
     {
-        if (_host is not { Running: true } || _units is null)
+        if (_host is not { Running: true } || _units is not { Shown: true })
             return;
         var selected = _units.Selected;
         for (var slot = 0; slot < _routes.Length; slot++)
         {
             if (slot != selected)
-                DrawRoute(slot, Other, 1);
+                DrawRoute(slot, Other, -1); // a hairline at any zoom
         }
+        // Two screen pixels wide at any zoom, redrawn each frame: the map's pixels a screen pixel holds.
         if (selected >= 0)
-            DrawRoute(selected, Selected, 2); // over the others
+            DrawRoute(selected, Selected, 2 / GetGlobalTransformWithCanvas().X.Length()); // over the others
     }
 
     // One unit's route: a line from where it's drawn through each waypoint, the next ringed, the goal crossed.
@@ -121,23 +122,25 @@ public sealed partial class RoutesView : Node2D
         if (slot >= _routes.Length || _routes[slot].Count == 0 || !_host!.Positions.Has(slot)) // !: drawn once running
             return;
         var route = _routes[slot];
-        var tile = _units!.TileSize; // !: as above
+        var projection = _units!.Projection; // !: as above
         var from = _units.At(slot, _host.Alpha);
+        var smooth = width > 0; // Godot antialiases no hairline
         foreach (var waypoint in route)
         {
-            var to = Pixels(waypoint, tile);
-            DrawLine(from, to, color, width, antialiased: true);
+            var to = Pixels(projection, waypoint);
+            DrawLine(from, to, color, width, smooth);
             from = to;
         }
-        DrawArc(Pixels(route[0], tile), tile * 0.25f, 0, Mathf.Tau, 16, color, width, antialiased: true);
-        var goal = Pixels(route[^1], tile);
+        var tile = projection.TileHeight;
+        DrawArc(Pixels(projection, route[0]), tile * 0.25f, 0, Mathf.Tau, 16, color, width, smooth);
+        var goal = Pixels(projection, route[^1]);
         var arm = tile * 0.2f;
-        DrawLine(goal - new Vector2(arm, arm), goal + new Vector2(arm, arm), color, width, antialiased: true);
-        DrawLine(goal - new Vector2(arm, -arm), goal + new Vector2(arm, -arm), color, width, antialiased: true);
+        DrawLine(goal - new Vector2(arm, arm), goal + new Vector2(arm, arm), color, width, smooth);
+        DrawLine(goal - new Vector2(arm, -arm), goal + new Vector2(arm, -arm), color, width, smooth);
     }
 
-    private static Vector2 Pixels(Position point, float tile) =>
-        new Vector2(Space.Tiles(point.X), Space.Tiles(point.Y)) * tile;
+    private static Vector2 Pixels(Isometric projection, Position point) =>
+        projection.MilliTilesToScreen(point.X, point.Y).ToVector2();
 
     /// <inheritdoc/>
     public override void _UnhandledInput(InputEvent @event)

@@ -20,6 +20,9 @@ public abstract class Channel
     /// <param name="previousTaken">The previous column holds the tick before the last already (<see cref="TakePrevious"/>).</param>
     internal abstract void Copy(SnapshotSlots slots, bool previousTaken);
 
+    /// <summary>Empties the change list: a frame that ran no tick changed nothing.</summary>
+    internal abstract void ClearChanges();
+
     /// <summary>Frees the channel's query.</summary>
     internal abstract void Free();
 }
@@ -50,6 +53,7 @@ public sealed class Channel<T> : Channel
     private T[] _current = [];
     private bool[] _has = [];
     private int[] _seenAt = []; // the copy that last saw each slot's entity hold the value
+    private int[] _takenAt = []; // the copy whose previous value TakePrevious read for each slot
     private int _copy;
     private int[] _changed = [];
     private int _changes;
@@ -64,7 +68,10 @@ public sealed class Channel<T> : Channel
 
     /// <summary>
     /// The slots whose value differs from the snapshot before, each once: a slot first seen among them, and a slot whose
-    /// entity no longer holds the value (gone, or its component removed), whose <see cref="Has"/> is then false.
+    /// entity no longer holds the value (gone, or its component removed), whose <see cref="Has"/> is then false. Empty
+    /// after a frame that ran no tick (<see cref="SimSession.Step"/> of 0), so a presenter reads it every frame. A
+    /// channel's first list, every entity new as the session starts or as the channel is added, is the presenter's to
+    /// read before its first frame (in Godot's <c>_Ready</c>, say): that frame's step empties or replaces it.
     /// </summary>
     public ReadOnlySpan<int> Changed => _changed.AsSpan(0, _changes);
 
@@ -77,7 +84,8 @@ public sealed class Channel<T> : Channel
 
     /// <summary>
     /// The entity's value at the tick before the last snapshot's, for interpolation: its value then, even when several
-    /// ticks ran since the snapshot before; its current one when it was first seen at the last snapshot.
+    /// ticks ran since the snapshot before; its current one when it had none then, first seen at the last snapshot or
+    /// regained in its last tick.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The entity in that slot has no value here (<see cref="Has"/>).</exception>
     public T Previous(int slot) => _previous[Checked(slot)];
@@ -104,7 +112,10 @@ public sealed class Channel<T> : Channel
                 // Only an entity the last snapshot had: one born in the frame gets its slot at the copy, if it's
                 // still there then, so every slot holds an entity.
                 if (slots.TryGetSlot(ids[i], out var slot) && Has(slot))
+                {
                     _previous[slot] = values[i];
+                    _takenAt[slot] = _copy + 1; // the copy to come
+                }
             }
         }
     }
@@ -136,6 +147,8 @@ public sealed class Channel<T> : Channel
 
                 if (!previousTaken)
                     _previous[slot] = _current[slot];
+                else if (_takenAt[slot] != _copy)
+                    _previous[slot] = value; // lost before the tick before the last, regained in the last: as if new
                 if (!value.Equals(_current[slot]))
                     _changed[_changes++] = slot;
                 _current[slot] = value;
@@ -151,6 +164,9 @@ public sealed class Channel<T> : Channel
             }
         }
     }
+
+    /// <inheritdoc/>
+    internal override void ClearChanges() => _changes = 0;
 
     /// <inheritdoc/>
     internal override void Free() => _query.Dispose();
@@ -173,6 +189,7 @@ public sealed class Channel<T> : Channel
         Array.Resize(ref _current, length);
         Array.Resize(ref _has, length);
         Array.Resize(ref _seenAt, length);
+        Array.Resize(ref _takenAt, length);
         Array.Resize(ref _changed, length);
     }
 }

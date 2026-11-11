@@ -5554,6 +5554,20 @@ back into C# everywhere.
   checksum holds. The presenter reaches it through `Loum.Presentation`, a `SimId` from the snapshot passed untouched.
   Godot draws the selected unit's route (`RoutesView`), every walker's with F1, asked again once a tick, and with F2
   each tile's walking cost over the map, the tiles a walker can't cross hatched (`CostsView`).
+  Built in m2b (#116): the Godot map is 2:1 isometric, the sim keeping its square grid. `Loum.Presentation.Isometric`
+  is the one conversion between the sim and the map's pixels, for a tile W wide and H = W/2 tall: `X = (x − y) × W/2`,
+  `Y = (x + y) × H/2` in tiles (from milli-tiles, `(x − y) × W / 2000`, rounded once), and back `x = (X + 2Y) / W`,
+  `y = (2Y − X) / W`, floored once to milli-tiles by `Space.MilliTiles`, which now takes a double and counts a value
+  within a millionth of a milli-tile below a whole one as it, so a sim point drawn and clicked back is the same
+  milli-tile up to the sim's largest map. The map is a `TileMapLayer` in Godot's Diamond Down layout, cell `(x, y)` the
+  sim's tile `(x, y)`, moved half a tile left so its cells' centres are the projection's (the smoke run checks it); its
+  `TileSet`, `Messy/Presenter/Art/Tiles/Terrain.tres`, sets the tile size, 256×128, and `MapView.TerrainTiles` maps
+  each terrain's key to an atlas source and tile: grass and dirt the first tile of the user's sheets (the dirt sheet,
+  twice the size, imported at half), water and rock flat diamonds until their art comes. Units are interpolated in the
+  sim's space, then projected, each a node Y-sorted by its foot; a click picks the unit whose drawn disc holds it, the
+  one Godot draws in front where several do, and a unit faces the nearest of 8 screen directions to its last move
+  (`Isometric.Facing`). The camera starts with the whole map in view and keeps its centre on the map's diamond. The
+  routes and costs views draw every point projected.
 - **m1's map comes from a throwaway random generator** (decided 2026-11-09, decision 412; m Q2). The camp map is to come
   from a Wave Function Collapse kernel, but "Map layout" in `GD.backlog.md` hasn't started, so movement doesn't wait for it:
   a small generator from the sim's seed, on its own `SimRandom` stream, gives each tile a terrain (`grass`, `dirt`, `water`,
@@ -6969,6 +6983,13 @@ each entity owns, Messy's `Position`. A build allocates nothing (`SnapshotTests`
 `TickClock` is the presenter's fixed step with `Alpha`, `Space` converts milli-tiles. Generated
 `Channels.*` and the binding analyzer are m2b's.
 
+Built in m2b (#116): a frame that runs no tick still calls `SimSession.Step(0)`, which empties every
+change list and keeps the values, so a presenter reads the change lists every frame and never sees
+a frame before's again (the kit's `SimHost` does it, paused or between ticks). A value lost before
+the tick before the last and regained in the last has no value at that tick, so its `Previous` is
+its `Current`, as for one first seen, never the stale one of two snapshots ago. Generated
+`Channels.*` and the binding analyzer are m2c's.
+
 ### Channels and bindings
 
 - A **view channel** is a value the adapter may read, as a `ChannelId` handle. Most come from
@@ -7366,6 +7387,10 @@ those namespaces, but not a value of their types passed on untouched: the presen
 m2b's. Terrain visuals will come from Godot's `TileSet`, keyed by terrain type, never from a branch
 in code nor from `GD.yaml`: the visuals row holds through that resource. Until the `TileMapLayer`
 comes, `TerrainColors` in `MapView.cs` is a stand-in table, the one branch on a terrain.
+
+Built in m2b (#116): the `TileMapLayer` came, its `TileSet` a resource
+(`Messy/Presenter/Art/Tiles/Terrain.tres`); `TerrainTiles` in `MapView.cs` is the one table from a
+terrain's key to its tile, each terrain named by its handle.
 
 ### What analyzers can't enforce
 

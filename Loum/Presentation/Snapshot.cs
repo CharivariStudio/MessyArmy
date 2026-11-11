@@ -84,6 +84,13 @@ public sealed class Snapshot
         _previousTaken = true;
     }
 
+    /// <summary>Empties every channel's change list: after a frame that ran no tick.</summary>
+    internal void ClearChanges()
+    {
+        foreach (var channel in _channels)
+            channel.ClearChanges();
+    }
+
     /// <summary>Copies every channel from the sim, with what changed: after a frame's steps.</summary>
     internal void Build()
     {

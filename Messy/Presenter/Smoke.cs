@@ -1,16 +1,23 @@
 using Godot;
+using Loum.GodotKit;
+using Loum.Presentation;
 using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
-/// The headless smoke run (#104, #109): with <c>-- --smoke</c> on Godot's command line, it checks the main scene's
-/// chain from the click to the sim and back to the display, and that a unit goes round what it can't cross: the first
-/// unit sent through the units view's right-click path to a tile whose straight line from it crosses water, ticks run
-/// until it stands there, on no tick standing on a tile a walker can't cross; in a dev build, its route asked first,
-/// as the debug view asks it (#111), ending there over tiles a walker crosses. It prints what it saw and quits, 0 when
-/// it held, 1 when it didn't. Without the argument it does nothing.
+/// The headless smoke run (#104, #109, #116): with <c>-- --smoke</c> on Godot's command line, it checks the main
+/// scene's chain from a click to the sim, through Godot's own input and camera, then quits, 0 when every check held, 1
+/// when one didn't, printing what it saw. It checks that the map's <c>TileMapLayer</c> puts a few cells (the map's
+/// corners and one inside) on the projection's tiles, a point near each corner of their diamonds in that cell; that a
+/// left click on unit 0's disc, pushed to the viewport at one zoom and pan of the camera, selects it; and that a right
+/// click at the centre of a milli-tile, at another zoom and pan, sends it to that milli-tile: the centre of the nearest
+/// tile a walker crosses, at least 4 tiles away, whose straight line from it crosses water and that a route leads to.
+/// The unit must then stand exactly on that point within a bound of ticks, on no tick on a tile a walker can't cross;
+/// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. It
+/// draws nothing (headless Godot renders nothing), so what the screen shows isn't checked. Without the argument it
+/// does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
 {
@@ -21,9 +28,17 @@ public sealed partial class Smoke : Node
     [Export]
     public NodePath Host { get; set; } = new("../Sim");
 
-    /// <summary>The units view whose click path it sends through.</summary>
+    /// <summary>The units view the clicks reach.</summary>
     [Export]
     public NodePath Units { get; set; } = new("../Units");
+
+    /// <summary>The map view whose cells and projection it checks.</summary>
+    [Export]
+    public NodePath Map { get; set; } = new("../Map");
+
+    /// <summary>The camera it zooms and pans before each click.</summary>
+    [Export]
+    public NodePath Camera { get; set; } = new("../Camera");
 
     /// <inheritdoc/>
     public override void _Ready()
@@ -53,13 +68,25 @@ public sealed partial class Smoke : Node
     {
         var host = GetNode<MessySimHost>(Host);
         var units = GetNode<UnitsView>(Units);
+        var mapView = GetNode<MapView>(Map);
+        var camera = GetNode<Camera2D>(Camera);
         host.Paused = true; // the smoke run steps by itself, not by the clock
         var snapshot = host.Session.Snapshot;
         var positions = host.Positions;
         var map = host.Map;
         GD.Print($"smoke: seed {host.Seed}, a {map.Size}×{map.Size} map, {snapshot.Count} units at {snapshot.Time}");
-        if (snapshot.Count == 0 || !positions.Has(0))
+        if (snapshot.Count == 0 || !positions.Has(0) || !Laid(mapView))
             return false;
+        var projection = mapView.Projection;
+        var foot = units.At(0, host.Alpha);
+        var onDisc = foot + (new Vector2(0.4f, -0.5f) * 0.35f * projection.TileHeight); // off its centre, on its disc
+        if (!View(camera, foot, new Vector2(0.23f, -0.31f), 0.31f) || !Click(units, MouseButton.Left, onDisc))
+            return false;
+        if (units.Selected != 0)
+        {
+            GD.PrintErr($"smoke: a left click on unit 0's disc selected {units.Selected}");
+            return false;
+        }
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var water = map.Terrains.Place(Terrains.Water);
         var from = positions.Current(0);
@@ -70,10 +97,12 @@ public sealed partial class Smoke : Node
                 break;
             tries++;
             GD.Print($"smoke: unit 0 at {from}, sent to {to}, across the water of tile {crossed}");
-            units.Send(
-                0,
-                new Vector2(Loum.Presentation.Space.Tiles(to.X), Loum.Presentation.Space.Tiles(to.Y)) * units.TileSize
-            );
+            // The centre of the milli-tile, so the camera's float rounding can't reach its edges.
+            var point = projection
+                .TilesToScreen((to.X + 0.5) / Space.PerTile, (to.Y + 0.5) / Space.PerTile)
+                .ToVector2();
+            if (!View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f) || !Click(units, MouseButton.Right, point))
+                return false;
             host.StepNow(1);
             if (positions.Current(0) == from)
             {
@@ -84,6 +113,80 @@ public sealed partial class Smoke : Node
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
         return false;
+    }
+
+    // The map's TileMapLayer lays its cells on the projection's tiles, one for one: a few cells' centres where the
+    // projection puts them, and a point near each corner of their diamonds in that cell.
+    private static bool Laid(MapView map)
+    {
+        var (projection, last) = (map.Projection, map.Size - 1);
+        var half = new Vector2(projection.TileWidth / 2f, projection.TileHeight / 2f);
+        foreach (var cell in new[] { new Vector2I(0, 0), new(last, 0), new(0, last), new(last, last), new(31, 17) })
+        {
+            var centre = projection.TileCentre(cell.X, cell.Y).ToVector2();
+            var placed = map.ToGlobal(map.MapToLocal(cell));
+            if (placed.DistanceTo(centre) > 0.01f)
+            {
+                GD.PrintErr($"smoke: the map's cell {cell} is at {placed}, its tile's centre at {centre}");
+                return false;
+            }
+            foreach (var corner in new[] { new Vector2(0, -1), new(1, 0), new(0, 1), new(-1, 0) })
+            {
+                var near = centre + (corner * half * 0.95f);
+                var found = map.LocalToMap(map.ToLocal(near));
+                if (found != cell)
+                {
+                    GD.PrintErr($"smoke: the map's cell at {near}, near a corner of tile {cell}, is {found}");
+                    return false;
+                }
+            }
+        }
+        GD.Print("smoke: the map's cells are the projection's tiles");
+        return true;
+    }
+
+    // Zooms and pans the camera so the map's `point` shows `away` from the view's middle, in views (headless Godot's is
+    // 64 pixels square), and checks the viewport draws through it: the zoom its scale, its centre the view's middle.
+    private bool View(Camera2D camera, Vector2 point, Vector2 away, float zoom)
+    {
+        var size = GetViewport().GetVisibleRect().Size;
+        var centre = point - (away * size / zoom);
+        camera.Zoom = new Vector2(zoom, zoom);
+        camera.Position = centre;
+        camera.ForceUpdateScroll();
+        var canvas = GetViewport().GetCanvasTransform();
+        var middle = size / 2;
+        if (!Mathf.IsEqualApprox(canvas.X.Length(), zoom) || (canvas * centre).DistanceTo(middle) > 0.01f)
+        {
+            GD.PrintErr($"smoke: the camera at {centre}, zoom {zoom}, but the viewport draws through {canvas}");
+            return false;
+        }
+        return true;
+    }
+
+    // Pushes a click of `button` to the viewport where the map's `point` is on screen, as Godot's input would.
+    private bool Click(UnitsView units, MouseButton button, Vector2 point)
+    {
+        var at = units.GetGlobalTransformWithCanvas() * point;
+        var size = GetViewport().GetVisibleRect().Size;
+        if (at.X < 0 || at.Y < 0 || at.X >= size.X || at.Y >= size.Y)
+        {
+            GD.PrintErr($"smoke: the map's {point} is off the screen, at {at}");
+            return false;
+        }
+        GD.Print($"smoke: {button} click at {at} on the screen, the map's {point}");
+        foreach (var pressed in new[] { true, false })
+        {
+            var click = new InputEventMouseButton
+            {
+                ButtonIndex = button,
+                Pressed = pressed,
+                Position = at,
+                GlobalPosition = at,
+            };
+            GetViewport().PushInput(click);
+        }
+        return true;
     }
 
     // The debug view's route of unit 0 (#111), asked of the session between ticks: in a dev build, it leads over tiles

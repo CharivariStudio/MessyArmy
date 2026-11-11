@@ -273,6 +273,42 @@ public sealed class SnapshotTests
         Assert.True(stamina.Has(0) && stamina.Has(2));
     }
 
+    [Fact]
+    public void A_frame_that_runs_no_tick_empties_every_change_list_and_keeps_the_values()
+    {
+        using var session = Session();
+        var stamina = Stamina(session);
+        session.Step(1);
+        Assert.NotEqual(0, stamina.Changed.Length);
+        var (previous, current, time) = (stamina.Previous(0), stamina.Current(0), session.Snapshot.Time);
+
+        session.Step(0);
+
+        Assert.Equal(0, stamina.Changed.Length);
+        Assert.Equal((previous, current, time), (stamina.Previous(0), stamina.Current(0), session.Snapshot.Time));
+    }
+
+    [Fact]
+    public void A_value_lost_and_regained_within_a_frame_has_its_regained_value_as_its_previous()
+    {
+        using var session = Session(3);
+        var stamina = Stamina(session);
+        session.Step(1);
+        var key = session.Sim.Content.KeyOf(Vital("stamina"));
+        var unit = Unit(session, session.Snapshot.IdOf(1));
+        var world = session.Sim.World;
+        Assert.NotEqual(123, stamina.Previous(1));
+
+        world.Remove<StatValue>(unit, key); // lost in the frame's first ticks
+        session.Snapshot.TakePrevious(); // before its last tick, holding none
+        world.Set(unit, key, new StatValue { Value = 123 }); // regained in that last tick
+        session.Snapshot.Build();
+
+        Assert.True(stamina.Has(1));
+        Assert.Equal(123, stamina.Current(1));
+        Assert.Equal(123, stamina.Previous(1)); // not the value it had two snapshots ago
+    }
+
     // The entity of `id`, in the live sim.
     private static Entity Unit(SimSession session, SimId id)
     {

@@ -6238,6 +6238,30 @@ back into C# everywhere.
   regions double the portals of a plain tile cut; the speed against JPSW is unmeasured; a wood is not found from
   trunk density by any merge rule tried, so the data declares it. The 4×4 masks go ahead as m4 whichever way those
   come out. The kernel's design, what a save holds of the hierarchy, and its determinism rules are the next decisions.
+- **The m5 kernel realises a route piece by piece as the unit walks** (decided 2026-11-11, decision 427; #128's
+  round 2, #129). Decision 415's contract stands: a walker asks the way on from where it is to its goal and takes
+  the next turns, a pure function of the map and two positions, so `Walk` and what a save holds of it (goal, next,
+  due) don't change. The kernel answers it from the piece the position lies in: a search over that piece's tiles and
+  the portal graph in one heap, Messy's octile bound as its key, the goal piece's sides joined as they are reached;
+  the first leg comes out of that join, the legs after it are each realised inside their piece when the unit asks
+  on, so a map edit mid-route costs a search from the piece the unit stands in and nothing for the legs walked. The
+  portal sequence a search found is the kernel's to keep as memoisation, by goal and piece, never the sim's: the
+  answer is the same with or without it. A route names positions, never a portal, piece or region id: a load
+  rebuilds the hierarchy and the positions mean the same. Set aside: A, the whole route realised before the first
+  waypoint (2.3 to 6.3 ms on 2048² against 1.9 to 5.1 ms for the search alone, and an edit re-searches it all); C, a
+  corridor-wide refinement after the search (the last 1.2 % of route cost for 2 to 7 ms more), kept as an option a
+  later decision may add for long hauls. Round 2's rules for the kernel (hierarchy-lab 9a7ebf2, `RESULTS.md`): one
+  level of pieces at α = 0, storage tiles of 64, portals of 8, each piece's all-pairs clique transitively reduced
+  (identical routes, the search 29 to 38 % faster), the hierarchy built on the routable adjacency of each kind of
+  movement (plain 8-adjacency mislabelled 6 leaves of 3.4 M across corner contacts a walker can't cut), per-search
+  state sized to a piece and the portal graph, never the map; a second criterion such as territory is a step in the
+  edge weight, never Soille's ω; woods are inferred at generation by a morphological closing of the trunk mask and
+  written as the leaf's value; the hauling field lives on the portal graph, updated in place. The lab's C++ harness
+  is the baseline: Messy's JPSW 3.7 to 13.4 ms a route at the median on 2048², the search 2.3 to 6.3 ms, 100× less
+  allocated. When the kernel is done it is profiled with Tracy (decisions 369 to 373), a zone per part (the join,
+  the portal search, a leg, a tile's rebuild, a hauling update), the numbers posted on its issue before it's called
+  done. What a save holds of the hierarchy, the kernel's ABI, its determinism rules and the realiser inside a piece
+  are the next decisions.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

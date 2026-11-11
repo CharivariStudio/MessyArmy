@@ -6320,6 +6320,28 @@ back into C# everywhere.
   ~300 lines that needs the piece rasterised at sub-tile resolution where footprints sit, 16× the cells exactly
   where there are trees; C, a line of sight check before the A\*, ~50 lines, the cheap one to try first if decision
   427's profile ever ranks the legs, which 0.4 ms a long route says it won't.
+- **An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
+  decision 432; #129; it amends decision 426's border trees and outside summaries, which go). A storage tile holds
+  its pieces, its portals and its intra-piece tables and nothing of the outside; the levels above α = 0 are one
+  α-tree over the piece graph, the same tree since the regions are its leaves (~2 650 pieces, ~28 000 portal
+  edges, ~1 000 nodes on 2048²), and region identity is the union-find of that same pass. An edit rebuilds the
+  tiles touched (a flood fill of the pieces, the portals of their four borders re-bucketed, the intra-piece
+  Dijkstras, 1 to 2 ms a tile estimated in C++) then the piece tree and the union-find whole, one counting-sort
+  Kruskal over the portal edges, about 50 to 100 µs on 2048², once a tick for every tile edited in it; what it
+  costs grows with the map's portals, about 2 ms on 8192², never with the edit's length. Nothing stored tells of
+  the outside, so the stale-summary trap the lab found can't exist. Set aside: A, the JMIV machinery the lab
+  validated (per tile a local tree, border trees and an outside summary, an edit re-inserting the neighbours whose
+  border tree changed, 1 to 2 ms each), made for trees whose leaves are pixels and whose nodes number millions;
+  here everything above the pieces is a thousand nodes, and A pays the same union-find anyway. A stays the
+  fallback if decision 427's profile ever ranks the global pass. In flight: an edit is sequenced with the
+  searches, every search asked before it finishing on the old map before it applies, every one asked after
+  running on the new, the sim's thread draining the path workers at the edit, so an answer never depends on thread
+  timing (decision 415); the memoised portal sequences are dropped, all of them at first, rebuilt lazily; a walker
+  keeps its step and asks on from where it stands at its next ask (decision 427), a loaded step across a tile that
+  became uncrossable let go as `Walking.Step` does since #119, so a unit on the wrong side of a new wall stops at
+  its step's end and its next ask finds no route; the hauling fields update in place from the portal edges the
+  edit changed, as for a source added or removed, a full tree (9 to 28 ms on 2048²) the fallback if the profile
+  says the update costs more than it saves.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

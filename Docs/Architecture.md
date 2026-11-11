@@ -6357,6 +6357,17 @@ back into C# everywhere.
   lighter allocated), never the features JPSW never had. Set aside: B, JPSW kept only as a `path compare` command
   running both on the same pairs, numbers without the game; C, JPSW retired, decision 429's first wording, since
   the work in it is good and the comparison is what makes the kernel's numbers the game's.
+- **The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
+  as pieces of one colour each, a region's cost its colour: the native handle is `loum_mosaic` (decision 429's
+  `loum_map` renamed, its calls `loum_mosaic_*`), the C# implementation behind `Loum.Core.Map` is `Mosaic`, the
+  switch of decision 433 is `--search mosaic`, the default, against `--search jpsw`; "region" stays the word for a
+  thing inside it. Set aside: Quilt, the lab's own words (pieces, seams, stitched legs), playful; Regions, plain
+  but a word the sim already uses for many things. The debug view is part of the kernel's first step, dev builds
+  only like F1 and F2 (#111): F3, the structure, every piece tinted by its region's cost and outlined, the storage
+  tiles' borders faint, the portals short bars across region borders, the selected unit's portal sequence a chain
+  through them with the leg it walks now marked, every piece it can't reach hatched, and under `--search jpsw`
+  the tile grid alone; F4, the fields, pieces tinted by the stockpile owning them in the hauling field, shaded by
+  distance, the sources marked. The headless smoke run checks both overlays draw, as it checks the map's cells.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

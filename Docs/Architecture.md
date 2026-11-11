@@ -6368,6 +6368,15 @@ back into C# everywhere.
   through them with the leg it walks now marked, every piece it can't reach hatched, and under `--search jpsw`
   the tile grid alone; F4, the fields, pieces tinted by the stockpile owning them in the hauling field, shaded by
   distance, the sources marked. The headless smoke run checks both overlays draw, as it checks the map's cells.
+- **The movement steps after m3: m4 the footprints, m5 the Mosaic, m6 the avoidance, flow fields set aside**
+  (decided 2026-11-12, decision 435; it amends decisions 411 and 426, which both named an m4). m4: trunks and
+  boulders as 4×4 masks in the data, the map, the save and the presenter, JPSW blocking a masked tile whole
+  (decision 433). m5, the Mosaic, in steps: m5a the build, the way-on, the tables hash, the `--search` switch,
+  F1 under both searches and F3, on maps whose leaves are all tiles; m5b the sub-tile leaves; m5c edits,
+  reachability and the Dev check; m5d the hauling fields and F4, with a CLI demo, the game's haulers a later
+  slice; m5e the Tracy profile, a zone a part, and the side-by-side numbers posted. m6: decision 411's avoidance
+  trial, then PIBT, unchanged in content. Flow fields: set aside, the hauling field on the portal graph being the
+  field the colony needs and crowds m6's. m4 runs beside m5a; m5b needs both.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

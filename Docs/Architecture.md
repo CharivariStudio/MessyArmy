@@ -6493,6 +6493,34 @@ back into C# everywhere.
   its portal's 8 leaves, unmeasured and no help to the short routes either; and over JPSW as the refiner, frozen
   (decision 433), blind to m5b's sub-tile leaves, its jumps leaving any box and its state 15 MB a search. A and B
   stay open for the long routes, judged on m5e's profile.
+- **A footprint is drawn by the artist as a collision shape and reaches the sim as a mask in the data, made by
+  one engine-agnostic function** (decided 2026-11-12, decision 437; it settles the data of decision 435's m4). The
+  artist draws what a trunk or a boulder blocks once, as a collision shape on the element's art; a tool in the
+  engine's editor (Godot's today, in the kit, `addons/loum_godot/`) reads the shape, turns it into polygons in the
+  sim's own square grid, milli-tiles from the element's tile (through `Loum.Presentation.Isometric`, the one
+  conversion there is), and hands them to one function of Loum that knows no engine: polygons in, each a closed
+  ring of whole-number vertices, masks out, a 4×4 mask for each tile the shape touches, placed from the element's
+  tile. A sub-tile is blocked when a polygon covers its centre (125, 375, 625 or 875 milli-tiles each way), by
+  the even-odd rule in whole numbers, a centre on an edge counting as covered, so the same shape gives the same
+  mask on every machine and in every engine; a circle or a capsule is the engine tool's to cut into vertices. A
+  Unity game would write the same few lines round its own colliders and call the same function. The tool writes
+  the masks into the data as the map object's `footprint` trait, committed like any value: the sim, `check`, CI
+  and a save read the data and never an engine, which a headless run doesn't have. A shape and its committed
+  mask that differ are a failure of the presenter's smoke run, naming the element (local, Godot not being on the
+  CI runners); how the tool writes into the data without disturbing what is written by hand is the m4 plan's.
+  Chosen over A, the mask typed by hand in the data (the art and the sim disagree silently, and nobody draws 16
+  bits), and C, the presenter reading the shape and sending it to the sim at run time (no footprint headless, in
+  CI or at load, and the sim depending on its presenter).
+- **A save holds the map's grid** (decided 2026-11-12, decision 438; it answers question 5 of #85, met in m5c,
+  #133, and it makes true what decision 428 presumed). Every tile's terrain is written in the save, and with m4
+  what footprints sit where, so a load builds the map the save was taken on, never the generator's again: an
+  edit in play (m5c's `SetTerrain`) survives a save, a hot reload and a change of generator, and the Mosaic's
+  tables hash (decision 428) is checked against tables built from the saved grid. The checksum covers it and
+  `save dump` prints it. Chosen over B, the save holding the edits only, replayed over the generated map (small,
+  but every save then breaks when the generator changes, and the generator is to be rewritten), and C, nothing
+  (a save after an edit refused under the Mosaic by its hash and loaded wrong, silently, under JPSW). Its own
+  step after m5c, where the terrain lives as sim state being its plan's first question; m5c ships before it with
+  that gap said in its PR: until this step lands, a save taken after an edit doesn't load right.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

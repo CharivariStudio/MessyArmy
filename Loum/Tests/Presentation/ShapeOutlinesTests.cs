@@ -5,8 +5,8 @@ namespace Loum.Tests.Presentation;
 
 /// <summary>
 /// An engine's collision shapes as rings (#143, decision 437): the circle's table, the capsule's halves, the corners,
-/// the node transforms, and a point of the art as a footprint's vertex, so every engine's tool hands
-/// <see cref="Footprints.Of"/> the same vertices.
+/// the node transforms, and a point of the art as a footprint's vertex from the element's origin, so every engine's tool
+/// hands <see cref="Footprints"/> the same vertices.
 /// </summary>
 public sealed class ShapeOutlinesTests
 {
@@ -117,47 +117,64 @@ public sealed class ShapeOutlinesTests
     }
 
     [Fact]
-    public void A_point_of_the_art_is_a_vertex_from_its_tiles_corner()
+    public void A_point_of_the_art_is_a_vertex_from_its_origin()
     {
-        Assert.Equal((500, 500), Projection.ShapeVertex(0, 0)); // the tile's centre
-        Assert.Equal((0, 0), Projection.ShapeVertex(0, -64)); // its top corner
-        Assert.Equal((1000, 0), Projection.ShapeVertex(128, 0)); // its right corner: the sim's x
-        Assert.Equal((375, 375), Projection.ShapeVertex(0, -16)); // sub-tile (1, 1)'s centre
+        // Decision 444: the scene's origin is the point the element stands on, (0, 0).
+        Assert.Equal((0, 0), Projection.ShapeVertex(0, 0));
+        Assert.Equal((-500, -500), Projection.ShapeVertex(0, -64)); // the top corner of the tile it stands at the centre of
+        Assert.Equal((500, -500), Projection.ShapeVertex(128, 0)); // its right corner: the sim's x
+        Assert.Equal((-125, -125), Projection.ShapeVertex(0, -16)); // a quarter tile up the screen
     }
 
     [Fact]
     public void A_vertex_is_the_nearest_whole_milli_tile_not_the_one_below()
     {
-        // A quarter pixel right of the centre is (500.977, 499.023) milli-tiles, exactly: a click's floor would give 500.
-        Assert.Equal((501, 499), Projection.ShapeVertex(0.25, 0));
-        Assert.Equal((499, 501), Projection.ShapeVertex(-0.25, 0));
+        // A quarter pixel right of the origin is (0.977, -0.977) milli-tiles, exactly: a click's floor would give 0.
+        Assert.Equal((1, -1), Projection.ShapeVertex(0.25, 0));
+        Assert.Equal((-1, 1), Projection.ShapeVertex(-0.25, 0));
     }
+
+    // The footprint of `ring`'s vertices standing at a tile's centre, at `n` sub-tiles a side.
+    private static Footprint? AtRest(int n, ScreenPoint[] ring) =>
+        Footprints.Of(
+            n,
+            [
+                [ShapeOutlines.Vertices(Projection, ring)],
+            ],
+            Footprints.TileCentre
+        );
 
     [Fact]
     public void A_trunk_moved_by_one_sub_tile_blocks_the_next_one()
     {
-        // The trunk of Messy's Tree.tscn: a circle of 24 pixels, 16 above its tile's centre, on 256-pixel tiles.
-        Footprint? Trunk(double x, double y) =>
-            Footprints.Of([
-                [ShapeOutlines.Vertices(Projection, ShapeOutlines.Circle(24, Affine.Of(x, y, 0, 1, 1)))],
-            ]);
+        // The trunk of Messy's Tree.tscn: a circle of 24 pixels round its origin, on 256-pixel tiles, five sub-tiles a
+        // side: the centre one.
+        Footprint? Trunk(double x, double y) => AtRest(5, ShapeOutlines.Circle(24, Affine.Of(x, y, 0, 1, 1)));
 
-        // One sub-tile along the sim's x is a quarter tile: 32 pixels right and 16 down.
-        Assert.Equal(new Footprint(new TileOffset(0, 0), TileMasks.Of("....", ".x..", "....", "....")), Trunk(0, -16));
-        Assert.Equal(new Footprint(new TileOffset(0, 0), TileMasks.Of("....", "..x.", "....", "....")), Trunk(32, 0));
+        Assert.Equal(
+            new Footprint(new TileOffset(0, 0), TileMasks.Of(5, ".....", ".....", "..x..", ".....", ".....")),
+            Trunk(0, 0)
+        );
+        // One sub-tile along the sim's x is a fifth of a tile: 25.6 pixels right and 12.8 down.
+        Assert.Equal(
+            new Footprint(new TileOffset(0, 0), TileMasks.Of(5, ".....", ".....", "...x.", ".....", ".....")),
+            Trunk(25.6, 12.8)
+        );
     }
 
     [Fact]
-    public void A_boulders_capsule_turned_a_quarter_blocks_the_four_middle_sub_tiles()
+    public void A_boulders_capsule_turned_a_quarter_blocks_a_cross_of_five_sub_tiles()
     {
         // The stone of Messy's Boulder.tscn: a capsule of radius 20 and height 80, turned by Godot's quarter turn.
         var ring = ShapeOutlines.Capsule(20, 80, Affine.Of(0, 0, 1.5707964f, 1, 1));
 
         Assert.Equal(
-            new Footprint(new TileOffset(0, 0), TileMasks.Of("....", ".xx.", ".xx.", "....")),
-            Footprints.Of([
-                [ShapeOutlines.Vertices(Projection, ring)],
-            ])
+            new Footprint(new TileOffset(0, 0), TileMasks.Of(5, ".....", "..x..", ".xxx.", "..x..", ".....")),
+            AtRest(5, ring)
+        );
+        Assert.Equal(
+            new Footprint(new TileOffset(0, 0), TileMasks.Of(4, "....", ".xx.", ".xx.", "....")),
+            AtRest(4, ring)
         );
     }
 }

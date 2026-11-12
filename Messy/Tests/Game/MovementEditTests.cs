@@ -336,7 +336,7 @@ public sealed class MovementEditTests
         // the start, and the unit crosses beside the tree, never over it. Turned back to rock, it's sealed again.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var (_, _, px, py) = First(MovementTests.Look.On(probe));
-        var tree = new PlacedObject(px + 6, py, 0);
+        var tree = new PlacedObject(MessyMap.Centre(px + 6, py), 0);
         var walled = FootprintTests.With(MovementTests.Grid(64, (x, y) => x == px + 6 && y != py), tree);
         using var sim = MovementTests.New(out var map, map: walled, search: search);
         using var open = MovementTests.New(map: FootprintTests.With(MovementTests.Grid(64), tree), search: search);
@@ -345,7 +345,7 @@ public sealed class MovementEditTests
         var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
         var goal = MessyMap.Centre(x + 12, y);
         var mask = map.Mask(x + 6, y);
-        Assert.NotEqual(0, mask);
+        Assert.NotEqual(0UL, mask);
 
         sim.Send(0, new MoveUnit(unit, goal));
         sim.Step();

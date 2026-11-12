@@ -4,8 +4,9 @@ using Messy.Game;
 namespace Messy.Presenter;
 
 /// <summary>
-/// The map objects the sim placed (#131, decision 437), trunks and boulders: each its scene, from the one table of a
-/// map object's key to its scene (<see cref="ObjectScenes"/>), placed on its tile, read once as the sim made the map. A child
+/// The map objects the sim placed (#131, decisions 437 and 444), trunks and boulders: each its scene, from the one table
+/// of a map object's key to its scene (<see cref="ObjectScenes"/>), placed where it stands, to the milli-tile, and its
+/// placeholder drawn on what it blocks there, read once as the sim made the map. A child
 /// of the units' node, Y-sorted with them, so a unit walking behind a boulder is drawn behind it. Nothing here reaches
 /// the sim.
 /// </summary>
@@ -34,10 +35,10 @@ public sealed partial class ObjectsView : Node2D
         var scenes = Scenes(map.Objects);
         foreach (var at in map.Placed)
         {
-            if (scenes[at.Entry] is not { } scene || map.Objects.Footprint(at.Entry) is not { } footprint)
-                continue; // nothing to draw it with, or nothing it blocks
+            if (scenes[at.Entry] is not { } scene)
+                continue; // nothing to draw it with
             var marker = scene.Instantiate<MapObjectMarker>();
-            marker.Place(view.Projection, (at.X, at.Y), footprint);
+            marker.Place(view.Projection, (at.At.X, at.At.Y), map.Objects.Footprint(at.Entry, at.At));
             AddChild(marker);
             Placed++;
         }

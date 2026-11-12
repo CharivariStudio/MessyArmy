@@ -7,10 +7,10 @@ using Godot;
 namespace Loum.GodotKit.Editor;
 
 /// <summary>
-/// "Write footprints" (#143, decisions 437 and 441): every footprinted element's shapes read from its scene
+/// "Write footprints" (#143, decisions 437, 441 and 444): every footprinted element's shapes read from its scene
 /// (<see cref="FootprintShapes"/>) and handed, as plain vertices, to the game's program, whose <c>footprints</c>
-/// command (Loum's <c>FootprintCommand</c>) makes each footprint and rewrites the data folder's
-/// <c>Generated/footprints.yaml</c> whole. Run from the
+/// command (Loum's <c>FootprintCommand</c>) writes each element's shapes, with the rows they block at a tile's centre
+/// at the data's sub-tiles, and rewrites the data folder's <c>Generated/footprints.yaml</c> whole. Run from the
 /// editor's menu and button (<see cref="LoumEditorPlugin"/>) and headless (<see cref="EditorToolRunner"/>), never by
 /// itself: not on Play, not on save. All or nothing: a shape it can't read writes nothing.
 /// </summary>

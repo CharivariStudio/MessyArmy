@@ -542,9 +542,9 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             return $"{Ns}Field.Amount<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Amount")}, {Get()})";
         }
-        // Decision 437: a footprint's tile, `[x, y]`, and its masks, rows of sub-tiles; no unit, their bounds their own.
+        // Decisions 437 and 444: a footprint's tile, `[x, y]`, its rows of sub-tiles and its shapes; no unit, their bounds their own.
         if (
-            type is INamedTypeSymbol { Name: "TileOffset" or "TileMasks" } tiles
+            type is INamedTypeSymbol { Name: "TileOffset" or "TileRows" or "Shapes" } tiles
             && tiles.ContainingNamespace.ToDisplayString() == "Loum.Values"
         )
         {

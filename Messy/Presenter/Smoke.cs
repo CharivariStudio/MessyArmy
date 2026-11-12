@@ -414,27 +414,39 @@ public sealed partial class Smoke : Node
     }
 #endif
 
-    // The map's objects (#131, decision 437): a scene each that blocks something, at least one on the seed's map;
-    // and in a dev build, F2 hatching each sub-tile their footprints block, then hidden again.
+    // The map's objects (#131, decisions 437 and 444): a scene each, at least one on the seed's map, each drawn where it
+    // stands; and in a dev build, F2 hatching each sub-tile their shapes block there, N a tile, then hidden again.
     private async Task<bool> Footprinted()
     {
         var map = GetNode<MessySimHost>(Host).Map;
-        var expected = 0;
-        foreach (var at in map.Placed)
-            expected += map.Objects.Footprint(at.Entry) is null ? 0 : 1;
-        var placed = GetNode<ObjectsView>(Objects).Placed;
-        GD.Print($"smoke: {placed} map objects drawn of the map's {map.Placed.Length}");
-        if (placed == 0 || placed != expected)
+        var objects = GetNode<ObjectsView>(Objects);
+        var placed = objects.Placed;
+        GD.Print(
+            $"smoke: {placed} map objects drawn of the map's {map.Placed.Length}, {map.SubTiles} sub-tiles a tile"
+        );
+        if (placed == 0 || placed != map.Placed.Length)
         {
-            GD.PrintErr($"smoke: {placed} map objects drawn where the map places {expected} that block something");
+            GD.PrintErr($"smoke: {placed} map objects drawn where the map places {map.Placed.Length}");
             return false;
+        }
+        // Each drawn at its exact point, through the projection: the n-th child the n-th placed.
+        var projection = GetNode<MapView>(Map).Projection;
+        for (var i = 0; i < map.Placed.Length; i++)
+        {
+            var at = map.Placed[i].At;
+            var drawn = objects.GetChild<MapObjectMarker>(i).Position;
+            if (drawn != projection.MilliTilesToScreen(at.X, at.Y).ToVector2())
+            {
+                GD.PrintErr($"smoke: the map object standing at {at} is drawn at {drawn}, not at its point");
+                return false;
+            }
         }
 #if LOUM_NAMES
         var blocked = 0;
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
-                blocked += System.Numerics.BitOperations.PopCount((uint)map.Mask(x, y));
+                blocked += System.Numerics.BitOperations.PopCount(map.Mask(x, y));
         }
         var costs = GetNode<CostsView>(Costs);
         Press(Key.F2);
@@ -451,10 +463,10 @@ public sealed partial class Smoke : Node
         return true;
     }
 
-    // Each map object's footprint in the data against its scene's collision shapes, read as Loum's editor tool reads
-    // them and made by the same function (#143, decision 437): a shape moved since the tool last wrote leaves the data
-    // stale, which fails naming the element. Only an editor's build (TOOLS) has the tool; CI, without Godot, checks the
-    // masks' form through `check` only.
+    // Each map object's shapes in the data against its scene's collision shapes, read as Loum's editor tool reads them
+    // (#143, decision 444): a shape moved since the tool last wrote leaves the data stale, which fails naming the
+    // element. Only an editor's build (TOOLS) has the tool; CI, without Godot, checks through `check` that the rows are
+    // what the data's shapes give.
     private static bool Current(MessyObjects objects)
     {
 #if TOOLS
@@ -470,15 +482,18 @@ public sealed partial class Smoke : Node
                 GD.Print($"smoke: {element} has no shape in {scene}: its footprint is the data's, unchecked");
                 continue;
             }
-            var drawn = Loum.Presentation.Footprints.Of(shapes); // Messy.Content has its handles of the same name
-            var written = objects.Footprint(objects.Place(entry));
-            if (drawn == written)
+            var drawn = new Shapes(shapes);
+            var place = objects.Place(entry);
+            if (drawn.Equals(objects.Shapes(place)))
             {
-                GD.Print($"smoke: {element}'s footprint is what its shapes block");
+                GD.Print(
+                    $"smoke: {element}'s shapes are its scene's, blocking {Rows(objects.Footprint(place))} at a tile's centre"
+                );
                 continue;
             }
+            var made = Loum.Values.Footprints.Of(objects.SubTiles, drawn, Loum.Values.Footprints.TileCentre); // Messy.Content has its handles of the same name
             GD.PrintErr(
-                $"smoke: {element}'s footprint in the data, {Rows(written)}, isn't what its shapes in {scene} block, {Rows(drawn)}: press Write footprints (Project > Tools) and commit the data"
+                $"smoke: {element}'s shapes in the data, blocking {Rows(objects.Footprint(place))} at a tile's centre, aren't its shapes in {scene}, blocking {Rows(made)}: press Write footprints (Project > Tools) and commit the data"
             );
             current = false;
         }

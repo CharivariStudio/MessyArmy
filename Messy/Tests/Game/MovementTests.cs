@@ -1515,7 +1515,7 @@ public sealed class MovementTests
     private const string Still = """
         sim: { ticks_per_second: 20 }
         start: { factions: 1 }
-        map: { size: 8 }
+        map: { size: 8, sub_tiles: 5 }
         terrains:
           types:
             grass: { cost: { walk: 1 } }
@@ -1528,8 +1528,8 @@ public sealed class MovementTests
             boulder: { traits: {} }
         footprints:
           types:
-            tree: { rows: [ "....", ".x..", "....", "...." ] }
-            boulder: { rows: [ "....", ".xx.", ".xx.", "...." ] }
+            tree: { shapes: [ [ [ [-150, 0], [0, -150], [150, 0], [0, 150] ] ] ], rows: [ ".....", ".....", "..x..", ".....", "....." ] }
+            boulder: { shapes: [ [ [ [-250, -250], [250, -250], [250, 250], [-250, 250] ] ] ], rows: [ ".....", ".xxx.", ".xxx.", ".xxx.", "....." ] }
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1, sitter: 1 }, traits: {} } } }
         units:
@@ -1582,7 +1582,7 @@ public sealed class MovementTests
     private const string TwoKinds = """
         sim: { ticks_per_second: 20 }
         start: { factions: 1 }
-        map: { size: 8 }
+        map: { size: 8, sub_tiles: 5 }
         terrains:
           types:
             grass: { cost: { walk: 1 } }
@@ -1753,7 +1753,13 @@ public sealed class MovementTests
     {
         // About 35 bytes a tile for each kind of movement in use, and 60 more a thread: 2,048 a side is about
         // 380 MB a kind at one thread.
-        var load = LoadText(Still.Replace("map: { size: 8 }", $"map: {{ size: {size} }}", StringComparison.Ordinal));
+        var load = LoadText(
+            Still.Replace(
+                "map: { size: 8, sub_tiles: 5 }",
+                $"map: {{ size: {size}, sub_tiles: 5 }}",
+                StringComparison.Ordinal
+            )
+        );
 
         Assert.Equal(fits, load.Data is not null);
         Assert.Equal(
@@ -1872,64 +1878,53 @@ public sealed class MovementTests
     }
 
     private static readonly Position ExpectedGoal = new(4_500, 5_500);
-    private const int ExpectedTicks = 422;
+    private const int ExpectedTicks = 419;
 
     // The route's turns the walk pulled straight to, across terrain changing tile by tile: a line replaces a turn
     // or two where it costs no more.
     private static readonly (int X, int Y)[] ExpectedWaypoints =
     [
-        (32, 31),
         (31, 31),
         (31, 30),
-        (30, 28),
-        (30, 22),
+        (29, 27),
         (28, 21),
         (28, 19),
         (27, 18),
-        (26, 18),
-        (23, 16),
+        (22, 17),
+        (21, 15),
+        (19, 15),
+        (19, 16),
         (17, 16),
-        (12, 12),
-        (12, 10),
+        (10, 11),
         (10, 10),
-        (9, 9),
-        (7, 6),
-        (5, 5),
+        (7, 10),
+        (6, 9),
+        (5, 9),
         (4, 5),
     ];
 
     // The same unit's under the Mosaic (decision 434): its route through the pieces' portals, pulled as it goes.
-    private const int MosaicTicks = 476;
+    private const int MosaicTicks = 424;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
-        (33, 33),
-        (32, 33),
-        (31, 32),
+        (33, 30),
+        (33, 29),
         (31, 29),
         (29, 27),
-        (30, 26),
-        (30, 22),
-        (28, 21),
+        (28, 22),
         (28, 19),
         (27, 18),
-        (26, 18),
-        (24, 16),
-        (20, 16),
-        (19, 17),
-        (19, 18),
-        (18, 18),
-        (17, 19),
-        (15, 17),
-        (16, 16),
-        (15, 14),
-        (14, 14),
-        (12, 12),
-        (12, 10),
+        (22, 17),
+        (21, 15),
+        (19, 15),
+        (19, 16),
+        (17, 16),
+        (10, 11),
         (10, 10),
         (9, 9),
         (8, 7),
-        (8, 5),
+        (8, 6),
         (4, 5),
     ];
 
@@ -1941,15 +1936,17 @@ public sealed class MovementTests
         return sim;
     }
 
+    // Near each corner of seed 1's map, each reached from the start: the bottom right corner's own tiles are walled in
+    // by the trees and boulders the seed places, each standing anywhere on its tile since decision 444.
     private static readonly Position[] Corners =
     [
         new(1_500, 1_500),
         new(62_500, 1_500),
-        new(62_500, 62_500),
+        new(58_500, 62_500),
         new(1_500, 62_500),
     ];
 
-    // Each unit sent to a corner of a 64-tile map, by its place among `ids`, `turn` turning which.
+    // Each unit sent near a corner of a 64-tile map, by its place among `ids`, `turn` turning which.
     internal static void Send(Sim sim, List<SimId> ids, int turn)
     {
         for (var i = 0; i < ids.Count; i++)

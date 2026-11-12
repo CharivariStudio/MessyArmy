@@ -6,25 +6,31 @@ using Loum.Values;
 namespace Loum.Tests.Presentation;
 
 /// <summary>
-/// <c>footprints</c> (#143, decisions 437 and 441): an editor tool's shapes, plain vertices as a Unity tool would write
-/// them, made into footprints and written whole into the data folder's generated file, never into a file a person
-/// writes; nothing written when one can't be made.
+/// <c>footprints</c> (#143, decisions 437, 441, 444 and 445): an editor tool's shapes, plain vertices as a Unity tool
+/// would write them, written whole into the data folder's generated file with the rows they block at a tile's centre at
+/// the data's sub-tiles, never into a file a person writes; nothing written when one can't be made.
 /// </summary>
 public sealed class FootprintCommandTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("loum-footprints-").FullName;
 
+    // Each in milli-tiles from the element's origin, standing at a tile's centre, four sub-tiles a side.
     // A square round sub-tile (1, 1)'s centre, (375, 375): one sub-tile, as a trunk.
-    private const string Trunk = "[[[[300, 300], [450, 300], [450, 450], [300, 450]]]]";
+    private const string Trunk = "[[[[-200, -200], [-50, -200], [-50, -50], [-200, -50]]]]";
 
     // A square round the four middle sub-tiles' centres, as a boulder.
-    private const string Boulder = "[[[[300, 300], [700, 300], [700, 700], [300, 700]]]]";
+    private const string Boulder = "[[[[-200, -200], [200, -200], [200, 200], [-200, 200]]]]";
 
     // Three tiles wide and two tall, from the tile before along x.
-    private const string Wide = "[[[[-600, 300], [1450, 300], [1450, 1450], [-600, 1450]]]]";
+    private const string Wide = "[[[[-1100, -200], [950, -200], [950, 950], [-1100, 950]]]]";
+
+    // The shapes as the file writes them, a ring a line.
+    private const string TrunkLine = "        - - [[-200, -200], [-50, -200], [-50, -50], [-200, -50]]\n";
+    private const string BoulderLine = "        - - [[-200, -200], [200, -200], [200, 200], [-200, 200]]\n";
 
     private const string Data = """
         sim: { ticks_per_second: 20 }
+        rules: { sub_tiles: 4 }
         critters:
           types:
             rock: {}
@@ -63,6 +69,7 @@ public sealed class FootprintCommandTests : IDisposable
             LoumGame.Definition,
             "critters",
             "footprints",
+            ("rules", "sub_tiles"),
             new StringReader(json),
             output,
             stale,
@@ -94,6 +101,8 @@ public sealed class FootprintCommandTests : IDisposable
                 footprints:
                   types:
                     bush:
+                      shapes:
+                        - - [[-1100, -200], [950, -200], [950, 950], [-1100, 950]]
                       from: [-1, 0]
                       rows:
                         - "............"
@@ -105,8 +114,12 @@ public sealed class FootprintCommandTests : IDisposable
                         - "............"
                         - "............"
                     rock:
+                      shapes:
+                        - - [[-200, -200], [-50, -200], [-50, -50], [-200, -50]]
                       rows: [ "....", ".x..", "....", "...." ]
                     stump:
+                      shapes:
+                        - - [[-200, -200], [200, -200], [200, 200], [-200, 200]]
                       rows: [ "....", ".xx.", ".xx.", "...." ]
 
                 """,
@@ -136,7 +149,15 @@ public sealed class FootprintCommandTests : IDisposable
         Assert.Equal(new TileOffset(-1, 0), bush.From);
         var rock = load.Data.Entry(load.Data.Find<FootprintEntry>("rock"));
         Assert.Null(rock.From);
-        Assert.Equal(TileMasks.Of("....", ".x..", "....", "...."), rock.Rows);
+        Assert.Equal(TileRows.Of("....", ".x..", "....", "...."), rock.Rows);
+        Assert.Equal(
+            new Shapes([
+                [
+                    [(-200, -200), (-50, -200), (-50, -50), (-200, -50)],
+                ],
+            ]),
+            rock.Shapes
+        );
     }
 
     [Fact]
@@ -168,12 +189,12 @@ public sealed class FootprintCommandTests : IDisposable
 
         var text = File.ReadAllText(Generated);
         Assert.Contains(
-            "    bush:\n      rows: [ \"....\", \".xx.\", \".xx.\", \"....\" ]",
+            "    bush:\n      shapes:\n" + BoulderLine + "      rows: [ \"....\", \".xx.\", \".xx.\", \"....\" ]",
             text,
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "    rock:\n      rows: [ \"....\", \".xx.\", \".xx.\", \"....\" ]",
+            "    rock:\n      shapes:\n" + BoulderLine + "      rows: [ \"....\", \".xx.\", \".xx.\", \"....\" ]",
             text,
             StringComparison.Ordinal
         );
@@ -188,7 +209,7 @@ public sealed class FootprintCommandTests : IDisposable
         File.WriteAllText(
             Generated,
             whole.Replace(
-                "    rock:\n      rows: [ \"....\", \".x..\", \"....\", \"....\" ]\n",
+                "    rock:\n      shapes:\n" + TrunkLine + "      rows: [ \"....\", \".x..\", \"....\", \"....\" ]\n",
                 "",
                 StringComparison.Ordinal
             )
@@ -226,7 +247,7 @@ public sealed class FootprintCommandTests : IDisposable
     [Fact]
     public void Shapes_covering_no_centre_are_refused()
     {
-        var (exit, output) = Run(Element("critters.rock", "[[[[0, 0], [100, 0], [100, 100]]]]"));
+        var (exit, output) = Run(Element("critters.rock", "[[[[-500, -500], [-400, -500], [-400, -400]]]]"));
 
         Assert.Equal(1, exit);
         Assert.Contains("critters.rock: its shapes cover no sub-tile's centre", output, StringComparison.Ordinal);
@@ -310,6 +331,7 @@ public sealed class FootprintCommandTests : IDisposable
             LoumGame.Definition,
             "critters",
             "critters",
+            ("rules", "sub_tiles"),
             new StringReader("{}"),
             output,
             stale: false,
@@ -476,6 +498,7 @@ public sealed class FootprintCommandTests : IDisposable
             LoumGame.Definition,
             "critters",
             "footprints",
+            ("rules", "sub_tiles"),
             new StringReader($$"""{ "elements": [ {{Element("critters.rock", Trunk)}} ] }"""),
             output
         );
@@ -496,7 +519,7 @@ public sealed class FootprintCommandTests : IDisposable
 
         Assert.Equal(1, exit);
         Assert.Contains(
-            "`footprints.stump` is written at data.yaml:9, outside `Generated/footprints.yaml`",
+            "`footprints.stump` is written at data.yaml:10, outside `Generated/footprints.yaml`",
             output,
             StringComparison.Ordinal
         );
@@ -544,7 +567,7 @@ public sealed class FootprintCommandTests : IDisposable
     public void Another_section_in_the_generated_file_is_refused_not_lost() =>
         RefusedWith(
             static text => text + "map_objects:\n  types:\n    hand: {}\n",
-            "`map_objects:` is written at Generated/footprints.yaml:8"
+            "`map_objects:` is written at Generated/footprints.yaml:10"
         );
 
     [Fact]
@@ -640,5 +663,168 @@ public sealed class FootprintCommandTests : IDisposable
         {
             File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+    }
+
+    [Theory]
+    [InlineData(2, "[ \"..\", \".x\" ]")]
+    [InlineData(4, "[ \"....\", \".xx.\", \".xx.\", \"....\" ]")]
+    [InlineData(5, "[ \".....\", \".xxx.\", \".xxx.\", \".xxx.\", \".....\" ]")]
+    [InlineData(
+        8,
+        "[ \"........\", \"........\", \"..xxxx..\", \"..xxxx..\", \"..xxxx..\", \"..xxxx..\", \"........\", \"........\" ]"
+    )]
+    public void The_rows_are_written_at_the_datas_sub_tiles(int n, string rows)
+    {
+        // The boulder's square holds centres within 200 of a tile's centre; at two a side, (750, 750) only on its corner.
+        File.WriteAllText(
+            Path.Combine(_folder, "data.yaml"),
+            Data.Replace("sub_tiles: 4", $"sub_tiles: {n}", StringComparison.Ordinal)
+        );
+        var boulder = n == 2 ? "[[[[-200, -200], [250, -200], [250, 250], [-200, 250]]]]" : Boulder;
+
+        var (exit, output) = Run(Element("critters.stump", boulder));
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("      rows: " + rows, File.ReadAllText(Generated), StringComparison.Ordinal);
+        var load = GameData.LoadFolder(_folder, LoumGame.Definition, Path.GetTempPath());
+        Assert.True(load.Data is not null, string.Join("\n", load.Diagnostics));
+        var stump = load.Data.Entry(load.Data.Find<FootprintEntry>("stump"));
+        Assert.Equal(TileRows.Of(Footprints.Of(n, stump.Shapes, Footprints.TileCentre)!.Masks), stump.Rows); // !: it blocks
+    }
+
+    [Fact]
+    public void A_change_of_sub_tiles_writes_the_rows_of_every_footprint_again()
+    {
+        Assert.Equal(0, Run($"{Element("critters.rock", Trunk)}, {Element("critters.stump", Boulder)}").Exit);
+        File.WriteAllText(
+            Path.Combine(_folder, "data.yaml"),
+            Data.Replace("sub_tiles: 4", "sub_tiles: 5", StringComparison.Ordinal)
+        );
+
+        var (exit, output) = Run(Element("critters.stump", Boulder));
+
+        Assert.Equal(0, exit);
+        Assert.Contains("critters.stump: 1×1 tile(s) from [0, 0], written", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "critters.rock: kept, its rows made again at 5 sub-tiles a tile, written",
+            output,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "1 element(s): 1 written, 0 unchanged, 1 kept made again; `Generated/footprints.yaml` rewritten.",
+            output,
+            StringComparison.Ordinal
+        );
+        var text = File.ReadAllText(Generated);
+        Assert.Contains(
+            "    rock:\n      shapes:\n"
+                + TrunkLine
+                + "      rows: [ \".....\", \".x...\", \".....\", \".....\", \".....\" ]",
+            text,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_footprint_given_and_refused_is_said_once()
+    {
+        Assert.Equal(0, Run(Element("critters.rock", Trunk)).Exit);
+
+        var (exit, output) = Run(Element("critters.rock", "[[[[-500, -500], [-400, -500], [-400, -400]]]]"));
+
+        Assert.Equal(1, exit);
+        Assert.Single(output.Split('\n'), static line => line.StartsWith("critters.rock:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_kept_footprint_its_shapes_cover_nothing_of_at_the_new_sub_tiles_is_refused()
+    {
+        // The trunk holds (375, 375) at four a side; at two the nearest centre is (250, 250), outside it.
+        Assert.Equal(0, Run(Element("critters.rock", Trunk)).Exit);
+        File.WriteAllText(
+            Path.Combine(_folder, "data.yaml"),
+            Data.Replace("sub_tiles: 4", "sub_tiles: 2", StringComparison.Ordinal)
+        );
+        var before = File.ReadAllText(Generated);
+
+        var (exit, output) = Run(Element("critters.stump", Boulder));
+
+        Assert.Equal(1, exit);
+        Assert.Contains(
+            "critters.rock: kept, its shapes cover no sub-tile's centre at 2 sub-tiles a tile",
+            output,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(before, File.ReadAllText(Generated));
+    }
+
+    [Theory]
+    [InlineData("", "The data's `rules:` doesn't say `sub_tiles`")]
+    [InlineData("rules: { sub_tiles: 3 }", "`rules.sub_tiles` is `3`, at data.yaml:")]
+    [InlineData("rules: { sub_tiles: many }", "`rules.sub_tiles` is `many`, at data.yaml:")]
+    public void Data_that_sets_no_sub_tiles_allowed_is_refused(string rules, string said)
+    {
+        File.WriteAllText(
+            Path.Combine(_folder, "data.yaml"),
+            Data.Replace("rules: { sub_tiles: 4 }", rules, StringComparison.Ordinal)
+        );
+
+        var (exit, output) = Run(Element("critters.rock", Trunk));
+
+        Assert.Equal(1, exit);
+        Assert.Contains(said, output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Generated));
+    }
+
+    [Fact]
+    public void A_footprint_written_before_shapes_were_kept_is_written_again_when_given_and_refused_when_not()
+    {
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(Generated)!);
+        const string Old = "footprints:\n  types:\n    rock: { rows: [ \"....\", \".x..\", \"....\", \"....\" ] }\n";
+        File.WriteAllText(Generated, Old);
+
+        var (exit, output) = Run(Element("critters.stump", Boulder));
+
+        Assert.Equal(1, exit);
+        Assert.Contains(
+            "critters.rock: kept, refused: it was written before the file kept shapes (decision 444)",
+            output,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(Old, File.ReadAllText(Generated));
+
+        (exit, output) = Run($"{Element("critters.stump", Boulder)}, {Element("critters.rock", Trunk)}");
+
+        Assert.Equal(0, exit);
+        Assert.Contains("critters.rock: 1×1 tile(s) from [0, 0], written", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "    rock:\n      shapes:\n" + TrunkLine,
+            File.ReadAllText(Generated),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_shape_with_a_hole_and_two_shapes_are_written_a_ring_a_line_and_read_back()
+    {
+        const string Holed =
+            "[[[[-400, -400], [400, -400], [400, 400], [-400, 400]], [[-100, -100], [100, -100], [100, 100], [-100, 100]]], [], [[[-50, -50], [50, -50], [0, 50]]]]";
+
+        Assert.Equal(0, Run(Element("critters.stump", Holed)).Exit);
+        var text = File.ReadAllText(Generated);
+        Assert.Contains(
+            "      shapes:\n"
+                + "        - - [[-400, -400], [400, -400], [400, 400], [-400, 400]]\n"
+                + "          - [[-100, -100], [100, -100], [100, 100], [-100, 100]]\n"
+                + "        - []\n"
+                + "        - - [[-50, -50], [50, -50], [0, 50]]\n",
+            text,
+            StringComparison.Ordinal
+        );
+
+        var (exit, output) = Run(Element("critters.stump", Holed));
+
+        Assert.Equal(0, exit);
+        Assert.Contains("critters.stump: unchanged", output, StringComparison.Ordinal);
     }
 }

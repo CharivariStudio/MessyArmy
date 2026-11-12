@@ -85,7 +85,7 @@ public sealed partial class CostsView : Node2D
                 if (cost == 0)
                 {
                     Hatched(x, y);
-                    Masked(x, y, map.Mask(x, y));
+                    Masked(x, y, map.SubTiles, map.Mask(x, y));
                     continue;
                 }
                 // The cheapest a light veil, the dearest nearly black: a shade the costs' range spreads over.
@@ -117,23 +117,24 @@ public sealed partial class CostsView : Node2D
     /// <summary>How many blocked sub-tiles it hatched when last drawn: what the smoke run counts.</summary>
     public int Masks { get; private set; }
 
-    // The sub-tiles of tile (x, y) its mask blocks: each darker, with a stroke across it, level on screen.
-    private void Masked(int x, int y, int mask)
+    // The sub-tiles of tile (x, y), `n` a side (decision 445), its mask blocks: each darker, with a stroke across it,
+    // level on screen.
+    private void Masked(int x, int y, int n, ulong mask)
     {
-        const double Sub = 1.0 / TileMasks.SubTiles;
-        for (var sy = 0; sy < TileMasks.SubTiles; sy++)
+        var sub = 1.0 / n;
+        for (var sy = 0; sy < n; sy++)
         {
-            for (var sx = 0; sx < TileMasks.SubTiles; sx++)
+            for (var sx = 0; sx < n; sx++)
             {
-                if ((mask & TileMasks.Bit(sx, sy)) == 0)
+                if ((mask & TileMasks.Bit(n, sx, sy)) == 0)
                     continue;
-                double left = x + (sx * Sub),
-                    top = y + (sy * Sub);
+                double left = x + (sx * sub),
+                    top = y + (sy * sub);
                 DrawColoredPolygon(
-                    [Point(left, top), Point(left + Sub, top), Point(left + Sub, top + Sub), Point(left, top + Sub)],
+                    [Point(left, top), Point(left + sub, top), Point(left + sub, top + sub), Point(left, top + sub)],
                     new Color(Hatch, 0.8f)
                 );
-                DrawLine(Point(left, top + Sub), Point(left + Sub, top), Text, -1);
+                DrawLine(Point(left, top + sub), Point(left + sub, top), Text, -1);
                 Masks++;
             }
         }

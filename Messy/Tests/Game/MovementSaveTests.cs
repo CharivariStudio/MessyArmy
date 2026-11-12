@@ -1194,7 +1194,7 @@ public sealed class MovementSaveTests
     private const string Runner = """
         sim: { ticks_per_second: 20 }
         start: { factions: 1 }
-        map: { size: 64 }
+        map: { size: 64, sub_tiles: 5 }
         terrains:
           types:
             grass: { cost: { walk: 1 } }

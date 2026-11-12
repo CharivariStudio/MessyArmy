@@ -9,8 +9,8 @@ namespace Loum.GodotKit.Editor;
 /// <c>StaticBody2D</c> nodes, read as the sim's grid takes them. Godot's whole part of the footprint: each shape's size
 /// and its nodes' transforms read here, the rings cut by <see cref="ShapeOutlines"/> and turned into milli-tiles by
 /// <see cref="Isometric.ShapeVertex"/>, both Loum's, so a Unity tool reading its own colliders gives the same vertices.
-/// The scene is drawn with its origin at the centre of the element's tile. A shape each of the list
-/// <see cref="Footprints.Of"/> takes (decision 439): a <c>CollisionPolygon2D</c>'s polygon as one ring, concave or
+/// The scene is drawn round its origin, the point the element stands on (decision 444). A shape each of the list
+/// <see cref="Loum.Values.Shapes"/> holds (decision 439): a <c>CollisionPolygon2D</c>'s polygon as one ring, concave or
 /// not; a <c>RectangleShape2D</c>'s four corners; a <c>CircleShape2D</c> or a <c>CapsuleShape2D</c> cut into
 /// <see cref="ShapeOutlines.CurveVertices"/> vertices; a <c>ConvexPolygonShape2D</c>'s points. A disabled shape is
 /// left out. The editor tool and the smoke run's staleness check both read them here.
@@ -19,7 +19,7 @@ internal static class FootprintShapes
 {
     /// <summary>
     /// The shapes of <paramref name="scene"/>'s static bodies, in the order of its nodes, each one ring of whole
-    /// milli-tiles from the corner of the element's tile: empty when it has none.
+    /// milli-tiles from the element's origin: empty when it has none.
     /// </summary>
     /// <exception cref="InvalidOperationException">A body holds a shape no ring describes (a segment, a line), a shape lies under a node Godot places apart, or the root is turned, scaled or skewed: it says which.</exception>
     public static (int X, int Y)[][][] Read(PackedScene scene, Isometric projection)

@@ -11,6 +11,7 @@ if (args is ["footprints", .. var shapes])
         Messy.Game.LoumGame.Definition,
         "map_objects",
         "footprints",
+        ("map", "sub_tiles"),
         Console.In,
         Console.Out
     );

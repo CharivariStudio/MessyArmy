@@ -195,20 +195,23 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   key to its tile: grass and dirt the first tile of the user's sheets, water and rock flat
   diamonds until their art comes. A `SetTerrain` command edits the map in play (decision 432): the map view
   draws the changed cells again, and the debug overlays follow (`MessyMap.Edits`). Trees and boulders the sim
-  placed (#131, decision 437) are each
-  their scene, by key (`ObjectScenes.cs`, the one table, `Art/Objects/`), flat diamonds on the
-  sub-tiles their footprint blocks until their art comes, Y-sorted with the units. A scene is drawn
-  round its tile's centre, and the collision shapes of its `StaticBody2D` are its footprint: the kit's
+  placed (#131, decisions 437 and 444), each standing anywhere to the milli-tile, are each
+  their scene, by key (`ObjectScenes.cs`, the one table, `Art/Objects/`), drawn at that point and Y-sorted
+  by it with the units, flat diamonds on the sub-tiles their shapes block there until their art comes,
+  a tile cut into the data's `map: { sub_tiles: 5 }` a side (decision 445: 2, 4, 5 or 8). A scene is drawn
+  round its origin, the point it stands on, and the collision shapes of its `StaticBody2D` are its footprint: the kit's
   editor tool, **Project > Tools > Write footprints** (#143, decision 437, `addons/loum_godot/Editor/`,
   enabled in `project.godot`, which names Messy's side, `MessyEditorGame.cs`, under
   `loum/editor/game`), reads them, converts them through `Isometric.ShapeVertex` and hands the
   vertices to `Messy/Cli footprints <data folder> -` (Loum's `FootprintCommand`, published
   self-contained in `artifacts/server/<platform>/` by any build of the Godot project, the platform
   named in `artifacts/server/platform.txt`), which rewrites `Messy/Data/Generated/footprints.yaml`
-  whole, the `footprints:` section keyed by map object (decision 441), never `GD.yaml`; never on Play
-  or on save. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  whole, the `footprints:` section keyed by map object (decision 441), each entry its shapes and the
+  rows they block at a tile's centre (decision 444, `check` refusing rows that aren't what the shapes
+  give; the sim masks with `Loum.Values.Footprints.Of`), never `GD.yaml`; never on Play
+  or on save; after a change of `sub_tiles`, run it again. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
   -- footprints` (exit 0 when done). The smoke run fails naming the object when a scene's shapes and
-  its committed mask differ. How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
+  its committed shapes differ. How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
   foot, with a marker of the way it faces (one of 8); left click selects the unit whose disc is
   under the pointer, the front one where two overlap, right click sends it there (`MoveUnit`);
   middle drag or the arrow keys pan, kept on the map's diamond, the wheel zooms at the pointer. Dev

@@ -1,10 +1,10 @@
 namespace Loum.Presentation;
 
 /// <summary>
-/// An engine's collision shapes as rings of points (decision 437): what an editor tool hands <see cref="Footprints"/>
+/// An engine's collision shapes as rings of points (decision 437): what an editor tool hands <see cref="Loum.Values.Footprints"/>
 /// after <see cref="Isometric.ShapeVertex"/>. It knows no engine: a tool reads each shape's size and its node's
 /// transform from its own engine and asks for the ring here, so every engine's tool cuts a circle the same way. Points
-/// are in a presenter's pixels round the element's own point (its tile's centre), x right and y down. Only
+/// are in a presenter's pixels round the element's origin, the point it stands on (decision 444), x right and y down. Only
 /// <c>+</c>, <c>−</c>, <c>×</c> and <c>÷</c> of doubles, from literal constants, so the same shape gives the same
 /// points on every machine: a circle's vertices come from a table, never from <see cref="Math.Cos"/>.
 /// </summary>
@@ -66,7 +66,7 @@ public static class ShapeOutlines
         return ring;
     }
 
-    /// <summary>A ring of points as a footprint's ring (<see cref="Footprints.Of"/>): each its <see cref="Isometric.ShapeVertex"/>.</summary>
+    /// <summary>A ring of points as a footprint's ring (<see cref="Loum.Values.Footprints"/>): each its <see cref="Isometric.ShapeVertex"/>.</summary>
     public static (int X, int Y)[] Vertices(Isometric projection, ReadOnlySpan<ScreenPoint> ring)
     {
         ArgumentNullException.ThrowIfNull(projection);

@@ -132,6 +132,16 @@ public partial struct TerrainEntry
                 $"`terrains:` lists {terrains.Moves.Count} kinds of movement in its costs ({string.Join(", ", terrains.Moves)}): a map holds routes for at most {Map.MaxKinds}."
             );
         }
+        // Decision 445, said here as `map:` is a one-block section, which has no check yet: a sub-tile a whole number
+        // of milli-tiles, a tile's mask within 64 bits. Its reader holds it from 2 to 8.
+        var subTiles = check.Data.Settings<MapSettings>().SubTiles;
+        if (subTiles != 0 && !TileMasks.IsSide(subTiles))
+        {
+            check.Error(
+                nameof(Cost),
+                $"`map.sub_tiles` is {subTiles}: a tile is cut into {TileMasks.SidesSaid} sub-tiles a side (decision 445), so a sub-tile is a whole number of milli-tiles and a tile's mask fits 64 bits. Write one of those."
+            );
+        }
         foreach (var (key, _) in MessyMap.Shares)
         {
             if (terrains.Place(key) < 0)
@@ -186,22 +196,29 @@ public partial struct MapObjectEntry
 }
 
 /// <summary>
-/// What a map object blocks (<c>footprints:</c>, decision 441), keyed by the map object's id: the sub-tiles of the
-/// tiles its shape touches, a 4×4 mask a tile, written as rows of sub-tiles. Generated whole by the engine's editor
-/// tool from the artist's collision shape into <c>Generated/footprints.yaml</c> (<c>Loum.Presentation.Footprints</c>,
-/// decision 437): never typed by hand.
+/// What a map object blocks (<c>footprints:</c>, decisions 441 and 444), keyed by the map object's id: its shapes, rings
+/// of whole milli-tiles from its origin, the point it stands on, which the map moves to wherever it stands; and beside
+/// them, for a readable diff, the rows of sub-tiles they block standing at a tile's centre, a tile cut into the map's
+/// <c>sub_tiles</c> a side. Generated whole by the engine's editor tool from the artist's collision shapes into
+/// <c>Generated/footprints.yaml</c> (<c>Loum.Values.Footprints</c>, decision 437): never typed by hand.
 /// </summary>
 [SectionData("footprints")]
 public partial struct FootprintEntry
 {
-    /// <summary>The tile its rows start from, from the map object's own; <c>[0, 0]</c>, its own, when not written.</summary>
+    /// <summary>
+    /// Its shapes, each a list of rings, each a list of <c>[x, y]</c>, whole milli-tiles from the map object's origin:
+    /// a sub-tile is blocked where one covers its centre.
+    /// </summary>
+    public Shapes Shapes;
+
+    /// <summary>The tile its rows start from, from the one it stands at the centre of; <c>[0, 0]</c>, that one, when not written.</summary>
     public TileOffset? From;
 
     /// <summary>
-    /// The sub-tiles it blocks, row by row from the lowest y, four a tile along a row and four rows a tile, each
-    /// <c>x</c> blocked or <c>.</c> free.
+    /// The sub-tiles its shapes block standing at a tile's centre, row by row from the lowest y, the map's
+    /// <c>sub_tiles</c> a tile along a row and as many rows a tile, each <c>x</c> blocked or <c>.</c> free.
     /// </summary>
-    public TileMasks Rows;
+    public TileRows Rows;
 
     private static void Check(in FootprintEntry footprint, Id<FootprintEntry> self, DataCheck check)
     {
@@ -213,12 +230,45 @@ public partial struct FootprintEntry
                 $"`{key}` names no map object: a footprint is keyed by its map object's id. Run Write footprints again: it removes the footprints of map objects that are gone."
             );
         }
+        if (footprint.Shapes is not { } shapes || footprint.Rows is not { } rows)
+            return; // not read: said where it's written
+        // Decision 445: the rows are read at the map's sub-tiles; the map says it's none of those allowed itself.
+        var n = (int)check.Data.Settings<MapSettings>().SubTiles;
+        if (!TileMasks.IsSide(n))
+            return;
+        Footprint? rest;
+        try
+        {
+            rest = Footprints.Of(n, shapes, Footprints.TileCentre);
+        }
+        catch (ArgumentException)
+        {
+            // Decision 437's limit, held wherever it stands: the reader holds every vertex within reach, so only the
+            // span is left.
+            check.Error(
+                nameof(Shapes),
+                $"`{key}`'s shapes span {Footprints.MaxSpan / Footprints.PerTile} tiles or more a side, so they could touch more than {TileMasks.MaxSide} where the map places it: cut the map object in parts, each with its own."
+            );
+            return;
+        }
         // A footprint blocking nothing is a mistake: a map object that blocks nothing has none.
-        if (footprint.Rows is { Empty: true })
+        if (rest is null)
         {
             check.Error(
+                nameof(Shapes),
+                $"`{key}`'s shapes block no sub-tile standing at a tile's centre: a map object that blocks nothing has none."
+            );
+            return;
+        }
+        // Decision 444: the rows are what the shapes give, kept for a diff; written by hand or left from another
+        // `sub_tiles`, they'd say one thing and the map do another.
+        var from = footprint.From ?? default;
+        if (from != rest.From || !rows.Equals(TileRows.Of(rest.Masks)))
+        {
+            var said = rest.From == default ? "" : $"`from: [{rest.From.X}, {rest.From.Y}]` and ";
+            check.Error(
                 nameof(Rows),
-                $"`{key}`'s footprint blocks no sub-tile: a map object that blocks nothing has none."
+                $"`{key}`'s rows aren't what its shapes block standing at a tile's centre at {n} sub-tiles a tile, {said}`{TileRows.Of(rest.Masks)}`: run Write footprints again (decision 444)."
             );
         }
     }
@@ -239,6 +289,14 @@ public partial struct MapSettings
     /// </summary>
     [Count(Min = 1, Max = MessyMap.MaxDataSize)]
     public long Size;
+
+    /// <summary>
+    /// The sub-tiles a side a tile is cut into where a map object's shapes block it (decision 445): 2, 4, 5 or 8, so a
+    /// sub-tile is a whole number of milli-tiles and a tile's mask fits 64 bits. Changing it changes every footprint's
+    /// rows: Write footprints writes them again.
+    /// </summary>
+    [Count(Min = 2, Max = 8)]
+    public long SubTiles;
 }
 
 /// <summary>

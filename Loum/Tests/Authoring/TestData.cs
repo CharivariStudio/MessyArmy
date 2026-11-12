@@ -254,6 +254,10 @@ public partial struct RuleSettings
 
     [Count(Min = 1)]
     public IdMap<UnitEntry, long>? Garrison;
+
+    // The sub-tiles a side a tile is cut into (decision 445): what FootprintCommand writes the rows at.
+    [Count(Min = 2, Max = 8)]
+    public long? SubTiles;
 }
 
 // A check that misuses DataCheck: programming errors, refused at load.
@@ -295,27 +299,32 @@ public partial struct GaitEntry
     }
 }
 
-// Footprints' fields (decision 437): a tile from another and rows of sub-tiles, one of each required and one not.
+// Footprints' fields (decisions 437 and 444): a tile from another, rows of sub-tiles and shapes, one of each required
+// and one not.
 [SectionData("plots")]
 public partial struct PlotEntry
 {
     public TileOffset From;
 
-    public TileMasks Rows;
+    public TileRows Rows;
 
     public TileOffset? Shift;
 
-    public TileMasks? Spare;
+    public TileRows? Spare;
+
+    public Shapes? Outline;
 }
 
-// Footprints as a game declares them (decision 441): a section keyed by its critters' ids, what FootprintCommand
-// writes into its generated file (#143).
+// Footprints as a game declares them (decisions 441 and 444): a section keyed by its critters' ids, what
+// FootprintCommand writes into its generated file (#143).
 [SectionData("footprints")]
 public partial struct FootprintEntry
 {
+    public Shapes Shapes;
+
     public TileOffset? From;
 
-    public TileMasks Rows;
+    public TileRows Rows;
 }
 
 // A game's own event (decision 342): `on_poke` hooks fire on the entity poked, raised by a test's system.

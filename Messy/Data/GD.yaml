@@ -330,6 +330,7 @@ start:
 
 map:
   size: 64                        # tiles a side; a throwaway generator gives each its terrain (decision 412)
+  sub_tiles: 5                    # where a map object's shapes block a tile, it's cut into 5 sub-tiles a side (decision 445)
 
 terrains:                         # what a tile can be (decision 425); the generator above gives tiles these four keys
   look_schema:

@@ -52,7 +52,7 @@ is the kit's is shared, what is the tool's is its own.
   would call it), the writer, the shapes' rings and the conversion
   (`ShapeOutlinesTests.cs`). The Godot side, kept to reading nodes, is exercised by the headless
   run (run it twice: the data's bytes must not change the second time) and by the presenter's
-  smoke run, which checks what the tool would write against what's committed.
+  smoke run, which checks the shapes the tool would write against those committed.
 
 **Write footprints' own:**
 
@@ -62,7 +62,13 @@ is the kit's is shared, what is the tool's is its own.
   vertices, a convex polygon's points, disabled ones left out; each node's transform built from
   its position, rotation, scale and skew up to the scene's root (`Loum.Presentation.Affine`, a
   quarter turn exact); the rings cut by `ShapeOutlines` and turned into whole milli-tiles from the
-  element tile's corner by `Isometric.ShapeVertex`, the scene's origin being the tile's centre.
+  scene's origin, the point the element stands on, by `Isometric.ShapeVertex` (decision 444). The
+  command writes those shapes into the data, and beside them the rows of sub-tiles they block
+  standing at a tile's centre, as many a tile as the data's `map: { sub_tiles }` says (decision
+  445; Messy's five); the sim moves the shapes to wherever the generator places the element, to
+  the milli-tile, and masks what they cover there (`Loum.Values.Footprints.Of`). Changing
+  `sub_tiles` changes every row: run the tool again (it writes the rows of elements it isn't given
+  again too), or `check` refuses the rows that aren't what the shapes give.
 - `Editor/FootprintTool.cs`: every element of `EditorGame.Footprinted` read, those without a shape
   reported and skipped, the rest sent to `footprints <data folder> -`; all or nothing.
 - Its determinism: what reaches the command is whole numbers. The circle's vertices come from a

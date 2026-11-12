@@ -7,10 +7,11 @@ using Messy.Game;
 namespace Messy.Tests.Data;
 
 /// <summary>
-/// Messy's footprints written by Loum's <c>footprints</c> command (#143, decisions 437 and 441), as the Godot tool runs
-/// it: the trunk's and the boulder's shapes, cut and converted as the tool cuts and converts them, are the committed
-/// generated file; a trunk moved by one sub-tile is written over it, the same bytes each run; and a footprint the map
-/// needs and the file lacks is written in one run, the data's checks failing until it is.
+/// Messy's footprints written by Loum's <c>footprints</c> command (#143, decisions 437, 441, 444 and 445), as the Godot
+/// tool runs it: the trunk's and the boulder's shapes, cut and converted as the tool cuts and converts them, are the
+/// committed generated file, its rows at the data's five sub-tiles a side; a trunk moved by one sub-tile is written over
+/// it, the same bytes each run; and a footprint the map needs and the file lacks is written in one run, the data's
+/// checks failing until it is.
 /// </summary>
 public sealed class FootprintWriteTests : IDisposable
 {
@@ -32,7 +33,7 @@ public sealed class FootprintWriteTests : IDisposable
 
     private string Text => File.ReadAllText(Generated);
 
-    // Tree.tscn's trunk, a circle of 24 pixels at (x, y) from its tile's centre, and Boulder.tscn's stone, a capsule of
+    // Tree.tscn's trunk, a circle of 24 pixels at (x, y) from its scene's origin, and Boulder.tscn's stone, a capsule of
     // 20 by 80 turned a quarter, as the tool's JSON: each a list of shapes, each of rings, each of [x, y].
     private static string Shapes(double trunkX, double trunkY)
     {
@@ -61,6 +62,7 @@ public sealed class FootprintWriteTests : IDisposable
             LoumGame.Definition,
             "map_objects",
             "footprints",
+            ("map", "sub_tiles"),
             new StringReader(shapes),
             output
         );
@@ -72,7 +74,7 @@ public sealed class FootprintWriteTests : IDisposable
     {
         var before = Text;
 
-        var (exit, output) = Run(Shapes(0, -16));
+        var (exit, output) = Run(Shapes(0, 0));
 
         Assert.Equal(0, exit);
         Assert.Contains(
@@ -88,9 +90,9 @@ public sealed class FootprintWriteTests : IDisposable
     {
         var before = Text;
 
-        Assert.Equal(0, Run(Shapes(32, 0)).Exit); // one sub-tile along the sim's x
+        Assert.Equal(0, Run(Shapes(25.6, 12.8)).Exit); // one sub-tile, a fifth of a tile, along the sim's x
         var written = Text;
-        var (exit, output) = Run(Shapes(32, 0));
+        var (exit, output) = Run(Shapes(25.6, 12.8));
 
         Assert.Equal(0, exit);
         Assert.Contains(
@@ -99,13 +101,13 @@ public sealed class FootprintWriteTests : IDisposable
             StringComparison.Ordinal
         );
         Assert.Equal(written, Text);
-        Assert.Equal(
-            before.Replace(
-                """      rows: [ "....", ".x..", "....", "...." ]""",
-                """      rows: [ "....", "..x.", "....", "...." ]""",
-                StringComparison.Ordinal
-            ),
-            written
+        // The boulder as it was, the tree's shapes and rows moved.
+        var tree = before.IndexOf("    tree:\n", StringComparison.Ordinal);
+        Assert.Equal(before[..tree], written[..tree]);
+        Assert.Contains(
+            """      rows: [ ".....", ".....", "...x.", ".....", "....." ]""",
+            written[tree..],
+            StringComparison.Ordinal
         );
         var load = Loum.Authoring.GameData.LoadFolder(
             _folder.FullName,
@@ -114,7 +116,7 @@ public sealed class FootprintWriteTests : IDisposable
         );
         var objects = MessyObjects.Of(load.Data!); // !: it loads, or the command would have written nothing
         Assert.Equal(
-            new Footprint(new TileOffset(0, 0), TileMasks.Of("....", "..x.", "....", "....")),
+            new Footprint(new TileOffset(0, 0), TileMasks.Of(5, ".....", ".....", "...x.", ".....", ".....")),
             objects.Footprint(objects.Place(MapObjects.Tree))
         );
     }
@@ -123,13 +125,9 @@ public sealed class FootprintWriteTests : IDisposable
     public void A_footprint_the_map_needs_and_the_file_lacks_is_written_in_one_run()
     {
         var whole = Text;
-        var tree = """
-                tree:
-                  rows: [ "....", ".x..", "....", "...." ]
-
-            """;
-        Assert.Contains(tree, whole, StringComparison.Ordinal);
-        File.WriteAllText(Generated, whole.Replace(tree, "", StringComparison.Ordinal));
+        var tree = whole.IndexOf("    tree:\n", StringComparison.Ordinal); // the last entry by key
+        Assert.True(tree > 0);
+        File.WriteAllText(Generated, whole[..tree]);
         var art = Path.Combine(GameDataFileTests.Root, "Messy", "Art");
         Assert.Contains(
             Loum.Authoring.GameData.LoadFolder(_folder.FullName, LoumGame.Definition, art).Diagnostics,
@@ -138,7 +136,7 @@ public sealed class FootprintWriteTests : IDisposable
                 && d.Message.Contains("no entry in `footprints:`", StringComparison.Ordinal)
         );
 
-        var (exit, output) = Run(Shapes(0, -16));
+        var (exit, output) = Run(Shapes(0, 0));
 
         Assert.Equal(0, exit);
         Assert.Contains("map_objects.tree: 1×1 tile(s) from [0, 0], written", output, StringComparison.Ordinal);

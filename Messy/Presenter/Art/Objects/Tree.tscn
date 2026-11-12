@@ -14,5 +14,4 @@ collision_layer = 0
 collision_mask = 0
 
 [node name="Trunk" type="CollisionShape2D" parent="Footprint"]
-position = Vector2(0, -16)
 shape = SubResource("CircleShape2D_trunk")

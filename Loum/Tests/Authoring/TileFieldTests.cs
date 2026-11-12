@@ -5,8 +5,9 @@ using Loum.Values;
 namespace Loum.Tests.Authoring;
 
 /// <summary>
-/// A footprint's two fields (decision 437): a tile from another, <c>[x, y]</c>, and a block's masks written as rows
-/// of sub-tiles, each read as written, refused at its value when it isn't one, and a line of the dump.
+/// A footprint's three fields (decisions 437 and 444): a tile from another, <c>[x, y]</c>, rows of sub-tiles, and
+/// shapes, rings of <c>[x, y]</c> milli-tiles, each read as written, refused at its value when it isn't one, a line of
+/// the dump, and baked as written.
 /// </summary>
 public sealed class TileFieldTests
 {
@@ -33,18 +34,28 @@ public sealed class TileFieldTests
                 plots:
                   types:
                     bed: { from: [-1, 2], rows: [ "....", ".x..", "....", "...x" ] }
-                    yard: { from: [0, 0], rows: [ x..., ...., ...., .... ], shift: [16, -16], spare: [ "........", "........", "........", ".......x" ] }
+                    yard: { from: [0, 0], rows: [ x..., ...., ...., .... ], shift: [16, -16], spare: [ "........", "........", "........", ".......x" ], outline: [ [ [ [-1, -2], [3, -4], [0, 5] ], [] ], [] ] }
                 """
         );
 
         var bed = data.Entry(data.Find<PlotEntry>("bed"));
         var yard = data.Entry(data.Find<PlotEntry>("yard"));
         Assert.Equal(new TileOffset(-1, 2), bed.From);
-        Assert.Equal(new TileMasks(1, 1, [(ushort)(TileMasks.Bit(1, 1) | TileMasks.Bit(3, 3))]), bed.Rows);
-        Assert.Equal((null, null), (bed.Shift, bed.Spare));
-        Assert.Equal(new TileMasks(1, 1, [TileMasks.Bit(0, 0)]), yard.Rows);
+        Assert.Equal(TileRows.Of("....", ".x..", "....", "...x"), bed.Rows);
+        Assert.Equal((null, null, null), (bed.Shift, bed.Spare, bed.Outline));
+        Assert.Equal(TileRows.Of("x...", "....", "....", "...."), yard.Rows);
         Assert.Equal(new TileOffset(16, -16), yard.Shift);
-        Assert.Equal(new TileMasks(2, 1, [0, TileMasks.Bit(3, 3)]), yard.Spare);
+        Assert.Equal(TileRows.Of("........", "........", "........", ".......x"), yard.Spare);
+        Assert.Equal(
+            new Shapes([
+                [
+                    [(-1, -2), (3, -4), (0, 5)],
+                    [],
+                ],
+                [],
+            ]),
+            yard.Outline
+        );
     }
 
     [Theory]
@@ -72,18 +83,46 @@ public sealed class TileFieldTests
     }
 
     [Theory]
-    [InlineData("x...", "`rows` is a list of rows of sub-tiles, 4 a tile")]
-    [InlineData("{ a: x... }", "`rows` is a list of rows of sub-tiles, 4 a tile")]
+    [InlineData("x...", "`rows` is a list of rows of sub-tiles")]
+    [InlineData("{ a: x... }", "`rows` is a list of rows of sub-tiles")]
     [InlineData("[ x..., [ .... ], ...., .... ]", "`rows`'s rows are text")]
     [InlineData("[ x..., ~, ...., .... ]", "`rows`'s rows are text")]
-    [InlineData("[ x..., ...., .... ]", "`rows` has 3 rows")]
-    [InlineData("[ x.., ..., ..., ... ]", "`rows` has rows 3 sub-tiles long")]
+    [InlineData("[]", "`rows` has no sub-tile")]
+    [InlineData("[ x.., ...., ..., ... ]", "`rows` has row 2 4 sub-tiles long where the first is 3")]
     [InlineData("[ x..., ...., ...., ...o ]", "`rows` has `o` in row 4")]
     public void Rows_that_arent_a_blocks_are_an_error_saying_why(string written, string message)
     {
         var error = Error($"from: [0, 0], rows: {written}");
 
         Assert.StartsWith(message, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("3")]
+    [InlineData("[ 3 ]")]
+    [InlineData("[ [ 3 ] ]")]
+    [InlineData("[ [ [ 3 ] ] ]")]
+    [InlineData("[ [ [ [ 1, 2, 3 ] ] ] ]")]
+    public void Shapes_that_arent_lists_of_rings_of_vertices_are_an_error_at_what_isnt(string written)
+    {
+        var error = Error($"from: [0, 0], rows: [ x ], outline: {written}");
+
+        Assert.StartsWith(
+            "`outline` is a list of shapes, each a list of rings",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Theory]
+    [InlineData("[ [ [ [ 1000001, 0 ] ] ] ]")]
+    [InlineData("[ [ [ [ 0, a ] ] ] ]")]
+    [InlineData("[ [ [ [ 0.5, 0 ] ] ] ]")]
+    public void A_vertex_too_far_or_not_a_whole_number_is_an_error(string written)
+    {
+        var error = Error($"from: [0, 0], rows: [ x ], outline: {written}");
+
+        Assert.Contains("`outline`", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -100,12 +139,14 @@ public sealed class TileFieldTests
     public void A_tile_and_rows_are_lines_of_the_dump()
     {
         var data = TestSims.Load(
-            Sim + "plots: { types: { bed: { from: [-1, 2], rows: [ x..., ...., ...., ...x ] } } }\n"
+            Sim
+                + "plots: { types: { bed: { from: [-1, 2], rows: [ x..., ...., ...., ...x ], outline: [ [ [ [0, 0], [10, -20], [5, 7] ] ], [] ] } } }\n"
         );
 
         var dump = data.Dump();
         Assert.Contains("plots.bed.from: [-1, 2]\n", dump, StringComparison.Ordinal);
         Assert.Contains("plots.bed.rows: x... .... .... ...x\n", dump, StringComparison.Ordinal);
+        Assert.Contains("plots.bed.outline: [[[[0, 0], [10, -20], [5, 7]]], []]\n", dump, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -115,7 +156,7 @@ public sealed class TileFieldTests
         var plots = builder.Section<PlotEntry>(["bed"]);
 
         var error = Assert.Throws<ArgumentException>(() =>
-            builder.Entry(plots[0], new PlotEntry { From = new TileOffset(0, 17), Rows = new TileMasks(1, 1, [1]) })
+            builder.Entry(plots[0], new PlotEntry { From = new TileOffset(0, 17), Rows = TileRows.Of("x") })
         );
 
         Assert.StartsWith(

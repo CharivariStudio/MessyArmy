@@ -7,17 +7,19 @@ using Loum.Values;
 namespace Loum.Presentation;
 
 /// <summary>
-/// <c>footprints &lt;data folder&gt; &lt;shapes&gt;</c> (#143, decisions 437 and 441): the door an engine's editor
-/// tool writes footprints through, a game's program running it. The tool hands each element's shapes as plain
-/// vertices, already in the sim's grid; this runs <see cref="Footprints.Of"/> on them and writes the game's footprint
-/// section, one entry an element keyed by its id, into a file of its own in the data folder it's given
-/// (<c>Generated/footprints.yaml</c>), rewritten whole: never a file a person writes. It knows no engine: Godot's tool
+/// <c>footprints &lt;data folder&gt; &lt;shapes&gt;</c> (#143, decisions 437, 441, 444 and 445): the door an engine's
+/// editor tool writes footprints through, a game's program running it. The tool hands each element's shapes as plain
+/// vertices, already in the sim's grid; this writes them into the game's footprint section, one entry an element keyed
+/// by its id, beside the rows <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> gives them standing at a
+/// tile's centre, a tile cut into the sub-tiles the data's map sets, into a file of its own in the data folder it's
+/// given (<c>Generated/footprints.yaml</c>), rewritten whole: never a file a person writes. It knows no engine: Godot's tool
 /// (<c>addons/loum_godot/</c>) and a Unity one write the same JSON, read from a file or from standard input:
 /// <code>
-/// { "elements": [ { "name": "map_objects.tree", "shapes": [ [ [ [250, 250], [500, 250], [500, 500] ] ] ] } ] }
+/// { "elements": [ { "name": "map_objects.tree", "shapes": [ [ [ [-250, -250], [0, -250], [0, 0] ] ] ] } ] }
 /// </code>
-/// each shape a list of rings, each ring a list of <c>[x, y]</c>, whole milli-tiles from the corner of the element's
-/// tile at its lowest x and y (decision 439). The file keeps the entries of elements not given; it's sorted by key,
+/// each shape a list of rings, each ring a list of <c>[x, y]</c>, whole milli-tiles from the element's origin, the point
+/// it stands on (decisions 439 and 444). The file keeps the entries of elements not given, their rows made again at the
+/// map's sub-tiles, so a change of them is written by one run (decision 445); it's sorted by key,
 /// LF, no byte order mark, no time in it, so the same footprints write the same bytes on every machine, and it's
 /// written only when its text changes. It prints a line an element, written or unchanged, and writes nothing when
 /// one can't be made.
@@ -44,13 +46,15 @@ public static class FootprintCommand
     /// </summary>
     /// <param name="game">The game's <c>LoumGame.Definition</c>: what the data is read with.</param>
     /// <param name="objects">The section an element is an entry of (<c>map_objects</c>): its names are <c>objects.key</c>.</param>
-    /// <param name="section">The game's footprint section (<c>footprints</c>), keyed by the elements' ids, its entries a <c>from</c> tile and <c>rows</c> of sub-tiles.</param>
+    /// <param name="section">The game's footprint section (<c>footprints</c>), keyed by the elements' ids, its entries their <c>shapes</c>, a <c>from</c> tile and <c>rows</c> of sub-tiles.</param>
+    /// <param name="subTiles">Where the data says how many sub-tiles a side a tile has (decision 445): a single section and its field, <c>("map", "sub_tiles")</c>.</param>
     /// <param name="input">Where <c>-</c> reads the shapes from.</param>
     public static int Run(
         IReadOnlyList<string> args,
         GameDefinition game,
         string objects,
         string section,
+        (string Section, string Field) subTiles,
         TextReader input,
         TextWriter output
     ) =>
@@ -59,6 +63,7 @@ public static class FootprintCommand
             game,
             objects,
             section,
+            subTiles,
             input,
             output,
             stale: !SourceStamp.ServerIsCurrent(AppContext.BaseDirectory),
@@ -66,7 +71,7 @@ public static class FootprintCommand
         );
 
     /// <summary>
-    /// <see cref="Run(IReadOnlyList{string}, GameDefinition, string, string, TextReader, TextWriter)"/>, told whether
+    /// <see cref="Run(IReadOnlyList{string}, GameDefinition, string, string, ValueTuple{string, string}, TextReader, TextWriter)"/>, told whether
     /// the program is stale (decision 233's stamp, as the language server reads it), with a test's hand on how the
     /// written file replaces the old one.
     /// </summary>
@@ -75,6 +80,7 @@ public static class FootprintCommand
         GameDefinition game,
         string objects,
         string section,
+        (string Section, string Field) subTiles,
         TextReader input,
         TextWriter output,
         bool stale,
@@ -85,6 +91,8 @@ public static class FootprintCommand
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(objects);
         ArgumentNullException.ThrowIfNull(section);
+        ArgumentNullException.ThrowIfNull(subTiles.Section);
+        ArgumentNullException.ThrowIfNull(subTiles.Field);
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         if (args is not [var folder, var source])
@@ -102,7 +110,7 @@ public static class FootprintCommand
         if (!Declared(shapes, section))
         {
             output.WriteLine(
-                $"The game declares no section `{section}` with a `from` tile and `rows` of sub-tiles: nothing to write."
+                $"The game declares no section `{section}` with `shapes`, a `from` tile and `rows` of sub-tiles: nothing to write."
             );
             return 1;
         }
@@ -140,10 +148,16 @@ public static class FootprintCommand
             output.WriteLine(foreign);
             return 1;
         }
+        // Decision 445: the rows are as many sub-tiles a tile as the data's map sets.
+        if (SubTiles(set, subTiles, out var said) is not { } n)
+        {
+            output.WriteLine(said);
+            return 1;
+        }
         var known = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var entry in set.Entries(objects))
             _ = known.Add(entry.Id);
-        var footprints = new SortedDictionary<string, Footprint>(StringComparer.Ordinal); // by key: the file's order
+        var footprints = new SortedDictionary<string, Written>(StringComparer.Ordinal); // by key: the file's order
         var dropped = new List<string>();
         foreach (var entry in set.Entries(section))
         {
@@ -173,7 +187,7 @@ public static class FootprintCommand
                 dropped.Add($"{objects}.{entry.Id}: removed, `{objects}:` has it no more");
                 continue;
             }
-            if (Read(entry.Fields) is not { } footprint)
+            if (Read(n, entry.Fields) is not { } footprint)
             {
                 output.WriteLine(
                     $"`{section}.{entry.Id}` at {entry.Key.Range.Place} isn't a footprint the tool wrote: delete it, then write again. Nothing was written."
@@ -188,12 +202,41 @@ public static class FootprintCommand
         var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var (name, rings) in elements)
         {
-            var outcome = Make(name, rings, objects, known, seen, footprints, out var line);
+            var outcome = Make(n, name, rings, objects, known, seen, footprints, out var line);
             failed |= outcome == Outcome.Refused;
             written += outcome == Outcome.Written ? 1 : 0;
             lines.Add($"{name}: {line}");
         }
         lines.AddRange(dropped);
+        // The entries not given, kept: their rows made again from their shapes, at the map's sub-tiles now.
+        var remade = 0;
+        foreach (var (key, kept) in footprints.AsValueEnumerable().Where(static f => f.Value.Made is null).ToArray())
+        {
+            if (seen.Contains($"{objects}.{key}"))
+                continue; // given, and refused: said above
+
+            if (kept.Shapes is null)
+            {
+                lines.Add(
+                    $"{objects}.{key}: kept, refused: it was written before the file kept shapes (decision 444): write it again, its element given."
+                );
+                failed = true;
+                continue;
+            }
+            var made = Rest(n, kept.Shapes, out var refused);
+            if (made is null)
+            {
+                lines.Add($"{objects}.{key}: kept, {refused}");
+                failed = true;
+                continue;
+            }
+            if (made != kept.Rest)
+            {
+                lines.Add($"{objects}.{key}: kept, its rows made again at {n} sub-tiles a tile, written");
+                remade++;
+            }
+            footprints[key] = kept with { Made = made };
+        }
         var rewritten = false;
         if (!failed)
         {
@@ -216,6 +259,7 @@ public static class FootprintCommand
                 ? "Nothing was written."
                 : $"{elements.Count} element(s): {written} written, {elements.Count - written} unchanged"
                     + (dropped.Count > 0 ? $", {dropped.Count} removed" : "")
+                    + (remade > 0 ? $", {remade} kept made again" : "")
                     + (rewritten ? $"; `{GeneratedFile}` rewritten." : $"; `{GeneratedFile}` already so.")
         );
         return failed ? 1 : 0;
@@ -228,14 +272,38 @@ public static class FootprintCommand
         Refused,
     }
 
+    // A footprint as the file holds it: its shapes, and what its `from` and `rows` say, null where they don't read at the
+    // map's sub-tiles; and once made, what the shapes give standing at a tile's centre, which the file is written with.
+    // An entry written before the file kept shapes (decision 444) has none: it's written again when its element is given.
+    private sealed record Written(Shapes? Shapes, Footprint? Rest, Footprint? Made = null);
+
+    // What `shapes` give standing at a tile's centre at `n` sub-tiles a side; null with why when nothing, or too much.
+    private static Footprint? Rest(int n, Shapes shapes, out string refused)
+    {
+        refused = "";
+        try
+        {
+            if (Footprints.Of(n, shapes, Footprints.TileCentre) is { } footprint)
+                return footprint;
+            refused =
+                $"its shapes cover no sub-tile's centre at {n} sub-tiles a tile: draw what it blocks, or leave the shapes out.";
+        }
+        catch (ArgumentException e)
+        {
+            refused = $"refused: {Said(e)}";
+        }
+        return null;
+    }
+
     // One element's footprint made and put among the footprints, `line` saying what happened.
     private static Outcome Make(
+        int n,
         string name,
         (int X, int Y)[][][] shapes,
         string objects,
         HashSet<string> known,
         HashSet<string> seen,
-        SortedDictionary<string, Footprint> footprints,
+        SortedDictionary<string, Written> footprints,
         out string line
     )
     {
@@ -250,44 +318,69 @@ public static class FootprintCommand
             line = "is given twice: give each element once.";
             return Outcome.Refused;
         }
-        Footprint? footprint;
+        Shapes given;
         try
         {
-            footprint = Footprints.Of(shapes);
+            given = new Shapes(shapes);
         }
         catch (ArgumentException e)
         {
             line = $"refused: {Said(e)}";
             return Outcome.Refused;
         }
-        if (footprint is null)
+        if (Rest(n, given, out var refused) is not { } footprint)
         {
-            line = "its shapes cover no sub-tile's centre: draw what it blocks, or leave the shapes out.";
+            line = refused;
             return Outcome.Refused;
         }
         var key = name[(dot + 1)..];
-        if (footprints.TryGetValue(key, out var was) && was == footprint)
+        var made = new Written(given, footprint, footprint);
+        if (footprints.TryGetValue(key, out var was) && given.Equals(was.Shapes) && was.Rest == footprint)
         {
+            footprints[key] = made;
             line = "unchanged";
             return Outcome.Unchanged;
         }
-        footprints[key] = footprint;
+        footprints[key] = made;
         line = $"{footprint.Masks.Width}×{footprint.Masks.Height} tile(s) from [{Tile(footprint.From)}], written";
         return Outcome.Written;
     }
 
-    // The file's whole text: its header, then the section's entries by key, LF only.
-    private static string Text(string section, SortedDictionary<string, Footprint> footprints)
+    // The file's whole text: its header, then the section's entries by key, each its shapes, a ring a line, then the
+    // rows they give at a tile's centre, LF only.
+    private static string Text(string section, SortedDictionary<string, Written> footprints)
     {
         var text = new StringBuilder();
         text.Append(Header).Append('\n').Append('\n').Append(section).Append(":\n  types:\n");
-        foreach (var (key, footprint) in footprints)
+        foreach (var (key, written) in footprints)
         {
-            text.Append("    ").Append(key).Append(":\n");
+            var footprint = written.Made!; // !: every entry made before the file is written
+            text.Append("    ").Append(key).Append(":\n      shapes:\n");
+            var shapes = written.Shapes!; // !: every entry made has its shapes
+            for (var s = 0; s < shapes.Count; s++)
+            {
+                if (shapes[s].Count == 0)
+                {
+                    text.Append("        - []\n");
+                    continue;
+                }
+                for (var r = 0; r < shapes[s].Count; r++)
+                {
+                    text.Append(r == 0 ? "        - - [" : "          - [");
+                    var ring = shapes[s][r];
+                    for (var v = 0; v < ring.Count; v++)
+                    {
+                        text.Append(v == 0 ? "[" : ", [")
+                            .Append(CultureInfo.InvariantCulture, $"{ring[v].X}, {ring[v].Y}")
+                            .Append(']');
+                    }
+                    text.Append("]\n");
+                }
+            }
             if (footprint.From != default)
                 text.Append("      from: [").Append(Tile(footprint.From)).Append("]\n");
             var rows = footprint.Masks.ToRows();
-            if (rows.Length <= TileMasks.SubTiles)
+            if (rows.Length <= footprint.Masks.SubTiles)
             {
                 text.Append("      rows: [ ")
                     .AppendJoin(", ", rows.AsValueEnumerable().Select(static r => $"\"{r}\"").ToArray())
@@ -406,21 +499,43 @@ public static class FootprintCommand
 
     private static string Tile(TileOffset tile) => string.Create(CultureInfo.InvariantCulture, $"{tile.X}, {tile.Y}");
 
-    // Whether the game declares the section with the two fields this writes.
+    // Whether the game declares the section with the three fields this writes.
     private static bool Declared(DataShapes shapes, string section)
     {
         var shape = shapes.Sections.AsValueEnumerable().FirstOrDefault(s => s.Key == section);
         return shape is { Single: false }
+            && shape.Fields.AsValueEnumerable().Any(static f => f.Name == "shapes")
             && shape.Fields.AsValueEnumerable().Any(static f => f.Name == "from")
             && shape.Fields.AsValueEnumerable().Any(static f => f.Name == "rows");
     }
 
-    // A footprint as written in the data, `from` [0, 0] when it isn't written; null when it isn't one.
-    private static Footprint? Read(DataNode? written)
+    // The sub-tiles a side the data's map sets (decision 445); null with why, for the designer, when it sets none of
+    // those allowed.
+    private static int? SubTiles(DataSet set, (string Section, string Field) subTiles, out string said)
+    {
+        said = "";
+        var written = set.Single(subTiles.Section)?.Get(subTiles.Field);
+        if (
+            written is DataValue value
+            && int.TryParse(value.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+            && TileMasks.IsSide(n)
+        )
+        {
+            return n;
+        }
+        said = written is DataValue { } text
+            ? $"`{subTiles.Section}.{subTiles.Field}` is `{text.Text}`, at {text.Range.Place}: a tile is cut into {TileMasks.SidesSaid} sub-tiles a side (decision 445). Nothing was written."
+            : $"The data's `{subTiles.Section}:` doesn't say `{subTiles.Field}`, the sub-tiles a side a tile is cut into, {TileMasks.SidesSaid} (decision 445): write it first. Nothing was written.";
+        return null;
+    }
+
+    // A footprint as written in the data, its shapes, and its `from` ([0, 0] when it isn't written) and `rows` read at
+    // `n` sub-tiles a tile, null where they don't read so; null when it isn't one the tool writes.
+    private static Written? Read(int n, DataNode? written)
     {
         if (
             written is not DataMap trait
-            || trait.Pairs.AsValueEnumerable().Any(static p => p.Key.Text is not ("from" or "rows")) // lost on a rewrite
+            || trait.Pairs.AsValueEnumerable().Any(static p => p.Key.Text is not ("shapes" or "from" or "rows")) // lost on a rewrite
             || (trait.Get("from") ?? Origin) is not DataList { Items: [DataValue x, DataValue y] }
             || trait.Get("rows") is not DataList rows
             || !int.TryParse(x.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var fromX)
@@ -429,6 +544,11 @@ public static class FootprintCommand
         {
             return null;
         }
+        // No `shapes` at all: written before the file kept them (decision 444), written again when its element is given.
+        var writtenShapes = trait.Get("shapes");
+        var shapes = writtenShapes is null ? null : ReadShapes(writtenShapes);
+        if (writtenShapes is not null && shapes is null)
+            return null;
         List<string> texts = [];
         foreach (var row in rows.Items)
         {
@@ -436,9 +556,60 @@ public static class FootprintCommand
                 return null;
             texts.Add(value.Text);
         }
-        return TileMasks.FromRows(texts, out _) is { } masks
-            ? new Footprint(new TileOffset(fromX, fromY), masks)
-            : null;
+        if (TileRows.FromRows(texts, out _) is null)
+            return null;
+        var masks = texts.Count % n == 0 && texts[0].Length % n == 0 ? TileMasks.FromRows(n, texts, out _) : null;
+        return new Written(shapes, masks is null ? null : new Footprint(new TileOffset(fromX, fromY), masks));
+    }
+
+    // The shapes as the file writes them; null when they aren't such, or a vertex is past what a shape may reach.
+    private static Shapes? ReadShapes(DataNode? written)
+    {
+        if (written is not DataList shapes)
+            return null;
+        var read = new (int X, int Y)[shapes.Items.Count][][];
+        for (var s = 0; s < read.Length; s++)
+        {
+            if (shapes.Items[s] is not DataList rings)
+                return null;
+            read[s] = new (int X, int Y)[rings.Items.Count][];
+            for (var r = 0; r < read[s].Length; r++)
+            {
+                if (rings.Items[r] is not DataList vertices)
+                    return null;
+                read[s][r] = new (int X, int Y)[vertices.Items.Count];
+                for (var v = 0; v < read[s][r].Length; v++)
+                {
+                    if (
+                        vertices.Items[v] is not DataList { Items: [DataValue x, DataValue y] }
+                        || !int.TryParse(
+                            x.Text,
+                            NumberStyles.AllowLeadingSign,
+                            CultureInfo.InvariantCulture,
+                            out var vx
+                        )
+                        || !int.TryParse(
+                            y.Text,
+                            NumberStyles.AllowLeadingSign,
+                            CultureInfo.InvariantCulture,
+                            out var vy
+                        )
+                    )
+                    {
+                        return null;
+                    }
+                    read[s][r][v] = (vx, vy);
+                }
+            }
+        }
+        try
+        {
+            return new Shapes(read);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static readonly DataList Origin = new(
@@ -446,7 +617,7 @@ public static class FootprintCommand
         [new DataValue(default, "0", quoted: false), new DataValue(default, "0", quoted: false)]
     );
 
-    // The JSON's elements, in its order, each with its shapes as Footprints.Of takes them.
+    // The JSON's elements, in its order, each with its shapes as Shapes takes them.
     private static List<(string Name, (int X, int Y)[][][] Shapes)> Elements(string json)
     {
         using var document = JsonDocument.Parse(json);

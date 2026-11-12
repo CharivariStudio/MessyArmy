@@ -10,9 +10,11 @@ namespace Game.Rules
         private static readonly global::Loum.Authoring.TraitShape<global::Game.Rules.FootprintData> __LoumShape = new("footprint", null, [typeof(global::Game.Rules.MapObjectEntry)],
         [
             global::Loum.Authoring.Field.TileOffset<global::Game.Rules.FootprintData>("from", "From", true, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileOffset v) => d.From = v, static (in global::Game.Rules.FootprintData d) => d.From),
-            global::Loum.Authoring.Field.TileMasks<global::Game.Rules.FootprintData>("rows", "Rows", true, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileMasks v) => d.Rows = v, static (in global::Game.Rules.FootprintData d) => d.Rows),
+            global::Loum.Authoring.Field.TileRows<global::Game.Rules.FootprintData>("rows", "Rows", true, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileRows v) => d.Rows = v, static (in global::Game.Rules.FootprintData d) => d.Rows),
             global::Loum.Authoring.Field.TileOffset<global::Game.Rules.FootprintData>("shift", "Shift", false, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileOffset v) => d.Shift = v, static (in global::Game.Rules.FootprintData d) => d.Shift),
-            global::Loum.Authoring.Field.TileMasks<global::Game.Rules.FootprintData>("spare", "Spare", false, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileMasks v) => d.Spare = v, static (in global::Game.Rules.FootprintData d) => d.Spare),
+            global::Loum.Authoring.Field.TileRows<global::Game.Rules.FootprintData>("spare", "Spare", false, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.TileRows v) => d.Spare = v, static (in global::Game.Rules.FootprintData d) => d.Spare),
+            global::Loum.Authoring.Field.Shapes<global::Game.Rules.FootprintData>("shapes", "Shapes", true, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.Shapes v) => d.Shapes = v, static (in global::Game.Rules.FootprintData d) => d.Shapes),
+            global::Loum.Authoring.Field.Shapes<global::Game.Rules.FootprintData>("others", "Others", false, static (ref global::Game.Rules.FootprintData d, global::Loum.Values.Shapes v) => d.Others = v, static (in global::Game.Rules.FootprintData d) => d.Others),
         ]);
 
         static global::Loum.Authoring.TraitShape<global::Game.Rules.FootprintData> global::Loum.Authoring.ITraitData<global::Game.Rules.FootprintData>.Shape => __LoumShape;

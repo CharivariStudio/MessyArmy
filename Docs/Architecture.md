@@ -6785,6 +6785,29 @@ back into C# everywhere.
   from the drawn trunk where art is placed freely), and over one spot a tile (every tree on the same sub-tile, a
   pattern on the map and units always passing on the same side). Rotated or mirrored variants of an element stay
   possible on its shapes, decided when wanted.
+  Built in #152: the function is `Loum.Values.Footprints.Of(subTiles, shapes, at)`, moved out of
+  `Loum.Presentation` into `Loum.Values` beside what it makes (`Footprint`, `TileMasks`) and the data's own `Shapes`
+  (decision A1: `Loum.Values` is the namespace both the sim, `Messy.Game`, and every presenter and engine tool may
+  use; the presenter's ban list is unchanged). `Shapes` holds the rings as given, in whole milli-tiles from the
+  element's origin (each within a million), and the rings that enclose something, doubled, so a sub-tile's centre is a
+  whole number at every size; `at` is a point in milli-tiles (within a billion either way), and the footprint's `From`
+  is a tile of that frame. Decision 437's limit is held wherever the element stands: the box round its shapes spans
+  less than 15 tiles a side (`Footprints.MaxSpan`), so it touches at most 16 at any point, and what `check` and the
+  tool accept at a tile's centre the map takes everywhere (m4's covered-tiles limit and its 64-tile box, both measured
+  where the element stood, go). The generated file holds each element's `shapes` (a ring a line), then `from` and `rows`,
+  what they block standing at `Footprints.TileCentre`, (500, 500); `check` refuses rows or a `from` that aren't what
+  the shapes give at the map's `sub_tiles`, saying what they give, and shapes blocking nothing there. The data's
+  field kinds are `Shapes` and `TileRows` (rows of text, read against the map's sub-tiles by the game's check, the
+  reader not knowing them), `TileMasks` no longer a field kind. `Isometric.ShapeVertex` gives milli-tiles from the
+  scene's origin, so Tree.tscn's trunk is drawn round it and blocks the centre sub-tile at rest; Boulder.tscn's capsule
+  blocks a cross of five. `FootprintCommand` takes where the data sets the sub-tiles (`("map", "sub_tiles")` for
+  Messy), writes the rows of entries it isn't given again at them, and writes again an entry written before shapes
+  were kept when its element is given (one not given is refused). The generator draws, for each tile any unit can
+  stand on, its share, then for one placed a milli-tile along x and one along y, from the same stream; `MessyMap`
+  holds each `PlacedObject` by its `Position`, masks what its shapes cover there (`MessyObjects.Footprint(place,
+  at)`), joined with the others', cut at the map's edge. The presenter draws each object's scene at its point
+  through `Isometric.MilliTilesToScreen`, Y-sorted by it, its placeholder on the sub-tiles it blocks there. No save
+  holds the positions yet: they come back from the seed until decision 438's step (#142).
 - **A tile's sub-tiles a side are the game's to set in its data; Messy's are five** (decided 2026-11-12, decision
   445; it amends decisions 426, 429 and 437, which fixed four). `map: { sub_tiles: 5 }`: where a footprint stands,
   a tile is cut into that many sub-tiles a side, the mask a tile holding as many bits squared, a sub-tile blocked
@@ -6798,6 +6821,14 @@ back into C# everywhere.
   loads by name, as across any data change. Chosen over five fixed in Loum (another game on Loum given Messy's
   scale) and over four as built in m4 (no centre sub-tile; a quarter tile coarser, and halving it leaves the whole
   numbers at the second step).
+  Built in #152: `map: { size, sub_tiles }`, `sub_tiles` required and read from 2 to 8, a value of 3, 6 or 7 refused at
+  the first terrain by key (`map:` is a one-block section, which has no check yet), naming the four. `TileMasks`
+  holds its `SubTiles` and a `ulong` a tile (bit `N × sy + sx`), its rows N a tile; `MessyMap.Mask` is a `ulong` and
+  `MessyMap.SubTiles` the data's. Tested at 2, 4, 5 and 8: the function (centres, a shape moved by whole tiles and
+  across a tile's border), the rows' round trip, `check` (rows written at another size refused), the command's rows,
+  the map's masks, orders onto a mask moved and a walker round a wall of them (`FootprintTests`); the presenter's smoke
+  run at each size by hand, the data's `sub_tiles` changed and Write footprints run (#152's PR). The Mosaic's
+  sub-tile leaves and their numbering across the ABI (`LOUM_MOSAIC_LEAVES_PER_TILE`, 16 today) are m5b's (#132).
 - **A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
   (decided 2026-11-12, decision 446; it replaces decision 437's limits). Decision 437 refused shapes covering more
   than 16 tiles standing at a tile's centre, or whose box spans more than 64; once decision 444 placed objects

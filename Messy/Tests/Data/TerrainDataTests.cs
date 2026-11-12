@@ -17,7 +17,7 @@ public sealed class TerrainDataTests
     private const string Small = """
         sim: { ticks_per_second: 20 }
         start: { factions: 1 }
-        map: { size: 8 }
+        map: { size: 8, sub_tiles: 5 }
         terrains:
           types:
             grass: { cost: { walk: 1 } }

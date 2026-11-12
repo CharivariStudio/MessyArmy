@@ -1,3 +1,5 @@
+using Loum.Values;
+
 namespace Loum.Presentation;
 
 /// <summary>
@@ -63,15 +65,15 @@ public sealed class Isometric
     }
 
     /// <summary>
-    /// A point of an element's collision shape, in pixels from the centre of the element's tile, as a footprint's
-    /// vertex (decision 437, <see cref="Footprints.Of"/>): in milli-tiles from the tile's corner at its lowest x and y,
-    /// <see cref="ScreenToTiles"/> of it, each coordinate rounded once to the nearest whole milli-tile, a half to the
-    /// even one, so a shape drawn round its tile's centre lands round <c>(500, 500)</c>. Clamped to an
-    /// <see cref="int"/>'s range, which <see cref="Footprints.Of"/> then refuses.
+    /// A point of an element's collision shape, in pixels from the element's origin, the point it stands on, as a
+    /// footprint's vertex (decisions 437 and 444, <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>): in
+    /// milli-tiles from that origin, <see cref="ScreenToTiles"/> of it, each coordinate rounded once to the nearest whole
+    /// milli-tile, a half to the even one, so a shape drawn round its scene's origin lands round <c>(0, 0)</c>. Clamped
+    /// to an <see cref="int"/>'s range, which a footprint's shapes then refuse.
     /// </summary>
     public (int X, int Y) ShapeVertex(double x, double y)
     {
-        var (tilesX, tilesY) = ScreenToTiles(x, y + (TileHeight / 2.0));
+        var (tilesX, tilesY) = ScreenToTiles(x, y);
         return (Whole(tilesX), Whole(tilesY));
 
         static int Whole(double tiles) =>

@@ -3,6 +3,7 @@ using System.Globalization;
 using Loum.Ecs;
 using Loum.Values;
 using Masks = Loum.Values.TileMasks;
+using Rows = Loum.Values.TileRows;
 
 namespace Loum.Authoring;
 
@@ -288,16 +289,30 @@ public static class Field
         where T : struct => new TileOffsetField<T>(name, member, required, set, get);
 
     /// <summary>
-    /// A block of tiles' 4×4 masks, written as rows of sub-tiles, four a tile: a footprint's <c>rows</c> (decision 437).
+    /// Rows of sub-tiles, each <c>x</c> blocked or <c>.</c> free: a footprint's <c>rows</c> (decisions 437 and 444), read
+    /// against a tile's sub-tiles by the game's own check, the reader not knowing how many a tile has.
     /// </summary>
-    public static FieldShape<T> TileMasks<T>(
+    public static FieldShape<T> TileRows<T>(
         string name,
         string member,
         bool required,
-        Setter<T, TileMasks> set,
-        Getter<T, TileMasks?> get
+        Setter<T, TileRows> set,
+        Getter<T, TileRows?> get
     )
-        where T : struct => new TileMasksField<T>(name, member, required, set, get);
+        where T : struct => new TileRowsField<T>(name, member, required, set, get);
+
+    /// <summary>
+    /// An element's shapes, each a list of rings, each a list of <c>[x, y]</c> whole milli-tiles from its origin: a
+    /// footprint's <c>shapes</c> (decision 444).
+    /// </summary>
+    public static FieldShape<T> Shapes<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, Shapes> set,
+        Getter<T, Shapes?> get
+    )
+        where T : struct => new ShapesField<T>(name, member, required, set, get);
 
     /// <summary>A yes or no, written <c>true</c> or <c>false</c>: a stat's <c>fixed</c> (decision 284).</summary>
     public static FieldShape<T> Bool<T>(
@@ -1367,15 +1382,16 @@ internal sealed class TileOffsetField<T>(
 }
 
 /// <summary>
-/// A block of tiles' 4×4 masks (decision 437), written as a list of rows of sub-tiles, four a tile, each
-/// <c>x</c> blocked or <c>.</c> free: <c>[ "....", ".x..", "....", "...." ]</c>, one tile with one sub-tile blocked.
+/// Rows of sub-tiles (decisions 437 and 444), written as a list of text rows, each <c>x</c> blocked or <c>.</c> free,
+/// every one as long: <c>[ ".....", "..x..", "....." ]</c>. How many make a tile is the map's (decision 445), so the
+/// game's check reads them against it.
 /// </summary>
-internal sealed class TileMasksField<T>(
+internal sealed class TileRowsField<T>(
     string name,
     string member,
     bool required,
-    Setter<T, TileMasks> set,
-    Getter<T, TileMasks?> get
+    Setter<T, TileRows> set,
+    Getter<T, TileRows?> get
 ) : FieldShape<T>(name, member, required)
     where T : struct
 {
@@ -1387,8 +1403,7 @@ internal sealed class TileMasksField<T>(
             set(ref target, value);
     }
 
-    internal override string Kind =>
-        $"rows of sub-tiles, {Masks.SubTiles} a tile, each `{Masks.Blocked}` blocked or `{Masks.Free}` free";
+    internal override string Kind => $"rows of sub-tiles, each `{Masks.Blocked}` blocked or `{Masks.Free}` free";
 
     internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
     {
@@ -1396,7 +1411,7 @@ internal sealed class TileMasksField<T>(
         {
             reader.Diagnostics.Error(
                 value.Range,
-                $"`{Name}` is a list of rows of sub-tiles, {Masks.SubTiles} a tile: `[ \"....\", \".x..\", \"....\", \"....\" ]`."
+                $"`{Name}` is a list of rows of sub-tiles: `[ \"...\", \".x.\", \"...\" ]`."
             );
             return;
         }
@@ -1407,27 +1422,141 @@ internal sealed class TileMasksField<T>(
             {
                 reader.Diagnostics.Error(
                     list.Items[i].Range,
-                    $"`{Name}`'s rows are text, each sub-tile `{Masks.Blocked}` or `{Masks.Free}`: `\".x..\"`."
+                    $"`{Name}`'s rows are text, each sub-tile `{Masks.Blocked}` or `{Masks.Free}`: `\".x.\"`."
                 );
                 return;
             }
             rows[i] = row.Text;
         }
-        if (Masks.FromRows(rows, out var problem) is { } masks)
-            set(ref target, masks);
+        if (Rows.FromRows(rows, out var problem) is { } read)
+            set(ref target, read);
         else
             reader.Diagnostics.Error(value.Range, $"`{Name}` {problem}");
     }
 
     internal override void Dump(in T source, string path, DataDump dump)
     {
-        if (get(in source) is { } masks)
-            dump.Line($"{path}.{Name}", string.Join(' ', masks.ToRows()));
+        if (get(in source) is { } rows)
+            dump.Line($"{path}.{Name}", rows.ToString());
     }
 
     // Its rows, as written: an array of numbers would be a blob of the baked assembly's own.
     internal override string? Code(in T source, ContentCode code) =>
-        get(in source) is { } masks
-            ? $"global::Loum.Values.TileMasks.Of({string.Join(", ", masks.ToRows().AsValueEnumerable().Select(ContentCode.Text).ToArray())})"
+        get(in source) is { } rows
+            ? $"global::Loum.Values.TileRows.Of({string.Join(", ", rows.Rows.AsValueEnumerable().Select(ContentCode.Text).ToArray())})"
             : null;
+}
+
+/// <summary>
+/// An element's shapes (decision 444): a list of shapes, each a list of rings, each a list of <c>[x, y]</c>, whole
+/// milli-tiles from the element's origin, each within <see cref="Footprints.MaxReach"/>:
+/// <c>[ [ [ [-100, -100], [100, -100], [0, 100] ] ] ]</c>, one shape of one triangle.
+/// </summary>
+internal sealed class ShapesField<T>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, Shapes> set,
+    Getter<T, Shapes?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    private static readonly Bounds Reach = new(-Footprints.MaxReach, Footprints.MaxReach, Exclusive: false);
+
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind =>
+        $"shapes, each a list of rings, each a list of `[x, y]` in whole milli-tiles, each {Reach.Describe()}";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataList shapes)
+        {
+            Refuse(value, reader);
+            return;
+        }
+        var read = new (int X, int Y)[shapes.Items.Count][][];
+        for (var s = 0; s < read.Length; s++)
+        {
+            if (shapes.Items[s] is not DataList rings)
+            {
+                Refuse(shapes.Items[s], reader);
+                return;
+            }
+            read[s] = new (int X, int Y)[rings.Items.Count][];
+            for (var r = 0; r < rings.Items.Count; r++)
+            {
+                if (rings.Items[r] is not DataList vertices)
+                {
+                    Refuse(rings.Items[r], reader);
+                    return;
+                }
+                read[s][r] = new (int X, int Y)[vertices.Items.Count];
+                for (var v = 0; v < vertices.Items.Count; v++)
+                {
+                    if (vertices.Items[v] is not DataList { Items.Count: 2 } vertex)
+                    {
+                        Refuse(vertices.Items[v], reader);
+                        return;
+                    }
+                    var x = reader.Number(Name, vertex.Items[0], UnitKind.Integer, Reach);
+                    var y = reader.Number(Name, vertex.Items[1], UnitKind.Integer, Reach);
+                    if (x is not { } vx || y is not { } vy)
+                        return;
+                    read[s][r][v] = ((int)vx, (int)vy);
+                }
+            }
+        }
+        set(ref target, new Shapes(read));
+    }
+
+    private void Refuse(DataNode at, DataReader reader) =>
+        reader.Diagnostics.Error(
+            at.Range,
+            $"`{Name}` is a list of shapes, each a list of rings, each a list of `[x, y]` in whole milli-tiles: `[ [ [ [-100, -100], [100, -100], [0, 100] ] ] ]`."
+        );
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } shapes)
+            dump.Line($"{path}.{Name}", Written(shapes));
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } shapes ? $"new global::Loum.Values.Shapes({Written(shapes, inCode: true)})" : null;
+
+    // The shapes as the data writes them, on one line, `[[[[x, y], ...]]]`; in code, arrays of tuples, which the baked
+    // assembly holds as they are (a collection expression of a list would add a type of its own to it).
+    private static string Written(Shapes shapes, bool inCode = false)
+    {
+        const string Vertex = "(int X, int Y)";
+        string Open(string rank) => inCode ? $"new {Vertex}{rank} {{ " : "[";
+        var close = inCode ? " }" : "]";
+        var text = new System.Text.StringBuilder(Open("[][][]"));
+        for (var s = 0; s < shapes.Count; s++)
+        {
+            text.Append(s == 0 ? "" : ", ").Append(Open("[][]"));
+            for (var r = 0; r < shapes[s].Count; r++)
+            {
+                text.Append(r == 0 ? "" : ", ").Append(Open("[]"));
+                var ring = shapes[s][r];
+                for (var v = 0; v < ring.Count; v++)
+                {
+                    text.Append(v == 0 ? "" : ", ")
+                        .Append(inCode ? '(' : '[')
+                        .Append(CultureInfo.InvariantCulture, $"{ring[v].X}, {ring[v].Y}")
+                        .Append(inCode ? ')' : ']');
+                }
+                text.Append(close);
+            }
+            text.Append(close);
+        }
+        return text.Append(close).ToString();
+    }
 }

@@ -113,8 +113,9 @@ public struct Mobile
 /// <summary>
 /// Messy's first command (decision 374): the player sends <paramref name="Unit"/> to <paramref name="To"/>, the point
 /// clicked, in milli-tiles, converted once on the clicking machine. Sent with <c>sim.Send(player, new MoveUnit(...))</c>,
-/// it runs first in the next tick: a point on a tile the unit can't cross goes to the nearest one it can, and the unit
-/// takes the cheapest route there, its first waypoint coming a few ticks later (decision 415); a unit that isn't a
+/// it runs first in the next tick: a point on a tile the unit can't cross, a footprint's among them (decision 440),
+/// goes to the nearest one it can, and the unit takes the cheapest route there, its first waypoint coming a few ticks
+/// later (decision 415); a unit that isn't a
 /// living <c>mobile</c> one, a point off the map or one no route leads to is a <see cref="CommandRejected"/> with a
 /// <see cref="MoveRefusal"/>, and changes nothing.
 /// </summary>
@@ -187,7 +188,8 @@ public static class MessySystems
         if (size < 1)
             throw new InvalidOperationException("The data has no map: write `map: { size: 64 }`.");
         var terrains = MessyTerrains.Of(data);
-        return Add(sim, setup => MessyMap.Generate(terrains, (int)size, setup.Random), delay, search);
+        var objects = MessyObjects.Of(data);
+        return Add(sim, setup => MessyMap.Generate(terrains, objects, (int)size, setup.Random), delay, search);
     }
 
     /// <summary>As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data.</summary>

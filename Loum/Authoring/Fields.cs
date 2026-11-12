@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using Loum.Ecs;
 using Loum.Values;
+using Masks = Loum.Values.TileMasks;
 
 namespace Loum.Authoring;
 
@@ -275,6 +276,28 @@ public static class Field
         Getter<T, string?> get
     )
         where T : struct => new NameField<T>(name, member, required, set, get);
+
+    /// <summary>A tile from another, written <c>[x, y]</c> in whole tiles: a footprint's <c>from</c> (decision 437).</summary>
+    public static FieldShape<T> TileOffset<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, TileOffset> set,
+        Getter<T, TileOffset?> get
+    )
+        where T : struct => new TileOffsetField<T>(name, member, required, set, get);
+
+    /// <summary>
+    /// A block of tiles' 4×4 masks, written as rows of sub-tiles, four a tile: a footprint's <c>rows</c> (decision 437).
+    /// </summary>
+    public static FieldShape<T> TileMasks<T>(
+        string name,
+        string member,
+        bool required,
+        Setter<T, TileMasks> set,
+        Getter<T, TileMasks?> get
+    )
+        where T : struct => new TileMasksField<T>(name, member, required, set, get);
 
     /// <summary>A yes or no, written <c>true</c> or <c>false</c>: a stat's <c>fixed</c> (decision 284).</summary>
     public static FieldShape<T> Bool<T>(
@@ -1284,5 +1307,127 @@ internal sealed class ChoiceField<T, TKind>(
     internal override string? Code(in T source, ContentCode code) =>
         get(in source) is { } value
             ? $"new global::Loum.Authoring.Choice<{ContentCode.TypeName(typeof(TKind))}, long>({ContentCode.TypeName(typeof(TKind))}.{value.Kind}, {ContentCode.Long(value.Value)})"
+            : null;
+}
+
+/// <summary>
+/// A tile from another, <c>[x, y]</c> in whole tiles, each from <c>-MaxSide</c> to <c>MaxSide</c> of
+/// <see cref="TileMasks"/>: where a footprint's first tile is, from its element's (decision 437).
+/// </summary>
+internal sealed class TileOffsetField<T>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, TileOffset> set,
+    Getter<T, TileOffset?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    private static readonly Bounds Reach = new(-Masks.MaxSide, Masks.MaxSide, Exclusive: false);
+
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind => $"a tile from this one, `[x, y]` in whole tiles, each {Reach.Describe()}";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataList { Items.Count: 2 } list)
+        {
+            reader.Diagnostics.Error(value.Range, $"`{Name}` is a tile, `[x, y]` in whole tiles: `[0, 0]`, `[-1, 2]`.");
+            return;
+        }
+        var x = reader.Number(Name, list.Items[0], UnitKind.Integer, Reach);
+        var y = reader.Number(Name, list.Items[1], UnitKind.Integer, Reach);
+        if (x is { } tilesX && y is { } tilesY)
+            set(ref target, new TileOffset((int)tilesX, (int)tilesY));
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } tile)
+            dump.Line($"{path}.{Name}", string.Create(CultureInfo.InvariantCulture, $"[{tile.X}, {tile.Y}]"));
+    }
+
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } tile
+            ? string.Create(CultureInfo.InvariantCulture, $"new global::Loum.Values.TileOffset({tile.X}, {tile.Y})")
+            : null;
+
+    // Decision 151: what the builder is given is a tile the reader would take.
+    internal override string? Refusal(in T source) =>
+        get(in source) is { } tile && (!Reach.Holds(tile.X) || !Reach.Holds(tile.Y))
+            ? $"`{Name}` holds [{tile.X}, {tile.Y}]: each is {Reach.Describe()}."
+            : null;
+}
+
+/// <summary>
+/// A block of tiles' 4×4 masks (decision 437), written as a list of rows of sub-tiles, four a tile, each
+/// <c>x</c> blocked or <c>.</c> free: <c>[ "....", ".x..", "....", "...." ]</c>, one tile with one sub-tile blocked.
+/// </summary>
+internal sealed class TileMasksField<T>(
+    string name,
+    string member,
+    bool required,
+    Setter<T, TileMasks> set,
+    Getter<T, TileMasks?> get
+) : FieldShape<T>(name, member, required)
+    where T : struct
+{
+    internal override bool IsSet(in T source) => get(in source) is not null;
+
+    internal override void Merge(ref T target, in T source, bool targetWrote)
+    {
+        if (!targetWrote && get(in source) is { } value)
+            set(ref target, value);
+    }
+
+    internal override string Kind =>
+        $"rows of sub-tiles, {Masks.SubTiles} a tile, each `{Masks.Blocked}` blocked or `{Masks.Free}` free";
+
+    internal override void Read(DataValue key, DataNode value, ref T target, DataReader reader)
+    {
+        if (value is not DataList list)
+        {
+            reader.Diagnostics.Error(
+                value.Range,
+                $"`{Name}` is a list of rows of sub-tiles, {Masks.SubTiles} a tile: `[ \"....\", \".x..\", \"....\", \"....\" ]`."
+            );
+            return;
+        }
+        var rows = new string[list.Items.Count];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (list.Items[i] is not DataValue { IsNull: false } row)
+            {
+                reader.Diagnostics.Error(
+                    list.Items[i].Range,
+                    $"`{Name}`'s rows are text, each sub-tile `{Masks.Blocked}` or `{Masks.Free}`: `\".x..\"`."
+                );
+                return;
+            }
+            rows[i] = row.Text;
+        }
+        if (Masks.FromRows(rows, out var problem) is { } masks)
+            set(ref target, masks);
+        else
+            reader.Diagnostics.Error(value.Range, $"`{Name}` {problem}");
+    }
+
+    internal override void Dump(in T source, string path, DataDump dump)
+    {
+        if (get(in source) is { } masks)
+            dump.Line($"{path}.{Name}", string.Join(' ', masks.ToRows()));
+    }
+
+    // Its rows, as written: an array of numbers would be a blob of the baked assembly's own.
+    internal override string? Code(in T source, ContentCode code) =>
+        get(in source) is { } masks
+            ? $"global::Loum.Values.TileMasks.Of({string.Join(", ", masks.ToRows().AsValueEnumerable().Select(ContentCode.Text).ToArray())})"
             : null;
 }

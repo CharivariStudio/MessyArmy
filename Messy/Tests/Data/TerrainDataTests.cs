@@ -316,13 +316,19 @@ public sealed class TerrainDataTests
 
         Assert.Equal(
             "The map's generator gives tiles `water` (decision 412), which the data's `terrains:` doesn't have.",
-            Assert.Throws<InvalidOperationException>(() => MessyMap.Generate(lacking, 8, random)).Message
+            Assert
+                .Throws<InvalidOperationException>(() => MessyMap.Generate(lacking, MessyObjects.None, 8, random))
+                .Message
         );
         Assert.Equal(
             "The data has 257 terrains: a map tells at most 256 apart.",
-            Assert.Throws<InvalidOperationException>(() => MessyMap.Generate(many, 8, random)).Message
+            Assert
+                .Throws<InvalidOperationException>(() => MessyMap.Generate(many, MessyObjects.None, 8, random))
+                .Message
         );
-        Assert.Throws<ArgumentOutOfRangeException>(() => MessyMap.Generate(lacking, 0, random));
-        Assert.Throws<ArgumentOutOfRangeException>(() => MessyMap.Generate(lacking, MessyMap.MaxSize + 1, random));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MessyMap.Generate(lacking, MessyObjects.None, 0, random));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            MessyMap.Generate(lacking, MessyObjects.None, MessyMap.MaxSize + 1, random)
+        );
     }
 }

@@ -3,6 +3,7 @@ using Godot;
 using System.Globalization;
 using Loum.GodotKit;
 using Loum.Presentation;
+using Loum.Values;
 using Messy.Game;
 #endif
 
@@ -10,8 +11,9 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// The terrain costs' debug overlay (#111), dev builds only: F2 shows over the map what crossing each tile costs a
-/// walker, its diamond darker the dearer (#116), its number written on it, and hatches the tiles a walker can't cross;
-/// F2 again hides it. The costs are the map's, read once: they never change in play. Nothing here reaches the sim.
+/// walker, its diamond darker the dearer (#116), its number written on it, and hatches the tiles a walker can't cross,
+/// and over them, darker, each sub-tile a footprint blocks (decision 437), its tile crossed by nothing until m5b; F2
+/// again hides it. The costs are the map's, read once: they never change in play. Nothing here reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -61,6 +63,7 @@ public sealed partial class CostsView : Node2D
         var dearest = 1;
         for (var terrain = 0; terrain < map.Terrains.Count; terrain++)
             dearest = Math.Max(dearest, map.Terrains.Cost(walk, terrain));
+        Masks = 0;
         var font = ThemeDB.FallbackFont;
         var (width, height) = (_projection.TileWidth, _projection.TileHeight);
         var fontSize = Math.Max(6, height / 2);
@@ -72,6 +75,7 @@ public sealed partial class CostsView : Node2D
                 if (cost == 0)
                 {
                     Hatched(x, y);
+                    Masked(x, y, map.Mask(x, y));
                     continue;
                 }
                 // The cheapest a light veil, the dearest nearly black: a shade the costs' range spreads over.
@@ -99,6 +103,31 @@ public sealed partial class CostsView : Node2D
 
     // A point of the map in fractional tiles, projected: every shape here is drawn in the sim's space first.
     private Vector2 Point(double x, double y) => _projection!.TilesToScreen(x, y).ToVector2(); // !: drawn once ready
+
+    /// <summary>How many blocked sub-tiles it hatched when last drawn: what the smoke run counts.</summary>
+    public int Masks { get; private set; }
+
+    // The sub-tiles of tile (x, y) its mask blocks: each darker, with a stroke across it, level on screen.
+    private void Masked(int x, int y, int mask)
+    {
+        const double Sub = 1.0 / TileMasks.SubTiles;
+        for (var sy = 0; sy < TileMasks.SubTiles; sy++)
+        {
+            for (var sx = 0; sx < TileMasks.SubTiles; sx++)
+            {
+                if ((mask & TileMasks.Bit(sx, sy)) == 0)
+                    continue;
+                double left = x + (sx * Sub),
+                    top = y + (sy * Sub);
+                DrawColoredPolygon(
+                    [Point(left, top), Point(left + Sub, top), Point(left + Sub, top + Sub), Point(left, top + Sub)],
+                    new Color(Hatch, 0.8f)
+                );
+                DrawLine(Point(left, top + Sub), Point(left + Sub, top), Text, -1);
+                Masks++;
+            }
+        }
+    }
 
     // A tile no walker crosses: dark, with three strokes across it, level on screen (each of one x + y).
     private void Hatched(int x, int y)

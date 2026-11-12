@@ -1,6 +1,7 @@
 ﻿section factions scope faction
 section families scope family
 section map
+section map_objects
 section sim
 section start
 section terrains

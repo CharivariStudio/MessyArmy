@@ -542,6 +542,16 @@ public sealed class DataGenerator : IIncrementalGenerator
                 return null;
             return $"{Ns}Field.Amount<{owner}>(\"{name}\", \"{member}\", {Ns}UnitKind.{kind}, {req}, {Bounds(unit)}, {Set("global::Loum.Values.Amount")}, {Get()})";
         }
+        // Decision 437: a footprint's tile, `[x, y]`, and its masks, rows of sub-tiles; no unit, their bounds their own.
+        if (
+            type is INamedTypeSymbol { Name: "TileOffset" or "TileMasks" } tiles
+            && tiles.ContainingNamespace.ToDisplayString() == "Loum.Values"
+        )
+        {
+            return unit is null
+                ? $"{Ns}Field.{tiles.Name}<{owner}>(\"{name}\", \"{member}\", {req}, {Set($"global::Loum.Values.{tiles.Name}")}, {Get()})"
+                : null;
+        }
         if (type is INamedTypeSymbol { Name: "Id", TypeArguments.Length: 1 } id && IsAuthoring(id, "Id"))
         {
             if (unit is not null)

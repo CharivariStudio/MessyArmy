@@ -295,6 +295,19 @@ public partial struct GaitEntry
     }
 }
 
+// Footprints' fields (decision 437): a tile from another and rows of sub-tiles, one of each required and one not.
+[SectionData("plots")]
+public partial struct PlotEntry
+{
+    public TileOffset From;
+
+    public TileMasks Rows;
+
+    public TileOffset? Shift;
+
+    public TileMasks? Spare;
+}
+
 // A game's own event (decision 342): `on_poke` hooks fire on the entity poked, raised by a test's system.
 [HookEvent("poke")]
 public readonly record struct Poked(Entity Target) : IHookEvent

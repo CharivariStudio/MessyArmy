@@ -19,7 +19,8 @@ namespace Messy.Presenter;
 /// dev build too, the debug views must draw under the search the run was started with (decisions 433 and 434,
 /// <c>-- --smoke --search jpsw</c> for the other): F3, pressed as a key pushed to the viewport, the Mosaic's pieces,
 /// outlines, storage borders and portals, then the walking unit's chain, or under JPSW the tile grid and none of
-/// them; F1 the walker's route. Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
+/// them; F1 the walker's route. The map objects must stand on the map, one scene each it places (#131), and in a dev
+/// build F2 must hatch every sub-tile their footprints block. Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
 /// what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
 /// Without the argument it does nothing.
 /// </summary>
@@ -51,6 +52,14 @@ public sealed partial class Smoke : Node
     /// <summary>The routes' debug view, which F1 widens to every walker.</summary>
     [Export]
     public NodePath Routes { get; set; } = new("../Routes");
+
+    /// <summary>The map objects' view, whose scenes it counts.</summary>
+    [Export]
+    public NodePath Objects { get; set; } = new("../Units/Objects");
+
+    /// <summary>The costs' debug view, which F2 shows.</summary>
+    [Export]
+    public NodePath Costs { get; set; } = new("../Costs");
 
     /// <summary>The camera it zooms and pans before each click.</summary>
     [Export]
@@ -109,7 +118,7 @@ public sealed partial class Smoke : Node
             GD.PrintErr($"smoke: a left click on unit 0's disc selected {units.Selected}");
             return false;
         }
-        if (!await Structured())
+        if (!await Structured() || !await Footprinted())
             return false;
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var water = map.Terrains.Place(Terrains.Water);
@@ -232,6 +241,43 @@ public sealed partial class Smoke : Node
             GetViewport().PushInput(new InputEventKey { Keycode = key, Pressed = pressed });
     }
 #endif
+
+    // The map's objects (#131, decision 437): a scene each that blocks something, at least one on the seed's map;
+    // and in a dev build, F2 hatching each sub-tile their footprints block, then hidden again.
+    private async Task<bool> Footprinted()
+    {
+        var map = GetNode<MessySimHost>(Host).Map;
+        var expected = 0;
+        foreach (var at in map.Placed)
+            expected += map.Objects.Footprint(at.Entry) is null ? 0 : 1;
+        var placed = GetNode<ObjectsView>(Objects).Placed;
+        GD.Print($"smoke: {placed} map objects drawn of the map's {map.Placed.Length}");
+        if (placed == 0 || placed != expected)
+        {
+            GD.PrintErr($"smoke: {placed} map objects drawn where the map places {expected} that block something");
+            return false;
+        }
+#if LOUM_NAMES
+        var blocked = 0;
+        for (var y = 0; y < map.Size; y++)
+        {
+            for (var x = 0; x < map.Size; x++)
+                blocked += System.Numerics.BitOperations.PopCount((uint)map.Mask(x, y));
+        }
+        var costs = GetNode<CostsView>(Costs);
+        Press(Key.F2);
+        await Drawn();
+        var hatched = costs.Masks;
+        Press(Key.F2);
+        GD.Print($"smoke: F2 hatched {hatched} blocked sub-tiles of the map's {blocked}");
+        if (hatched != blocked)
+        {
+            GD.PrintErr($"smoke: F2 hatched {hatched} blocked sub-tiles where the map has {blocked}");
+            return false;
+        }
+#endif
+        return true;
+    }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,
     // headless too; the second says that's done. The host is paused, so no tick runs meanwhile.

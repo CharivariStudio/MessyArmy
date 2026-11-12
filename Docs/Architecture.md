@@ -6473,6 +6473,24 @@ back into C# everywhere.
   slice; m5e the Tracy profile, a zone a part, and the side-by-side numbers posted. m6: decision 411's avoidance
   trial, then PIBT, unchanged in content. Flow fields: set aside, the hauling field on the portal graph being the
   field the colony needs and crowds m6's. m4 runs beside m5a; m5b needs both.
+  Built in m4 (#131): the map holds the map objects placed on it (`MessyMap.Placed`, a tile and a map object each)
+  and, sparse, each masked tile's 4×4 mask (`MessyMap.Mask(x, y)`, the bit `4 sy + sx`, the masks of objects
+  sharing a tile joined, a footprint's tiles off the map left out), with a bit a tile saying which have one. The
+  throwaway generator (decision 412), after the terrain and from the same stream, puts on each tile any unit can
+  stand on, row by row, a `tree` on 5 % and a `boulder` on 1 % (`MessyMap.Placing`, keys and shares in its code as
+  the terrains' are); `check` says at the first map object, by key, that one is missing or has no footprint, and the
+  generator refuses it too. A masked tile costs every kind of movement 0, whole, until m5b: in the costs JPSW and
+  the Mosaic are built from, in the walk's pace and lines, and where units start, are placed and are sent; a map
+  without masks walks exactly as before, a test folding every unit's walk on such a map checking it against the
+  build before m4. An order whose point is on a masked tile, on a blocked sub-tile or beside it, goes to the
+  nearest tile crossed, as on rock (decision 440). No save holds the masks: they come again from the seed with the terrain, until decision
+  438's step (#142). A save taken before m4 is another build's, so it loads by name, under either search, plain or
+  `--dev`, onto the seed's map as m4 makes it, trees and boulders included, with the notes of the names it doesn't
+  hold and no warning of the map: a unit then standing on a masked tile is moved by the load's repair to the
+  nearest tile it crosses. The presenter draws each placed object from its scene by its key (`ObjectsView`, `Art/Objects/`), a
+  placeholder of flat diamonds on its blocked sub-tiles through the projection, a child of the units' node and
+  Y-sorted with them by the front corner of what it blocks; F2 darkens and strokes each blocked sub-tile over its
+  hatched tile. The smoke run counts both, under either search.
 - **A short route is searched tile by tile in a box round its two ends, beside the Mosaic's portals** (decided
   2026-11-12, decision 436; hierarchy-lab's round 3, #140, and the m5a review, #136). The Mosaic's routes are the
   cheapest through its portals, one a border stretch of 8 leaves: over 512 tiles that costs 1.5 to 3.1 % more than
@@ -6511,6 +6529,23 @@ back into C# everywhere.
   Chosen over A, the mask typed by hand in the data (the art and the sim disagree silently, and nobody draws 16
   bits), and C, the presenter reading the shape and sending it to the sim at run time (no footprint headless, in
   CI or at load, and the sim depending on its presenter).
+  Built in m4 (#131): the function is `Loum.Presentation.Footprints.Of`, shapes in, each a list of rings of
+  `(int X, int Y)` vertices (decision 439), milli-tiles from the corner of the element's tile at its lowest x and y, a `Footprint` out (null when
+  nothing is covered): `From`, the first tile of the block from the element's own (a `TileOffset`), and `Masks`, a
+  `TileMasks` of up to 16 tiles a side, both in `Loum.Values` so the data, the sim and a presenter read them. It
+  lives in `Loum.Presentation` because the engine's tools call it beside `Isometric` and the sim never does, and
+  takes no `Loum.Core` type, which a presenter's profile bans; it is whole numbers only. The even-odd rule runs over
+  a shape's rings, the shapes joined (decision 439); a ring of fewer than three vertices, or with all of them
+  on one line, covers nothing, its edges included; a vertex past a million milli-tiles, or a covered block wider than
+  16 tiles, or shapes whose box spans more than 64 (a bound on work and memory), is refused. The data's `footprint` is a trait of a map object (`map_objects:`, now declared, its entries'
+  name, description and icon moved into a `look`), `{ from: [x, y], rows: [...] }`: two field kinds new to
+  `Loum.Authoring`, a tile (`TileOffset`, each from -16 to 16) and rows of sub-tiles (`TileMasks`, `x` blocked and
+  `.` free, four a tile each way, from the lowest y, read and written by `TileMasks.FromRows` and `ToRows`, baked as
+  `TileMasks.Of` the rows), each a line of the dump. `check` refuses rows of the wrong count or length or with
+  another character at the field, and a footprint blocking nothing at its map object. The trait has a `Bake` that
+  sets nothing, the map reading every footprint from the data as it's made (`MessyObjects`). Until the editor tool
+  (#143) writes them, the tree's (one sub-tile) and the boulder's (four) are placeholders typed in `GD.yaml` and
+  marked so; the smoke run's comparison of shape and mask comes with the tool.
 - **A save holds the map's grid** (decided 2026-11-12, decision 438; it answers question 5 of #85, met in m5c,
   #133, and it makes true what decision 428 presumed). Every tile's terrain is written in the save, and with m4
   what footprints sit where, so a load builds the map the save was taken on, never the generator's again: an
@@ -6528,6 +6563,8 @@ back into C# everywhere.
   both, overlap included. Chosen over the even-odd rule over every ring at once, as m4 first built it, where two
   shapes that overlap cancel there and leave a hole nobody drew, each engine's tool then having to merge its
   shapes before the call.
+  Built in m4 (#131, #144): `Footprints.Of(shapes)`, each shape's rings by the even-odd rule, the shapes' masks joined,
+  the 16-tile and 64-tile limits on all of them together.
 - **An order onto a tile a footprint stands on is moved to the nearest place the unit can reach, never refused**
   (decided 2026-11-12, decision 440; decision 425's rule kept, after the review of m4, #144). Whether the click
   lands on the trunk's own sub-tile or beside it on the same tile, the order goes where an order onto rock goes
@@ -6536,6 +6573,8 @@ back into C# everywhere.
   its own: `MoveRefusal.Blocked`, which m4 first added, goes. Chosen over refusing both (a click that does
   nothing, where the same click on rock moves the unit) and over m4's first form, the trunk's sub-tile refused
   and the rest of its tile moved, one tile answering two ways.
+  Built in m4 (#131, #144): `MoveRefusal.Blocked` gone; an order onto a masked tile goes through `MessyMap.Reachable`
+  as onto rock, a test checking clicks on the trunk, its corner and beside it each land where one onto rock would.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

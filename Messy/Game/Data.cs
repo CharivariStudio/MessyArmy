@@ -1,5 +1,6 @@
 using Loum.Authoring;
 using Loum.Core;
+using Loum.Values;
 
 namespace Messy.Game;
 
@@ -142,6 +143,75 @@ public partial struct TerrainEntry
             }
         }
     }
+}
+
+/// <summary>
+/// A thing placed on the map (<c>map_objects:</c>): by the level, the map's generator or a producer, never built. A
+/// tree or a boulder; what it blocks is its <c>footprint</c> (decision 437).
+/// </summary>
+[SectionData("map_objects")]
+public partial struct MapObjectEntry
+{
+    /// <summary>Its traits: its <c>footprint</c>, what it holds to harvest.</summary>
+    public TraitBlock Traits;
+
+    private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check)
+    {
+        // A footprint blocking nothing is a mistake: a map object that blocks nothing has none.
+        if (entry.Traits.TryGet<FootprintData>(out var footprint) && footprint.Rows is { Empty: true })
+        {
+            check.Error(
+                nameof(Traits),
+                $"`{check.Data.Key(self)}`'s `footprint` blocks no sub-tile: leave it out of a map object that blocks nothing."
+            );
+        }
+        // What's of the whole section is said once, at its first entry: the map objects the map's generator places
+        // (decision 437, MessyMap.Placing), each with a footprint.
+        if (!ReferenceEquals(check.Data.Ids<MapObjectEntry>()[0], self))
+            return;
+        var objects = MessyObjects.Of(check.Data);
+        foreach (var (key, _) in MessyMap.Placing)
+        {
+            var place = objects.Place(key);
+            if (place < 0)
+            {
+                check.Error(
+                    nameof(Traits),
+                    $"The map's generator places `{key}` (decision 437), which `map_objects:` doesn't have: add `{key}`, with a `footprint`."
+                );
+            }
+            else if (objects.Footprint(place) is null)
+            {
+                check.Error(
+                    nameof(Traits),
+                    $"The map's generator places `{key}` (decision 437), which has no `footprint`: give it the one its art's collision shape makes."
+                );
+            }
+        }
+    }
+}
+
+/// <summary>
+/// What a map object blocks (<c>footprint: { from: [0, 0], rows: [...] }</c>, decision 437): the sub-tiles of the
+/// tiles its shape touches, a 4×4 mask a tile, written as rows of sub-tiles. The artist's collision shape is its
+/// source and the engine's editor tool writes it (<c>Loum.Presentation.Footprints</c>): never typed by hand but as a
+/// placeholder until the art comes.
+/// </summary>
+[TraitData("footprint", On = [typeof(MapObjectEntry)], Sharing = Sharing.Never)]
+public partial struct FootprintData
+{
+    /// <summary>The tile its rows start from, from the map object's own: <c>[0, 0]</c> its own tile.</summary>
+    public TileOffset From;
+
+    /// <summary>
+    /// The sub-tiles it blocks, row by row from the lowest y, four a tile along a row and four rows a tile, each
+    /// <c>x</c> blocked or <c>.</c> free.
+    /// </summary>
+    public TileMasks Rows;
+
+    // Nothing on an entity: the map reads every footprint from the data as it's made (MessyObjects.Of), a placed map
+    // object being no entity yet. A Bake says the trait is in the sim (decision 108).
+    private static void Bake(in FootprintData footprint, TraitBake bake) { }
 }
 
 /// <summary>

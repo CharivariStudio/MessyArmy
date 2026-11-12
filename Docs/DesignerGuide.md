@@ -36,8 +36,10 @@ map:
 ```
 
 For now a throwaway generator gives each tile its terrain from the game's seed: out of 100 tiles,
-60 `grass`, 25 `dirt`, 8 `water` and 7 `rock`. The same seed always makes the same map. Those four
-keys must be in `terrains:` (below), or `check` says which is missing. The camp's own map
+60 `grass`, 25 `dirt`, 8 `water` and 7 `rock`. Then, out of 100 tiles any unit can stand on, it puts
+a `tree` on 5 and a `boulder` on 1 (map objects, below). The same seed always makes the same map.
+Those four terrain keys must be in `terrains:` (below), and `tree` and `boulder` in `map_objects:`
+with a `footprint`, or `check` says which is missing. The camp's own map
 generator, with rules you write, replaces it later ("Map layout" in `GD.backlog.md`).
 
 **Terrains** are what a tile can be. Each is an entry of `terrains:`, with what crossing it costs:
@@ -70,6 +72,35 @@ terrains:
   whose kind no terrain lists: it could go nowhere.
 - A terrain has no colour or image here: its look in the game comes from the engine, by its key.
   Up to 256 terrains.
+
+**Map objects** are what stands on the map: trees, boulders, bushes. A map object that blocks
+units has a **`footprint`**: the parts of the tiles it stands on that nobody walks through. Each
+tile is cut into 4 by 4 **sub-tiles**, and the footprint says which are blocked, row by row:
+
+```yaml
+map_objects:
+  types:
+    boulder:
+      look: { name: Boulder, description: "" }
+      traits:
+        footprint:
+          from: [0, 0]                            # the tile its rows start on, from its own
+          rows: [ "....", ".xx.", ".xx.", "...." ] # x blocked, . free; four a tile each way
+```
+
+- **You don't write a footprint: the artist draws it.** The source is the collision shape on the
+  object's art in the engine, and the engine's tool turns it into these rows and writes them here
+  (decision 437). The same shape always gives the same rows, on every machine. Until the tool
+  comes, the tree's and the boulder's are placeholders written by hand, marked so: the tool
+  overwrites them.
+- A footprint over several tiles writes four characters a tile along a row and four rows a tile,
+  `from` saying which tile its first row and column are on: `[-1, 0]` is the tile before the
+  object's own along x.
+- A unit can't be sent onto a blocked sub-tile: the order is refused. For now a tile with any
+  blocked sub-tile is crossed by nobody, whole; units walking between a trunk and the tile's edge
+  comes later (m5b).
+- `check` refuses rows that aren't a footprint (a row of another length, a character other than
+  `x` and `.`) and a footprint blocking nothing: leave it out of an object that blocks nothing.
 
 ---
 

@@ -1511,7 +1511,7 @@ public sealed class MovementTests
         Assert.Equal(otherOrigin with { Y = otherOrigin.Y - 2_000 }, look.Units()[1].Walk.Goal);
     }
 
-    // Messy's data with a unit that isn't mobile, beside one that is.
+    // Messy's data with a unit that isn't mobile, beside one that is, and what its map's generator places.
     private const string Still = """
         sim: { ticks_per_second: 20 }
         start: { factions: 1 }
@@ -1522,6 +1522,10 @@ public sealed class MovementTests
             dirt: { cost: { walk: 2 } }
             water: { cost: {} }
             rock: { cost: {} }
+        map_objects:
+          types:
+            tree: { traits: { footprint: { from: [0, 0], rows: [ "....", ".x..", "....", "...." ] } } }
+            boulder: { traits: { footprint: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] } } }
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1, sitter: 1 }, traits: {} } } }
         units:
@@ -1821,7 +1825,7 @@ public sealed class MovementTests
     {
         // Seed 1's map and starts, unit 1 sent toward a corner: the waypoints it's given one after the other, and
         // the tick it arrives on, written here once and the same on every machine, build and number of threads,
-        // under each search (decision 433): JPSW's as they were before the Mosaic, the Mosaic's its own.
+        // under each search (decision 433), round the trees and boulders the seed places since m4.
         using var sim = New(out var map, threads: threads, search: search);
         var (expectedTicks, expectedWaypoints) =
             search == Search.Jpsw ? (ExpectedTicks, ExpectedWaypoints) : (MosaicTicks, MosaicWaypoints);
@@ -1864,50 +1868,64 @@ public sealed class MovementTests
     }
 
     private static readonly Position ExpectedGoal = new(4_500, 5_500);
-    private const int ExpectedTicks = 391;
+    private const int ExpectedTicks = 422;
 
     // The route's turns the walk pulled straight to, across terrain changing tile by tile: a line replaces a turn
     // or two where it costs no more.
     private static readonly (int X, int Y)[] ExpectedWaypoints =
     [
-        (31, 32),
+        (32, 31),
+        (31, 31),
         (31, 30),
-        (29, 28),
-        (26, 28),
-        (24, 25),
-        (24, 24),
-        (21, 24),
-        (20, 23),
-        (19, 21),
-        (15, 18),
-        (15, 16),
+        (30, 28),
+        (30, 22),
+        (28, 21),
+        (28, 19),
+        (27, 18),
+        (26, 18),
+        (23, 16),
+        (17, 16),
+        (12, 12),
+        (12, 10),
+        (10, 10),
         (9, 9),
-        (8, 7),
-        (5, 6),
+        (7, 6),
+        (5, 5),
         (4, 5),
     ];
 
     // The same unit's under the Mosaic (decision 434): its route through the pieces' portals, pulled as it goes.
-    private const int MosaicTicks = 426;
+    private const int MosaicTicks = 476;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
-        (31, 35),
-        (29, 36),
-        (18, 36),
-        (16, 35),
-        (15, 34),
-        (15, 30),
-        (12, 25),
-        (10, 24),
-        (10, 22),
-        (9, 22),
-        (7, 20),
-        (6, 17),
-        (6, 14),
-        (5, 12),
-        (4, 11),
-        (5, 7),
+        (33, 33),
+        (32, 33),
+        (31, 32),
+        (31, 29),
+        (29, 27),
+        (30, 26),
+        (30, 22),
+        (28, 21),
+        (28, 19),
+        (27, 18),
+        (26, 18),
+        (24, 16),
+        (20, 16),
+        (19, 17),
+        (19, 18),
+        (18, 18),
+        (17, 19),
+        (15, 17),
+        (16, 16),
+        (15, 14),
+        (14, 14),
+        (12, 12),
+        (12, 10),
+        (10, 10),
+        (9, 9),
+        (8, 7),
+        (8, 5),
         (4, 5),
     ];
 

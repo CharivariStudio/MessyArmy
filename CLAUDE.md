@@ -112,6 +112,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   each walker's position after each row, each arrival and each rejected order (decisions 374, 415, 420 and 425: a unit
   takes the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route
   and the pace, the cheapest there is under `--search jpsw`, the cheapest through the pieces' portals under the Mosaic;
+  an order onto a tree's or a boulder's tile is moved like one onto rock, decision 440;
   its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
   then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that
   tile's cost, decision 420's note);
@@ -172,14 +173,16 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Messy/Presenter/Art/Tiles/Terrain.tres` (isometric, Diamond Down, 256×128 tiles: the tile size
   is set there and nowhere else); `TerrainTiles` in `MapView.cs` is the one table from a terrain's
   key to its tile: grass and dirt the first tile of the user's sheets, water and rock flat
-  diamonds until their art comes. Each unit is a disc of its faction's look color, Y-sorted by its
+  diamonds until their art comes. Trees and boulders the sim placed (#131, decision 437) are each
+  their scene, by key (`ObjectsView.cs`, `Art/Objects/`), flat diamonds on the sub-tiles their
+  footprint blocks until their art comes, Y-sorted with the units. Each unit is a disc of its faction's look color, Y-sorted by its
   foot, with a marker of the way it faces (one of 8); left click selects the unit whose disc is
   under the pointer, the front one where two overlap, right click sends it there (`MoveUnit`);
   middle drag or the arrow keys pan, kept on the map's diamond, the wheel zooms at the pointer. Dev
   builds only (#111): the selected unit's route shows as a line through its waypoints to its goal,
   the next waypoint ringed (`SimSession.Route`, absent from Release); F1 toggles every walker's
   route, F2 an overlay of what each tile costs a walker, darker the dearer, the tiles it can't
-  cross hatched, F3 the Mosaic's structure (decision 434, `MosaicView.cs`, through
+  cross hatched, each sub-tile a footprint blocks darker, F3 the Mosaic's structure (decision 434, `MosaicView.cs`, through
   `SimSession.Structure` and `SimSession.Chain`): each piece tinted by its region's cost and
   outlined, the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
@@ -193,7 +196,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
-  the grid alone under JPSW), ticks until the unit stands there and exits 0, or 1 saying what failed
+  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
   `godot-mono --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.

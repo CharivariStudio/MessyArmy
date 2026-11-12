@@ -113,6 +113,56 @@ public sealed class DataGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 437: a footprint's fields, a tile from another and rows of sub-tiles, each required or not.
+    private const string TileShapes = """
+        using Loum.Authoring;
+        using Loum.Values;
+        namespace Game.Rules;
+        [SectionData("map_objects")] public partial struct MapObjectEntry { public TraitBlock Traits; }
+        [TraitData("footprint", On = [typeof(MapObjectEntry)])]
+        public partial struct FootprintData
+        {
+            public TileOffset From;
+            public TileMasks Rows;
+            public TileOffset? Shift;
+            public TileMasks? Spare;
+        }
+        """;
+
+    [Fact]
+    public Task A_tile_and_rows_of_sub_tiles_are_generated() => Verify(Generate.Run(new DataGenerator(), TileShapes));
+
+    [Fact]
+    public void A_tile_and_rows_of_sub_tiles_compile()
+    {
+        var (files, problems) = Generate.CompileWithOutput(
+            [new DataGenerator(), new ComponentsGenerator()],
+            TileShapes
+        );
+
+        Assert.Equal(5, files); // two declarations, the list, the game, the components
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public Task A_tile_or_rows_of_sub_tiles_with_a_unit_is_an_error_on_it() =>
+        Verify(
+            Generate.Run(
+                new DataGenerator(),
+                """
+                using Loum.Authoring;
+                using Loum.Values;
+                namespace Game.Rules;
+                [SectionData("plots")]
+                public partial struct PlotEntry
+                {
+                    [Count] public TileOffset From;
+                    [Count] public TileMasks Rows;
+                }
+                """
+            )
+        );
+
     // Decisions 340 to 342: two forms of one verb told apart by their fields, an amount, and a
     // declared event listed with its name; decision 249: a list of ids, an effect's `Traits` a field as any.
     private const string EffectShapes = """

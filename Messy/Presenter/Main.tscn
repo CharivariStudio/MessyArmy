@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://Messy/Presenter/MessySimHost.cs" id="1_host"]
 [ext_resource type="Script" path="res://Messy/Presenter/CameraRig.cs" id="2_camera"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://Messy/Presenter/CostsView.cs" id="6_costs"]
 [ext_resource type="Script" path="res://Messy/Presenter/RoutesView.cs" id="7_routes"]
 [ext_resource type="Script" path="res://Messy/Presenter/MosaicView.cs" id="9_mosaic"]
+[ext_resource type="Script" path="res://Messy/Presenter/ObjectsView.cs" id="10_objects"]
 [ext_resource type="TileSet" path="res://Messy/Presenter/Art/Tiles/Terrain.tres" id="8_tiles"]
 
 [node name="Main" type="Node2D"]
@@ -28,6 +29,10 @@ script = ExtResource("9_mosaic")
 [node name="Units" type="Node2D" parent="."]
 y_sort_enabled = true
 script = ExtResource("5_units")
+
+[node name="Objects" type="Node2D" parent="Units"]
+y_sort_enabled = true
+script = ExtResource("10_objects")
 
 [node name="Routes" type="Node2D" parent="."]
 script = ExtResource("7_routes")

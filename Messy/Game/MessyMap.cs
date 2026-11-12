@@ -1,4 +1,5 @@
 using Loum.Core;
+using Loum.Values;
 
 namespace Messy.Game;
 
@@ -9,6 +10,10 @@ namespace Messy.Game;
 /// and the map"). A presenter reads it from what <see cref="MessySystems.Add(Loum.Core.Sim, Loum.Authoring.GameData)"/>
 /// returns, the same map the sim walks on. No save holds it: it comes again from the seed (#85 is the terrain in a save).
 /// </summary>
+/// <remarks>
+/// The map objects placed on it, trunks and boulders, block the sub-tiles their footprints mask (decision 437); until
+/// m5b a tile with a mask is crossed by nothing, whole, and no save holds them either (decision 438's step).
+/// </remarks>
 public sealed class MessyMap
 {
     /// <summary>The largest side a map can have: a point in milli-tiles then fits an int.</summary>
@@ -29,6 +34,10 @@ public sealed class MessyMap
 
     private readonly byte[] _tiles; // row by row: tile (x, y) at y * Size + x, each a terrain's place
     private readonly bool[] _crossable; // by kind of movement: whether it crosses some tile of the map (#108)
+    private readonly PlacedObject[] _placed; // row by row, then by object
+    private readonly int[] _maskedTiles; // decision 437: the tiles a footprint masks, sorted, each once
+    private readonly ushort[] _masks; // each one's mask, beside it
+    private readonly ulong[] _masked; // a bit a tile, row by row: whether it has a mask, read on every step of a walk
 
     /// <summary>
     /// A map of <paramref name="size"/> tiles a side, <paramref name="tiles"/> row by row, each a place in
@@ -36,6 +45,15 @@ public sealed class MessyMap
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The size isn't 1 to <see cref="MaxSize"/>, the tiles aren't its square, or one isn't a terrain's place.</exception>
     internal MessyMap(MessyTerrains terrains, int size, byte[] tiles)
+        : this(terrains, size, tiles, MessyObjects.None, []) { }
+
+    /// <summary>
+    /// As <see cref="MessyMap(MessyTerrains, int, byte[])"/>, with <paramref name="placed"/> map objects of
+    /// <paramref name="objects"/> on it, each blocking what its footprint masks (decision 437), a footprint's tiles off
+    /// the map left out: a test's exact map, and the generator's.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As <see cref="MessyMap(MessyTerrains, int, byte[])"/>, or an object is off the map or isn't one of <paramref name="objects"/>.</exception>
+    internal MessyMap(MessyTerrains terrains, int size, byte[] tiles, MessyObjects objects, PlacedObject[] placed)
     {
         ArgumentNullException.ThrowIfNull(terrains);
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
@@ -48,9 +66,24 @@ public sealed class MessyMap
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile, terrains.Count, nameof(tiles));
             present[tile] = true;
         }
+        ArgumentNullException.ThrowIfNull(objects);
+        ArgumentNullException.ThrowIfNull(placed);
         Terrains = terrains;
         Size = size;
         _tiles = tiles;
+        Objects = objects;
+        _placed = [.. placed];
+        Array.Sort(_placed, static (a, b) => (a.Y, a.X, a.Entry).CompareTo((b.Y, b.X, b.Entry))); // D5: every tie broken
+        (_maskedTiles, _masks) = Masks(size, objects, _placed);
+        _masked = new ulong[(tiles.LongLength + 63) / 64];
+        foreach (var tile in _maskedTiles)
+            _masked[tile >> 6] |= 1UL << tile;
+        Array.Clear(present);
+        for (var i = 0; i < tiles.Length; i++)
+        {
+            if (!Masked(i))
+                present[tiles[i]] = true; // a terrain only under masks is crossed nowhere
+        }
         // Once, here: an order for a kind that crosses nothing is refused without a search of the whole map (#108).
         _crossable = new bool[terrains.Moves.Count];
         for (var moves = 0; moves < _crossable.Length; moves++)
@@ -58,6 +91,74 @@ public sealed class MessyMap
             for (var terrain = 0; terrain < present.Length; terrain++)
                 _crossable[moves] |= present[terrain] && terrains.Cost(moves, terrain) != 0;
         }
+    }
+
+    // Each tile the placed objects' footprints mask, sorted, and its mask, the masks of objects sharing a tile joined.
+    private static (int[] Tiles, ushort[] Masks) Masks(int size, MessyObjects objects, PlacedObject[] placed)
+    {
+        var masked = new List<(int Tile, ushort Mask)>();
+        foreach (var at in placed)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(at.X, nameof(placed));
+            ArgumentOutOfRangeException.ThrowIfNegative(at.Y, nameof(placed));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(at.X, size, nameof(placed));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(at.Y, size, nameof(placed));
+            ArgumentOutOfRangeException.ThrowIfNegative(at.Entry, nameof(placed));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(at.Entry, objects.Count, nameof(placed));
+            if (objects.Footprint(at.Entry) is not { } footprint)
+                continue;
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tileX = at.X + footprint.From.X + x,
+                        tileY = at.Y + footprint.From.Y + y;
+                    var mask = footprint.Masks[x, y];
+                    if (mask != 0 && tileX >= 0 && tileY >= 0 && tileX < size && tileY < size)
+                        masked.Add(((tileY * size) + tileX, mask));
+                }
+            }
+        }
+        masked.Sort(static (a, b) => a.Tile.CompareTo(b.Tile)); // equal tiles joined below, whatever their order
+        var tiles = new List<int>(masked.Count);
+        var masks = new List<ushort>(masked.Count);
+        foreach (var (tile, mask) in masked)
+        {
+            if (tiles.Count > 0 && tiles[^1] == tile)
+            {
+                masks[^1] |= mask;
+                continue;
+            }
+            tiles.Add(tile);
+            masks.Add(mask);
+        }
+        return ([.. tiles], [.. masks]);
+    }
+
+    // True when the tile at `tile`, row by row, has a mask: crossed by nothing until m5b (decision 435).
+    private bool Masked(int tile) => (_masked[tile >> 6] & (1UL << tile)) != 0;
+
+    // What crossing the tile at `tile`, row by row, costs the kind at `moves`: its terrain's cost, 0 under a mask.
+    private int TileCost(int moves, int tile) => Masked(tile) ? 0 : Terrains.Cost(moves, _tiles[tile]);
+
+    /// <summary>The map objects a placed one is one of, by its place: what a presenter draws it by.</summary>
+    public MessyObjects Objects { get; }
+
+    /// <summary>The map objects placed on the map, row by row (decision 437): what a presenter draws.</summary>
+    public ReadOnlySpan<PlacedObject> Placed => _placed;
+
+    /// <summary>
+    /// The sub-tiles of tile <c>(x, y)</c> the footprints on it block (decision 437): a 4×4 mask, the bit
+    /// <c>4 × sy + sx</c> the sub-tile <c>sx</c> along x and <c>sy</c> along y (<see cref="TileMasks.Bit"/>); 0 when
+    /// none does. Until m5b, a tile with a mask is crossed by nothing.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
+    public int Mask(int x, int y)
+    {
+        var tile = Index(x, y);
+        if (!Masked(tile))
+            return 0;
+        return _masks[Array.BinarySearch(_maskedTiles, tile)];
     }
 
     /// <summary>
@@ -81,24 +182,28 @@ public sealed class MessyMap
 
     /// <summary>Tile <c>(x, y)</c>'s terrain: its place in <see cref="Terrains"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
-    public int At(int x, int y)
+    public int At(int x, int y) => _tiles[Index(x, y)];
+
+    // Tile (x, y)'s place row by row.
+    private int Index(int x, int y)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(x);
         ArgumentOutOfRangeException.ThrowIfNegative(y);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, Size);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Size);
-        return _tiles[(y * Size) + x];
+        return (y * Size) + x;
     }
 
     /// <summary>
     /// What crossing tile <c>(x, y)</c> costs the kind of movement at place <paramref name="moves"/> among
-    /// <see cref="MessyTerrains.Moves"/> (decision 425); 0 when it can't cross it.
+    /// <see cref="MessyTerrains.Moves"/> (decision 425); 0 when it can't cross it, and under a mask (decision 435,
+    /// until m5b).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
-    public int Cost(int moves, int x, int y) => Terrains.Cost(moves, At(x, y));
+    public int Cost(int moves, int x, int y) => TileCost(moves, Index(x, y));
 
     /// <summary>What crossing the tile <paramref name="point"/> is on, a point of the map, costs the kind at place <paramref name="moves"/>; 0 when it can't cross it.</summary>
-    internal int Cost(int moves, Position point) => Terrains.Cost(moves, _tiles[TileOf(point)]);
+    internal int Cost(int moves, Position point) => TileCost(moves, TileOf(point));
 
     /// <summary>True when the point, in milli-tiles, is on the map.</summary>
     public bool Holds(Position point) =>
@@ -119,11 +224,22 @@ public sealed class MessyMap
     ];
 
     /// <summary>
-    /// The throwaway generator (decision 412): each tile, row by row, a terrain drawn from <paramref name="random"/>, 60 %
-    /// grass, 25 % dirt, 8 % water and 7 % rock. The camp's Wave Function Collapse kernel replaces it.
+    /// Out of every 100 tiles any unit can stand on, what the throwaway generator places on each, by the map object's
+    /// key (decision 437), in the order it draws them: tuning for a generator the camp's own replaces, which keeps the
+    /// shares, so kept here and not in the data.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The data has no terrain of one of those keys, or more terrains than a tile tells apart: its <c>check</c> says so first.</exception>
-    internal static MessyMap Generate(MessyTerrains terrains, int size, SimRandom random)
+    internal static ReadOnlySpan<(string Object, int Share)> Placing => GeneratorPlacing;
+
+    private static readonly (string Object, int Share)[] GeneratorPlacing = [("tree", 5), ("boulder", 1)];
+
+    /// <summary>
+    /// The throwaway generator (decision 412): each tile, row by row, a terrain drawn from <paramref name="random"/>, 60 %
+    /// grass, 25 % dirt, 8 % water and 7 % rock; then, from the same stream, each tile any unit can stand on, row by
+    /// row, a tree on 5 % of them and a boulder on 1 % (decision 437), each blocking what its footprint masks. The
+    /// camp's Wave Function Collapse kernel replaces it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The data has no terrain of one of those keys, or more terrains than a tile tells apart, or no map object of one of those keys with a footprint: its <c>check</c> says so first.</exception>
+    internal static MessyMap Generate(MessyTerrains terrains, MessyObjects objects, int size, SimRandom random)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, MaxSize);
@@ -157,7 +273,43 @@ public sealed class MessyMap
                 pick++;
             tiles[i] = drawn[pick].Place;
         }
-        return new MessyMap(terrains, size, tiles);
+        return Place(new MessyMap(terrains, size, tiles), objects, random);
+    }
+
+    // The generator's map objects placed on `bare`, a map with none (decision 437): on each tile any unit can stand
+    // on, row by row, one drawn from `random` by its share, or none.
+    private static MessyMap Place(MessyMap bare, MessyObjects objects, SimRandom random)
+    {
+        var drawn = new (int Below, int Place)[Placing.Length];
+        var below = 0;
+        for (var i = 0; i < Placing.Length; i++)
+        {
+            var place = objects.Place(Placing[i].Object);
+            if (place < 0 || objects.Footprint(place) is null)
+            {
+                throw new InvalidOperationException(
+                    $"The map's generator places `{Placing[i].Object}` (decision 437), which the data's `map_objects:` doesn't have with a `footprint`."
+                );
+            }
+            below += Placing[i].Share;
+            drawn[i] = (below, place);
+        }
+        var placed = new List<PlacedObject>();
+        for (var i = 0; i < bare._tiles.Length; i++)
+        {
+            if (!bare.AnyoneStands(i))
+                continue;
+            var roll = random.Next(100);
+            for (var pick = 0; pick < drawn.Length; pick++)
+            {
+                if (roll < drawn[pick].Below)
+                {
+                    placed.Add(new PlacedObject(i % bare.Size, i / bare.Size, drawn[pick].Place));
+                    break;
+                }
+            }
+        }
+        return new MessyMap(bare.Terrains, bare.Size, bare._tiles, objects, [.. placed]);
     }
 
     // True for a tile every kind of movement some unit moves by can cross: where any unit can stand.
@@ -168,7 +320,7 @@ public sealed class MessyMap
         {
             if (!Terrains.Used(moves))
                 continue;
-            if (Terrains.Cost(moves, _tiles[tile]) == 0)
+            if (TileCost(moves, tile) == 0)
                 return false;
             stands = true;
         }
@@ -270,7 +422,7 @@ public sealed class MessyMap
     {
         var costs = new byte[_tiles.Length];
         for (var i = 0; i < costs.Length; i++)
-            costs[i] = (byte)Terrains.Cost(moves, _tiles[i]);
+            costs[i] = (byte)TileCost(moves, i);
         return costs;
     }
 
@@ -290,7 +442,7 @@ public sealed class MessyMap
                 continue;
             var first = (long)moves * _tiles.Length;
             for (var i = 0; i < _tiles.Length; i++)
-                costs[first + i] = (byte)Terrains.Cost(moves, _tiles[i]);
+                costs[first + i] = (byte)TileCost(moves, i);
         }
         return costs;
     }
@@ -309,7 +461,7 @@ public sealed class MessyMap
             return null; // nowhere to go, known at once: no search of the whole map for each order
         int x = TileAlong(point.X),
             y = TileAlong(point.Y);
-        if (Holds(point) && Terrains.Cost(moves, _tiles[(y * Size) + x]) != 0)
+        if (Holds(point) && TileCost(moves, (y * Size) + x) != 0)
             return point;
         // How far outside the map the point's tile is, in tiles along x or y, 0 on it: no tile of the map is nearer,
         // and every one is less than that and a side away.
@@ -362,7 +514,7 @@ public sealed class MessyMap
     private void Nearer(int moves, Position point, int tx, int ty, ref int best, ref long bestDistance)
     {
         var index = (ty * Size) + tx;
-        if (Terrains.Cost(moves, _tiles[index]) == 0)
+        if (TileCost(moves, index) == 0)
             return;
         var nearest = NearestPoint(index, point);
         long dx = (long)nearest.X - point.X,

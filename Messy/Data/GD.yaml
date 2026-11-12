@@ -78,6 +78,11 @@
 # - `aura: { radius, only_if, grants }` (on a building or map object): every unit within `radius`
 #   tiles gets `grants` (a traits map, as in `while`) for as long as it stays there. `only_if`
 #   (Condition on the unit) limits who is affected.
+# - `footprint: { from, rows }` (on a map object, decision 437): the sub-tiles it blocks, a tile's
+#   four by four, `rows` of `x` (blocked) and `.` (free) from the lowest y, its first tile `from`
+#   `[x, y]` tiles from its own. Made from the artist's collision shape by the engine's tool, never
+#   typed (bar a placeholder, marked so). No unit is sent onto a blocked sub-tile; until m5b a tile
+#   with one is crossed by nothing.
 # - `workplace: { workers, gathers, hauls, radius }` lets the player assign units to a building; they
 #   work it until reassigned. Unassigned units don't work.
 #     workers   how many: a number (any unit) or { id: count } where id is in the unit's chain
@@ -135,7 +140,7 @@
 #     unit       look, is, unlock_when (if any), traits
 #     building   name, description, icon, faction (if any), unlock_when (if any), traits
 #                (`faction` is the owner, not inheritance: a building doesn't get its traits)
-#     map object name, description, icon, traits
+#     map object look, traits
 #     category   name, description, icon, traits (if any)
 #     resource   name, description, icon, is, weight, rarity, traits (if any)
 #     request    name, description, is, from, tone, trigger, only_if, goal, deadline,
@@ -884,39 +889,50 @@ buildings:
         slots: { relic: 1 }
 
 map_objects:                      # placed by the level, the map generator or a producer; never built
+  look_schema:
+    name: text
+    description: text
+    icon: texture
+
   types:
+    # `footprint`: what it blocks, the sub-tiles of the tiles its shape touches, four a tile each way (decision 437):
+    # `rows` from the lowest y, `x` blocked and `.` free, starting `from` the tile `[x, y]` away from its own. Drawn by
+    # the artist as the collision shape on its art and written here by the engine's tool, never by hand. A unit can't
+    # be sent onto a blocked sub-tile, and until sub-tiles are walked (m5b) a tile with one is crossed by nothing.
     tree:
-      name: ""
-      description: ""
-      icon: ""
+      look: { name: "", description: "" }
       traits:
         storage: { start: { wood: 200 } }            # harvested by units; TODO: value
+        footprint:                                  # PLACEHOLDER by hand, one sub-tile: the tool (#143) writes it from the trunk's shape
+          from: [0, 0]
+          rows: [ "....", ".x..", "....", "...." ]
         on_empty:
           - drop: { map_object: stump }             # before kill, while the position is known
           - kill: {}
 
+    boulder:                                        # placed by the map's generator; blocks, holds nothing yet
+      look: { name: Boulder, description: "" }
+      traits:
+        footprint:                                  # PLACEHOLDER by hand, four sub-tiles: the tool (#143) writes it from the boulder's shape
+          from: [0, 0]
+          rows: [ "....", ".xx.", ".xx.", "...." ]
+
     berry_bush:
-      name: ""
-      description: ""
-      icon: ""
+      look: { name: "", description: "" }
       traits:
         storage:
           start: { berry: 10 }                      # TODO: value
 #          refill: { amount: 1, every: 30s }         # regrows up to `start`; TODO: rate
 
     crop:                                     # planted by a farm, never placed by the level
-      name: ""
-      description: ""
-      icon: ""
+      look: { name: "", description: "" }
       traits:
         storage: { capacity: 1, accept: [seeds] }
         on_empty:
           - kill: {}                                # harvested, the tile is free again
 
     poop:                                           # dropped by `digests`; cleaned by a latrine
-      name: ""
-      description: ""
-      icon: ""
+      look: { name: "", description: "" }
       traits:
 #        storage: { start: { manure: 1 } }           # gathering it is cleaning it
         aura:
@@ -928,9 +944,7 @@ map_objects:                      # placed by the level, the map generator or a 
           - kill: {}
 
     stump_map:
-      name: ""
-      description: ""
-      icon: ""
+      look: { name: "", description: "" }
       traits:
         storage: { start: { stump: 5 } }            # only trolls can harvest it; TODO: value
         on_empty:

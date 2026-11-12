@@ -6613,6 +6613,18 @@ back into C# everywhere.
   Chosen over a warning with the write on a button (the art and the data apart until someone clicks) and over the
   menu tool alone (the designer must remember it; the smoke run the only catch), and, for a ticked scene left
   without colliders, over keeping its old footprint until the smoke run fails.
+- **A map object stands anywhere, to the milli-tile; its mask is made from its shape where it stands** (decided
+  2026-11-12, decision 444; it amends decisions 437 and 441, after m4, #144). The map generator draws each placed
+  object's position in milli-tiles from the seed, and the presenter draws its art there. What it blocks is its
+  shape's vertices moved to that position, through the one engine-agnostic function (decision 437), so the
+  blocked sub-tiles follow the drawn trunk as closely as the sub-tile grid allows. The generated file
+  (`Generated/footprints.yaml`) therefore holds each element's shapes, rings of whole-number vertices in
+  milli-tiles from its own origin, beside the mask they give at rest, kept for a readable diff; the function moves
+  to where the sim may call it. A save holds each placed object's position in milli-tiles (decision 438's step).
+  Chosen over offsets in whole sub-tiles, the mask shifted (no shapes needed, but the blocking up to a quarter tile
+  from the drawn trunk where art is placed freely), and over one spot a tile (every tree on the same sub-tile, a
+  pattern on the map and units always passing on the same side). Rotated or mirrored variants of an element stay
+  possible on its shapes, decided when wanted.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

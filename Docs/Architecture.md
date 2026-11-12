@@ -6798,6 +6798,15 @@ back into C# everywhere.
   loads by name, as across any data change. Chosen over five fixed in Loum (another game on Loum given Messy's
   scale) and over four as built in m4 (no centre sub-tile; a quarter tile coarser, and halving it leaves the whole
   numbers at the second step).
+- **A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
+  (decided 2026-11-12, decision 446; it replaces decision 437's limits). Decision 437 refused shapes covering more
+  than 16 tiles standing at a tile's centre, or whose box spans more than 64; once decision 444 placed objects
+  anywhere to the milli-tile, a shape that passed at the centre could reach a 17th tile standing elsewhere and fail
+  when the map placed it. The limit is now on the shapes' box alone, whatever the position: less than 15,000
+  milli-tiles each way, so `floor(a + 14 999) − floor(a) + 1` is at most 16 tiles at any `a`. `check` and the
+  tool refuse wider shapes, naming the span. Shapes 15 to 16 tiles wide that the old rule took are refused; none of
+  Messy's are near it. Chosen over checking every position a shape may stand at (the same bound, reached at a cost
+  per placement) and over a larger bound (the mask table's 16 tiles a side stays).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

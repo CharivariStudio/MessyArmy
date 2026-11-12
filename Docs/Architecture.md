@@ -6473,6 +6473,26 @@ back into C# everywhere.
   slice; m5e the Tracy profile, a zone a part, and the side-by-side numbers posted. m6: decision 411's avoidance
   trial, then PIBT, unchanged in content. Flow fields: set aside, the hauling field on the portal graph being the
   field the colony needs and crowds m6's. m4 runs beside m5a; m5b needs both.
+- **A short route is searched tile by tile in a box round its two ends, beside the Mosaic's portals** (decided
+  2026-11-12, decision 436; hierarchy-lab's round 3, #140, and the m5a review, #136). The Mosaic's routes are the
+  cheapest through its portals, one a border stretch of 8 leaves: over 512 tiles that costs 1.5 to 3.1 % more than
+  the cheapest there is, under 64 tiles 3.1 to 5.0 % on the public weighted maps and 25 % on a map whose pieces
+  are a few tiles wide, two ends in neighbouring pieces sent through the one portal between them; and under 64
+  tiles the Mosaic is the slowest search measured (43.9 µs against JPSW's 11.3 and DTA's 15.4 on the Warcraft 3
+  maps), paying the join to the portals at both ends for a route a direct search finds sooner. So when the two
+  ends are close, the Mosaic's own A* over the leaves (decision 431's, with its state and its tie-breaks) searches
+  the box round both ends, grown by a margin, and its route is the answer where it costs no more than the
+  portals' one, the portals' otherwise (a detour out of the box stays found). How close is close and how wide the
+  margin are measured, starting from one storage tile, 64 tiles, and 8: the issue reports where time and cost
+  cross and the kernel keeps one pair of numbers, not a knob in the data. Nothing of the tables, their hash, the
+  save or decision 415's contract changes: the answer is still the way on, whole turns, the same on every machine
+  (decision 430), and a walk still arrives for no more than its first answer promised. Chosen over A, the
+  corridor refinement (decision 427's option C: the leaves of the pieces the portal chain crosses searched again),
+  which the lab measured at 2 to 7 ms more a long route for 1.2 % of its cost and which doesn't help where pieces
+  are a few tiles wide, the cheapest route lying outside so thin a corridor; over B, sliding each crossing along
+  its portal's 8 leaves, unmeasured and no help to the short routes either; and over JPSW as the refiner, frozen
+  (decision 433), blind to m5b's sub-tile leaves, its jumps leaving any box and its state 15 MB a search. A and B
+  stay open for the long routes, judged on m5e's profile.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

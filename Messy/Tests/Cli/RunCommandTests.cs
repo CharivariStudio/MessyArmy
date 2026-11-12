@@ -1100,32 +1100,68 @@ public sealed class RunCommandTests
         Assert.Equal(RunCommand.Usage, Assert.Single(lines));
     }
 
-    // A watched run of the folder, 40 ticks at the data's 20 a second, on a thread of its own, so the test edits the
-    // data while it runs: its exit code and lines once done.
-    private static (int Code, string[] Lines) WatchedRun(string folder, Action<string> edits)
+    // A watched run of the folder at the data's 20 ticks a second, on a thread of its own, so the test edits the data
+    // while it runs; stopped as Ctrl+C stops it once a line starting with `outcome` is written, then a row of the
+    // table after it, then `RunOn` more for a second reload to show: its exit code and lines once done. Never a fixed
+    // number of ticks, which a loaded machine's watcher may come after (#150, seen on Windows): the run goes on
+    // until each, or a minute for each; and stopped whatever fails, never left running on a folder deleted.
+    private static (int Code, string[] Lines) WatchedRun(string folder, Action<string> edits, string outcome)
     {
+        using var stop = new CancellationTokenSource();
         using var watching = new ManualResetEventSlim();
-        var output = new Cued("Watching ", watching.Set);
+        using var ranOn = new ManualResetEventSlim();
+        var output = new Cued("Watching ", watching.Set) { Outcome = outcome, OnRowAfterOutcome = ranOn.Set };
         var run = Task.Run(() =>
-            RunCommand.Run([folder, "--watch", "--ticks", "40", "--every", "20"], Assets, output, default)
+            RunCommand.Run([folder, "--watch", "--ticks", "100000", "--every", "20"], Assets, output, stop.Token)
         );
-        AwaitWatching(watching, run);
-        edits(Path.Combine(folder, "GD.yaml"));
+        try
+        {
+            AwaitWatching(watching, run);
+            edits(Path.Combine(folder, "GD.yaml"));
+            AwaitWatching(ranOn, run, "No reload's outcome and a row after it in 60 s.");
+            stop.CancelAfter(RunOn);
+        }
+        finally
+        {
+            if (!stop.IsCancellationRequested && !ranOn.IsSet)
+                stop.Cancel(); // something above failed: the run stopped before the folder goes
+        }
         var code = run.GetAwaiter().GetResult();
         return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
     }
 
+    // How long a watched run goes on after the row that follows its reload's outcome: five times the watch's settle
+    // delay, for a second reload to show.
+    private static readonly TimeSpan RunOn = DataWatch.Settle * 5;
+
+#if LOUM_NAMES
+    // True when a row of the table follows the line starting with `outcome`: the run ticked on after it.
+    private static bool RanOnAfter(string[] lines, string outcome)
+    {
+        var at = Array.FindIndex(lines, line => line.StartsWith(outcome, StringComparison.Ordinal));
+        return at >= 0
+            && lines
+                .AsValueEnumerable()
+                .Skip(at + 1)
+                .Any(static line => line.TrimStart() is [var first, ..] && char.IsAsciiDigit(first));
+    }
+#endif
+
     // The run watching its folder, said on its output: an edit before that would go unseen (a slow build, under
     // coverage say, takes its time starting). A run that ends first (a release build's, refusing --watch with the
     // usage) is left to the test's own assertions.
-    private static void AwaitWatching(ManualResetEventSlim watching, Task<int> run)
+    private static void AwaitWatching(
+        ManualResetEventSlim watching,
+        Task<int> run,
+        string failure = "No watch in 60 s."
+    )
     {
         for (var waited = 0; waited < 60_000; waited += 50)
         {
             if (watching.Wait(50) || run.IsCompleted)
                 return;
         }
-        Assert.Fail("No watch in 60 s.");
+        Assert.Fail(failure);
     }
 
     // A writer that calls `cue`'s action as a line starting with it is written, on the run's thread.
@@ -1133,6 +1169,14 @@ public sealed class RunCommandTests
     {
         /// <summary>Called as a reload's first line, <c>... changed: reloading</c>, is written; null for nothing.</summary>
         public Action? OnReloading { get; init; }
+
+        /// <summary>A line that starts a reload's outcome, a line of several among them; null for none.</summary>
+        public string? Outcome { get; init; }
+
+        /// <summary>Called as the first row after <see cref="Outcome"/> is written; null for nothing.</summary>
+        public Action? OnRowAfterOutcome { get; init; }
+
+        private bool _outcomeSeen;
 
         public override void WriteLine(string? value)
         {
@@ -1143,6 +1187,21 @@ public sealed class RunCommandTests
                 action();
             if (value.Contains(" changed: reloading", StringComparison.Ordinal))
                 OnReloading?.Invoke();
+            if (_outcomeSeen && value.TrimStart() is [var first, ..] && char.IsAsciiDigit(first))
+            {
+                OnRowAfterOutcome?.Invoke();
+                _outcomeSeen = false; // once
+            }
+            if (
+                Outcome is { } outcome
+                && (
+                    value.StartsWith(outcome, StringComparison.Ordinal)
+                    || value.Contains("\n" + outcome, StringComparison.Ordinal)
+                )
+            )
+            {
+                _outcomeSeen = true;
+            }
         }
     }
 
@@ -1170,7 +1229,8 @@ public sealed class RunCommandTests
                                 )
                         );
                     }
-                }
+                },
+                "Reloaded at tick "
             );
 
 #if LOUM_NAMES
@@ -1178,7 +1238,7 @@ public sealed class RunCommandTests
             Assert.Single(lines, static l => l.StartsWith("Reloaded at tick ", StringComparison.Ordinal));
             Assert.Contains("  new bit traits.w0", lines);
             Assert.Contains("  new bit traits.w4", lines);
-            Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal)); // ran on
+            Assert.True(RanOnAfter(lines, "Reloaded at tick "), "No row after the reload.");
 #else
             Assert.Equal(1, code);
             Assert.Equal(RunCommand.Usage, Assert.Single(lines)); // a release build has no --watch
@@ -1238,7 +1298,11 @@ public sealed class RunCommandTests
         var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
         try
         {
-            var (code, lines) = WatchedRun(folder.FullName, static file => File.WriteAllText(file, "units: ["));
+            var (code, lines) = WatchedRun(
+                folder.FullName,
+                static file => File.WriteAllText(file, "units: ["),
+                "The sim runs on as it was."
+            );
 
             Assert.Equal(0, code);
             Assert.Contains(
@@ -1247,7 +1311,7 @@ public sealed class RunCommandTests
             );
             Assert.Contains("The sim runs on as it was.", lines);
             Assert.DoesNotContain(lines, static l => l.StartsWith("Reloaded at tick ", StringComparison.Ordinal));
-            Assert.Contains(lines, static line => line.TrimStart().StartsWith("40 ", StringComparison.Ordinal));
+            Assert.True(RanOnAfter(lines, "The sim runs on as it was."), "No row after the refused reload.");
         }
         finally
         {

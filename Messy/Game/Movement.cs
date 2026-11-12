@@ -163,9 +163,11 @@ public enum MoveRefusal
 /// tick the edit runs, to the nearest place it can, by the rule a load's repair and an order's point are moved by
 /// (<see cref="MessyMap.Reachable"/>, decision 442): a walker keeps its goal and asks its way on from there, a unit
 /// standing stands there; where its kind crosses no tile of the map any more, it stands where it is, its orders
-/// refused. A tile under a footprint keeps its mask, and stays crossed by nothing whatever terrain it's given
-/// (decision 437). No save holds the map yet (decision 438, its own step): a load makes it again from the seed,
-/// without the edits (<see cref="MessyMap"/> says what each load then does).
+/// refused, until an edit gives its kind tiles to cross again, which moves it so wherever it stands. A walker whose
+/// goal is on a tile of the rectangle its kind can no longer cross has its goal moved where an order onto it would go
+/// (decision 440), and walks on there, as if so ordered on that tick. A tile under a footprint keeps its mask, and
+/// stays crossed by nothing whatever terrain it's given (decision 437). No save holds the map yet (decision 438, its
+/// own step): a load makes it again from the seed, without the edits (<see cref="MessyMap"/> says what each load then does).
 /// </remarks>
 /// <param name="X">The rectangle's first column, in tiles.</param>
 /// <param name="Y">Its first row.</param>
@@ -402,6 +404,14 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     [NotSimState("derived from the map, as above: whether any kind of movement in use crosses any tile of the map")]
     private bool _walkable;
 
+    [NotSimState("derived from the map, as above: by kind of movement, whether it crosses some tile of the map")]
+    private readonly bool[] _crossable;
+
+    [NotSimState(
+        "scratch: by kind of movement, whether this tick's edits opened tiles to it where it crossed none, false between ticks"
+    )]
+    private readonly bool[] _opened;
+
     [NotSimState("scratch: an edit's costs, read by nothing once it's made")]
     private byte[] _patch = [];
 
@@ -455,6 +465,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         if (kinds > 0)
             _ways = setup.Map(map.Size, map.Size, kinds, map.Costs(), search);
         _walkable = Walkable();
+        _crossable = new bool[kinds];
+        for (var moves = 0; moves < kinds; moves++)
+            _crossable[moves] = map.Crossable(moves);
+        _opened = new bool[kinds];
         setup.Handle<MoveUnit>(this);
         setup.Handle<SetTerrain>(this);
     }
@@ -500,6 +514,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             Array.Resize(ref _edited, _edited.Length * 2); // grown once, as a tick's orders are
         _edited[_editedCount++] = (edit.X, edit.Y, edit.Width, edit.Height);
         _walkable = Walkable();
+        // #150: a kind that crossed no tile and now crosses some has its stranded units looked at, wherever they stand.
+        for (var moves = 0; moves < _crossable.Length; moves++)
+        {
+            var crossable = _map.Crossable(moves);
+            _opened[moves] |= crossable && !_crossable[moves];
+            _crossable[moves] = crossable;
+        }
         if (_map.SpawnPlacesChanged(places, edit.X, edit.Y, edit.Width, edit.Height))
             _spawnPlaces = _map.SpawnPlaces();
     }
@@ -590,6 +611,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 // A unit spawned in play, nowhere yet, placed first (#108): its order, if any, then goes from there.
                 if (positions[row] == Position.Nowhere)
                     Place(units[row], tick, ref positions[row], ref walks[row]);
+                // Decision 440, #150: a walker's goal on a tile this tick's edits closed to it, seen before it's moved
+                // or walked, which would let that goal go.
+                var followed =
+                    edited.Length > 0 ? Followed(edited, positions[row], walks[row], mobiles[row].Moves) : null;
                 // Decision 442: off a tile this tick's edits closed to it, before anything else of its tick.
                 if (edited.Length > 0)
                     MoveOff(units[row], edited, ref positions[row], ref walks[row], mobiles[row].Moves, now);
@@ -597,10 +622,17 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 // from the end of the step it's then on, and nothing of this tick. So an order doesn't void an answer
                 // that came this very tick: a unit ordered again every `_delay` ticks still moves.
                 Step(units[row], ref positions[row], ref walks[row], mobiles[row], now);
+                // Its goal moved as an order onto it is (decision 440), given like one: a player's order of this
+                // tick, given after it, still has the last word. Refused, no route leading there, it goes on as it
+                // was, and stops where its way ends.
+                if (followed is { } goal)
+                    _ = Order(units[row], positions[row], ref walks[row], mobiles[row].Moves, now, goal);
                 if (byUnit.Length > 0)
                     Give(byUnit, units[row], positions[row], ref walks[row], mobiles[row].Moves, now);
             }
         }
+        if (_editedCount > 0)
+            Array.Clear(_opened);
         _editedCount = 0;
         if (_count == 0)
             return;
@@ -626,6 +658,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // the delay later, or stands for good where no route is left (AskOn); a unit standing on its goal stands on
     // the new place. Where its kind crosses no tile of the map any more, it stands where it is, its orders refused
     // (`NoWalkableTile`). A step the edit closed is let go here too, so nothing of the walk leads onto the tile.
+    // A kind the edits gave tiles to cross where it had none (#150) has each of its units on a closed tile moved so,
+    // wherever it stands: one its kind crossed no tile for stood there, its orders refused, and waits no longer.
     // On the sim's thread, in the pass's row order, from the map alone: the same at any threads and path workers.
     private void MoveOff(
         SimId unit,
@@ -636,7 +670,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         long now
     )
     {
-        if (!_map.Holds(position) || _map.Cost(moves, position) != 0 || !InAny(edited, position))
+        if (!_map.Holds(position) || _map.Cost(moves, position) != 0)
+            return;
+        if (!InAny(edited, position) && !((uint)moves < (uint)_opened.Length && _opened[moves]))
             return;
         if (_map.Reachable(moves, position) is not { } to)
         {
@@ -662,6 +698,22 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 return true;
         }
         return false;
+    }
+
+    // Decision 440 for a walk under way (#150): the goal of a unit walking, `walk.Goal`, on a tile of `edited` its
+    // kind no longer crosses, moved where an order onto it goes (MessyMap.Reachable); null when it stands, its goal
+    // is still open, or its kind crosses no tile at all.
+    private Position? Followed(
+        ReadOnlySpan<(int X, int Y, int Width, int Height)> edited,
+        Position position,
+        in Walk walk,
+        int moves
+    )
+    {
+        var goal = walk.Goal;
+        if (goal == position || !_map.Holds(goal) || _map.Cost(moves, goal) != 0 || !InAny(edited, goal))
+            return null;
+        return _map.Reachable(moves, goal);
     }
 
     // What the units have in flight handed to the path workers, on a sim's first tick: after a load, each search a
@@ -737,11 +789,18 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         for (var i = last; i >= 0 && byUnit[i].Unit == unit.Value; i--)
             _orders[byUnit[i].Order].Outcome = Taken; // a unit's earlier orders are replaced, not rejected
         ref var order = ref _orders[byUnit[last].Order];
-        if (_map.Reachable(moves, order.To) is not { } goal)
-        {
-            order.Outcome = (int)MoveRefusal.NoWalkableTile; // its kind crosses no tile at all
-            return;
-        }
+        var outcome = Order(unit, position, ref walk, moves, now, order.To);
+        if (outcome != Taken)
+            order.Outcome = outcome;
+    }
+
+    // An order to `to` given to the unit as `Give` says, or a goal an edit closed moved as one (decision 440): its
+    // goal the point an order onto `to` goes to, and the way on asked. `Taken`, or the refusal it's rejected for,
+    // the unit then going on as it was.
+    private int Order(SimId unit, Position position, ref Walk walk, int moves, long now, Position to)
+    {
+        if (_map.Reachable(moves, to) is not { } goal)
+            return (int)MoveRefusal.NoWalkableTile; // its kind crosses no tile at all
         var stepping = Stepping(walk, moves);
         // Mid-step, the way on is asked from the step's end, a point on its tile's edge: `TileOf` floors it, so a
         // step crossing that edge toward -x or -y asks from the tile the unit is leaving, the one ahead when it
@@ -752,17 +811,14 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         // it stands): keeping it would change what a save holds for a waiting unit, so this stays as it is.
         var from = stepping ? walk.StepEnd : position;
         if (!Reaches(from, goal, moves))
-        {
-            order.Outcome = (int)MoveRefusal.Unreachable; // decision 425: refused, and the unit goes on as it was
-            return;
-        }
+            return (int)MoveRefusal.Unreachable; // decision 425: refused, and the unit goes on as it was
         if (goal == walk.Goal)
-            return; // where it's going already, or standing: nothing to ask again
+            return Taken; // where it's going already, or standing: nothing to ask again
         if (from == goal)
         {
             // Sent to its step's end, where it walks to and stops, or to where it stands.
             walk = stepping ? walk with { Goal = goal, Next = goal, Due = 0 } : Standing(position);
-            return;
+            return Taken;
         }
         var due = walk.Due > now ? walk.Due : now + _delay; // an answer still to come keeps its tick
         if (!stepping)
@@ -771,6 +827,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         walk.Next = from;
         walk.Due = due;
         Ask(unit, walk, moves);
+        return Taken;
     }
 
     // True when a route leads from `from` to `goal`, a point of the map, for the kind at `moves`: what the search

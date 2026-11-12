@@ -180,6 +180,35 @@ public sealed class PathSearchesTests
         Assert.Equal(2L, searches.Checked);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Every_edit_tick_is_checked_however_far_behind_the_workers_are(int workers)
+    {
+        // Decision 430, #150: eight edit ticks of one map back to back, faster than one worker builds a mosaic, so
+        // each is queued while the one before waits or runs. None is dropped for the later edit: each is checked,
+        // in its turn, and a wrong hash expected of the third is found and named by its own tick, though the
+        // edits after it leave the tables a fresh build's.
+        var regions = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 10);
+        using var map = new Mosaic(regions.Width, regions.Height, 1, regions.Costs, workers + 1);
+        using var searches = new PathSearches(workers);
+        var found = new List<MapEditMismatch>();
+        searches.CheckEdits();
+        searches.Deliver(new Tick(1));
+
+        for (var tick = 2; tick <= 9; tick++)
+        {
+            if (tick == 4)
+                searches.MiscountNextCheck(kind: 0, tile: 4);
+            searches.Edit(map, tick * 8, 30, 4, 4, new byte[16]);
+            searches.Deliver(new Tick(tick));
+        }
+        searches.TakeMismatches(found, wait: true);
+
+        Assert.Equal([new MapEditMismatch(Tick: 4, Kind: 0, X: 64, Y: 64)], found);
+        Assert.Equal((8L, 8L), (searches.Checked, searches.Edits));
+    }
+
     [Fact]
     public void Without_the_dev_check_an_edit_is_checked_by_nothing()
     {

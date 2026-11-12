@@ -478,6 +478,99 @@ public sealed class MovementEditTests
     [Theory]
     [InlineData(Search.Mosaic)]
     [InlineData(Search.Jpsw)]
+    public void A_walker_whose_goal_tile_an_edit_closes_walks_on_to_where_an_order_onto_it_goes(Search search)
+    {
+        // Decision 440 for a walk under way (#150): unit 1 sent twelve tiles east, its goal's tile turned to rock
+        // while it walks. Its goal is moved that tick as an order onto the tile is (MessyMap.Reachable): the tiles
+        // east and south of the goal's both 500 milli-tiles from its centre, the lower row first, so the east
+        // tile's west edge. It walks on, round the rock, and arrives there, never on the rock, every answer it
+        // took one it asked.
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64), search: search);
+        var look = MovementTests.Look.On(sim);
+        var (unit, origin, x, y) = First(look);
+        var goal = MessyMap.Centre(x + 12, y);
+        var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
+        sim.Send(0, new MoveUnit(unit, goal));
+        MovementTests.Steps(sim, Delay + 10);
+        Assert.Equal(goal, look.Units()[0].Walk.Goal);
+        Assert.True(look.Units()[0].At.X < (x + 6) * 1000, "Not on its way still."); // half way at the most
+
+        sim.Send(0, Rock(x + 12, y, 1, 1));
+        sim.Step();
+
+        var moved = new Position((x + 13) * 1000, origin.Y);
+        Assert.Equal(moved, map.Reachable(byFoot, goal));
+        Assert.Equal(moved, look.Units()[0].Walk.Goal);
+        Assert.True(UntilThere(sim, look, map, moved) > 0, "It never arrived where its goal was moved.");
+        Assert.Empty(look.Rejected);
+        Assert.Equal(0L, SimColumns.UnaskedAnswers(sim));
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_walker_whose_goal_an_edit_closes_takes_a_players_order_of_the_same_tick_instead(Search search)
+    {
+        // The moved goal is given as an order is, before the tick's orders: a player's order of that tick, west
+        // this time, is the one the unit follows, and it arrives there.
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64), search: search);
+        var look = MovementTests.Look.On(sim);
+        var (unit, _, x, y) = First(look);
+        sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 12, y)));
+        MovementTests.Steps(sim, Delay + 10);
+
+        var back = MessyMap.Centre(x - 3, y);
+        sim.Send(0, Rock(x + 12, y, 1, 1));
+        sim.Send(0, new MoveUnit(unit, back));
+        sim.Step();
+
+        Assert.Equal(back, look.Units()[0].Walk.Goal);
+        Assert.True(UntilThere(sim, look, map, back) > 0, "It never arrived where the player sent it.");
+        Assert.Empty(look.Rejected);
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void Units_left_on_a_map_their_kind_crossed_nowhere_go_to_the_first_tiles_an_edit_opens(Search search)
+    {
+        // #150, decision 442: the whole map turned to rock, every unit left standing where it was; then a patch of
+        // grass. Each is moved that tick, wherever it stands, as an edit closing its tile would move it: to the
+        // nearest point of the patch (MessyMap.Reachable), standing there. Then an order is taken again, and it
+        // arrives. A second patch, the kind crossing tiles already, moves nobody.
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64), search: search);
+        var look = MovementTests.Look.On(sim);
+        var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
+        sim.Send(0, Rock(0, 0, 64, 64));
+        sim.Step();
+        var stranded = look.Units();
+        Assert.NotEmpty(stranded);
+
+        sim.Send(0, Grass(10, 10, 4, 4));
+        sim.Step();
+
+        var after = look.Units();
+        for (var i = 0; i < stranded.Length; i++)
+        {
+            var to = map.Reachable(byFoot, stranded[i].At);
+            Assert.NotNull(to);
+            Assert.InRange(to.Value.X, 10_000, 13_999);
+            Assert.InRange(to.Value.Y, 10_000, 13_999);
+            Assert.Equal((stranded[i].Id, to.Value, Walking.Standing(to.Value)), after[i]);
+        }
+        sim.Send(0, Grass(50, 50, 2, 2));
+        sim.Step();
+        Assert.Equal(after, look.Units());
+
+        var goal = MessyMap.Centre(11, 11);
+        sim.Send(0, new MoveUnit(after[0].Id, goal));
+        Assert.True(UntilThere(sim, look, map, goal) > 0, "It never arrived on the patch.");
+        Assert.Empty(look.Rejected);
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
     public void Sims_whose_units_an_edit_moves_tick_alike_at_any_threads_and_path_workers(Search search)
     {
         // Decisions 415 and 442. Seed 1's generated map, every unit sent to a corner; on tick 15 a block of rock

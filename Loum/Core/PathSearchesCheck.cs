@@ -16,8 +16,11 @@ public readonly record struct MapEditMismatch(long Tick, int Kind, int X, int Y)
 // turns it on (Sim.CheckMapEdits): then, on the first delivery after an edit, the edited Mosaic's costs and each of
 // its storage tiles' hashes are read, on the sim's thread, and a path worker builds a mosaic anew from those costs
 // and compares the hashes tile by tile. The worker reads its own copy and its own mosaic, never the sim's map: so
-// the sim goes on, edits again, and waits for no check. A check a later edit of the same map overtakes before a
-// worker began it is dropped for the later one: what's checked is always the map as an edit tick left it. Two
+// the sim goes on, edits again, and waits for no check. Each edit tick's check is run, in the order queued, however
+// busy the workers: one a later edit of the same map overtakes before a worker began it waits behind it, never
+// dropped for it, since a mismatch the later edit's rebuild happens to cover would go unseen (#150); so a run that
+// edits faster than the workers build holds a copy of the costs and hashes for each check waiting, growing with
+// them, a dev build's cost alone, which only `run --dev`, `--edit` and `--watch` turn on. Two
 // things a dev build pays that a tick without the check never does: the lists below grow under the requests' spin
 // lock, which ticks hold for a few moves of memory only; and disposing the sim waits for a check a worker is in the
 // middle of, a whole build, as it waits for a search, the checks still queued going unrun, so whoever wants them
@@ -27,7 +30,6 @@ public sealed partial class PathSearches
     // One edit tick's check of one map: what was read on the sim's thread, for a worker.
     private sealed class EditCheck(Mosaic map, byte[] costs, ulong[][] expected, long tick)
     {
-        public Mosaic Map { get; } = map; // named, never read by the worker: a later check of the same map replaces this one
         public int Width { get; } = map.Width;
         public int Height { get; } = map.Height;
         public int Kinds { get; } = map.Kinds;
@@ -129,15 +131,7 @@ public sealed partial class PathSearches
             }
             var check = new EditCheck(map, map.Costs(), expected, tick);
             using (Locked())
-            {
-                // Overtaken before a worker began it: the map as this tick left it is what's checked.
-                for (var waiting = _checks.Count - 1; waiting >= 0; waiting--)
-                {
-                    if (ReferenceEquals(_checks[waiting].Map, map))
-                        _checks.RemoveAt(waiting);
-                }
-                _checks.Add(check);
-            }
+                _checks.Add(check); // every edit tick's, a later one's queued behind it, never in its place
             if (_threads.Length == 0)
                 continue;
             StartThreads();

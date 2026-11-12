@@ -6403,13 +6403,21 @@ back into C# everywhere.
   map's costs and each storage tile's hash, worked out again from the tile's tables (`loum_mosaic_costs`,
   `loum_mosaic_storage_hashes`), and a path worker builds a mosaic anew from those costs and compares tile by
   tile. It reads its own copy, so the sim waits for no check and edits on; a check that a later edit tick of the
-  same map overtakes before a worker began it is dropped for the later one, and a sim with no path worker checks
-  on its own thread. A difference is a `MapEditMismatch`: the edit's tick, the kind, and the first tile of the
+  same map overtakes before a worker began it was dropped for the later one (no longer, see the follow-ups' note
+  below), and a sim with no path worker checks on its own thread. A difference is a `MapEditMismatch`: the edit's
+  tick, the kind, and the first tile of the
   first storage tile whose tables differ, which `run` prints as a warning when it finds it, waiting for the
   checks still running at its end. None of it is compiled into a release build; and off, which it is unless the
   sim asks, nothing runs behind an edit: the ticks after one allocate nothing, managed or native, and start no
   check (`AllocationTests`). Not done here: the presenter doesn't turn the check on, the Profile build's zone for
   it is m5e's, and the parallel build stays #137's.
+  Built in the m5c follow-ups (#150): no edit tick goes unchecked. m5c dropped a check a later edit tick of the
+  same map overtook before a worker began it, so on a loaded machine, the worker still building the last check,
+  an edit tick's tables were never compared, a mismatch a later edit's rebuild covered going unseen; it showed as
+  a test counting one check of two edit ticks, on Windows CI and on a busy Linux machine. Each edit tick's check
+  now waits its turn in the queue, run in the order queued; a run that edits faster than a worker builds holds a
+  copy of the costs for each waiting check, a dev build's cost alone. Tested by eight edit ticks back to back on
+  one worker and on none, each checked and a wrong hash expected of the third named by its tick.
 - **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
@@ -6693,6 +6701,15 @@ back into C# everywhere.
   and the rest of its tile moved, one tile answering two ways.
   Built in m4 (#131, #144): `MoveRefusal.Blocked` gone; an order onto a masked tile goes through `MessyMap.Reachable`
   as onto rock, a test checking clicks on the trunk, its corner and beside it each land where one onto rock would.
+  Built in the m5c follow-ups (#150): a walk under way follows the rule too. A walker whose goal is on a tile a
+  terrain edit of the tick makes uncrossable for its kind has its goal moved, on that tick, where an order onto it
+  goes (`MessyMap.Reachable`), given as an order of that tick is (`Walking.Order`, `Give`'s own path), after the
+  unit's tick is walked and before the tick's orders, so a player's order of the same tick has the last word; it
+  walks on there, its way on asked again toward the new goal with the tick it was due on. Where no route leads
+  there, it's refused as that order would be and the unit goes on as it was, stopping where its way ends. The goal
+  is read before the unit is moved off a tile the same edit closed (decision 442), which would let it go. Tested
+  under both searches: the goal's tile turned to rock while the unit walks, and it arrives at the next tile's
+  edge; and a player's order of that tick followed instead.
 - **What a tool generates lives in a file of its own, which the tool rewrites whole; footprints are a section,
   `footprints:`, keyed by map object** (decided 2026-11-12, decision 441; it amends decision 437's `footprint`
   trait, after the review of the Godot tool, #147). The masks leave the hand-written entries: the Godot tool, or
@@ -6737,6 +6754,12 @@ back into C# everywhere.
   (tested at 1 and 4 threads, 0 and 3 path workers, under each search), and allocating nothing beyond the edit's
   own rebuild (`MovementEditAllocationTests`). `run --edit` prints each unit moved, `moved from a to b`, and each
   left on a closed tile, `stays at a`, telling them from where the units on the rectangle stood when it was sent.
+  Built in the m5c follow-ups (#150): a unit left on a closed tile because its kind crossed no tile anywhere is
+  looked at again. When an edit makes a kind go from crossing no tile of the map to crossing some (`MessyMap.Crossable`,
+  kept per kind by the walk), every unit of that kind on a tile it can't cross is moved on that tick by the same
+  rule, wherever it stands, inside the rectangle or not. Tested under both searches: the whole map rock, then a
+  patch of grass, each unit moved to the patch's nearest point and taking orders again; a second patch moves
+  nobody.
 - **An object scene's footprint follows its colliders by itself, on save, when its box is ticked** (decided
   2026-11-12, decision 443; it carries decisions 437 and 441 into the editor). The root of each map object's
   scene (`MapObjectMarker`) has a box, "Footprint from colliders", ticked by default on a new scene. While it is

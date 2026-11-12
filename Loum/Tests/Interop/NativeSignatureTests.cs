@@ -299,7 +299,11 @@ public class NativeSignatureTests
             || (p.ParameterType == typeof(Span<Entity>) && p.Member.Name is "loum_ecs_spawn" or "loum_ecs_spawn_shaped")
             || (
                 p.ParameterType == typeof(Span<ulong>)
-                && p.Member.Name is "loum_ecs_entity_type" or "loum_ecs_sparse_holders" or "loum_ecs_sparse_targets"
+                && p.Member.Name
+                    is "loum_ecs_entity_type"
+                        or "loum_ecs_sparse_holders"
+                        or "loum_ecs_sparse_targets"
+                        or "loum_mosaic_storage_hashes"
             ),
         ["loum_world *"] = p => IsOut(p, typeof(ulong)),
         ["loum_save_buffer *"] = p => IsOut(p, typeof(ulong)),
@@ -318,7 +322,8 @@ public class NativeSignatureTests
                         or "loum_mosaic_route"
                         or "loum_mosaic_pieces"
             ),
-        ["uint8_t *"] = p => p.ParameterType == typeof(Span<byte>) && p.Member.Name is "loum_mosaic_pieces",
+        ["uint8_t *"] = p =>
+            p.ParameterType == typeof(Span<byte>) && p.Member.Name is "loum_mosaic_pieces" or "loum_mosaic_costs",
         ["const uint16_t *"] = p => p.ParameterType == typeof(ReadOnlySpan<ushort>),
         ["_Bool *"] = p =>
             IsOut(p, typeof(bool)) && p.GetCustomAttribute<MarshalAsAttribute>()?.Value == UnmanagedType.U1,

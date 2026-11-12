@@ -29,8 +29,8 @@ internal readonly partial struct AverageQuery;
 [Read<SimId>]
 internal readonly partial struct UnitsQuery;
 
-// Every mobile unit: where it is and where it walks (decision 416).
-[Read<SimId>, Read<Position>, Read<Walk>]
+// Every mobile unit: where it is, where it walks (decision 416) and how it moves.
+[Read<SimId>, Read<Position>, Read<Walk>, Read<Mobile>]
 internal readonly partial struct WalkersQuery;
 
 /// <summary>
@@ -41,12 +41,16 @@ internal readonly partial struct WalkersQuery;
 /// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
 /// With <c>--watch</c> (decision 422), dev builds only, the sim reloaded from the data folder whenever a file in it changes.
 /// With <c>--search</c> (decision 433), which search answers the walk's routes: the Mosaic unless said, or JPSW.
+/// With <c>--edit</c> (decision 432), a rectangle of the map's tiles turned to a terrain by a <see cref="SetTerrain"/>
+/// sent before tick <c>--at</c>, with each walker whose way it cuts said as it asks on, and each that stops for want
+/// of a route; in a dev build <c>--dev</c> or <c>--watch</c> also has each edit checked against a fresh build of the
+/// map's routes, a difference printed as a warning (decision 430).
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--edit <x,y,width,height> <terrain> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -115,12 +119,12 @@ internal static class RunCommand
             return 1;
         if (Started(data, options, output) is not { } started)
             return 1;
-        var (made, picks, units, seed, report) = started;
+        var (made, madeMap, picks, units, seed, report) = started;
 
         var shown = picks is null ? null : Shown(data, picks, options.Template);
         var first = made.Tick; // 0, or the save's
         var last = first + options.Ticks;
-        using var run = new Running(made, data, units, shown, options, last, output);
+        using var run = new Running(made, madeMap, data, units, shown, options, last, output);
         var sim = run.Sim;
         var census = run.Census;
         var walkers = run.Walkers;
@@ -139,6 +143,22 @@ internal static class RunCommand
         {
             output.WriteLine($"--at {moveAt} isn't a tick this run reaches: {first + 1} to {last}.");
             return 1;
+        }
+        // Decision 432: the terrain `--edit` names, one of the data's; its tick one the run reaches, as an order's.
+        var editAt = options.Edit?.At ?? first + 1;
+        if (options.Edit is { } asked)
+        {
+            if (!data.TryFind<TerrainEntry>(asked.Terrain, out _))
+            {
+                var known = data.Ids<TerrainEntry>().AsValueEnumerable().Select(data.Key).JoinToString(", ");
+                output.WriteLine($"`{asked.Terrain}` isn't a terrain of the data: {known}.");
+                return 1;
+            }
+            if (editAt <= first || editAt > last)
+            {
+                output.WriteLine($"--at {editAt} isn't a tick this run reaches: {first + 1} to {last}.");
+                return 1;
+            }
         }
         // Refused by what the census looks for, so the two can't disagree.
         if (options.Unit is { } unit && census!.Unit is null) // !: Watch ran the factory
@@ -225,8 +245,15 @@ internal static class RunCommand
                 break;
             // Decision 374: sent between two ticks, as a presenter's click is, for the tick `--at` names.
             if (options.Move is { } order && sim.Tick == moveAt - 1 && walkers!.Moved is { } mover) // !: with --move
+            {
                 sim.Send(Player, new MoveUnit(mover, order.To)); // found above, or the run stopped; a reload may lose it
+                walkers.Ordering(mover);
+            }
+            // Decision 432: the edit, sent the same way; a terrain a reload took from the data is said by its refusal.
+            if (options.Edit is { } edit && sim.Tick == editAt - 1)
+                walkers!.Editing(sim.Send(Player, edit.Command(run.Data)), edit); // !: with --edit
             sim.Step();
+            WriteMismatches(run, wait: false);
             if (checksums is not null && sim.Tick % ChecksumEvery == 0)
             {
                 checksumsFailed = !WriteChecksum(sim, checksums, options.Checksums!, output); // !: with its file
@@ -234,6 +261,7 @@ internal static class RunCommand
                     break;
             }
         }
+        WriteMismatches(run, wait: true); // decision 430: a check takes a whole build, and the run waited for none
         // The last lines written now, so a disk that fails says so: Dispose would throw instead.
         if (checksums is not null && !checksumsFailed)
             checksumsFailed = !Written(checksums.Flush, options.Checksums!, output); // !: with its file
@@ -309,6 +337,7 @@ internal static class RunCommand
 
         public Running(
             Sim sim,
+            MessyMap map,
             GameData data,
             long units,
             IReadOnlySet<string>? shown,
@@ -322,11 +351,19 @@ internal static class RunCommand
             _options = options;
             _last = last;
             _output = output;
-            (Sim, Data) = (sim, data);
-            (Census, Walkers) = Watched(sim, data);
+            (Sim, Map, Data) = (sim, map, data);
+            (Census, Walkers) = Watched(sim, map, data);
         }
 
         public Sim Sim { get; private set; }
+
+        /// <summary>The map the sim walks on: a reload's is made again from the seed, without what was edited in play, until a save holds the grid (decision 438).</summary>
+        public MessyMap Map { get; private set; }
+
+#if LOUM_NAMES
+        /// <summary>The Dev check's findings, kept between two looks (decision 430): emptied as they're printed.</summary>
+        public List<MapEditMismatch> Mismatches { get; } = [];
+#endif
 
         public GameData Data { get; private set; }
 
@@ -342,23 +379,28 @@ internal static class RunCommand
         public long SplitPasses => _splitBefore + Sim.SplitPasses;
 
         /// <summary>Takes <paramref name="sim"/> on <paramref name="data"/> in place of the one it held, which it disposes, its watchers made anew.</summary>
-        public void Replace(Sim sim, GameData data)
+        public void Replace(Sim sim, MessyMap map, GameData data)
         {
             var old = Sim;
             _splitBefore += old.SplitPasses;
-            (Sim, Data) = (sim, data); // held first: a dispose that throws can't leak it
-            (Census, Walkers) = Watched(sim, data);
+            (Sim, Map, Data) = (sim, map, data); // held first: a dispose that throws can't leak it
+            (Census, Walkers) = Watched(sim, map, data);
             old.Dispose();
         }
 
-        // Decision 406: the census, and the walkers' watcher with --move, watching the sim.
-        private (Census, Walkers?) Watched(Sim sim, GameData data)
+        // Decision 406: the census, and the walkers' watcher with --move or --edit, watching the sim. And decision
+        // 430: with --dev or --watch, each edit of the sim's map checked against a fresh build.
+        private (Census, Walkers?) Watched(Sim sim, MessyMap map, GameData data)
         {
+#if LOUM_NAMES
+            if (_options.Dev || _options.Watch)
+                sim.CheckMapEdits();
+#endif
             Census? census = null;
             sim.Watch(setup => census = new Census(setup, data, Stats(data), _units, _shown, _options, _last, _output));
             Walkers? walkers = null;
-            if (_options.Move is not null)
-                sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output));
+            if (_options.Move is not null || _options.Edit is not null)
+                sim.Watch(setup => walkers = new Walkers(setup, _options, _last, _output, map));
             return (census!, walkers); // !: Watch ran the factory
         }
 
@@ -447,9 +489,10 @@ internal static class RunCommand
             return;
         }
         SimLoad load;
+        MessyMap? map = null;
         try
         {
-            load = run.Sim.Reload(data, sim => MessySystems.Add(sim, data, options.Search ?? Search.Mosaic));
+            load = run.Sim.Reload(data, sim => map = MessySystems.Add(sim, data, options.Search ?? Search.Mosaic));
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or OutOfMemoryException)
         {
@@ -465,7 +508,8 @@ internal static class RunCommand
             return;
         }
         var serving = run.Sim.Serving;
-        run.Replace(reloaded, data);
+        WriteMismatches(run, wait: true); // decision 430: the checks of the sim that goes, before it does
+        run.Replace(reloaded, map!, data); // !: a reload that gave a sim ran the factory
         output.WriteLine($"Reloaded at tick {reloaded.Tick}: {load.Report.Count} note(s).");
         WriteReport(load.Report, output);
         if (serving && options.Explorer is { } port)
@@ -476,6 +520,32 @@ internal static class RunCommand
         _ = (run, assets);
 #endif
     }
+
+    // Decision 430: what the Dev check found since the last look, each a warning naming where the tables an edit
+    // left part from a fresh build's; at the run's end, once the checks still running have ended. Nothing in a
+    // release build, which has no check, and nothing in a dev build while every edit is right.
+    private static void WriteMismatches(Running run, bool wait)
+    {
+#if LOUM_NAMES
+        if (!run.Options.Dev && !run.Options.Watch)
+            return;
+        run.Sim.TakeMapEditMismatches(run.Mismatches, wait);
+        foreach (var mismatch in run.Mismatches)
+            run.Output.WriteLine(MismatchLine(mismatch));
+        run.Mismatches.Clear();
+#else
+        _ = (run, wait);
+#endif
+    }
+
+#if LOUM_NAMES
+    /// <summary>The warning a mismatch is printed as (decision 430): the tick of the edit, the kind and the storage tile's first tile.</summary>
+    internal static string MismatchLine(MapEditMismatch mismatch) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"  warning: the map's route tables after the edit of tick {mismatch.Tick} aren't a fresh build's: kind {mismatch.Kind}, the storage tile at {mismatch.X},{mismatch.Y} (decision 430)"
+        );
+#endif
 
     /// <summary>How many ticks apart <c>--checksums</c> takes its checksums (decision 384): from tick 100.</summary>
     internal const long ChecksumEvery = 100;
@@ -531,6 +601,7 @@ internal static class RunCommand
     // census finding them, its seed read from the file before it loads. Null, and why said, when there's none.
     private static (
         Sim Sim,
+        MessyMap Map,
         HashSet<Id<FactionEntry>>? Picks,
         long Units,
         ulong Seed,
@@ -542,13 +613,14 @@ internal static class RunCommand
             // Decision 388: Messy's systems, as a new game adds them.
             var seed = SaveInfo.Read(path).Seed; // 0 for a file that can't be read, which the load then refuses
             SimLoad load;
+            MessyMap? loadedMap = null;
             try
             {
                 load = Sim.Load(
                     path,
                     data,
                     Check(options),
-                    sim => MessySystems.Add(sim, data, options.Search ?? Search.Mosaic),
+                    sim => loadedMap = MessySystems.Add(sim, data, options.Search ?? Search.Mosaic),
                     options.Threads ?? 0,
                     options.RowsPerWorker ?? Sim.DefaultRowsPerWorker,
                     options.PathWorkers ?? Sim.DefaultPathWorkers
@@ -560,7 +632,7 @@ internal static class RunCommand
                 return null;
             }
             if (load.Sim is { } loaded)
-                return (loaded, null, -1, seed, load.Report);
+                return (loaded, loadedMap!, null, -1, seed, load.Report); // !: a load that gave a sim ran the factory
             var subject = load.Subject is null ? "" : $" ({load.Subject})";
             output.WriteLine($"Couldn't load {path}: refused, {load.Refusal}{subject}.");
             return null;
@@ -582,7 +654,8 @@ internal static class RunCommand
         );
         try
         {
-            MessySystems.Add(sim, data, options.Search ?? Search.Mosaic);
+            var map = MessySystems.Add(sim, data, options.Search ?? Search.Mosaic);
+            return (sim, map, picks, units, given, null);
         }
         catch (InvalidOperationException error) // a map too small for the start, said
         {
@@ -590,7 +663,6 @@ internal static class RunCommand
             output.WriteLine(error.Message);
             return null;
         }
-        return (sim, picks, units, given, null);
     }
 
     // How closely --load holds the save to the data: a player's load across an edit (decision 396's Tolerant, Strict on
@@ -712,7 +784,8 @@ internal static class RunCommand
         Search? Search = null,
         Order? Move = null,
         bool Dev = false,
-        bool Watch = false
+        bool Watch = false,
+        TerrainEdit? Edit = null
     )
     {
         /// <summary>The options, or null when the command line isn't one <see cref="Usage"/> allows.</summary>
@@ -721,15 +794,31 @@ internal static class RunCommand
             if (args.Count == 0 || IsOption(args[0]))
                 return null;
             var options = new Options(args[0], null, Ticks: 1_200, Every: 200, Seed: null, Events: false);
-            long? at = null; // `--at`, folded into the order once every word is read
+            // Each `--at`, by which of `--move` and `--edit` it follows; one before either is the first's to come.
+            long? at = null,
+                moveAt = null,
+                editAt = null;
+            var last = ""; // the last of `--move` and `--edit` read
             for (var i = 1; i < args.Count; i += 2)
             {
-                // Decision 374: the tick the order runs on; with --move only, checked below.
+                // Decisions 374 and 432: the tick the order or the edit runs on; with one of them only, checked below.
                 if (args[i] == "--at")
                 {
                     if (i + 1 >= args.Count || Count(args[i + 1], 1) is not { } tick)
                         return null;
-                    at = tick;
+                    // Its own, or the one before both: taken already, it's a second tick for one of them.
+                    var taken =
+                        last == "--move" ? moveAt
+                        : last == "--edit" ? editAt
+                        : at;
+                    if (taken is not null)
+                        return null;
+                    if (last == "--move")
+                        moveAt = tick;
+                    else if (last == "--edit")
+                        editAt = tick;
+                    else
+                        at = tick;
                     continue;
                 }
                 if (args[i] == "--events")
@@ -781,6 +870,29 @@ internal static class RunCommand
                         return null;
                     }
                     options = options with { Move = new Order(unit, point, null) };
+                    (moveAt, at) = (moveAt ?? at, null);
+                    last = args[i];
+                    i++; // two values follow
+                    continue;
+                }
+                // Decision 432: a rectangle of tiles turned to a terrain, `--at` a tick or the first.
+                if (args[i] == "--edit")
+                {
+                    if (
+                        i + 2 >= args.Count
+                        || TerrainEdit.Rectangle(args[i + 1]) is not { } tiles
+                        || IsOption(args[i + 2])
+                        || args[i + 2].Length == 0
+                    )
+                    {
+                        return null;
+                    }
+                    options = options with
+                    {
+                        Edit = new TerrainEdit(tiles.X, tiles.Y, tiles.Width, tiles.Height, args[i + 2], null),
+                    };
+                    (editAt, at) = (editAt ?? at, null);
+                    last = args[i];
                     i++; // two values follow
                     continue;
                 }
@@ -866,14 +978,19 @@ internal static class RunCommand
 
             if (options.SaveAt > options.Ticks)
                 return null; // a tick the run doesn't reach
-            if (options.Dev && options.Load is null)
-                return null; // --dev says how a save is loaded: nothing without one
-            if (at is not null)
-            {
-                if (options.Move is null)
-                    return null; // a tick for no order
-                options = options with { Move = options.Move with { At = at } };
-            }
+            if (options.Dev && options.Load is null && options.Edit is null)
+                return null; // --dev says how a save is loaded and has an edit checked: nothing without either
+            // A tick for no order and no edit: one left over, or one kept for a word that never came.
+            var stray =
+                at is not null
+                || (moveAt is not null && options.Move is null)
+                || (editAt is not null && options.Edit is null);
+            if (stray)
+                return null;
+            if (options.Move is not null)
+                options = options with { Move = options.Move with { At = moveAt } };
+            if (options.Edit is not null)
+                options = options with { Edit = options.Edit with { At = editAt } };
             return options.StatsClock is not null && options.Explorer is null ? null : options; // a clock serves nothing alone
         }
 
@@ -977,23 +1094,73 @@ internal static class RunCommand
     internal sealed record Order(long Unit, Position To, long? At);
 
     /// <summary>
-    /// With <c>--move</c> (decision 374), each walker's position every few ticks, after the census's row, and each
-    /// arrival and rejected order as it happens: a watcher, read only, as the census is (decision 406).
+    /// What <c>--edit</c> asks (decision 432): the rectangle, in tiles, its first tile then its width and height, the
+    /// terrain's key, and the tick, null for the run's first.
+    /// </summary>
+    internal sealed record TerrainEdit(int X, int Y, int Width, int Height, string Terrain, long? At)
+    {
+        /// <summary>A rectangle written <c>30,20,1,20</c>, whole tiles: null when it isn't one, or has no tile.</summary>
+        internal static (int X, int Y, int Width, int Height)? Rectangle(string text)
+        {
+            var parts = text.Split(',');
+            if (parts.Length != 4)
+                return null;
+            Span<int> numbers = stackalloc int[4];
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out numbers[i]))
+                    return null;
+            }
+            return numbers[2] < 1 || numbers[3] < 1 ? null : (numbers[0], numbers[1], numbers[2], numbers[3]);
+        }
+
+        /// <summary>
+        /// The command, its terrain the entry of <paramref name="data"/> keyed as asked; one pointing at nothing when
+        /// the data has it no more, a reload having taken it, which the sim then rejects.
+        /// </summary>
+        internal SetTerrain Command(GameData data) =>
+            new(X, Y, Width, Height, data.TryFind<TerrainEntry>(Terrain, out var id) ? id.AsRef : default);
+
+        /// <summary>As the command line wrote it: <c>30,20 1x20 rock</c>.</summary>
+        public override string ToString() =>
+            string.Create(CultureInfo.InvariantCulture, $"{X},{Y} {Width}x{Height} {Terrain}");
+    }
+
+    /// <summary>
+    /// With <c>--move</c> (decision 374) or <c>--edit</c> (decision 432), each walker's position every few ticks,
+    /// after the census's row, and as it happens: each arrival, each rejected order, the edit and whether it changed
+    /// the map, each walker that stands and asks its way on again, its way cut, and each that stops for want of a
+    /// route; and each unit the edit moved off a tile it can no longer cross, or left on one, its kind crossing no
+    /// tile of the map any more (decision 442). A watcher, read only, as the census is (decision 406): it tells each
+    /// from what the units' walks hold from one tick to the next, and from the map, nothing of the sim saying it
+    /// outright.
     /// </summary>
     internal sealed class Walkers : IWatcher
     {
         private readonly WalkersQuery _walkers;
         private readonly WatchReader<CommandRejected> _rejected;
-        private readonly HashSet<SimId> _walking = []; // last tick's walkers; looked up only
-        private readonly List<SimId> _arrived = [];
+        private readonly MessyMap _map;
+
+        // Last tick's walkers, each with where it was going, its waypoint and the tick its way on was due; looked up
+        // only (D2).
+        private readonly Dictionary<SimId, (Position Goal, Position Next, long Due)> _walking = [];
+
+        // Where each unit on a tile of the edit's rectangle stood when the edit was sent; looked up only (D2).
+        private readonly Dictionary<SimId, Position> _onEdit = [];
+
+        // What this tick says of each unit, in the order said: printed by unit, then that order.
+        private readonly List<(SimId Unit, int Order, string Line)> _said = [];
         private readonly long _every;
         private readonly long _last;
         private readonly TextWriter _output;
+        private (long Sequence, TerrainEdit Edit, long Edits)? _editing; // sent, for this tick
+        private SimId? _ordered; // the unit an order was sent for this tick
 
-        public Walkers(WatchSetup setup, Options options, long last, TextWriter output)
+        public Walkers(WatchSetup setup, Options options, long last, TextWriter output, MessyMap map)
         {
             _walkers = WalkersQuery.Build(setup.View);
             _rejected = setup.Events<CommandRejected>();
+            _map = map;
             _every = options.Every;
             _last = last;
             _output = output;
@@ -1010,10 +1177,59 @@ internal static class RunCommand
         /// <summary>The unit <c>--move</c> sends, found at setup among the mobile units; null when none has its id.</summary>
         public SimId? Moved { get; }
 
+        /// <summary>
+        /// Says the edit just sent as <paramref name="stamp"/> runs on the next tick (decision 432): that tick's
+        /// watching says what it did to the map, or why it was rejected, and where each unit standing on its tiles
+        /// now went (decision 442), which is why they're noted now, between the ticks.
+        /// </summary>
+        public void Editing(in CommandStamp stamp, TerrainEdit edit)
+        {
+            _editing = (stamp.Sequence, edit, _map.Edits);
+            _onEdit.Clear();
+            foreach (var chunk in _walkers)
+            {
+                var ids = chunk.SimId;
+                var positions = chunk.Position;
+                for (var i = 0; i < ids.Length; i++)
+                {
+                    int x = positions[i].X / MessyMap.TileSize,
+                        y = positions[i].Y / MessyMap.TileSize;
+                    var inside =
+                        positions[i].X >= 0
+                        && positions[i].Y >= 0
+                        && x >= edit.X
+                        && y >= edit.Y
+                        && x - edit.X < edit.Width
+                        && y - edit.Y < edit.Height;
+                    if (inside)
+                        _onEdit[ids[i]] = positions[i];
+                }
+            }
+        }
+
+        /// <summary>
+        /// Says an order was just sent for <paramref name="unit"/>, to run on the next tick: what its walk does on
+        /// that tick is the order's doing, a new goal or none, and no way cut nor route lost.
+        /// </summary>
+        public void Ordering(SimId unit) => _ordered = unit;
+
         public void Watch(in Tick tick)
         {
+            var refused = false;
             foreach (var rejected in _rejected.Read())
             {
+                // A reason is its command kind's own: the edit's is told from an order's by its sequence.
+                if (_editing is { } sent && sent.Sequence == rejected.Sequence)
+                {
+                    refused = true;
+                    _output.WriteLine(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  tick {tick.Number}  edit {sent.Edit} rejected: {(TerrainRefusal)rejected.Reason}"
+                        )
+                    );
+                    continue;
+                }
                 _output.WriteLine(
                     string.Create(
                         CultureInfo.InvariantCulture,
@@ -1021,40 +1237,118 @@ internal static class RunCommand
                     )
                 );
             }
+            // Decision 442: the units on the edit's tiles looked at only when it changed some.
+            var edited = _editing is { } made && !refused && _map.Edits != made.Edits;
+            if (_editing is { } edit && !refused)
+            {
+                var changed = _map.Edits != edit.Edits;
+                _output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  tick {tick.Number}  edit {edit.Edit}{(changed ? "" : ": its tiles were that already")}"
+                    )
+                );
+            }
+            _editing = null;
             var row = tick.Number % _every == 0 || tick.Number == _last; // as the census's rows
-            _arrived.Clear();
+            _said.Clear();
             foreach (var chunk in _walkers)
             {
                 var ids = chunk.SimId;
                 var positions = chunk.Position;
                 var walks = chunk.Walk;
+                var mobiles = chunk.Mobile;
                 for (var i = 0; i < ids.Length; i++)
                 {
-                    var walking = positions[i] != walks[i].Goal;
+                    var (at, walk) = (positions[i], walks[i]);
+                    var walking = at != walk.Goal;
                     if (walking && row)
                     {
                         _output.WriteLine(
                             string.Create(
                                 CultureInfo.InvariantCulture,
-                                $"  unit {ids[i].Value}  at {Tiles(positions[i])} → {Tiles(walks[i].Goal)}"
+                                $"  unit {ids[i].Value}  at {Tiles(at)} → {Tiles(walk.Goal)}"
                             )
                         );
                     }
-                    if (!walking && _walking.Contains(ids[i]))
-                        _arrived.Add(ids[i]);
+                    var moved = false;
+                    if (edited && _onEdit.TryGetValue(ids[i], out var stood))
+                        moved = MovedOff(ids[i], stood, at, mobiles[i].Moves);
+                    // A unit moved off says no more of a way cut: it asks its way on from where it was put.
+                    if (
+                        _walking.TryGetValue(ids[i], out var before)
+                        && ids[i] != _ordered
+                        && (!moved || at == walk.Goal)
+                    )
+                    {
+                        Said(ids[i], at, walk, mobiles[i].Moves, before);
+                    }
                     if (walking)
-                        _walking.Add(ids[i]);
+                        _walking[ids[i]] = (walk.Goal, walk.Next, walk.Due);
+                    else
+                        _walking.Remove(ids[i]);
                 }
             }
-            _arrived.Sort(); // D5: the report reads alike in any row order
-            foreach (var id in _arrived)
+            _ordered = null;
+            _onEdit.Clear();
+            // D5: the report reads alike in any row order, a unit's lines in the order said.
+            _said.Sort(static (a, b) => a.Unit != b.Unit ? a.Unit.CompareTo(b.Unit) : a.Order.CompareTo(b.Order));
+            foreach (var (id, _, line) in _said)
             {
-                _walking.Remove(id);
                 _output.WriteLine(
-                    string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  unit {id.Value}  arrived")
+                    string.Create(CultureInfo.InvariantCulture, $"  tick {tick.Number}  unit {id.Value}  {line}")
                 );
             }
         }
+
+        // What became this tick of a unit that was walking to `before.Goal`, its waypoint `before.Next`, no order
+        // run for it this tick. Standing on its goal: arrived, or, the goal not the one it had, stopped, the walk
+        // having let its goal go for want of a route (decisions 425 and 432). Standing short of its goal with its
+        // goal kept and its way on asked: rerouted when its way was cut, which is told two ways. It stands off the
+        // waypoint it was walking to, and the straight line there is no longer open on the map: the edit closed a
+        // tile of it. Or it stands on that waypoint and asked again, its way on due later than the one it waited
+        // for: the answer it took was the map's as it was, its first leg closed since. A unit merely waiting on a
+        // waypoint for its way on is neither: the line it walked is open, and what it waits for is due when it was.
+        private void Said(
+            SimId unit,
+            Position at,
+            in Walk walk,
+            int moves,
+            (Position Goal, Position Next, long Due) before
+        )
+        {
+            if (at == walk.Goal)
+            {
+                Say(unit, at == before.Goal ? "arrived" : $"stopped at {Tiles(at)}: no route to {Tiles(before.Goal)}");
+                return;
+            }
+            if (walk.Goal != before.Goal || walk.Next != at || walk.Left != 0 || walk.Due == 0)
+                return;
+            var cut = before.Next != at ? !_map.Open(moves, at, before.Next) : before.Due != 0 && walk.Due > before.Due;
+            if (cut)
+                Say(unit, $"rerouted at {Tiles(at)}: its way to {Tiles(walk.Goal)} is cut");
+        }
+
+        // What became of a unit that stood on a tile of the edit's rectangle, at `stood`, when it was sent: moved
+        // off it when the edit closed it to its kind, said with where it went; or still on it, its kind crossing no
+        // tile of the map any more, which the walk's own rule says (MessyMap.Reachable, decision 442). True when it
+        // was moved.
+        private bool MovedOff(SimId unit, Position stood, Position at, int moves)
+        {
+            if (_map.Cost(moves, stood.X / MessyMap.TileSize, stood.Y / MessyMap.TileSize) != 0)
+                return false; // still a tile it crosses: the edit left it where it was
+            if (at == stood && _map.Reachable(moves, stood) is null)
+            {
+                Say(unit, $"stays at {Tiles(at)}, a tile it can no longer cross: its kind crosses none of the map");
+                return false;
+            }
+            if (at == stood)
+                return false; // on a closed tile before the edit already, which the walk doesn't look at
+            Say(unit, $"moved from {Tiles(stood)} to {Tiles(at)}, its tile closed by the edit");
+            return true;
+        }
+
+        private void Say(SimId unit, string line) => _said.Add((unit, _said.Count, line));
 
         // A point in tiles, three decimals: `31.500,30.500`.
         private static string Tiles(Position point) =>

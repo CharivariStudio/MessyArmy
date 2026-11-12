@@ -10,7 +10,9 @@ namespace Loum.Benchmarks;
 /// own (its RESULTS.md, "Maps"), so no map file is kept. Two fields of value noise, four octaves each, the first's
 /// widest 256 tiles a side and the second's 128; water on the lowest 12 % of the first and rock on its highest 10 %,
 /// which nothing crosses; of the rest, grass, costing 1, on the lower half of the second, dirt, 2, on the next 30 %,
-/// and mud, 3, above. And 300 pairs of tiles a route joins, at least 16 tiles apart, as the lab's.
+/// and mud, 3, above. And 300 pairs of tiles a route joins, at least 16 tiles apart, as the lab's. The same
+/// generator draws a map of another side, 2048 for the edits' report (<see cref="EditsReport"/>): the noise's cells
+/// are as wide, so its regions are, on a map sixteen times the tiles.
 /// </summary>
 internal sealed class RouteMap
 {
@@ -18,11 +20,15 @@ internal sealed class RouteMap
     private const int Pairs = 300;
     private const int Apart = 16;
 
-    private RouteMap(byte[] costs, (MapPoint From, MapPoint Goal)[] pairs)
+    private RouteMap(int side, byte[] costs, (MapPoint From, MapPoint Goal)[] pairs)
     {
+        Tiles = side;
         Costs = costs;
         Routes = pairs;
     }
+
+    /// <summary>Tiles a side: <see cref="Side"/> unless another was asked.</summary>
+    public int Tiles { get; }
 
     /// <summary>What crossing each tile costs, row by row; 0 for a tile nothing crosses.</summary>
     public byte[] Costs { get; }
@@ -31,16 +37,23 @@ internal sealed class RouteMap
     public (MapPoint From, MapPoint Goal)[] Routes { get; }
 
     /// <summary>The map of <paramref name="seed"/>: the same on every run and machine.</summary>
-    public static RouteMap Of(int seed)
+    public static RouteMap Of(int seed) => Of(seed, Side, routes: true);
+
+    /// <summary>
+    /// The map of <paramref name="seed"/>, <paramref name="side"/> tiles a side, with its pairs when
+    /// <paramref name="routes"/>: finding them takes a JPSW grid of the map, which a report of something else spares
+    /// itself.
+    /// </summary>
+    public static RouteMap Of(int seed, int side, bool routes)
     {
         var random = new Random(seed); // a tool's draw, outside any sim; seeded, so the same map each run
-        var high = Noise(random, 256);
-        var soil = Noise(random, 128);
+        var high = Noise(random, 256, side);
+        var soil = Noise(random, 128, side);
         long water = Level(high, 120),
             rock = Level(high, 900),
             grass = Level(soil, 500),
             dirt = Level(soil, 800);
-        var costs = new byte[Side * Side];
+        var costs = new byte[side * side];
         for (var tile = 0; tile < costs.Length; tile++)
         {
             if (high[tile] < water || high[tile] >= rock)
@@ -51,41 +64,52 @@ internal sealed class RouteMap
                 : 3
             );
         }
-        using var grid = new GridMap(Side, Side, 1, costs);
+        if (!routes)
+            return new RouteMap(side, costs, []);
+        using var grid = new GridMap(side, side, 1, costs);
         var pairs = new (MapPoint, MapPoint)[Pairs];
         for (var made = 0; made < pairs.Length; )
         {
             int from = random.Next(costs.Length),
                 goal = random.Next(costs.Length);
-            var far = Math.Max(Math.Abs((from % Side) - (goal % Side)), Math.Abs((from / Side) - (goal / Side)));
-            if (far < Apart || costs[from] == 0 || costs[goal] == 0 || !grid.Reaches(0, Centre(from), Centre(goal)))
+            var far = Math.Max(Math.Abs((from % side) - (goal % side)), Math.Abs((from / side) - (goal / side)));
+            if (
+                far < Apart
+                || costs[from] == 0
+                || costs[goal] == 0
+                || !grid.Reaches(0, Centre(from, side), Centre(goal, side))
+            )
+            {
                 continue;
-            pairs[made++] = (Centre(from), Centre(goal));
+            }
+            pairs[made++] = (Centre(from, side), Centre(goal, side));
         }
-        return new RouteMap(costs, pairs);
+        return new RouteMap(side, costs, pairs);
     }
 
-    private static MapPoint Centre(int tile) =>
-        new(((tile % Side) * Map.PerTile) + (Map.PerTile / 2), ((tile / Side) * Map.PerTile) + (Map.PerTile / 2));
+    /// <summary>The centre of the tile at place <paramref name="tile"/>, row by row, of a map <paramref name="side"/> tiles a side.</summary>
+    public static MapPoint Centre(int tile, int side) =>
+        new(((tile % side) * Map.PerTile) + (Map.PerTile / 2), ((tile / side) * Map.PerTile) + (Map.PerTile / 2));
 
-    // Four octaves of value noise, the widest `cell` tiles a side: a random height at each corner of a grid, and
-    // between them each tile's from its four corners by where it lies among them. Whole numbers only.
-    private static long[] Noise(Random random, int cell)
+    // Four octaves of value noise over a map `side` tiles a side, the widest `cell` tiles a side: a random height at
+    // each corner of a grid, and between them each tile's from its four corners by where it lies among them. Whole
+    // numbers only.
+    private static long[] Noise(Random random, int cell, int side)
     {
-        var field = new long[Side * Side];
+        var field = new long[side * side];
         for (var octave = 1; octave <= 8; octave *= 2)
         {
             var size = cell / octave;
-            var across = (Side / size) + 2;
+            var across = (side / size) + 2;
             var corners = new long[across * across];
             for (var i = 0; i < corners.Length; i++)
                 corners[i] = random.Next(1024);
             for (var tile = 0; tile < field.Length; tile++)
             {
-                int left = tile % Side / size,
-                    above = tile / Side / size;
-                long along = tile % Side % size,
-                    below = tile / Side % size;
+                int left = tile % side / size,
+                    above = tile / side / size;
+                long along = tile % side % size,
+                    below = tile / side % size;
                 var upper =
                     (corners[(above * across) + left] * (size - along))
                     + (corners[(above * across) + left + 1] * along);
@@ -182,8 +206,8 @@ internal static class RoutesReport
     /// <summary>A map of <paramref name="routes"/> under <paramref name="search"/>, made for <paramref name="searches"/> of them at once.</summary>
     public static Map Made(Search search, RouteMap routes, int searches) =>
         search == Search.Mosaic
-            ? new Mosaic(RouteMap.Side, RouteMap.Side, 1, routes.Costs, searches)
-            : new GridMap(RouteMap.Side, RouteMap.Side, 1, routes.Costs, searches);
+            ? new Mosaic(routes.Tiles, routes.Tiles, 1, routes.Costs, searches)
+            : new GridMap(routes.Tiles, routes.Tiles, 1, routes.Costs, searches);
 
     public static int Run(Search search, TextWriter output)
     {

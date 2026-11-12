@@ -89,6 +89,29 @@ public sealed class SimColumns
     }
 
     /// <summary>
+    /// How many edits the sim's path searches made of its maps so far, and how many requests those edits found asked
+    /// and not yet searched, and searched themselves on the map as it was (decision 432): a game's test sees an edit
+    /// take its turn among the searches.
+    /// </summary>
+    public static (long Edits, long SearchedBefore) MapEdits(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Searches is { } searches ? (searches.Edits, searches.SearchedBeforeEdits) : (0, 0);
+    }
+
+#if LOUM_NAMES
+    /// <summary>
+    /// How many Dev checks of a map edit ran to their end so far (decision 430): a game's test sees one run once the
+    /// sim turned them on, and none otherwise.
+    /// </summary>
+    public static long MapEditChecks(Sim sim)
+    {
+        ArgumentNullException.ThrowIfNull(sim);
+        return sim.Searches?.Checked ?? 0;
+    }
+#endif
+
+    /// <summary>
     /// How many answers the sim's path searches gave for a request never asked, searched on the sim's thread as they
     /// were taken (#119): what a load's first tick does for each unit whose answer is due on it, and nothing else
     /// should. A game's test asserts 0, or that many after a load's first tick.

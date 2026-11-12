@@ -35,6 +35,7 @@ public sealed partial class RoutesView : Node2D
     private List<Position>[] _routes = []; // by slot: each unit's route as last asked, empty for one not shown
     private int _askedFor = -2; // the selection they were asked for, -1 for none: -2 asks at the first frame
     private bool _askedAll; // whether every unit's was
+    private long _edits; // the map's edits when they were
 
     /// <summary>
     /// The routes the last draw drew, and the waypoints they go through, for the smoke run, which sees no screen.
@@ -55,10 +56,17 @@ public sealed partial class RoutesView : Node2D
             return;
         var snapshot = _host.Session.Snapshot;
         var selected = _units.Selected;
-        if (selected != _askedFor || All != _askedAll || _routes.Length < snapshot.Count)
+        // Every route again when what's shown changed, or the map did (decision 432): a unit waiting keeps no route
+        // of the map as it was.
+        if (selected != _askedFor || All != _askedAll || _routes.Length < snapshot.Count || _host.Map.Edits != _edits)
+        {
+            _edits = _host.Map.Edits;
             Ask(snapshot, selected);
+        }
         else
+        {
             AskMoved(snapshot, selected);
+        }
         QueueRedraw();
     }
 

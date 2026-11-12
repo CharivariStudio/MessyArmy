@@ -35,6 +35,204 @@ public sealed class PathSearchesTests
         return count == 0 ? PathGrid.NoTile : map.Tile(turns[0]);
     }
 
+    // A map of `costs` under `search`, made for `searches` of them at once.
+    private static Map Under(Search search, byte[] costs, int searches = 1) =>
+        search == Search.Mosaic
+            ? new Mosaic(Map.Width, Map.Height, 1, costs, searches)
+            : new GridMap(Map.Width, Map.Height, 1, costs, searches);
+
+    // The whole answer `searches` gives `unit` for `pair`, against what `alone`, a map nothing else searches, says.
+    private static bool AnswersAs(PathSearches searches, Map map, Map alone, int unit, (int From, int Goal) pair)
+    {
+        Span<MapPoint> given = stackalloc MapPoint[PathSearches.MostTurns];
+        Span<MapPoint> own = stackalloc MapPoint[PathSearches.MostTurns];
+        var count = searches.Answer(new SimId(unit), map, 0, map.Centre(pair.From), map.Centre(pair.Goal), given);
+        return count == alone.WayOn(0, alone.Centre(pair.From), alone.Centre(pair.Goal), own)
+            && given[..count].SequenceEqual(own[..count]);
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic, 0, false)]
+    [InlineData(Search.Mosaic, 3, false)]
+    [InlineData(Search.Mosaic, 3, true)] // each worker holds what it took: unsearched when the edit comes
+    [InlineData(Search.Jpsw, 0, false)]
+    [InlineData(Search.Jpsw, 3, false)]
+    [InlineData(Search.Jpsw, 3, true)]
+    public void What_was_asked_before_an_edit_is_answered_on_the_map_as_it_was_and_what_is_asked_after_on_the_map_as_it_is(
+        Search search,
+        int workers,
+        bool held
+    )
+    {
+        // Decision 432. A hundred requests due on tick 3 and a hundred due on tick 4 are asked on tick 1; on tick 2
+        // a strip across the map is shut, and a hundred more are asked, due on tick 4 too. Whoever searches, and
+        // whenever: those asked before the edit are answered as the map open answers, though the edit came before
+        // their tick, and before any search of them when the workers hold them; those asked after, as the map
+        // walled does. Many of the routes cross the strip, so the two maps' answers differ.
+        const int Top = 16;
+        var walled = (byte[])Map.Costs.Clone();
+        walled.AsSpan(Top * Map.Width, Map.Width - 4).Clear();
+        using var open = Under(search, Map.Costs);
+        using var shut = Under(search, walled);
+        using var map = Under(search, Map.Costs, workers + 1);
+        using var searches = new PathSearches(workers);
+        if (held)
+            searches.HoldWorkers();
+
+        searches.Deliver(new Tick(1));
+        for (var i = 0; i < 200; i++)
+            searches.Ask(i < 100 ? 3 : 4, new SimId(i + 1), map, Map.Pairs[i].From, Map.Pairs[i].Goal);
+        if (workers > 0)
+            Assert.True(AWorkerTookOne(searches), "No worker took a request.");
+        searches.Edit(map, 0, Top, Map.Width - 4, 1, new byte[Map.Width - 4]);
+        searches.Deliver(new Tick(2));
+        for (var i = 200; i < 300; i++)
+            searches.Ask(4, new SimId(i + 1), map, Map.Pairs[i].From, Map.Pairs[i].Goal);
+
+        var parted = 0;
+        searches.Deliver(new Tick(3));
+        for (var i = 0; i < 100; i++)
+        {
+            Assert.True(AnswersAs(searches, map, open, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it was.");
+            parted += AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]) ? 0 : 1;
+        }
+        searches.Deliver(new Tick(4));
+        for (var i = 100; i < 200; i++)
+            Assert.True(AnswersAs(searches, map, open, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it was.");
+        for (var i = 200; i < 300; i++)
+            Assert.True(AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it is.");
+
+        Assert.True(parted > 10, $"The strip changed {parted} of a hundred answers."); // the two maps do differ
+        Assert.Equal((1L, 0L, 0L), (searches.Edits, searches.UnaskedAnswers, searches.Failed));
+        // None was left for after the edit: the workers' and this thread's are the two hundred asked before it,
+        // every one of them this thread's when there's no worker.
+        if (workers == 0)
+            Assert.Equal(200L, searches.SearchedBeforeEdits);
+        else
+            Assert.True(searches.SearchedBeforeEdits + searches.SearchedByWorkers >= 200);
+        if (held)
+            Assert.True(searches.SearchedByWorkers > 0, "The edit didn't wait for the worker that held a request.");
+    }
+
+#if LOUM_NAMES
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void A_dev_check_builds_an_edited_mosaic_anew_and_finds_nothing_while_its_tables_are_a_fresh_builds(
+        int workers
+    )
+    {
+        // Decision 430: once a tick that edited, however many edits it made; the sim's thread waits for none.
+        var regions = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 10);
+        using var map = new Mosaic(regions.Width, regions.Height, 1, regions.Costs, workers + 1);
+        using var grid = new GridMap(regions.Width, regions.Height, 1, regions.Costs, workers + 1);
+        using var searches = new PathSearches(workers);
+        var found = new List<MapEditMismatch>();
+        searches.CheckEdits();
+
+        searches.Deliver(new Tick(1));
+        Assert.Equal(0L, searches.Checked); // nothing edited: nothing to check
+        searches.Edit(map, 60, 30, 9, 9, new byte[81]);
+        searches.Edit(map, 10, 80, 30, 2, new byte[60]);
+        searches.Edit(grid, 60, 30, 9, 9, new byte[81]); // JPSW keeps no tables to check
+        searches.Deliver(new Tick(2));
+        searches.Deliver(new Tick(3));
+        searches.TakeMismatches(found, wait: true);
+
+        Assert.Empty(found);
+        Assert.Equal((1L, 3L), (searches.Checked, searches.Edits));
+        // An edit between two ticks is checked by whoever waits for the checks.
+        searches.Edit(map, 60, 30, 9, 9, regions.Costs.AsSpan(0, 81));
+        searches.TakeMismatches(found, wait: true);
+        Assert.Empty(found);
+        Assert.Equal(2L, searches.Checked);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void A_dev_check_names_the_tick_the_kind_and_the_storage_tile_whose_tables_differ(int workers)
+    {
+        // A map of three storage tiles by two; the check told to expect another hash of the fifth, as an edit gone
+        // wrong would leave: tile (64, 64), the first of the second row's second storage tile.
+        var regions = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 10);
+        using var map = new Mosaic(regions.Width, regions.Height, 1, regions.Costs, workers + 1);
+        using var searches = new PathSearches(workers);
+        var found = new List<MapEditMismatch>();
+        searches.CheckEdits();
+        searches.Deliver(new Tick(1));
+        searches.Deliver(new Tick(2));
+
+        searches.MiscountNextCheck(kind: 0, tile: 4);
+        searches.Edit(map, 0, 0, 1, 1, [0]);
+        searches.Deliver(new Tick(3));
+        searches.TakeMismatches(found, wait: true);
+
+        Assert.Equal([new MapEditMismatch(Tick: 3, Kind: 0, X: 64, Y: 64)], found);
+        found.Clear();
+        searches.TakeMismatches(found, wait: true);
+        Assert.Empty(found); // taken once
+        // The next check, of an edit as right, finds nothing.
+        searches.Edit(map, 0, 0, 1, 1, [1]);
+        searches.Deliver(new Tick(4));
+        searches.TakeMismatches(found, wait: true);
+        Assert.Empty(found);
+        Assert.Equal(2L, searches.Checked);
+    }
+
+    [Fact]
+    public void Without_the_dev_check_an_edit_is_checked_by_nothing()
+    {
+        // Decision 430: nothing unless the sim turned it on, which a release build can't.
+        using var map = new Mosaic(Map.Width, Map.Height, 1, Map.Costs, 3);
+        using var searches = new PathSearches(2);
+        var found = new List<MapEditMismatch>();
+
+        searches.Deliver(new Tick(1));
+        searches.Edit(map, 0, 0, 4, 4, new byte[16]);
+        searches.Deliver(new Tick(2));
+        searches.Deliver(new Tick(3));
+        searches.TakeMismatches(found, wait: true);
+
+        Assert.Empty(found);
+        Assert.Equal((0L, 1L, 0), (searches.Checked, searches.Edits, searches.StartedWorkers));
+    }
+
+    [Fact]
+    public void Disposing_while_a_check_runs_waits_for_it_and_an_edit_never_queued_is_checked_by_nothing()
+    {
+        // Decision 430: a check a worker began is a whole build, which a dispose waits out as it waits out a search;
+        // an edit made since the last delivery was never queued, and goes unchecked with the sim.
+        var regions = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 10);
+        using var map = new Mosaic(regions.Width, regions.Height, 1, regions.Costs, 2);
+        var searches = new PathSearches(1);
+        searches.CheckEdits();
+        searches.Deliver(new Tick(1));
+        searches.Edit(map, 60, 30, 9, 9, new byte[81]);
+        searches.Deliver(new Tick(2)); // queued, for the worker
+        searches.Edit(map, 0, 0, 4, 4, new byte[16]); // and one no delivery follows
+
+        searches.Dispose();
+        searches.Dispose(); // once
+
+        Assert.InRange(searches.Checked, 0L, 1L); // the first, if the worker had begun it; never the second
+        Assert.Equal(2L, searches.Edits);
+    }
+#endif
+
+    [Fact]
+    public void An_edit_of_no_map_or_after_the_sim_is_disposed_is_refused()
+    {
+        using var map = new Mosaic(Map.Width, Map.Height, 1, Map.Costs);
+        var searches = new PathSearches(1);
+
+        Assert.Throws<ArgumentNullException>(() => searches.Edit(null!, 0, 0, 1, 1, [0]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => searches.Edit(map, Map.Width, 0, 1, 1, [0]));
+        Assert.Equal(0L, searches.Edits);
+        searches.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => searches.Edit(map, 0, 0, 1, 1, [0]));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(3, false)]

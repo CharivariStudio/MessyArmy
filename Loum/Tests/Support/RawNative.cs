@@ -394,6 +394,27 @@ internal static unsafe partial class RawNative
     internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_edit(
+        ulong mosaic,
+        int left,
+        int top,
+        int width,
+        int height,
+        byte* costs,
+        long length,
+        ushort* footprints
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_rebuilt(
+        ulong mosaic,
+        int kind,
+        int* tiles,
+        long* tilesNs,
+        long* wholeNs
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_way_on(
         ulong mosaic,
         int kind,
@@ -433,6 +454,18 @@ internal static unsafe partial class RawNative
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_tables_hash(ulong mosaic, int kind, ulong* hash);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_storage_hashes(
+        ulong mosaic,
+        int kind,
+        ulong* hashes,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_costs(ulong mosaic, int kind, byte* costs, long length);
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_pieces(

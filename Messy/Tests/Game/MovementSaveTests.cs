@@ -541,37 +541,45 @@ public sealed class MovementSaveTests
     }
 
     [Fact]
-    public void A_loaded_waypoint_across_a_tile_its_kind_cant_cross_is_walked_to_the_last_step_before_it_and_no_further()
+    public void A_loaded_waypoint_across_a_tile_its_kind_cant_cross_is_walked_to_the_last_step_before_it_then_round_it()
     {
         // As above, the rock two tiles ahead on the line to the waypoint instead: the step the unit is on is still
         // one its kind crosses, so it walks it out, and the next; the stretch ending on the rock's edge, a point on
         // the rock by `TileOf`, where no order could reach the unit, isn't set (#119), and the unit stands where the
-        // last one ended, never on the rock, where it walked through at the cheapest pace. An order still reaches it.
+        // last one ended, never on the rock, where it walked through at the cheapest pace. From there it asks its
+        // way on, as a walker does whose way an edit of the map cut (decision 432): the answer, the delay later,
+        // leads it round the rock to its goal.
         using var played = MovementTests.New(map: MovementTests.Grid(64), search: Search.Jpsw);
         var origin = MovementTests.Look.On(played).Units()[0].At;
-        played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, origin with { X = origin.X + 5_000 }));
+        var goal = origin with { X = origin.X + 5_000 };
+        played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, goal));
         MovementTests.Steps(played, MovementTests.Delay + 6);
         var before = MovementTests.Look.On(played).Units()[0];
-        Assert.Equal(origin with { X = origin.X + 5_000 }, before.Walk.Next); // pulled to the goal: open grass
+        Assert.Equal(goal, before.Walk.Next); // pulled to the goal: open grass
         var rock = ((before.At.X / 1000) + 2, before.At.Y / 1000);
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == rock);
-        var walk = rocky.Terrains.Kind(MessyTerrains.Walk);
+        var byFoot = rocky.Terrains.Kind(MessyTerrains.Walk);
         var stood = new Position((rock.Item1 - 1) * 1000, origin.Y); // the last step's end: the tile before the rock
 
         using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
         var look = MovementTests.Look.On(loaded);
-        for (var tick = 0; tick < 40; tick++)
+        var waited = 0;
+        for (var tick = 0; tick < 120; tick++)
         {
             loaded.Step();
-            var at = look.Units()[0].At;
-            Assert.True(rocky.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
+            var (_, at, walk) = look.Units()[0];
+            Assert.True(rocky.Cost(byFoot, at.X / 1000, at.Y / 1000) != 0, $"On the rock at {at}.");
+            // Standing before the rock, its goal kept, the way on asked and still to come.
+            var waiting = Walking.Standing(stood) with
+            {
+                Goal = goal,
+                Due = walk.Due,
+            };
+            if (at == stood && walk.Due != 0 && walk.Equals(waiting))
+                waited++;
         }
-        Assert.Equal((stood, Walking.Standing(stood)), (look.Units()[0].At, look.Units()[0].Walk));
-
-        loaded.Send(0, new MoveUnit(look.Units()[0].Id, origin));
-        loaded.Step(); // the order: asked from where it stands, due the delay later
-        // The delay less that tick, then a tile of 4,000 at 500 and its own tile's half, 2,000: 12 ticks of walking.
-        Assert.Equal((MovementTests.Delay - 1 + 12, origin), UntilStill(loaded, look));
+        Assert.Equal(MovementTests.Delay, waited); // the tick it stopped on, and those before the answer's
+        Assert.Equal((goal, Walking.Standing(goal)), (look.Units()[0].At, look.Units()[0].Walk));
         Assert.Empty(look.Rejected);
     }
 

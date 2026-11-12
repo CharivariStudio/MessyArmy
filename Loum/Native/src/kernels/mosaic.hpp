@@ -1,7 +1,8 @@
 // mosaic.hpp: the Mosaic (decisions 426 to 434): a map cut into pieces of one cost, the portals between them, and
-// the route search over both. Three parts: a Hierarchy, one kind of movement's tables, built once and never changed
-// after (m5c's edits rebuild a storage tile's part); a Search, everything a search writes, so several read one
-// hierarchy at once, each on its own (decision 415's workers; mosaics.cpp keeps as many as a mosaic is made for);
+// the route search over both. Three parts: a Hierarchy, one kind of movement's tables, built once, and after an
+// edit of the map's costs rebuilt where the edit reaches, to what a fresh build of the edited map gives (decisions
+// 430 and 432); a Search, everything a search writes, so several read one hierarchy at once, each on its own
+// (decision 415's workers; mosaics.cpp keeps as many as a mosaic is made for, and lets none run during an edit);
 // and a Mosaic, a map's hierarchies, one a kind (decision 429). Whole numbers only (CppRules D1), every tie broken
 // by position (decision 430): the same costs give the same tables and the same routes on every build.
 //
@@ -15,6 +16,7 @@
 #ifndef LOUM_KERNELS_MOSAIC_HPP
 #define LOUM_KERNELS_MOSAIC_HPP
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -45,6 +47,8 @@ inline constexpr std::size_t storage_leaves = 4096;
 // A leaf's place in its storage tile that is none: no piece, or no node.
 inline constexpr std::uint16_t no_place = std::numeric_limits<std::uint16_t>::max();
 inline constexpr std::size_t way_count = 8;
+// How many values a tile's cost has, none among them: what the map's tiles are counted by.
+inline constexpr std::size_t cost_values = 256;
 
 // A point, in milli-tiles.
 struct Point {
@@ -131,14 +135,28 @@ private:
     std::size_t count_ = 0;
 };
 
+// What an edit rebuilt of one kind's tables, and what that took (decision 432): for a benchmark and a dev build's
+// eyes. Nothing a route depends on: the times are a clock's, and no table, hash or search reads them.
+struct Rebuilt {
+    std::int32_t tiles = 0;      // the storage tiles whose tables were worked out again
+    std::int64_t tiles_ns = 0;   // what those took, in nanoseconds: their pieces, their portals, their tables
+    std::int64_t whole_ns = 0;   // and what's rebuilt whole: the numbering, the regions' tree and the reach
+};
+
+// A storage tile's place from another's: so many columns and rows of storage tiles away.
+struct Offset {
+    std::int64_t across = 0;
+    std::int64_t down = 0;
+};
+
 // What building a hierarchy writes and throws away: lists that grow to the largest storage tile's needs once and
-// are used again for each. One a build; the parallel build of decision 430 gives each thread its own.
+// are used again for each. One a build or an edit; the parallel build of decision 430 gives each thread its own.
 struct Workshop;
 // The pieces as sets that join, and a join of two of them by a portal: what the regions' tree is built with.
 class Sets;
 struct Join;
 
-// One kind of movement's tables. Nothing changes once it's made.
+// One kind of movement's tables. Nothing changes once it's made, but by `edit`, which no search runs beside.
 class Hierarchy {
 public:
     // `costs` holds `width * height` of them, row by row, each side at least 1: checked by the caller. Throws
@@ -164,7 +182,8 @@ public:
     // The leaf at `place` in storage tile `storage`.
     [[nodiscard]] auto leaf_of(std::size_t storage, std::size_t place) const noexcept -> Leaf;
     // A storage tile's leaves, to search a piece of. O2: a view into the hierarchy, lent to the function that asked
-    // and kept no longer; a hierarchy's tables never change or move once it's made and held.
+    // and kept no longer; a hierarchy's tables neither change nor move while a search reads them, an edit taking
+    // its turn when none does (mosaics.cpp).
     [[nodiscard]] auto ground(std::size_t storage) const noexcept -> Ground;
 
     // `leaf`'s piece; none for a leaf the kind doesn't cross.
@@ -190,8 +209,32 @@ public:
     [[nodiscard]] auto tree_parent(std::size_t node) const noexcept -> std::int32_t;
     [[nodiscard]] auto tree_altitude(std::size_t node) const noexcept -> std::int32_t;
 
-    // Decision 428's hash of the tables a route depends on.
+    // Decision 428's hash of the tables a route depends on; 0 once spoiled.
     [[nodiscard]] auto hash() const noexcept -> std::uint64_t { return hash_; }
+    // The same hash worked out again from the tables as they stand, nothing read of what a build or an edit kept
+    // of it: what an edit's is checked against (decision 430).
+    [[nodiscard]] auto hashed_again() const noexcept -> std::uint64_t;
+    [[nodiscard]] auto storages() const noexcept -> std::size_t { return storages_.size(); }
+    // Each storage tile's own hash, in tile order, worked out again as above: as many as `hashes` holds. Two
+    // builds of one map differ at the first tile whose tables do.
+    auto hashes_into(std::span<std::uint64_t> hashes) const noexcept -> void;
+    // The costs, row by row, as it was made from them and edited since: as many as `costs` holds.
+    auto costs_into(std::span<std::uint8_t> costs) const noexcept -> void;
+
+    // The tiles of the rectangle `columns` by `rows` whose first is `first`, all of them the map's, given `costs`,
+    // one each, row by row (decision 432): the storage tiles a cost changes in are rebuilt, with those round them
+    // whose portals or nodes stood on theirs, and what's above the pieces, whole. The tables are then a fresh
+    // build's of the map as it now is, to the bit (decision 430). No search may run meanwhile, and what one
+    // remembers is no use after: the caller's to see to (mosaics.cpp). Throws std::bad_alloc, so it's only called
+    // inside `boundary`; its tables may then be half rebuilt, and the caller spoils it (`spoil`).
+    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void;
+    // From now on no leaf of it is crossed: no route, no reach, no piece, no portal, and its hash and its storage
+    // tiles' are 0. What the caller of an edit that ran out of memory does, to this kind and to the others of its
+    // mosaic, so that nothing is ever read from tables half rebuilt. Its costs alone are still read, as they
+    // stand: some kinds' may be the edit's and others' not.
+    auto spoil() noexcept -> void;
+    // What the last edit rebuilt; nothing before the first.
+    [[nodiscard]] auto rebuilt() const noexcept -> Rebuilt { return rebuilt_; }
     // Each tile's piece and its region's cost, row by row, as loum_mosaic_pieces gives them: both hold a place for
     // each tile of the map.
     auto pieces_into(std::span<std::int32_t> pieces, std::span<std::uint8_t> costs) const noexcept -> void;
@@ -209,23 +252,40 @@ private:
         std::vector<std::uint16_t> nodes;        // each leaf's node among the tile's, by place; `no_place` for none
         std::vector<std::uint32_t> starts;       // where each node's edges start in `edges`, and where the last end
         std::vector<Edge> edges;
-        Piece first_piece = 0;   // its first piece's number among the kind's
-        Node first_node = 0;     // its first node's
+        Piece first_piece = 0;    // its first piece's number among the kind's
+        Node first_node = 0;      // its first node's
+        std::uint64_t hash = 0;   // its tables' own hash, kept: an edit hashes again only the tiles it rebuilt
     };
+    // What an edit keeps of the nodes as they were numbered before it, to number the edges it leaves again.
+    struct Former;
 
     // How many storage tiles hold a row of the map.
     [[nodiscard]] auto across() const noexcept -> std::int64_t;
     [[nodiscard]] auto padded(Leaf leaf) const noexcept -> std::int64_t;
     [[nodiscard]] auto first_spot(std::size_t storage) const noexcept -> Spot;
     auto copy(std::span<const std::uint8_t> costs) noexcept -> void;
+    [[nodiscard]] auto least_counted() const noexcept -> Cost;
     auto cut(std::size_t storage, Workshop& workshop) -> void;
     auto flood(std::size_t storage, std::size_t first, std::uint16_t piece, Workshop& workshop) -> void;
     auto number_pieces() noexcept -> void;
     auto open(std::size_t storage, Workshop& workshop) -> void;
     auto borders(std::size_t storage, std::size_t place, std::size_t holder, Workshop& workshop) const -> void;
-    auto mark_sides() -> void;
-    auto mark_side(Leaf leaf) noexcept -> void;
+    // The storage tile `offset` away from `storage`, or `storages_.size()` when the map has none there.
+    [[nodiscard]] auto beside(std::size_t storage, Offset offset) const noexcept -> std::size_t;
+    template <std::size_t Count>
+    [[nodiscard]] auto round(const std::vector<std::size_t>& tiles, const std::array<Offset, Count>& offsets) const
+        -> std::vector<std::size_t>;
+    auto stand(std::size_t storage) -> void;
+    auto stand_on(std::size_t storage, std::size_t holder) noexcept -> void;
     auto number_nodes() -> void;
+    auto count_portals() noexcept -> void;
+    [[nodiscard]] auto rewrite(std::size_t storage, Spot first, std::int32_t columns, std::int32_t rows,
+                               std::span<const std::uint8_t> costs) noexcept -> bool;
+    auto rebuild(const std::vector<std::size_t>& touched, Workshop& workshop) -> void;
+    [[nodiscard]] auto reopen(const std::vector<std::size_t>& opened, Workshop& workshop) -> std::vector<std::size_t>;
+    auto restand(const std::vector<std::size_t>& stood, Former& former) -> void;
+    [[nodiscard]] auto renumbered(const Former& former) const -> std::vector<Node>;
+    auto renumber(const Former& former, const std::vector<std::size_t>& priced) -> void;
     auto price(std::size_t storage, Workshop& workshop) -> void;
     auto crossings(std::size_t storage, Workshop& workshop) const -> void;
     auto crossings_of(std::size_t storage, std::size_t holder, Workshop& workshop) const -> void;
@@ -234,12 +294,13 @@ private:
     auto raise(Sets& sets, const std::vector<Join>& joins, std::int32_t gap, std::vector<std::int32_t>& holders)
         -> void;
     [[nodiscard]] auto hashed() const noexcept -> std::uint64_t;
-    [[nodiscard]] static auto hashed(const Storage& storage) noexcept -> std::uint64_t;
+    [[nodiscard]] auto hashed(std::size_t storage) const noexcept -> std::uint64_t;
 
     std::int32_t width_;
     std::int32_t height_;
     std::int64_t stride_;
     Cost least_cost_ = 0;
+    std::array<std::int64_t, cost_values> counts_{};   // how many of the map's tiles cost each value
     std::vector<std::uint8_t> costs_;   // padded: one more row and column all round, which nothing crosses
     std::vector<Storage> storages_;
     std::vector<std::uint32_t> node_storages_;   // each node's storage tile
@@ -250,6 +311,8 @@ private:
     std::size_t region_count_ = 0;
     std::size_t portal_count_ = 0;
     std::uint64_t hash_ = 0;
+    Rebuilt rebuilt_;
+    bool spoiled_ = false;
 };
 
 // Where a route's turns are written as it's walked out, leaf by leaf: a leaf is a turn when the way changes on it,
@@ -289,6 +352,11 @@ class Search {
 public:
     // `nodes` is the most a hierarchy searched with it has. Throws std::bad_alloc: only made inside `boundary`.
     explicit Search(std::size_t nodes);
+
+    // Made ready for hierarchies an edit changed, `nodes` the most one of them now has: room for as many when
+    // that's more than it had, and nothing remembered (decision 432), a node's number being another's now. Throws
+    // std::bad_alloc: only called inside `boundary`, and what it's left as then is searched no more (`spoil`).
+    auto fit(std::size_t nodes) -> void;
 
     // loum_mosaic_way_on's answer on `map`, the mosaic's kind `kind`, between two of its points: how many turns
     // were written to `turns`, two int32 each.
@@ -374,7 +442,7 @@ private:
     Leaf kept_goal_ = no_leaf;
 };
 
-// A map's hierarchies, one a kind of movement (decision 429). Nothing changes once it's made.
+// A map's hierarchies, one a kind of movement (decision 429). Nothing changes once it's made, but by `edit`.
 class Mosaic {
 public:
     // `costs` holds `width * height * kinds` of them, a kind's after another's, and `kinds` is at least 1: checked
@@ -382,6 +450,13 @@ public:
     Mosaic(std::int32_t width, std::int32_t height, std::int32_t kinds, std::span<const std::uint8_t> costs);
 
     [[nodiscard]] auto kinds() const noexcept -> std::size_t { return kinds_.size(); }
+    [[nodiscard]] auto width() const noexcept -> std::int32_t { return width_; }
+    [[nodiscard]] auto height() const noexcept -> std::int32_t { return height_; }
+    // `Hierarchy::edit` for every kind: `costs` holds a kind's rectangle after another's, `columns * rows` each,
+    // checked by the caller with the rectangle. Throws as it does: the caller then spoils every kind.
+    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void;
+    // `Hierarchy::spoil` for every kind.
+    auto spoil() noexcept -> void;
     // The most nodes one of its kinds has: what a Search of it is sized for.
     [[nodiscard]] auto most_nodes() const noexcept -> std::size_t;
     // Runs `use` on kind `kind`'s hierarchy, which the mosaic has. O2 and O3: lent for the length of the call.
@@ -393,6 +468,8 @@ public:
     }
 
 private:
+    std::int32_t width_;
+    std::int32_t height_;
     std::vector<Hierarchy> kinds_;
 };
 

@@ -1,7 +1,8 @@
 // The Mosaic's tables and its search (kernels/mosaic), against what they must equal: a plain Dijkstra over the
-// leaves for what a route costs, a flood for what a walker reaches, and a search that remembers nothing for what
-// one that does answers. C# sees the same through loum_mosaic.h (MosaicTests); here are the maps too large or too
-// many to cross the boundary one call at a time, each made in the test from a seed: no map file is kept.
+// leaves for what a route costs, a flood for what a walker reaches, a search that remembers nothing for what
+// one that does answers, and a fresh build of the edited map for what an edit leaves. C# sees the same through
+// loum_mosaic.h (MosaicTests); here are the maps too large or too many to cross the boundary one call at a time,
+// each made in the test from a seed: no map file is kept.
 
 #include <algorithm>
 #include <array>
@@ -33,6 +34,7 @@ using loum::mosaic::no_piece;
 using loum::mosaic::Piece;
 using loum::mosaic::Point;
 using loum::mosaic::Search;
+using loum::mosaic::Spot;
 using loum::mosaic::unreached;
 using loum::tests::check;
 
@@ -776,6 +778,725 @@ auto the_heap_orders_the_greatest_keys_and_the_least_as_any_other() -> void {
     check(ordered && heap.empty(), "From no cost to the greatest key there is: by key, then by number.");
 }
 
+// True when two hierarchies hold the same tables: the hash a route's tables are compared by (decision 428), each
+// tile's worked out again from the tables as they stand and as each keeps it; and what that hash leaves out,
+// being built from what it holds: each leaf's piece, each node's leaf and its edges by the nodes' numbers, each
+// piece's region and reach, and the regions' tree.
+[[nodiscard]] auto same_tables(const Hierarchy& left, const Hierarchy& right) -> bool {
+    const std::uint64_t again = left.hashed_again();
+    bool same = left.hash() == right.hash() && again == right.hashed_again() && left.hash() == again &&
+                left.storages() == right.storages() && left.pieces() == right.pieces() &&
+                left.nodes() == right.nodes() && left.portals() == right.portals() &&
+                left.region_count() == right.region_count() && left.tree_nodes() == right.tree_nodes() &&
+                left.width() == right.width() && left.height() == right.height();
+    constexpr Spot corner{.across = 0, .down = 0};
+    constexpr Spot off{.across = 3, .down = 1};
+    same = same && left.least_left(corner, off) == right.least_left(corner, off);
+    const auto leaves = static_cast<Leaf>(std::int64_t{left.width()} * left.height());
+    for (Leaf leaf = 0; same && leaf < leaves; ++leaf) {
+        same = left.piece(leaf) == right.piece(leaf) && left.node(leaf) == right.node(leaf) &&
+               left.cost(leaf) == right.cost(leaf);
+    }
+    for (std::size_t node = 0; same && node < left.nodes(); ++node) {
+        const auto number = static_cast<loum::mosaic::Node>(node);
+        same = left.leaf(number) == right.leaf(number) &&
+               std::ranges::equal(left.edges(number), right.edges(number),
+                                  [](const loum::mosaic::Edge& one, const loum::mosaic::Edge& other) noexcept -> bool {
+                                      return one.to == other.to && one.cost == other.cost;
+                                  });
+    }
+    for (std::size_t piece = 0; same && piece < left.pieces(); ++piece) {
+        const auto number = static_cast<Piece>(piece);
+        same = left.region(number) == right.region(number) && left.reach(number) == right.reach(number);
+    }
+    for (std::size_t node = 0; same && node < left.tree_nodes(); ++node) {
+        same =
+            left.tree_parent(node) == right.tree_parent(node) && left.tree_altitude(node) == right.tree_altitude(node);
+    }
+    return same;
+}
+
+// The tiles of the rectangle `columns` by `rows` from (`across`, `down`) of `map` given `costs`, one each, row by
+// row; and the same edit made of `tables`, which were `map`'s.
+auto edit(Land& map, Hierarchy& tables, Spot first, std::int32_t columns, std::int32_t rows,
+          std::span<const std::uint8_t> costs) -> void {
+    for (std::int32_t row = 0; row < rows; ++row) {
+        for (std::int32_t column = 0; column < columns; ++column) {
+            const auto given =
+                (static_cast<std::size_t>(row) * static_cast<std::size_t>(columns)) + static_cast<std::size_t>(column);
+            const auto place = (static_cast<std::size_t>(first.down + row) * static_cast<std::size_t>(map.width)) +
+                               static_cast<std::size_t>(first.across + column);
+            if (given < costs.size() && place < map.costs.size()) { map.costs[place] = costs[given]; }
+        }
+    }
+    tables.edit(first, columns, rows, costs);
+}
+
+// A stretch of a row of `map`, twenty tiles at the most, with nothing crossed at either end of it, whose walling
+// cuts the tile above its middle from the tile below: a corridor a wall seals. Its first tile and its length; no
+// tile when the map has none.
+struct Corridor {
+    Leaf first = loum::mosaic::no_leaf;
+    std::int32_t length = 0;
+};
+
+// True when straight steps lead from `from` to `goal` over tiles of `map` something crosses: a flood, which is
+// what a walker reaches (`reach_labels_are_the_floods_components`), and cheaper here than a search a candidate.
+[[nodiscard]] auto joined(const Land& map, Leaf from, Leaf goal) -> bool {
+    constexpr std::size_t straight = 4;
+    std::vector<std::uint8_t> seen(map.costs.size(), 0);
+    std::vector<Leaf> open{from};
+    while (!open.empty()) {
+        const Leaf tile = open.back();
+        open.pop_back();
+        if (tile == goal) { return true; }
+        for (std::size_t way = 0; way < straight; ++way) {
+            const std::int64_t across = (tile % map.width) + ways[way][0];
+            const std::int64_t down = (tile / map.width) + ways[way][1];
+            const auto next = static_cast<std::size_t>((down * map.width) + across);
+            if (cost_of(map, across, down) == 0 || next >= seen.size() || seen[next] != 0) { continue; }
+            seen[next] = 1;
+            open.push_back(static_cast<Leaf>(next));   // I2: a tile of the map
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] auto corridor(const Land& map) -> Corridor {
+    constexpr std::int32_t widest = 20;
+    constexpr std::int32_t narrowest = 3;
+    for (std::int32_t down = 1; down + 1 < map.height; ++down) {
+        for (std::int32_t across = 1; across < map.width; ++across) {
+            if (cost_of(map, across - 1, down) != 0 || cost_of(map, across, down) == 0) { continue; }
+            std::int32_t length = 0;
+            while (cost_of(map, across + length, down) != 0) { ++length; }
+            const std::int32_t middle = across + (length / 2);
+            if (length < narrowest || length > widest || cost_of(map, middle, down - 1) == 0 ||
+                cost_of(map, middle, down + 1) == 0) {
+                continue;
+            }
+            const Leaf above = ((down - 1) * map.width) + middle;
+            const Leaf below = ((down + 1) * map.width) + middle;
+            Land walled = map;
+            const Leaf start = (down * map.width) + across;
+            for (std::int32_t tile = 0; tile < length; ++tile) {
+                const auto place = static_cast<std::size_t>(start) + static_cast<std::size_t>(tile);
+                if (place < walled.costs.size()) { walled.costs[place] = 0; }
+            }
+            if (!joined(walled, above, below)) {
+                return Corridor{.first = (down * map.width) + across, .length = length};
+            }
+        }
+    }
+    return Corridor{};
+}
+
+// A tile in the middle of a piece: it and every tile two or fewer from it cost the same, and all are well inside
+// one storage tile. No tile when the map has none.
+[[nodiscard]] auto mid_piece(const Land& map) -> Leaf {
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    constexpr std::int32_t margin = 8;
+    constexpr std::int32_t around = 2;
+    for (std::int32_t down = margin; down + margin < map.height; ++down) {
+        for (std::int32_t across = margin; across + margin < map.width; ++across) {
+            if (across % storage < margin || across % storage >= storage - margin || down % storage < margin ||
+                down % storage >= storage - margin || cost_of(map, across, down) == 0) {
+                continue;
+            }
+            bool level = true;
+            for (std::int32_t row = -around; row <= around; ++row) {
+                for (std::int32_t column = -around; column <= around; ++column) {
+                    level = level && cost_of(map, across + column, down + row) == cost_of(map, across, down);
+                }
+            }
+            if (level) { return (down * map.width) + across; }
+        }
+    }
+    return loum::mosaic::no_leaf;
+}
+
+// Decisions 430 and 432, the lab's two edits on a map as the lab drew its own: a wall of twenty tiles at the most
+// sealing a corridor, and a trunk in the middle of a piece, each then undone, the wall pulled down and the trunk
+// felled. After each the tables are a fresh build's of the map as it then is, and after the undoing the first
+// build's own. The wall parts what a walker reaches; the trunk, away from any border, rebuilds its one tile.
+auto the_labs_edits_leave_a_fresh_builds_tables() -> void {
+    constexpr std::int32_t side = 128;   // two storage tiles by two: small, the debug build runs these unoptimised
+    constexpr std::uint32_t seed = 11;
+    constexpr std::int32_t cell = 32;
+    Land map = synthetic(side, seed, cell);
+    const Hierarchy first{side, side, map.costs};
+    Hierarchy tables{side, side, map.costs};
+    check(same_tables(tables, first) && tables.rebuilt().tiles == 0, "Two builds alike, and nothing rebuilt yet.");
+
+    const Corridor sealed = corridor(map);
+    check(sealed.first != loum::mosaic::no_leaf, "The map has a corridor a wall seals.");
+    const Spot wall_first{.across = sealed.first % side, .down = sealed.first / side};
+    const Leaf above = sealed.first - side + (sealed.length / 2);
+    const Leaf below = sealed.first + side + (sealed.length / 2);
+    check(tables.reach(tables.piece(above)) == tables.reach(tables.piece(below)), "Open, it joins its two ends.");
+    const auto length = static_cast<std::size_t>(sealed.length);
+    std::vector<std::uint8_t> open(length);
+    for (std::size_t tile = 0; tile < length; ++tile) {
+        open[tile] = map.costs[static_cast<std::size_t>(sealed.first) + tile];
+    }
+    const std::vector<std::uint8_t> shut(length, 0);
+    edit(map, tables, wall_first, sealed.length, 1, shut);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}), "Walled: a fresh build's tables.");
+    check(tables.reach(tables.piece(above)) != tables.reach(tables.piece(below)), "And its two ends are parted.");
+    constexpr std::int32_t one_tile_and_those_round_it = 9;
+    check(tables.rebuilt().tiles >= 1 && tables.rebuilt().tiles <= one_tile_and_those_round_it,
+          "A wall inside one storage tile rebuilds it and no more than the tiles round it.");
+    edit(map, tables, wall_first, sealed.length, 1, open);
+    check(same_tables(tables, first), "The wall pulled down: the first build's tables.");
+
+    const Leaf trunk = mid_piece(map);
+    check(trunk != loum::mosaic::no_leaf, "The map has a tile in the middle of a piece.");
+    const Spot trunk_spot{.across = trunk % side, .down = trunk / side};
+    const std::array<std::uint8_t, 1> standing = {0};
+    const std::array<std::uint8_t, 1> felled = {map.costs[static_cast<std::size_t>(trunk)]};
+    edit(map, tables, trunk_spot, 1, 1, standing);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}), "A trunk standing: a fresh build's tables.");
+    check(tables.rebuilt().tiles == 1 && tables.piece(trunk) == no_piece, "One storage tile rebuilt, for one tile.");
+    edit(map, tables, trunk_spot, 1, 1, standing);
+    check(tables.rebuilt().tiles == 0, "The same costs again rebuild nothing.");
+    edit(map, tables, trunk_spot, 1, 1, felled);
+    check(same_tables(tables, first), "The trunk felled: the first build's tables.");
+}
+
+// Decision 430: after any sequence of edits the tables are a fresh build's. Rectangles drawn on a map of several
+// costs that isn't a whole number of storage tiles, each given one cost or a cost a tile, 0 among them; one in
+// two is drawn across a storage tile's edge, where an edit moves portals, and with them the nodes of the tiles on
+// both sides and the numbers of every node after them. Then the rectangles a draw seldom gives: across the corner
+// four storage tiles meet at, along the map's last row and column, the whole map shut, and the whole map as it
+// began. A few edits on a small map, each against a fresh build compared table by table: the many, on larger
+// maps, are C#'s (MosaicTests), which compares what the ABI gives and isn't held to this run's minute.
+auto edits_one_after_another_leave_a_fresh_builds_tables() -> void {
+    constexpr std::int32_t side = 80;   // two storage tiles by two, the second of each 16 tiles: small, as above
+    constexpr std::uint32_t seed = 5;
+    constexpr std::int32_t cell = 16;
+    constexpr int edits = 10;
+    constexpr std::uint32_t widest = 10;
+    constexpr std::uint32_t costs_drawn = 4;
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    constexpr int quarter = 4;
+    Land map = synthetic(side, seed, cell);
+    const Land began = map;
+    Hierarchy tables{side, side, map.costs};
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same edits on every run
+    // Where a rectangle `length` long starts along one axis: anywhere, or so that it lies across a storage
+    // tile's edge, or against it on either side.
+    const auto start = [&](std::int32_t length, bool at_an_edge) -> std::int32_t {
+        const auto anywhere_along =
+            static_cast<std::int32_t>(draw(random, static_cast<std::uint32_t>(side - length + 1)));
+        if (!at_an_edge) { return anywhere_along; }
+        const std::int32_t edge = storage;   // the one the map has along each axis
+        const auto before = static_cast<std::int32_t>(draw(random, static_cast<std::uint32_t>(length + 1)));
+        return std::clamp(edge - before, 0, side - length);
+    };
+    bool same = true;
+    std::int64_t rebuilt = 0;
+    std::int64_t renumbered = 0;
+    for (int made = 0; made < edits; ++made) {
+        const auto columns = static_cast<std::int32_t>(draw(random, widest) + 1);
+        const auto rows = static_cast<std::int32_t>(draw(random, widest) + 1);
+        const bool on_an_edge = made % 2 == 1;
+        const Spot first{.across = start(columns, on_an_edge), .down = start(rows, on_an_edge && made % quarter == 1)};
+        std::vector<std::uint8_t> costs(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
+        const bool one_cost = draw(random, 2) == 0;
+        const auto only = static_cast<std::uint8_t>(draw(random, costs_drawn));
+        for (std::uint8_t& cost : costs) {
+            cost = one_cost ? only : static_cast<std::uint8_t>(draw(random, costs_drawn));
+        }
+        const std::size_t nodes_before = tables.nodes();
+        edit(map, tables, first, columns, rows, costs);
+        rebuilt += tables.rebuilt().tiles;
+        renumbered += tables.nodes() != nodes_before ? 1 : 0;
+        same = same && same_tables(tables, Hierarchy{side, side, map.costs});
+    }
+    check(same, "After each of ten edits, a fresh build's tables.");
+    check(rebuilt >= edits / 2, "And the edits did rebuild tiles.");
+    check(renumbered >= edits / quarter, "One in four at least changed how many nodes there are.");
+
+    constexpr std::int32_t corner = LOUM_MOSAIC_TILE - 2;
+    constexpr std::int32_t across_corner = 4;
+    const std::vector<std::uint8_t> block(static_cast<std::size_t>(across_corner) * across_corner, 0);
+    edit(map, tables, Spot{.across = corner, .down = corner}, across_corner, across_corner, block);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}),
+          "A block across the corner four storage tiles meet at.");
+    check(tables.rebuilt().tiles >= across_corner, "Which rebuilds the four.");
+    const std::vector<std::uint8_t> strip(static_cast<std::size_t>(side), 2);
+    edit(map, tables, Spot{.across = 0, .down = side - 1}, side, 1, strip);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}), "The map's last row.");
+    edit(map, tables, Spot{.across = side - 1, .down = 0}, 1, side, strip);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}), "Its last column.");
+    const std::vector<std::uint8_t> nothing(map.costs.size(), 0);
+    edit(map, tables, Spot{.across = 0, .down = 0}, side, side, nothing);
+    check(same_tables(tables, Hierarchy{side, side, map.costs}) && tables.pieces() == 0 && tables.nodes() == 0,
+          "The whole map shut: no piece, no node.");
+    edit(map, tables, Spot{.across = 0, .down = 0}, side, side, began.costs);
+    check(same_tables(tables, Hierarchy{side, side, began.costs}), "And the whole map as it began.");
+}
+
+// Every table of `left` and `right` alike: what `same_tables` compares, and outright what it reads only through
+// the whole hash: each storage tile's hash, worked out again from its tables, and each portal's two leaves.
+[[nodiscard]] auto same_every_table(const Hierarchy& left, const Hierarchy& right) -> bool {
+    if (!same_tables(left, right)) { return false; }   // the sides and the counts below among them
+    std::vector<std::uint64_t> left_hashes(left.storages());
+    std::vector<std::uint64_t> right_hashes(right.storages());
+    left.hashes_into(left_hashes);
+    right.hashes_into(right_hashes);
+    std::vector<std::int64_t> left_portals(left.portals() * 2);
+    std::vector<std::int64_t> right_portals(right.portals() * 2);
+    left.portals_into(left_portals);
+    right.portals_into(right_portals);
+    return left_hashes == right_hashes && left_portals == right_portals;
+}
+
+// A map of `width` by `height` in blotches `blob` tiles a side, each a cost drawn from 0 to 3, 0 crossed by
+// nothing, and one tile in `noise` drawn on its own.
+[[nodiscard]] auto blotched(std::int32_t width, std::int32_t height, std::int32_t blob, std::uint32_t noise,
+                            std::mt19937& random) -> Land {
+    constexpr std::uint32_t costs_drawn = 4;
+    const std::size_t across = static_cast<std::size_t>(width / blob) + 1;
+    const std::size_t down = static_cast<std::size_t>(height / blob) + 1;
+    std::vector<std::uint8_t> blotches(across * down);
+    for (std::uint8_t& cost : blotches) { cost = static_cast<std::uint8_t>(draw(random, costs_drawn)); }
+    Land made{.width = width, .height = height, .costs = {}};
+    made.costs.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    for (std::int32_t row = 0; row < height; ++row) {
+        for (std::int32_t column = 0; column < width; ++column) {
+            const std::size_t blotch =
+                (static_cast<std::size_t>(row / blob) * across) + static_cast<std::size_t>(column / blob);
+            const auto place =
+                (static_cast<std::size_t>(row) * static_cast<std::size_t>(width)) + static_cast<std::size_t>(column);
+            std::uint8_t cost = blotch < blotches.size() ? blotches[blotch] : std::uint8_t{0};   // I1
+            if (draw(random, noise) == 0) { cost = static_cast<std::uint8_t>(draw(random, costs_drawn)); }
+            if (place < made.costs.size()) { made.costs[place] = cost; }
+        }
+    }
+    return made;
+}
+
+// A rectangle of tiles an edit gives costs to: its first tile and its sides.
+struct Rectangle {
+    Spot first;
+    std::int32_t columns = 0;
+    std::int32_t rows = 0;
+};
+
+// How long a rectangle drawn at random is along an axis `side` long: up to twelve tiles, or one draw in eight the
+// whole axis.
+[[nodiscard]] auto length_along(std::int32_t side, std::mt19937& random) -> std::int32_t {
+    constexpr std::uint32_t widest = 12;
+    constexpr std::uint32_t whole_axis = 8;
+    if (draw(random, whole_axis) == 0) { return side; }
+    return std::min(side, static_cast<std::int32_t>(draw(random, widest) + 1));   // I2: below 13
+}
+
+// Where a rectangle `length` long starts along an axis `side` long: anywhere, or, one draw in two where the axis
+// has a storage tile's edge, against one of them or across it.
+[[nodiscard]] auto start_along(std::int32_t side, std::int32_t length, std::mt19937& random) -> std::int32_t {
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    if (side > storage && draw(random, 2) == 0) {
+        const auto edges = static_cast<std::uint32_t>((side - 1) / storage);
+        const auto edge = storage * static_cast<std::int32_t>(draw(random, edges) + 1);   // I2: below the side
+        const auto before = static_cast<std::int32_t>(draw(random, static_cast<std::uint32_t>(length + 1)));
+        return std::clamp(edge - before, 0, side - length);
+    }
+    return static_cast<std::int32_t>(draw(random, static_cast<std::uint32_t>(side - length + 1)));
+}
+
+// Where a rectangle `length` long starts along an axis to lie against or across the storage tiles' first edge,
+// a tile off it at the most: where the steps a diagonal's cost reads cross from one storage tile to another.
+[[nodiscard]] auto start_by_edge(std::int32_t side, std::int32_t length, std::mt19937& random) -> std::int32_t {
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    const auto off = static_cast<std::int32_t>(draw(random, static_cast<std::uint32_t>(length + 3)));
+    return std::clamp(storage - length - 1 + off, 0, side - length);
+}
+
+// A rectangle of `map` drawn at random: one in two, where the map has storage tiles both ways, by the corner
+// four storage tiles meet at, where an edit reaches the most tiles round it: one of the four tiles round it alone,
+// which tells apart the tiles an edit reads again (as `an_edit_at_a_storage_tiles_corner_reaches_the_tiles_round_it`
+// does), or a rectangle of one to three tiles a side beside it.
+[[nodiscard]] auto drawn_rectangle(const Land& map, std::mt19937& random) -> Rectangle {
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    constexpr std::uint32_t by_a_corner = 3;
+    if (map.width > storage && map.height > storage && draw(random, 2) == 0) {
+        if (draw(random, 2) == 0) {
+            const auto across = storage - 1 + static_cast<std::int32_t>(draw(random, 2));
+            const auto down = storage - 1 + static_cast<std::int32_t>(draw(random, 2));
+            return Rectangle{.first = Spot{.across = across, .down = down}, .columns = 1, .rows = 1};
+        }
+        const auto columns = static_cast<std::int32_t>(draw(random, by_a_corner) + 1);   // I2: below 4
+        const auto rows = static_cast<std::int32_t>(draw(random, by_a_corner) + 1);
+        const std::int32_t across = start_by_edge(map.width, columns, random);
+        const std::int32_t down = start_by_edge(map.height, rows, random);
+        return Rectangle{.first = Spot{.across = across, .down = down}, .columns = columns, .rows = rows};
+    }
+    const std::int32_t columns = length_along(map.width, random);
+    const std::int32_t rows = length_along(map.height, random);
+    const std::int32_t across = start_along(map.width, columns, random);
+    const std::int32_t down = start_along(map.height, rows, random);
+    return Rectangle{.first = Spot{.across = across, .down = down}, .columns = columns, .rows = rows};
+}
+
+// The costs an edit of `rectangle` gives, row by row, drawn at random: one cost for all, a cost a tile, or those
+// `began`, the map as it began, had there.
+[[nodiscard]] auto drawn_costs(const Land& began, const Rectangle& rectangle, std::mt19937& random)
+    -> std::vector<std::uint8_t> {
+    constexpr std::uint32_t costs_drawn = 4;
+    constexpr std::uint32_t one_cost = 0;
+    constexpr std::uint32_t a_cost_a_tile = 1;
+    const std::uint32_t fill = draw(random, 3);
+    const auto only = static_cast<std::uint8_t>(draw(random, costs_drawn));
+    std::vector<std::uint8_t> costs;
+    costs.reserve(static_cast<std::size_t>(rectangle.columns) * static_cast<std::size_t>(rectangle.rows));
+    for (std::int32_t row = 0; row < rectangle.rows; ++row) {
+        for (std::int32_t column = 0; column < rectangle.columns; ++column) {
+            const auto place =
+                (static_cast<std::size_t>(rectangle.first.down + row) * static_cast<std::size_t>(began.width)) +
+                static_cast<std::size_t>(rectangle.first.across + column);
+            if (fill == one_cost) {
+                costs.push_back(only);
+            } else if (fill == a_cost_a_tile) {
+                costs.push_back(static_cast<std::uint8_t>(draw(random, costs_drawn)));
+            } else {
+                costs.push_back(place < began.costs.size() ? began.costs[place] : std::uint8_t{0});   // I1
+            }
+        }
+    }
+    return costs;
+}
+
+// Decision 430 at random, so the sanitized build runs through more than the edits chosen by hand above: three
+// maps whose sides aren't whole numbers of storage tiles, of two storage tiles by one, one by three and two by
+// two, each edited forty times by a rectangle of any size up to a whole row, column or map, anywhere or against or
+// across a storage tile's edge, or by the corner four storage tiles meet at, given one cost, a cost a tile or the
+// costs it began with; after each edit, every table against a fresh build's of the map as it then is. Seeded, so
+// the same edits on every run; small, so the debug build runs it unoptimised in about 2.5 s of `NativeTests`'
+// minute (four maps up to three storage tiles by two took 14 s there). With this seed it fails when the
+// tiles west, north-west or north are dropped from those an edit reads again, or east or south from those a
+// changed portal stands on; the tests above tell the rest apart.
+auto random_edits_leave_a_fresh_builds_tables() -> void {
+    constexpr std::array<std::array<std::int32_t, 2>, 3> sides = {{{70, 20}, {7, 130}, {66, 66}}};
+    constexpr int edits = 40;
+    constexpr std::uint32_t seed = 17;
+    constexpr std::uint32_t blob_sizes = 3;   // blotches of 4, 8 or 16 tiles a side
+    constexpr std::int32_t least_blob = 4;
+    constexpr std::uint32_t noise = 40;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same edits on every run
+    bool same = true;
+    std::int64_t rebuilding = 0;   // the edits that rebuilt a storage tile: those that changed a cost
+    std::int64_t made = 0;
+    for (const auto& [width, height] : sides) {
+        const std::int32_t blob = least_blob << draw(random, blob_sizes);
+        Land map = blotched(width, height, blob, noise, random);
+        const Land began = map;
+        Hierarchy tables{map.width, map.height, map.costs};
+        for (int each = 0; each < edits && same; ++each) {
+            const Rectangle drawn = drawn_rectangle(map, random);
+            const std::vector<std::uint8_t> costs = drawn_costs(began, drawn, random);
+            edit(map, tables, drawn.first, drawn.columns, drawn.rows, costs);
+            rebuilding += tables.rebuilt().tiles > 0 ? 1 : 0;
+            ++made;
+            same = same_every_table(tables, Hierarchy{map.width, map.height, map.costs});
+        }
+    }
+    check(same, "After each of a hundred and twenty edits at random, a fresh build's tables, every one.");
+    check(made == edits * static_cast<std::int64_t>(sides.size()), "Every edit made, none stopped by a mismatch.");
+    check(rebuilding >= made / 2, "And one edit in two at least did rebuild tiles.");
+}
+
+// What an edit reaches (mosaic.cpp, `readers`): a diagonal step's cost counts the two tiles beside it, so one
+// tile at a storage tile's corner changes steps that neither start nor end in its storage tile, and portals held
+// by the tiles round it. On a map of one cost two storage tiles a side, each of the four tiles round the corner
+// where the four storage tiles meet is shut, made dear and put back, one at a time: after each, a fresh build's
+// tables.
+auto an_edit_at_a_storage_tiles_corner_reaches_the_tiles_round_it() -> void {
+    constexpr std::int32_t storage = LOUM_MOSAIC_TILE;
+    constexpr std::int32_t side = storage + 16;   // two storage tiles by two: the one corner four meet at
+    constexpr std::array<std::uint8_t, 3> given = {0, 2, 1};
+    constexpr std::int32_t round_a_corner = 4;
+    Land map{.width = side, .height = side, .costs = {}};
+    map.costs.assign(static_cast<std::size_t>(side) * static_cast<std::size_t>(side), 1);
+    const Hierarchy first{side, side, map.costs};
+    Hierarchy tables{side, side, map.costs};
+    bool same = true;
+    for (std::int32_t corner_down = storage; corner_down < side; corner_down += storage) {
+        for (std::int32_t corner_across = storage; corner_across < side; corner_across += storage) {
+            for (std::int32_t tile = 0; tile < round_a_corner; ++tile) {
+                const Spot spot{.across = corner_across - 1 + (tile % 2), .down = corner_down - 1 + (tile / 2)};
+                for (const std::uint8_t cost : given) {
+                    const std::array<std::uint8_t, 1> one = {cost};
+                    edit(map, tables, spot, 1, 1, one);
+                    same = same && same_tables(tables, Hierarchy{side, side, map.costs});
+                }
+            }
+        }
+    }
+    check(same, "After each tile round each corner is shut, made dear and put back, a fresh build's tables.");
+    check(same_tables(tables, first), "And at the end, the first build's.");
+    // Along an edge, off the corner: a tile of a storage tile's first row, and one of another's last column.
+    constexpr std::int32_t along = storage + 8;
+    for (const Spot spot : {Spot{.across = along, .down = storage}, Spot{.across = storage - 1, .down = along}}) {
+        for (const std::uint8_t cost : given) {
+            const std::array<std::uint8_t, 1> one = {cost};
+            edit(map, tables, spot, 1, 1, one);
+            same = same && same_tables(tables, Hierarchy{side, side, map.costs});
+        }
+    }
+    check(same, "And after each tile against an edge is.");
+}
+
+// Decision 432: a search state is made to fit the tables an edit left, with nothing remembered, and then answers
+// as a state made for a fresh build does. A map open over two storage tiles and shut elsewhere has the few nodes
+// of their one border; scattered all over with tiles nothing crosses it has many times more, so the state grows;
+// and the route it remembered before is of nodes numbered otherwise. So after the edit it's asked the same goal
+// again from the leaf each of that route's nodes' numbers now names: what a state that still remembered would
+// answer from the old route, and a state that fits answers as a fresh one.
+auto a_search_state_fits_the_tables_an_edit_left() -> void {
+    constexpr std::int32_t side = 130;   // wide: two storage tiles and two columns more
+    constexpr std::int32_t tall = 66;    // one storage tile and two rows more
+    constexpr std::uint32_t seed = 21;
+    constexpr std::uint32_t shut = 18;
+    constexpr int pairs = 12;
+    constexpr std::size_t room = 8;
+    constexpr std::size_t open_columns = std::size_t{2} * LOUM_MOSAIC_TILE;
+    constexpr std::size_t open_rows = LOUM_MOSAIC_TILE;
+    const Land busy = scattered(side, tall, shut, seed);
+    Land map{.width = side, .height = tall, .costs = std::vector<std::uint8_t>(busy.costs.size(), 0)};
+    for (std::size_t tile = 0; tile < map.costs.size(); ++tile) {
+        const bool open =
+            tile % static_cast<std::size_t>(side) < open_columns && tile / static_cast<std::size_t>(side) < open_rows;
+        map.costs[tile] = open ? 1 : 0;
+    }
+    const Land began = map;
+    Hierarchy tables{side, tall, map.costs};
+    Search search{tables.nodes()};
+    const std::size_t few = tables.nodes();
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same pairs on every run
+    for (int pair = 0; pair < pairs; ++pair) {
+        const std::array<Leaf, 2> ends = two_tiles(map, random);
+        static_cast<void>(route_cost(tables, search, ends[0], ends[1]));   // E3: asked to be remembered, no more
+    }
+    // The route remembered when the edit comes: across the two tiles' border, to a goal the edit leaves open.
+    constexpr Leaf row = 30;
+    constexpr Leaf start_column = 10;
+    constexpr Leaf goal_column = 100;
+    constexpr Leaf start = (row * side) + start_column;
+    Leaf kept_goal = (row * side) + goal_column;
+    while (cost_of(busy, kept_goal % side, kept_goal / side) == 0) { ++kept_goal; }
+    const std::vector<std::int64_t> remembered =
+        whole_route(tables, search, centre(side, start), centre(side, kept_goal));
+    std::vector<loum::mosaic::Node> kept;   // the nodes it goes by, as they were numbered
+    for (std::size_t turn = 0; turn + 2 < remembered.size(); turn += 2) {
+        const auto leaf = static_cast<Leaf>(((remembered[turn + 1] / milli) * side) + (remembered[turn] / milli));
+        if (tables.node(leaf) != loum::mosaic::no_node) { kept.push_back(tables.node(leaf)); }
+    }
+    check(kept.size() >= 2, "The route remembered goes by a portal's two sides.");
+    edit(map, tables, Spot{.across = 0, .down = 0}, side, tall, busy.costs);
+    check(tables.nodes() > few * 2, "The edit made many more nodes.");
+    search.fit(tables.nodes());
+    const Hierarchy fresh{side, tall, map.costs};
+    Search unused{fresh.nodes()};
+    bool same = true;
+    int routes = 0;
+    int recalled = 0;
+    for (const loum::mosaic::Node node : kept) {
+        const Leaf from = tables.leaf(node);   // another leaf's node now
+        if (from == kept_goal || tables.reach(tables.piece(from)) != tables.reach(tables.piece(kept_goal))) {
+            continue;
+        }
+        same = same && whole_route(tables, search, centre(side, from), centre(side, kept_goal)) ==
+                           whole_route(fresh, unused, centre(side, from), centre(side, kept_goal));
+        ++recalled;
+    }
+    check(recalled >= 1, "A number of the remembered route's nodes names a leaf the goal is reached from.");
+    check(same, "Asked the remembered goal from there, it answers as a fresh state: nothing was remembered.");
+    for (int pair = 0; pair < pairs; ++pair) {
+        const std::array<Leaf, 2> ends = two_tiles(map, random);
+        const Point from = centre(side, ends[0]);
+        const Point goal = centre(side, ends[1]);
+        const std::vector<std::int32_t> edited = way_on(tables, search, from, goal, room);
+        same = same && edited == way_on(fresh, unused, from, goal, room) &&
+               whole_route(tables, search, from, goal) == whole_route(fresh, unused, from, goal);
+        routes += edited.empty() ? 0 : 1;
+    }
+    check(same, "Every way on and every route as a fresh build's, on a state that fits.");
+    check(routes > pairs / 2, "And most pairs have a route.");
+    // Back to few nodes: the state keeps its room, and still answers as a fresh one.
+    edit(map, tables, Spot{.across = 0, .down = 0}, side, tall, began.costs);
+    search.fit(tables.nodes());
+    const Hierarchy again{side, tall, map.costs};
+    Search another{again.nodes()};
+    const Point from = centre(side, 0);
+    const Point goal =
+        centre(side, static_cast<Leaf>(((open_rows - 1) * static_cast<std::size_t>(side)) + open_columns - 1));
+    check(tables.nodes() == few && whole_route(tables, search, from, goal).size() > 1 &&
+              whole_route(tables, search, from, goal) == whole_route(again, another, from, goal),
+          "Fewer nodes again: the same route as a fresh build's.");
+}
+
+// What a spoiled mosaic answers (mosaic.hpp, loum_mosaic.h), which is what an edit that ran out of memory leaves
+// of every kind: no leaf crossed, so no piece, no route and no reach; no portal; its hash and its storage tiles'
+// 0; and an edit does nothing more to it. Its costs alone still read as they stand. No test can make an edit run
+// out of memory, so the state is made here and each promise checked, kind by kind.
+auto a_spoiled_mosaic_is_crossed_by_nothing() -> void {
+    constexpr std::int32_t width = 70;   // two storage tiles, so there are portals to lose
+    constexpr std::int32_t height = 3;
+    constexpr std::int32_t kinds = 2;
+    constexpr Leaf last = (width * height) - 1;
+    const std::vector<std::uint8_t> costs(static_cast<std::size_t>(width) * height * kinds, 1);
+    loum::mosaic::Mosaic mosaic{width, height, kinds, costs};
+    const auto whole = [&](std::size_t kind) noexcept -> bool {
+        return mosaic.with(kind, [&](const Hierarchy& tables) noexcept -> bool {
+            return tables.piece(0) != no_piece && tables.hash() != 0 && tables.portals() > 0 &&
+                   tables.reach(tables.piece(0)) == tables.reach(tables.piece(last));
+        });
+    };
+    check(whole(0) && whole(1), "Whole, each kind has pieces, a reach, portals and a hash.");
+    mosaic.spoil();
+    const std::vector<std::uint8_t> dear(static_cast<std::size_t>(kinds), 2);
+    mosaic.edit(Spot{.across = 1, .down = 1}, 1, 1, dear);
+    for (std::size_t kind = 0; kind < static_cast<std::size_t>(kinds); ++kind) {
+        const bool nothing = mosaic.with(kind, [&](const Hierarchy& tables) noexcept -> bool {
+            Search search{tables.nodes()};
+            std::array<std::uint64_t, 2> hashes = {1, 1};
+            std::array<std::int64_t, 2> portals = {-1, -1};
+            std::array<std::uint8_t, 2> read = {0, 0};
+            tables.hashes_into(hashes);
+            tables.portals_into(portals);
+            tables.costs_into(read);
+            return tables.piece(0) == no_piece && tables.piece(last) == no_piece &&
+                   tables.reach(tables.piece(0)) == no_piece && route_cost(tables, search, 0, last) == -1 &&
+                   tables.portals() == 0 && portals[0] == -1 && tables.hash() == 0 && hashes[0] == 0 &&
+                   hashes[1] == 0 && tables.rebuilt().tiles == 0 && read[0] == 1 && read[1] == 1;
+        });
+        check(
+            nothing,
+            "Spoiled: no piece, reach, route or portal, no hash, nothing rebuilt by an edit; its costs as they stood.");
+    }
+}
+
+// loum_mosaic_edit through the ABI: a mosaic of two kinds edited holds what one made anew from the edited costs
+// does, by its hash, by each storage tile's own and by its costs read back; the last edit's count is its own;
+// and every call that can't be answered is refused, changing nothing.
+auto the_abi_edits_a_mosaic_as_one_made_anew() -> void {
+    constexpr std::int32_t side = 80;
+    constexpr std::uint32_t seed = 3;
+    constexpr std::int32_t cell = 32;
+    constexpr std::int32_t kinds = 2;
+    constexpr std::int32_t across = 60;
+    constexpr std::int32_t down = 58;
+    constexpr std::int32_t columns = 8;
+    constexpr std::int32_t rows = 9;
+    constexpr std::int32_t storage_tiles = 4;   // eighty tiles a side: two storage tiles by two
+    const Land walk = synthetic(side, seed, cell);
+    const Land swim = synthetic(side, seed + 1, cell);
+    std::vector<std::uint8_t> costs = walk.costs;
+    costs.insert(costs.end(), swim.costs.begin(), swim.costs.end());
+    const auto length = static_cast<std::int64_t>(costs.size());
+    const auto tiles = static_cast<std::size_t>(side) * static_cast<std::size_t>(side);
+    // The rectangle: shut to the first kind, costing 3 to the second.
+    constexpr std::uint8_t dear = 3;
+    std::vector<std::uint8_t> patch(static_cast<std::size_t>(columns) * rows * kinds, 0);
+    std::fill(patch.begin() + (std::ptrdiff_t{columns} * rows), patch.end(), dear);
+    const auto patch_length = static_cast<std::int64_t>(patch.size());
+    loum_mosaic edited = 0;
+    bool fine = loum_mosaic_new(side, side, kinds, costs.data(), length, nullptr, 2, &edited) == LOUM_OK;
+    std::uint64_t before = 0;
+    fine = fine && loum_mosaic_tables_hash(edited, 0, &before) == LOUM_OK;
+    std::int32_t rebuilt = -1;
+    std::int64_t tiles_ns = -1;
+    std::int64_t whole_ns = -1;
+    fine = fine && loum_mosaic_rebuilt(edited, 0, &rebuilt, &tiles_ns, &whole_ns) == LOUM_OK;
+    check(fine && rebuilt == 0 && tiles_ns == 0 && whole_ns == 0, "Made, hashed, and nothing rebuilt yet.");
+
+    // Refused, each for one thing, and nothing changed by any.
+    const std::array<std::uint16_t, 1> footprint = {1};
+    const auto refused = [&](loum_status status) noexcept -> bool {
+        return status == LOUM_BAD_ARGUMENT;
+    };
+    bool refusals =
+        refused(loum_mosaic_edit(edited, across, down, columns, rows, nullptr, patch_length, nullptr)) &&
+        refused(loum_mosaic_edit(edited, across, down, columns, rows, patch.data(), patch_length, footprint.data())) &&
+        refused(loum_mosaic_edit(edited, -1, down, columns, rows, patch.data(), patch_length, nullptr)) &&
+        refused(loum_mosaic_edit(edited, across, -1, columns, rows, patch.data(), patch_length, nullptr)) &&
+        refused(loum_mosaic_edit(edited, across, down, 0, rows, patch.data(), patch_length, nullptr)) &&
+        refused(loum_mosaic_edit(edited, across, down, columns, 0, patch.data(), patch_length, nullptr)) &&
+        refused(
+            loum_mosaic_edit(edited, side - columns + 1, down, columns, rows, patch.data(), patch_length, nullptr)) &&
+        refused(
+            loum_mosaic_edit(edited, across, side - rows + 1, columns, rows, patch.data(), patch_length, nullptr)) &&
+        refused(loum_mosaic_edit(edited, across, down, columns, rows, patch.data(), patch_length - 1, nullptr));
+    std::uint64_t still = 0;
+    refusals = refusals && loum_mosaic_tables_hash(edited, 0, &still) == LOUM_OK && still == before;
+    check(refusals, "A null pointer, a footprint, a rectangle off the map and a wrong length are refused whole.");
+
+    fine = loum_mosaic_edit(edited, across, down, columns, rows, patch.data(), patch_length, nullptr) == LOUM_OK;
+    for (std::int32_t row = 0; row < rows; ++row) {
+        for (std::int32_t column = 0; column < columns; ++column) {
+            const auto place = (static_cast<std::size_t>(down + row) * static_cast<std::size_t>(side)) +
+                               static_cast<std::size_t>(across + column);
+            costs[place] = 0;
+            costs[tiles + place] = dear;
+        }
+    }
+    loum_mosaic anew = 0;
+    fine = fine && loum_mosaic_new(side, side, kinds, costs.data(), length, nullptr, 1, &anew) == LOUM_OK;
+    bool same = fine;
+    for (std::int32_t kind = 0; kind < kinds; ++kind) {
+        std::uint64_t left = 0;
+        std::uint64_t right = 0;
+        same = same && loum_mosaic_tables_hash(edited, kind, &left) == LOUM_OK &&
+               loum_mosaic_tables_hash(anew, kind, &right) == LOUM_OK && left == right && left != before;
+        std::int32_t count = 0;
+        std::int32_t other_count = 0;
+        same =
+            same && loum_mosaic_storage_hashes(edited, kind, nullptr, 0, &count) == LOUM_OK && count == storage_tiles;
+        std::vector<std::uint64_t> mine(static_cast<std::size_t>(count));
+        std::vector<std::uint64_t> other(static_cast<std::size_t>(count));
+        same = same && loum_mosaic_storage_hashes(edited, kind, mine.data(), count, &count) == LOUM_OK &&
+               loum_mosaic_storage_hashes(anew, kind, other.data(), count, &other_count) == LOUM_OK && mine == other &&
+               other_count == count;
+        std::vector<std::uint8_t> read(tiles);
+        same = same && loum_mosaic_costs(edited, kind, read.data(), static_cast<std::int64_t>(tiles)) == LOUM_OK &&
+               std::ranges::equal(read, std::span{costs}.subspan(static_cast<std::size_t>(kind) * tiles, tiles));
+        same = same && loum_mosaic_rebuilt(edited, kind, &rebuilt, &tiles_ns, &whole_ns) == LOUM_OK && rebuilt >= 1 &&
+               tiles_ns > 0 && whole_ns > 0;
+    }
+    check(same, "Edited: each kind's hash, its storage tiles' and its costs are a mosaic's made anew.");
+
+    // The other calls' refusals.
+    std::int32_t count = 0;
+    std::uint64_t hash = 0;
+    std::vector<std::uint8_t> read(tiles);
+    const auto read_length = static_cast<std::int64_t>(tiles);
+    check(refused(loum_mosaic_rebuilt(edited, kinds, &rebuilt, &tiles_ns, &whole_ns)) &&
+              refused(loum_mosaic_rebuilt(edited, 0, nullptr, &tiles_ns, &whole_ns)) &&
+              refused(loum_mosaic_rebuilt(edited, 0, &rebuilt, nullptr, &whole_ns)) &&
+              refused(loum_mosaic_rebuilt(edited, 0, &rebuilt, &tiles_ns, nullptr)) &&
+              refused(loum_mosaic_storage_hashes(edited, -1, &hash, 1, &count)) &&
+              refused(loum_mosaic_storage_hashes(edited, 0, nullptr, 1, &count)) &&
+              refused(loum_mosaic_storage_hashes(edited, 0, &hash, -1, &count)) &&
+              refused(loum_mosaic_storage_hashes(edited, 0, &hash, 1, nullptr)) &&
+              refused(loum_mosaic_costs(edited, kinds, read.data(), read_length)) &&
+              refused(loum_mosaic_costs(edited, 0, nullptr, read_length)) &&
+              refused(loum_mosaic_costs(edited, 0, read.data(), read_length - 1)),
+          "A kind it hasn't, a null pointer, a room or a length that isn't one: refused.");
+    check(loum_mosaic_storage_hashes(edited, 0, &hash, 1, &count) == LOUM_OK && count == storage_tiles && hash != 0,
+          "With room for one storage tile's hash: the first written, all counted.");
+    fine = loum_mosaic_free(edited) == LOUM_OK;
+    fine = loum_mosaic_free(anew) == LOUM_OK && fine;
+    check(fine, "Both freed.");
+    check(
+        loum_mosaic_edit(edited, across, down, columns, rows, patch.data(), patch_length, nullptr) == LOUM_BAD_MOSAIC &&
+            loum_mosaic_rebuilt(edited, 0, &rebuilt, &tiles_ns, &whole_ns) == LOUM_BAD_MOSAIC &&
+            loum_mosaic_storage_hashes(edited, 0, &hash, 1, &count) == LOUM_BAD_MOSAIC &&
+            loum_mosaic_costs(edited, 0, read.data(), read_length) == LOUM_BAD_MOSAIC,
+        "A freed mosaic is no mosaic to any of them.");
+}
+
 // A route's turns (loum_mosaic.h): each tile's centre but the last, the goal's own point; one turn, the goal,
 // between two points of one tile; none where no route leads, a tile nothing crosses at either end among the
 // reasons; and the turns past the room given are counted, not written.
@@ -833,4 +1554,11 @@ auto loum::tests::mosaic_tests() -> void {
     every_search_state_answers_alike_whatever_it_remembers();
     reach_labels_are_the_floods_components();
     two_builds_of_a_map_hash_alike();
+    the_labs_edits_leave_a_fresh_builds_tables();
+    edits_one_after_another_leave_a_fresh_builds_tables();
+    random_edits_leave_a_fresh_builds_tables();
+    an_edit_at_a_storage_tiles_corner_reaches_the_tiles_round_it();
+    a_search_state_fits_the_tables_an_edit_left();
+    a_spoiled_mosaic_is_crossed_by_nothing();
+    the_abi_edits_a_mosaic_as_one_made_anew();
 }

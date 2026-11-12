@@ -6373,6 +6373,43 @@ back into C# everywhere.
   tests (two builds hash alike, whatever the searches a mosaic is made for; a state that remembers answers as one
   that never searched) and by CI's checksum runs, through the sim's checksum (decision 428's note). The edit
   sequences and the Dev check in play come with the edits (m5c).
+  Built in m5c (#133). The hash changes its make, so that an edit hashes again only what it rebuilt: a storage
+  tile's hash now covers its own tiles' costs, and names an edge's far node by the leaf it stands on, never by its
+  number, the nodes being numbered by storage tile; the map's hash is its sides, then each storage tile's, in tile
+  order. The edit sequences are in the native tests (`mosaic_tests.cpp`), on small maps, the debug build running
+  them unoptimised inside `NativeTests`' minute: the lab's two edits on a map as the lab drew its own, a wall of
+  twenty tiles at the most sealing a corridor and a trunk standing in the middle of a piece, each then undone;
+  ten rectangles one after another on a map of several costs, one in two against or across a storage tile's
+  edge; each of the four tiles round the corner where four storage tiles meet, shut, made dear and put back; the
+  whole map shut, then as it began. After each, the tables are compared with a fresh build's of the map as it
+  then is: the hash as kept and as worked out again from the tables, and what the hash leaves out, each leaf's
+  piece and node, each node's edges by their numbers, each piece's region and reach, and the regions' tree.
+  Dropping any one of the tiles an edit looks at again, or the edges' renumbering, fails them (checked by hand,
+  one at a time), but for the two diagonal tiles below among those a changed portal can stand on, which no test
+  can tell apart, by construction: a portal tile T holds standing on its south-west tile can only be the corner
+  diagonal T(0,63) to SW(63,0), alone in its stretch and set by the four corner tiles' costs; the other diagonal
+  across that corner, W(63,63) to S(0,0), needs the same four tiles open, costs the same and is held by W, which
+  is read again whenever one of those costs changes, and W's south offset brings SW in; the south-east is the
+  mirror case, through E (the review's, shown too by mutation). They're kept, harmless; they can only add a tile
+  to price again that nothing changed in. At random too (`random_edits_leave_a_fresh_builds_tables`, after the
+  review), so the sanitized run reaches more than the edits chosen by hand: three maps whose sides aren't whole
+  numbers of storage tiles, forty seeded edits each, half of them by the corner four storage tiles meet at on the
+  map that has one, every table compared after each, each storage tile's hash, each portal and each cost among
+  them; 2.5 s of the debug build. The many are C#'s, through the ABI (`MosaicTests`): 64 edits on a map of three storage
+  tiles by two, the tables' hash and each storage tile's own against a mosaic made anew; and on a map of two
+  kinds under both searches, each route, way on and reach
+  compared. The Dev check is `Sim.CheckMapEdits`, in dev builds only (`LOUM_NAMES`), which `run --dev` and `run
+  --watch` turn on: on the first delivery after a tick that edited a Mosaic, the sim's thread reads the edited
+  map's costs and each storage tile's hash, worked out again from the tile's tables (`loum_mosaic_costs`,
+  `loum_mosaic_storage_hashes`), and a path worker builds a mosaic anew from those costs and compares tile by
+  tile. It reads its own copy, so the sim waits for no check and edits on; a check that a later edit tick of the
+  same map overtakes before a worker began it is dropped for the later one, and a sim with no path worker checks
+  on its own thread. A difference is a `MapEditMismatch`: the edit's tick, the kind, and the first tile of the
+  first storage tile whose tables differ, which `run` prints as a warning when it finds it, waiting for the
+  checks still running at its end. None of it is compiled into a release build; and off, which it is unless the
+  sim asks, nothing runs behind an edit: the ticks after one allocate nothing, managed or native, and start no
+  check (`AllocationTests`). Not done here: the presenter doesn't turn the check on, the Profile build's zone for
+  it is m5e's, and the parallel build stays #137's.
 - **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
@@ -6416,6 +6453,74 @@ back into C# everywhere.
   order; the pieces joined at no gap are the regions, each greater gap that joins some makes a node of the tree
   over them, and what's joined at the end is each piece's reach, a set named by its lowest piece. The edit itself
   is m5c's.
+  Built in m5c (#133). `loum_mosaic_edit(mosaic, left, top, width, height, costs, length, footprints)`: a
+  rectangle of tiles and their costs, a kind's rectangle after another's; the footprints null until m5b, as
+  `loum_mosaic_new`'s, the sub-tile leaves not being built. For each kind, the build's own steps for the storage
+  tiles the edit reaches alone: those a cost changes in are cut again; the tiles holding a step that reads them
+  have their portals looked for again, which is the tile, those to its west and its east and the three above it,
+  a diagonal's cost counting the two tiles beside it; where a tile's portals changed, the tiles they stand on,
+  itself, the one to its east and the three below, are given their nodes again; those and the tiles whose costs
+  changed have their tables worked out again; a tile left as it was keeps its tables but for the nodes' numbers,
+  which are by storage tile, given again in one pass over the edges when some tile's nodes changed; then the
+  join, whole. Costs the tiles have already rebuild nothing. An edit that runs out of memory leaves the mosaic
+  spoiled, no leaf of it crossed and its hash 0, never tables half rebuilt. The kernel takes the edit's turn
+  itself: once an edit waits no search starts, it waits for those running to end, and keeps their states' lock
+  until the tables are rebuilt, each state then made to fit the nodes there now are, with nothing remembered. In C#, `Map.Edit` is Loum's alone, and a
+  game edits through `PathSearches.Edit`, which first has every request asked and not yet searched searched on
+  the map as it was, by the sim's thread, waiting for what a worker began: what was asked before an edit is the
+  old map's answer, on whatever tick it's due, what's asked after the new one's (tested with no worker, with
+  workers, and with workers holding what they took; Messy's sims alike tick by tick through four edits at 1 and
+  4 threads, with 0, 3 and 7 path workers and with them held, under each search). Under JPSW `GridMap` keeps the
+  map's costs and makes each kind an edit changes a new grid, the old one freed first (decision 433).
+  The game: `SetTerrain(x, y, width, height, terrain)`, a rectangle of tiles and a `Ref<TerrainEntry>`, run by
+  the walk first in its tick, before that tick's orders are given to their units: `MessyMap`'s tiles, then the
+  routes, in bands of whole storage tiles' rows, about 1 MB of costs each, so a large rectangle rebuilds each
+  storage tile once. A rectangle that isn't whole on the map, or a terrain that is none
+  of the data's, is a `CommandRejected` (`TerrainRefusal`); the terrain the tiles have already changes nothing.
+  No unit is looked at for an edit. A walker keeps its step, and its next way on is the edited map's; where the
+  line to its waypoint is cut, it stands at the end of the last step it could take and asks its way on from there,
+  the answer the delay later, or stands for good where `Map.Reaches` says no route leaves for its goal; a step
+  through a tile the edit closed is let go where the unit stands (#119); and a way on asked before the edit whose
+  first leg the edit closed leads nowhere when it's taken, so it's asked again there. A walker cut off by a load onto another
+  map does the same, where #119 had it stand for good. An order no route answers is refused the tick it runs,
+  `Unreachable`, as before (decision 425), by `Map.Reaches` on the map as edited: a label compare under the
+  Mosaic, the areas of the grid made anew under JPSW. A unit on a tile its kind can no longer cross is moved off
+  it (decision 442, its own note below). `run --edit x,y,width,height terrain [--at tick]` sends one, and prints
+  it, each walker `rerouted` where its way is cut and it asks on, and each `stopped` for want of a route. Nothing of the sim says a way was cut, so `run`'s watcher tells it from the walks
+  and the map: a unit standing off the waypoint it was walking to, the straight line there no longer open
+  (`MessyMap.Open`), or standing on it and asking again, its way on due later than the one it waited for. A walker
+  whose later legs alone change isn't said, no route being kept (decision 416): its next way on is simply
+  another. The presenter draws the edited tiles again, and F1, F2 and F3 follow
+  (`MessyMap.Edits`); its smoke run walls a gap while a unit walks to it, and checks it stops before the wall,
+  that an order across is refused, and what F3 then draws.
+  Measured (`-- edits mosaic 512`, `2048`, `-- edits jpsw 512`, `2048`, each its own process, the median of 21,
+  twice, on a machine running other builds), on the routes benchmark's map and the same generator's at 2048 a
+  side (2,534 pieces, 26,506 portals, built in 4.5 s; 257 ms at 512): a wall of 20 tiles sealing a corridor
+  rebuilds 1 storage tile, 2.1 ms a call on 512² and 0.85 ms on 2048², of which the whole pass is 0.03 and 0.58
+  ms; one tile shut in the middle of a piece rebuilds 1 storage tile, 3.9 to 4.1 ms and 4.5 to 4.7 ms, the whole
+  pass 0.04 and 0.65 to 0.9 ms; each undoing costs what its edit did. A storage tile's own cost is its tables, a
+  Dijkstra a node: 0.26 to 4 ms by how many nodes its pieces have. The whole pass is 0.6 ms on 2048² where this
+  decision counted 50 to 100 µs: it grows with the portals as said, 22 ns each, most of it each portal's two
+  pieces read through their storage tiles' tables, and is left as it is. Under JPSW an edit is the grid made
+  anew: 6 ms on 512², 0.11 s on 2048².
+  Not done: no save holds the map until decision 438's step, so a save taken after an edit doesn't load back as
+  it was. Checked with saves of the generated map, an edit at tick 20, saved at tick 40, on the same build and
+  data, each loaded by `run --load` and by `run --load --dev`, under the search it was saved under: under the
+  Mosaic, an edit that changed what a tile costs a kind in use (grass to rock) is refused, `MapTablesMismatch`,
+  the tables' hash not the unedited map's, and a `--dev` load says so and carries on, on the unedited map; but an
+  edit that changed no such cost (water to rock, both crossed by nothing) leaves the tables' hash as it was, so
+  both loads take the save with no word, onto the unedited terrain (the same edit sent after the load changes its
+  tiles again). Under JPSW, which hashes nothing, every such save loads onto the unedited map with no word. `save
+  info` says its checks pass in all four, the map being a load's to build. A save of another build or other data,
+  loaded by name, compares no hash (decision 428's note), so it loads onto the unedited map under either search
+  (read in `SaveLoad.cs`, not run). A hot reload loses the edits the same way.
+  For that step to settle too: a way on asked before an edit and due after it is the old map's, which a load
+  between the two, asking again of the map it has, wouldn't give, so the grid alone doesn't make such a save go on
+  as the run it was taken from. Several edits in one tick each run the whole pass, where this decision has it
+  once a tick. The hauling fields are m5d's.
+  With m4 merged (decision 437): a tile under a footprint keeps its mask through an edit and stays 0 in the costs
+  both searches are edited with, whatever terrain it's given; an order's point is moved off a closed tile first
+  (decisions 425 and 440), and refused only when no route reaches where it was moved to.
 - **JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
   2026-11-12, decision 433; it amends decision 429, whose `loum_path` and `PathGrid` stay). Both answer the same
   `Loum.Core.Map` calls, so no game code knows which did; `--search jpsw` on the CLI and in the presenter's dev
@@ -6600,6 +6705,16 @@ back into C# everywhere.
   close (every feature that changes terrain then checks for units, and a player's wall fails for a unit passing
   by) and over leaving the unit standing for good (m5c's first form: its orders all refused, a unit lost until the
   wall comes down).
+  Built in m5c (#133, #146): `SetTerrain` notes each rectangle it changed, and the walk's pass, before a unit's
+  tick is walked, moves each unit standing on a tile of one that its kind no longer crosses to
+  `MessyMap.Reachable`'s place, the nearest point of the tile whose nearest point is nearest, as the repair does: a
+  walker keeps its goal and asks its way on from there, the answer the delay later, or stands, its goal let go,
+  where no route is left; a unit standing on its goal stands on the new place. "Nowhere within reach" is
+  `Reachable`'s own: no tile of the map its kind crosses, where the unit stands as before and its orders are
+  refused `NoWalkableTile`. On the sim's thread, from the map alone, so alike at any threads and path workers
+  (tested at 1 and 4 threads, 0 and 3 path workers, under each search), and allocating nothing beyond the edit's
+  own rebuild (`MovementEditAllocationTests`). `run --edit` prints each unit moved, `moved from a to b`, and each
+  left on a closed tile, `stays at a`, telling them from where the units on the rectangle stood when it was sent.
 - **An object scene's footprint follows its colliders by itself, on save, when its box is ticked** (decided
   2026-11-12, decision 443; it carries decisions 437 and 441 into the editor). The root of each map object's
   scene (`MapObjectMarker`) has a box, "Footprint from colliders", ticked by default on a new scene. While it is

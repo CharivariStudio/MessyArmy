@@ -15,7 +15,8 @@ public readonly record struct MapPortal(int FromX, int FromY, int ToX, int ToY);
 /// from a release build, so a release presenter can't depend on it. Under the Mosaic, each tile's piece and what
 /// its region costs to cross, the storage tiles that cut the regions into pieces, and the portals between pieces;
 /// under JPSW (decision 433) there's none of it, <see cref="Pieced"/> false, and a view draws the tile grid alone.
-/// Read once from the session (<see cref="SimSession.Structure"/>): a map doesn't change in play.
+/// Read from the session (<see cref="SimSession.Structure"/>), and again after the game edited its map (decision
+/// 432): it's the map's as it was when read.
 /// </summary>
 public sealed class MapStructure
 {

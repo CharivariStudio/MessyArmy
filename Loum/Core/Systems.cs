@@ -223,9 +223,10 @@ public sealed class SystemSetup
     /// <paramref name="height"/> tiles, from <paramref name="costs"/>: a kind's tiles after another's, each kind's
     /// row by row, what crossing the tile costs that kind, 1 to <see cref="Loum.Core.Map.MaxCost"/>, or 0 for a tile
     /// it doesn't cross. <paramref name="search"/> says what answers it, the Mosaic unless said: a game passes its
-    /// <c>--search</c> switch on. The costs are copied and the map never changes; the sim frees it when it's
-    /// disposed. As many searches of it run at once as the sim has path workers and one more (decision 415): theirs
-    /// and its own thread's.
+    /// <c>--search</c> switch on. The costs are copied, and the map changes only by an edit the system makes through
+    /// its <see cref="Loum.Core.PathSearches.Edit"/> (decision 432); the sim frees it when it's disposed. As many
+    /// searches of it run at once as the sim has path workers and one more (decision 415): theirs and its own
+    /// thread's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.Map.MaxSide"/>, <paramref name="kinds"/> 1 to <see cref="Loum.Core.Map.MaxKinds"/>, the costs aren't one a tile and kind, or <paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>

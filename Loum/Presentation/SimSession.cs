@@ -123,8 +123,8 @@ public sealed class SimSession : IDisposable
 
     /// <summary>
     /// The structure of the map's routes for the kind of movement at place <paramref name="kind"/>, for a debug view
-    /// (decision 434): dev builds only. Read once and kept by the view: a map doesn't change in play. Between two
-    /// steps, like <see cref="Send{T}"/>.
+    /// (decision 434): dev builds only. Read and kept by the view, and read again after the game edited its map
+    /// (decision 432): it's the map's as it then is. Between two steps, like <see cref="Send{T}"/>.
     /// </summary>
     /// <returns>Null when the game's walk has no map, or no such kind.</returns>
     /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>

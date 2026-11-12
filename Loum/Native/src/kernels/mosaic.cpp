@@ -8,6 +8,14 @@
 //   and each piece's reach (decision 432). One thread builds it; where decision 430's parallel build goes is said
 //   at each step: a storage tile's part reads only what the step before finished, and whatever numbers pieces and
 //   nodes or mixes hashes runs over the tiles in order.
+// - an edit (decision 432): the same steps, for the storage tiles the edit reaches alone. A tile's pieces and the
+//   ways through them hang on its own tiles' costs; its portals on those and on the tiles round it; its nodes on
+//   its portals and its neighbours'. So the tiles a cost changes in are cut again, the tiles holding a step that
+//   reads them have their portals looked for again, and where those changed, the tiles they stand on are given
+//   their nodes and tables again. What's left as it was keeps its tables but for the nodes' numbers, which are
+//   by storage tile: its edges are numbered again in one pass. Then the join, whole. Nothing else is whole: a
+//   tile's hash is its own tables', an edge's far node named there by its leaf, so the tiles left aren't hashed
+//   again either.
 // - the search (decision 427): one A* over the leaves of the piece it starts in and the nodes, in one open list
 //   keyed by the way so far and the least the rest can cost; each node of the goal's piece joined to the goal as
 //   it's reached. It runs until nothing queued could cost as little as the best route, so every cheapest route is
@@ -21,9 +29,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <utility>
@@ -64,6 +74,45 @@ constexpr std::array<Way, way_count> ways = {Way{.across = 1, .down = 0},  Way{.
 // The ways to a leaf later row by row: east, south, south-east and south-west. Every step is one of them from its
 // lower leaf, so going over each leaf's finds each step once.
 constexpr std::array<std::size_t, straight_ways> later_ways = {0, 2, 4, 5};
+
+// Which storage tiles an edit reaches from one whose costs or pieces changed (`open`, `stand`): a tile's place
+// from it, in storage tiles. A tile's portals are the steps it holds, each from one of its leaves to a later one
+// or, down and west, from the first column of the tile to its east onto it; and a diagonal's cost counts the two
+// tiles beside it. So the steps reading a tile are held by itself, by the tiles to its west and to its east, and
+// by the three above it.
+constexpr std::array<Offset, 6> readers = {Offset{.across = 0, .down = 0},  Offset{.across = -1, .down = 0},
+                                           Offset{.across = 1, .down = 0},  Offset{.across = -1, .down = -1},
+                                           Offset{.across = 0, .down = -1}, Offset{.across = 1, .down = -1}};
+// The tiles a portal a tile holds can stand on: itself, the tile to its east and the three below it. The two
+// below on the diagonals are never what finds a change, another tile's offset always bringing them in first: a
+// portal tile T holds standing on its south-west tile can only be the corner diagonal T(0,63) to SW(63,0), alone in
+// its stretch and set by the four corner tiles' costs; the other diagonal across that corner, W(63,63) to S(0,0),
+// needs the same four tiles open, costs the same, and is held by W, which is read again whenever one of those
+// costs changes, and W's own south offset brings SW in. The south-east is the mirror case, through E. Kept, as
+// harmless, they can only add a tile to price again that nothing changed in, when T's other portals moved.
+constexpr std::array<Offset, 5> stood_on = {Offset{.across = 0, .down = 0}, Offset{.across = 1, .down = 0},
+                                            Offset{.across = -1, .down = 1}, Offset{.across = 0, .down = 1},
+                                            Offset{.across = 1, .down = 1}};
+// And so the tiles that may hold a portal standing on a tile: itself, the tile to its west and the three above.
+constexpr std::array<Offset, 5> holding = {Offset{.across = 0, .down = 0}, Offset{.across = -1, .down = 0},
+                                           Offset{.across = -1, .down = -1}, Offset{.across = 0, .down = -1},
+                                           Offset{.across = 1, .down = -1}};
+
+// What the parts of an edit take (`Rebuilt`): a clock read between them, for a benchmark's report and nothing
+// else. No table, hash or route hangs on it (D1 keeps time out of the sim, and it stays out).
+class Lap {
+public:
+    // What passed since the last call, or since it was made, in nanoseconds.
+    [[nodiscard]] auto take() noexcept -> std::int64_t {
+        const auto now = std::chrono::steady_clock::now();
+        const std::int64_t passed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - last_).count();
+        last_ = now;
+        return passed;
+    }
+
+private:
+    std::chrono::steady_clock::time_point last_ = std::chrono::steady_clock::now();
+};
 
 // I1: every read and write of a table below goes through these. A place past the end reads a zero and writes
 // nothing, so a slip is a wrong route and never a wild read.
@@ -251,8 +300,11 @@ public:
     }
 
     auto join(Piece left, Piece right) noexcept -> void {
-        const Piece low = std::min(leader(left), leader(right));
-        const Piece high = std::max(leader(left), leader(right));
+        // Each leader looked for once: the join runs whole at every edit (decision 432), a portal a call.
+        const Piece one = leader(left);
+        const Piece other = leader(right);
+        const Piece low = std::min(one, other);
+        const Piece high = std::max(one, other);
         if (low != high && high >= 0) { set(leaders_, static_cast<std::size_t>(high), low); }
     }
 
@@ -479,10 +531,12 @@ Hierarchy::Hierarchy(std::int32_t width, std::int32_t height, std::span<const st
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) { cut(storage, workshop); }
     number_pieces();
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) { open(storage, workshop); }
-    mark_sides();
+    for (std::size_t storage = 0; storage < storages_.size(); ++storage) { stand(storage); }
     number_nodes();
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) { price(storage, workshop); }
     join();
+    count_portals();
+    for (std::size_t storage = 0; storage < storages_.size(); ++storage) { storages_[storage].hash = hashed(storage); }
     hash_ = hashed();
 }
 
@@ -490,11 +544,20 @@ auto Hierarchy::copy(std::span<const std::uint8_t> costs) noexcept -> void {
     for (std::int64_t row = 0; row < height_; ++row) {
         for (std::int64_t column = 0; column < width_; ++column) {
             const std::uint8_t cost = at(costs, static_cast<std::size_t>((row * width_) + column));
+            ++counts_[cost];   // I1: a byte's value, of which the list holds every one
             if (cost == 0) { continue; }
             set(costs_, static_cast<std::size_t>(((row + 1) * stride_) + column + 1), cost);
-            least_cost_ = least_cost_ == 0 ? Cost{cost} : std::min(least_cost_, Cost{cost});
         }
     }
+    least_cost_ = least_counted();
+}
+
+// The least cost a tile of the map has that something crosses; 0 when nothing crosses any.
+auto Hierarchy::least_counted() const noexcept -> Cost {
+    for (std::size_t cost = 1; cost < counts_.size(); ++cost) {
+        if (counts_[cost] > 0) { return static_cast<Cost>(cost); }   // I2: below 256
+    }
+    return 0;
 }
 
 auto Hierarchy::holds(Point point) const noexcept -> bool {
@@ -566,7 +629,7 @@ auto Hierarchy::ground(std::size_t storage) const noexcept -> Ground {
 
 auto Hierarchy::piece(Leaf leaf) const noexcept -> Piece {
     const std::size_t storage = storage_of(leaf);
-    if (leaf < 0 || storage >= storages_.size()) { return no_piece; }
+    if (spoiled_ || leaf < 0 || storage >= storages_.size()) { return no_piece; }
     const std::uint16_t within = at(storages_[storage].pieces, place_of(leaf));
     return within == no_place ? no_piece : storages_[storage].first_piece + within;
 }
@@ -645,6 +708,7 @@ auto Hierarchy::flood(std::size_t storage, std::size_t first, std::uint16_t piec
 auto Hierarchy::cut(std::size_t storage, Workshop& workshop) -> void {
     if (storage >= storages_.size()) { return; }
     storages_[storage].pieces.assign(storage_leaves, no_place);
+    storages_[storage].piece_costs.clear();   // an edit cuts a tile again
     const Ground here = ground(storage);
     for (std::int64_t down = 0; down < here.rows; ++down) {
         for (std::int64_t across = 0; across < here.columns; ++across) {
@@ -719,6 +783,7 @@ auto Hierarchy::open(std::size_t storage, Workshop& workshop) -> void {
     }
     std::ranges::sort(workshop.borders, border_before);
     std::vector<Portal>& portals = storages_[storage].portals;
+    portals.clear();   // an edit looks for a tile's again
     for (std::size_t first = 0; first < workshop.borders.size();) {
         std::size_t end = first + 1;
         while (end < workshop.borders.size() && same_stretch(workshop.borders[first], workshop.borders[end])) { ++end; }
@@ -732,45 +797,77 @@ auto Hierarchy::open(std::size_t storage, Workshop& workshop) -> void {
     portals.shrink_to_fit();
 }
 
-auto Hierarchy::mark_side(Leaf leaf) noexcept -> void {
-    const std::size_t storage = storage_of(leaf);
-    if (leaf >= 0 && storage < storages_.size()) { set(storages_[storage].nodes, place_of(leaf), std::uint16_t{0}); }
+// The storage tile `offset` away from `storage`; `storages_.size()`, which is none, when the map has none there.
+auto Hierarchy::beside(std::size_t storage, Offset offset) const noexcept -> std::size_t {
+    const auto number = static_cast<std::int64_t>(storage);
+    const std::int64_t column = (number % across()) + offset.across;
+    const std::int64_t row = (number / across()) + offset.down;
+    if (column < 0 || column >= across() || row < 0 || row >= storages_along(height_)) { return storages_.size(); }
+    return static_cast<std::size_t>((row * across()) + column);   // I2: one of the map's storage tiles
 }
 
-// Every leaf a portal stands on marked as a node of its tile. In tile order, on one thread: a portal's leaves
-// may be two tiles'.
-auto Hierarchy::mark_sides() -> void {
-    for (Storage& storage : storages_) {
-        if (!storage.pieces.empty()) { storage.nodes.assign(storage_leaves, no_place); }
-    }
-    // Marking writes the tiles' nodes, this one's or the next ones', never a tile's portals.
-    for (const Storage& storage : storages_) {
-        for (const Portal portal : storage.portals) {
-            mark_side(portal.low);
-            mark_side(portal.high);
+// The storage tiles `offsets` away from each of `tiles`, those the map has: ascending, each once.
+template <std::size_t Count>
+auto Hierarchy::round(const std::vector<std::size_t>& tiles, const std::array<Offset, Count>& offsets) const
+    -> std::vector<std::size_t> {
+    std::vector<std::size_t> all;
+    all.reserve(tiles.size() * Count);
+    for (const std::size_t tile : tiles) {
+        for (const Offset offset : offsets) {
+            if (const std::size_t near = beside(tile, offset); near < storages_.size()) { all.push_back(near); }
         }
-        portal_count_ += storage.portals.size();
+    }
+    std::ranges::sort(all);
+    const auto repeated = std::ranges::unique(all);
+    all.erase(repeated.begin(), repeated.end());
+    return all;
+}
+
+// The leaves of `storage` that a portal of `holder` stands on, marked as nodes of it.
+auto Hierarchy::stand_on(std::size_t storage, std::size_t holder) noexcept -> void {
+    if (storage >= storages_.size() || holder >= storages_.size()) { return; }
+    std::vector<std::uint16_t>& nodes = storages_[storage].nodes;
+    for (const Portal portal : storages_[holder].portals) {
+        if (storage_of(portal.low) == storage) { set(nodes, place_of(portal.low), std::uint16_t{0}); }
+        if (storage_of(portal.high) == storage) { set(nodes, place_of(portal.high), std::uint16_t{0}); }
     }
 }
 
-// Decision 430: a tile's nodes by their leaves' places, the tiles in order, on one thread.
+// A storage tile's nodes: each of its leaves a portal stands on, numbered among the tile's by its place (decision
+// 430). The portals are its own and those of the tiles before it that hold a step onto it (`holding`). Writes the
+// tile's own nodes and reads the others' portals, which `open` finished: a parallel build's loop, as `cut`.
+auto Hierarchy::stand(std::size_t storage) -> void {
+    if (storage >= storages_.size()) { return; }
+    Storage& held = storages_[storage];
+    held.nodes.assign(storage_leaves, no_place);
+    for (const Offset offset : holding) { stand_on(storage, beside(storage, offset)); }
+    held.sides.clear();   // an edit numbers a tile's again
+    for (std::size_t place = 0; place < held.nodes.size(); ++place) {
+        if (held.nodes[place] == no_place) { continue; }
+        held.nodes[place] = static_cast<std::uint16_t>(held.sides.size());   // I2: fewer nodes than leaves
+        held.sides.push_back(static_cast<std::uint16_t>(place));             // I2: a place in a storage tile
+    }
+    held.sides.shrink_to_fit();
+}
+
+// Decision 430: the tiles' nodes numbered among the kind's, the tiles in order, on one thread.
 auto Hierarchy::number_nodes() -> void {
     Node next = 0;
     for (Storage& storage : storages_) {
         storage.first_node = next;
-        for (std::size_t place = 0; place < storage.nodes.size(); ++place) {
-            if (storage.nodes[place] == no_place) { continue; }
-            storage.nodes[place] = static_cast<std::uint16_t>(storage.sides.size());   // I2: fewer nodes than leaves
-            storage.sides.push_back(static_cast<std::uint16_t>(place));                // I2: a place in a storage tile
-        }
-        storage.sides.shrink_to_fit();
         next += static_cast<Node>(storage.sides.size());   // I2: fewer nodes than the map has leaves
     }
+    node_storages_.clear();
     node_storages_.reserve(next);
     for (std::size_t storage = 0; storage < storages_.size(); ++storage) {
         node_storages_.insert(node_storages_.end(), storages_[storage].sides.size(),
                               static_cast<std::uint32_t>(storage));   // I2: fewer tiles than leaves
     }
+}
+
+auto Hierarchy::count_portals() noexcept -> void {
+    portal_count_ = 0;
+    for (const Storage& storage : storages_) { portal_count_ += storage.portals.size(); }
 }
 
 // The edges across `holder`'s portals from the nodes of `storage`, one of the tiles a portal of `holder` can
@@ -948,41 +1045,241 @@ auto Hierarchy::join() -> void {
     static_cast<void>(label(sets, reaches_));   // E3's like: how many reaches there are is asked by nothing yet
 }
 
-auto Hierarchy::hashed(const Storage& storage) noexcept -> std::uint64_t {
+// One storage tile's hash: its tiles' costs, its pieces, its portals, its nodes and their edges. An edge's far
+// node is named by the leaf it stands on, never by its number, which an edit of another tile changes (the nodes
+// are numbered by storage tile): so a tile's hash is its own tables' alone, and an edit hashes again only the
+// tiles it rebuilt (decision 432).
+auto Hierarchy::hashed(std::size_t storage) const noexcept -> std::uint64_t {
     Fnv hash;
-    hash.add(storage.piece_costs.size());
-    for (const std::uint8_t cost : storage.piece_costs) { hash.add(cost, sizeof(cost)); }
-    for (const std::uint16_t piece : storage.pieces) { hash.add(piece, sizeof(piece)); }
-    hash.add(storage.portals.size());
-    for (const Portal& portal : storage.portals) {
+    if (storage >= storages_.size()) { return hash.value(); }
+    const Storage& held = storages_[storage];
+    const Ground here = ground(storage);
+    for (std::int64_t down = 0; down < here.rows; ++down) {
+        for (std::int64_t across = 0; across < here.columns; ++across) {
+            // I2: a byte.
+            hash.add(static_cast<std::uint64_t>(cost_at(costs_, here.origin + (down * stride_) + across)), 1);
+        }
+    }
+    hash.add(held.piece_costs.size());
+    for (const std::uint8_t cost : held.piece_costs) { hash.add(cost, sizeof(cost)); }
+    for (const std::uint16_t piece : held.pieces) { hash.add(piece, sizeof(piece)); }
+    hash.add(held.portals.size());
+    for (const Portal& portal : held.portals) {
         hash.add(static_cast<std::uint32_t>(portal.low), sizeof(portal.low));     // I2: its bits, as they are
         hash.add(static_cast<std::uint32_t>(portal.high), sizeof(portal.high));   // I2: as above
         hash.add(portal.cost, sizeof(portal.cost));
     }
-    hash.add(storage.sides.size());
-    for (const std::uint16_t side : storage.sides) { hash.add(side, sizeof(side)); }
-    for (const std::uint32_t start : storage.starts) { hash.add(start, sizeof(start)); }
-    for (const Edge& edge : storage.edges) {
-        hash.add(edge.to, sizeof(edge.to));
+    hash.add(held.sides.size());
+    for (const std::uint16_t side : held.sides) { hash.add(side, sizeof(side)); }
+    for (const std::uint32_t start : held.starts) { hash.add(start, sizeof(start)); }
+    for (const Edge& edge : held.edges) {
+        hash.add(static_cast<std::uint32_t>(leaf(edge.to)), sizeof(Leaf));   // I2: its bits, as they are
         hash.add(edge.cost, sizeof(edge.cost));
     }
     return hash.value();
 }
 
-// Decision 428's hash: the map's sides and costs, then each storage tile's own hash, in tile order (decision 430:
-// a parallel build hashes each tile on its thread and mixes them here, on one).
+// Decision 428's hash: the map's sides, then each storage tile's own hash as it's kept, in tile order (decision
+// 430: a parallel build hashes each tile on its thread and mixes them here, on one).
 auto Hierarchy::hashed() const noexcept -> std::uint64_t {
     Fnv hash;
     hash.add(static_cast<std::uint32_t>(width_), sizeof(width_));     // I2: at least 1
     hash.add(static_cast<std::uint32_t>(height_), sizeof(height_));   // I2: at least 1
-    for (std::int64_t row = 0; row < height_; ++row) {
-        for (std::int64_t column = 0; column < width_; ++column) {
-            hash.add(static_cast<std::uint64_t>(cost_at(costs_, ((row + 1) * stride_) + column + 1)),
-                     1);   // I2: a byte
+    for (const Storage& storage : storages_) { hash.add(storage.hash); }
+    return hash.value();
+}
+
+auto Hierarchy::hashed_again() const noexcept -> std::uint64_t {
+    Fnv hash;
+    hash.add(static_cast<std::uint32_t>(width_), sizeof(width_));     // I2: at least 1
+    hash.add(static_cast<std::uint32_t>(height_), sizeof(height_));   // I2: at least 1
+    for (std::size_t storage = 0; storage < storages_.size(); ++storage) { hash.add(hashed(storage)); }
+    return hash.value();
+}
+
+auto Hierarchy::hashes_into(std::span<std::uint64_t> hashes) const noexcept -> void {
+    // Spoiled, its tables aren't a map's: no tile's hash, as it has no hash of its own.
+    for (std::size_t storage = 0; storage < hashes.size(); ++storage) {
+        hashes[storage] = spoiled_ ? 0 : hashed(storage);
+    }
+}
+
+auto Hierarchy::costs_into(std::span<std::uint8_t> costs) const noexcept -> void {
+    for (std::size_t tile = 0; tile < costs.size(); ++tile) {
+        costs[tile] = static_cast<std::uint8_t>(cost(static_cast<Leaf>(tile)));   // I2: read from a byte; a leaf
+    }
+}
+
+// What an edit keeps of the nodes as they were numbered before it: the edges of the tiles it leaves as they were
+// name nodes by those numbers, and are given the new ones (`renumber`).
+struct Hierarchy::Former {
+    std::vector<Node> firsts;                        // each storage tile's first node
+    std::vector<std::uint32_t> storages;             // each node's storage tile
+    std::vector<std::size_t> altered;                // the tiles whose nodes aren't what they were, ascending
+    std::vector<std::vector<std::uint16_t>> sides;   // and what each one's were, in `altered`'s order
+};
+
+// The costs of the rectangle that are `storage`'s tiles written, each counted: true when one changed.
+auto Hierarchy::rewrite(std::size_t storage, Spot first, std::int32_t columns, std::int32_t rows,
+                        std::span<const std::uint8_t> costs) noexcept -> bool {
+    const Ground here = ground(storage);
+    const std::int64_t from_across = std::max(std::int64_t{first.across}, std::int64_t{here.first.across});
+    const std::int64_t from_down = std::max(std::int64_t{first.down}, std::int64_t{here.first.down});
+    const std::int64_t to_across = std::min(std::int64_t{first.across} + columns, here.first.across + here.columns);
+    const std::int64_t to_down = std::min(std::int64_t{first.down} + rows, here.first.down + here.rows);
+    bool changed = false;
+    for (std::int64_t down = from_down; down < to_down; ++down) {
+        for (std::int64_t across = from_across; across < to_across; ++across) {
+            const auto given = static_cast<std::size_t>(((down - first.down) * columns) + across - first.across);
+            const auto place = static_cast<std::size_t>(((down + 1) * stride_) + across + 1);
+            const std::uint8_t cost = at(costs, given);
+            const std::uint8_t before = at(costs_, place);
+            if (cost == before || place >= costs_.size()) { continue; }
+            costs_[place] = cost;
+            // I1: a byte's value, of which the list holds every one.
+            --counts_[before];
+            ++counts_[cost];
+            changed = true;
         }
     }
-    for (const Storage& storage : storages_) { hash.add(hashed(storage)); }
-    return hash.value();
+    return changed;
+}
+
+// The portals of each of `opened` looked for again: the tiles whose portals aren't what they were, in order.
+auto Hierarchy::reopen(const std::vector<std::size_t>& opened, Workshop& workshop) -> std::vector<std::size_t> {
+    std::vector<std::size_t> moved;
+    std::vector<Portal> before;
+    for (const std::size_t storage : opened) {
+        if (storage >= storages_.size()) { continue; }
+        before = storages_[storage].portals;
+        open(storage, workshop);
+        const bool same = std::ranges::equal(
+            before, storages_[storage].portals, [](const Portal& left, const Portal& right) noexcept -> bool {
+                return left.low == right.low && left.high == right.high && left.cost == right.cost;
+            });
+        if (!same) { moved.push_back(storage); }
+    }
+    return moved;
+}
+
+// The nodes of each of `stood` found again from the portals now standing on it: those that aren't what they were
+// kept in `former`, with what they were.
+auto Hierarchy::restand(const std::vector<std::size_t>& stood, Former& former) -> void {
+    for (const std::size_t storage : stood) {
+        if (storage >= storages_.size()) { continue; }
+        std::vector<std::uint16_t> before = storages_[storage].sides;
+        stand(storage);
+        if (before != storages_[storage].sides) {
+            former.altered.push_back(storage);
+            former.sides.push_back(std::move(before));
+        }
+    }
+}
+
+// Each node as it was numbered before an edit, to its number now that the nodes are numbered again: none for
+// one that's gone. A node of a tile whose nodes are what they were keeps its place among the tile's; one of a
+// tile whose nodes changed is found by the leaf it stood on.
+auto Hierarchy::renumbered(const Former& former) const -> std::vector<Node> {
+    std::vector<Node> now(former.storages.size(), no_node);
+    std::size_t altered = 0;   // nodes come in tile order: so does this
+    for (std::size_t node = 0; node < now.size(); ++node) {
+        const std::size_t storage = former.storages[node];
+        if (storage >= storages_.size() || storage >= former.firsts.size()) { continue; }
+        const std::size_t within = node - former.firsts[storage];
+        while (altered < former.altered.size() && former.altered[altered] < storage) { ++altered; }
+        const bool changed =
+            altered < former.altered.size() && altered < former.sides.size() && former.altered[altered] == storage;
+        const std::uint16_t standing = changed ? at(storages_[storage].nodes, at(former.sides[altered], within))
+                                               : static_cast<std::uint16_t>(within);   // I2: a node's place in its tile
+        if (standing != no_place) { now[node] = storages_[storage].first_node + standing; }
+    }
+    return now;
+}
+
+// The nodes numbered again after some tiles' changed, and with them the edges of every tile but `priced`, whose
+// tables are worked out after, with the numbers as they then are. A tile left as it was keeps its edges, and
+// every node one of them leads to still stands: of its own tile, whose nodes are what they were, or across a
+// portal no edit moved. So each is the same node under its new number, and the edges keep their order, the
+// nodes that stay keeping theirs. One pass over the nodes and one over the edges (decision 432's whole part).
+auto Hierarchy::renumber(const Former& former, const std::vector<std::size_t>& priced) -> void {
+    number_nodes();
+    const std::vector<Node> now = renumbered(former);
+    std::size_t next = 0;   // in `priced`, ascending
+    for (std::size_t storage = 0; storage < storages_.size(); ++storage) {
+        while (next < priced.size() && priced[next] < storage) { ++next; }
+        if (next < priced.size() && priced[next] == storage) { continue; }
+        for (Edge& edge : storages_[storage].edges) {
+            if (edge.to < now.size()) { edge.to = now[edge.to]; }   // I1
+        }
+    }
+}
+
+// The tables rebuilt after the costs of `touched`, storage tiles in order, changed (decision 432): each step the
+// build's own, for the tiles it reaches alone.
+auto Hierarchy::rebuild(const std::vector<std::size_t>& touched, Workshop& workshop) -> void {
+    Lap lap;
+    least_cost_ = least_counted();
+    for (const std::size_t storage : touched) { cut(storage, workshop); }
+    rebuilt_.tiles_ns += lap.take();
+    number_pieces();
+    rebuilt_.whole_ns += lap.take();
+    // The tiles holding a step that reads a touched tile's costs or pieces, their portals looked for again; where
+    // they changed, the tiles they stand on, their nodes found again.
+    const std::vector<std::size_t> moved = reopen(round(touched, readers), workshop);
+    const std::vector<std::size_t> stood = round(moved, stood_on);
+    Former former;
+    restand(stood, former);
+    // What's worked out again: the tiles whose costs changed, and those a portal that changed can stand on.
+    std::vector<std::size_t> priced;
+    priced.reserve(touched.size() + stood.size());
+    std::ranges::set_union(touched, stood, std::back_inserter(priced));
+    rebuilt_.tiles_ns += lap.take();
+    if (!former.altered.empty()) {
+        former.firsts.reserve(storages_.size());
+        for (const Storage& storage : storages_) { former.firsts.push_back(storage.first_node); }
+        former.storages = node_storages_;
+        renumber(former, priced);
+    }
+    rebuilt_.whole_ns += lap.take();
+    for (const std::size_t storage : priced) { price(storage, workshop); }
+    for (const std::size_t storage : priced) {
+        if (storage < storages_.size()) { storages_[storage].hash = hashed(storage); }
+    }
+    rebuilt_.tiles_ns += lap.take();
+    join();
+    count_portals();
+    hash_ = hashed();
+    rebuilt_.whole_ns += lap.take();
+    // I2: fewer storage tiles than 32 bits count.
+    rebuilt_.tiles = static_cast<std::int32_t>(priced.size());
+}
+
+auto Hierarchy::edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void {
+    rebuilt_ = Rebuilt{};
+    if (spoiled_ || columns < 1 || rows < 1) { return; }
+    // What can fail before a cost is written is asked for first, so the costs are never half written.
+    Workshop workshop;
+    const std::int64_t last_across = (std::int64_t{first.across} + columns - 1) / storage_side;
+    const std::int64_t last_down = (std::int64_t{first.down} + rows - 1) / storage_side;
+    std::vector<std::size_t> touched;   // the storage tiles a cost changes in, in order
+    touched.reserve(static_cast<std::size_t>((last_across - (first.across / storage_side) + 1) *
+                                             (last_down - (first.down / storage_side) + 1)));
+    for (std::int64_t down = first.down / storage_side; down <= last_down; ++down) {
+        for (std::int64_t along = first.across / storage_side; along <= last_across; ++along) {
+            const auto storage = static_cast<std::size_t>((down * across()) + along);
+            if (storage < storages_.size() && rewrite(storage, first, columns, rows, costs)) {
+                touched.push_back(storage);
+            }
+        }
+    }
+    if (touched.empty()) { return; }   // the costs it has already: nothing to rebuild
+    rebuild(touched, workshop);
+}
+
+auto Hierarchy::spoil() noexcept -> void {
+    spoiled_ = true;
+    hash_ = 0;
+    portal_count_ = 0;
 }
 
 auto Hierarchy::pieces_into(std::span<std::int32_t> pieces, std::span<std::uint8_t> costs) const noexcept -> void {
@@ -994,6 +1291,7 @@ auto Hierarchy::pieces_into(std::span<std::int32_t> pieces, std::span<std::uint8
 }
 
 auto Hierarchy::portals_into(std::span<std::int64_t> leaves) const noexcept -> void {
+    if (spoiled_) { return; }   // none: `portals()` says so too
     std::size_t next = 0;
     for (const Storage& storage : storages_) {
         for (const Portal& portal : storage.portals) {
@@ -1060,6 +1358,21 @@ Search::Search(std::size_t nodes)
       sequence_(nodes),
       kept_next_(nodes),
       kept_stamps_(nodes) {}
+
+auto Search::fit(std::size_t nodes) -> void {
+    kept_goal_ = no_leaf;   // decision 432: nothing remembered is read again, and the next route kept starts anew
+    if (nodes <= leaf_base_) { return; }
+    reached_.resize(nodes);
+    parents_.resize(nodes);
+    stamps_.resize(nodes);
+    sequence_.resize(nodes);
+    kept_next_.resize(nodes);
+    kept_stamps_.resize(nodes);
+    open_ = Heap{nodes + storage_leaves};
+    // The leaves' numbers in the open list start further on: nothing is queued between two searches, and the
+    // order is the same wherever they start, the nodes before them.
+    leaf_base_ = nodes;
+}
 
 // A new search's mark: nothing a search before it wrote is read as its own. The marks come round after four
 // thousand million searches; every one is wiped then.
@@ -1180,8 +1493,8 @@ auto Search::trace(Node last) noexcept -> void {
 
 // The route found remembered (decision 427): each of its nodes with the one it goes on to. A route to another
 // goal, or of another kind, replaces what was remembered; one to the same goal adds to it, two cheapest routes to
-// one goal going on alike from a node they share. The tables never change yet: once they do (m5c), an edit drops
-// what every state remembers (decision 432).
+// one goal going on alike from a node they share. An edit of the tables drops what every state remembers
+// (decision 432, `fit`).
 auto Search::keep(std::size_t kind, Leaf goal) noexcept -> void {
     if (kind != kept_kind_ || goal != kept_goal_ || kept_epoch_ == 0) {
         ++kept_epoch_;
@@ -1383,13 +1696,26 @@ auto Search::route(const Hierarchy& map, std::size_t kind, Point from, Point goa
     return written.count();
 }
 
-Mosaic::Mosaic(std::int32_t width, std::int32_t height, std::int32_t kinds, std::span<const std::uint8_t> costs) {
+Mosaic::Mosaic(std::int32_t width, std::int32_t height, std::int32_t kinds, std::span<const std::uint8_t> costs)
+    : width_{width}, height_{height} {
     const auto tiles = static_cast<std::size_t>(std::int64_t{width} * height);
     kinds_.reserve(static_cast<std::size_t>(kinds));
     for (std::size_t kind = 0; std::cmp_less(kind, kinds); ++kind) {
         const std::size_t first = std::min(kind * tiles, costs.size());
         kinds_.emplace_back(width, height, costs.subspan(first, std::min(tiles, costs.size() - first)));
     }
+}
+
+auto Mosaic::edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void {
+    const auto tiles = static_cast<std::size_t>(std::int64_t{columns} * rows);   // I2: checked by the caller
+    for (std::size_t kind = 0; kind < kinds_.size(); ++kind) {
+        const std::size_t from = std::min(kind * tiles, costs.size());
+        kinds_[kind].edit(first, columns, rows, costs.subspan(from, std::min(tiles, costs.size() - from)));
+    }
+}
+
+auto Mosaic::spoil() noexcept -> void {
+    for (Hierarchy& kind : kinds_) { kind.spoil(); }
 }
 
 auto Mosaic::most_nodes() const noexcept -> std::size_t {

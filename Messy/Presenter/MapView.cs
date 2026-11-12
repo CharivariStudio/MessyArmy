@@ -8,7 +8,8 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's map (#104, #116): an isometric <c>TileMapLayer</c> whose cell <c>(x, y)</c> is the sim's tile <c>(x, y)</c>,
-/// each its terrain's tile, drawn once, as the sim made the map. Its <see cref="TileSet"/>
+/// each its terrain's tile, drawn as the sim made the map, and again where an edit changed it (decision 432): the
+/// cells whose terrain isn't the one drawn, after the frame's steps. Its <see cref="TileSet"/>
 /// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's
 /// <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
 /// Terrain visuals belong to that resource, never to <c>GD.yaml</c> (decision 425).
@@ -22,6 +23,9 @@ public sealed partial class MapView : TileMapLayer
 
     private MessySimHost? _host;
     private Isometric? _projection;
+    private (int Source, Vector2I Tile)[] _tiles = []; // each terrain's tile, by its place
+    private byte[] _drawn = []; // each cell's terrain as drawn, row by row
+    private long _edits; // the map's edits when it was last drawn
 
     /// <summary>The host whose map it draws.</summary>
     [Export]
@@ -53,16 +57,49 @@ public sealed partial class MapView : TileMapLayer
         Position = _projection.TileCentre(0, 0).ToVector2() - MapToLocal(Vector2I.Zero);
         TextureFilter = TextureFilterEnum.LinearWithMipmaps; // the whole map in view draws its tiles a tenth of their size
         var map = _host.Map;
-        var tiles = TerrainTiles(map.Terrains);
+        _tiles = TerrainTiles(map.Terrains);
+        _drawn = new byte[map.Tiles.Length];
+        Lay(map, all: true);
+    }
+
+    /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        // Decision 432: tiles edited in the frame's ticks, drawn again; a look at one number while nothing changed.
+        if (_projection is not null && _host is { Running: true } && _host.Map.Edits != _edits)
+            Lay(_host.Map, all: false);
+    }
+
+    /// <summary>
+    /// True when cell <c>(x, y)</c> shows the tile of the terrain the map has there now: for the smoke run, which
+    /// sees no screen.
+    /// </summary>
+    internal bool Shows(int x, int y)
+    {
+        if (_host is not { Running: true } || x < 0 || y < 0 || x >= _host.Map.Size || y >= _host.Map.Size)
+            return false;
+        var (source, tile) = _tiles[_host.Map.At(x, y)];
+        var cell = new Vector2I(x, y);
+        return GetCellSourceId(cell) == source && GetCellAtlasCoords(cell) == tile;
+    }
+
+    // Each cell given its terrain's tile: every one, or those whose terrain isn't the one drawn.
+    private void Lay(MessyMap map, bool all)
+    {
         var terrains = map.Tiles;
         for (var y = 0; y < map.Size; y++)
         {
             for (var x = 0; x < map.Size; x++)
             {
-                var (source, tile) = tiles[terrains[(y * map.Size) + x]];
+                var terrain = terrains[(y * map.Size) + x];
+                if (!all && _drawn[(y * map.Size) + x] == terrain)
+                    continue;
+                var (source, tile) = _tiles[terrain];
                 SetCell(new Vector2I(x, y), source, tile);
+                _drawn[(y * map.Size) + x] = terrain;
             }
         }
+        _edits = map.Edits;
     }
 
     // Whether the tile set is laid out as the projection: isometric, its cells diamonds matching the sim's grid one for

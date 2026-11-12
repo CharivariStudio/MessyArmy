@@ -15,9 +15,6 @@ internal sealed class Mosaic : Map
     /// <summary>What a tile's place is multiplied by in a leaf's number (<c>loum_mosaic.h</c>): room for its 4 by 4 sub-tiles.</summary>
     public const int LeavesPerTile = Native.MosaicLeavesPerTile;
 
-    /// <summary>Tiles a side of a storage tile: what cuts a region into pieces.</summary>
-    public const int StorageSide = Native.MosaicTile;
-
     /// <summary>No piece: what <see cref="Pieces"/> gives for a tile a kind doesn't cross.</summary>
     public const int NoPiece = Native.MosaicNoPiece;
 
@@ -84,6 +81,64 @@ internal sealed class Mosaic : Map
         Check(kind);
         Status.Check(Native.loum_mosaic_tables_hash(_handle, kind, out var hash), "Hashing a mosaic's tables");
         return hash;
+    }
+
+    /// <inheritdoc/>
+    internal override void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    {
+        Check(left, top, width, height, costs);
+        Status.Check(Native.MosaicEdit(_handle, left, top, width, height, costs), "Editing a mosaic");
+    }
+
+    /// <summary>
+    /// What the last <see cref="Edit"/> rebuilt of kind <paramref name="kind"/>'s tables (decision 432), for a
+    /// benchmark and a dev build's eyes: how many storage tiles' tables were worked out again, what that took, and
+    /// what's rebuilt whole took, the numbering, the regions' tree and the reach. Nothing before the first edit, or
+    /// after one that changed no cost. The times are a clock's: nothing of the sim reads them.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
+    public (int Tiles, TimeSpan TilesTook, TimeSpan WholeTook) Rebuilt(int kind)
+    {
+        Check(kind);
+        Status.Check(
+            Native.loum_mosaic_rebuilt(_handle, kind, out var tiles, out var tilesNs, out var wholeNs),
+            "Reading what a mosaic's edit rebuilt"
+        );
+        return (tiles, TimeSpan.FromTicks(tilesNs / 100), TimeSpan.FromTicks(wholeNs / 100));
+    }
+
+    /// <summary>
+    /// Each storage tile's own hash for kind <paramref name="kind"/>, in tile order, the tile holding the map's tile
+    /// <c>(x, y)</c> at <c>(y / StorageSide) × columns + x / StorageSide</c>: what <see cref="TablesHash"/> mixes,
+    /// each worked out again from the tile's tables as they stand. What a check compares a fresh build's with
+    /// (decision 430): two mosaics of one map differ at the first storage tile whose tables do.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
+    public ulong[] StorageHashes(int kind)
+    {
+        Check(kind);
+        Status.Check(Native.MosaicStorageHashes(_handle, kind, [], out var count), "Counting a mosaic's storage tiles");
+        var hashes = new ulong[count];
+        Status.Check(Native.MosaicStorageHashes(_handle, kind, hashes, out _), "Hashing a mosaic's storage tiles");
+        return hashes;
+    }
+
+    /// <summary>
+    /// The costs of every kind, a kind's tiles after another's, each row by row, as the mosaic was made from them
+    /// and edited since: what a mosaic is made anew from, for a check (decision 430).
+    /// </summary>
+    public byte[] Costs()
+    {
+        var tiles = Width * Height;
+        var costs = new byte[(long)tiles * Kinds];
+        for (var kind = 0; kind < Kinds; kind++)
+        {
+            Status.Check(
+                Native.MosaicCosts(_handle, kind, costs.AsSpan(kind * tiles, tiles)),
+                "Reading a mosaic's costs"
+            );
+        }
+        return costs;
     }
 
     /// <summary>

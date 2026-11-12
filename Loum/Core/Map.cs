@@ -25,7 +25,8 @@ public enum Search
 /// makes one from its map's costs with <see cref="SystemSetup.Map"/>; the sim owns it and frees it when it's
 /// disposed. Two searches answer the same calls, so no game code knows which did: the Mosaic (<see cref="Mosaic"/>)
 /// and JPSW (<see cref="GridMap"/>), chosen when the map is made (<see cref="Core.Search"/>). The map is a copy of
-/// the costs and never changes: a map that changes makes another, until the Mosaic's edits (m5c).
+/// the costs, and changes only by an edit (decision 432), which a game makes through
+/// <see cref="PathSearches.Edit"/>, in turn with the searches.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -60,6 +61,13 @@ public abstract class Map : IDisposable
 
     /// <summary>What a diagonal step's four costs, added, are multiplied by.</summary>
     public const int Diagonal = Native.PathDiagonal;
+
+    /// <summary>
+    /// Tiles a side of the squares the Mosaic cuts a map into, its storage tiles (decision 426), what an edit
+    /// rebuilds one at a time (decision 432): a game that edits a large rectangle in bands makes them of whole
+    /// squares' rows, so each square's tables are rebuilt once.
+    /// </summary>
+    public const int StorageSide = Native.MosaicTile;
 
     /// <summary>The most searches of one map that run at once.</summary>
     internal const int MaxSearches = Native.MosaicMaxSearches;
@@ -132,8 +140,33 @@ public abstract class Map : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
     public abstract ulong TablesHash(int kind);
 
+    /// <summary>
+    /// Edits the map (decision 432): the tiles of the rectangle <paramref name="width"/> by <paramref name="height"/>
+    /// whose first tile is (<paramref name="left"/>, <paramref name="top"/>) are given <paramref name="costs"/>, a
+    /// kind's rectangle after another's, each row by row, as the map was made from a kind's tiles after another's.
+    /// From then on every call answers for the map as it now is, as a map made anew from the edited costs would
+    /// (decision 430). Loum's alone: a game edits through <see cref="PathSearches.Edit"/>, which lets no search
+    /// asked before run after, nor one asked after run before. No search runs meanwhile: its caller's to see to.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route, and is only to be disposed.</exception>
+    /// <exception cref="LoumNativeException">The map is freed.</exception>
+    internal abstract void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs);
+
     /// <summary>Frees the map, once: its sim's call when it's disposed. A search after it is refused.</summary>
     public abstract void Dispose();
+
+    /// <summary>Refuses a rectangle that isn't whole on the map, or costs that aren't one a tile of it and kind.</summary>
+    private protected void Check(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(left);
+        ArgumentOutOfRangeException.ThrowIfNegative(top);
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(width, Width - left);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(height, Height - top);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * Kinds, nameof(costs));
+    }
 
     /// <summary>Refuses a kind that isn't the map's, or a point off it.</summary>
     private protected void Check(int kind, MapPoint from, MapPoint goal)

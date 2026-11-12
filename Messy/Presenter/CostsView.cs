@@ -13,7 +13,8 @@ namespace Messy.Presenter;
 /// The terrain costs' debug overlay (#111), dev builds only: F2 shows over the map what crossing each tile costs a
 /// walker, its diamond darker the dearer (#116), its number written on it, and hatches the tiles a walker can't cross,
 /// and over them, darker, each sub-tile a footprint blocks (decision 437), its tile crossed by nothing until m5b; F2
-/// again hides it. The costs are the map's, read once: they never change in play. Nothing here reaches the sim.
+/// again hides it. The costs are the map's, drawn again when an edit changed its tiles (decision 432). Nothing here
+/// reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
 {
@@ -31,6 +32,7 @@ public sealed partial class CostsView : Node2D
     private readonly Vector2[] _diamond = new Vector2[4]; // one tile's corners, filled per tile
     private MessySimHost? _host;
     private Isometric? _projection; // the map view's, read once ready
+    private long _edits; // the map's edits when it was last drawn
 
     /// <inheritdoc/>
     public override void _Ready()
@@ -52,11 +54,19 @@ public sealed partial class CostsView : Node2D
     }
 
     /// <inheritdoc/>
+    public override void _Process(double delta)
+    {
+        if (Visible && _host is { Running: true } && _host.Map.Edits != _edits)
+            QueueRedraw(); // an edit changed what tiles cost
+    }
+
+    /// <inheritdoc/>
     public override void _Draw()
     {
         if (_host is not { Running: true } || _projection is null)
             return;
         var map = _host.Map;
+        _edits = map.Edits;
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         if (walk < 0)
             return; // no terrain says what walking costs: nothing to show

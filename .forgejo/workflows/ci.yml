@@ -168,30 +168,43 @@ jobs:
       # Decision 384, on Messy/Data: each configuration's run of 1,200 ticks, at 1 and 4 threads, writes its checksums
       # (`run --checksums`), each right after its tests, from what they built (`--no-build`): the native debug build
       # replaces the Debug folder's library. At 4 threads, 2 rows a worker, so the start's few units split, the run
-      # failing if no pass did. Below, the job's files must all be alike, and `compare` checks Linux's against
-      # Windows'. One command a step: PowerShell, Windows' shell, carries on past a command that fails.
+      # failing if no pass did. In each, a unit is sent across the map and a wall put across its way while it walks
+      # (decision 432): its ways on are searched on a path worker, and the edit takes its turn among them, so the
+      # checksums, which cover the hash of the map's route tables, also compare the edit across builds and threads.
+      # Below, the job's files must all be alike, and `compare` checks Linux's against Windows'. One command a step:
+      # PowerShell, Windows' shell, carries on past a command that fails. Two more Debug runs: one with 3 path workers
+      # (decision 415), compared with the others, its searches and the edit's turn among them on other threads; and
+      # one under JPSW (decision 433), whose checksums differ from the Mosaic's by design (its tables hash is 0), so
+      # it's written to `jpsw/`, which the folder's comparison leaves out, and compared with the other system's in
+      # `compare`.
       - name: Checksums folder
         run: mkdir artifacts/checksums
+      - name: Checksums folder, JPSW
+        run: mkdir artifacts/checksums/jpsw
       - name: Checksums, Debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-debug-1.txt
       - name: Checksums, Debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-debug-4.txt
+      - name: Checksums, Debug, 4 threads, 3 path workers
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/${{ matrix.os }}-debug-4-paths-3.txt
+      - name: Checksums, Debug, 1 thread, JPSW
+        run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/${{ matrix.os }}-debug-1.txt
       # Its build also checks THIRD_PARTY_NOTICES.md against what the game and Messy/Cli ship (#57).
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-release-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-release-1.txt
       - name: Checksums, Release, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-release-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-release-4.txt
       # The Profile build (decision 369): optimised like Release, names kept, Tracy's client built
       # in, collecting only while a viewer is connected. Every test runs there too, the allocation
       # ones with Tracy's zones in every tick.
       - name: Test, Profile (Tracy)
         run: dotnet test Messy.slnx -c Profile
       - name: Checksums, Profile, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-profile-1.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-profile-1.txt
       - name: Checksums, Profile, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-profile-4.txt
+        run: dotnet run --project Messy/Cli --no-build -c Profile -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-profile-4.txt
       # Both runs above load an optimised native library (`clang`, and `clang-release`, what a
       # release ships: Flecs' core, OS layer and reflection, stripped, decisions 363, 365 and 366),
       # where Flecs' own asserts are compiled out and only
@@ -200,9 +213,9 @@ jobs:
       - name: Test, native debug (Flecs asserts on)
         run: dotnet test Messy.slnx -p:LoumNativePreset=clang-debug
       - name: Checksums, native debug, 1 thread
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-1.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-1.txt
       - name: Checksums, native debug, 4 threads
-        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-4.txt
+        run: dotnet run --project Messy/Cli --no-build -p:LoumNativePreset=clang-debug -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-native-debug-4.txt
       # Every configuration and thread count alike, or the step names two that differ and the first tick they part at.
       - name: Checksums alike
         run: dotnet run --project Messy/Cli --no-build -- checksums artifacts/checksums
@@ -293,3 +306,5 @@ jobs:
           path: checksums/windows
       - name: Checksums alike
         run: dotnet run --project Messy/Cli -p:LoumBuildNative=false -- checksums checksums/linux checksums/windows
+      - name: Checksums alike, JPSW
+        run: dotnet run --project Messy/Cli -p:LoumBuildNative=false -- checksums checksums/linux/jpsw checksums/windows/jpsw

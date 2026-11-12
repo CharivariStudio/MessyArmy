@@ -13,10 +13,11 @@ namespace Messy.Presenter;
 /// outlined; the storage tiles' borders are faint lines; each portal is a short bar across the border between its two
 /// tiles. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, and every
 /// piece it can't reach is hatched. Under <c>--search jpsw</c> (decision 433) there's no piece, and it shows the
-/// tile grid alone. The structure is asked of the session once (<c>SimSession.Structure</c>, absent from a release
-/// build, where this view draws nothing): a map doesn't change in play. The chain (<c>SimSession.Chain</c>) is asked
-/// after the frame's steps, never during one, and again only when the selection changed or the selected unit moved;
-/// asking changes nothing in the sim.
+/// tile grid alone. The structure is asked of the session (<c>SimSession.Structure</c>, absent from a release
+/// build, where this view draws nothing) when it's first shown, and again when an edit changed the map (decision
+/// 432), so the view follows the pieces and portals as they are. The chain (<c>SimSession.Chain</c>) is asked after
+/// the frame's steps, never during one, and again only when the selection changed, the selected unit moved or the
+/// map was edited; asking changes nothing in the sim.
 /// </summary>
 public sealed partial class MosaicView : Node2D
 {
@@ -39,8 +40,9 @@ public sealed partial class MosaicView : Node2D
     private readonly MapChain _chain = new(); // the selected unit's, as last asked: empty for none
     private MessySimHost? _host;
     private UnitsView? _units;
-    private MapStructure? _structure; // the walkers', read once: none before F3 first shows it, or when there's none
-    private bool _read; // whether the structure was asked
+    private MapStructure? _structure; // the walkers', as last read: none before F3 first shows it, or when there's none
+    private bool _read; // whether the structure was asked since the map last changed
+    private long _edits; // the map's edits when it was
     private int _askedFor = -2; // the selection the chain was asked for, -1 for none: -2 asks at the next frame
     private Position _askedAt; // where that unit stood then
     private float _zoom; // the map's pixels a screen pixel held when it was last drawn: the chain's width is in them
@@ -98,12 +100,14 @@ public sealed partial class MosaicView : Node2D
     {
         if (!Visible || _host is not { Running: true } || _units is not { Shown: true })
             return;
-        if (!_read)
+        if (!_read || _host.Map.Edits != _edits)
         {
-            // Once a session: the structure never changes in play.
+            // When first shown, and after an edit of the map (decision 432): between two steps, as the session asks.
             var walk = _host.Map.Terrains.Kind(MessyTerrains.Walk);
             _structure = walk < 0 ? null : _host.Session.Structure(walk);
             _read = true;
+            _edits = _host.Map.Edits;
+            _askedFor = -2; // the chain and what the unit reaches are of the map as it now is
         }
         var zoom = GetGlobalTransformWithCanvas().X.Length();
         var asked = Ask(_units.Selected);

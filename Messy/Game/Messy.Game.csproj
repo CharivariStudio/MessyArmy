@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- Decision 412: a test sets an exact map through an internal door, no word of the data. -->
     <InternalsVisibleTo Include="Messy.Tests" />
+    <!-- `run`'s watcher tells a walker's way cut by the walk's own line rule (MessyMap.Open), no presenter's need. -->
+    <InternalsVisibleTo Include="Messy.Cli" />
   </ItemGroup>
 
   <ItemGroup>

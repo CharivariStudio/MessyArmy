@@ -13,12 +13,16 @@ namespace Loum.Core;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It holds no state of the sim's. An answer is <see cref="Map.WayOn"/>, the route's next few turns, a pure
-/// function of the map, the kind and the two points, so asking only starts the search early: <see cref="Answer"/> gives the
-/// same turns for a request never asked, searched then on the sim's thread. What's in flight is therefore the asking
-/// system's to keep, in a component (the unit, where from, where to and the tick it's due), and a save holds it
-/// there: after a load the system asks again, or doesn't, and gets the same answers on the same ticks. An answer
-/// carries <see cref="MostTurns"/> turns at most, what a game pulls its route straight across (decision 420's note).
+/// While its maps aren't edited it holds no state of the sim's. An answer is <see cref="Map.WayOn"/>, the route's
+/// next few turns, a pure function of the map, the kind and the two points, so asking only starts the search early:
+/// <see cref="Answer"/> gives the same turns for a request never asked, searched then on the sim's thread. What's in
+/// flight is therefore the asking system's to keep, in a component (the unit, where from, where to and the tick
+/// it's due), and a save holds it there: after a load the system asks again, or doesn't, and gets the same answers
+/// on the same ticks. An answer carries <see cref="MostTurns"/> turns at most, what a game pulls its route straight
+/// across (decision 420's note). Across an <see cref="Edit"/> that no longer holds, and the answers asked before
+/// one and due after it are state no component has: they're the map's as it was, which a load between the two,
+/// asking again of the map it has, wouldn't give (decision 432's note; for the step that saves the map, decision
+/// 438, to settle).
 /// </para>
 /// <para>
 /// The workers are threads of their own, not the pool Loum's passes split over (decision 183), so they search while
@@ -39,8 +43,15 @@ namespace Loum.Core;
 /// while it holds it, and the monitor inside the semaphore a request wakes a worker through. Only a worker with
 /// nothing to search sleeps.
 /// </para>
+/// <para>
+/// A map changes through <see cref="Edit"/> alone (decision 432), which takes its turn among the searches: every
+/// request asked before it is searched first, on the map as it was, and none begins until the edit is done. So what
+/// was asked before an edit is answered on the old map, whatever tick it's due on, and what's asked after on the
+/// new: an answer is still a pure function, of the map as it was when asked. In a dev build a sim can check each
+/// edit against a fresh build of the edited map, on a worker (decision 430, <c>Sim.CheckMapEdits</c>).
+/// </para>
 /// </remarks>
-public sealed class PathSearches : IDisposable
+public sealed partial class PathSearches : IDisposable
 {
     /// <summary>
     /// The most turns an answer carries: what a route is pulled straight across at most before the unit asks again
@@ -160,6 +171,12 @@ public sealed class PathSearches : IDisposable
     /// <summary>How many deliveries waited for a search a worker was still running: for tests that check a tick waits.</summary>
     internal long Waits { get; private set; }
 
+    /// <summary>How many edits were made so far: for tests and measures.</summary>
+    internal long Edits { get; private set; }
+
+    /// <summary>How many requests an edit found asked and not yet searched, and searched itself, on the map as it was: for tests that check it does.</summary>
+    internal long SearchedBeforeEdits { get; private set; }
+
     /// <summary>
     /// A test's: from now on a worker holds the request it takes, unsearched, until a delivery waits for the workers,
     /// so the answer of a request taken while none does is surely not ready when it's due, and its tick surely waits
@@ -216,6 +233,57 @@ public sealed class PathSearches : IDisposable
     }
 
     /// <summary>
+    /// Edits <paramref name="map"/>, in its turn among the searches (decision 432): the tiles of the rectangle
+    /// <paramref name="width"/> by <paramref name="height"/> whose first tile is (<paramref name="left"/>,
+    /// <paramref name="top"/>) are given <paramref name="costs"/>, a kind's rectangle after another's, each row by
+    /// row, what crossing each tile costs that kind, 0 for a tile it doesn't cross. Every request asked before is
+    /// searched first, on the map as it was: what a worker began is waited for, what none began this thread
+    /// searches now, whatever tick it's due on. So an answer never hangs on whether its search ran before the edit
+    /// or after (decision 415): asked before, it's the old map's; asked after, the new one's. On the sim's thread,
+    /// as a command runs or in the system's tick. Under the Mosaic the tables are rebuilt where the edit reaches,
+    /// to what a fresh build gives (decision 430); under JPSW each kind the edit changes gets a new grid.
+    /// </summary>
+    /// <param name="map">The map to edit, one the sim owns.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Edit(Map map, int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ObjectDisposedException.ThrowIf(_stopping, this);
+        Drain();
+        map.Edit(left, top, width, height, costs);
+        Edits++;
+#if LOUM_NAMES
+        Edited(map);
+#endif
+    }
+
+    // Every request asked so far searched, on the maps as they are: by this thread what no worker began, whatever
+    // tick it's due on, and what a worker began waited for, as a delivery waits. After it no thread is in a search,
+    // and none begins one before this thread asks again: a worker only takes what's waiting. What a search throws
+    // is kept with its request, for the tick it's due, as always.
+    private void Drain()
+    {
+        while (Take(long.MaxValue, out var mine))
+        {
+            Search(ref mine);
+            SearchedBeforeEdits++;
+            using (Locked())
+                Keep(mine);
+        }
+        var first = 0;
+        if (!AnyStarted(long.MaxValue, ref first))
+            return;
+        _waited = true; // a test's held workers go on, now that the edit waits for them
+        var spinner = new SpinWait();
+        while (AnyStarted(long.MaxValue, ref first))
+            spinner.SpinOnce(sleep1Threshold: -1);
+        _waited = false;
+    }
+
+    /// <summary>
     /// Makes ready the answers due on <paramref name="tick"/>, the system's first call of its tick: every request due
     /// on it is searched, by this thread when no worker began it, and a search a worker is still running is waited
     /// for (decision 415). Then <see cref="Answer"/> gives each. What was due on an earlier tick and never taken is
@@ -235,6 +303,9 @@ public sealed class PathSearches : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(now, _delivered, nameof(tick));
         _delivered = now;
         _dueCount = 0;
+#if LOUM_NAMES
+        CheckEdited(now); // decision 430: what this tick's commands edited, checked on a worker from here on
+#endif
         // What's due and no worker began: this thread's, which would only wait otherwise.
         while (Take(now, out var mine))
         {
@@ -400,6 +471,13 @@ public sealed class PathSearches : IDisposable
                 using (Locked())
                     Keep(mine);
             }
+#if LOUM_NAMES
+            else if (TakeCheck() is { } check)
+            {
+                Run(check); // decision 430: a dev build's, when nothing waits to be searched
+                continue; // its bytes are a check's, not a tick's: never counted as the sim's (decision 188)
+            }
+#endif
             Interlocked.Add(ref _workerBytes, GC.GetAllocatedBytesForCurrentThread() - before);
         }
     }

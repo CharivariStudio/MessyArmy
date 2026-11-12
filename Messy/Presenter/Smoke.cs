@@ -22,6 +22,12 @@ namespace Messy.Presenter;
 /// them; F1 the walker's route. The map objects must stand on the map, one scene each it places (#131), and in a dev
 /// build F2 must hatch every sub-tile their footprints block. Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
 /// what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
+/// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
+/// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
+/// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
+/// tile a walker can't cross nor past the wall; sent across again, it must stand on, its order refused (decision
+/// 425). The map view must show the edited cells' new tiles, and in a dev build F3 must follow: every tile a walker
+/// crosses tinted, as the map now is, and the pieces beyond the wall hatched, or under JPSW still the grid alone.
 /// Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
@@ -141,7 +147,10 @@ public sealed partial class Smoke : Node
                 GD.Print("smoke: refused, no route leads there: trying the next");
                 continue;
             }
-            return Routed(host, map, walk, to) && await Chained() && Arrives(host, map, walk, to);
+            return Routed(host, map, walk, to)
+                && await Chained()
+                && Arrives(host, map, walk, to)
+                && await Sealed(host, units, mapView, camera, walk);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
         return false;
@@ -220,6 +229,161 @@ public sealed partial class Smoke : Node
         }
 #else
         await Drawn();
+#endif
+        return true;
+    }
+
+    // The map edited in play (decision 432), unit 0 standing where it arrived. A band of grass across the map through
+    // its row joins both sides, but for the tiles under a footprint, which stay closed whatever their terrain
+    // (decision 437); a wall of rock top to bottom, 8 tiles or so from it, but for one tile of the band no footprint
+    // stands on or beside, leaves one way across. Sent to a tile of the band 4 columns past the wall, it sets off
+    // through the gap; the gap walled while it walks, it stops before the wall, and an order across is then
+    // refused: it stands on. The map view shows the wall, and F3 follows the edit.
+    private async Task<bool> Sealed(MessySimHost host, UnitsView units, MapView mapView, Camera2D camera, int walk)
+    {
+        const int Still = 20;
+        var (map, positions, data) = (host.Map, host.Positions, BakedContent.Data);
+        var from = positions.Current(0);
+        var (ux, uy) = (from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
+        int top = Math.Max(0, uy - 2),
+            bottom = Math.Min(map.Size, uy + 3);
+        host.Session.Send(SetTerrain.Of(data, Terrains.Grass, 0, top, map.Size, bottom - top));
+        host.StepNow(1);
+        if (Gap(map, walk, ux, top, bottom) is not var (wall, gap, beyond, row))
+        {
+            GD.PrintErr($"smoke: no column near tile ({ux}, {uy}) for a wall with a gap no footprint closes");
+            return false;
+        }
+        var east = wall > ux;
+        if (gap > 0)
+            host.Session.Send(SetTerrain.Of(data, Terrains.Rock, wall, 0, 1, gap));
+        if (gap + 1 < map.Size)
+            host.Session.Send(SetTerrain.Of(data, Terrains.Rock, wall, gap + 1, 1, map.Size - gap - 1));
+        host.StepNow(1);
+        await Drawn();
+        var walled = true;
+        for (var y = 0; y < map.Size; y++)
+            walled &= map.Cost(walk, wall, y) != 0 == (y == gap);
+        if (!walled)
+        {
+            GD.PrintErr($"smoke: the wall at column {wall} isn't closed but for its gap on row {gap}");
+            return false;
+        }
+        if (
+            !mapView.Shows(wall, gap)
+            || !mapView.Shows(wall, 0)
+            || !mapView.Shows(wall, map.Size - 1)
+            || !mapView.Shows(0, uy)
+        )
+        {
+            GD.PrintErr("smoke: the map view doesn't show the edited tiles' terrains");
+            return false;
+        }
+        GD.Print(
+            $"smoke: a wall at column {wall}, its gap on row {gap}; unit 0 sent through it to tile ({beyond}, {row})"
+        );
+        var to = MessyMap.Centre(beyond, row);
+        var point = mapView
+            .Projection.TilesToScreen((to.X + 0.5) / Space.PerTile, (to.Y + 0.5) / Space.PerTile)
+            .ToVector2();
+        if (!View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f) || !Click(units, MouseButton.Right, point))
+            return false;
+        if (!SetsOff(host, from))
+        {
+            GD.PrintErr("smoke: an order through the gap wasn't taken");
+            return false;
+        }
+        host.Session.Send(SetTerrain.Of(data, Terrains.Rock, wall, gap, 1, 1));
+        var (last, stood) = (positions.Current(0), 0);
+        for (var tick = 1; tick <= MostTicks && stood < Still; tick++)
+        {
+            host.StepNow(1);
+            var at = positions.Current(0);
+            var x = at.X / MessyMap.TileSize;
+            if (map.Cost(walk, x, at.Y / MessyMap.TileSize) == 0 || (east ? x >= wall : x <= wall))
+            {
+                GD.PrintErr($"smoke: at {at} after the gap was walled, on a closed tile or past the wall");
+                return false;
+            }
+            stood = at == last ? stood + 1 : 0;
+            last = at;
+        }
+        if (stood < Still)
+        {
+            GD.PrintErr($"smoke: still walking at {last}, {MostTicks} ticks after the gap was walled");
+            return false;
+        }
+        GD.Print($"smoke: the gap walled, it stopped at {last}");
+        if (!View(camera, point, new Vector2(-0.27f, 0.19f), 0.47f) || !Click(units, MouseButton.Right, point))
+            return false;
+        if (SetsOff(host, last))
+        {
+            GD.PrintErr("smoke: an order across the wall was taken, though no route leads there");
+            return false;
+        }
+        GD.Print("smoke: an order across the wall is refused");
+        await Drawn();
+        return Followed(map, walk, GetNode<MosaicView>(Mosaic));
+    }
+
+    // Where the wall goes: a column 8 to 14 tiles from column `ux`, on the side with room for it and 4 columns more,
+    // with a row of the band, `top` to before `bottom`, where its tile and the two beside it are crossed, no
+    // footprint closing the gap or its mouths; and a tile of the band 4 columns past it that's crossed, to send the
+    // unit to. Null when there's none.
+    private static (int Wall, int Gap, int Beyond, int Row)? Gap(MessyMap map, int walk, int ux, int top, int bottom)
+    {
+        const int Reach = 8;
+        const int Further = 6;
+        const int Past = 4;
+        var side = ux + Reach + Further + Past < map.Size ? 1 : -1;
+        for (var away = Reach; away <= Reach + Further; away++)
+        {
+            int wall = ux + (side * away),
+                beyond = wall + (side * Past);
+            if (wall < 1 || beyond < 0 || wall + 1 >= map.Size || beyond >= map.Size)
+                return null;
+            for (var gap = top; gap < bottom; gap++)
+            {
+                var open =
+                    map.Cost(walk, wall - 1, gap) != 0
+                    && map.Cost(walk, wall, gap) != 0
+                    && map.Cost(walk, wall + 1, gap) != 0;
+                for (var row = top; open && row < bottom; row++)
+                {
+                    if (map.Cost(walk, beyond, row) != 0)
+                        return (wall, gap, beyond, row);
+                }
+            }
+        }
+        return null;
+    }
+
+    // F3's view, still shown, follows the edits (decisions 432 and 434): under the Mosaic it tints every tile a walker
+    // crosses on the map as it now is, the wall's none of them, and hatches the pieces the selected unit can't
+    // reach, those beyond the wall among them; under JPSW it still draws the grid alone. A release build has no
+    // such view: nothing to check.
+    private static bool Followed(MessyMap map, int walk, MosaicView mosaic)
+    {
+#if LOUM_NAMES
+        var crossed = 0;
+        for (var y = 0; y < map.Size; y++)
+        {
+            for (var x = 0; x < map.Size; x++)
+                crossed += map.Cost(walk, x, y) != 0 ? 1 : 0;
+        }
+        var drawn = mosaic.Drawn;
+        GD.Print($"smoke: F3 after the edits drew {drawn}, {crossed} tiles a walker crosses");
+        var followed =
+            Search() == "jpsw"
+                ? drawn is { Tinted: 0, Bars: 0, HatchedPieces: 0, GridLines: > 0 }
+                : drawn is { Bars: > 0, HatchedPieces: > 0, GridLines: 0 } && drawn.Tinted == crossed;
+        if (!followed)
+        {
+            GD.PrintErr("smoke: F3 should show the map as the edits left it, the pieces beyond the wall hatched");
+            return false;
+        }
+#else
+        _ = (map, walk, mosaic);
 #endif
         return true;
     }

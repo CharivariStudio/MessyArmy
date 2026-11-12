@@ -140,6 +140,266 @@ public sealed class MosaicTests
         Assert.Equal(other, turns[0]);
     }
 
+    // The centre of the tile at place `tile`, row by row, of `map`.
+    private static MapPoint Centre(PathMap map, int tile) =>
+        new(
+            ((tile % map.Width) * Map.PerTile) + (Map.PerTile / 2),
+            ((tile / map.Width) * Map.PerTile) + (Map.PerTile / 2)
+        );
+
+    // Every route of `map`'s pairs, and whether one leads there, answered alike by `edited` and `anew`, kind `kind`.
+    private static void AnswersAlike(Map edited, Map anew, PathMap map, int kind)
+    {
+        var mine = new MapPoint[256];
+        var theirs = new MapPoint[256];
+        foreach (var (from, goal) in map.Pairs)
+        {
+            MapPoint start = Centre(map, from),
+                end = Centre(map, goal);
+            var count = edited.Route(kind, start, end, mine, out var cost);
+            Assert.Equal((anew.Route(kind, start, end, theirs, out var other), other), (count, cost));
+            Assert.Equal(theirs[..Math.Min(count, theirs.Length)], mine[..Math.Min(count, mine.Length)]);
+            Assert.Equal(anew.Reaches(kind, start, end), edited.Reaches(kind, start, end));
+            var turns = edited.WayOn(kind, start, end, mine.AsSpan(0, PathSearches.MostTurns));
+            Assert.Equal(anew.WayOn(kind, start, end, theirs.AsSpan(0, PathSearches.MostTurns)), turns);
+            Assert.Equal(theirs[..turns], mine[..turns]);
+        }
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void An_edited_map_answers_as_one_made_anew_from_the_edited_costs(Search search)
+    {
+        // Decisions 430, 432 and 433: rectangles of a map of two kinds given other costs, one after another, across
+        // a storage tile's edge among them; after each, every route, way on and reach is what a map made anew from
+        // the costs as they then are gives, and under the Mosaic so are the tables' hash, each storage tile's own
+        // and the costs read back. The second kind crosses what the first doesn't, so each kind's rectangle is its
+        // own.
+        var tiles = Wide.Width * Wide.Height;
+        var costs = new byte[tiles * 2];
+        Wide.Costs.CopyTo(costs, 0);
+        for (var tile = 0; tile < tiles; tile++)
+            costs[tiles + tile] = (byte)(Wide.Costs[tile] == 0 ? 1 : 0);
+        using var edited = New(search, costs, kinds: 2);
+        var random = new Mt19937(11);
+        (int Left, int Top, int Width, int Height)[] drawn =
+        [
+            (60, 30, 9, 9), // across the edge between two storage tiles, and the corner four meet at
+            (0, 0, 1, 1),
+            (Wide.Width - 5, Wide.Height - 3, 5, 3),
+            (20, 70, 30, 2),
+            (100, 10, 3, 40),
+            (60, 30, 9, 9),
+        ];
+
+        foreach (var (left, top, width, height) in drawn)
+        {
+            var patch = new byte[width * height * 2];
+            for (var i = 0; i < patch.Length; i++)
+                patch[i] = (byte)random.Below(4);
+            edited.Edit(left, top, width, height, patch);
+            for (var kind = 0; kind < 2; kind++)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    patch
+                        .AsSpan(((kind * height) + y) * width, width)
+                        .CopyTo(costs.AsSpan((kind * tiles) + ((top + y) * Wide.Width) + left, width));
+                }
+            }
+
+            using var anew = New(search, costs, kinds: 2);
+            AnswersAlike(edited, anew, Wide, 0);
+            AnswersAlike(edited, anew, Wide, 1);
+            Assert.Equal((anew.TablesHash(0), anew.TablesHash(1)), (edited.TablesHash(0), edited.TablesHash(1)));
+            if (edited is not Mosaic mosaic || anew is not Mosaic fresh)
+                continue;
+            Assert.Equal(fresh.StorageHashes(0), mosaic.StorageHashes(0));
+            Assert.Equal(fresh.StorageHashes(1), mosaic.StorageHashes(1));
+            Assert.Equal(costs, mosaic.Costs());
+        }
+    }
+
+    [Fact]
+    public void After_each_of_many_edits_a_mosaics_tables_hash_as_one_made_anew_tile_by_tile()
+    {
+        // Decision 430, the many: the native tests compare a few edits table by table (mosaic_tests.cpp), held to
+        // a minute in the debug build; here forty rectangles drawn on a map of three storage tiles by two, one in
+        // two against or across a storage tile's edge, then each of the four tiles round each of the two corners
+        // where four storage tiles meet, shut, made dear and put back. After each, the tables' hash and every
+        // storage tile's own, worked out again from its tables, are those of a mosaic made anew from the costs.
+        var costs = (byte[])Wide.Costs.Clone();
+        using var edited = new Mosaic(Wide.Width, Wide.Height, 1, costs);
+        var random = new Mt19937(23);
+        var rebuilt = 0;
+        void Edit(int left, int top, int width, int height, Func<byte> cost)
+        {
+            var patch = new byte[width * height];
+            for (var i = 0; i < patch.Length; i++)
+                patch[i] = cost();
+            edited.Edit(left, top, width, height, patch);
+            rebuilt += edited.Rebuilt(0).Tiles;
+            for (var y = 0; y < height; y++)
+                patch.AsSpan(y * width, width).CopyTo(costs.AsSpan(((top + y) * Wide.Width) + left, width));
+            using var anew = new Mosaic(Wide.Width, Wide.Height, 1, costs);
+            Assert.Equal(anew.TablesHash(0), edited.TablesHash(0));
+            Assert.Equal(anew.StorageHashes(0), edited.StorageHashes(0));
+        }
+        // Where a rectangle `length` long starts along an axis `side` long: anywhere, or against or across an edge.
+        int Start(int length, int side, bool atAnEdge)
+        {
+            if (!atAnEdge)
+                return random.Below(side - length + 1);
+            var edge = (random.Below(side / Mosaic.StorageSide) + 1) * Mosaic.StorageSide;
+            return Math.Clamp(edge - random.Below(length + 1), 0, side - length);
+        }
+
+        for (var edit = 0; edit < 40; edit++)
+        {
+            int width = random.Below(12) + 1,
+                height = random.Below(12) + 1;
+            var one = (byte)random.Below(4);
+            var each = random.Below(2) == 0;
+            Edit(
+                Start(width, Wide.Width, edit % 2 == 1),
+                Start(height, Wide.Height, edit % 4 == 1),
+                width,
+                height,
+                () => each ? (byte)random.Below(4) : one
+            );
+        }
+        foreach (var cornerX in new[] { Mosaic.StorageSide, 2 * Mosaic.StorageSide })
+        {
+            for (var tile = 0; tile < 4; tile++)
+            {
+                foreach (var cost in new byte[] { 0, 2, 1 })
+                    Edit(cornerX - 1 + (tile % 2), Mosaic.StorageSide - 1 + (tile / 2), 1, 1, () => cost);
+            }
+        }
+
+        Assert.True(rebuilt >= 64, $"{rebuilt} storage tiles rebuilt by 64 edits."); // and the edits did rebuild
+    }
+
+    private static Map New(Search search, byte[] costs, int kinds) =>
+        search == Search.Mosaic
+            ? new Mosaic(Wide.Width, Wide.Height, kinds, costs)
+            : new GridMap(Wide.Width, Wide.Height, kinds, costs);
+
+    [Fact]
+    public void A_mosaic_says_what_its_last_edit_rebuilt_and_an_edit_to_the_costs_it_has_rebuilds_nothing()
+    {
+        // Decision 432: one tile well inside a storage tile and a piece rebuilds that storage tile; the same cost
+        // again, none; a block across the corner four storage tiles meet at, the four at least.
+        var costs = new byte[150 * 150];
+        Array.Fill(costs, (byte)1);
+        using var mosaic = new Mosaic(150, 150, 1, costs);
+        Assert.Equal((0, TimeSpan.Zero, TimeSpan.Zero), mosaic.Rebuilt(0));
+        Assert.Equal(9, mosaic.StorageHashes(0).Length); // three storage tiles a side
+        var before = mosaic.TablesHash(0);
+
+        mosaic.Edit(20, 20, 1, 1, [0]);
+        var (tiles, tilesTook, wholeTook) = mosaic.Rebuilt(0);
+        Assert.Equal(1, tiles);
+        Assert.True(tilesTook > TimeSpan.Zero && wholeTook > TimeSpan.Zero, $"{tilesTook}, {wholeTook}");
+        Assert.NotEqual(before, mosaic.TablesHash(0));
+
+        mosaic.Edit(20, 20, 1, 1, [0]);
+        Assert.Equal((0, TimeSpan.Zero, TimeSpan.Zero), mosaic.Rebuilt(0));
+
+        mosaic.Edit(62, 62, 4, 4, new byte[16]);
+        Assert.True(mosaic.Rebuilt(0).Tiles >= 4, $"{mosaic.Rebuilt(0).Tiles} storage tiles rebuilt.");
+
+        mosaic.Edit(20, 20, 1, 1, [1]);
+        var open = new byte[16];
+        Array.Fill(open, (byte)1);
+        mosaic.Edit(62, 62, 4, 4, open);
+        Assert.Equal(before, mosaic.TablesHash(0)); // as it began: the hash it began with
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void An_edit_of_a_rectangle_off_the_map_or_with_other_costs_than_one_a_tile_and_kind_is_refused(
+        Search search
+    )
+    {
+        using var map = New(search, Wide);
+        var hash = map.TablesHash(0);
+        var patch = new byte[6];
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(-1, 0, 3, 2, patch));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, -1, 3, 2, patch));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, 0, 0, 2, []));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, 0, 3, 0, []));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(Wide.Width - 2, 0, 3, 2, patch));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, Wide.Height - 1, 3, 2, patch));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, 0, int.MaxValue, 1, patch));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, 0, 3, 2, new byte[5]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => map.Edit(0, 0, 3, 2, new byte[12])); // two kinds' worth for one
+        Assert.Equal(hash, map.TablesHash(0));
+        map.Edit(Wide.Width - 3, Wide.Height - 2, 3, 2, patch); // against the map's last corner: whole on it
+    }
+
+    [Fact]
+    public void A_mosaic_edited_while_more_threads_search_it_than_it_has_searches_answers_each_on_the_map_before_or_after()
+    {
+        // The header's promise (decision 432): an edit waits for the searches running and none starts until it's
+        // done, so a search reads the tables before the edit or after it, never between. Eight threads on two
+        // states search the pairs while this one walls a strip of the map and opens it again, two hundred times:
+        // each answer is the route of the map open or of the map walled, to the unit. Under the sanitizers, a table
+        // rebuilt under a search would show.
+        var map = PathMaps.Regions(96, 96, [0, 1, 1, 2], rounds: 1, seed: 21, pairs: 300);
+        const int Left = 10,
+            Top = 60,
+            Width = 70;
+        var open = map.Costs.AsSpan((Top * map.Width) + Left, Width).ToArray();
+        var walled = new byte[Width];
+        using var mosaic = new Mosaic(map.Width, map.Height, 1, map.Costs, searches: 2);
+        long Asked(int pair) =>
+            mosaic.Route(0, Centre(map, map.Pairs[pair].From), Centre(map, map.Pairs[pair].Goal), [], out var cost)
+            + cost;
+        long[] before = ValueEnumerable.Range(0, map.Pairs.Length).Select(Asked).ToArray();
+        mosaic.Edit(Left, Top, Width, 1, walled);
+        long[] after = ValueEnumerable.Range(0, map.Pairs.Length).Select(Asked).ToArray();
+        mosaic.Edit(Left, Top, Width, 1, open);
+        Assert.NotEqual(before, after); // the wall does change routes
+        var searched = 0;
+        var wrong = 0;
+        var done = false;
+        using var start = new Barrier(9);
+        var threads = new Thread[8];
+        for (var t = 0; t < threads.Length; t++)
+        {
+            var mine = t;
+            threads[t] = new Thread(() =>
+            {
+                start.SignalAndWait();
+                while (!Volatile.Read(ref done))
+                {
+                    for (var i = mine; i < map.Pairs.Length; i += 8)
+                    {
+                        var found = Asked(i);
+                        Interlocked.Increment(ref found == before[i] || found == after[i] ? ref searched : ref wrong);
+                    }
+                }
+            });
+        }
+        foreach (var thread in threads)
+            thread.Start();
+        start.SignalAndWait();
+
+        for (var edit = 0; edit < 200; edit++)
+            mosaic.Edit(Left, Top, Width, 1, edit % 2 == 0 ? walled : open);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref searched) > 200, TimeSpan.FromSeconds(60)));
+        Volatile.Write(ref done, true);
+        foreach (var thread in threads)
+            thread.Join();
+
+        Assert.Equal(0, wrong);
+        Assert.Equal(before, ValueEnumerable.Range(0, map.Pairs.Length).Select(Asked).ToArray()); // open again
+    }
+
     [Fact]
     public void A_map_holds_each_kind_of_movement_its_own_routes()
     {
@@ -282,7 +542,13 @@ public sealed class MosaicTests
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.TablesHash(0)));
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Pieces(0, new int[2], new byte[2])));
         Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Portals(0)));
+        Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Edit(0, 0, 1, 1, [0])));
+        Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Rebuilt(0)));
+        Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.StorageHashes(0)));
+        Assert.Equal(LoumStatus.BadMosaic, PathGridTests.StatusOf(() => mosaic.Costs()));
         using var live = new Mosaic(2, 1, 1, [1, 1]);
+        Assert.Throws<ArgumentOutOfRangeException>(() => live.Rebuilt(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => live.StorageHashes(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => live.Pieces(0, new int[3], new byte[2]));
         Assert.Throws<ArgumentOutOfRangeException>(() => live.Pieces(0, new int[2], new byte[1]));
         Assert.Throws<ArgumentOutOfRangeException>(() => live.Pieces(1, new int[2], new byte[2]));
@@ -537,6 +803,68 @@ public sealed unsafe class MosaicRawTests
     }
 
     [Fact]
+    public void An_edit_and_what_reads_it_refuse_null_pointers_any_footprints_a_rectangle_off_the_map_and_a_wrong_length()
+    {
+        ulong mosaic = 0;
+        var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, &mosaic));
+        var footprints = stackalloc ushort[6];
+        var read = stackalloc byte[6];
+        var hashes = stackalloc ulong[1];
+        int count = -5,
+            tiles = -5;
+        long took = -5;
+        ulong before = 0,
+            after = 0;
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_tables_hash(mosaic, 0, &before));
+
+        LoumStatus[] statuses =
+        [
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, null, 6, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, footprints), // none is read before m5b
+            RawNative.loum_mosaic_edit(mosaic, -1, 0, 3, 2, costs, 6, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, -1, 3, 2, costs, 6, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 0, 2, costs, 0, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 0, costs, 0, null),
+            RawNative.loum_mosaic_edit(mosaic, 1, 0, 3, 2, costs, 6, null), // a column past the map's last
+            RawNative.loum_mosaic_edit(mosaic, 0, 1, 3, 2, costs, 6, null),
+            RawNative.loum_mosaic_edit(mosaic, int.MaxValue, 0, int.MaxValue, 1, costs, int.MaxValue, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 5, null),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, -6, null),
+            RawNative.loum_mosaic_rebuilt(mosaic, 1, &tiles, &took, &took),
+            RawNative.loum_mosaic_rebuilt(mosaic, -1, &tiles, &took, &took),
+            RawNative.loum_mosaic_rebuilt(mosaic, 0, null, &took, &took),
+            RawNative.loum_mosaic_rebuilt(mosaic, 0, &tiles, null, &took),
+            RawNative.loum_mosaic_rebuilt(mosaic, 0, &tiles, &took, null),
+            RawNative.loum_mosaic_storage_hashes(mosaic, 1, hashes, 1, &count),
+            RawNative.loum_mosaic_storage_hashes(mosaic, 0, null, 1, &count),
+            RawNative.loum_mosaic_storage_hashes(mosaic, 0, hashes, -1, &count),
+            RawNative.loum_mosaic_storage_hashes(mosaic, 0, hashes, 1, null),
+            RawNative.loum_mosaic_costs(mosaic, 1, read, 6),
+            RawNative.loum_mosaic_costs(mosaic, 0, null, 6),
+            RawNative.loum_mosaic_costs(mosaic, 0, read, 5),
+            RawNative.loum_mosaic_costs(mosaic, 0, read, 7),
+        ];
+
+        Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
+        Assert.Equal((-5, -5, -5L), (count, tiles, took));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_tables_hash(mosaic, 0, &after));
+        Assert.Equal(before, after); // a refused edit changes nothing
+        // And answered: an edit of the whole map, its costs read back, its one storage tile's hash.
+        costs[4] = 0;
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, null));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_rebuilt(mosaic, 0, &tiles, &took, &took));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_costs(mosaic, 0, read, 6));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_storage_hashes(mosaic, 0, null, 0, &count));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_storage_hashes(mosaic, 0, hashes, 1, &count));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_tables_hash(mosaic, 0, &after));
+        Assert.Equal((1, 1, (byte)0, (byte)1), (tiles, count, read[4], read[5]));
+        Assert.NotEqual(before, after);
+        Assert.NotEqual(0UL, hashes[0]);
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
+    }
+
+    [Fact]
     public void A_handle_never_made_or_freed_is_no_mosaic()
     {
         ulong mosaic = 0;
@@ -560,6 +888,10 @@ public sealed unsafe class MosaicRawTests
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_tables_hash(handle, 0, &hash));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_pieces(handle, 0, null, null, 0));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_portals(handle, 0, null, 0, &count));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_edit(handle, 0, 0, 1, 1, costs, 1, null));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_rebuilt(handle, 0, &count, &cost, &cost));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_storage_hashes(handle, 0, &hash, 1, &count));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_costs(handle, 0, costs, 1));
             // A mosaic that isn't one is said before its arguments are looked at.
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_way_on(handle, 0, 0, 0, 0, 0, null, 0, null));
         }

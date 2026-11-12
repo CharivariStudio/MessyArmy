@@ -37,6 +37,41 @@ internal static partial class Native
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
 
+    /// <summary>
+    /// The tiles of the rectangle <paramref name="width"/> by <paramref name="height"/> from tile
+    /// (<paramref name="left"/>, <paramref name="top"/>) given <paramref name="costs"/>, a kind's rectangle after
+    /// another's, each row by row (decision 432). No footprints yet (m5b): none is passed.
+    /// </summary>
+    internal static LoumStatus MosaicEdit(
+        ulong mosaic,
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs
+    ) => loum_mosaic_edit(mosaic, left, top, width, height, costs, costs.Length, default);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_edit(
+        ulong mosaic,
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        long length,
+        ReadOnlySpan<ushort> footprints
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_rebuilt(
+        ulong mosaic,
+        int kind,
+        out int tiles,
+        out long tilesNs,
+        out long wholeNs
+    );
+
     /// <summary>The way on between two points, in milli-tiles: as many turns as <paramref name="turns"/> holds, two numbers each.</summary>
     internal static LoumStatus MosaicWayOn(
         ulong mosaic,
@@ -102,6 +137,26 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_tables_hash(ulong mosaic, int kind, out ulong hash);
+
+    /// <summary>Each storage tile's own hash, in tile order: as many as <paramref name="hashes"/> holds, and how many there are.</summary>
+    internal static LoumStatus MosaicStorageHashes(ulong mosaic, int kind, Span<ulong> hashes, out int count) =>
+        loum_mosaic_storage_hashes(mosaic, kind, hashes, hashes.Length, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_storage_hashes(
+        ulong mosaic,
+        int kind,
+        Span<ulong> hashes,
+        int capacity,
+        out int count
+    );
+
+    /// <summary>A kind's costs, row by row, as the mosaic holds them: <paramref name="costs"/> one a tile.</summary>
+    internal static LoumStatus MosaicCosts(ulong mosaic, int kind, Span<byte> costs) =>
+        loum_mosaic_costs(mosaic, kind, costs, costs.Length);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_costs(ulong mosaic, int kind, Span<byte> costs, long length);
 
     /// <summary>Each tile's piece and its region's cost, row by row: both spans one a tile.</summary>
     internal static LoumStatus MosaicPieces(ulong mosaic, int kind, Span<int> pieces, Span<byte> costs) =>

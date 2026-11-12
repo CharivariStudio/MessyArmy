@@ -21,6 +21,7 @@ public sealed class MessyTerrains
     private readonly string[] _moves;
     private readonly byte[] _costs; // a kind's row after another's: kind × Count + terrain; 0 where it can't cross
     private readonly bool[] _used;
+    private readonly Ref<TerrainEntry>[] _refs; // each terrain as a command names it; none for a test's own
 
     /// <summary>
     /// Terrains with what each costs to cross, by kind of movement, and the kinds units move by: a test's exact
@@ -54,6 +55,7 @@ public sealed class MessyTerrains
             }
         }
         _used = [.. _moves.AsValueEnumerable().Select(kind => Array.IndexOf(used, kind) >= 0)];
+        _refs = new Ref<TerrainEntry>[_keys.Length];
     }
 
     /// <summary>
@@ -96,7 +98,10 @@ public sealed class MessyTerrains
             if (unit.Traits.TryGet<MobileData>(out var mobile))
                 used.Add(mobile.Moves ?? Walk);
         }
-        return new MessyTerrains(terrains, [.. used]);
+        var made = new MessyTerrains(terrains, [.. used]);
+        for (var i = 0; i < ids.Length; i++)
+            made._refs[i] = ids[i].AsRef;
+        return made;
     }
 
     /// <summary>How many terrains there are.</summary>
@@ -121,6 +126,12 @@ public sealed class MessyTerrains
         ArgumentNullException.ThrowIfNull(terrain);
         return Place(terrain.Key);
     }
+
+    /// <summary>
+    /// The place of the terrain a value points at (decision 394), as a command names one (<see cref="SetTerrain"/>);
+    /// -1 when it points at nothing, at an entry of other data, or the terrains are a test's own table.
+    /// </summary>
+    internal int Place(Ref<TerrainEntry> terrain) => terrain.IsNone ? -1 : Array.IndexOf(_refs, terrain);
 
     /// <summary>The place of the kind of movement named <paramref name="moves"/>; -1 when no terrain lists it.</summary>
     public int Kind(string moves) => Array.IndexOf(_moves, moves);

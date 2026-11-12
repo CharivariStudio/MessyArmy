@@ -5,10 +5,17 @@ namespace Messy.Game;
 
 /// <summary>
 /// The map (decisions 412 and 425): a square of tiles, each holding its terrain by its place in the data's
-/// <c>terrains:</c> (<see cref="Terrains"/>), built with the sim and read-only for now. Tile <c>(x, y)</c> is Godot's
-/// <c>TileMapLayer</c> cell <c>(x, y)</c>, and a point in milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space
-/// and the map"). A presenter reads it from what <see cref="MessySystems.Add(Loum.Core.Sim, Loum.Authoring.GameData)"/>
-/// returns, the same map the sim walks on. No save holds it: it comes again from the seed (#85 is the terrain in a save).
+/// <c>terrains:</c> (<see cref="Terrains"/>), built with the sim, and changed in play by <see cref="SetTerrain"/>
+/// alone (decision 432). Tile <c>(x, y)</c> is Godot's <c>TileMapLayer</c> cell <c>(x, y)</c>, and a point in
+/// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter reads it from what
+/// <see cref="MessySystems.Add(Loum.Core.Sim, Loum.Authoring.GameData)"/> returns, the same map the sim walks on,
+/// and draws its tiles again when <see cref="Edits"/> says some changed. No save holds it yet: it comes again from
+/// the seed, so until a save holds the grid (decision 438, its own step) a save taken after an edit doesn't load
+/// back as it was. On the same build and data a load is refused under the Mosaic when the edit changed what a tile
+/// costs a kind in use, the tables' hash not the unedited map's (decision 428), a dev load saying so and carrying
+/// on; but an edit between two terrains no kind crosses, water to rock, leaves the hash as it was, and such a save
+/// loads onto the unedited map with no word, as every save does under JPSW, which hashes nothing, and a save of
+/// another build or other data, loaded by name with no hash compared.
 /// </summary>
 /// <remarks>
 /// The map objects placed on it, trunks and boulders, block the sub-tiles their footprints mask (decision 437); until
@@ -34,6 +41,7 @@ public sealed class MessyMap
 
     private readonly byte[] _tiles; // row by row: tile (x, y) at y * Size + x, each a terrain's place
     private readonly bool[] _crossable; // by kind of movement: whether it crosses some tile of the map (#108)
+    private readonly long[] _counts; // by terrain: how many tiles without a mask are of it, kept as tiles change
     private readonly PlacedObject[] _placed; // row by row, then by object
     private readonly int[] _maskedTiles; // decision 437: the tiles a footprint masks, sorted, each once
     private readonly ushort[] _masks; // each one's mask, beside it
@@ -60,12 +68,8 @@ public sealed class MessyMap
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, MaxSize);
         ArgumentNullException.ThrowIfNull(tiles);
         ArgumentOutOfRangeException.ThrowIfNotEqual(tiles.LongLength, (long)size * size, nameof(tiles));
-        var present = new bool[terrains.Count]; // which terrains the map has a tile of
         foreach (var tile in tiles)
-        {
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(tile, terrains.Count, nameof(tiles));
-            present[tile] = true;
-        }
         ArgumentNullException.ThrowIfNull(objects);
         ArgumentNullException.ThrowIfNull(placed);
         Terrains = terrains;
@@ -78,18 +82,25 @@ public sealed class MessyMap
         _masked = new ulong[(tiles.LongLength + 63) / 64];
         foreach (var tile in _maskedTiles)
             _masked[tile >> 6] |= 1UL << tile;
-        Array.Clear(present);
+        _counts = new long[terrains.Count];
         for (var i = 0; i < tiles.Length; i++)
         {
             if (!Masked(i))
-                present[tiles[i]] = true; // a terrain only under masks is crossed nowhere
+                _counts[tiles[i]]++; // a terrain only under masks is crossed nowhere
         }
-        // Once, here: an order for a kind that crosses nothing is refused without a search of the whole map (#108).
         _crossable = new bool[terrains.Moves.Count];
+        Count();
+    }
+
+    // Which kinds of movement cross some tile, from how many tiles without a mask each terrain has: here and after
+    // each edit, so an order for a kind that crosses nothing is refused without a search of the whole map (#108).
+    private void Count()
+    {
         for (var moves = 0; moves < _crossable.Length; moves++)
         {
-            for (var terrain = 0; terrain < present.Length; terrain++)
-                _crossable[moves] |= present[terrain] && terrains.Cost(moves, terrain) != 0;
+            _crossable[moves] = false;
+            for (var terrain = 0; terrain < _counts.Length; terrain++)
+                _crossable[moves] |= _counts[terrain] > 0 && Terrains.Cost(moves, terrain) != 0;
         }
     }
 
@@ -159,6 +170,72 @@ public sealed class MessyMap
         if (!Masked(tile))
             return 0;
         return _masks[Array.BinarySearch(_maskedTiles, tile)];
+    }
+
+    /// <summary>
+    /// How many edits changed the map so far (decision 432): a presenter that drew the tiles draws them again when
+    /// this isn't what it was.
+    /// </summary>
+    public long Edits { get; private set; }
+
+    /// <summary>
+    /// True when the rectangle <paramref name="width"/> by <paramref name="height"/> whose first tile is
+    /// (<paramref name="left"/>, <paramref name="top"/>) has a tile and is whole on the map.
+    /// </summary>
+    internal bool Holds(int left, int top, int width, int height) =>
+        left >= 0 && top >= 0 && width >= 1 && height >= 1 && width <= Size - left && height <= Size - top;
+
+    /// <summary>
+    /// True when a unit moving by the kind at place <paramref name="moves"/> walks the straight line from
+    /// <paramref name="from"/> to <paramref name="to"/>: both points of the map, every tile on the way one its kind
+    /// crosses, through no corner of one it can't, the walk's own rule. What <c>run</c>'s watcher tells a walker's
+    /// way cut by, after an edit: Messy.Cli's alone, which sees it through <c>InternalsVisibleTo</c>.
+    /// </summary>
+    internal bool Open(int moves, Position from, Position to) => Walking.Straight(this, moves, from, to, out _);
+
+    /// <summary>
+    /// The tiles of a rectangle whole on the map given the terrain at place <paramref name="terrain"/>, one of
+    /// <see cref="Terrains"/> (<see cref="SetTerrain"/>, decision 432): true when a tile changed. A tile keeps the
+    /// mask of the footprints on it (decision 437), under which it's crossed by nothing whatever its terrain. The
+    /// walk's alone, which edits its routes with it.
+    /// </summary>
+    internal bool Set(int left, int top, int width, int height, byte terrain)
+    {
+        var changed = false;
+        for (var y = top; y < top + height; y++)
+        {
+            for (var tile = (y * Size) + left; tile < (y * Size) + left + width; tile++)
+            {
+                if (_tiles[tile] == terrain)
+                    continue;
+                if (!Masked(tile))
+                {
+                    _counts[_tiles[tile]]--;
+                    _counts[terrain]++;
+                }
+                _tiles[tile] = terrain;
+                changed = true;
+            }
+        }
+        if (!changed)
+            return false;
+        Count();
+        Edits++;
+        return true;
+    }
+
+    /// <summary>
+    /// What crossing each tile of a rectangle whole on the map costs the kind at place <paramref name="moves"/>, row
+    /// by row, into <paramref name="costs"/>, one a tile: 0 for a tile it can't cross, one under a mask among them,
+    /// as <see cref="Costs()"/> gives the whole map's. What an edit hands the map's routes (decision 432).
+    /// </summary>
+    internal void CostsInto(int moves, int left, int top, int width, int height, Span<byte> costs)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+                costs[(y * width) + x] = (byte)TileCost(moves, ((top + y) * Size) + left + x);
+        }
     }
 
     /// <summary>
@@ -405,6 +482,35 @@ public sealed class MessyMap
         return first == long.MaxValue ? []
             : second == long.MaxValue ? [Centre(TileOfKey(first))]
             : [Centre(TileOfKey(first)), Centre(TileOfKey(second))];
+    }
+
+    /// <summary>
+    /// True when <see cref="SpawnPlaces"/> may no longer be <paramref name="places"/>, which they were before the
+    /// tiles of a rectangle whole on the map changed: one of them is in it, or a tile of it any unit can stand on is
+    /// nearer the centre than the further of them, or there were fewer than two. So an edit away from the centre
+    /// costs no pass over the map.
+    /// </summary>
+    internal bool SpawnPlacesChanged(ReadOnlySpan<Position> places, int left, int top, int width, int height)
+    {
+        var furthest = long.MinValue;
+        foreach (var place in places)
+        {
+            int x = place.X / TileSize,
+                y = place.Y / TileSize;
+            if (x >= left && x < left + width && y >= top && y < top + height)
+                return true;
+            furthest = Math.Max(furthest, StartKey((y * Size) + x));
+        }
+        for (var y = top; y < top + height; y++)
+        {
+            for (var x = left; x < left + width; x++)
+            {
+                var tile = (y * Size) + x;
+                if (AnyoneStands(tile) && (places.Length < 2 || StartKey(tile) < furthest))
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The centre point of tile <c>(x, y)</c>, in milli-tiles.</summary>

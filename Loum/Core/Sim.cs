@@ -636,6 +636,10 @@ public sealed partial class Sim : IDisposable
             _systems = [.. _systems, system];
             _maps.AddRange(setup.Maps);
             _searches ??= setup.Searches;
+#if LOUM_NAMES
+            if (_checkMapEdits)
+                _searches?.CheckEdits(); // decision 430: asked for before the system that searches was added
+#endif
 #if LOUM_PROFILE
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
             _gameZones = [.. _gameZones, .. Tracy.Zones([system])];

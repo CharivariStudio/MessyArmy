@@ -67,5 +67,13 @@ if (args is ["routes", var search])
 {
     return Loum.Benchmarks.RoutesReport.Run(Enum.Parse<Loum.Core.Search>(search, ignoreCase: true), Console.Out);
 }
+if (args is ["edits", var editsSearch, var editsSide])
+{
+    return Loum.Benchmarks.EditsReport.Run(
+        Enum.Parse<Loum.Core.Search>(editsSearch, ignoreCase: true),
+        int.Parse(editsSide, System.Globalization.CultureInfo.InvariantCulture),
+        Console.Out
+    );
+}
 BenchmarkSwitcher.FromAssembly(typeof(Loum.Benchmarks.Units).Assembly).Run(args);
 return 0;

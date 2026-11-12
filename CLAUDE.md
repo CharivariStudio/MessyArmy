@@ -65,7 +65,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`
   (`'*Tick*'` for some, `'*Routes*'` for the Mosaic against JPSW on a 512 by 512 map; add `--job short` for a
-  quick run). Cache misses, Linux:
+  quick run). What an edit of the map costs (decision 432), a table's rows, each in its own process: `dotnet run -c
+  Release --project Loum/Tools/Loum.Benchmarks -- edits mosaic 512` (then `2048`, the same generator's map, and
+  `-- edits jpsw 512`): a wall of 20 tiles sealing a corridor and one tile shut in the middle of a piece, each and
+  its undoing, with the storage tiles rebuilt, what their tables took and what's rebuilt whole took. Cache misses, Linux:
   `perf stat -e cache-misses,cache-references,instructions,cycles` before that command. Where
   native memory goes (Flecs, our C++, the .NET runtime), Linux: `heaptrack` (a distribution
   package: `sudo pacman -S heaptrack`, `sudo apt install heaptrack heaptrack-gui`) on a benchmark
@@ -91,7 +94,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422 and 433:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432 and 433:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -116,9 +119,24 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
   then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that
   tile's cost, decision 420's note);
+  `--edit`, a rectangle of tiles, its first tile then its width and height, turned to that terrain by a `SetTerrain`
+  sent before tick `--at` (the first by default; an `--at` goes with the `--move` or `--edit` it follows), the map's
+  routes edited with its tiles (decisions 430 and 432): the edit said the tick it runs, or its rejection, then each
+  walker `rerouted` where its way to its waypoint is cut and it asks on, and each `stopped` for want of a route; each
+  unit on a tile the edit closed to it `moved from` it to the nearest place it crosses, or that `stays at` it where
+  its kind crosses no tile left (decision 442); an
+  order no route answers any more is rejected `Unreachable` the tick it runs; a walker whose later legs alone change
+  takes another way on and nothing is said, no route being kept; no save holds the map until decision 438's step, so a save
+  taken after an edit doesn't load back as it was (on the same build and data, refused `MapTablesMismatch` under the
+  Mosaic when the edit changed a cost of a kind in use, `--dev` loading it onto the unedited map with a warning; an
+  edit between terrains nothing crosses, water to rock, changes no hash and loads onto the unedited map with no word,
+  as every such save does under JPSW and for another build or other data);
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
-  split (a run whose passes then never split fails); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
+  split (a run whose passes then never split fails), and every one of them a `--move` and an `--edit` across its way,
+  so the builds are compared through an edit of the map too (decision 432), one Debug run with `--path-workers 3`
+  among them, and one under `--search jpsw` compared apart, Linux's against Windows' (its checksums aren't the
+  Mosaic's); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
   such files, a folder's `.txt` ones among them, and fails naming two that differ and the first tick they part at, as CI
   does with its builds' (decision 384);
   `--explorer`, dev builds only, serves the Flecs Explorer read-only on 127.0.0.1 (decisions 261
@@ -129,7 +147,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the run ticks at the data's speed and keeps serving after its last tick until Ctrl+C;
   `--load a.sav` across a data edit loads tolerantly, what it matched by name printed a line a note, and `--dev`, dev
   builds only, loads as a hot reload does (decision 396): a unit whose template is gone is dropped, with a warning naming
-  the template and how many, where a plain load refuses the save;
+  the template and how many, where a plain load refuses the save; and `--dev`, with a save or with `--edit`, has each
+  edit of the map checked against a fresh build of its routes on a path worker (decision 430), a difference printed as
+  a warning naming the tick, the kind and the storage tile, as `--watch` does too;
   `--watch`, dev builds only (decision 422), paces the run at the data's speed and reloads the sim from the data folder
   whenever a file in it changes, once the writes settle, printing the report; a data error or a refusal keeps the old sim
   and says why; with `--explorer`, the new sim serves on the same port. Every
@@ -173,7 +193,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Messy/Presenter/Art/Tiles/Terrain.tres` (isometric, Diamond Down, 256×128 tiles: the tile size
   is set there and nowhere else); `TerrainTiles` in `MapView.cs` is the one table from a terrain's
   key to its tile: grass and dirt the first tile of the user's sheets, water and rock flat
-  diamonds until their art comes. Trees and boulders the sim placed (#131, decision 437) are each
+  diamonds until their art comes. A `SetTerrain` command edits the map in play (decision 432): the map view
+  draws the changed cells again, and the debug overlays follow (`MessyMap.Edits`). Trees and boulders the sim
+  placed (#131, decision 437) are each
   their scene, by key (`ObjectsView.cs`, `Art/Objects/`), flat diamonds on the sub-tiles their
   footprint blocks until their art comes, Y-sorted with the units. Each unit is a disc of its faction's look color, Y-sorted by its
   foot, with a marker of the way it faces (one of 8); left click selects the unit whose disc is
@@ -196,7 +218,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
-  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there and exits 0, or 1 saying what failed
+  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, then edits the map (a wall with one
+  gap, the unit sent through it, the gap walled as it walks: it must stop before the wall, an order
+  across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
   `godot-mono --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.

@@ -1,7 +1,9 @@
 // loum_mosaic.h: mosaics as checked handles, and the searches on them (decisions 415 and 429). The tables and the
 // search are mosaic.cpp's; here are the handles, the argument checks and the locks, as path.cpp has them for a
 // path grid: a mosaic is reached through a table whose lock only the look-up takes, and is held for the length of
-// each call, so a free on another thread can't take it away under a search.
+// each call, so a free on another thread can't take it away under a search. And an edit's turn (decision 432): it
+// holds the mosaic's own lock from the moment no search runs until its tables are rebuilt, so none reads them
+// meanwhile, whoever calls.
 
 #include <algorithm>
 #include <condition_variable>
@@ -27,7 +29,10 @@ namespace {
 
 // A mosaic and the searches' worth of state that go with it (decision 415): a search writes one of them, so each
 // takes one that's free for its length, and as many searches of one mosaic run at once as it has. The tables are
-// only read. Which state a search runs on changes nothing it gives (mosaic.hpp).
+// only read, but by an edit, which waits until every state is free and keeps the lock the states are taken under
+// until it's done: a search holds a state for as long as it reads the tables, and whatever else reads them
+// (`read`) holds that lock, so nothing reads tables being rebuilt. Which state a search runs on changes nothing it
+// gives (mosaic.hpp).
 class Held {
 public:
     // `searches` is at least 1: checked by the caller. Throws std::bad_alloc: only made inside `boundary`.
@@ -40,17 +45,41 @@ public:
         }
     }
 
-    // True for `kind`, a kind's place, when the mosaic has it.
+    // True for `kind`, a kind's place, when the mosaic has it. No lock: an edit changes neither the kinds nor the
+    // map's sides.
     [[nodiscard]] auto has(std::int32_t kind) const noexcept -> bool {
         return kind >= 0 && static_cast<std::size_t>(kind) < tables_.kinds();
     }
+    [[nodiscard]] auto width() const noexcept -> std::int32_t { return tables_.width(); }
+    [[nodiscard]] auto height() const noexcept -> std::int32_t { return tables_.height(); }
+    [[nodiscard]] auto kinds() const noexcept -> std::size_t { return tables_.kinds(); }
+    // True when `point` is on the map.
+    [[nodiscard]] auto holds(Point point) const noexcept -> bool {
+        return point.across >= 0 && point.down >= 0 && point.across / LOUM_MOSAIC_MILLI < tables_.width() &&
+               point.down / LOUM_MOSAIC_MILLI < tables_.height();
+    }
 
-    // Runs `use` on the hierarchy of `kind`, which the mosaic has: for what only reads the tables. O2 and O3:
-    // lent for the length of the call.
+    // Runs `use` on the hierarchy of `kind`, which the mosaic has: for what only reads the tables, and not for
+    // long. Under the lock, so no edit rebuilds them meanwhile. O2 and O3: lent for the length of the call. Only
+    // called inside `boundary`: the lock, when it fails, throws.
     template <class Use>
         requires std::is_nothrow_invocable_r_v<Status, Use, const Hierarchy&>
-    [[nodiscard]] auto read(std::int32_t kind, Use&& use) const noexcept -> Status {
+    [[nodiscard]] auto read(std::int32_t kind, Use&& use) -> Status {
+        const std::scoped_lock reading{lock_};
         return tables_.with(static_cast<std::size_t>(kind), std::forward<Use>(use));   // I2: `has` said so
+    }
+
+    // `Mosaic::edit`, once no search runs, and with none starting before it's done (decision 432). Each state is
+    // then made to fit the tables, with nothing remembered. Throws std::bad_alloc, the mosaic then spoiled: only
+    // called inside `boundary`. The searches it held back are woken on every path.
+    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void {
+        try {
+            turn(first, columns, rows, costs);
+        } catch (...) {
+            freed_.notify_all();
+            throw;
+        }
+        freed_.notify_all();
     }
 
     // Runs `use` on the hierarchy of `kind` and one of the searches, no other call's for that long: this waits
@@ -73,9 +102,30 @@ public:
     }
 
 private:
+    // The edit's turn: from the moment it asks, no search takes a state, so its wait for those running to end is
+    // no longer than they are, however many threads search; then it keeps the lock a state is taken under until
+    // the tables are rebuilt and every state fits them.
+    auto turn(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void {
+        std::unique_lock waiting{lock_};
+        ++editors_;
+        freed_.wait(waiting, [this]() -> bool { return free_.size() == searches_.size(); });
+        --editors_;
+        try {
+            tables_.edit(first, columns, rows, costs);
+            for (Search& search : searches_) { search.fit(tables_.most_nodes()); }
+        } catch (...) {
+            // Out of memory part-way: the tables may be half rebuilt, or a state too small for them. Spoiled, no
+            // leaf is crossed, so neither is read. T1: no test can make the allocation fail; what a spoiled mosaic
+            // answers is tested on `Mosaic::spoil` itself (mosaic_tests.cpp).
+            tables_.spoil();
+            throw;
+        }
+    }
+
     [[nodiscard]] auto take() -> std::size_t {
         std::unique_lock waiting{lock_};
-        freed_.wait(waiting, [this]() -> bool { return !free_.empty(); });
+        // Not while an edit waits its turn: a search asked after an edit runs after it (loum_mosaic.h).
+        freed_.wait(waiting, [this]() -> bool { return editors_ == 0 && !free_.empty(); });
         const std::size_t place = free_.back();
         free_.pop_back();
         return place;
@@ -88,14 +138,15 @@ private:
             const std::scoped_lock giving{lock_};
             free_.push_back(place);   // A1: room for every place was reserved
         }
-        freed_.notify_one();
+        freed_.notify_all();   // a search waits for one state, an edit for them all
     }
 
     Mosaic tables_;
     std::vector<Search> searches_;    // each written by one search at a time
     std::vector<std::size_t> free_;   // the places in `searches_` no search holds
-    std::mutex lock_;                 // guards `free_`
-    std::condition_variable freed_;   // a search given back
+    std::mutex lock_;                 // guards `free_` and `editors_`, and the tables against an edit
+    std::condition_variable freed_;   // a search given back, or an edit done
+    std::size_t editors_ = 0;         // the edits waiting their turn: no search starts while there's one
 };
 
 // Every live mosaic. A handle is never used twice, so a stale one can't reach another's memory.
@@ -152,23 +203,18 @@ struct Asked {
     std::int32_t capacity = 0;
 };
 
-// True when `asked` can be searched on `map`: both points on it, and the room for the turns what it says.
-[[nodiscard]] auto is_asked(const Hierarchy& map, const Asked& asked) noexcept -> bool {
-    return asked.capacity >= 0 && (asked.into != nullptr || asked.capacity == 0) && map.holds(asked.from) &&
-           map.holds(asked.goal);
-}
-
-// `asked` checked against the hierarchy of `kind`, which `held` has. B2: before a search's state is taken, which
-// may wait for one, so a call that can't be answered is refused at once.
-[[nodiscard]] auto check(const Held& held, std::int32_t kind, const Asked& asked) noexcept -> Status {
-    return held.read(kind, [&](const Hierarchy& map) noexcept -> Status {
-        return is_asked(map, asked) ? Status::ok : Status::bad_argument;
-    });
+// `asked` checked against `held`'s map: both points on it, and the room for the turns what it says. B2: before a
+// search's state is taken, which may wait for one, so a call that can't be answered is refused at once; and
+// without the lock, a map's sides never changing.
+[[nodiscard]] auto check(const Held& held, const Asked& asked) noexcept -> Status {
+    const bool fine = asked.capacity >= 0 && (asked.into != nullptr || asked.capacity == 0) && held.holds(asked.from) &&
+                      held.holds(asked.goal);
+    return fine ? Status::ok : Status::bad_argument;
 }
 
 // The room for `asked`'s turns, two int32 each.
 [[nodiscard]] auto room(const Asked& asked) noexcept -> std::span<std::int32_t> {
-    return std::span{asked.into, static_cast<std::size_t>(asked.capacity) * 2};   // B2: checked by `is_asked`
+    return std::span{asked.into, static_cast<std::size_t>(asked.capacity) * 2};   // B2: checked by `check`
 }
 
 }   // namespace
@@ -199,6 +245,41 @@ auto loum_mosaic_free(loum_mosaic mosaic) -> loum_status {
     return loum::boundary([&]() -> loum::Status { return loum::mosaic::mosaics().remove(mosaic); });
 }
 
+auto loum_mosaic_edit(loum_mosaic mosaic, std::int32_t left, std::int32_t top, std::int32_t width, std::int32_t height,
+                      const std::uint8_t* costs, std::int64_t length, const std::uint16_t* footprints) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        const auto held = loum::mosaic::mosaics().find(mosaic);
+        if (!held) { return loum::Status::bad_mosaic; }
+        // B2: the rectangle whole on the map, each sum in 64 bits; the footprints as loum_mosaic_new takes them.
+        if (costs == nullptr || footprints != nullptr || left < 0 || top < 0 || width < 1 || height < 1 ||
+            std::int64_t{left} + width > held->width() || std::int64_t{top} + height > held->height() ||
+            length != std::int64_t{width} * height * static_cast<std::int64_t>(held->kinds())) {
+            return loum::Status::bad_argument;
+        }
+        held->edit(loum::mosaic::Spot{.across = left, .down = top}, width, height,
+                   std::span{costs, static_cast<std::size_t>(length)});
+        return loum::Status::ok;
+    });
+}
+
+auto loum_mosaic_rebuilt(loum_mosaic mosaic, std::int32_t kind, std::int32_t* tiles, std::int64_t* tiles_ns,
+                         std::int64_t* whole_ns) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        const auto held = loum::mosaic::mosaics().find(mosaic);
+        if (!held) { return loum::Status::bad_mosaic; }
+        if (tiles == nullptr || tiles_ns == nullptr || whole_ns == nullptr || !held->has(kind)) {
+            return loum::Status::bad_argument;
+        }
+        return held->read(kind, [&](const loum::mosaic::Hierarchy& map) noexcept -> loum::Status {
+            const loum::mosaic::Rebuilt rebuilt = map.rebuilt();
+            *tiles = rebuilt.tiles;
+            *tiles_ns = rebuilt.tiles_ns;
+            *whole_ns = rebuilt.whole_ns;
+            return loum::Status::ok;
+        });
+    });
+}
+
 auto loum_mosaic_way_on(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
                         std::int32_t goal_x, std::int32_t goal_y, std::int32_t* turns, std::int32_t capacity,
                         std::int32_t* count) -> loum_status {
@@ -210,7 +291,7 @@ auto loum_mosaic_way_on(loum_mosaic mosaic, std::int32_t kind, std::int32_t from
                                         .goal = {.across = goal_x, .down = goal_y},
                                         .into = turns,
                                         .capacity = capacity};
-        if (const loum::Status checked = loum::mosaic::check(*held, kind, asked); checked != loum::Status::ok) {
+        if (const loum::Status checked = loum::mosaic::check(*held, asked); checked != loum::Status::ok) {
             return checked;
         }
         return held->search(
@@ -233,7 +314,7 @@ auto loum_mosaic_route(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_
                                         .goal = {.across = goal_x, .down = goal_y},
                                         .into = points,
                                         .capacity = capacity};
-        if (const loum::Status checked = loum::mosaic::check(*held, kind, asked); checked != loum::Status::ok) {
+        if (const loum::Status checked = loum::mosaic::check(*held, asked); checked != loum::Status::ok) {
             return checked;
         }
         return held->search(
@@ -272,6 +353,37 @@ auto loum_mosaic_tables_hash(loum_mosaic mosaic, std::int32_t kind, std::uint64_
         if (out == nullptr || !held->has(kind)) { return loum::Status::bad_argument; }
         return held->read(kind, [&](const loum::mosaic::Hierarchy& map) noexcept -> loum::Status {
             *out = map.hash();
+            return loum::Status::ok;
+        });
+    });
+}
+
+auto loum_mosaic_storage_hashes(loum_mosaic mosaic, std::int32_t kind, std::uint64_t* hashes, std::int32_t capacity,
+                                std::int32_t* count) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        const auto held = loum::mosaic::mosaics().find(mosaic);
+        if (!held) { return loum::Status::bad_mosaic; }
+        if (count == nullptr || capacity < 0 || (hashes == nullptr && capacity != 0) || !held->has(kind)) {
+            return loum::Status::bad_argument;
+        }
+        return held->read(kind, [&](const loum::mosaic::Hierarchy& map) noexcept -> loum::Status {
+            // I2: a map's storage tiles, 512 a side at the most, fit 32 bits.
+            *count = static_cast<std::int32_t>(map.storages());
+            map.hashes_into(std::span{hashes, std::min(static_cast<std::size_t>(capacity), map.storages())});
+            return loum::Status::ok;
+        });
+    });
+}
+
+auto loum_mosaic_costs(loum_mosaic mosaic, std::int32_t kind, std::uint8_t* costs, std::int64_t length) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        const auto held = loum::mosaic::mosaics().find(mosaic);
+        if (!held) { return loum::Status::bad_mosaic; }
+        if (costs == nullptr || !held->has(kind) || length != std::int64_t{held->width()} * held->height()) {
+            return loum::Status::bad_argument;
+        }
+        return held->read(kind, [&](const loum::mosaic::Hierarchy& map) noexcept -> loum::Status {
+            map.costs_into(std::span{costs, static_cast<std::size_t>(length)});
             return loum::Status::ok;
         });
     });

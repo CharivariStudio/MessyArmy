@@ -1,5 +1,7 @@
 using Messy.Cli;
+using Messy.Game;
 using Messy.Tests.Data;
+using Messy.Tests.Game;
 
 namespace Messy.Tests.Cli;
 
@@ -1596,6 +1598,382 @@ public sealed class RunCommandTests
         Assert.Equal(1, code);
         Assert.Contains($"There's no mobile unit 9 in {path}.", lines);
     }
+
+    [Fact]
+    public void Edit_prints_the_tick_its_tiles_change()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "10,12,4,3", "water", "--at", "3");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 3  edit 10,12 4x3 water", lines);
+        Assert.DoesNotContain(lines, static l => l.Contains("rejected", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_edit_off_the_map_is_printed_rejected()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "60,60,10,10", "rock");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  edit 60,60 10x10 rock rejected: OffMap", lines);
+    }
+
+    [Fact]
+    public void An_edit_to_a_terrain_the_data_doesnt_have_is_refused_naming_those_it_has()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "1,1,1,1", "lava");
+
+        Assert.Equal(1, code);
+        Assert.Contains("`lava` isn't a terrain of the data: dirt, grass, rock, water.", lines);
+    }
+
+    [Fact]
+    public void An_edit_at_a_tick_the_run_doesnt_reach_is_refused()
+    {
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "1,1,1,1", "rock", "--at", "6");
+
+        Assert.Equal(1, code);
+        Assert.Contains("--at 6 isn't a tick this run reaches: 1 to 5.", lines);
+    }
+
+    [Theory]
+    [InlineData("mosaic")]
+    [InlineData("jpsw")]
+    public void A_wall_across_the_map_stops_the_walker_for_want_of_a_route_and_an_order_across_it_is_rejected(
+        string search
+    )
+    {
+        // Decisions 425 and 432, seed 1's map: a wall of rock top to bottom at column 36, put up while unit 1 walks
+        // east to column 45. It stops where its next way on finds no route, said so, and never arrives; sent again
+        // once the wall stands, its order is rejected the tick it runs.
+        string[] wall = ["--edit", "36,0,1,64", "rock", "--search", search];
+        var (code, walked) = Run([
+            GameDataFileTests.Folder,
+            "--ticks",
+            "120",
+            "--move",
+            "1",
+            "45,32.5",
+            "--at",
+            "2",
+            .. wall,
+            "--at",
+            "22",
+        ]);
+        var (_, ordered) = Run([
+            GameDataFileTests.Folder,
+            "--ticks",
+            "12",
+            "--move",
+            "1",
+            "45,32.5",
+            "--at",
+            "4",
+            .. wall,
+            "--at",
+            "2",
+        ]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 22  edit 36,0 1x64 rock", walked);
+        Assert.Single(
+            walked,
+            static l =>
+                l.Contains("  unit 1  stopped at ", StringComparison.Ordinal)
+                && l.EndsWith(": no route to 45.000,32.500", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(walked, static l => l.Contains("arrived", StringComparison.Ordinal));
+        Assert.Contains("  tick 2  edit 36,0 1x64 rock", ordered);
+        Assert.Contains("  tick 4  order 2 rejected: Unreachable", ordered);
+    }
+
+    // What the walkers' watcher of `run` says of unit 1 on open grass, sent twelve tiles east, with `wall` put up
+    // while it walks, over 300 ticks: its lines, the rows of positions left out.
+    private static string[] SaidOfAWalk(Func<int, int, SetTerrain> wall, string terrain)
+    {
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
+        var output = new StringWriter { NewLine = "\n" };
+        var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--edit", "0,0,1,1", terrain])!; // !: one it reads
+        RunCommand.Walkers? walkers = null;
+        sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
+        var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
+        int x = at.X / 1000,
+            y = at.Y / 1000;
+        sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 12, y)));
+        MovementTests.Steps(sim, MovementTests.Delay + 10);
+        var edit = wall(x, y);
+        walkers!.Editing( // !: Watch ran the factory
+            sim.Send(0, edit),
+            new RunCommand.TerrainEdit(edit.X, edit.Y, edit.Width, edit.Height, terrain, null)
+        );
+        MovementTests.Steps(sim, 300);
+        return
+        [
+            .. output
+                .ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .AsValueEnumerable()
+                .Select(line => line.Replace($"{x + 5}.000,{y}.500", "<before the wall>", StringComparison.Ordinal))
+                .Select(line => line.Replace($"{x + 12}.500,{y}.500", "<goal>", StringComparison.Ordinal))
+                .Select(line => line.Replace($"{x + 6},{y - 3} ", "<wall> ", StringComparison.Ordinal)),
+        ];
+    }
+
+    [Fact]
+    public void A_walker_whose_way_an_edit_cuts_is_printed_rerouted_where_it_stops_then_arrived()
+    {
+        // Decision 432: a wall of seven tiles across its line, with a way round. It stops at the end of the last
+        // step before the wall and asks its way on, said the tick it does; then it arrives.
+        var said = SaidOfAWalk(
+            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x + 6, y - 3, 1, 7),
+            "rock"
+        );
+
+        Assert.Equal(3, said.Length);
+        Assert.Equal($"  tick {MovementTests.Delay + 11}  edit <wall> 1x7 rock", said[0]);
+        Assert.Matches("^  tick [0-9]+  unit 1  rerouted at <before the wall>: its way to <goal> is cut$", said[1]);
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[2]);
+    }
+
+    [Fact]
+    public void A_walker_whose_answer_an_edit_made_stale_is_printed_rerouted_on_the_point_it_asks_again_from()
+    {
+        // Decision 432: ordered, its way on asked; a wall put right in front of it before the answer comes. The
+        // answer, the map's as it was, leads nowhere: it asks again where it stands, said the tick it does, though
+        // it never left the point it waited on. Then it goes round, and arrives.
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
+        var output = new StringWriter { NewLine = "\n" };
+        var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--edit", "0,0,1,1", "rock"])!; // !: one it reads
+        RunCommand.Walkers? walkers = null;
+        sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
+        var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
+        int x = at.X / 1000,
+            y = at.Y / 1000;
+        sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 8, y)));
+        walkers!.Ordering(unit); // !: Watch ran the factory
+        sim.Step();
+        var wall = SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x + 1, y - 2, 1, 5);
+        walkers.Editing(sim.Send(0, wall), new RunCommand.TerrainEdit(wall.X, wall.Y, 1, 5, "rock", null));
+        MovementTests.Steps(sim, 300);
+
+        var said = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, said.Length);
+        Assert.Equal($"  tick 2  edit {x + 1},{y - 2} 1x5 rock", said[0]);
+        Assert.Equal(
+            $"  tick {1 + MovementTests.Delay}  unit 1  rerouted at {x}.500,{y}.500: its way to {x + 8}.500,{y}.500 is cut",
+            said[1]
+        );
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[2]);
+    }
+
+    // What the walkers' watcher of `run` says, on open grass, of an edit sent before tick 1 + `before` and the
+    // ticks after it, `edit` given unit 1's tile and the sim: its lines.
+    private static string[] SaidOfAnEdit(
+        Func<int, int, SetTerrain> edit,
+        string terrain,
+        Action<Loum.Core.Sim, Loum.Core.SimId, int, int> before
+    )
+    {
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
+        var output = new StringWriter { NewLine = "\n" };
+        var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--edit", "0,0,1,1", terrain])!; // !: one it reads
+        RunCommand.Walkers? walkers = null;
+        sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
+        var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
+        int x = at.X / 1000,
+            y = at.Y / 1000;
+        before(sim, unit, x, y);
+        var sent = edit(x, y);
+        walkers!.Editing( // !: Watch ran the factory
+            sim.Send(0, sent),
+            new RunCommand.TerrainEdit(sent.X, sent.Y, sent.Width, sent.Height, terrain, null)
+        );
+        MovementTests.Steps(sim, 300);
+        return output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    [Fact]
+    public void A_unit_an_edit_moves_off_its_tile_is_printed_with_where_it_went()
+    {
+        // Decision 442: unit 1, standing, its tile turned to rock: moved onto the east tile's west edge.
+        var said = SaidOfAnEdit(
+            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x, y, 1, 1),
+            "rock",
+            static (_, _, _, _) => { }
+        );
+        var (x, y) = FirstTile();
+
+        Assert.Equal(
+            [
+                $"  tick 1  edit {x},{y} 1x1 rock",
+                $"  tick 1  unit 1  moved from {x}.500,{y}.500 to {x + 1}.000,{y}.500, its tile closed by the edit",
+            ],
+            said
+        );
+    }
+
+    [Fact]
+    public void A_walker_an_edit_moves_off_its_tile_is_printed_moved_then_arrived()
+    {
+        // Decision 442: unit 1 sent eight tiles east, its tile turned to rock under it part-way: moved, said once,
+        // no way cut said of it besides, and it arrives.
+        var said = SaidOfAnEdit(
+            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, x + 3, y, 1, 1),
+            "rock",
+            static (sim, unit, x, y) =>
+            {
+                sim.Send(0, new MoveUnit(unit, MessyMap.Centre(x + 8, y)));
+                var look = MovementTests.Look.On(sim);
+                for (var tick = 0; tick < 200 && look.Units()[0].At.X / 1000 != x + 3; tick++)
+                    sim.Step(); // until it's on the third tile east, part-way across it
+                Assert.Equal(x + 3, look.Units()[0].At.X / 1000);
+            }
+        );
+
+        Assert.Equal(3, said.Length);
+        Assert.Matches("^  tick [0-9]+  edit [0-9]+,[0-9]+ 1x1 rock$", said[0]);
+        Assert.Matches(
+            "^  tick [0-9]+  unit 1  moved from [0-9.]+,[0-9.]+ to [0-9.]+,[0-9.]+, its tile closed by the edit$",
+            said[1]
+        );
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[2]);
+    }
+
+    [Fact]
+    public void A_unit_an_edit_leaves_no_tile_to_cross_is_printed_staying_where_it_is()
+    {
+        // Decision 442: the whole map turned to rock. Unit 1 has nowhere to go: it stays, said so.
+        var said = SaidOfAnEdit(
+            static (_, _) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Rock, 0, 0, 64, 64),
+            "rock",
+            static (_, _, _, _) => { }
+        );
+        var (x, y) = FirstTile();
+
+        Assert.Equal("  tick 1  edit 0,0 64x64 rock", said[0]);
+        Assert.Contains(
+            $"  tick 1  unit 1  stays at {x}.500,{y}.500, a tile it can no longer cross: its kind crosses none of the map",
+            said
+        );
+        Assert.Equal(
+            said.Length - 1,
+            said.AsValueEnumerable().Count(static l => l.Contains(" stays at ", StringComparison.Ordinal))
+        );
+    }
+
+    // Unit 1's tile on open grass.
+    private static (int X, int Y) FirstTile()
+    {
+        using var sim = MovementTests.New(map: MovementTests.Grid(64));
+        var at = MovementTests.Look.On(sim).Units()[0].At;
+        return (at.X / 1000, at.Y / 1000);
+    }
+
+    [Fact]
+    public void A_unit_ordered_to_the_point_it_stands_on_while_it_waits_is_not_said_stopped_for_want_of_a_route()
+    {
+        // An order run for a unit is its walk's doing on that tick: sent where it stands, waiting for its way on, it
+        // stands there with that for its goal, and nothing is said of a route lost.
+        using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
+        var output = new StringWriter { NewLine = "\n" };
+        var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--move", "1", "1,1"])!; // !: one it reads
+        RunCommand.Walkers? walkers = null;
+        sim.Watch(setup => walkers = new RunCommand.Walkers(setup, options, 1_000, output, map));
+        var (unit, at, _) = MovementTests.Look.On(sim).Units()[0];
+        sim.Send(0, new MoveUnit(unit, at with { X = at.X + 8_000 }));
+        walkers!.Ordering(unit); // !: Watch ran the factory
+        sim.Step(); // it waits where it stands for its way on
+        sim.Send(0, new MoveUnit(unit, at));
+        walkers.Ordering(unit);
+        MovementTests.Steps(sim, 20);
+
+        Assert.Equal("", output.ToString());
+    }
+
+    [Fact]
+    public void An_edit_to_the_terrain_its_tiles_have_is_printed_as_changing_nothing_and_the_walker_arrives()
+    {
+        var said = SaidOfAWalk(
+            static (x, y) => SetTerrain.Of(GameDataFileTests.Data, Messy.Content.Terrains.Grass, x + 6, y - 3, 1, 7),
+            "grass"
+        );
+
+        Assert.Equal(2, said.Length);
+        Assert.Equal($"  tick {MovementTests.Delay + 11}  edit <wall> 1x7 grass: its tiles were that already", said[0]);
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[1]);
+    }
+
+    [Fact]
+    public void Edit_is_read_as_a_rectangle_of_tiles_and_a_terrains_key()
+    {
+        var options = RunCommand.Options.Parse(["folder", "--edit", "30,20,1,20", "rock"])!; // !: a command line it reads
+
+        Assert.Equal(new RunCommand.TerrainEdit(30, 20, 1, 20, "rock", null), options.Edit);
+        Assert.Equal("30,20 1x20 rock", options.Edit!.ToString()); // !: just read
+        var data = GameDataFileTests.Data;
+        Assert.Equal(SetTerrain.Of(data, Messy.Content.Terrains.Rock, 30, 20, 1, 20), options.Edit.Command(data));
+        // A key the data hasn't, which only a reload can leave: a terrain that is none, for the sim to reject.
+        Assert.True((options.Edit with { Terrain = "lava" }).Command(data).Terrain.IsNone);
+    }
+
+    [Fact]
+    public void At_goes_with_the_move_or_the_edit_it_follows_and_one_before_both_with_the_first()
+    {
+        string[] move = ["--move", "1", "1,1"];
+        string[] edit = ["--edit", "1,1,2,2", "rock"];
+        var each = RunCommand.Options.Parse(["folder", .. move, "--at", "5", .. edit, "--at", "9"])!; // !: read
+        var swapped = RunCommand.Options.Parse(["folder", .. edit, "--at", "9", .. move, "--at", "5"])!;
+        var before = RunCommand.Options.Parse(["folder", "--at", "7", .. edit, .. move])!;
+        var one = RunCommand.Options.Parse(["folder", .. move, .. edit, "--at", "9"])!;
+
+        Assert.Equal((5L, 9L), (each.Move!.At, each.Edit!.At)); // !: read
+        Assert.Equal((5L, 9L), (swapped.Move!.At, swapped.Edit!.At));
+        Assert.Equal((null, 7L), (before.Move!.At, before.Edit!.At));
+        Assert.Equal((null, 9L), (one.Move!.At, one.Edit!.At));
+    }
+
+    [Theory]
+    [InlineData("--edit", "1,1,1,1")] // no terrain
+    [InlineData("--edit", "1,1,1", "rock")] // three numbers
+    [InlineData("--edit", "1,1,1,1,1", "rock")]
+    [InlineData("--edit", "1,1,0,1", "rock")] // no tile
+    [InlineData("--edit", "1,1,1,0", "rock")]
+    [InlineData("--edit", "-1,1,1,1", "rock")]
+    [InlineData("--edit", "1.5,1,1,1", "rock")] // whole tiles
+    [InlineData("--edit", "x,1,1,1", "rock")]
+    [InlineData("--edit", "1,1,1,1", "--events")] // an option where the terrain goes
+    [InlineData("--edit", "1,1,1,1", "rock", "--at", "0")]
+    [InlineData("--edit", "1,1,1,1", "rock", "--at", "2", "--at", "3")] // two ticks for one edit
+    [InlineData("--move", "1", "1,1", "--at", "2", "--at", "3")]
+    [InlineData("--at", "2", "--at", "3", "--edit", "1,1,1,1", "rock")]
+    public void An_edit_that_isnt_one_is_refused_with_the_usage(params string[] words)
+    {
+        Assert.Null(RunCommand.Options.Parse(["folder", .. words]));
+    }
+
+#if LOUM_NAMES
+    [Fact]
+    public void Dev_has_an_edit_checked_against_a_fresh_build_and_says_nothing_while_it_matches()
+    {
+        // Decision 430: --dev with an edit and no save; the check runs on a path worker, the run waits for it at its
+        // end, and an edit that left a fresh build's tables is no warning.
+        var (code, lines) = Run(GameDataFileTests.Folder, "--ticks", "5", "--edit", "10,12,4,3", "rock", "--dev");
+
+        Assert.Equal(0, code);
+        Assert.Contains("  tick 1  edit 10,12 4x3 rock", lines);
+        Assert.DoesNotContain(lines, static l => l.Contains("warning", StringComparison.Ordinal));
+        Assert.Null(RunCommand.Options.Parse(["folder", "--dev"])); // still nothing alone: no save, no edit
+    }
+
+    [Fact]
+    public void A_mismatch_is_printed_as_a_warning_naming_its_tick_kind_and_storage_tile()
+    {
+        Assert.Equal(
+            "  warning: the map's route tables after the edit of tick 40 aren't a fresh build's: kind 1, the storage tile at 64,128 (decision 430)",
+            RunCommand.MismatchLine(new Loum.Core.MapEditMismatch(40, 1, 64, 128))
+        );
+    }
+#endif
 
     [Theory]
     [InlineData("--move", "1", "40,30.5")]

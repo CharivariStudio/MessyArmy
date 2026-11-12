@@ -242,6 +242,75 @@ public class AllocationTests
         Assert.Equal(0, disagreed); // the way on is the route's start, or neither is there
     }
 
+    [Theory]
+    [InlineData(0, Loum.Core.Search.Mosaic)]
+    [InlineData(3, Loum.Core.Search.Mosaic)]
+    [InlineData(0, Loum.Core.Search.Jpsw)]
+    [InlineData(3, Loum.Core.Search.Jpsw)]
+    public void Ticks_after_an_edit_allocate_nothing_and_no_check_of_the_edit_runs_unless_the_sim_asked(
+        int workers,
+        Loum.Core.Search search
+    )
+    {
+        // Decisions 430 and 432. An edit rebuilds tables, and allocates as it does: once, never a tick's work. The
+        // ticks after it are what ticks were: each search on a state the edit made to fit the tables it left, and
+        // behind them nothing. No check of the edit is queued, and no fresh build runs on a path worker, which the
+        // native count would show, a mosaic made anew allocating its tables: the Dev check is off unless the sim
+        // turns it on, which a release build has no way to (PathSearchesTests has it on).
+        var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
+        using Loum.Core.Map routes =
+            search == Loum.Core.Search.Mosaic
+                ? new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1)
+                : new Loum.Core.GridMap(map.Width, map.Height, 1, map.Costs, workers + 1);
+        using var searches = new Loum.Core.PathSearches(workers);
+        var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
+        var tick = 0L;
+        var answered = 0;
+        Loum.Core.MapPoint Centre(int tile) =>
+            new(((tile % map.Width) * 1_000) + 500, ((tile / map.Width) * 1_000) + 500);
+        // 64 requests a tick, each taken 2 ticks later, as a walk asks and takes.
+        void Ticked()
+        {
+            tick++;
+            searches.Deliver(new Loum.Core.Tick(tick));
+            for (var i = 0; i < map.Pairs.Length && tick > 2; i++)
+            {
+                var (from, goal) = map.Pairs[i];
+                answered +=
+                    searches.Answer(new Loum.Core.SimId(i + 1), routes, 0, Centre(from), Centre(goal), turns) > 0
+                        ? 1
+                        : 0;
+            }
+            for (var i = 0; i < map.Pairs.Length; i++)
+            {
+                var (from, goal) = map.Pairs[i];
+                searches.Ask(tick + 2, new Loum.Core.SimId(i + 1), routes, 0, Centre(from), Centre(goal));
+            }
+        }
+        Ticked();
+        Ticked();
+        Ticked();
+        // Two edits with requests in flight: a wall across the middle, which changes the nodes there are, then a
+        // block of the dearest terrain.
+        searches.Edit(routes, 4, 30, 56, 1, new byte[56]);
+        Ticked();
+        var dear = new byte[10 * 10];
+        Array.Fill(dear, (byte)2);
+        searches.Edit(routes, 20, 40, 10, 10, dear);
+        Ticked();
+        Ticked();
+        var before = answered;
+
+        AllocationGuard.AssertNone(Ticked, times: 300);
+
+        Assert.True(answered - before > 300 * 30, $"{answered - before} answers with a route in 301 ticks.");
+        Assert.Equal((2L, 0L), (searches.Edits, searches.UnaskedAnswers));
+        Assert.Equal(workers, searches.StartedWorkers);
+#if LOUM_NAMES
+        Assert.Equal(0L, searches.Checked); // a release build has no check to count
+#endif
+    }
+
     [Fact]
     public void A_system_timing_its_parts_allocates_nothing()
     {

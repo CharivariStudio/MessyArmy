@@ -6521,6 +6521,21 @@ back into C# everywhere.
   (a save after an edit refused under the Mosaic by its hash and loaded wrong, silently, under JPSW). Its own
   step after m5c, where the terrain lives as sim state being its plan's first question; m5c ships before it with
   that gap said in its PR: until this step lands, a save taken after an edit doesn't load right.
+- **A footprint's shapes are joined: a sub-tile is blocked when any one of them covers its centre** (decided
+  2026-11-12, decision 439; it makes decision 437's rule exact, after the review of m4, #144). The function takes a
+  list of shapes, each a list of rings: inside one shape the even-odd rule holds over its rings, so a ring inside
+  another is a hole; between shapes the masks are joined, so a trunk's circle and a root's box that overlap block
+  both, overlap included. Chosen over the even-odd rule over every ring at once, as m4 first built it, where two
+  shapes that overlap cancel there and leave a hole nobody drew, each engine's tool then having to merge its
+  shapes before the call.
+- **An order onto a tile a footprint stands on is moved to the nearest place the unit can reach, never refused**
+  (decided 2026-11-12, decision 440; decision 425's rule kept, after the review of m4, #144). Whether the click
+  lands on the trunk's own sub-tile or beside it on the same tile, the order goes where an order onto rock goes
+  (decision 425): the nearest crossable place, the tile whole being uncrossable until m5b, the free sub-tiles
+  crossable after it, a click on the trunk itself then going to the nearest free sub-tile. No refusal reason of
+  its own: `MoveRefusal.Blocked`, which m4 first added, goes. Chosen over refusing both (a click that does
+  nothing, where the same click on rock moves the unit) and over m4's first form, the trunk's sub-tile refused
+  and the rest of its tile moved, one tile answering two ways.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

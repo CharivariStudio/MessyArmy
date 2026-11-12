@@ -1,4 +1,4 @@
-﻿save format 3
+﻿save format 4
 content hash 960a4214f0efe122
 data version 0
 mods none
@@ -6,6 +6,7 @@ compression blosc2 zstd 1 bitshuffle
 seed 1
 tick 82
 checksum b18becf265334a87
+map tables none
 dead references 0
 keys 31
   #0 = beasts

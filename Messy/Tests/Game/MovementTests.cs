@@ -84,8 +84,9 @@ public sealed class MovementTests
         int threads = 1,
         MessyMap? map = null,
         int delay = Delay,
-        int workers = -1
-    ) => New(out _, seed, threads, map, delay, workers);
+        int workers = -1,
+        Search search = Search.Mosaic
+    ) => New(out _, seed, threads, map, delay, workers, search);
 
     internal static Sim New(
         out MessyMap made,
@@ -93,7 +94,8 @@ public sealed class MovementTests
         int threads = 1,
         MessyMap? map = null,
         int delay = Delay,
-        int workers = -1
+        int workers = -1,
+        Search search = Search.Mosaic
     )
     {
         // Split from 4 rows a worker past one thread, so Loum's passes split even this small world.
@@ -105,7 +107,8 @@ public sealed class MovementTests
             rowsPerWorker: 4,
             pathWorkers: workers < 0 ? threads - 1 : workers
         );
-        made = map is null ? MessySystems.Add(sim, Data, delay) : MessySystems.Add(sim, map, delay);
+        // Decision 433: the Mosaic unless a test says JPSW, as the game.
+        made = map is null ? MessySystems.Add(sim, Data, delay, search) : MessySystems.Add(sim, map, delay, search);
         return sim;
     }
 
@@ -119,20 +122,11 @@ public sealed class MovementTests
     // to the route's first turn, or, when that line isn't open, through the centre of `from`'s tile first. Fails when
     // `next` is no turn of the route, nor that centre, nor the goal on its tile. With `next` the goal, the whole
     // route unpulled.
-    internal static long Legs(MessyMap map, PathGrid grid, Position from, Position next, Position goal)
+    internal static long Legs(MessyMap map, Map ways, Position from, Position next, Position goal)
     {
-        var tiles = new int[map.Size * map.Size];
-        var count = grid.Route(TileOf(map, from), TileOf(map, goal), tiles, out _);
+        var candidates = Route(map, ways, from, goal);
+        var count = candidates.Count;
         Assert.True(count > 0, $"No route from {from} to {goal}.");
-        var candidates = new List<Position>();
-        if (count == 1)
-            candidates.Add(goal);
-        for (var i = 1; i < count; i++)
-        {
-            candidates.Add(
-                tiles[i] == TileOf(map, goal) ? goal : MessyMap.Centre(tiles[i] % map.Size, tiles[i] / map.Size)
-            );
-        }
         if (count > 1 && Line(map, from, candidates[0]) < 0)
             candidates.Insert(0, MessyMap.Centre(from.X / 1000, from.Y / 1000));
         var at = from;
@@ -672,7 +666,7 @@ public sealed class MovementTests
     {
         using var sim = New(threads: threads, map: map);
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
-        var grid = SimColumns.PathGrids(sim)[0]; // one kind of movement in the data: the walker's
+        var grid = SimColumns.Maps(sim)[0]; // the walk's routes, the walker's kind among them
         var look = Look.On(sim);
         var (unit, origin, _) = look.Units()[0];
         sim.Send(0, new MoveUnit(unit, to(origin)));
@@ -1045,11 +1039,14 @@ public sealed class MovementTests
 
     // Pairs of points drawn anywhere on their tiles, tiles a route joins on mixed terrain, with `walk` given unit 1
     // of a new sim on that map, the reference and the pair: 60 draws, those on two tiles.
-    private static void Pairs(Action<Sim, Look, MessyMap, PathReference, Position, Position> walk)
+    private static void Pairs(
+        Action<Sim, Look, MessyMap, PathReference, Position, Position> walk,
+        Search search = Search.Mosaic
+    )
     {
         var map = Map(64, Mixed);
         var reference = new PathReference(64, 64, map.Costs(ByFoot));
-        using var sim = New(map: map);
+        using var sim = New(map: map, search: search);
         var look = Look.On(sim);
         var origin = look.Units()[0].At;
         var random = new Random(3); // a test's draw, outside the sim
@@ -1090,46 +1087,72 @@ public sealed class MovementTests
         );
     }
 
-    [Fact]
-    public void Between_tile_centres_a_walk_on_mixed_terrain_is_the_cheapest_route_within_a_few_ticks_a_diagonal()
+    [Theory]
+    [InlineData(Search.Jpsw)]
+    [InlineData(Search.Mosaic)]
+    public void Between_tile_centres_a_walk_on_mixed_terrain_is_the_cheapest_route_within_a_few_ticks_a_diagonal(
+        Search search
+    )
     {
         // The same pairs' tiles, centre to centre, on grass, dirt and rock mixed tile by tile. Along rows and columns
         // the walk prices a route as the search does, twice; across a corner it prices the two tiles the diagonal
         // joins where the search counts the two beside it too (#114's rule), 1,414 effort a step apart for each 1 of
         // cost the pairs differ by: on Messy's costs of 1 and 2, the route unpulled is within 2,828 a diagonal step
         // of twice its cost, and the walk, pulled, costs no more than the legs it pulls (`Sent`) and arrives on the
-        // tick its lines say, there and back.
+        // tick its lines say, there and back. That's JPSW's route, the cheapest there is (decision 433); the Mosaic's
+        // is the cheapest through its portals (decision 427), so never under that bound, and walked the same way.
+        long over = 0,
+            cheapest = 0;
         Pairs(
-            static (sim, look, map, reference, from, to) =>
+            (sim, look, map, reference, from, to) =>
             {
                 Position Centre(Position point) => MessyMap.Centre(point.X / 1000, point.Y / 1000);
                 var (a, b) = (Centre(from), Centre(to));
-                var grid = SimColumns.PathGrids(sim)[0];
+                var grid = SimColumns.Maps(sim)[0];
                 var cost = 2 * reference.Cost(TileOf(map, from), TileOf(map, to));
                 var give = 2_828 * DiagonalSteps(map, grid, a, b);
-                Assert.InRange(Legs(map, grid, a, b, b), cost - give, cost + give);
+                var legs = Legs(map, grid, a, b, b);
+                // A few tiles apart on terrain drawn tile by tile, a route through the portals goes by the one
+                // portal of a stretch of border, some tiles off: up to 3.5 times the cheapest here, unpulled. The
+                // walk pulls it straight, and arrives when its lines say (below).
+                Assert.InRange(legs, cost - give, search == Search.Jpsw ? cost + give : (4 * cost) + give);
+                (over, cheapest) = (over + Math.Max(0, legs - cost), cheapest + cost);
                 Watched(sim, look, map, a);
                 var there = Watched(sim, look, map, b);
                 var back = Watched(sim, look, map, a);
                 Assert.Equal((there.Expected, back.Expected), (there.Ticks, back.Ticks));
-            }
+            },
+            search
         );
+        // Over all the pairs, the Mosaic's routes, unpulled, cost a quarter more than the cheapest: within a third.
+        Assert.True(over * 3 <= cheapest, $"{over} over {cheapest}");
     }
 
     // How many diagonal steps the cheapest route from `from` to `to` takes, by its legs between the tiles the grid
     // gives: a leg of n tiles across a corner is n of them.
-    private static long DiagonalSteps(MessyMap map, PathGrid grid, Position from, Position to)
+    private static long DiagonalSteps(MessyMap map, Map ways, Position from, Position to)
     {
-        var tiles = new int[map.Size * map.Size];
-        var count = grid.Route(TileOf(map, from), TileOf(map, to), tiles, out _);
+        var route = Route(map, ways, from, to);
         long steps = 0;
-        for (var i = 1; i < count; i++)
+        var at = from;
+        foreach (var turn in route)
         {
-            var dx = Math.Abs((tiles[i] % map.Size) - (tiles[i - 1] % map.Size));
-            var dy = Math.Abs((tiles[i] / map.Size) - (tiles[i - 1] / map.Size));
+            var dx = Math.Abs((turn.X / 1000) - (at.X / 1000));
+            var dy = Math.Abs((turn.Y / 1000) - (at.Y / 1000));
             steps += Math.Min(dx, dy);
+            at = turn;
         }
         return steps;
+    }
+
+    // The whole route a walker's search gives from `from` to `goal` on `map` (Map.Route): its turns, each a tile's
+    // centre, the goal last; none when no route leads there.
+    internal static List<Position> Route(MessyMap map, Map ways, Position from, Position goal)
+    {
+        var points = new MapPoint[map.Size * map.Size];
+        var walk = map.Terrains.Kind(MessyTerrains.Walk);
+        var count = ways.Route(walk, new MapPoint(from.X, from.Y), new MapPoint(goal.X, goal.Y), points, out _);
+        return [.. points.AsSpan(0, count).ToArray().AsValueEnumerable().Select(static p => new Position(p.X, p.Y))];
     }
 
     private static long Squared(Position a, Position b) =>
@@ -1347,21 +1370,18 @@ public sealed class MovementTests
         Assert.True(walked.Waypoints.Count > Walking.MostTurns, $"{walked.Waypoints.Count} waypoints");
         // The route itself, from the search: more turns than one answer holds.
         using var probe = New(map: map);
-        var grid = SimColumns.PathGrids(probe)[0];
-        var tiles = new int[map.Size * map.Size];
-        var count = grid.Route(TileOf(map, walked.From), TileOf(map, goal), tiles, out _);
+        var route = Route(map, SimColumns.Maps(probe)[0], walked.From, goal);
         var turns = 0;
-        for (var i = 2; i < count; i++)
+        var before = (X: 0, Y: 0);
+        var at = MessyMap.Centre(walked.From.X / 1000, walked.From.Y / 1000);
+        foreach (var turn in route)
         {
-            var before = (
-                tiles[i - 1] % map.Size - tiles[i - 2] % map.Size,
-                tiles[i - 1] / map.Size - tiles[i - 2] / map.Size
-            );
-            var after = (tiles[i] % map.Size - tiles[i - 1] % map.Size, tiles[i] / map.Size - tiles[i - 1] / map.Size);
-            if (before != after)
+            var after = (Math.Sign(turn.X / 1000 - at.X / 1000), Math.Sign(turn.Y / 1000 - at.Y / 1000));
+            if (before != (0, 0) && before != after)
                 turns++;
+            (before, at) = (after, turn);
         }
-        Assert.True(turns > Walking.MostTurns, $"{turns} turns on the route, {count} tiles");
+        Assert.True(turns > Walking.MostTurns, $"{turns} turns on the route, {route.Count} points");
     }
 
     [Fact]
@@ -1793,13 +1813,18 @@ public sealed class MovementTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(4)]
-    public void The_route_of_a_seed_is_the_same_on_every_build_and_at_any_number_of_threads(int threads)
+    [InlineData(1, Search.Jpsw)]
+    [InlineData(4, Search.Jpsw)]
+    [InlineData(1, Search.Mosaic)]
+    [InlineData(4, Search.Mosaic)]
+    public void The_route_of_a_seed_is_the_same_on_every_build_and_at_any_number_of_threads(int threads, Search search)
     {
         // Seed 1's map and starts, unit 1 sent toward a corner: the waypoints it's given one after the other, and
-        // the tick it arrives on, written here once and the same on every machine, build and number of threads.
-        using var sim = New(out var map, threads: threads);
+        // the tick it arrives on, written here once and the same on every machine, build and number of threads,
+        // under each search (decision 433): JPSW's as they were before the Mosaic, the Mosaic's its own.
+        using var sim = New(out var map, threads: threads, search: search);
+        var (expectedTicks, expectedWaypoints) =
+            search == Search.Jpsw ? (ExpectedTicks, ExpectedWaypoints) : (MosaicTicks, MosaicWaypoints);
         var look = Look.On(sim);
         var reference = new PathReference(64, 64, map.Costs(ByFoot));
         var (unit, origin, _) = look.Units()[0];
@@ -1818,21 +1843,24 @@ public sealed class MovementTests
         }
 
         Assert.Equal(ExpectedGoal, goal);
-        Assert.Equal(Delay + ExpectedTicks, ticks);
+        Assert.Equal(Delay + expectedTicks, ticks);
         // Its lines' effort, stretch by stretch, at 500 a tick, after the ticks its first waypoint takes; no later one
         // costs it a tick, each asked before the unit is there.
         var effort = 0L;
         var at = origin;
-        foreach (var (x, y) in ExpectedWaypoints)
+        foreach (var (x, y) in expectedWaypoints)
         {
             var next = (x, y) == (goal.X / 1000, goal.Y / 1000) ? goal : MessyMap.Centre(x, y);
             effort += Line(map, at, next);
             at = next;
         }
         Assert.Equal(Delay + ((effort + 499) / 500), ticks);
-        Assert.True(effort < 2 * reference.Cost(TileOf(map, origin), TileOf(map, goal)), $"{effort} pulled");
+        // Pulled, JPSW's route costs less than the cheapest by tiles' centres; the Mosaic's, through its portals,
+        // stays within a tenth of it.
+        var cheapest = 2 * reference.Cost(TileOf(map, origin), TileOf(map, goal));
+        Assert.True(effort < (search == Search.Jpsw ? cheapest : cheapest * 11 / 10), $"{effort} pulled, {cheapest}");
         // Its own tile first: where it waits for its first waypoint.
-        Assert.Equal([(origin.X / 1000, origin.Y / 1000), .. ExpectedWaypoints], waypoints);
+        Assert.Equal([(origin.X / 1000, origin.Y / 1000), .. expectedWaypoints], waypoints);
     }
 
     private static readonly Position ExpectedGoal = new(4_500, 5_500);
@@ -1856,6 +1884,30 @@ public sealed class MovementTests
         (9, 9),
         (8, 7),
         (5, 6),
+        (4, 5),
+    ];
+
+    // The same unit's under the Mosaic (decision 434): its route through the pieces' portals, pulled as it goes.
+    private const int MosaicTicks = 426;
+
+    private static readonly (int X, int Y)[] MosaicWaypoints =
+    [
+        (31, 35),
+        (29, 36),
+        (18, 36),
+        (16, 35),
+        (15, 34),
+        (15, 30),
+        (12, 25),
+        (10, 24),
+        (10, 22),
+        (9, 22),
+        (7, 20),
+        (6, 17),
+        (6, 14),
+        (5, 12),
+        (4, 11),
+        (5, 7),
         (4, 5),
     ];
 

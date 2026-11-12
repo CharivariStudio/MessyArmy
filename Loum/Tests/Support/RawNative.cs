@@ -377,4 +377,78 @@ internal static unsafe partial class RawNative
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_path_next_waypoint(ulong grid, int from, int goal, int* next);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_new(
+        int width,
+        int height,
+        int kinds,
+        byte* costs,
+        long length,
+        ushort* footprints,
+        int searches,
+        ulong* mosaic
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_way_on(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* turns,
+        int capacity,
+        int* count
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_route(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* points,
+        int capacity,
+        int* count,
+        long* cost
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_reaches(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* reaches
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_tables_hash(ulong mosaic, int kind, ulong* hash);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_pieces(
+        ulong mosaic,
+        int kind,
+        int* pieces,
+        byte* costs,
+        long length
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_portals(
+        ulong mosaic,
+        int kind,
+        long* leaves,
+        int capacity,
+        int* count
+    );
 }

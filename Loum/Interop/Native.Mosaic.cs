@@ -1,0 +1,133 @@
+using System.Runtime.InteropServices;
+
+namespace Loum.Interop;
+
+/// <summary>
+/// <c>loum_mosaic.h</c>: the Mosaic (decisions 426 to 434), a map cut into pieces of one cost and the route search
+/// over them. Loum calls them through <c>Mosaic</c>, in Loum.Core.
+/// </summary>
+internal static partial class Native
+{
+    /// <summary>
+    /// A mosaic of <paramref name="width"/> by <paramref name="height"/> tiles for <paramref name="kinds"/> kinds of
+    /// movement from <paramref name="costs"/>, a kind's tiles after another's, <paramref name="searches"/> of which
+    /// run at once. No footprints yet (m5b): none is passed.
+    /// </summary>
+    internal static LoumStatus MosaicNew(
+        int width,
+        int height,
+        int kinds,
+        ReadOnlySpan<byte> costs,
+        int searches,
+        out ulong mosaic
+    ) => loum_mosaic_new(width, height, kinds, costs, costs.Length, default, searches, out mosaic);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_new(
+        int width,
+        int height,
+        int kinds,
+        ReadOnlySpan<byte> costs,
+        long length,
+        ReadOnlySpan<ushort> footprints,
+        int searches,
+        out ulong mosaic
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
+
+    /// <summary>The way on between two points, in milli-tiles: as many turns as <paramref name="turns"/> holds, two numbers each.</summary>
+    internal static LoumStatus MosaicWayOn(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        Span<int> turns,
+        out int count
+    ) => loum_mosaic_way_on(mosaic, kind, fromX, fromY, goalX, goalY, turns, turns.Length / 2, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_way_on(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        Span<int> turns,
+        int capacity,
+        out int count
+    );
+
+    /// <summary>The whole route between two points, in milli-tiles: as many of its turns as <paramref name="points"/> holds, two numbers each.</summary>
+    internal static LoumStatus MosaicRoute(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        Span<int> points,
+        out int count,
+        out long cost
+    ) => loum_mosaic_route(mosaic, kind, fromX, fromY, goalX, goalY, points, points.Length / 2, out count, out cost);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_route(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        Span<int> points,
+        int capacity,
+        out int count,
+        out long cost
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_reaches(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        out int reaches
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_tables_hash(ulong mosaic, int kind, out ulong hash);
+
+    /// <summary>Each tile's piece and its region's cost, row by row: both spans one a tile.</summary>
+    internal static LoumStatus MosaicPieces(ulong mosaic, int kind, Span<int> pieces, Span<byte> costs) =>
+        pieces.Length == costs.Length
+            ? loum_mosaic_pieces(mosaic, kind, pieces, costs, pieces.Length)
+            : LoumStatus.BadArgument;
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_pieces(
+        ulong mosaic,
+        int kind,
+        Span<int> pieces,
+        Span<byte> costs,
+        long length
+    );
+
+    /// <summary>The portals, two leaves each: as many as <paramref name="leaves"/> holds, and how many there are.</summary>
+    internal static LoumStatus MosaicPortals(ulong mosaic, int kind, Span<long> leaves, out int count) =>
+        loum_mosaic_portals(mosaic, kind, leaves, leaves.Length / 2, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_portals(
+        ulong mosaic,
+        int kind,
+        Span<long> leaves,
+        int capacity,
+        out int count
+    );
+}

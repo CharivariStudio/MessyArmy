@@ -6,11 +6,38 @@ namespace Messy.Game;
 /// <summary>
 /// The walk's routes for a presenter's debug view (#111), dev builds only: a unit's waypoints asked now, from its
 /// next to its goal, each as the walk will ask it on reaching the one before (<see cref="NextWaypoint"/>, a pure
-/// function of the map and the two points), so the route is the one it walks while no order replaces it. Nothing is
-/// written.
+/// function of the map and the two points), so the route is the one it walks while no order replaces it, under
+/// either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
+/// of its structure (decision 434, <see cref="IMapSource"/>). Nothing is written.
 /// </summary>
-internal sealed partial class Walking : IRouteSource<Position>
+internal sealed partial class Walking : IRouteSource<Position>, IMapSource
 {
+    /// <inheritdoc/>
+    public Map? Routes => _ways;
+
+    /// <inheritdoc/>
+    public bool Walker(SimId unit, out int kind, out MapPoint at, out MapPoint waypoint, out MapPoint goal)
+    {
+        foreach (var chunk in _walkers)
+        {
+            var units = chunk.SimId;
+            for (var row = 0; row < units.Length; row++)
+            {
+                if (units[row] != unit)
+                    continue;
+                var walk = chunk.Walk[row];
+                kind = chunk.Mobile[row].Moves;
+                at = Point(chunk.Position[row]);
+                // Standing, every point of its walk is where it stands (`Standing`).
+                waypoint = Point(walk.Next);
+                goal = Point(walk.Goal);
+                return true;
+            }
+        }
+        (kind, at, waypoint, goal) = (0, default, default, default);
+        return false;
+    }
+
     /// <inheritdoc/>
     public bool Route(SimId unit, List<Position> waypoints)
     {

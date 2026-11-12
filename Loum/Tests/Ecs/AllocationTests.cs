@@ -202,6 +202,47 @@ public class AllocationTests
     }
 
     [Fact]
+    public void A_search_of_a_mosaic_allocates_nothing()
+    {
+        // Decisions 427 and 429: what a walker asks each time it reaches a waypoint, the whole route into a span
+        // the caller holds, and what it reaches, on terrain changing tile by tile, where a piece has the most
+        // portals; with and without a route. Each search's state was reserved when the mosaic was made, sized to a
+        // storage tile and the portals (CppRules A1): the search, each leg and what it remembers write only that.
+        var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
+        using var mosaic = new Loum.Core.Mosaic(map.Width, map.Height, 1, map.Costs);
+        // And a pair that surely has no route: to a tile nothing crosses.
+        (int, int)[] pairs = [.. map.Pairs, (map.Pairs[0].From, Array.IndexOf(map.Costs, (byte)0))];
+        var turns = new Loum.Core.MapPoint[Loum.Core.PathSearches.MostTurns];
+        var points = new Loum.Core.MapPoint[64];
+        var routes = 0;
+        var none = 0;
+        var disagreed = 0;
+        var searched = 0;
+        Loum.Core.MapPoint Centre(int tile) =>
+            new(((tile % map.Width) * 1_000) + 500, ((tile / map.Width) * 1_000) + 500);
+
+        AllocationGuard.AssertNone(
+            () =>
+            {
+                var (from, goal) = pairs[searched++ % pairs.Length];
+                var given = mosaic.WayOn(0, Centre(from), Centre(goal), turns);
+                var count = mosaic.Route(0, Centre(from), Centre(goal), points, out _);
+                var reaches = mosaic.Reaches(0, Centre(from), Centre(goal));
+                if (given == 0 && count == 0 && !reaches)
+                    none++;
+                else if (given > 0 && count >= given && reaches && turns[0] == points[0])
+                    routes++;
+                else
+                    disagreed++;
+            },
+            times: 650
+        );
+
+        Assert.True(routes > 300 && none >= 10, $"{routes} routes, {none} pairs with none");
+        Assert.Equal(0, disagreed); // the way on is the route's start, or neither is there
+    }
+
+    [Fact]
     public void A_system_timing_its_parts_allocates_nothing()
     {
         // Decision 371: Profile.Zone times a system's parts in the Profile build (its locations made

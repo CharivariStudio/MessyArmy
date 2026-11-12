@@ -106,6 +106,7 @@ internal static class SaveDump
             Line($"tick {_h.Tick}");
             Line($"checksum {_h.ValuesChecksum:x16}");
             Line($"length {_h.FileLength}");
+            Line($"map tables {SaveCommand.MapTables(_h.MapTables)}");
             Line($"dead references {_h.DeadCount}");
         }
 
@@ -542,6 +543,18 @@ public static class SaveCommand
         }
     }
 
+    /// <summary>
+    /// The hashes of a save's maps' route tables as a line says them (decision 428): each in hexadecimal, a map's
+    /// kinds after another's, <c>none</c> for a sim with no map.
+    /// </summary>
+    internal static string MapTables(IReadOnlyList<ulong> tables) =>
+        tables.Count == 0
+            ? "none"
+            : tables
+                .AsValueEnumerable()
+                .Select(static hash => hash.ToString("x16", CultureInfo.InvariantCulture))
+                .JoinToString(" ");
+
     private static int Info(SaveInfo info, TextWriter output)
     {
         if (info.Refusal is { } refusal)
@@ -558,6 +571,7 @@ public static class SaveCommand
         output.WriteLine(FormattableString.Invariant($"tick {info.Tick}"));
         output.WriteLine(FormattableString.Invariant($"checksum {info.Checksum:x16}"));
         output.WriteLine(FormattableString.Invariant($"length {info.Length}"));
+        output.WriteLine($"map tables {MapTables(info.MapTables)}");
         if (!info.LoadChecked)
             return 0;
         // Decision 383: what a load checks before it spawns a unit; the rest needs the game's systems and the units.

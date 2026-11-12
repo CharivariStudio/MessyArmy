@@ -23,10 +23,32 @@ public sealed partial class MessySimHost : SimHost
         _positions
         ?? throw new InvalidOperationException("The positions come with the session: read them from _Ready on.");
 
+    /// <summary>
+    /// The search that answers the routes (decision 433), by its word: <c>mosaic</c>, the default (decision 434), or
+    /// <c>jpsw</c>. Set in a dev build on the command line after Godot's own arguments, <c>godot-mono --path . --
+    /// --search jpsw</c>, any other word stopping the game saying what to write; a release build ignores the
+    /// argument and searches by the Mosaic.
+    /// </summary>
+    internal string Search { get; private set; } = "mosaic";
+
+    // `-- --search jpsw` on Godot's command line, in a dev build: the word after it, none for a `--search` left last,
+    // which the game refuses as any other word.
+    private static string? SearchArgument()
+    {
+#if LOUM_NAMES
+        var args = Godot.OS.GetCmdlineUserArgs();
+        var at = args.AsSpan().IndexOf("--search");
+        if (at >= 0)
+            return at + 1 < args.Length ? args[at + 1] : "";
+#endif
+        return null;
+    }
+
     /// <inheritdoc/>
     protected override SimSession Start(ulong seed)
     {
-        var game = MessyGame.New(BakedContent.Data, seed, Factions.Goblin, Factions.Orc);
+        Search = SearchArgument() ?? Search;
+        var game = MessyGame.New(BakedContent.Data, seed, Search, Factions.Goblin, Factions.Orc);
         var session = new SimSession(game.Sim); // owns the sim from here, failing or not
         try
         {

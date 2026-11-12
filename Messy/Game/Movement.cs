@@ -157,12 +157,22 @@ public static class MessySystems
 {
     /// <summary>
     /// Adds Messy's systems to <paramref name="sim"/>: the map, generated from the sim's seed on a stream of its own,
-    /// with the start's units placed on it; then the walk, which runs <see cref="MoveUnit"/> on a path grid per kind of
-    /// movement the data's units move by. Returns the map, which a presenter builds its tile map from.
+    /// with the start's units placed on it; then the walk, which runs <see cref="MoveUnit"/> on the map's routes for
+    /// each kind of movement, searched by the Mosaic (decision 434). Returns the map, which a presenter builds its
+    /// tile map from.
     /// </summary>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or lacks a terrain the generator gives tiles, or the map has fewer walkable tiles than mobile units.</exception>
-    public static MessyMap Add(Sim sim, GameData data) => Add(sim, data, Walking.SearchDelay);
+    public static MessyMap Add(Sim sim, GameData data) => Add(sim, data, Search.Mosaic);
+
+    /// <summary>
+    /// As <see cref="Add(Sim, GameData)"/>, the walk's routes searched by <paramref name="search"/> (decision 433):
+    /// what <c>--search</c> picks, the Mosaic or JPSW, so the two are watched on the same map and the same orders.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
+    /// <exception cref="InvalidOperationException">As <see cref="Add(Sim, GameData)"/>.</exception>
+    public static MessyMap Add(Sim sim, GameData data, Search search) => Add(sim, data, Walking.SearchDelay, search);
 
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, a waypoint coming <paramref name="delay"/> ticks after it's asked in
@@ -170,27 +180,32 @@ public static class MessySystems
     /// data.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="delay"/> is below 1.</exception>
-    internal static MessyMap Add(Sim sim, GameData data, int delay)
+    internal static MessyMap Add(Sim sim, GameData data, int delay, Search search = Search.Mosaic)
     {
         ArgumentNullException.ThrowIfNull(data);
         var size = data.Settings<MapSettings>().Size;
         if (size < 1)
             throw new InvalidOperationException("The data has no map: write `map: { size: 64 }`.");
         var terrains = MessyTerrains.Of(data);
-        return Add(sim, setup => MessyMap.Generate(terrains, (int)size, setup.Random), delay);
+        return Add(sim, setup => MessyMap.Generate(terrains, (int)size, setup.Random), delay, search);
     }
 
     /// <summary>As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data.</summary>
-    internal static MessyMap Add(Sim sim, MessyMap map, int delay = Walking.SearchDelay) => Add(sim, _ => map, delay);
+    internal static MessyMap Add(
+        Sim sim,
+        MessyMap map,
+        int delay = Walking.SearchDelay,
+        Search search = Search.Mosaic
+    ) => Add(sim, _ => map, delay, search);
 
-    private static MessyMap Add(Sim sim, Func<SystemSetup, MessyMap> map, int delay)
+    private static MessyMap Add(Sim sim, Func<SystemSetup, MessyMap> map, int delay, Search search)
     {
         ArgumentNullException.ThrowIfNull(sim);
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, 1);
         Mapping? mapping = null;
         sim.Add(setup => mapping = new Mapping(setup, map(setup)));
         var made = mapping!.Map; // !: Add ran the factory
-        sim.Add(setup => new Walking(setup, made, delay));
+        sim.Add(setup => new Walking(setup, made, delay, search));
         return made;
     }
 }
@@ -261,9 +276,10 @@ internal sealed class Mapping : ISystem
 /// </summary>
 /// <remarks>
 /// The searches run on Loum's path workers across ticks (<see cref="PathSearches"/>), never in this pass; an answer
-/// is a pure function of the map and two points, taken on the tick the unit's <see cref="Walk.Due"/> says, whatever
-/// thread searched it and however long it took: a search not done by then makes that tick wait. The pull is this
-/// pass's, on the sim's thread, from the answer's turns.
+/// is a pure function of the map and two points (<see cref="Map.WayOn"/>, the Mosaic's or JPSW's, decision 433),
+/// taken on the tick the unit's <see cref="Walk.Due"/> says, whatever thread searched it and however long it took:
+/// a search not done by then makes that tick wait. The pull is this pass's, on the sim's thread, from the answer's
+/// turns.
 /// </remarks>
 internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoadRepair
 {
@@ -281,10 +297,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
 
     /// <summary>
     /// The effort a tick at speed 1 gives, and a milli-tile of terrain costing 1 takes: a straight step centre to
-    /// centre on it is 4,000, twice what the search counts it (decision 420's scale, <see cref="PathGrid.Straight"/>
+    /// centre on it is 4,000, twice what the search counts it (decision 420's scale, <see cref="Map.Straight"/>
     /// a tile's two costs) over a tile's milli-tiles (<see cref="Walk"/>).
     /// </summary>
-    internal const int EffortPerSpeed = 2 * 2 * PathGrid.Straight / MessyMap.TileSize;
+    internal const int EffortPerSpeed = 2 * 2 * Map.Straight / MessyMap.TileSize;
 
     /// <summary>The most turns an answer carries, what a route is pulled across at most before the unit asks again.</summary>
     internal const int MostTurns = PathSearches.MostTurns;
@@ -299,8 +315,10 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
 
-    [NotSimState("fixed at setup: a path grid per kind of movement in use, made from the map")]
-    private readonly PathGrid?[] _grids;
+    [NotSimState(
+        "fixed at setup: the routes of each kind of movement, made from the map; none when the data has no kind"
+    )]
+    private readonly Map? _ways;
 
     [NotSimState("fixed at setup: the tiles a unit spawned in play is placed among, from the map")]
     private readonly Position[] _spawnPlaces;
@@ -326,7 +344,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     )]
     private bool _asked;
 
-    internal Walking(SystemSetup setup, MessyMap map, int delay = SearchDelay)
+    internal Walking(SystemSetup setup, MessyMap map, int delay = SearchDelay, Search search = Search.Mosaic)
     {
         _map = map;
         _delay = delay;
@@ -336,15 +354,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
         _searches = setup.PathSearches();
         _random = setup.Random;
         _spawnPlaces = map.SpawnPlaces();
-        // Decision 425: one grid per kind of movement some unit moves by, each a copy of what the map costs it.
-        _grids = new PathGrid?[map.Terrains.Moves.Count];
-        for (var moves = 0; moves < _grids.Length; moves++)
-        {
-            if (!map.Terrains.Used(moves))
-                continue;
-            _grids[moves] = setup.PathGrid(map.Size, map.Size, map.Costs(moves));
-            _walkable |= map.Crossable(moves);
-        }
+        // Decisions 425 and 429: one map of routes, a copy of what the map costs each kind of movement; a kind no
+        // unit moves by crosses nothing there.
+        var kinds = map.Terrains.Moves.Count;
+        if (kinds > 0)
+            _ways = setup.Map(map.Size, map.Size, kinds, map.Costs(), search);
+        for (var moves = 0; moves < kinds; moves++)
+            _walkable |= map.Terrains.Used(moves) && map.Crossable(moves);
         setup.Handle(this);
     }
 
@@ -533,24 +549,27 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     }
 
     // True when a route leads from `from` to `goal`, a point of the map, for the kind at `moves`: what the search
-    // would find, known at once (PathGrid.Reaches). False from a point off the map, where a load onto a smaller one
-    // can leave a unit, and for a kind with no grid.
+    // would find, known at once (Map.Reaches). False from a point off the map, where a load onto a smaller one
+    // can leave a unit, and for a kind that isn't one.
     private bool Reaches(Position from, Position goal, int moves) =>
-        (uint)moves < (uint)_grids.Length
-        && _grids[moves] is { } grid
+        _ways is { } ways
+        && (uint)moves < (uint)ways.Kinds
         && _map.Holds(from)
-        && grid.Reaches(_map.TileOf(from), _map.TileOf(goal));
+        && ways.Reaches(moves, Point(from), Point(goal));
 
     // The way on from `walk.Next` to its goal asked of the path workers, for tick `walk.Due` (decision 415): nothing
-    // when a point is off the map or its kind has no grid, where taking the answer finds no route either.
+    // when a point is off the map or its kind isn't one, where taking the answer finds no route either.
     private void Ask(SimId unit, in Walk walk, int moves)
     {
-        if ((uint)moves >= (uint)_grids.Length || _grids[moves] is not { } grid)
+        if (_ways is not { } ways || (uint)moves >= (uint)ways.Kinds)
             return;
         if (!_map.Holds(walk.Next) || !_map.Holds(walk.Goal))
             return;
-        _searches.Ask(walk.Due, unit, grid, _map.TileOf(walk.Next), _map.TileOf(walk.Goal));
+        _searches.Ask(walk.Due, unit, ways, moves, Point(walk.Next), Point(walk.Goal));
     }
+
+    // A point as the map's routes take it (decision 429): the same milli-tiles.
+    private static MapPoint Point(Position point) => new(point.X, point.Y);
 
     // The answer due this tick taken (decision 415): the route's next turns after `walk.Next`, where it stands or its
     // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`. No route from there,
@@ -558,12 +577,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     private void Take(SimId unit, ref Walk walk, int moves)
     {
         walk.Due = 0;
-        Span<int> turns = stackalloc int[MostTurns];
+        Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         var count = Turns(unit, walk.Next, walk.Goal, moves, turns);
-        if (count < 0)
+        if (count == 0)
             walk.Goal = walk.Next;
         else
-            walk.Next = Pull(walk.Next, walk.Goal, moves, turns[..Math.Min(count, MostTurns)]);
+            walk.Next = Pull(walk.Next, walk.Goal, moves, turns[..count]);
     }
 
     // True when the unit is on a step it can go on with: some of its effort left, no more than the whole, both ends
@@ -605,7 +624,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     /// <paramref name="from"/>, moving by the kind at place <paramref name="moves"/>, walks straight to next on the
     /// cheapest route to <paramref name="goal"/>, both points on the map. The furthest of the route's next turns the
     /// straight line reaches at no more effort than the route's legs to it, over tiles its kind crosses; the goal
-    /// itself on the last leg, and on its own tile; null when no route leads there, the kind has no grid, or a point
+    /// itself on the last leg, and on its own tile; null when no route leads there, the kind isn't one, or a point
     /// is off the map, where a load onto a smaller map can leave a unit. A pure function of the map and the two
     /// points: a load asks again and gets the same answer. Searched now, on this thread: what a load's repair and a
     /// debug view ask between ticks; in a tick a unit takes what the path workers searched (decision 415), the same
@@ -613,39 +632,35 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     /// </summary>
     internal Position? NextWaypoint(Position from, Position goal, int moves)
     {
-        Span<int> turns = stackalloc int[MostTurns];
+        Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         var count = Turns(default, from, goal, moves, turns);
-        return count < 0 ? null : Pull(from, goal, moves, turns[..Math.Min(count, MostTurns)]);
+        return count == 0 ? null : Pull(from, goal, moves, turns[..count]);
     }
 
-    // The route's next turns from `from`'s tile to `goal`'s, into `turns`, for `unit` in a tick the answer the path
-    // workers were asked for it, and for no unit searched now: how many the route has, 0 on the goal's tile, no tile
-    // when no route leads there, the kind has no grid or a point is off the map.
-    private int Turns(SimId unit, Position from, Position goal, int moves, Span<int> turns)
+    // The way on from `from` to `goal`, its next turns into `turns`, room for the most an answer carries: for `unit`
+    // in a tick the answer the path workers were asked for it, and for no unit searched now. How many it has: none
+    // when no route leads there, the kind isn't one or a point is off the map.
+    private int Turns(SimId unit, Position from, Position goal, int moves, Span<MapPoint> turns)
     {
-        if ((uint)moves >= (uint)_grids.Length || _grids[moves] is not { } grid)
-            return PathGrid.NoTile;
+        if (_ways is not { } ways || (uint)moves >= (uint)ways.Kinds)
+            return 0;
         if (!_map.Holds(from) || !_map.Holds(goal))
-            return PathGrid.NoTile;
-        var start = _map.TileOf(from);
-        var end = _map.TileOf(goal);
-        return unit == default ? grid.NextTurns(start, end, turns) : _searches.Answer(unit, grid, start, end, turns);
+            return 0;
+        return unit == default
+            ? ways.WayOn(moves, Point(from), Point(goal), turns)
+            : _searches.Answer(unit, ways, moves, Point(from), Point(goal), turns);
     }
 
     // Where a unit at `from`, a point of the map, walks straight to on the way to `goal`, given its route's next
-    // `turns` from `from`'s tile (decision 420's note, string pulling). The first turn, straight from `from` as
+    // `turns` from `from`'s tile, tiles' centres but the goal itself (decision 420's note, string pulling). The first turn, straight from `from` as
     // #112's first step went, off a tile's centre or not; then the furthest of the others the straight line from
     // `from` reaches, through no tile its kind can't cross nor past one's corner, at no more effort than the route's
     // own legs to it, in the walk's effort (stretch by stretch), stopping at the first that fails. When the line to
     // the first turn isn't open, which only a point off its tile's centre makes, that tile's centre first, where the
     // search began the route. On the goal's tile, the goal itself. Never `from`.
-    private Position Pull(Position from, Position goal, int moves, ReadOnlySpan<int> turns)
+    private Position Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns)
     {
-        if (turns.Length == 0)
-            return goal;
-        var goalTile = _map.TileOf(goal);
-        Position Point(int turn) => turn == goalTile ? goal : MessyMap.Centre(turn % _map.Size, turn / _map.Size);
-        var first = Point(turns[0]);
+        var first = new Position(turns[0].X, turns[0].Y);
         Position best;
         if (Straight(_map, moves, from, first, out var legs))
         {
@@ -656,13 +671,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
             best = MessyMap.Centre(from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
             Straight(_map, moves, from, best, out legs); // within the tile the unit stands on: open
             if (!Straight(_map, moves, best, first, out var leg))
-                return best; // the route's own leg, which the search found open: a grid of another map's
+                return best; // the route's own leg, which the search found open: another map's routes
             legs += leg;
         }
         var at = first;
         foreach (var turn in turns[1..])
         {
-            var point = Point(turn);
+            var point = new Position(turn.X, turn.Y);
             if (!Straight(_map, moves, at, point, out var leg))
                 break; // the route's own leg, as above
             legs += leg;
@@ -943,7 +958,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ILoa
     public void Repair(LoadRepairs repairs)
     {
         ArgumentNullException.ThrowIfNull(repairs);
-        var moved = new long[_grids.Length];
+        var moved = new long[_map.Terrains.Moves.Count];
         foreach (var chunk in _walkers)
         {
             var positions = chunk.Position;

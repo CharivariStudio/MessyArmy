@@ -40,12 +40,13 @@ internal readonly partial struct WalkersQuery;
 /// tolerantly across a data edit, its report printed, and with <c>--dev</c> as a hot reload loads (decision 396).
 /// With <c>--checksums</c> (decision 384), <see cref="Sim.Checksum()"/> every 100 ticks to a file, for builds to compare.
 /// With <c>--watch</c> (decision 422), dev builds only, the sim reloaded from the data folder whenever a file in it changes.
+/// With <c>--search</c> (decision 433), which search answers the walk's routes: the Mosaic unless said, or JPSW.
 /// </summary>
 internal static class RunCommand
 {
     /// <summary>The command and its options, as the usage line shows them.</summary>
     internal const string Command =
-        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
+        "run <data folder> [--factions <key>,<key>] [--ticks <count>] [--every <count>] [--seed <number>] [--events] [--unit <id>] [--template <section.key>] [--threads <count>] [--path-workers <count>] [--search mosaic|jpsw] [--save-at <tick> <file>] [--load <file>] [--checksums <file>] [--move <unit> <x,y> [--at <tick>]] [--explorer [<port>] [--stats-clock wall|sim]]"
         + DevOptions;
 
     // Decisions 396 and 422: a dev build's options, which a release build doesn't take.
@@ -365,8 +366,10 @@ internal static class RunCommand
     }
 
     /// <summary>
-    /// Writes a load's report (s5a), one line a note, each as the load typed it: nothing on the same build and data.
-    /// A template gone is the warning decision 396 asks for, naming it and how many units a <c>Dev</c> load dropped.
+    /// Writes a load's report (s5a), one line a note, each as the load typed it: nothing on the same build and data,
+    /// but a <c>Dev</c> load's warning that the map's route tables aren't the save's, as under another search
+    /// (decision 428). A template gone is the warning decision 396 asks for, naming it and how many units a
+    /// <c>Dev</c> load dropped.
     /// </summary>
     internal static void WriteReport(IReadOnlyList<LoadNote> report, TextWriter output)
     {
@@ -380,6 +383,12 @@ internal static class RunCommand
                         $"  warning: {note.Key} is gone from the data: its {note.Count} unit(s) removed"
                     )
                 );
+                continue;
+            }
+            if (note.Item == LoadItem.MapTables)
+            {
+                // Decision 428: what a load of the same build and data refuses, a dev load says and carries on.
+                output.WriteLine($"  warning: the map's route tables aren't the save's ({note.Key})");
                 continue;
             }
             var of = note.Of is null ? "" : $" of {note.Of}";
@@ -440,7 +449,7 @@ internal static class RunCommand
         SimLoad load;
         try
         {
-            load = run.Sim.Reload(data, sim => MessySystems.Add(sim, data));
+            load = run.Sim.Reload(data, sim => MessySystems.Add(sim, data, options.Search ?? Search.Mosaic));
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or OutOfMemoryException)
         {
@@ -539,7 +548,7 @@ internal static class RunCommand
                     path,
                     data,
                     Check(options),
-                    sim => MessySystems.Add(sim, data),
+                    sim => MessySystems.Add(sim, data, options.Search ?? Search.Mosaic),
                     options.Threads ?? 0,
                     options.RowsPerWorker ?? Sim.DefaultRowsPerWorker,
                     options.PathWorkers ?? Sim.DefaultPathWorkers
@@ -573,7 +582,7 @@ internal static class RunCommand
         );
         try
         {
-            MessySystems.Add(sim, data);
+            MessySystems.Add(sim, data, options.Search ?? Search.Mosaic);
         }
         catch (InvalidOperationException error) // a map too small for the start, said
         {
@@ -700,6 +709,7 @@ internal static class RunCommand
         string? Checksums = null,
         int? RowsPerWorker = null,
         int? PathWorkers = null,
+        Search? Search = null,
         Order? Move = null,
         bool Dev = false,
         bool Watch = false
@@ -832,6 +842,9 @@ internal static class RunCommand
                     {
                         PathWorkers = (int)workers,
                     },
+                    // Decision 433: which search answers the walk's routes, the Mosaic unless said.
+                    "--search" when value == "mosaic" => options with { Search = Loum.Core.Search.Mosaic },
+                    "--search" when value == "jpsw" => options with { Search = Loum.Core.Search.Jpsw },
                     // Decision 383: a save's sim, run on.
                     "--load" when value.Length > 0 => options with { Load = value },
                     // Decision 384: the checksums every 100 ticks, to that file.

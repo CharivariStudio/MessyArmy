@@ -17,16 +17,26 @@ public sealed class MovementSaveTests
     // On the sim's thread: an await would come back on another, which the sim refuses.
     private static void Write(SaveData capture, string path) => capture.WriteAsync(path).GetAwaiter().GetResult();
 
-    // `sim` saved to a file, and that file loaded onto `map`, strictly: the same build, data and checksum.
+    // `sim` saved to a file, and that file loaded onto `map`, strictly: the same build, data and checksum, under the
+    // search `sim` was made with. Onto another map than the one it was played on, that's JPSW's (decision 433),
+    // which keeps no tables: under the Mosaic the tables' hash refuses such a load (decision 428), as
+    // `A_strict_load_onto_another_map_is_refused_for_its_route_tables` says.
     private static Sim LoadedOn(Sim sim, GameData data, MessyMap map)
     {
+        var search = SimColumns.Maps(sim)[0].Search;
         var folder = Directory.CreateTempSubdirectory("messy-walk-");
         try
         {
             var path = Path.Combine(folder.FullName, "a.sav");
             using (var capture = sim.Capture())
                 Write(capture, path);
-            var load = Sim.Load(path, data, SaveCheck.Strict, loaded => MessySystems.Add(loaded, map), threads: 1);
+            var load = Sim.Load(
+                path,
+                data,
+                SaveCheck.Strict,
+                loaded => MessySystems.Add(loaded, map, search: search),
+                threads: 1
+            );
             return load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
         }
         finally
@@ -34,6 +44,80 @@ public sealed class MovementSaveTests
             folder.Delete(recursive: true);
         }
     }
+
+    // What loading `sim`'s save onto `map` under `search` says, with `check`: the load itself, its sim disposed.
+    private static (SaveRefusal? Refusal, string? Subject, LoadNote[] Report) LoadOf(
+        Sim sim,
+        MessyMap map,
+        Search search,
+        SaveCheck check
+    )
+    {
+        var folder = Directory.CreateTempSubdirectory("messy-walk-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+            using (var capture = sim.Capture())
+                Write(capture, path);
+            var load = Sim.Load(
+                path,
+                GameDataFileTests.Data,
+                check,
+                loaded => MessySystems.Add(loaded, map, search: search),
+                threads: 1
+            );
+            load.Sim?.Dispose();
+            return (load.Refusal, load.Subject, [.. load.Report]);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_strict_load_onto_another_map_is_refused_for_its_route_tables()
+    {
+        // Decision 428: a save holds a hash of the tables its map's routes depend on, the Mosaic's, and a load of
+        // the same build and data compares it with what it built. Another map builds other tables: refused, with
+        // the map, the kind and both hashes. The same map loads; and so does any map under JPSW, which keeps no
+        // tables, when the save was made under it too.
+        var lake = MovementTests.Lake();
+        using var played = MovementTests.New(map: lake);
+        var hash = SimColumns.Maps(played)[0].TablesHash(lake.Terrains.Kind(MessyTerrains.Walk));
+        Assert.NotEqual(0UL, hash);
+
+        Assert.Null(LoadOf(played, lake, Search.Mosaic, SaveCheck.Strict).Refusal);
+        var (refusal, subject, _) = LoadOf(played, MovementTests.Grid(64), Search.Mosaic, SaveCheck.Strict);
+        Assert.Equal(SaveRefusal.MapTablesMismatch, refusal);
+        Assert.StartsWith("map 0, kind ", subject, StringComparison.Ordinal);
+        Assert.Contains($"saved {hash:x16}, built ", subject, StringComparison.Ordinal);
+        // Another search is other tables too: none.
+        var (other, under, _) = LoadOf(played, lake, Search.Jpsw, SaveCheck.Strict);
+        Assert.Equal(SaveRefusal.MapTablesMismatch, other);
+        Assert.EndsWith($"saved {hash:x16}, built {0:x16}, under another search", under, StringComparison.Ordinal);
+        using var byJpsw = MovementTests.New(map: lake, search: Search.Jpsw);
+        Assert.Null(LoadOf(byJpsw, MovementTests.Grid(64), Search.Jpsw, SaveCheck.Strict).Refusal);
+        Assert.Equal(SaveRefusal.MapTablesMismatch, LoadOf(byJpsw, lake, Search.Mosaic, SaveCheck.Strict).Refusal);
+    }
+
+#if LOUM_NAMES
+    [Fact]
+    public void A_dev_load_onto_other_route_tables_carries_on_and_says_so()
+    {
+        // Decisions 396 and 428: what a strict load refuses, a dev load notes, and loads: `run --load a.sav --dev
+        // --search jpsw` on a save the Mosaic made, to watch the two searches from one save.
+        var lake = MovementTests.Lake();
+        using var played = MovementTests.New(map: lake);
+
+        var (refusal, _, report) = LoadOf(played, lake, Search.Jpsw, SaveCheck.Dev);
+
+        Assert.Null(refusal);
+        var note = Assert.Single(report, static n => n.Item == LoadItem.MapTables);
+        Assert.EndsWith("under another search", note.Key, StringComparison.Ordinal);
+        Assert.Empty(LoadOf(played, lake, Search.Mosaic, SaveCheck.Dev).Report); // the same tables: nothing to say
+    }
+#endif
 
     // `sim` saved to a file, and that file loaded strictly on the generated map, with `pathWorkers` path workers
     // (decision 415): a setting, no part of a save.
@@ -79,9 +163,14 @@ public sealed class MovementSaveTests
     // A new sim on grass with a lake east of unit 1, which is sent across it, a route of several legs round an end
     // of the lake, and walked 5 ticks once its first waypoint came (decision 415): on its first leg, its waypoint
     // the turn, which the lake keeps from being pulled to the goal.
-    private static Sim OnItsFirstLeg(out Position origin, out Position goal, out Position turn)
+    private static Sim OnItsFirstLeg(
+        out Position origin,
+        out Position goal,
+        out Position turn,
+        Search search = Search.Mosaic
+    )
     {
-        var sim = MovementTests.New(map: MovementTests.Lake());
+        var sim = MovementTests.New(map: MovementTests.Lake(), search: search);
         var look = MovementTests.Look.On(sim);
         var (unit, start, _) = look.Units()[0];
         origin = start;
@@ -143,7 +232,7 @@ public sealed class MovementSaveTests
     [Fact]
     public void A_unit_whose_route_is_gone_when_it_asks_again_stands_at_its_waypoint()
     {
-        using var played = OnItsFirstLeg(out var origin, out var goal, out var turn);
+        using var played = OnItsFirstLeg(out var origin, out var goal, out var turn, Search.Jpsw);
         // The same ground with water all round the goal's tile: where it stood and its waypoint still walked on.
         int gx = goal.X / 1000,
             gy = goal.Y / 1000;
@@ -172,7 +261,7 @@ public sealed class MovementSaveTests
     {
         // A map a test gives a load of the same data, smaller: every unit near the old centre is off it. Only a
         // tolerant load across a data edit moves it back (below); here its step is gone, and it stands.
-        using var played = OnItsFirstLeg(out _, out _, out _);
+        using var played = OnItsFirstLeg(out _, out _, out _, Search.Jpsw);
         var small = MovementTests.Grid(16);
         using var loaded = LoadedOn(played, GameDataFileTests.Data, small);
         var look = MovementTests.Look.On(loaded);
@@ -194,7 +283,7 @@ public sealed class MovementSaveTests
     public void A_unit_whose_waypoint_a_smaller_map_no_longer_holds_ends_its_step_and_stands_on_the_map()
     {
         // A map that ends between the unit and its waypoint: 2 tiles on from its start, each way.
-        using var played = OnItsFirstLeg(out var origin, out _, out var turn);
+        using var played = OnItsFirstLeg(out var origin, out _, out var turn, Search.Jpsw);
         var size = (Math.Max(origin.X, origin.Y) / 1000) + 2;
         var small = MovementTests.Grid(size);
         using var loaded = LoadedOn(played, GameDataFileTests.Data, small);
@@ -221,7 +310,11 @@ public sealed class MovementSaveTests
         var (data, factions) = MovementTests.TwoKindsData();
         var terrains = MessyTerrains.Of(data);
         using var played = new Sim(1, data, MessyStart.Of(data, factions), 1);
-        MessySystems.Add(played, MovementTests.Map(16, static (_, y) => y == 8 ? "shore" : "grass", terrains));
+        MessySystems.Add(
+            played,
+            MovementTests.Map(16, static (_, y) => y == 8 ? "shore" : "grass", terrains),
+            search: Search.Jpsw
+        );
         using var loaded = LoadedOn(played, data, MovementTests.Map(16, static (_, _) => "water", terrains));
         var look = MovementTests.Look.On(loaded);
         var units = look.Units();
@@ -328,11 +421,15 @@ public sealed class MovementSaveTests
         {
             MovementTests.Send(sim, ids.GetRange(1, ids.Count - 1), tick);
             sim.Step();
-            var first = look.Units()[0].Walk;
-            if (first.Left > 0 && first.Due > sim.Tick)
+            var units = look.Units();
+            var (_, at, first) = units[0];
+            // Unit 1 walking with its way on asked, and another unit standing where it waits for its own: the first
+            // tick both kinds are in flight, whichever search answers (decision 433).
+            var walking = first.Left > 0 && first.Due > sim.Tick && at != first.Next && first.Next != first.Goal;
+            if (walking && units[1..].AsValueEnumerable().Any(static u => u.Walk.Left == 0 && u.At == u.Walk.Next))
                 return sim;
         }
-        throw new InvalidOperationException("Unit 1 never had its way on asked while walking.");
+        throw new InvalidOperationException("Unit 1 never had its way on asked while walking as another unit waited.");
     }
 
     [Fact]
@@ -424,7 +521,7 @@ public sealed class MovementSaveTests
         // only a file no build wrote could hold on the map the save was played on (#119): the step isn't walked, as
         // it would carry the unit through the rock at a pace no tile sets; the unit stands where the save put it, as a
         // unit on a closed tile does (decision 416's note), and keeps standing.
-        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        using var played = MovementTests.New(map: MovementTests.Grid(64), search: Search.Jpsw);
         var origin = MovementTests.Look.On(played).Units()[0].At;
         played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, origin with { X = origin.X + 5_000 }));
         MovementTests.Steps(played, MovementTests.Delay + 6); // the first stretch, 4 ticks, then a quarter of the next
@@ -450,7 +547,7 @@ public sealed class MovementSaveTests
         // one its kind crosses, so it walks it out, and the next; the stretch ending on the rock's edge, a point on
         // the rock by `TileOf`, where no order could reach the unit, isn't set (#119), and the unit stands where the
         // last one ended, never on the rock, where it walked through at the cheapest pace. An order still reaches it.
-        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        using var played = MovementTests.New(map: MovementTests.Grid(64), search: Search.Jpsw);
         var origin = MovementTests.Look.On(played).Units()[0].At;
         played.Send(0, new MoveUnit(MovementTests.Look.On(played).Units()[0].Id, origin with { X = origin.X + 5_000 }));
         MovementTests.Steps(played, MovementTests.Delay + 6);
@@ -674,6 +771,58 @@ public sealed class MovementSaveTests
         "Messy::Game::Position",
         "walk"
     );
+
+    [Theory]
+    [InlineData(SaveCheck.Tolerant)]
+#if LOUM_NAMES
+    [InlineData(SaveCheck.Dev)]
+#endif
+    public void A_load_across_an_edit_that_changes_the_map_says_nothing_of_its_route_tables(SaveCheck check)
+    {
+        // Decision 428: the hash is the same build and data's to compare. The data edited to a map of 16 builds
+        // other tables, as it must: the load neither refuses them nor warns, a dev load no more than a player's.
+        using var played = MovementTests.New();
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(folder, "  size: 64  ", "  size: 16  ");
+                MessyMap? small = null;
+                var load = Sim.Load(
+                    path,
+                    edited,
+                    check,
+                    loaded => small = MessySystems.Add(loaded, edited),
+                    threads: 1
+                );
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+
+                Assert.Equal(16, small!.Size); // !: the load added the systems
+                Assert.DoesNotContain(load.Report, static note => note.Item == LoadItem.MapTables);
+                var kind = small.Terrains.Kind(MessyTerrains.Walk);
+                Assert.NotEqual(
+                    SimColumns.Maps(played)[0].TablesHash(kind),
+                    SimColumns.Maps(loaded)[0].TablesHash(kind)
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public void Two_sims_alike_but_for_their_search_part_at_the_checksum_and_jpsws_holds_no_tables_hash()
+    {
+        // Decisions 428 and 430: the checksum covers the tables' hashes, so two builds whose tables differ part at
+        // the first one compared; under JPSW, which keeps none, it's what it was before the Mosaic (the checksums
+        // CI compares under `--search jpsw` are master's, byte for byte).
+        var lake = MovementTests.Lake();
+        using var mosaic = MovementTests.New(map: lake);
+        using var again = MovementTests.New(map: lake);
+        using var jpsw = MovementTests.New(map: lake, search: Search.Jpsw);
+
+        Assert.Equal(mosaic.Checksum(), again.Checksum());
+        Assert.NotEqual(mosaic.Checksum(), jpsw.Checksum());
+        Assert.Equal(0UL, SimColumns.Maps(jpsw)[0].TablesHash(lake.Terrains.Kind(MessyTerrains.Walk)));
+    }
 
     [Fact]
     public void A_tolerant_load_onto_a_smaller_map_moves_each_unit_off_it_to_the_nearest_tile_it_crosses_and_says_so()
@@ -1140,7 +1289,7 @@ public sealed class MovementSaveTests
     {
         // Saved walking on grass, and loaded strictly, the same build and data, onto a map a test gives with rock on
         // the tile it's on: no repair runs on a load of the same, so the unit stays where it was, with its walk.
-        using var played = OnItsFirstLeg(out _, out _, out _);
+        using var played = OnItsFirstLeg(out _, out _, out _, Search.Jpsw);
         var before = MovementTests.Look.On(played).Units();
         var at = before[0].At;
         var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (at.X / 1000, at.Y / 1000));
@@ -1158,7 +1307,7 @@ public sealed class MovementSaveTests
         // walked out, as one mid-way is for an order, since it would end on the rock. It sets off from where it
         // stands. Saved 3 ticks into that stretch: the order is looked at once its tick is walked, a fourth, which
         // leaves it short of the rock's tile still.
-        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        using var played = MovementTests.New(map: MovementTests.Grid(64), search: Search.Jpsw);
         var origin = MovementTests.Look.On(played).Units()[0].At;
         played.Send(
             0,

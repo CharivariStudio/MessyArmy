@@ -29,7 +29,9 @@ add_library(loum_sources OBJECT
   src/profile.cpp
   src/save.cpp
   src/kernels/jpsw.cpp
-  src/kernels/path.cpp)
+  src/kernels/path.cpp
+  src/kernels/mosaic.cpp
+  src/kernels/mosaics.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -42,6 +44,7 @@ add_library(loum_test_sources OBJECT
   tests/save_tests.cpp
   tests/ecs_tests.cpp
   tests/path_tests.cpp
+  tests/mosaic_tests.cpp
   tests/profile_tests.cpp)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)

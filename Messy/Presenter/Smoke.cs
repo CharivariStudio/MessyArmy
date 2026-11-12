@@ -15,9 +15,13 @@ namespace Messy.Presenter;
 /// click at the centre of a milli-tile, at another zoom and pan, sends it to that milli-tile: the centre of the nearest
 /// tile a walker crosses, at least 4 tiles away, whose straight line from it crosses water and that a route leads to.
 /// The unit must then stand exactly on that point within a bound of ticks, on no tick on a tile a walker can't cross;
-/// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. It
-/// draws nothing (headless Godot renders nothing), so what the screen shows isn't checked. Without the argument it
-/// does nothing.
+/// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. In a
+/// dev build too, the debug views must draw under the search the run was started with (decisions 433 and 434,
+/// <c>-- --smoke --search jpsw</c> for the other): F3, pressed as a key pushed to the viewport, the Mosaic's pieces,
+/// outlines, storage borders and portals, then the walking unit's chain, or under JPSW the tile grid and none of
+/// them; F1 the walker's route. Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
+/// what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
+/// Without the argument it does nothing.
 /// </summary>
 public sealed partial class Smoke : Node
 {
@@ -40,6 +44,14 @@ public sealed partial class Smoke : Node
     [Export]
     public NodePath Map { get; set; } = new("../Map");
 
+    /// <summary>The Mosaic's debug view, which F3 shows.</summary>
+    [Export]
+    public NodePath Mosaic { get; set; } = new("../Mosaic");
+
+    /// <summary>The routes' debug view, which F1 widens to every walker.</summary>
+    [Export]
+    public NodePath Routes { get; set; } = new("../Routes");
+
     /// <summary>The camera it zooms and pans before each click.</summary>
     [Export]
     public NodePath Camera { get; set; } = new("../Camera");
@@ -50,15 +62,21 @@ public sealed partial class Smoke : Node
         if (!OS.GetCmdlineUserArgs().AsSpan().Contains("--smoke"))
             return;
         // After every node's _Ready: the views have their colors and channels.
-        Callable.From(Run).CallDeferred();
+        Callable
+            .From(() =>
+            {
+                _ = Run();
+            })
+            .CallDeferred();
     }
 
-    private void Run()
+    // Never faulted: whatever fails inside is caught and said.
+    private async Task Run()
     {
         var held = false;
         try
         {
-            held = Check();
+            held = await Check();
         }
         catch (Exception error) // whatever failed, the run ends, saying it: a smoke run that hangs checks nothing
         {
@@ -68,7 +86,7 @@ public sealed partial class Smoke : Node
         GetTree().Quit(held ? 0 : 1);
     }
 
-    private bool Check()
+    private async Task<bool> Check()
     {
         var host = GetNode<MessySimHost>(Host);
         var units = GetNode<UnitsView>(Units);
@@ -91,6 +109,8 @@ public sealed partial class Smoke : Node
             GD.PrintErr($"smoke: a left click on unit 0's disc selected {units.Selected}");
             return false;
         }
+        if (!await Structured())
+            return false;
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var water = map.Terrains.Place(Terrains.Water);
         var from = positions.Current(0);
@@ -112,10 +132,113 @@ public sealed partial class Smoke : Node
                 GD.Print("smoke: refused, no route leads there: trying the next");
                 continue;
             }
-            return Routed(host, map, walk, to) && Arrives(host, map, walk, to);
+            return Routed(host, map, walk, to) && await Chained() && Arrives(host, map, walk, to);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
         return false;
+    }
+
+    // F3 shows the Mosaic's view, and it draws the structure of the search the run was started with (decisions 433
+    // and 434), unit 0 selected and standing: under the Mosaic tinted tiles, outlines, storage borders and portals, no
+    // grid; under `--search jpsw` the tile grid alone. A release build has no such view: nothing to check.
+    private async Task<bool> Structured()
+    {
+#if LOUM_NAMES
+        var jpsw = Search() == "jpsw";
+        var host = GetNode<MessySimHost>(Host);
+        if (host.Search != (jpsw ? "jpsw" : "mosaic"))
+        {
+            GD.PrintErr($"smoke: started with `--search {Search()}`, but the host searches by {host.Search}");
+            return false;
+        }
+        var mosaic = GetNode<MosaicView>(Mosaic);
+        Press(Key.F3);
+        await Drawn();
+        var drawn = mosaic.Drawn;
+        GD.Print($"smoke: F3 under {host.Search} drew {drawn}");
+        var pieces = drawn is { Tinted: > 0, Outlines: > 0, Borders: > 0, Bars: > 0, GridLines: 0 };
+        var grid = drawn is { Tinted: 0, Outlines: 0, Borders: 0, Bars: 0, HatchedPieces: 0, GridLines: > 0 };
+        if (!mosaic.Visible || drawn.ChainPoints != 0 || !(jpsw ? grid : pieces))
+        {
+            GD.PrintErr(
+                jpsw
+                    ? "smoke: F3 under jpsw should draw the tile grid alone"
+                    : "smoke: F3 under mosaic should draw tinted pieces, outlines, storage borders and portals, no "
+                        + "chain for a unit standing and no grid"
+            );
+            return false;
+        }
+#else
+        await Drawn();
+#endif
+        return true;
+    }
+
+    // Unit 0 walking: F3's view, still shown, draws its chain under the Mosaic, the leg it walks now from where it
+    // stands, and still the grid alone under JPSW; then F1 draws its route, a walker's, under either search. A
+    // release build has neither view: nothing to check.
+    private async Task<bool> Chained()
+    {
+#if LOUM_NAMES
+        var jpsw = Search() == "jpsw";
+        var mosaic = GetNode<MosaicView>(Mosaic);
+        var routes = GetNode<RoutesView>(Routes);
+        await Drawn(); // the unit moved since the view asked its chain: it asks again, and draws
+        var drawn = mosaic.Drawn;
+        GD.Print($"smoke: F3 with unit 0 walking drew {drawn}");
+        var chained = drawn is { Tinted: > 0, Bars: > 0, ChainPoints: >= 2, LegPoints: >= 1 };
+        var grid = drawn is { Tinted: 0, Bars: 0, ChainPoints: 0, Crossings: 0, GridLines: > 0 };
+        if (drawn.LegPoints > drawn.ChainPoints || !(jpsw ? grid : chained))
+        {
+            GD.PrintErr(
+                jpsw
+                    ? "smoke: F3 under jpsw should still draw the tile grid alone"
+                    : "smoke: F3 under mosaic should draw the walking unit's chain, the leg it walks now among it"
+            );
+            return false;
+        }
+        // Unit 0 is the selected unit and the only walker, so its route is drawn before the key too: what the key
+        // itself changes is `All`, checked from off to on, and the count is of the draw after it.
+        var before = routes.All;
+        Press(Key.F1);
+        await Drawn();
+        var (walkers, waypoints) = routes.Drawn;
+        GD.Print($"smoke: F1 drew {walkers} routes through {waypoints} waypoints");
+        if (before || !routes.All || walkers < 1 || waypoints < walkers)
+        {
+            GD.PrintErr("smoke: F1 should draw every walker's route, unit 0's among them");
+            return false;
+        }
+#else
+        await Drawn();
+#endif
+        return true;
+    }
+
+#if LOUM_NAMES
+    // The word after `--search` on the command line, the Mosaic's when there's none: what the run was started with,
+    // read here too so the host's own reading is checked.
+    private static string Search()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        var at = args.AsSpan().IndexOf("--search");
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : "mosaic";
+    }
+
+    // Pushes a press of `key` and its release to the viewport, as Godot's input would.
+    private void Press(Key key)
+    {
+        foreach (var pressed in new[] { true, false })
+            GetViewport().PushInput(new InputEventKey { Keycode = key, Pressed = pressed });
+    }
+#endif
+
+    // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,
+    // headless too; the second says that's done. The host is paused, so no tick runs meanwhile.
+    private async Task Drawn()
+    {
+        _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     // Steps until unit 0 has left `from`: true when it has. An order's first waypoint comes a few ticks after it

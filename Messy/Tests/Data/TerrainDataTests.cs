@@ -182,6 +182,34 @@ public sealed class TerrainDataTests
         Assert.False(terrains.Used(terrains.Kind("swim")));
     }
 
+    [Fact]
+    public void More_kinds_of_movement_than_a_map_holds_routes_for_is_an_error()
+    {
+        // Decision 429: the map's routes hold a hierarchy for each kind the terrains list, 16 at most. Said by the
+        // data's check, at the section's first terrain, and not when the game starts.
+        var kinds = ValueEnumerable
+            .Range(1, Loum.Core.Map.MaxKinds)
+            .Select(static k => $"k{k:00}: 1")
+            .JoinToString(", ");
+        var load = MovementTests.LoadText(
+            Small.Replace(
+                "dirt: { cost: { walk: 2 } }",
+                $"dirt: {{ cost: {{ walk: 2, {kinds} }} }}",
+                StringComparison.Ordinal
+            )
+        );
+
+        Assert.Null(load.Data);
+        var error = Assert.Single(Of(load, Severity.Error));
+        Assert.StartsWith(
+            "`terrains:` lists 17 kinds of movement in its costs (k01, ",
+            error.Message,
+            StringComparison.Ordinal
+        );
+        Assert.EndsWith(", walk): a map holds routes for at most 16.", error.Message, StringComparison.Ordinal);
+        Assert.Equal(7, error.Range.Line);
+    }
+
     [Theory]
     [InlineData("grass: { cost: { walk: 1 } }")]
     [InlineData("water: { cost: {} }")]

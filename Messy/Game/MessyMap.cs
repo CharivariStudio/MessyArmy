@@ -15,11 +15,12 @@ public sealed class MessyMap
     public const int MaxSize = 32_768;
 
     /// <summary>
-    /// The largest side the data's <c>map.size</c> can give, so the path grids fit in a player's memory: one for each
-    /// kind of movement some unit moves by, about 35 bytes a tile and 60 more for each search of it at once, the
-    /// sim's path workers and one more for its own thread, each searching on a state of its own (decision 415,
-    /// <c>SystemSetup.PathGrid</c>). At 2,048 a side that's about 650 MB a kind at the default of one path worker,
-    /// and 1.1 GB at three.
+    /// The largest side the data's <c>map.size</c> can give, so the map's routes fit in a player's memory under
+    /// either search (decision 433, <c>SystemSetup.Map</c>). JPSW's is the bound: a grid for each kind of movement,
+    /// about 35 bytes a tile and 60 more for each search of it at once, the sim's path workers and one more for its
+    /// own thread, each searching on a state of its own (decision 415); at 2,048 a side that's about 650 MB a kind
+    /// at the default of one path worker, and 1.1 GB at three. The Mosaic's tables are a few bytes a tile and what
+    /// its portals take, and a search's state is sized to a storage tile and the portals, never to the map.
     /// </summary>
     public const int MaxDataSize = 2_048;
 
@@ -258,18 +259,39 @@ public sealed class MessyMap
     public static Position Centre(int x, int y) =>
         new((x * TileSize) + (TileSize / 2), (y * TileSize) + (TileSize / 2));
 
-    /// <summary>The place row by row of the tile <paramref name="point"/> is on, which is on the map: what a path grid names it by.</summary>
+    /// <summary>The place row by row of the tile <paramref name="point"/> is on, which is on the map.</summary>
     internal int TileOf(Position point) => ((point.Y / TileSize) * Size) + (point.X / TileSize);
 
     /// <summary>
-    /// What a path grid is made from, for the kind of movement at place <paramref name="moves"/> (decision 425): what
-    /// crossing each tile costs it, row by row, 0 for a tile it can't cross.
+    /// What crossing each tile costs the kind of movement at place <paramref name="moves"/> (decision 425), row by
+    /// row, 0 for a tile it can't cross: a presenter's overlay, and a test's reference.
     /// </summary>
     internal byte[] Costs(int moves)
     {
         var costs = new byte[_tiles.Length];
         for (var i = 0; i < costs.Length; i++)
             costs[i] = (byte)Terrains.Cost(moves, _tiles[i]);
+        return costs;
+    }
+
+    /// <summary>
+    /// What the map's routes are made from (decision 429, <c>SystemSetup.Map</c>): what crossing each tile costs
+    /// each kind of movement, a kind's tiles after another's in <see cref="MessyTerrains.Moves"/>' order, each
+    /// kind's row by row; 0 for a tile it can't cross, and on every tile for a kind no unit moves by, which then
+    /// costs the routes next to nothing.
+    /// </summary>
+    internal byte[] Costs()
+    {
+        var kinds = Terrains.Moves.Count;
+        var costs = new byte[(long)kinds * _tiles.Length];
+        for (var moves = 0; moves < kinds; moves++)
+        {
+            if (!Terrains.Used(moves))
+                continue;
+            var first = (long)moves * _tiles.Length;
+            for (var i = 0; i < _tiles.Length; i++)
+                costs[first + i] = (byte)Terrains.Cost(moves, _tiles[i]);
+        }
         return costs;
     }
 

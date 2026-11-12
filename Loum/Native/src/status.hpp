@@ -41,6 +41,7 @@ enum class Status : std::int32_t {   // NOLINT(performance-enum-size)
     corrupt = LOUM_CORRUPT,
     bad_buffer = LOUM_BAD_BUFFER,
     bad_grid = LOUM_BAD_GRID,
+    bad_mosaic = LOUM_BAD_MOSAIC,
 };
 
 // The body of an extern "C" function: runs `body` (a callable returning Status) and hands its

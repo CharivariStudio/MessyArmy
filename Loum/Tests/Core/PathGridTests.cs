@@ -551,13 +551,13 @@ public sealed class PathGridTests
         Assert.Equal(LoumStatus.BadGrid, StatusOf(() => grid.Route(0, 1, [], out _)));
     }
 
-    // A system that makes a grid at setup, and keeps its setup to try again after it.
+    // A system that makes a map of grids at setup (decision 433), and keeps its setup to try again after it.
     private sealed class Pathing : ISystem
     {
         public Pathing(SystemSetup setup, bool fail = false)
         {
             Setup = setup;
-            Grid = setup.PathGrid(2, 1, [1, 1]);
+            Grid = ((GridMap)setup.Map(2, 1, 1, [1, 1], Search.Jpsw)).Grid(0);
             if (fail)
                 throw new InvalidOperationException("The factory failed.");
         }
@@ -579,7 +579,7 @@ public sealed class PathGridTests
 
         Assert.Equal(1, grid.NextWaypoint(0, 1));
         // Setup has ended: a grid is the factory's to make.
-        Assert.Throws<InvalidOperationException>(() => pathing.Setup.PathGrid(1, 1, [1]));
+        Assert.Throws<InvalidOperationException>(() => pathing.Setup.Map(1, 1, 1, [1], Search.Jpsw));
 
         sim.Dispose();
 
@@ -595,7 +595,7 @@ public sealed class PathGridTests
         Assert.Throws<InvalidOperationException>(() =>
             sim.Add(setup =>
             {
-                made = setup.PathGrid(2, 1, [1, 1]);
+                made = ((GridMap)setup.Map(2, 1, 1, [1, 1], Search.Jpsw)).Grid(0);
                 return new Pathing(setup, fail: true);
             })
         );

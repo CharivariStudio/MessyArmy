@@ -77,6 +77,14 @@ public enum SaveRefusal
     /// before a first release, an older save is simply refused (decisions 390 and 423).
     /// </summary>
     OlderFormat,
+
+    /// <summary>
+    /// A load's (decision 428): the tables a map's routes depend on, built again from the map, don't hash to what the
+    /// save holds of them, though the build and the data are the save's: another map, another search
+    /// (<see cref="Search"/>), or a build whose tables differ. <see cref="SimLoad.Subject"/> says which map and kind,
+    /// and both hashes.
+    /// </summary>
+    MapTablesMismatch,
 }
 
 /// <summary>What a save's group of rows is (decisions 392 and 394).</summary>
@@ -219,6 +227,13 @@ internal sealed record SaveHeader
 
     /// <summary>The whole file's length.</summary>
     public required long FileLength { get; init; }
+
+    /// <summary>
+    /// The hashes of the tables each map's routes depend on (decision 428), a map's kinds after another's in the
+    /// order the systems made the maps (<see cref="Map.TablesHash"/>): 0 for a kind under a search that keeps none.
+    /// Nothing else of a map's hierarchy is saved: a load builds it again and compares.
+    /// </summary>
+    public IReadOnlyList<ulong> MapTables { get; init; } = [];
 
     /// <summary>The table of keys its names read through (decision 399).</summary>
     public required IReadOnlyList<SavedKey> Keys { get; init; }
@@ -365,7 +380,7 @@ internal static class SaveFormat
     /// The file format this build writes. Before a first release (decision 390) a file of another is simply refused:
     /// 2 added what each template gave (decision 423); 3 the players' sequence numbers (decision 414's note, #108).
     /// </summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>What Blosc2 was told, as <c>loum_save.h</c> fixes it, named so it can change (decision 385).</summary>
     public const string Compression = "blosc2 zstd 1 bitshuffle";
@@ -447,11 +462,17 @@ internal static class SaveFormat
     /// The streams', readers' and events' places and the players' sequence numbers, which the checksum covers (decision
     /// 384): two sims alike but for a sequence number would reject a command differently.
     /// </summary>
+    /// <remarks>
+    /// And the hashes of the maps' route tables (decision 428), so builds whose tables differ part at the first
+    /// checksum compared (decision 430): only when a map has some, so a sim with no map, or whose search keeps no
+    /// tables (decision 433), gives the checksum it gave before there were any.
+    /// </remarks>
     public static byte[] Places(
         IReadOnlyList<SaveStreamEntry> streams,
         IReadOnlyList<SaveReaderEntry> readers,
         IReadOnlyList<SaveSequenceEntry> sequences,
-        IReadOnlyList<SaveEventEntry> events
+        IReadOnlyList<SaveEventEntry> events,
+        IReadOnlyList<ulong> mapTables
     )
     {
         var writer = new Writer();
@@ -472,6 +493,11 @@ internal static class SaveFormat
             writer.I64(kind.First);
             writer.I64(kind.ThisTick);
             writer.I64(kind.Rows);
+        }
+        if (mapTables.AsValueEnumerable().Any(static hash => hash != 0))
+        {
+            foreach (var hash in mapTables)
+                writer.U64(hash);
         }
         return writer.ToArray();
     }
@@ -494,6 +520,7 @@ internal static class SaveFormat
         w.I64(header.Tick);
         w.U64(header.ValuesChecksum);
         w.I64(header.FileLength);
+        w.List(header.MapTables, w.U64);
         w.List(
             header.Keys,
             k =>
@@ -751,6 +778,9 @@ internal static class SaveFormat
         var tick = r.I64();
         var checksum = r.U64();
         var fileLength = r.I64();
+        var mapTables = new ulong[r.Count(sizeof(ulong))];
+        for (var i = 0; i < mapTables.Length; i++)
+            mapTables[i] = r.U64();
 
         var keys = new SavedKey[r.Count(2 * sizeof(int))];
         var depths = new int[keys.Length];
@@ -864,6 +894,7 @@ internal static class SaveFormat
             Tick = tick,
             ValuesChecksum = checksum,
             FileLength = fileLength,
+            MapTables = mapTables,
             Keys = keys,
             Tags = tags,
             Relationships = relationships,
@@ -1357,6 +1388,7 @@ public sealed class SaveInfo
         Mods = header.Mods;
         Checksum = header.ValuesChecksum;
         Length = header.FileLength;
+        MapTables = header.MapTables;
     }
 
     /// <summary>Why it can't be read, null when it can: everything below is then what it says.</summary>
@@ -1380,11 +1412,17 @@ public sealed class SaveInfo
     /// <summary>The mods it needs, in load order: none yet.</summary>
     public IReadOnlyList<string> Mods { get; } = [];
 
-    /// <summary>The checksum of what it holds (decision 384): what <see cref="Sim.Checksum"/> said at its tick.</summary>
+    /// <summary>The checksum of what it holds (decision 384): what <see cref="Sim.Checksum()"/> said at its tick.</summary>
     public ulong Checksum { get; }
 
     /// <summary>The file's length in bytes.</summary>
     public long Length { get; }
+
+    /// <summary>
+    /// The hashes of the tables its maps' routes depend on (decision 428), a map's kinds after another's: none for a
+    /// sim with no map, 0 for a kind under a search that keeps none.
+    /// </summary>
+    internal IReadOnlyList<ulong> MapTables { get; } = [];
 
     /// <summary>True when it was read with data (<see cref="Read(string, GameData)"/>): <see cref="LoadRefusal"/> then says.</summary>
     public bool LoadChecked { get; }

@@ -63,5 +63,9 @@ if (args is ["save-targets", var targets])
         Console.Out
     );
 }
+if (args is ["routes", var search])
+{
+    return Loum.Benchmarks.RoutesReport.Run(Enum.Parse<Loum.Core.Search>(search, ignoreCase: true), Console.Out);
+}
 BenchmarkSwitcher.FromAssembly(typeof(Loum.Benchmarks.Units).Assembly).Run(args);
 return 0;

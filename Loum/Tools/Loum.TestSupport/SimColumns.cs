@@ -53,11 +53,11 @@ public sealed class SimColumns
         int pathWorkers = Sim.DefaultPathWorkers
     ) => Sim.Load(path, data, SaveCheck.Strict, addSystems, threads, rowsPerWorker, pathWorkers);
 
-    /// <summary>The sim's path grids (decision 420), in the order its systems made them: a game's test searches the route its walk pulls straight.</summary>
-    public static IReadOnlyList<PathGrid> PathGrids(Sim sim)
+    /// <summary>The sim's maps (decision 429), in the order its systems made them: a game's test searches the route its walk pulls straight.</summary>
+    public static IReadOnlyList<Map> Maps(Sim sim)
     {
         ArgumentNullException.ThrowIfNull(sim);
-        return sim.Grids;
+        return sim.Maps;
     }
 
     /// <summary>How many of the sim's passes split over its workers so far: a game's test sees a split happen.</summary>

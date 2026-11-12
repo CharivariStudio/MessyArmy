@@ -7,7 +7,8 @@ namespace Loum.Tests.Core;
 /// <summary>
 /// Path searches on dedicated workers (decision 415): an answer asked on one tick is there on the tick it's due,
 /// whatever the threads and however long a search takes; a tick's answers are kept by unit, then in the order asked;
-/// and an answer is the grid's own, asked or not.
+/// and an answer is the map's own, asked or not. On JPSW's map (decision 433), whose routes are the cheapest, so an
+/// answer is checked against the grid behind it; the walk's own tests run both searches.
 /// </summary>
 public sealed class PathSearchesTests
 {
@@ -16,24 +17,22 @@ public sealed class PathSearchesTests
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
-    private static PathGrid Grid(int searches) => new(Map.Width, Map.Height, Map.Costs, searches);
+    private static GridMap Grid(int searches) => new(Map.Width, Map.Height, 1, Map.Costs, searches);
 
     // What the grid itself says for each pair: what every answer must be.
-    private static int[] Alone(PathGrid grid) =>
-        [.. Map.Pairs.AsValueEnumerable().Select(pair => grid.NextWaypoint(pair.From, pair.Goal))];
+    private static int[] Alone(GridMap grid) =>
+        [.. Map.Pairs.AsValueEnumerable().Select(pair => grid.Grid(0).NextWaypoint(pair.From, pair.Goal))];
 
     // True once a worker has taken a request: held, it keeps it until a delivery waits; not held, it searches it.
     private static bool AWorkerTookOne(PathSearches searches) =>
         SpinWait.SpinUntil(() => searches.Searching > 0 || searches.SearchedByWorkers > 0, Patience);
 
-    // The first tile the answer gives: its first turn, the goal on its tile, no tile for no route.
-    internal static int First(PathSearches searches, SimId unit, PathGrid grid, int from, int goal)
+    // The first tile the answer gives: its first turn's, the goal's on its tile, no tile for no route.
+    internal static int First(PathSearches searches, SimId unit, Loum.Core.Map map, int from, int goal)
     {
-        Span<int> turns = stackalloc int[PathSearches.MostTurns];
-        var count = searches.Answer(unit, grid, from, goal, turns);
-        return count > 0 ? turns[0]
-            : count == 0 ? goal
-            : PathGrid.NoTile;
+        Span<MapPoint> turns = stackalloc MapPoint[PathSearches.MostTurns];
+        var count = searches.Answer(unit, map, 0, map.Centre(from), map.Centre(goal), turns);
+        return count == 0 ? PathGrid.NoTile : map.Tile(turns[0]);
     }
 
     [Theory]
@@ -58,7 +57,7 @@ public sealed class PathSearchesTests
                 var (from, goal) = Map.Pairs[asked];
                 Assert.Equal(alone[asked], First(searches, new SimId(asked + 1), grid, from, goal));
             }
-            Assert.Equal(tick > 2 ? 100 : 0, searches.Delivered().Length);
+            Assert.Equal(tick > 2 ? 100 : 0, searches.DeliveredTiles(grid).Length);
             for (var i = 0; i < 100 && tick <= 4; i++)
             {
                 var asking = ((tick - 1) * 100) + i;
@@ -95,7 +94,7 @@ public sealed class PathSearchesTests
             var (from, goal) = Map.Pairs[i];
             var unit = new SimId(units[i % units.Length] + (i / units.Length * 10));
             searches.Ask(2, unit, grid, from, goal);
-            expected.Add((unit, from, goal, grid.NextWaypoint(from, goal)));
+            expected.Add((unit, from, goal, grid.Grid(0).NextWaypoint(from, goal)));
         }
         Assert.True(AWorkerTookOne(searches), "No worker took a request.");
 
@@ -103,10 +102,10 @@ public sealed class PathSearchesTests
 
         // By unit; a unit's two, in the order it asked them: a stable sort of what was asked.
         var sorted = expected.AsValueEnumerable().OrderBy(static e => e.Unit.Value).ToArray();
-        Assert.Equal(sorted, searches.Delivered());
+        Assert.Equal(sorted, searches.DeliveredTiles(grid));
         Assert.True(searches.SearchedByWorkers > 0 && searches.Waits > 0, "No worker's search was waited for.");
         // The two of unit 7, as asked: places 0 and 4.
-        var ofSeven = searches.Delivered().AsValueEnumerable().Where(static a => a.Unit.Value == 7).ToArray();
+        var ofSeven = searches.DeliveredTiles(grid).AsValueEnumerable().Where(static a => a.Unit.Value == 7).ToArray();
         Assert.Equal(
             [(Map.Pairs[0].From, Map.Pairs[0].Goal), (Map.Pairs[4].From, Map.Pairs[4].Goal)],
             [.. ofSeven.AsValueEnumerable().Select(static a => (a.From, a.Goal))]
@@ -129,7 +128,10 @@ public sealed class PathSearchesTests
         searches.Deliver(new Tick(2));
 
         Assert.Equal((1L, 1L), (searches.Waits, searches.SearchedByWorkers));
-        Assert.Equal([(new SimId(1), from, goal, grid.NextWaypoint(from, goal))], searches.Delivered());
+        Assert.Equal(
+            [(new SimId(1), from, goal, grid.Grid(0).NextWaypoint(from, goal))],
+            searches.DeliveredTiles(grid)
+        );
     }
 
     [Fact]
@@ -145,10 +147,13 @@ public sealed class PathSearchesTests
 
         searches.Deliver(new Tick(2)); // nothing due: the worker's search is another tick's
 
-        Assert.Equal((0L, 0, 1), (searches.Waits, searches.Delivered().Length, searches.Pending));
+        Assert.Equal((0L, 0, 1), (searches.Waits, searches.DeliveredTiles(grid).Length, searches.Pending));
         searches.Deliver(new Tick(3));
         Assert.Equal((1L, 1L), (searches.Waits, searches.SearchedByWorkers));
-        Assert.Equal([(new SimId(1), from, goal, grid.NextWaypoint(from, goal))], searches.Delivered());
+        Assert.Equal(
+            [(new SimId(1), from, goal, grid.Grid(0).NextWaypoint(from, goal))],
+            searches.DeliveredTiles(grid)
+        );
     }
 
     [Fact]
@@ -163,30 +168,30 @@ public sealed class PathSearchesTests
         searches.Deliver(new Tick(2));
         searches.Deliver(new Tick(3));
 
-        Assert.Equal(grid.NextWaypoint(from, goal), First(searches, new SimId(1), grid, from, goal));
+        Assert.Equal(grid.Grid(0).NextWaypoint(from, goal), First(searches, new SimId(1), grid, from, goal));
         // Another unit, another pair, and the same pair on another grid: none asked, each searched now.
-        Assert.Equal(grid.NextWaypoint(from, goal), First(searches, new SimId(2), grid, from, goal));
+        Assert.Equal(grid.Grid(0).NextWaypoint(from, goal), First(searches, new SimId(2), grid, from, goal));
         var (otherFrom, otherGoal) = Map.Pairs[6];
         Assert.Equal(
-            grid.NextWaypoint(otherFrom, otherGoal),
+            grid.Grid(0).NextWaypoint(otherFrom, otherGoal),
             First(searches, new SimId(1), grid, otherFrom, otherGoal)
         );
-        using var walled = new PathGrid(Map.Width, Map.Height, new byte[Map.Costs.Length]);
+        using var walled = new GridMap(Map.Width, Map.Height, 1, new byte[Map.Costs.Length]);
         Assert.Equal(PathGrid.NoTile, First(searches, new SimId(1), walled, from, goal));
     }
 
     [Fact]
     public void An_answer_carries_the_routes_next_turns_as_the_grid_gives_them_the_most_of_them_at_most()
     {
-        // Decision 420's note: asked or not, the turns are the grid's; a route of more than MostTurns turns gives
-        // the first MostTurns, and says how many there are; a room smaller than that takes what fits.
+        // Decision 420's note: asked or not, the turns are the map's; a route of more than MostTurns turns gives
+        // the first MostTurns; a room smaller than that takes what fits, and one larger no more than the most.
         using var grid = Grid(1);
         using var searches = new PathSearches(0);
         searches.Deliver(new Tick(1));
         var longest = (From: 0, Goal: 0, Count: 0);
         foreach (var (from, goal) in Map.Pairs)
         {
-            var count = grid.NextTurns(from, goal, []);
+            var count = grid.Grid(0).NextTurns(from, goal, []);
             if (count > longest.Count)
                 longest = (from, goal, count);
         }
@@ -196,23 +201,62 @@ public sealed class PathSearchesTests
         searches.Ask(2, new SimId(2), grid, a, b);
         searches.Deliver(new Tick(2));
 
-        var turns = new int[PathSearches.MostTurns + 4];
-        var expected = new int[PathSearches.MostTurns + 4];
-        Assert.Equal(longest.Count, searches.Answer(new SimId(1), grid, longest.From, longest.Goal, turns));
-        Assert.Equal(longest.Count, grid.NextTurns(longest.From, longest.Goal, expected));
-        Assert.Equal(expected[..PathSearches.MostTurns], turns[..PathSearches.MostTurns]);
-        Assert.Equal(new int[4], turns[PathSearches.MostTurns..]); // no more than the most, asked or not
-        var few = new int[3];
-        Assert.Equal(longest.Count, searches.Answer(new SimId(1), grid, longest.From, longest.Goal, few));
-        Assert.Equal(expected[..3], few);
-        // Unit 2's, and a request never asked: the grid's own turns, searched now.
-        var second = new int[PathSearches.MostTurns];
-        var ofTwo = new int[PathSearches.MostTurns];
-        Assert.Equal(grid.NextTurns(a, b, second), searches.Answer(new SimId(2), grid, a, b, ofTwo));
-        Assert.Equal(second, ofTwo);
-        var never = new int[PathSearches.MostTurns];
-        Assert.Equal(grid.NextTurns(a, b, second), searches.Answer(new SimId(3), grid, a, b, never));
-        Assert.Equal(second, never);
+        var turns = new MapPoint[PathSearches.MostTurns + 4];
+        var expected = new int[PathSearches.MostTurns];
+        _ = grid.Grid(0).NextTurns(longest.From, longest.Goal, expected);
+        var from1 = grid.Centre(longest.From);
+        var goal1 = grid.Centre(longest.Goal);
+        Assert.Equal(PathSearches.MostTurns, searches.Answer(new SimId(1), grid, 0, from1, goal1, turns));
+        int[] tiles = [.. turns[..PathSearches.MostTurns].AsValueEnumerable().Select(grid.Tile)];
+        Assert.Equal(expected, tiles);
+        Assert.Equal(new MapPoint[4], turns[PathSearches.MostTurns..]); // no more than the most, asked or not
+        var few = new MapPoint[3];
+        Assert.Equal(PathSearches.MostTurns, searches.Answer(new SimId(1), grid, 0, from1, goal1, few));
+        Assert.Equal(turns[..3], few);
+        // Unit 2's, and a request never asked: the map's own turns, searched now, with the same room.
+        var alone = new MapPoint[PathSearches.MostTurns];
+        var ofTwo = new MapPoint[PathSearches.MostTurns + 4];
+        var count2 = grid.WayOn(0, grid.Centre(a), grid.Centre(b), alone);
+        Assert.Equal(count2, searches.Answer(new SimId(2), grid, 0, grid.Centre(a), grid.Centre(b), ofTwo));
+        Assert.Equal(alone, ofTwo[..PathSearches.MostTurns]);
+        Assert.Equal(0L, searches.UnaskedAnswers);
+        var never = new MapPoint[PathSearches.MostTurns + 4];
+        Assert.Equal(count2, searches.Answer(new SimId(3), grid, 0, grid.Centre(a), grid.Centre(b), never));
+        Assert.Equal(alone, never[..PathSearches.MostTurns]);
+        Assert.Equal(new MapPoint[4], never[PathSearches.MostTurns..]);
+        Assert.Equal(1L, searches.UnaskedAnswers);
+    }
+
+    [Fact]
+    public void The_mosaics_answers_are_its_own_asked_or_not_whichever_thread_searched()
+    {
+        // Decision 433: the searches know a map, not which search answers it. Each pair asked of the workers, and
+        // of the mosaic alone: the same turns.
+        using var mosaic = new Mosaic(Map.Width, Map.Height, 1, Map.Costs, searches: 3);
+        using var searches = new PathSearches(2);
+        searches.Deliver(new Tick(1));
+        for (var i = 0; i < Map.Pairs.Length; i++)
+            searches.Ask(2, new SimId(i + 1), mosaic, Map.Pairs[i].From, Map.Pairs[i].Goal);
+        Assert.True(AWorkerTookOne(searches), "No worker took a request.");
+        searches.Deliver(new Tick(2));
+        Assert.True(searches.SearchedByWorkers > 0, "No worker searched.");
+
+        using var grid = Grid(1);
+        var routes = 0;
+        var alone = new MapPoint[PathSearches.MostTurns];
+        var asked = new MapPoint[PathSearches.MostTurns];
+        for (var i = 0; i < Map.Pairs.Length; i++)
+        {
+            var from = mosaic.Centre(Map.Pairs[i].From);
+            var goal = mosaic.Centre(Map.Pairs[i].Goal);
+            var count = mosaic.WayOn(0, from, goal, alone);
+            Assert.Equal(grid.Reaches(0, from, goal), count > 0); // a way on exactly where JPSW finds a route
+            routes += count > 0 ? 1 : 0;
+            Assert.Equal(count, searches.Answer(new SimId(i + 1), mosaic, 0, from, goal, asked));
+            Assert.Equal(alone[..count], asked[..count]);
+        }
+        Assert.Equal(0L, searches.UnaskedAnswers);
+        Assert.True(routes > 300, $"{routes} of the pairs have a route.");
     }
 
     [Fact]
@@ -228,7 +272,10 @@ public sealed class PathSearchesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => searches.Ask(6, new SimId(1), grid, Map.Costs.Length, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => searches.Ask(6, new SimId(1), grid, 0, -1));
         Assert.Throws<ArgumentNullException>(() => searches.Ask(6, new SimId(1), null!, 0, 1));
-        Assert.Throws<ArgumentNullException>(() => searches.Answer(new SimId(1), null!, 0, 1, []));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            searches.Ask(6, new SimId(1), grid, 1, grid.Centre(0), grid.Centre(1))
+        ); // no such kind
+        Assert.Throws<ArgumentNullException>(() => searches.Answer(new SimId(1), null!, 0, default, default, []));
         Assert.Throws<ArgumentOutOfRangeException>(() => searches.Deliver(new Tick(5))); // a tick is delivered once
         Assert.Throws<ArgumentOutOfRangeException>(() => new PathSearches(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new PathSearches(PathSearches.MostWorkers + 1));
@@ -247,10 +294,10 @@ public sealed class PathSearchesTests
 
         searches.Deliver(new Tick(3)); // tick 2 skipped: its request goes, and the one due later stays
 
-        Assert.Equal([new SimId(3)], [.. searches.Delivered().AsValueEnumerable().Select(static a => a.Unit)]);
+        Assert.Equal([new SimId(3)], [.. searches.DeliveredTiles(grid).AsValueEnumerable().Select(static a => a.Unit)]);
         Assert.Equal(1, searches.Pending);
         searches.Deliver(new Tick(4));
-        Assert.Equal([new SimId(2)], [.. searches.Delivered().AsValueEnumerable().Select(static a => a.Unit)]);
+        Assert.Equal([new SimId(2)], [.. searches.DeliveredTiles(grid).AsValueEnumerable().Select(static a => a.Unit)]);
         Assert.Equal(0, searches.Pending);
     }
 
@@ -266,7 +313,7 @@ public sealed class PathSearchesTests
 
         searches.Deliver(new Tick(3)); // tick 2 skipped
 
-        Assert.Equal((0L, 0, 0), (searches.Failed, searches.Delivered().Length, searches.Pending));
+        Assert.Equal((0L, 0, 0), (searches.Failed, searches.DeliveredTiles(grid).Length, searches.Pending));
     }
 
     [Fact]
@@ -282,7 +329,7 @@ public sealed class PathSearchesTests
         searches.Deliver(new Tick(3)); // tick 2 skipped: nobody takes its answer, but a worker is on it
 
         Assert.Equal((1L, 1L), (searches.Waits, searches.SearchedByWorkers));
-        Assert.Equal((0, 0, 0), (searches.Delivered().Length, searches.Pending, searches.Searching));
+        Assert.Equal((0, 0, 0), (searches.DeliveredTiles(grid).Length, searches.Pending, searches.Searching));
     }
 
     [Fact]
@@ -291,7 +338,9 @@ public sealed class PathSearchesTests
         using var none = new PathSearches(0);
         using var most = new PathSearches(PathSearches.MostWorkers);
 
-        Assert.Equal((0, PathGrid.MaxSearches - 1), (none.Workers, most.Workers));
+        Assert.Equal((0, Loum.Core.Map.MaxSearches - 1), (none.Workers, most.Workers));
+        Assert.Equal(PathGrid.MaxSearches, Loum.Core.Map.MaxSearches); // either search's, at once
+        Assert.Equal(PathGrid.MaxSide, Loum.Core.Map.MaxSide); // and either's map
         Assert.Equal(PathSearches.MostWorkers, Sim.MostPathWorkers);
     }
 
@@ -357,7 +406,7 @@ public sealed class PathSearchesTests
 
         searches.Deliver(new Tick(2)); // not its tick: nothing is told
 
-        Assert.Equal([new SimId(2)], [.. searches.Delivered().AsValueEnumerable().Select(static a => a.Unit)]);
+        Assert.Equal([new SimId(2)], [.. searches.DeliveredTiles(grid).AsValueEnumerable().Select(static a => a.Unit)]);
         Assert.Equal(LoumStatus.BadGrid, PathGridTests.StatusOf(() => searches.Deliver(new Tick(3))));
         Assert.Equal(1, searches.Failed);
         searches.Deliver(new Tick(4)); // said once
@@ -369,13 +418,13 @@ public sealed class PathSearchesTests
         public Searching(SystemSetup setup)
         {
             Searches = setup.PathSearches();
-            Grid = setup.PathGrid(2, 1, [1, 1]);
+            Grid = setup.Map(2, 1, 1, [1, 1], Search.Jpsw);
             Assert.Throws<InvalidOperationException>(() => setup.PathSearches()); // one for the sim
         }
 
         public PathSearches Searches { get; }
 
-        public PathGrid Grid { get; }
+        public Loum.Core.Map Grid { get; }
 
         public void Run(in Tick tick)
         {
@@ -448,7 +497,12 @@ public sealed class PathSearchesTests
 
         // The worker's search ran, and on its grid: freed first, the grid would have refused it.
         Assert.Equal((1L, 0L), (searches.SearchedByWorkers, searches.Failed));
-        Assert.Equal(LoumStatus.BadGrid, PathGridTests.StatusOf(() => searching.Grid.NextWaypoint(0, 1)));
+        Assert.Equal(
+            LoumStatus.BadGrid,
+            PathGridTests.StatusOf(() =>
+                searching.Grid.WayOn(0, searching.Grid.Centre(0), searching.Grid.Centre(1), [])
+            )
+        );
     }
 
     [Fact]
@@ -475,17 +529,33 @@ public sealed class PathSearchesTests
 public sealed class PathSearchesAllocationTests
 {
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(3, false)]
-    [InlineData(3, true)] // each worker holds what it took until a delivery waits for it: the ticks do wait
-    public void A_tick_that_asks_and_takes_its_answers_allocates_nothing(int workers, bool held)
+    [InlineData(0, false, Search.Jpsw)]
+    [InlineData(3, false, Search.Jpsw)]
+    [InlineData(3, true, Search.Jpsw)] // each worker holds what it took until a delivery waits for it: the ticks do wait
+    [InlineData(0, false, Search.Mosaic)]
+    [InlineData(3, false, Search.Mosaic)]
+    [InlineData(3, true, Search.Mosaic)]
+    public void A_tick_that_asks_and_takes_its_answers_allocates_nothing(int workers, bool held, Search search)
     {
         var map = PathMaps.Regions(64, 64, [0, 1, 1, 1, 2], rounds: 0, seed: 5, pairs: 64);
-        using var grid = new PathGrid(map.Width, map.Height, map.Costs, workers + 1);
+        using Map grid =
+            search == Search.Jpsw
+                ? new GridMap(map.Width, map.Height, 1, map.Costs, workers + 1)
+                : new Mosaic(map.Width, map.Height, 1, map.Costs, workers + 1);
         using var searches = new PathSearches(workers);
         if (held)
             searches.HoldWorkers();
-        var alone = map.Pairs.AsValueEnumerable().Select(pair => grid.NextWaypoint(pair.From, pair.Goal)).ToArray();
+        // What the map itself says for each pair, asked of no worker: what every answer must be.
+        var alone = new int[map.Pairs.Length];
+        using (var unasked = new PathSearches(0))
+        {
+            unasked.Deliver(new Tick(1));
+            for (var i = 0; i < alone.Length; i++)
+            {
+                var (from, goal) = map.Pairs[i];
+                alone[i] = PathSearchesTests.First(unasked, new SimId(i + 1), grid, from, goal);
+            }
+        }
         var tick = 0L;
         var wrong = 0;
         var taken = 0;
@@ -527,4 +597,46 @@ public sealed class PathSearchesAllocationTests
         if (held)
             Assert.True(searches.Waits - waits > 1, "No measured tick waited for a worker.");
     }
+}
+
+/// <summary>
+/// A tile named by its place row by row, as the tests' maps give their pairs, turned into the point a search takes
+/// (decision 429), and back: its centre, on the first of the map's kinds.
+/// </summary>
+internal static class TileSearches
+{
+    /// <summary>The centre of the tile at <paramref name="tile"/>; a point off the map for a place that's no tile's.</summary>
+    internal static MapPoint Centre(this Map map, int tile) =>
+        tile < 0
+            ? new MapPoint(-1, -1)
+            : new MapPoint(
+                ((tile % map.Width) * Map.PerTile) + (Map.PerTile / 2),
+                ((tile / map.Width) * Map.PerTile) + (Map.PerTile / 2)
+            );
+
+    /// <summary>The place row by row of the tile <paramref name="point"/> is on.</summary>
+    internal static int Tile(this Map map, MapPoint point) =>
+        ((point.Y / Map.PerTile) * map.Width) + (point.X / Map.PerTile);
+
+    /// <summary>A request between two tiles' centres, on the map's first kind.</summary>
+    internal static void Ask(this PathSearches searches, long due, SimId unit, Map map, int from, int goal) =>
+        searches.Ask(
+            due,
+            unit,
+            map,
+            0,
+            map is null ? default : map.Centre(from),
+            map is null ? default : map.Centre(goal)
+        );
+
+    /// <summary>This tick's answers by their tiles: each one's unit, its two tiles and the first tile answered, no tile for no route.</summary>
+    internal static (SimId Unit, int From, int Goal, int Next)[] DeliveredTiles(this PathSearches searches, Map map) =>
+        [
+            .. searches
+                .Delivered()
+                .AsValueEnumerable()
+                .Select(a =>
+                    (a.Unit, map.Tile(a.From), map.Tile(a.Goal), a.Next is { } next ? map.Tile(next) : PathGrid.NoTile)
+                ),
+        ];
 }

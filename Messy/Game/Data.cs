@@ -96,7 +96,7 @@ public partial struct TerrainEntry
     /// cheapest route, and a unit's speed is divided by the cost of the tile it's on: on a terrain costing 2 it takes
     /// twice as long.
     /// </summary>
-    [Count(Min = 1, Max = PathGrid.MaxCost)]
+    [Count(Min = 1, Max = Map.MaxCost)]
     public NameMap Cost;
 
     private static void Check(in TerrainEntry terrain, Id<TerrainEntry> self, DataCheck check)
@@ -104,7 +104,7 @@ public partial struct TerrainEntry
         var terrains = MessyTerrains.Of(check.Data);
         foreach (var (moves, _) in terrain.Cost)
         {
-            // Decision 425: a kind no unit moves by makes no grid, and is likely a typing mistake.
+            // Decision 425: a kind no unit moves by crosses nothing in the map's routes, and is likely a typing mistake.
             if (!terrains.Used(terrains.Kind(moves)))
             {
                 check.Warning(
@@ -121,6 +121,14 @@ public partial struct TerrainEntry
             check.Error(
                 nameof(Cost),
                 $"`terrains:` has {terrains.Count} entries: a map tells at most {MessyTerrains.MaxCount} apart."
+            );
+        }
+        // Decision 429: the map's routes hold a hierarchy for each kind of movement the terrains list.
+        if (terrains.Moves.Count > Map.MaxKinds)
+        {
+            check.Error(
+                nameof(Cost),
+                $"`terrains:` lists {terrains.Moves.Count} kinds of movement in its costs ({string.Join(", ", terrains.Moves)}): a map holds routes for at most {Map.MaxKinds}."
             );
         }
         foreach (var (key, _) in MessyMap.Shares)
@@ -144,10 +152,10 @@ public partial struct TerrainEntry
 public partial struct MapSettings
 {
     /// <summary>
-    /// Tiles a side, the map being square: at most 2048, so the path grids, about 35 bytes a tile for each kind of
-    /// movement in use and 60 more for each search of it at once, the sim's path workers and one more for its own
-    /// thread (decision 415, <see cref="MessyMap.MaxDataSize"/>), fit in memory (at 2048, about 650 MB a kind at the
-    /// default of one path worker and 1.1 GB at three).
+    /// Tiles a side, the map being square: at most 2048, so the map's routes fit in memory under either search
+    /// (decision 433, <see cref="MessyMap.MaxDataSize"/>): JPSW's grids are the bound, about 35 bytes a tile for
+    /// each kind of movement and 60 more for each search of it at once, the sim's path workers and one more for its
+    /// own thread (decision 415); at 2048, about 650 MB a kind at the default of one path worker and 1.1 GB at three.
     /// </summary>
     [Count(Min = 1, Max = MessyMap.MaxDataSize)]
     public long Size;

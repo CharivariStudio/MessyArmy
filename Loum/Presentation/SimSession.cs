@@ -120,6 +120,96 @@ public sealed class SimSession : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _sim.Route(unit, waypoints);
     }
+
+    /// <summary>
+    /// The structure of the map's routes for the kind of movement at place <paramref name="kind"/>, for a debug view
+    /// (decision 434): dev builds only. Read once and kept by the view: a map doesn't change in play. Between two
+    /// steps, like <see cref="Send{T}"/>.
+    /// </summary>
+    /// <returns>Null when the game's walk has no map, or no such kind.</returns>
+    /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public MapStructure? Structure(int kind)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _sim.Mapped(source =>
+            source.Routes is { } map && (uint)kind < (uint)map.Kinds ? new MapStructure(map, kind) : null
+        );
+    }
+
+    /// <summary>
+    /// A unit's route through <paramref name="structure"/>, into <paramref name="chain"/>, for a debug view
+    /// (decision 434): dev builds only. Where it stands, its next waypoint and the whole route from there to its
+    /// goal, the portals it crosses, and which pieces it reaches. A search and a leg for each piece crossed: for the
+    /// selected unit when it moved, not every unit every frame. Asking changes nothing in the sim. Between two
+    /// steps, like <see cref="Send{T}"/>.
+    /// </summary>
+    /// <param name="unit">The unit, by <see cref="Snapshot.IdOf"/>.</param>
+    /// <param name="structure">The structure, of the unit's kind of movement or not: what it reaches is said for its own kind's pieces only.</param>
+    /// <param name="chain">Cleared, then filled.</param>
+    /// <returns>False when the game walks no unit with that id: <paramref name="chain"/> left empty.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="InvalidOperationException">No system of the game walks units on a map.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public bool Chain(SimId unit, MapStructure structure, MapChain chain)
+    {
+        ArgumentNullException.ThrowIfNull(structure);
+        ArgumentNullException.ThrowIfNull(chain);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        chain.Points.Clear();
+        chain.Crossings.Clear();
+        chain.Reached.Clear();
+        return _sim.Mapped(source =>
+        {
+            if (
+                source.Routes is not { } map
+                || !source.Walker(unit, out var kind, out var at, out var next, out var goal)
+            )
+            {
+                return false;
+            }
+            chain.Points.Add((at.X, at.Y));
+            if ((uint)kind >= (uint)map.Kinds || !map.Holds(at) || !map.Holds(next) || !map.Holds(goal))
+                return true; // a kind the map hasn't, or off a map a load made smaller: it stands where it is
+            if (next != at)
+                chain.Points.Add((next.X, next.Y));
+            if (next != goal)
+            {
+                var points = new MapPoint[64];
+                var count = map.Route(kind, next, goal, points, out _);
+                if (count > points.Length)
+                {
+                    points = new MapPoint[count];
+                    count = map.Route(kind, next, goal, points, out _);
+                }
+                foreach (var point in points.AsSpan(0, count))
+                    chain.Points.Add((point.X, point.Y));
+            }
+            if (kind != structure.Kind || !structure.Pieced)
+                return true;
+            // A portal is crossed between two turns of two pieces: its two sides are turns whichever way the route
+            // goes on (loum_mosaic.h).
+            for (var i = 1; i < chain.Points.Count; i++)
+            {
+                if (PieceAt(structure, chain.Points[i - 1]) != PieceAt(structure, chain.Points[i]))
+                    chain.Crossings.Add(i);
+            }
+            for (var piece = 0; piece < structure.PieceCount; piece++)
+            {
+                var first = structure.First(piece);
+                var centre = new MapPoint(
+                    ((first % structure.Width) * Map.PerTile) + (Map.PerTile / 2),
+                    ((first / structure.Width) * Map.PerTile) + (Map.PerTile / 2)
+                );
+                chain.Reached.Add(map.Reaches(kind, at, centre));
+            }
+            return true;
+        });
+    }
+
+    // The piece of the tile a point in milli-tiles is on.
+    private static int PieceAt(MapStructure structure, (int X, int Y) point) =>
+        structure.Piece(point.X / Map.PerTile, point.Y / Map.PerTile);
 #endif
 
     /// <summary>Frees the snapshot's queries, then the sim.</summary>

@@ -6262,6 +6262,36 @@ back into C# everywhere.
   the portal search, a leg, a tile's rebuild, a hauling update), the numbers posted on its issue before it's called
   done. What a save holds of the hierarchy, the kernel's ABI, its determinism rules and the realiser inside a piece
   are the next decisions.
+  Built in m5a (#130), `Loum/Native/src/kernels/mosaic.cpp`. A node of the portal graph is a leaf a portal stands
+  on, a side, whatever number of portals stand on it, numbered by storage tile then by its leaf; a step between two
+  pieces is held by the lower of its two leaves' storage tiles, so a border along a tile's edge is cut into
+  stretches once, whichever tile each step starts in. A piece's reduced clique comes with its distances: the
+  Dijkstra from each side settles a leaf after every leaf a cheapest way to it comes by, so it knows then whether
+  one goes through another side, and it ends once no queued leaf is clear of the other sides, having gone no
+  further than the sides round its own (4.9 ms a storage tile of terrain drawn tile by tile, 450 sides on its
+  largest piece, where every side's spread over the whole piece took 96). The search is one A\* over the start
+  piece's leaves and the nodes in one open list; a goal piece's node is joined to the goal as it's taken off, by
+  a Dijkstra from the goal over its piece carried on only as far as each node asked needs, one spread a search at
+  the most (a leg's A\* for each node made the 95th percentile of a route three times as long); from a leaf that
+  is a side, its node alone starts it, its edges holding every way through its piece. It runs until
+  nothing queued could cost as little as the best route, so every cheapest route is seen, and the one kept is the
+  same whatever came before: the goal's piece reached by the lowest node, each node from the lowest node before it
+  (decision 430). That makes a route's end, from any node it goes by, the route a search from that node's leaf
+  finds, which is what a search remembers by: the node each node of the last route goes on to, for one goal a
+  search state, read back when the same goal is asked from a side of it. Asked from a turn inside a piece, it
+  searches again: the route from there may leave the piece by another side, and nothing remembered says so without
+  each side's distance to the goal. An answer (`loum_mosaic_way_on`) is the leg inside the piece the unit stands in
+  and its portal's far side, then each leg after it and its portal while the whole of it fits the room, 8 turns
+  for a walker: every turn a straight walk from the one before, so decision 420's pull holds across them, and an
+  answer ends on a portal's side, where the next ask is remembered. Measured by the native tests: a route costs
+  exactly what the cheapest way through the portals alone does, on maps of one and several costs within and across
+  storage tiles; on a 512 by 512 map as the lab drew its own, 200 pairs at least 16 tiles apart cost 2.0 % more than
+  the cheapest on average and 7.9 % at worst. On Messy's throwaway map, terrain drawn tile by tile, pieces are a
+  few tiles wide and it shows: seed 1's walk across the map takes 426 ticks where JPSW's takes 391; and between
+  tiles a few apart there, a route goes by the one portal of a stretch of border, some tiles off: unpulled, a
+  quarter more than the cheapest over 59 such pairs, 3.5 times for the worst, which the walk's pull takes most of
+  back where the line is open. The Tracy
+  zones and the side-by-side numbers are m5e's.
 - **A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
   The hierarchy is derived from the map the save holds, so a load rebuilds it, per kind of movement, parallel per
   storage tile on the path workers (the hierarchy is local per tile by design), and writes beside the map a 64-bit
@@ -6276,6 +6306,16 @@ back into C# everywhere.
   A, nothing at all, where a rebuild that differs goes unseen until a route diverges; B, the tables in the save, 24
   to 27 MB a kind on 2048² for a load a second faster, a second source of truth to keep in step with the map and a
   table format to version.
+  Built in m5a (#130). A save's header holds `MapTables` (save format 4): the hash of each map's tables, a map's
+  kinds after another's in the order the systems made the maps, 0 for a kind under a search that keeps none (JPSW,
+  decision 433). A load compares them with what its systems just built, before it spawns a unit: on the same build
+  and data another is refused, `MapTablesMismatch`, its subject the map, the kind and both hashes; a Dev load says
+  so in its report, `LoadItem.MapTables`, and carries on; a load across a data edit, where the map may have
+  changed, compares nothing. The sim's checksum covers the hashes when a map has some, so two builds whose tables
+  differ part at the first checksum CI compares (decision 430), and a sim with no map, or under JPSW, gives the
+  checksum it gave before. `save info` and `save dump` print them, `map tables 0123456789abcdef`, `none` with no
+  map. The hierarchy is built on the sim's thread when the walk's system is made, one thread: the parallel build
+  comes with decision 430's.
 - **The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
   #129). `loum_map`, made from the map's width and height, its kinds, a cost a tile per kind, the footprints, and
   how many searches run at once, which reserves every search's state and per-piece grid state so a search allocates
@@ -6292,6 +6332,20 @@ back into C# everywhere.
   a JPS inside a piece, if decision 431 picks it, is a function of the kernel, not a second ABI. Set aside: B, a
   handle per map and kind as today, the footprints copied per kind and C# keeping the handles in step on every
   edit; C, the kernel owning the map's terrain and footprints, sim state on the native side of the boundary.
+  Built in m5a (#130), under the names of decision 434. `loum_mosaic.h`: `loum_mosaic_new(width, height, kinds,
+  costs, length, footprints, searches, out)`, the costs a kind's tiles after another's, the footprints' place in
+  the call kept and null the only value taken until the sub-tile leaves (m5b); `loum_mosaic_free`;
+  `loum_mosaic_way_on` and `loum_mosaic_route`, turns as two `int32` each; `loum_mosaic_reaches`;
+  `loum_mosaic_tables_hash`; `loum_mosaic_pieces` and `loum_mosaic_portals` for the debug view. A leaf is named
+  across the boundary by `tile * 16 + sub`, `sub` 0 for a whole tile, so the sub-tiles have their numbers already.
+  `loum_mosaic_edit` is m5c's and the hauling calls m5d's. Each search's state is reserved at `new`: a storage
+  tile's leaves for the search, for a leg and for the goal's spread, about 94 bytes a leaf, 385 KB, and for the
+  kind with the most nodes, 44 bytes a node (the way so far, the node before, its place in the open list, and
+  what's remembered), whatever the map's size: 548 KB a state on the benchmark's 512 by 512 map, where JPSW's is
+  15.4 MB. In C#, `Loum.Core.Map` is abstract, a point `MapPoint`, two ints of milli-tiles (the game's `Position` is
+  its own component); `Mosaic` and `GridMap` (decision 433) are the two behind it; `SystemSetup.Map(width, height,
+  kinds, costs, search)` makes one, a kind named by its place; `PathSearches.Ask` and `Answer` take a map, a kind
+  and two points. `Movement.cs` converts no tile index.
 - **The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
   play** (decided 2026-11-12, decision 430; #129). Decision 428's hash demands it: the same tables on every
   platform, with any thread count and after any sequence of edits. The rules: integer only, Messy's pricing (1000
@@ -6308,6 +6362,17 @@ back into C# everywhere.
   compares, a warning naming the tile on a mismatch, nothing in Release. Set aside: tests and CI alone, which miss
   the edit sequences a real game makes, where the lab found its bugs; the check in play alone, which only runs
   when someone runs Dev.
+  Built in m5a (#130). Whole numbers throughout; a storage tile's pieces numbered by their first leaf row by row,
+  its portals sorted by their two leaves, a stretch of border's portal the step nearest the stretch's middle and
+  the first by its leaves among those as near, its nodes by their leaves, each node's edges by the node they lead
+  to; the open list ordered by key then by number, nodes before leaves. The hash is FNV-1a over 64 bits, written
+  in the kernel, each value fed by its bytes, the least first: the costs, then each storage tile's own hash, in
+  tile order. The build runs on one thread; each of its steps is a loop over the storage tiles that writes one
+  tile's part and reads the others' only as the step before left them, and what numbers pieces and nodes or mixes
+  the hashes runs over the tiles in order, which is where the parallel build goes. Enforced so far by the native
+  tests (two builds hash alike, whatever the searches a mosaic is made for; a state that remembers answers as one
+  that never searched) and by CI's checksum runs, through the sim's checksum (decision 428's note). The edit
+  sequences and the Dev check in play come with the edits (m5c).
 - **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal
@@ -6320,6 +6385,9 @@ back into C# everywhere.
   ~300 lines that needs the piece rasterised at sub-tile resolution where footprints sit, 16× the cells exactly
   where there are trees; C, a line of sight check before the A\*, ~50 lines, the cheap one to try first if decision
   427's profile ever ranks the legs, which 0.4 ms a long route says it won't.
+  Built in m5a (#130): `Search::leg`, the search's own A\* over one piece's leaves, used for every leg of an
+  answer, the first among them. The first leg isn't read out of the search's own state as decision 427 has it:
+  it's found again by the same function, a leg's cost more, so one function says what a leg is from any leaf.
 - **An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
   decision 432; #129; it amends decision 426's border trees and outside summaries, which go). A storage tile holds
   its pieces, its portals and its intra-piece tables and nothing of the outside; the levels above α = 0 are one
@@ -6342,6 +6410,12 @@ back into C# everywhere.
   its step's end and its next ask finds no route; the hauling fields update in place from the portal edges the
   edit changed, as for a source added or removed, a full tree (9 to 28 ms on 2048²) the fallback if the profile
   says the update costs more than it saves.
+  Built in m5a (#130): the tables of a storage tile are its own (`Hierarchy::Storage`: each leaf's piece, the
+  portals whose lower leaf is the tile's, its nodes and their edges), and above them, whole, `Hierarchy::join`:
+  the portals sorted by the gap between their two pieces' costs, a counting sort, equal gaps in the portals'
+  order; the pieces joined at no gap are the regions, each greater gap that joins some makes a node of the tree
+  over them, and what's joined at the end is each piece's reach, a set named by its lowest piece. The edit itself
+  is m5c's.
 - **JPSW stays beside the m5 kernel, frozen, behind the one `Map` interface, chosen by a switch** (decided
   2026-11-12, decision 433; it amends decision 429, whose `loum_path` and `PathGrid` stay). Both answer the same
   `Loum.Core.Map` calls, so no game code knows which did; `--search jpsw` on the CLI and in the presenter's dev
@@ -6357,6 +6431,15 @@ back into C# everywhere.
   lighter allocated), never the features JPSW never had. Set aside: B, JPSW kept only as a `path compare` command
   running both on the same pairs, numbers without the game; C, JPSW retired, decision 429's first wording, since
   the work in it is good and the comparison is what makes the kernel's numbers the game's.
+  Built in m5a (#130). `GridMap` is JPSW behind `Map`: a `PathGrid` a kind, unchanged, a point floored to its
+  tile and a route's tiles given back as their centres; `Reaches` is the areas a grid works out when it's made, as
+  before, not a search; `TablesHash` is 0, so a save holds no tables' hash under it and the checksums are what
+  they were before the Mosaic. `run --search mosaic|jpsw`, and `-- --search` after Godot's own arguments in a dev
+  build of the presenter. A save made under one search is refused under the other by a load of the same build and
+  data, the tables' hashes being other (decision 428's note): `--dev` loads it with a warning, to watch both from
+  one save. The walk's tests run under the Mosaic, as the game; those of the cheapest route, and of a load onto
+  another map than the save's, which the Mosaic's hash refuses, under JPSW; the route of a seed is pinned under
+  each.
 - **The m5 kernel is the Mosaic, and it ships with its debug view** (decided 2026-11-12, decision 434). The map
   as pieces of one colour each, a region's cost its colour: the native handle is `loum_mosaic` (decision 429's
   `loum_map` renamed, its calls `loum_mosaic_*`), the C# implementation behind `Loum.Core.Map` is `Mosaic`, the
@@ -6368,6 +6451,19 @@ back into C# everywhere.
   through them with the leg it walks now marked, every piece it can't reach hatched, and under `--search jpsw`
   the tile grid alone; F4, the fields, pieces tinted by the stockpile owning them in the hauling field, shaded by
   distance, the sources marked. The headless smoke run checks both overlays draw, as it checks the map's cells.
+  Built in m5a (#130): F3, `Messy/Presenter/MosaicView.cs`, dev builds only. Each tile tinted by what its
+  piece's region costs, a line on every tile edge between two pieces, the storage tiles' edges faint, each portal
+  a short bar across its step; for the selected unit, the leg it walks now and its route's chain through the
+  portals it crosses, and every piece it can't reach hatched; under `--search jpsw`, the tile grid alone. It reads
+  the structure once, through `SimSession.Structure` (`MapStructure`: each tile's piece and its region's cost, the
+  portals), and the unit's chain when it moved, through `SimSession.Chain` (`MapChain`: `Map.Route`'s turns from
+  its next waypoint, the portals among them, the pieces it reaches by `Map.Reaches`), both absent from a release
+  build; the game's walk says its map and how a unit walks it (`IMapSource`). F1 is as it was under both
+  searches: a unit's waypoints, each asked as the walk will ask it, now through `Map.WayOn`, so the route shown
+  is still the one walked, pulled straight; `Map.Route`, every leg, is F3's chain and the tests'. The smoke run
+  reads what each view drew, counted in its `_Draw`, which Godot does call headless, after pressing F3 and F1:
+  pieces, outlines, bars and no grid under the Mosaic, with the chain once the unit walks; the grid and nothing
+  else under `-- --smoke --search jpsw`. F4, the fields, is m5d's.
 - **The movement steps after m3: m4 the footprints, m5 the Mosaic, m6 the avoidance, flow fields set aside**
   (decided 2026-11-12, decision 435; it amends decisions 411 and 426, which both named an m4). m4: trunks and
   boulders as 4×4 masks in the data, the map, the save and the presenter, JPSW blocking a masked tile whole

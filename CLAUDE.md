@@ -60,7 +60,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - Performance (decision 49 in `Docs/Architecture.md`): per-tick work gets a case in
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`
-  (`'*Tick*'` for some; add `--job short` for a quick run). Cache misses, Linux:
+  (`'*Tick*'` for some, `'*Routes*'` for the Mosaic against JPSW on a 512 by 512 map; add `--job short` for a
+  quick run). Cache misses, Linux:
   `perf stat -e cache-misses,cache-references,instructions,cycles` before that command. Where
   native memory goes (Flecs, our C++, the .NET runtime), Linux: `heaptrack` (a distribution
   package: `sudo pacman -S heaptrack`, `sudo apt install heaptrack heaptrack-gui`) on a benchmark
@@ -86,7 +87,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
   Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
-  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396 and 422:
+  goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422 and 433:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
   template's average with its zone (decision 243) every few ticks; `--events`, each zone change,
   units' and templates'; `--unit`, that unit's traits at the end, its zones' among them; `--template factions.skeleton`,
@@ -94,6 +95,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `--threads`, how many threads Loum's passes split over, 1 for none; `--path-workers`, how many threads besides
   search paths between the ticks (decision 415), 1 unless said, 0 for searches on the sim's thread when their
   answers are due: the result is the same whatever either is;
+  `--search`, which search answers the walk's routes (decision 433): `mosaic` unless said, the Mosaic (decisions 426
+  to 434: the map cut into pieces of one cost, searched over their portals), or `jpsw`, JPSW on the tile grid, kept
+  frozen to compare the two; a save holds a hash of the Mosaic's tables (decision 428), which `save info` prints,
+  so one made under a search is refused under the other, and loads with `--dev` and a warning;
   `--save-at`, a save after that many of the run's ticks written to that file, the run going on;
   `--load`, the save's sim run on for `--ticks` more, its seed, units and tick its own, so `--seed` and `--factions`
   with it are refused, and a file that wouldn't load is refused with its reason (decisions 383, 388 and 407); its
@@ -102,9 +107,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `--move`, that unit sent to that point, in tiles, by a command sent before tick `--at` (the first by default), and
   each walker's position after each row, each arrival and each rejected order (decisions 374, 415, 420 and 425: a unit
   takes the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route
-  and the pace; its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it
-  sets off then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile
-  at that tile's cost, decision 420's note);
+  and the pace, the cheapest there is under `--search jpsw`, the cheapest through the pieces' portals under the Mosaic;
+  its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
+  then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that
+  tile's cost, decision 420's note);
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails); `dotnet run --project Messy/Cli -- checksums <file or folder>...` compares
@@ -126,12 +132,12 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `factions::orc::companion`, stats as `stats::hunger::value`, a zone as the int it holds, its
   place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). A save, from its file
   alone: `dotnet run --project Messy/Cli -- save info a.sav` (decisions 383 and 401: its builds, content hash, data version,
-  mods, seed, tick, checksum and length, from the header) and `save dump a.sav` (decision 377: every value as text, each name
+  mods, seed, tick, checksum, length and its map's route tables' hashes, from the header) and `save dump a.sav` (decision 377: every value as text, each name
   whole); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
   passes what a load checks before spawning a unit, `checks before spawning units: passed` or the refusal (exit 1): the
   file's end checksum, the build, the data, its size, its names and lists, and its units' room from each template
-  (decisions 376, 383, 408 and 419); what needs the game's systems or the units (their columns, the checksum) only a
-  load says. An entry's traits, its named traits as a tree and its `is` chain, each line with
+  (decisions 376, 383, 408 and 419); what needs the game's systems or the units (their columns, the checksum, the
+  map's route tables) only a load says. An entry's traits, its named traits as a tree and its `is` chain, each line with
   its source: `dotnet run --project Messy/Cli -- traits Messy/Data units.grunt` (decision 168).
   `dotnet build` bakes our content into `Messy.Content` (`Loum/Tools/Bake/Bake.targets`
   runs `Messy/Cli bake`, decisions 115 and 123), so a data error fails the build at its YAML line
@@ -169,14 +175,21 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   builds only (#111): the selected unit's route shows as a line through its waypoints to its goal,
   the next waypoint ringed (`SimSession.Route`, absent from Release); F1 toggles every walker's
   route, F2 an overlay of what each tile costs a walker, darker the dearer, the tiles it can't
-  cross hatched. `-- --seed 7` after Godot's own arguments picks the seed. The kit's nodes are in
+  cross hatched, F3 the Mosaic's structure (decision 434, `MosaicView.cs`, through
+  `SimSession.Structure` and `SimSession.Chain`): each piece tinted by its region's cost and
+  outlined, the storage tiles' edges faint, the portals short bars, the selected unit's leg and
+  its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
+  own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
+  the Mosaic unless said, JPSW showing F3 the tile grid alone. The kit's nodes are in
   `addons/loum_godot/`, Messy's in `Messy/Presenter/`; both use only `Loum.Presentation`,
   `Messy.Content` and `Messy.Game`'s command and data types (the presenter profile's
   `BannedSymbols.Presenter.txt`). The headless smoke run, local only (Godot isn't on the CI
-  runners): `godot-mono --headless --path . -- --smoke` loads the main scene, checks the map's
-  cells lie on the projection's tiles, selects a unit by a left click pushed to the viewport and
-  sends it by a right click at another zoom and pan, asks its route and checks it ends at the
-  clicked milli-tile, ticks until the unit stands there and exits 0, or 1 saying what failed
+  runners): `godot-mono --headless --path . -- --smoke`, and again with `--search jpsw` after
+  `--smoke`, loads the main scene, checks the map's cells lie on the projection's tiles, selects a
+  unit by a left click pushed to the viewport and sends it by a right click at another zoom and
+  pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
+  what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
+  the grid alone under JPSW), ticks until the unit stands there and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,
   `godot-mono --headless --path . --import` imports it; commit its `.import` file.
 - Tests: `dotnet test Legacy/Tests` (xUnit). `GameDataFileTests` fails if `Core/GD.yaml` has errors.

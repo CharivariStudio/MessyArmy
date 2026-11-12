@@ -51,7 +51,7 @@ public sealed partial class Sim : IDisposable
     private readonly TypeStats? _typeStats; // null when no type holds a stat of its own
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
-    private readonly List<PathGrid> _grids = []; // decision 420: what the systems' setups made, freed with the sim
+    private readonly List<Map> _maps = []; // decision 429: what the systems' setups made, freed with the sim
     private PathSearches? _searches; // decision 415: what a system's setup made, its workers stopped with the sim
     private readonly int _pathWorkers; // decision 415: how many path workers a system's searches get, a setting
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
@@ -274,8 +274,8 @@ public sealed partial class Sim : IDisposable
     /// <summary>The path searches a system's setup made, null when none did: for tests that check the workers searched, or hold them.</summary>
     internal PathSearches? Searches => _searches;
 
-    /// <summary>The path grids the systems' setups made, in that order: for a game's tests of the routes its walk pulls straight.</summary>
-    internal IReadOnlyList<PathGrid> Grids => _grids;
+    /// <summary>The maps the systems' setups made, in that order: what a save holds the tables' hashes of (decision 428), and a game's tests search.</summary>
+    internal IReadOnlyList<Map> Maps => _maps;
 
     /// <summary>The fewest rows a worker gets unless a constructor says otherwise (decision 187).</summary>
     public const int DefaultRowsPerWorker = Workers.DefaultRowsPerWorker;
@@ -287,7 +287,7 @@ public sealed partial class Sim : IDisposable
     /// </summary>
     public const int DefaultPathWorkers = 1;
 
-    /// <summary>The most path workers a sim takes: with its own thread, a path grid's searches at once.</summary>
+    /// <summary>The most path workers a sim takes: with its own thread, a map's searches at once.</summary>
     public static int MostPathWorkers => PathSearches.MostWorkers;
 
     /// <summary>The path workers the sim was made with (decision 415): a setting, no part of a save.</summary>
@@ -402,7 +402,12 @@ public sealed partial class Sim : IDisposable
     /// </summary>
     /// <exception cref="InvalidOperationException">As for <see cref="Capture()"/>, but for the last capture, which it doesn't wait for.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    public ulong Checksum()
+    public ulong Checksum() => Checksum(null);
+
+    // The checksum, with `mapTables` in place of the hashes of the sim's own maps' tables when given: what a dev
+    // load onto other tables checks itself against, the save's hashes being the one thing it knows differs
+    // (decisions 407 and 428).
+    private ulong Checksum(IReadOnlyList<ulong>? mapTables)
     {
         Claim();
         try
@@ -412,7 +417,7 @@ public sealed partial class Sim : IDisposable
             chain.Add(SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()));
             walk.Emit(new SaveHashSink(chain));
             var (streams, readers, sequences, events) = Places(walk);
-            chain.Add(SaveFormat.Places(streams, readers, sequences, events));
+            chain.Add(SaveFormat.Places(streams, readers, sequences, events, mapTables ?? MapTables()));
             return chain.Finish();
         }
         finally
@@ -456,12 +461,26 @@ public sealed partial class Sim : IDisposable
             ]
         );
 
+    // Decision 428: the hash of each map's tables, a map's kinds after another's, in the order the systems made
+    // the maps. All a save holds of a map's hierarchy, and what a load compares with what it built.
+    private ulong[] MapTables()
+    {
+        var tables = new List<ulong>();
+        foreach (var map in _maps)
+        {
+            for (var kind = 0; kind < map.Kinds; kind++)
+                tables.Add(map.TablesHash(kind));
+        }
+        return [.. tables];
+    }
+
     // All a capture says besides its values, taken on the sim's thread: it outlives the tick.
     private SaveDraft Draft(SaveWalk walk, List<SaveRawBlock> blocks)
     {
         var state = _simState.Read();
         var save = walk.Save;
         var (streams, readers, sequences, events) = Places(walk);
+        var tables = MapTables();
         var header = new SaveHeader
         {
             Builds = _content.SavedBuilds(),
@@ -473,6 +492,7 @@ public sealed partial class Sim : IDisposable
             Tick = state.Tick,
             ValuesChecksum = 0,
             FileLength = 0,
+            MapTables = tables,
             Keys = save.KeyTable,
             Tags = save.Tags,
             Relationships = save.Relationships,
@@ -498,7 +518,7 @@ public sealed partial class Sim : IDisposable
             walk.EventBlocks,
             blocks,
             SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()),
-            SaveFormat.Places(streams, readers, sequences, events)
+            SaveFormat.Places(streams, readers, sequences, events, tables)
         );
     }
 
@@ -601,9 +621,9 @@ public sealed partial class Sim : IDisposable
                 _events.ForgetReaders(readers); // it's no system of this sim: a save lists none of its
                 _events.ForgetKinds(kinds); // nor the stream its setup made, CommandRejected's
                 _commands.Forget(handlers); // nor runs a command
-                setup.Searches?.Dispose(); // nor searches: before its grids go, as a worker may be on one
-                foreach (var grid in setup.Grids)
-                    grid.Dispose(); // nor keeps a grid it made
+                setup.Searches?.Dispose(); // nor searches: before its maps go, as a worker may be on one
+                foreach (var map in setup.Maps)
+                    map.Dispose(); // nor keeps a map it made
                 throw;
             }
             finally
@@ -614,7 +634,7 @@ public sealed partial class Sim : IDisposable
             _streamKeys.Add(key);
             _streams.Add((type.FullName!, random)); // !: as above
             _systems = [.. _systems, system];
-            _grids.AddRange(setup.Grids);
+            _maps.AddRange(setup.Maps);
             _searches ??= setup.Searches;
 #if LOUM_PROFILE
             // Decision 369: its zone made now, not in a tick; its type's only one, as each type is added once.
@@ -1010,7 +1030,7 @@ public sealed partial class Sim : IDisposable
         Volatile.Write(ref _state, from);
     }
 
-    /// <summary>Frees the world and everything in it, the systems' queries included, their path grids too, and stops the workers, the path workers among them. Allowed when faulted; a second call does nothing.</summary>
+    /// <summary>Frees the world and everything in it, the systems' queries included, their maps too, and stops the workers, the path workers among them. Allowed when faulted; a second call does nothing.</summary>
     public void Dispose()
     {
         if (Volatile.Read(ref _state) == Disposed)
@@ -1027,9 +1047,9 @@ public sealed partial class Sim : IDisposable
             throw;
         }
         _workers.Dispose(); // after the world: no worker reads it between passes, and the barrier ends each pass
-        _searches?.Dispose(); // decision 415: each path worker ends its search before the grid it's on goes
-        foreach (var grid in _grids)
-            grid.Dispose(); // native memory of its own, not the world's
+        _searches?.Dispose(); // decision 415: each path worker ends its search before the map it's on goes
+        foreach (var map in _maps)
+            map.Dispose(); // native memory of its own, not the world's
         Volatile.Write(ref _state, Disposed);
     }
 

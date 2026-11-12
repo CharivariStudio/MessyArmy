@@ -78,6 +78,13 @@ public enum LoadItem
     /// note's count how many: the warning a hot reload prints. Only a dev build's load notes it; a player's refuses.
     /// </summary>
     Template,
+
+    /// <summary>
+    /// The tables a map's routes depend on (decision 428): built again, they don't hash to what the save holds of
+    /// them, the note's key saying which map and kind and both hashes. The warning a <c>Dev</c> load prints where a
+    /// load of the same build and data refuses the save; a walker asking its way on may then be told another.
+    /// </summary>
+    MapTables,
 }
 
 /// <summary>

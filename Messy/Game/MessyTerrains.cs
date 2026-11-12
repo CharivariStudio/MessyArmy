@@ -26,7 +26,7 @@ public sealed class MessyTerrains
     /// Terrains with what each costs to cross, by kind of movement, and the kinds units move by: a test's exact
     /// table, no word of the data, and what <see cref="Of"/> makes from the data.
     /// </summary>
-    /// <exception cref="ArgumentException">A cost isn't 1 to <see cref="PathGrid.MaxCost"/>: the data's <c>check</c> refuses it first.</exception>
+    /// <exception cref="ArgumentException">A cost isn't 1 to <see cref="Map.MaxCost"/>: the data's <c>check</c> refuses it first.</exception>
     internal MessyTerrains((string Key, (string Moves, long Cost)[] Costs)[] terrains, string[] used)
     {
         _keys = [.. terrains.AsValueEnumerable().Select(static terrain => terrain.Key)];
@@ -43,10 +43,10 @@ public sealed class MessyTerrains
         {
             foreach (var (kind, cost) in terrains[terrain].Costs)
             {
-                if (cost is < 1 or > PathGrid.MaxCost)
+                if (cost is < 1 or > Map.MaxCost)
                 {
                     throw new ArgumentException(
-                        $"`{terrains[terrain].Key}` costs `{kind}` {cost} to cross: a cost is 1 to {PathGrid.MaxCost}, and a kind that can't cross isn't listed.",
+                        $"`{terrains[terrain].Key}` costs `{kind}` {cost} to cross: a cost is 1 to {Map.MaxCost}, and a kind that can't cross isn't listed.",
                         nameof(terrains)
                     );
                 }
@@ -134,6 +134,6 @@ public sealed class MessyTerrains
             ? _costs[(moves * _keys.Length) + terrain]
             : 0;
 
-    /// <summary>True when some unit of the data moves by the kind at place <paramref name="moves"/>: the walk keeps a grid for it.</summary>
+    /// <summary>True when some unit of the data moves by the kind at place <paramref name="moves"/>: the walk's map of routes holds its costs.</summary>
     public bool Used(int moves) => (uint)moves < (uint)_used.Length && _used[moves];
 }

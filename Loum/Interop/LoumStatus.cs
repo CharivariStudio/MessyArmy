@@ -78,6 +78,7 @@ internal static class Status
                 "the compressed block isn't what it should be: truncated, altered, or not the size the save says.",
             LoumStatus.BadBuffer => "the save buffer was freed, or never made.",
             LoumStatus.BadGrid => "the path grid was freed, or never made (its sim disposed?).",
+            LoumStatus.BadMosaic => "the mosaic was freed, or never made (its sim disposed?).",
             _ => $"unknown status {(int)status}.",
         };
 }

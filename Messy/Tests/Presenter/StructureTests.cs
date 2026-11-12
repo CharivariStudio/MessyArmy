@@ -1,0 +1,309 @@
+using Loum.Presentation;
+using Messy.Content;
+using Messy.Game;
+#if LOUM_NAMES
+using Loum.Core;
+using Messy.Tests.Game;
+#endif
+
+namespace Messy.Tests.Presenter;
+
+/// <summary>
+/// The map's structure for the presenter's debug view (decision 434): <see cref="SimSession"/>'s dev-only calls, the
+/// pieces and portals of the Mosaic and none of them under JPSW (decision 433), a unit's chain through them and the
+/// pieces it reaches, none of it in a release build; and the word of <c>--search</c> a presenter hands
+/// <see cref="MessyGame"/>.
+/// </summary>
+public sealed class StructureTests
+{
+    [Fact]
+    public void The_structure_calls_are_in_dev_builds_only()
+    {
+        var structure = typeof(SimSession).GetMethod("Structure");
+        var chain = typeof(SimSession).GetMethod("Chain");
+        var type = typeof(SimSession).Assembly.GetType("Loum.Presentation.MapStructure");
+#if LOUM_NAMES
+        Assert.NotNull(structure);
+        Assert.NotNull(chain);
+        Assert.NotNull(type);
+#else
+        Assert.Null(structure);
+        Assert.Null(chain);
+        Assert.Null(type);
+#endif
+    }
+
+    [Fact]
+    public void A_search_s_word_that_is_neither_search_is_refused_saying_what_to_write()
+    {
+        var refused = Assert.Throws<ArgumentException>(() =>
+            MessyGame.New(BakedContent.Data, 1, "astar", Factions.Goblin, Factions.Orc)
+        );
+
+        Assert.Equal("search", refused.ParamName);
+        Assert.Contains("`astar`", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("--search mosaic", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("--search jpsw", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("mosaic")]
+    [InlineData("jpsw")]
+    public void Either_search_s_word_makes_a_game(string word)
+    {
+        var game = MessyGame.New(BakedContent.Data, 1, word, Factions.Goblin, Factions.Orc);
+        using var session = new SimSession(game.Sim);
+
+        session.Step(1);
+
+        Assert.Equal(6, session.Snapshot.Count);
+    }
+
+#if LOUM_NAMES
+    private static readonly int Walk = MovementTests.Terrains.Kind(MessyTerrains.Walk);
+
+    // A session on a sim on `map`, its routes searched by `search`, and what a watcher reads of the walkers.
+    private static (SimSession Session, MovementTests.Look Look) New(MessyMap map, Search search = Search.Mosaic)
+    {
+        var sim = MovementTests.New(map: map, search: search);
+        var look = MovementTests.Look.On(sim);
+        return (new SimSession(sim), look);
+    }
+
+    // A map of 64 tiles a side: dirt west of column 25, grass east of it, where the units start, so two regions of
+    // two costs and a piece each at least; rock where `rock` says.
+    private static MessyMap Halves(Func<int, int, bool>? rock = null) =>
+        MovementTests.Map(
+            64,
+            (x, y) =>
+                rock?.Invoke(x, y) == true ? "rock"
+                : x < 25 ? "dirt"
+                : "grass"
+        );
+
+    // Unit 1 sent 20 tiles west, from the grass into the dirt, and ticked until it has its first waypoint.
+    private static (SimId Unit, Position Goal) SendWest(SimSession session, MovementTests.Look look)
+    {
+        var (unit, start, _) = look.Units()[0];
+        var goal = start with { X = start.X - 20_000 };
+        session.Send(new MoveUnit(unit, goal));
+        session.Step(1 + MovementTests.Delay);
+        Assert.NotEqual(start, look.Units()[0].Walk.Next); // it has its first waypoint
+        return (unit, goal);
+    }
+
+    private static int PieceAt(MapStructure structure, (int X, int Y) point) =>
+        structure.Piece(point.X / MessyMap.TileSize, point.Y / MessyMap.TileSize);
+
+    [Fact]
+    public void The_word_mosaic_picks_the_Mosaic_and_the_word_jpsw_JPSW()
+    {
+        var mosaic = MessyGame.New(BakedContent.Data, 1, "mosaic", Factions.Goblin, Factions.Orc);
+        using var first = new SimSession(mosaic.Sim);
+        var jpsw = MessyGame.New(BakedContent.Data, 1, "jpsw", Factions.Goblin, Factions.Orc);
+        using var second = new SimSession(jpsw.Sim);
+
+        Assert.True(first.Structure(Walk)!.Pieced); // !: the game has a map and walkers
+        Assert.False(second.Structure(Walk)!.Pieced); // !: as above
+    }
+
+    [Fact]
+    public void Under_the_Mosaic_the_structure_has_each_tile_s_piece_and_cost_and_the_portals()
+    {
+        var (session, _) = New(Halves(static (x, y) => (x, y) == (10, 10)));
+        using var _ = session;
+
+        var structure = session.Structure(Walk);
+
+        Assert.NotNull(structure);
+        Assert.True(structure.Pieced);
+        Assert.Equal((64, 64, Walk), (structure.Width, structure.Height, structure.Kind));
+        Assert.True(structure.PieceCount > 1, $"{structure.PieceCount} pieces"); // one a region, at least
+        Assert.NotEmpty(structure.Portals);
+        Assert.InRange(structure.Piece(0, 0), 0, structure.PieceCount - 1);
+        Assert.True(structure.Cost(0, 0) > 0);
+        Assert.Equal(structure.Piece(0, 0), structure.Piece(1, 0)); // one region, one storage tile: one piece
+        Assert.InRange(structure.Piece(40, 0), 0, structure.PieceCount - 1);
+        Assert.NotEqual(structure.Piece(0, 0), structure.Piece(40, 0)); // the dirt's and the grass's
+        Assert.NotEqual(structure.Cost(0, 0), structure.Cost(40, 0));
+        Assert.Equal((-1, 0), (structure.Piece(10, 10), structure.Cost(10, 10))); // rock: no walker crosses it
+        Assert.Equal((-1, 0), (structure.Piece(64, 0), structure.Cost(0, -1))); // off the map
+    }
+
+    [Fact]
+    public void Each_portal_is_a_step_between_two_tiles_of_two_pieces()
+    {
+        var (session, _) = New(Halves());
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+
+        Assert.NotEmpty(structure.Portals);
+        Assert.All(
+            structure.Portals,
+            portal =>
+            {
+                var (from, to) = (
+                    PieceAt(structure, (portal.FromX, portal.FromY)),
+                    PieceAt(structure, (portal.ToX, portal.ToY))
+                );
+                Assert.True(from >= 0 && to >= 0 && from != to, $"{portal}: pieces {from} and {to}");
+                Assert.InRange(Math.Abs(portal.ToX - portal.FromX), 0, MessyMap.TileSize);
+                Assert.InRange(Math.Abs(portal.ToY - portal.FromY), 0, MessyMap.TileSize);
+            }
+        );
+    }
+
+    [Fact]
+    public void Under_JPSW_the_structure_has_no_piece_and_no_portal()
+    {
+        var (session, _) = New(MovementTests.Grid(64), Search.Jpsw);
+        using var _ = session;
+
+        var structure = session.Structure(Walk);
+
+        Assert.NotNull(structure);
+        Assert.False(structure.Pieced);
+        Assert.Equal((64, 64), (structure.Width, structure.Height));
+        Assert.Equal(0, structure.PieceCount);
+        Assert.Empty(structure.Portals);
+        Assert.Equal((-1, 0), (structure.Piece(3, 3), structure.Cost(3, 3)));
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_kind_of_movement_the_map_hasn_t_has_no_structure(Search search)
+    {
+        var (session, _) = New(MovementTests.Grid(64), search);
+        using var _ = session;
+
+        Assert.Null(session.Structure(-1));
+        Assert.Null(session.Structure(99));
+    }
+
+    [Fact]
+    public void A_units_chain_starts_where_it_stands_and_ends_on_its_goal()
+    {
+        var (session, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, goal) = SendWest(session, look);
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        var at = look.Units()[0].At;
+        Assert.True(chain.Points.Count >= 2, $"{chain.Points.Count} points");
+        Assert.Equal((at.X, at.Y), chain.Points[0]);
+        Assert.Equal((goal.X, goal.Y), chain.Points[^1]);
+    }
+
+    [Fact]
+    public void A_units_chain_crosses_a_portal_wherever_two_points_in_a_row_are_of_two_pieces()
+    {
+        var (session, look) = New(Halves());
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, _) = SendWest(session, look);
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        Assert.NotEmpty(chain.Crossings); // from the grass into the dirt
+        var changes = new List<int>();
+        for (var i = 1; i < chain.Points.Count; i++)
+        {
+            if (PieceAt(structure, chain.Points[i - 1]) != PieceAt(structure, chain.Points[i]))
+                changes.Add(i);
+        }
+        Assert.Equal(changes, chain.Crossings);
+    }
+
+    [Fact]
+    public void A_units_chain_says_it_reaches_its_own_piece_and_not_one_walled_off()
+    {
+        // A ring of rock round tiles 4 to 6, far from the units: what's inside is a piece no route leads to.
+        var (session, look) = New(Halves(static (x, y) => Math.Max(Math.Abs(x - 5), Math.Abs(y - 5)) == 2));
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, at, _) = look.Units()[0];
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        var (own, walled) = (PieceAt(structure, (at.X, at.Y)), structure.Piece(5, 5));
+        Assert.True(own >= 0 && walled >= 0 && own != walled, $"pieces {own} and {walled}");
+        Assert.Equal(structure.PieceCount, chain.Reached.Count);
+        Assert.True(chain.Reached[own]);
+        Assert.False(chain.Reached[walled]);
+        Assert.NotEqual(own, structure.Piece(0, 0));
+        Assert.True(chain.Reached[structure.Piece(0, 0)]); // the dirt outside the ring, another piece it walks to
+    }
+
+    [Fact]
+    public void A_unit_standing_still_has_a_chain_of_the_point_it_stands_on()
+    {
+        var (session, look) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, at, _) = look.Units()[0];
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        Assert.Equal([(at.X, at.Y)], chain.Points);
+        Assert.Empty(chain.Crossings);
+    }
+
+    [Fact]
+    public void Under_JPSW_a_units_chain_has_its_route_and_no_crossing_nor_piece()
+    {
+        var (session, look) = New(MovementTests.Grid(64), Search.Jpsw);
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, goal) = SendWest(session, look);
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        Assert.Equal((goal.X, goal.Y), chain.Points[^1]);
+        Assert.Empty(chain.Crossings);
+        Assert.Empty(chain.Reached);
+    }
+
+    [Fact]
+    public void A_unit_the_walk_doesn_t_know_has_no_chain()
+    {
+        var (session, _) = New(MovementTests.Grid(64));
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var chain = new MapChain();
+        chain.Points.Add((1, 2));
+        chain.Crossings.Add(3);
+        chain.Reached.Add(true);
+
+        Assert.False(session.Chain(default, structure, chain));
+
+        Assert.Empty(chain.Points); // cleared, and nothing added
+        Assert.Empty(chain.Crossings);
+        Assert.Empty(chain.Reached);
+    }
+
+    [Fact]
+    public void Asking_a_chain_changes_nothing_in_the_sim()
+    {
+        var sim = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(sim);
+        using var session = new SimSession(sim);
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, _) = SendWest(session, look);
+        var before = sim.Checksum();
+        var chain = new MapChain();
+
+        for (var i = 0; i < 3; i++)
+            Assert.True(session.Chain(unit, structure, chain));
+
+        Assert.Equal(before, sim.Checksum());
+    }
+#endif
+}

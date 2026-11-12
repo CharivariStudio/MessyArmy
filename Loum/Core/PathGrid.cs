@@ -4,9 +4,10 @@ namespace Loum.Core;
 
 /// <summary>
 /// A grid of movement costs, and the cheapest routes on it (decisions 416 and 420): what a game's walk asks its next
-/// waypoint of. A system makes one from its map's costs with <see cref="SystemSetup.PathGrid"/>, one per kind of
-/// movement; the sim owns it and frees it when it's disposed. The grid is a copy and never changes: a map that
-/// changes makes another. The search is JPSW, a kernel of <c>loum_native</c>, and allocates nothing.
+/// waypoint of. Since decision 433 it's kept frozen behind <see cref="GridMap"/>, one per kind of movement, what
+/// <see cref="SystemSetup.Map"/> makes for <see cref="Search.Jpsw"/>: the sim owns it and frees it when it's
+/// disposed. The grid is a copy and never changes: a map that changes makes another. The search is JPSW, a kernel
+/// of <c>loum_native</c>, and allocates nothing.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -48,7 +49,7 @@ public sealed class PathGrid : IDisposable
 
     /// <summary>
     /// A grid from <paramref name="costs"/>, one a tile, row by row, <paramref name="searches"/> of which run at once:
-    /// a sim's are made by <see cref="SystemSetup.PathGrid"/>.
+    /// a sim's are made by <see cref="SystemSetup.Map"/>, behind a <see cref="GridMap"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="MaxSide"/>, the costs aren't one a tile, or <paramref name="searches"/> isn't 1 to <see cref="MaxSearches"/>.</exception>
     internal PathGrid(int width, int height, ReadOnlySpan<byte> costs, int searches = 1)

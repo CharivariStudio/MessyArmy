@@ -601,6 +601,9 @@ public sealed class RunCommandTests
     [InlineData("folder", "--path-workers", "-1")] // 0 is the fewest: searches on the sim's thread
     [InlineData("folder", "--path-workers", "64")] // past the sim's most, a grid's searches less its own thread
     [InlineData("folder", "--path-workers", "x")]
+    [InlineData("folder", "--search", "astar")] // mosaic or jpsw
+    [InlineData("folder", "--search", "Mosaic")]
+    [InlineData("folder", "--search")]
     public void A_command_line_it_cant_read_prints_the_usage(params string[] args)
     {
         var (code, lines) = Run(args);
@@ -1288,6 +1291,100 @@ public sealed class RunCommandTests
 
         Assert.Equal(1, code);
         Assert.Equal(RunCommand.Usage, Assert.Single(lines));
+    }
+
+    // ---------- --search (decision 433)
+
+    [Fact]
+    public void The_search_switch_picks_what_answers_the_walks_routes_the_mosaic_unless_said()
+    {
+        // The same order under each search: the unit arrives under both, by its own route; and a save says which
+        // tables its map's routes were built with (decision 428), the Mosaic's hash, or none under JPSW.
+        InFolder(static folder =>
+        {
+            string[] moved = ["--ticks", "400", "--every", "400", "--move", "1", "40,30.5"];
+            var paths = (
+                Unsaid: Path.Combine(folder, "a.sav"),
+                Mosaic: Path.Combine(folder, "m.sav"),
+                Jpsw: Path.Combine(folder, "j.sav")
+            );
+            var (code, unsaid) = Run([GameDataFileTests.Folder, .. moved, "--save-at", "400", paths.Unsaid]);
+            var (_, mosaic) = Run([
+                GameDataFileTests.Folder,
+                .. moved,
+                "--search",
+                "mosaic",
+                "--save-at",
+                "400",
+                paths.Mosaic,
+            ]);
+            var (_, jpsw) = Run([
+                GameDataFileTests.Folder,
+                .. moved,
+                "--search",
+                "jpsw",
+                "--save-at",
+                "400",
+                paths.Jpsw,
+            ]);
+
+            Assert.Equal(0, code);
+            Assert.Equal(unsaid[..^1], mosaic[..^1]); // but the line naming the save's file
+            Assert.Contains(unsaid, static line => line.Contains("arrived", StringComparison.Ordinal));
+            Assert.Contains(jpsw, static line => line.Contains("arrived", StringComparison.Ordinal));
+            string Tables(string path) =>
+                Info(path)
+                    .Lines.AsValueEnumerable()
+                    .Single(static line => line.StartsWith("map tables ", StringComparison.Ordinal));
+            Assert.Matches("^map tables [0-9a-f]{16}$", Tables(paths.Unsaid));
+            Assert.Equal(Tables(paths.Unsaid), Tables(paths.Mosaic));
+            Assert.Equal("map tables 0000000000000000", Tables(paths.Jpsw));
+        });
+    }
+
+    [Fact]
+    public void A_save_made_under_one_search_is_refused_under_the_other_and_loaded_with_dev_and_a_warning()
+    {
+        InFolder(static folder =>
+        {
+            var path = Path.Combine(folder, "a.sav");
+            Run(GameDataFileTests.Folder, "--ticks", "20", "--move", "1", "40,30.5", "--save-at", "20", path);
+
+            var (same, _) = Run(GameDataFileTests.Folder, "--load", path, "--ticks", "5");
+            var (code, lines) = Run(GameDataFileTests.Folder, "--load", path, "--ticks", "5", "--search", "jpsw");
+            var (dev, told) = Run(
+                GameDataFileTests.Folder,
+                "--load",
+                path,
+                "--ticks",
+                "5",
+                "--search",
+                "jpsw",
+                "--dev"
+            );
+
+            Assert.Equal((0, 1), (same, code));
+            Assert.StartsWith(
+                $"Couldn't load {path}: refused, MapTablesMismatch (map 0, kind 0: saved ",
+                lines[^1],
+                StringComparison.Ordinal
+            );
+            Assert.EndsWith(", built 0000000000000000, under another search).", lines[^1], StringComparison.Ordinal);
+#if LOUM_NAMES
+            Assert.Equal(0, dev);
+            Assert.Contains(
+                told,
+                static line =>
+                    line.StartsWith(
+                        "  warning: the map's route tables aren't the save's (map 0, kind 0: saved ",
+                        StringComparison.Ordinal
+                    )
+            );
+#else
+            Assert.Equal(1, dev);
+            Assert.Equal(RunCommand.Usage, Assert.Single(told)); // a release build has no --dev
+#endif
+        });
     }
 
     // `save info <file> <data>`, as Messy's command line runs it.

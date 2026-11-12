@@ -56,7 +56,7 @@ public sealed class SystemSetup
     private readonly string _system;
     private readonly World _world;
     private readonly List<object> _handlers = [];
-    private readonly List<PathGrid> _grids = [];
+    private readonly List<Map> _maps = [];
     private readonly int _pathWorkers; // decision 415: the sim's setting
     private readonly bool _searching; // a system added before this one searches paths already
     private bool _ended;
@@ -85,8 +85,8 @@ public sealed class SystemSetup
     /// <summary>The handlers the factory registered, each to be the system it made.</summary>
     internal IReadOnlyList<object> Handlers => _handlers;
 
-    /// <summary>The path grids the factory made: the sim's to free, or the factory's failure's.</summary>
-    internal IReadOnlyList<PathGrid> Grids => _grids;
+    /// <summary>The maps the factory made: the sim's to free, or the factory's failure's.</summary>
+    internal IReadOnlyList<Map> Maps => _maps;
 
     /// <summary>The path searches the factory made, if it did: the sim's to stop, or the factory's failure's.</summary>
     internal PathSearches? Searches { get; private set; }
@@ -219,22 +219,28 @@ public sealed class SystemSetup
     }
 
     /// <summary>
-    /// A grid of movement costs to search for routes (decisions 416 and 420), <paramref name="width"/> by
-    /// <paramref name="height"/> tiles, from <paramref name="costs"/>, one a tile, row by row: what crossing the tile
-    /// costs, 1 to <see cref="Loum.Core.PathGrid.MaxCost"/>, or 0 for a tile nothing crosses. A game makes one per kind of
-    /// movement, from its map. The costs are copied and the grid never changes; the sim frees it when it's disposed.
-    /// As many searches of it run at once as the sim has path workers and one more (decision 415): theirs and its own
-    /// thread's.
+    /// A map's routes for each kind of movement (decisions 429 and 433), <paramref name="width"/> by
+    /// <paramref name="height"/> tiles, from <paramref name="costs"/>: a kind's tiles after another's, each kind's
+    /// row by row, what crossing the tile costs that kind, 1 to <see cref="Loum.Core.Map.MaxCost"/>, or 0 for a tile
+    /// it doesn't cross. <paramref name="search"/> says what answers it, the Mosaic unless said: a game passes its
+    /// <c>--search</c> switch on. The costs are copied and the map never changes; the sim frees it when it's
+    /// disposed. As many searches of it run at once as the sim has path workers and one more (decision 415): theirs
+    /// and its own thread's.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.PathGrid.MaxSide"/>, or the costs aren't one a tile.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.Map.MaxSide"/>, <paramref name="kinds"/> 1 to <see cref="Loum.Core.Map.MaxKinds"/>, the costs aren't one a tile and kind, or <paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
-    /// <exception cref="InsufficientMemoryException">The grid's memory, about 35 bytes a tile and 60 more a tile for each search at once, can't be had.</exception>
-    public PathGrid PathGrid(int width, int height, ReadOnlySpan<byte> costs)
+    /// <exception cref="InsufficientMemoryException">The map's memory can't be had.</exception>
+    public Map Map(int width, int height, int kinds, ReadOnlySpan<byte> costs, Search search = Search.Mosaic)
     {
         Open();
-        var grid = new PathGrid(width, height, costs, _pathWorkers + 1);
-        _grids.Add(grid);
-        return grid;
+        Map map = search switch
+        {
+            Search.Mosaic => new Mosaic(width, height, kinds, costs, _pathWorkers + 1),
+            Search.Jpsw => new GridMap(width, height, kinds, costs, _pathWorkers + 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(search), search, "No such search."),
+        };
+        _maps.Add(map);
+        return map;
     }
 
     /// <summary>

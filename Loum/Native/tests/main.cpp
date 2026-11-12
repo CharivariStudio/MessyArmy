@@ -19,6 +19,7 @@ auto main(int argc, char** argv) -> int {
             loum::tests::save_tests();
             loum::tests::ecs_tests();
             loum::tests::path_tests();
+            loum::tests::mosaic_tests();
             loum::tests::profile_tests();   // last: in the Profile build it starts and stops Tracy
         } else if (scenario == "stop-first") {
             loum::tests::profile_stop_first_tests();

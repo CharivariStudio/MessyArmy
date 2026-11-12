@@ -361,8 +361,14 @@ public sealed partial class Sim
             throw;
         }
         IReadOnlyList<LoadNote> report;
+        var differs = false; // a dev load onto other route tables, which says so and carries on (decision 428)
         try
         {
+            // Decision 428: the maps the systems just built, against what the save holds of the ones it was written
+            // with. The same build and data must give the same tables: refused. Across an edit they may differ.
+            var tables = MapTablesDiffering(file.Header.MapTables);
+            if (tables is not null && builds is null && !Dev(check))
+                return new SimLoad(SaveRefusal.MapTablesMismatch, tables);
             var loader = new SaveLoader(file, _world, _content, _events, _streams, save, _simState.Entity, memory)
             {
                 Builds = builds,
@@ -380,6 +386,13 @@ public sealed partial class Sim
                     : new SimLoad(refusal, loader.Subject);
             }
             report = loader.Report;
+            // Decision 396: on the same build and data a dev load carries on, and says so. Across an edit the map
+            // may have changed with the data: nothing to say.
+            if (tables is not null && builds is null && Dev(check))
+            {
+                report = [.. report, new LoadNote(LoadChange.Remapped, LoadItem.MapTables, tables)];
+                differs = true; // the checksum covers the tables' hashes: checked with the save's, below
+            }
             var state = _simState.Read();
             // What a header says twice must agree, and the counter must be past every unit's: else a later spawn would
             // take a SimId a unit holds (decision 139).
@@ -426,7 +439,11 @@ public sealed partial class Sim
             // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself, unless its
             // values differ on purpose, another build or other data having written them.
             Rebuild();
-            return builds is not null || Checksum() == file.Header.ValuesChecksum
+            var checksum =
+                builds is not null ? 0
+                : differs ? Checksum(file.Header.MapTables)
+                : Checksum();
+            return builds is not null || checksum == file.Header.ValuesChecksum
                 ? new SimLoad(this, report)
                 : new SimLoad(SaveRefusal.ValuesMismatch);
         }
@@ -438,6 +455,50 @@ public sealed partial class Sim
         {
             return new SimLoad(SaveRefusal.BlockCorrupt);
         }
+    }
+
+    // True for a dev load (decision 396), which a release build has none of.
+    private static bool Dev(SaveCheck check)
+    {
+#if LOUM_NAMES
+        return check == SaveCheck.Dev;
+#else
+        _ = check; // no dev load in a release build
+        return false;
+#endif
+    }
+
+    // Decision 428: where the tables the sim's maps were just built with part from `saved`, the save's, as a line
+    // to tell: the first map and kind whose hashes differ, both said; null when every one is the save's.
+    private string? MapTablesDiffering(IReadOnlyList<ulong> saved)
+    {
+        var place = 0;
+        for (var map = 0; map < _maps.Count; map++)
+        {
+            for (var kind = 0; kind < _maps[map].Kinds; kind++, place++)
+            {
+                var built = _maps[map].TablesHash(kind);
+                if (place >= saved.Count)
+                {
+                    return FormattableString.Invariant(
+                        $"map {map}, kind {kind}: the save holds none, built {built:x16}"
+                    );
+                }
+                if (saved[place] == built)
+                    continue;
+                // A search that keeps no tables hashes to 0 (decision 433): the two were made under different ones.
+                return saved[place] == 0 || built == 0
+                    ? FormattableString.Invariant(
+                        $"map {map}, kind {kind}: saved {saved[place]:x16}, built {built:x16}, under another search"
+                    )
+                    : FormattableString.Invariant(
+                        $"map {map}, kind {kind}: saved {saved[place]:x16}, built {built:x16}"
+                    );
+            }
+        }
+        return place < saved.Count
+            ? FormattableString.Invariant($"the save holds {saved.Count} tables' hashes, the sim's maps {place}")
+            : null;
     }
 
     // Each system that repairs a load, in the order the game added them, then what they said after the load's own lines.

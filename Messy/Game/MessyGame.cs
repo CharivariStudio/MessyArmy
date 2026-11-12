@@ -22,13 +22,60 @@ public sealed class MessyGame
     /// <summary>The map the sim walks on, which a presenter draws once.</summary>
     public MessyMap Map { get; }
 
-    /// <summary>A new game.</summary>
+    /// <summary>A new game, its routes searched by the Mosaic (decision 434).</summary>
     /// <param name="data">The checked data, <c>BakedContent.Data</c> in a build.</param>
     /// <param name="seed">Every random stream comes from it: the same seed, the same game and map.</param>
     /// <param name="factions">The picks, by their handles: as many as <c>start.factions</c>.</param>
     /// <exception cref="ArgumentException">Not as many factions as <c>start.factions</c>, one picked twice, or one isn't of this data.</exception>
     /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
-    public static MessyGame New(GameData data, ulong seed, params ReadOnlySpan<EntryKey<FactionEntry>> factions)
+    public static MessyGame New(GameData data, ulong seed, params ReadOnlySpan<EntryKey<FactionEntry>> factions) =>
+        New(data, seed, Search.Mosaic, factions);
+
+    /// <summary>
+    /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
+    /// searched by the search <paramref name="search"/> names, the word after <c>--search</c> (decision 433):
+    /// <c>mosaic</c> or <c>jpsw</c>. The presenter's door to the switch, which can't name <c>Loum.Core</c>'s
+    /// <see cref="Search"/> (the presenter profile).
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="search"/> is neither word; or not as many factions as <c>start.factions</c>, one picked twice,
+    /// or one isn't of this data.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
+    public static MessyGame New(
+        GameData data,
+        ulong seed,
+        string search,
+        params ReadOnlySpan<EntryKey<FactionEntry>> factions
+    ) =>
+        New(
+            data,
+            seed,
+            search switch
+            {
+                "mosaic" => Search.Mosaic,
+                "jpsw" => Search.Jpsw,
+                _ => throw new ArgumentException(
+                    $"`{search}` is no search: write `--search mosaic` or `--search jpsw`.",
+                    nameof(search)
+                ),
+            },
+            factions
+        );
+
+    /// <summary>
+    /// A new game as <see cref="New(GameData, ulong, ReadOnlySpan{EntryKey{FactionEntry}})"/> makes it, its routes
+    /// searched by <paramref name="search"/> (decision 433): what a presenter's <c>--search</c> picks.
+    /// </summary>
+    /// <exception cref="ArgumentException">Not as many factions as <c>start.factions</c>, one picked twice, or one isn't of this data.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="search"/> is no search.</exception>
+    /// <exception cref="InvalidOperationException">The data has no map, or too few walkable tiles for the units.</exception>
+    public static MessyGame New(
+        GameData data,
+        ulong seed,
+        Search search,
+        params ReadOnlySpan<EntryKey<FactionEntry>> factions
+    )
     {
         ArgumentNullException.ThrowIfNull(data);
         var picks = new HashSet<Id<FactionEntry>>(); // looked up only (D2)
@@ -40,7 +87,7 @@ public sealed class MessyGame
         var sim = new Sim(seed, data, MessyStart.Of(data, picks));
         try
         {
-            return new MessyGame(sim, MessySystems.Add(sim, data));
+            return new MessyGame(sim, MessySystems.Add(sim, data, search));
         }
         catch
         {

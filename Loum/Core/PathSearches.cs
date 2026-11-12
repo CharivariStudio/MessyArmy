@@ -13,8 +13,8 @@ namespace Loum.Core;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It holds no state of the sim's. An answer is <see cref="PathGrid.NextTurns"/>, the route's next few turns, a pure
-/// function of the grid and the two tiles, so asking only starts the search early: <see cref="Answer"/> gives the
+/// It holds no state of the sim's. An answer is <see cref="Map.WayOn"/>, the route's next few turns, a pure
+/// function of the map, the kind and the two points, so asking only starts the search early: <see cref="Answer"/> gives the
 /// same turns for a request never asked, searched then on the sim's thread. What's in flight is therefore the asking
 /// system's to keep, in a component (the unit, where from, where to and the tick it's due), and a save holds it
 /// there: after a load the system asks again, or doesn't, and gets the same answers on the same ticks. An answer
@@ -23,9 +23,9 @@ namespace Loum.Core;
 /// <para>
 /// The workers are threads of their own, not the pool Loum's passes split over (decision 183), so they search while
 /// a tick's passes run, and between ticks. How many is the sim's setting (<see cref="Sim.DefaultPathWorkers"/>, 1),
-/// whatever its threads: never more than a grid has searches at once less the sim's own, started the first time a
+/// whatever its threads: never more than a map has searches at once less the sim's own, started the first time a
 /// system asks; with none, the searches run when the answers are due. The sim's thread searches too rather than wait
-/// idle: what's due and not begun, it takes itself. A worker reads its grid and nothing else of the sim: never Flecs.
+/// idle: what's due and not begun, it takes itself. A worker reads its map and nothing else of the sim: never Flecs.
 /// The answers due on a tick are kept by unit, then in the order asked, whatever order the searches ended in.
 /// </para>
 /// <para>
@@ -46,7 +46,7 @@ public sealed class PathSearches : IDisposable
     /// The most turns an answer carries: what a route is pulled straight across at most before the unit asks again
     /// from the turn it reached. On open ground a route has two or three, a diagonal and a straight leg, so it comes
     /// whole; across mixed terrain a line that replaces more than a few turns seldom costs no more, and the next
-    /// answer pulls on from where the last one reached. 32 bytes a request.
+    /// answer pulls on from where the last one reached. 64 bytes a request.
     /// </summary>
     public const int MostTurns = 8;
 
@@ -58,7 +58,7 @@ public sealed class PathSearches : IDisposable
     [InlineArray(MostTurns)]
     private struct Turns
     {
-        private int _first;
+        private MapPoint _first;
     }
 
     // A request, from its asking to the tick it's due.
@@ -67,12 +67,13 @@ public sealed class PathSearches : IDisposable
         public long Due;
         public long Unit;
         public long Sequence; // its place among everything asked: a unit's own requests in the order it asked them
-        public PathGrid Grid;
+        public Map Map;
         public Exception? Error; // what its search threw, on whichever thread: thrown on the tick it's due
-        public Turns Next; // the route's next turns, the first `Count` of them, MostTurns at most
-        public int From;
-        public int Goal;
-        public int Count; // how many turns the route has after `From`: 0 on its goal's tile, NoTile for no route
+        public Turns Next; // the route's next turns, the first `Count` of them
+        public MapPoint From;
+        public MapPoint Goal;
+        public int Kind;
+        public int Count; // how many turns the answer has, MostTurns at most: 0 for no route
         public int State;
     }
 
@@ -118,9 +119,9 @@ public sealed class PathSearches : IDisposable
     private volatile bool _waited; // a delivery waits for the workers: a test's held workers go on
 
     /// <summary>
-    /// Searches with <paramref name="workers"/> path workers: 0 to one less than a grid has searches at once
-    /// (<see cref="PathGrid.MaxSearches"/>), the sim's thread being the other, so none ever waits for a search's
-    /// state on a grid the sim made.
+    /// Searches with <paramref name="workers"/> path workers: 0 to one less than a map has searches at once
+    /// (<see cref="Map.MaxSearches"/>), the sim's thread being the other, so none ever waits for a search's
+    /// state on a map the sim made.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="workers"/> is negative, or more than <see cref="MostWorkers"/>.</exception>
     internal PathSearches(int workers)
@@ -130,8 +131,8 @@ public sealed class PathSearches : IDisposable
         _threads = new Thread?[workers];
     }
 
-    /// <summary>The most path workers a sim has: with its own thread, a grid's searches at once.</summary>
-    public static int MostWorkers => PathGrid.MaxSearches - 1;
+    /// <summary>The most path workers a sim has: with its own thread, a map's searches at once.</summary>
+    public static int MostWorkers => Map.MaxSearches - 1;
 
     /// <summary>The workers, the sim's thread not counted: none when the setting is 0.</summary>
     public int Workers => _threads.Length;
@@ -142,7 +143,7 @@ public sealed class PathSearches : IDisposable
     /// <summary>How many searches the workers ran so far, the sim's thread's not counted: for tests that check they did.</summary>
     internal long SearchedByWorkers => Interlocked.Read(ref _searchedByWorkers);
 
-    /// <summary>How many searches threw so far, on any thread: for tests that check none ran on a grid already freed.</summary>
+    /// <summary>How many searches threw so far, on any thread: for tests that check none ran on a map already freed.</summary>
     internal long Failed => Interlocked.Read(ref _failed);
 
     /// <summary>How many requests were asked so far: for tests and measures.</summary>
@@ -168,27 +169,29 @@ public sealed class PathSearches : IDisposable
     internal void HoldWorkers() => _hold = true;
 
     /// <summary>
-    /// Asks where a unit on tile <paramref name="from"/> of <paramref name="grid"/> walks straight to next on the
-    /// cheapest route to tile <paramref name="goal"/>, for <paramref name="unit"/>, wanted on tick
+    /// Asks the way on for a unit of kind <paramref name="kind"/> at <paramref name="from"/> of
+    /// <paramref name="map"/> going to <paramref name="goal"/>, for <paramref name="unit"/>, wanted on tick
     /// <paramref name="due"/>: a worker begins the search as soon as one is free. On the sim's thread, in a tick.
     /// </summary>
     /// <param name="due">The tick the answer is taken on, after the last one delivered: the tick asked on plus the game's delay.</param>
     /// <param name="unit">Who asks: the answers of a tick are kept by unit.</param>
-    /// <param name="grid">The grid to search, one the sim owns.</param>
-    /// <param name="from">The tile the route starts on, by its place row by row.</param>
-    /// <param name="goal">The tile it leads to.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="grid"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A tile isn't of the grid, or <paramref name="due"/> is a tick already delivered.</exception>
+    /// <param name="map">The map to search, one the sim owns.</param>
+    /// <param name="kind">The unit's kind of movement, by its place among the map's.</param>
+    /// <param name="from">The point the route starts on, in milli-tiles.</param>
+    /// <param name="goal">The point it leads to.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A point is off the map, <paramref name="kind"/> isn't one of its kinds, or <paramref name="due"/> is a tick already delivered.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    public void Ask(long due, SimId unit, PathGrid grid, int from, int goal)
+    public void Ask(long due, SimId unit, Map map, int kind, MapPoint from, MapPoint goal)
     {
-        ArgumentNullException.ThrowIfNull(grid);
+        ArgumentNullException.ThrowIfNull(map);
         ObjectDisposedException.ThrowIf(_stopping, this);
-        var tiles = (long)grid.Width * grid.Height;
-        ArgumentOutOfRangeException.ThrowIfNegative(from);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(from, tiles);
-        ArgumentOutOfRangeException.ThrowIfNegative(goal);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(goal, tiles);
+        ArgumentOutOfRangeException.ThrowIfNegative(kind);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(kind, map.Kinds);
+        if (!map.Holds(from))
+            throw new ArgumentOutOfRangeException(nameof(from), from, "The point is off the map.");
+        if (!map.Holds(goal))
+            throw new ArgumentOutOfRangeException(nameof(goal), goal, "The point is off the map.");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(due, _delivered);
         using (Locked())
         {
@@ -199,10 +202,10 @@ public sealed class PathSearches : IDisposable
                 Due = due,
                 Unit = unit.Value,
                 Sequence = ++_sequence,
-                Grid = grid,
+                Map = map,
+                Kind = kind,
                 From = from,
                 Goal = goal,
-                Count = PathGrid.NoTile,
                 State = Waiting,
             };
         }
@@ -267,20 +270,18 @@ public sealed class PathSearches : IDisposable
     }
 
     /// <summary>
-    /// The next turns of the cheapest route from tile <paramref name="from"/> of <paramref name="grid"/> to tile
-    /// <paramref name="goal"/> for <paramref name="unit"/>, as <see cref="PathGrid.NextTurns"/> gives them, into
-    /// <paramref name="turns"/>, <see cref="MostTurns"/> of them at most: the answer delivered this tick when the unit
-    /// asked it, and the same turns searched now, on this thread, when it didn't, as after a load. Returns what
-    /// <see cref="PathGrid.NextTurns"/> returns: how many turns the route has in all, 0 on the goal's tile,
-    /// <see cref="PathGrid.NoTile"/> for no route. After <see cref="Deliver"/>, in the same tick.
+    /// The way on for <paramref name="unit"/>, of kind <paramref name="kind"/>, from <paramref name="from"/> of
+    /// <paramref name="map"/> to <paramref name="goal"/>, as <see cref="Map.WayOn"/> gives it with room for
+    /// <see cref="MostTurns"/> turns, into <paramref name="turns"/>, as many as it holds: the answer delivered this
+    /// tick when the unit asked it, and the same turns searched now, on this thread, when it didn't, as after a
+    /// load. Returns how many turns the answer has, 0 for no route. After <see cref="Deliver"/>, in the same tick.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="grid"/> is null.</exception>
-    /// <exception cref="Interop.LoumNativeException">A tile isn't of the grid, or the grid is freed.</exception>
-    public int Answer(SimId unit, PathGrid grid, int from, int goal, Span<int> turns)
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of its kinds.</exception>
+    /// <exception cref="Interop.LoumNativeException">The map is freed.</exception>
+    public int Answer(SimId unit, Map map, int kind, MapPoint from, MapPoint goal, Span<MapPoint> turns)
     {
-        ArgumentNullException.ThrowIfNull(grid);
-        if (turns.Length > MostTurns)
-            turns = turns[..MostTurns];
+        ArgumentNullException.ThrowIfNull(map);
         var due = _due.AsSpan(0, _dueCount);
         int low = 0,
             high = due.Length - 1;
@@ -295,34 +296,30 @@ public sealed class PathSearches : IDisposable
         for (var i = low; i < due.Length && due[i].Unit == unit.Value; i++)
         {
             ref readonly var answer = ref due[i];
-            if (answer.From != from || answer.Goal != goal || !ReferenceEquals(answer.Grid, grid))
+            if (answer.From != from || answer.Goal != goal || answer.Kind != kind || !ReferenceEquals(answer.Map, map))
                 continue;
-            var kept = Math.Min(Math.Max(answer.Count, 0), MostTurns);
-            ((ReadOnlySpan<int>)answer.Next)[..Math.Min(kept, turns.Length)].CopyTo(turns);
+            ((ReadOnlySpan<MapPoint>)answer.Next)[..Math.Min(answer.Count, turns.Length)].CopyTo(turns);
             return answer.Count;
         }
         _unasked++; // on the sim's thread, as every call of this is
-        return grid.NextTurns(from, goal, turns);
+        // With the room a worker's search has, whatever the caller's: an answer never hangs on who searched it.
+        Span<MapPoint> searched = stackalloc MapPoint[MostTurns];
+        var count = map.WayOn(kind, from, goal, searched);
+        searched[..Math.Min(count, turns.Length)].CopyTo(turns);
+        return count;
     }
 
     /// <summary>
-    /// This tick's answers, as <see cref="Deliver"/> left them: each one's unit, its two tiles and the first tile
-    /// answered (the goal itself on its tile, <see cref="PathGrid.NoTile"/> for no route), by unit then in the order
-    /// asked. For tests of the order.
+    /// This tick's answers, as <see cref="Deliver"/> left them: each one's unit, its two points and the first turn
+    /// answered, null for no route, by unit then in the order asked. For tests of the order.
     /// </summary>
-    internal (SimId Unit, int From, int Goal, int Next)[] Delivered() =>
+    internal (SimId Unit, MapPoint From, MapPoint Goal, MapPoint? Next)[] Delivered() =>
         [
             .. _due.AsSpan(0, _dueCount)
                 .ToArray()
                 .AsValueEnumerable()
-                .Select(static r => (new SimId(r.Unit), r.From, r.Goal, First(r))),
+                .Select(static r => (new SimId(r.Unit), r.From, r.Goal, r.Count > 0 ? r.Next[0] : (MapPoint?)null)),
         ];
-
-    // The first tile `request`'s answer gives: its first turn, its goal on the goal's tile, no tile for no route.
-    private static int First(in Request request) =>
-        request.Count > 0 ? request.Next[0]
-        : request.Count == 0 ? request.Goal
-        : PathGrid.NoTile;
 
     /// <summary>How many requests are asked and not yet delivered: for tests.</summary>
     internal int Pending
@@ -351,7 +348,7 @@ public sealed class PathSearches : IDisposable
 
     /// <summary>
     /// Stops the workers, each once the search it's on has ended, once: its sim's call when it's disposed, before it
-    /// frees its grids. Asking after it is refused.
+    /// frees its maps. Asking after it is refused.
     /// </summary>
     public void Dispose()
     {
@@ -444,7 +441,7 @@ public sealed class PathSearches : IDisposable
     {
         try
         {
-            request.Count = request.Grid.NextTurns(request.From, request.Goal, request.Next);
+            request.Count = request.Map.WayOn(request.Kind, request.From, request.Goal, request.Next);
         }
         catch (Exception error)
         {
@@ -515,7 +512,7 @@ public sealed class PathSearches : IDisposable
                 Array.Resize(ref _due, _due.Length * 2);
             _due[_dueCount++] = _requests[i];
         }
-        Array.Clear(_requests, kept, _count - kept); // no grid kept past its request
+        Array.Clear(_requests, kept, _count - kept); // no map kept past its request
         _count = kept;
         _next = next < 0 ? kept : next;
     }

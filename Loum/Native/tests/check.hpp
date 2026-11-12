@@ -26,6 +26,7 @@ auto allocations_tests() -> void;
 auto save_tests() -> void;
 auto ecs_tests() -> void;
 auto path_tests() -> void;
+auto mosaic_tests() -> void;
 auto profile_tests() -> void;
 auto profile_stop_first_tests() -> void;
 auto profile_stop_while_starting_tests() -> void;

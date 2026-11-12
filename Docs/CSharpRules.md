@@ -55,7 +55,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
   the system's events and move the place a save holds, and whose events reach next tick's readers.)*
 - **D4.** No threads in the sim: no `Parallel`, `Task.Run`, `Thread`. The exceptions are Loum's
   worker pool (`Loum/Core/Workers.cs`, decisions 182 and 183), which splits Loum's passes by rows,
-  its path workers (`Loum/Core/PathSearches.cs`, decision 415), which search a path grid across
+  its path workers (`Loum/Core/PathSearches.cs`, decision 415), which search a map's routes across
   ticks and never read the world, each answer taken on the tick it's due whatever thread found it,
   and the language server's reader thread (`Loum/Authoring/LanguageServer.cs`, decision 234), a
   tool beside the sim that only waits on the editor's input, and the Explorer's front

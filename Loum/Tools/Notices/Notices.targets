@@ -1,0 +1,45 @@
+<Project>
+
+  <!-- The third-party notices' check (#57), on every Release build of a project that ships (the
+       game, Messy.csproj, and the designers' tool, Messy/Cli): what the build copies from packages,
+       the native submodules the release preset compiles into loum_native and the .NET runtime a
+       self-contained publish bundles, each against its entry in THIRD_PARTY_NOTICES.md, by name
+       and version. A dependency with no entry, or an entry at another version, fails the build at
+       the notices file. Reads files only: no network, no git process. Imported by the projects that
+       ship; Notices.cs says what it reads. -->
+
+  <PropertyGroup>
+    <LoumNoticesFile Condition="'$(LoumNoticesFile)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../THIRD_PARTY_NOTICES.md'))</LoumNoticesFile>
+    <LoumNoticesExternDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../Native/extern'))</LoumNoticesExternDir>
+  </PropertyGroup>
+
+  <UsingTask TaskName="LoumCheckNotices" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <NoticesFile ParameterType="System.String" Required="true" />
+      <PackageFiles ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <RuntimeVersion ParameterType="System.String" Required="true" />
+      <NativeBuildFile ParameterType="System.String" />
+      <ExternFolder ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)Notices.cs" />
+    </Task>
+  </UsingTask>
+
+  <Target Name="LoumCheckNotices" AfterTargets="Build"
+          Condition="('$(Configuration)' == 'Release' or '$(Configuration)' == 'ExportRelease') and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <!-- The library the build loads: the release preset's unless one was picked (Native.props). -->
+      <_LoumNoticesPreset>$(LoumNativePreset)</_LoumNoticesPreset>
+      <_LoumNoticesPreset Condition="'$(_LoumNoticesPreset)' == ''">clang-release</_LoumNoticesPreset>
+      <_LoumNoticesNinja Condition="'$(LoumBuildNative)' != 'false'">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/native/$(_LoumNoticesPreset)/build.ninja'))</_LoumNoticesNinja>
+    </PropertyGroup>
+    <LoumCheckNotices NoticesFile="$(LoumNoticesFile)"
+                      PackageFiles="@(RuntimeCopyLocalItems);@(RuntimeTargetsCopyLocalItems);@(NativeCopyLocalItems);@(ResourceCopyLocalItems)"
+                      RuntimeVersion="$(BundledNETCoreAppPackageVersion)"
+                      NativeBuildFile="$(_LoumNoticesNinja)"
+                      ExternFolder="$(LoumNoticesExternDir)" />
+  </Target>
+
+</Project>

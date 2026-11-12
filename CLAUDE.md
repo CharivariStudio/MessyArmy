@@ -57,6 +57,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Loum/Tools/Loum.Generators.Tests`. When generated code changes on purpose, the test writes a
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
   it to `.verified` (that's the approval). Never accept one unread.
+- Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
+  text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
+  (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its
+  version fails the build (LOUM1301 to LOUM1305); add or update its entry from the dependency's own licence file.
 - Performance (decision 49 in `Docs/Architecture.md`): per-tick work gets a case in
   `Loum/Tests/Ecs/AllocationTests.cs` (zero managed bytes, zero native allocations). Benchmarks,
   1k to 1M units, by hand: `dotnet run -c Release --project Loum/Tools/Loum.Benchmarks -- --filter '*'`

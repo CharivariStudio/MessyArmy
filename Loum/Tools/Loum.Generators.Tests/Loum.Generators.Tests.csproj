@@ -34,6 +34,14 @@
     <Compile Include="../HeaderConstants/HeaderConstants.cs" Link="HeaderConstants/HeaderConstants.cs" />
   </ItemGroup>
 
+  <!-- The third-party notices' check (an MSBuild step, #57), compiled here without its task. -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);LOUM_NOTICES_TESTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Notices/Notices.cs" Link="Notices/Notices.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
     <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->

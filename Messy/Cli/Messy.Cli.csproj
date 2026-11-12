@@ -22,6 +22,9 @@
     <InternalsVisibleTo Include="Messy.Tests" />
   </ItemGroup>
 
+  <!-- A Release build fails when something it ships has no entry in THIRD_PARTY_NOTICES.md (#57). -->
+  <Import Project="../../Loum/Tools/Notices/Notices.targets" />
+
   <!-- The language server, published when its sources changed (decisions 232 and 233): a
        self-contained folder for this machine's platform, artifacts/server/<platform>/, where the
        editors start it. The program just built hashes the sources first, writing the hash only

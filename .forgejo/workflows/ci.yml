@@ -176,6 +176,7 @@ jobs:
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-debug-1.txt
       - name: Checksums, Debug, 4 threads
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-debug-4.txt
+      # Its build also checks THIRD_PARTY_NOTICES.md against what the game and Messy/Cli ship (#57).
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread

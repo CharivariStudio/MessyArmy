@@ -6600,6 +6600,19 @@ back into C# everywhere.
   close (every feature that changes terrain then checks for units, and a player's wall fails for a unit passing
   by) and over leaving the unit standing for good (m5c's first form: its orders all refused, a unit lost until the
   wall comes down).
+- **An object scene's footprint follows its colliders by itself, on save, when its box is ticked** (decided
+  2026-11-12, decision 443; it carries decisions 437 and 441 into the editor). The root of each map object's
+  scene (`MapObjectMarker`) has a box, "Footprint from colliders", ticked by default on a new scene. While it is
+  ticked, the editor reads the collision shapes on that node and its children, draws the sub-tiles they block over
+  the art as the shapes are edited, and on saving the scene writes that element's mask into the generated file
+  (`Generated/footprints.yaml`, decision 441) when it differs, through the same door as Write footprints, which
+  stays for every element at once and for headless runs. A ticked scene whose colliders are all gone or disabled
+  has its footprint removed on save: the shapes are the truth, and unticking keeps a mask with no shape. The
+  designer is told whenever an object has no collider: a warning on the node in the scene tree, a line on save,
+  and Write footprints' report; `check` then names an object the map generator places that has no footprint.
+  Chosen over a warning with the write on a button (the art and the data apart until someone clicks) and over the
+  menu tool alone (the designer must remember it; the smoke run the only catch), and, for a ticked scene left
+  without colliders, over keeping its old footprint until the smoke run fails.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

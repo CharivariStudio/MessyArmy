@@ -6591,6 +6591,15 @@ back into C# everywhere.
   that must keep every other byte of a hand-written file, a file that grows with what nobody reads by hand) and
   over the trait's value split across two files (a new merge rule for one entry's traits, its places in the
   language server, `traits` and mods).
+- **A unit standing on a tile an edit closes is moved to the nearest place it can cross** (decided 2026-11-12,
+  decision 442; the review of m5c, #146). When a terrain edit makes a unit's tile uncrossable for its kind of
+  movement, the unit steps, on the tick the edit applies, to the nearest crossable place, by the rule a load's
+  repair already uses (`Walking.Repair`, `MessyMap.Reachable`) and an order's goal on an uncrossable tile follows
+  (decisions 425 and 440); a walker keeps its goal and asks on from there; with nowhere crossable within reach it
+  stands where it is, as now, and says so. Chosen over refusing an edit while a unit stands on a tile it would
+  close (every feature that changes terrain then checks for units, and a player's wall fails for a unit passing
+  by) and over leaving the unit standing for good (m5c's first form: its orders all refused, a unit lost until the
+  wall comes down).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

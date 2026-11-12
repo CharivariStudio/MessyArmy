@@ -895,27 +895,19 @@ map_objects:                      # placed by the level, the map generator or a 
     icon: texture
 
   types:
-    # `footprint`: what it blocks, the sub-tiles of the tiles its shape touches, four a tile each way (decision 437):
-    # `rows` from the lowest y, `x` blocked and `.` free, starting `from` the tile `[x, y]` away from its own. Drawn by
-    # the artist as the collision shape on its art and written here by the engine's tool, never by hand. A unit can't
-    # be sent onto a blocked sub-tile, and until sub-tiles are walked (m5b) a tile with one is crossed by nothing.
+    # What a map object blocks is its entry in `footprints:` (decision 441), in `Generated/footprints.yaml`: drawn by
+    # the artist as the collision shape on its art and written there whole by Write footprints, never here.
     tree:
       look: { name: "", description: "" }
       traits:
         storage: { start: { wood: 200 } }            # harvested by units; TODO: value
-        footprint:                                  # PLACEHOLDER by hand, one sub-tile: the tool (#143) writes it from the trunk's shape
-          from: [0, 0]
-          rows: [ "....", ".x..", "....", "...." ]
         on_empty:
           - drop: { map_object: stump }             # before kill, while the position is known
           - kill: {}
 
     boulder:                                        # placed by the map's generator; blocks, holds nothing yet
       look: { name: Boulder, description: "" }
-      traits:
-        footprint:                                  # PLACEHOLDER by hand, four sub-tiles: the tool (#143) writes it from the boulder's shape
-          from: [0, 0]
-          rows: [ "....", ".xx.", ".xx.", "...." ]
+      traits: {}
 
     berry_bush:
       look: { name: "", description: "" }

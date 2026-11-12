@@ -141,8 +141,8 @@ public sealed class SaveSchemaTests
             var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
             Assert.Contains(Neutral, text, StringComparison.Ordinal);
             var data = Directory.CreateDirectory(Path.Combine(folder.FullName, "data"));
-            File.WriteAllText(
-                Path.Combine(data.FullName, "GD.yaml"),
+            GameDataFileTests.WriteData(
+                data.FullName,
                 text.Replace(
                     Neutral,
                     "            upset: { from: 25, look: { name: Upset, description: \"\" } }\n" + Neutral,

@@ -7,7 +7,7 @@ using Messy.Tests.Game;
 namespace Messy.Tests.Data;
 
 /// <summary>
-/// Map objects in the data and their <c>footprint</c> (decision 437): what the map's generator places, and what
+/// Map objects in the data and their footprints, in <c>footprints:</c> (decisions 437 and 441): what the map's generator places, and what
 /// <c>check</c> says of them.
 /// </summary>
 public sealed class MapObjectDataTests
@@ -27,8 +27,12 @@ public sealed class MapObjectDataTests
             rock: { cost: {} }
         map_objects:
           types:
-            tree: { traits: { footprint: { from: [0, 0], rows: [ "....", ".x..", "....", "...." ] } } }
-            boulder: { traits: { footprint: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] } } }
+            tree: { traits: {} }
+            boulder: { traits: {} }
+        footprints:
+          types:
+            tree: { rows: [ "....", ".x..", "....", "...." ] }
+            boulder: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] }
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1 }, traits: {} } } }
         units:
@@ -48,8 +52,11 @@ public sealed class MapObjectDataTests
         return Assert.Single(load.Diagnostics, static d => d.Severity == Severity.Error);
     }
 
+    private const string BoulderFootprint =
+        """    boulder: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] }""" + "\n";
+
     [Fact]
-    public void The_real_datas_tree_and_boulder_have_their_placeholder_footprints()
+    public void The_real_datas_tree_and_boulder_have_the_footprints_their_shapes_block()
     {
         var objects = MessyObjects.Of(Data);
 
@@ -76,31 +83,52 @@ public sealed class MapObjectDataTests
     }
 
     [Fact]
+    public void A_footprint_without_from_starts_on_its_own_tile()
+    {
+        var objects = MessyObjects.Of(MovementTests.LoadText(Small).Data!); // !: it loads
+
+        Assert.Equal(new TileOffset(0, 0), objects.Footprint(objects.Place("tree"))!.From); // !: the tree has one
+    }
+
+    [Fact]
     public void A_map_object_the_generator_places_lacking_is_an_error_at_the_first_by_key()
     {
-        var error = Error(Load("    boulder: { traits:", "    stone: { traits:"));
+        var error = Error(
+            MovementTests.LoadText(
+                Small
+                    .Replace("    boulder: { traits: {} }", "    stone: { traits: {} }", StringComparison.Ordinal)
+                    .Replace(BoulderFootprint, "", StringComparison.Ordinal)
+            )
+        );
 
         Assert.Equal(
-            "The map's generator places `boulder` (decision 437), which `map_objects:` doesn't have: add `boulder`, with a `footprint`.",
+            "The map's generator places `boulder` (decision 437), which `map_objects:` doesn't have: add `boulder`, and its footprint.",
             error.Message
         );
         Assert.Equal(13, error.Range.Line); // at the first map object by key, `stone`
     }
 
     [Fact]
-    public void A_map_object_the_generator_places_without_a_footprint_is_an_error()
+    public void A_map_object_the_generator_places_without_a_footprint_is_an_error_at_it()
     {
-        var error = Error(
-            Load(
-                """boulder: { traits: { footprint: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] } } }""",
-                "boulder: { traits: {} }"
-            )
-        );
+        var error = Error(Load(BoulderFootprint, ""));
 
-        Assert.StartsWith(
-            "The map's generator places `boulder` (decision 437), which has no `footprint`",
+        Assert.Equal(
+            "The map's generator places `boulder` (decision 437), which has no entry in `footprints:`: draw its collision shape and run Write footprints (decision 441).",
             error.Message
         );
+        Assert.Equal(13, error.Range.Line); // at `boulder`
+    }
+
+    [Fact]
+    public void A_footprint_naming_no_map_object_is_an_error_at_it()
+    {
+        var error = Error(
+            Load(BoulderFootprint, BoulderFootprint + "    moss: { rows: [ x..., ...., ...., .... ] }\n")
+        );
+
+        Assert.StartsWith("`moss` names no map object", error.Message, StringComparison.Ordinal);
+        Assert.Equal(18, error.Range.Line);
     }
 
     [Fact]
@@ -109,10 +137,10 @@ public sealed class MapObjectDataTests
         var error = Error(Load("\".xx.\", \".xx.\", \"....\"", "\"....\", \"....\", \"....\""));
 
         Assert.Equal(
-            "`boulder`'s `footprint` blocks no sub-tile: leave it out of a map object that blocks nothing.",
+            "`boulder`'s footprint blocks no sub-tile: a map object that blocks nothing has none.",
             error.Message
         );
-        Assert.Equal(13, error.Range.Line);
+        Assert.Equal(17, error.Range.Line);
     }
 
     [Fact]
@@ -121,24 +149,6 @@ public sealed class MapObjectDataTests
         var error = Error(Load("\".x..\", \"....\", \"....\" ]", "\".x..\", \"....\" ]"));
 
         Assert.StartsWith("`rows` has 3 rows", error.Message, StringComparison.Ordinal);
-        Assert.Equal(12, error.Range.Line);
-    }
-
-    [Fact]
-    public void A_footprint_written_on_a_unit_is_new_there_and_left_out()
-    {
-        var load = Load(
-            "walker: { is: band, traits: { mobile: { speed: 2.5 } } }",
-            """walker: { is: band, traits: { mobile: { speed: 2.5 }, footprint: { from: [0, 0], rows: [ x..., ...., ...., .... ] } } }"""
-        );
-
-        // Read as new where it isn't allowed (decision 95): the unit has none, and the data still loads.
-        var said = Assert.Single(
-            load.Diagnostics,
-            static d => d.Message.Contains("footprint", StringComparison.Ordinal)
-        );
-        Assert.Equal("`footprint` on `units` isn't implemented yet (it's on `map_objects`)", said.Message);
-        Assert.Equal(Severity.New, said.Severity);
-        Assert.NotNull(load.Data);
+        Assert.Equal(16, error.Range.Line);
     }
 }

@@ -60,6 +60,10 @@
       <_LoumServerDotnet Condition="'$(_LoumServerDotnet)' == ''">$(NetCoreRoot)dotnet</_LoumServerDotnet>
     </PropertyGroup>
     <MakeDir Directories="$(LoumRepoRoot)artifacts/server" />
+    <!-- Which platform's folder the server is published to, for what starts it from outside a build (the Godot editor
+         tools, #143): the build's own runtime identifier, never one guessed again elsewhere. -->
+    <WriteLinesToFile File="$(LoumRepoRoot)artifacts/server/platform.txt" Lines="$(LoumServerPlatform)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
     <Exec Command="&quot;$(_LoumServerDotnet)&quot; &quot;$(TargetPath)&quot; stamp &quot;$(LoumServerHash)&quot; @(_LoumServerEntry->'&quot;%(Identity)&quot;', ' ')"
           WorkingDirectory="$(LoumRepoRoot)" />
   </Target>

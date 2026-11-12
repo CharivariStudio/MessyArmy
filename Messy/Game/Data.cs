@@ -147,44 +147,38 @@ public partial struct TerrainEntry
 
 /// <summary>
 /// A thing placed on the map (<c>map_objects:</c>): by the level, the map's generator or a producer, never built. A
-/// tree or a boulder; what it blocks is its <c>footprint</c> (decision 437).
+/// tree or a boulder; what it blocks is its entry in <c>footprints:</c> (decisions 437 and 441).
 /// </summary>
 [SectionData("map_objects")]
 public partial struct MapObjectEntry
 {
-    /// <summary>Its traits: its <c>footprint</c>, what it holds to harvest.</summary>
+    /// <summary>Its traits: what it holds to harvest, what it does when emptied.</summary>
     public TraitBlock Traits;
 
     private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check)
     {
-        // A footprint blocking nothing is a mistake: a map object that blocks nothing has none.
-        if (entry.Traits.TryGet<FootprintData>(out var footprint) && footprint.Rows is { Empty: true })
+        // Each map object the map's generator places (decision 437, MessyMap.Placing) has a footprint: said at it.
+        var key = check.Data.Key(self);
+        foreach (var (placed, _) in MessyMap.Placing)
         {
-            check.Error(
-                nameof(Traits),
-                $"`{check.Data.Key(self)}`'s `footprint` blocks no sub-tile: leave it out of a map object that blocks nothing."
-            );
-        }
-        // What's of the whole section is said once, at its first entry: the map objects the map's generator places
-        // (decision 437, MessyMap.Placing), each with a footprint.
-        if (!ReferenceEquals(check.Data.Ids<MapObjectEntry>()[0], self))
-            return;
-        var objects = MessyObjects.Of(check.Data);
-        foreach (var (key, _) in MessyMap.Placing)
-        {
-            var place = objects.Place(key);
-            if (place < 0)
+            if (placed == key && !check.Data.TryFind<FootprintEntry>(key, out _))
             {
                 check.Error(
                     nameof(Traits),
-                    $"The map's generator places `{key}` (decision 437), which `map_objects:` doesn't have: add `{key}`, with a `footprint`."
+                    $"The map's generator places `{key}` (decision 437), which has no entry in `footprints:`: draw its collision shape and run Write footprints (decision 441)."
                 );
             }
-            else if (objects.Footprint(place) is null)
+        }
+        // What's of the whole section is said once, at its first entry: the map objects the generator places exist.
+        if (!ReferenceEquals(check.Data.Ids<MapObjectEntry>()[0], self))
+            return;
+        foreach (var (placed, _) in MessyMap.Placing)
+        {
+            if (!check.Data.TryFind<MapObjectEntry>(placed, out _))
             {
                 check.Error(
                     nameof(Traits),
-                    $"The map's generator places `{key}` (decision 437), which has no `footprint`: give it the one its art's collision shape makes."
+                    $"The map's generator places `{placed}` (decision 437), which `map_objects:` doesn't have: add `{placed}`, and its footprint."
                 );
             }
         }
@@ -192,16 +186,16 @@ public partial struct MapObjectEntry
 }
 
 /// <summary>
-/// What a map object blocks (<c>footprint: { from: [0, 0], rows: [...] }</c>, decision 437): the sub-tiles of the
-/// tiles its shape touches, a 4×4 mask a tile, written as rows of sub-tiles. The artist's collision shape is its
-/// source and the engine's editor tool writes it (<c>Loum.Presentation.Footprints</c>): never typed by hand but as a
-/// placeholder until the art comes.
+/// What a map object blocks (<c>footprints:</c>, decision 441), keyed by the map object's id: the sub-tiles of the
+/// tiles its shape touches, a 4×4 mask a tile, written as rows of sub-tiles. Generated whole by the engine's editor
+/// tool from the artist's collision shape into <c>Generated/footprints.yaml</c> (<c>Loum.Presentation.Footprints</c>,
+/// decision 437): never typed by hand.
 /// </summary>
-[TraitData("footprint", On = [typeof(MapObjectEntry)], Sharing = Sharing.Never)]
-public partial struct FootprintData
+[SectionData("footprints")]
+public partial struct FootprintEntry
 {
-    /// <summary>The tile its rows start from, from the map object's own: <c>[0, 0]</c> its own tile.</summary>
-    public TileOffset From;
+    /// <summary>The tile its rows start from, from the map object's own; <c>[0, 0]</c>, its own, when not written.</summary>
+    public TileOffset? From;
 
     /// <summary>
     /// The sub-tiles it blocks, row by row from the lowest y, four a tile along a row and four rows a tile, each
@@ -209,9 +203,25 @@ public partial struct FootprintData
     /// </summary>
     public TileMasks Rows;
 
-    // Nothing on an entity: the map reads every footprint from the data as it's made (MessyObjects.Of), a placed map
-    // object being no entity yet. A Bake says the trait is in the sim (decision 108).
-    private static void Bake(in FootprintData footprint, TraitBake bake) { }
+    private static void Check(in FootprintEntry footprint, Id<FootprintEntry> self, DataCheck check)
+    {
+        var key = check.Data.Key(self);
+        if (!check.Data.TryFind<MapObjectEntry>(key, out _))
+        {
+            check.Error(
+                nameof(Rows),
+                $"`{key}` names no map object: a footprint is keyed by its map object's id. Run Write footprints again: it removes the footprints of map objects that are gone."
+            );
+        }
+        // A footprint blocking nothing is a mistake: a map object that blocks nothing has none.
+        if (footprint.Rows is { Empty: true })
+        {
+            check.Error(
+                nameof(Rows),
+                $"`{key}`'s footprint blocks no sub-tile: a map object that blocks nothing has none."
+            );
+        }
+    }
 }
 
 /// <summary>

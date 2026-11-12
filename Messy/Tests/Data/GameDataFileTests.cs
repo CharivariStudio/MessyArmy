@@ -31,8 +31,24 @@ public sealed partial class GameDataFileTests
         var edited = edit(text);
         Assert.NotEqual(text, edited);
         var folder = Directory.CreateTempSubdirectory("messy-edited-");
-        File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), edited);
+        WriteData(folder.FullName, edited);
         return folder;
+    }
+
+    /// <summary>
+    /// Writes a data folder of <paramref name="text"/> as its <c>GD.yaml</c>, with the real data's generated files
+    /// beside it (decision 441's <c>Generated/</c>), which a <c>GD.yaml</c> alone lacks.
+    /// </summary>
+    internal static void WriteData(string folder, string text)
+    {
+        File.WriteAllText(Path.Combine(folder, "GD.yaml"), text);
+        var generated = Path.Combine(Folder, "Generated");
+        foreach (var file in Directory.EnumerateFiles(generated, "*.yaml"))
+        {
+            var to = Path.Combine(folder, "Generated", Path.GetFileName(file));
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(to)!); // !: a file's folder
+            File.Copy(file, to, overwrite: true);
+        }
     }
 
     /// <summary>The data as <see cref="EditedFolder"/> edits it, loaded, which must load.</summary>
@@ -177,7 +193,7 @@ public sealed partial class GameDataFileTests
         DataLoad load;
         try
         {
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            WriteData(folder.FullName, text);
             load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
         }
         finally

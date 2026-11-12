@@ -764,7 +764,7 @@ public sealed class MovementSaveTests
         var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
         Assert.Contains(from, text, StringComparison.Ordinal);
         var data = Directory.CreateDirectory(Path.Combine(folder, "data"));
-        File.WriteAllText(Path.Combine(data.FullName, "GD.yaml"), text.Replace(from, to, StringComparison.Ordinal));
+        GameDataFileTests.WriteData(data.FullName, text.Replace(from, to, StringComparison.Ordinal));
         var edited = GameData.LoadFolder(
             data.FullName,
             LoumGame.Definition,

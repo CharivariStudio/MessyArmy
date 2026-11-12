@@ -63,6 +63,22 @@ public sealed class Isometric
     }
 
     /// <summary>
+    /// A point of an element's collision shape, in pixels from the centre of the element's tile, as a footprint's
+    /// vertex (decision 437, <see cref="Footprints.Of"/>): in milli-tiles from the tile's corner at its lowest x and y,
+    /// <see cref="ScreenToTiles"/> of it, each coordinate rounded once to the nearest whole milli-tile, a half to the
+    /// even one, so a shape drawn round its tile's centre lands round <c>(500, 500)</c>. Clamped to an
+    /// <see cref="int"/>'s range, which <see cref="Footprints.Of"/> then refuses.
+    /// </summary>
+    public (int X, int Y) ShapeVertex(double x, double y)
+    {
+        var (tilesX, tilesY) = ScreenToTiles(x, y + (TileHeight / 2.0));
+        return (Whole(tilesX), Whole(tilesY));
+
+        static int Whole(double tiles) =>
+            (int)Math.Clamp(Math.Round(tiles * Space.PerTile, MidpointRounding.ToEven), int.MinValue, int.MaxValue);
+    }
+
+    /// <summary>
     /// The nearest of the eight screen directions to a move of (<paramref name="x"/>, <paramref name="y"/>) in the
     /// sim, in milli-tiles: the way a sprite faces. The move's direction on screen is <c>(2(x − y), x + y)</c>, so the
     /// sim's eight directions are the screen's eight, one each: its x south-east, its y south-west, (1, 1) south,

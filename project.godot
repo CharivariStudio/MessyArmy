@@ -17,3 +17,11 @@ config/features=PackedStringArray("4.7", "C#")
 [dotnet]
 
 project/assembly_name="Messy"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/loum_godot/plugin.cfg")
+
+[loum]
+
+editor/game="res://Messy/Presenter/MessyEditorGame.cs"

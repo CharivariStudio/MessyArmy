@@ -185,6 +185,7 @@ public sealed class BakeTests
                 "Critters",
                 "Factions",
                 "Families",
+                "Footprints",
                 "Gaits",
                 "Grit",
                 "Hot",

@@ -365,7 +365,7 @@ public sealed class MessyMap
             if (place < 0 || objects.Footprint(place) is null)
             {
                 throw new InvalidOperationException(
-                    $"The map's generator places `{Placing[i].Object}` (decision 437), which the data's `map_objects:` doesn't have with a `footprint`."
+                    $"The map's generator places `{Placing[i].Object}` (decision 437), which the data's `map_objects:` doesn't have, or has no entry in `footprints:` (decision 441)."
                 );
             }
             below += Placing[i].Share;

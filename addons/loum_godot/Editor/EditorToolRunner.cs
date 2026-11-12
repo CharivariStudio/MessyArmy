@@ -1,0 +1,46 @@
+#if TOOLS
+using Godot;
+
+namespace Loum.GodotKit.Editor;
+
+/// <summary>
+/// The kit's editor tools from the command line (#143), so a script or a test runs them as the editor's menu does:
+/// <c>godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints</c>. It runs the
+/// tool named after <c>--</c>, prints what it said and quits, 0 when it did what it says and 1 otherwise. Only an
+/// editor's build (Debug, <c>TOOLS</c>) has it: an export holds the scene and this file's path, no code.
+/// </summary>
+public sealed partial class EditorToolRunner : Node
+{
+    /// <inheritdoc/>
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        int exit;
+        try
+        {
+            exit = Run(args);
+        }
+        catch (Exception error) // whatever failed, the run ends saying it: a headless run that hangs does nothing
+        {
+            GD.PrintErr(error.Message);
+            exit = 1;
+        }
+        GetTree().Quit(exit);
+    }
+
+    private static int Run(string[] args)
+    {
+        if (args is ["footprints"])
+        {
+            var (done, lines) = FootprintTool.Run(EditorGame.Load());
+            foreach (var line in lines)
+                GD.Print(line);
+            return done ? 0 : 1;
+        }
+        GD.PrintErr(
+            "usage: godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints"
+        );
+        return 1;
+    }
+}
+#endif

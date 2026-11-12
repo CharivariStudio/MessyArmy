@@ -1,0 +1,80 @@
+# Loum's Godot kit
+
+The kit's nodes (`SimHost`, `ScreenPoints`) are the runtime side: a game's presenter derives them
+(see "Presenter layers" in `Docs/Architecture.md`). `Editor/` is the editor side: tools an artist
+or a designer runs in Godot's editor, which write what the art says into the game's data. Both use
+only `Loum.Presentation` (the presenter profile's bans hold here too): the kit never loads or
+writes the data itself.
+
+## Writing an editor tool
+
+The first one is **Write footprints** (#143, decision 437). The next ones follow its pattern; what
+is the kit's is shared, what is the tool's is its own.
+
+**The kit's (reuse it):**
+
+- **How a tool is loaded.** `plugin.cfg` enables `Editor/LoumEditorPlugin.cs`, an `EditorPlugin`
+  (`[Tool]`, the whole file under `#if TOOLS`, so no export carries it). A tool is a menu entry in
+  Project > Tools and a button in the editor's toolbar, both added in `_EnterTree` and removed in
+  `_ExitTree`; it runs only when pressed, never on Play or on save, and says what it did in the
+  Output panel and in a dialog.
+- **How it finds the game.** `Editor/EditorGame.cs`: an abstract `RefCounted` the game derives
+  once, as a `[Tool]` script, named in `project.godot` under `loum/editor/game`. It gives the data
+  folder, the game's program, the map's projection and the lists of elements a tool works on. No
+  tool names a game; a tool needing more of the game adds an abstract member here.
+- **How it writes into the data: a generated file of its own, never a hand-written one** (decision
+  441). Through the game's program, never by itself: the tool hands it plain values on standard
+  input as JSON, and a Loum command (`Loum.Presentation.FootprintCommand` for footprints) makes
+  what the tool stands for and rewrites the tool's own file in the data folder it's given
+  (`Generated/footprints.yaml`), whole: a header saying it's generated and not to be edited, the
+  game's section for it (`footprints:`) with its entries sorted by key, LF, no byte order mark, no
+  time, so the same input writes the same bytes on every machine, and the file is written only when
+  its text changes. Entries the run wasn't given are kept. Element names are keys, never paths. The
+  data is read and merged but not checked, so the error the run is there to fix (a map object the
+  generator places without a footprint) never stops it. A read-only file is refused; the new text is
+  written beside the target (a symbolic link's target, so the link stays), with its mode, then
+  moved over it, so a failure leaves the old file whole. A mod runs the same tool or command on its
+  own folder. A game's list of elements is compiled code, so a tool must never be the only way out
+  of data that stops the build: the data is read without its checks, the headless runner and the
+  game's verb work whatever the data's state, and a new element is added in the order the
+  designer's guide gives (entry, scene, list, build, write, then the generator places it). The program is the one every build of the Godot project publishes for the language
+  server, in the folder the build names in `artifacts/server/platform.txt` (its own runtime
+  identifier, never guessed again), run from the project's folder; built from older sources
+  (decision 233's stamp), it says so first, and the plugin shows it as a warning. A Unity tool, or a
+  script, writes the same JSON and runs the same command.
+- **How it runs headless.** `Editor/EditorTools.tscn` (`EditorToolRunner`, whose code is under
+  `#if TOOLS`, so an export holds the scene and the script's path but no code) runs a tool by its
+  name after `--` and quits with its exit code:
+  `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`.
+  A new tool adds its name there.
+- **How it's tested.** Everything engine-agnostic is in Loum and tested by `dotnet test`: the
+  command with plain vertices (`Loum/Tests/Presentation/FootprintCommandTests.cs`, as a Unity tool
+  would call it), the writer, the shapes' rings and the conversion
+  (`ShapeOutlinesTests.cs`). The Godot side, kept to reading nodes, is exercised by the headless
+  run (run it twice: the data's bytes must not change the second time) and by the presenter's
+  smoke run, which checks what the tool would write against what's committed.
+
+**Write footprints' own:**
+
+- `Editor/FootprintShapes.cs`: an element's scene instantiated (no script of it runs), the
+  `CollisionShape2D` and `CollisionPolygon2D` children of its `StaticBody2D` nodes read, each a
+  shape: a polygon as one ring, a rectangle's four corners, a circle or a capsule cut into 32
+  vertices, a convex polygon's points, disabled ones left out; each node's transform built from
+  its position, rotation, scale and skew up to the scene's root (`Loum.Presentation.Affine`, a
+  quarter turn exact); the rings cut by `ShapeOutlines` and turned into whole milli-tiles from the
+  element tile's corner by `Isometric.ShapeVertex`, the scene's origin being the tile's centre.
+- `Editor/FootprintTool.cs`: every element of `EditorGame.Footprinted` read, those without a shape
+  reported and skipped, the rest sent to `footprints <data folder> -`; all or nothing.
+- Its determinism: what reaches the command is whole numbers. The circle's vertices come from a
+  table of literals, never `Math.Cos`; every other step is `+`, `−`, `×`, `÷` of doubles, which
+  IEEE 754 rounds the same everywhere, and one round to the nearest milli-tile. Only a node turned
+  by an angle that isn't a quarter turn goes through `Math.Sin` and `Math.Cos`, whose last bit a
+  platform may round otherwise: that moves a vertex only when it lies within about 1e-12 of half a
+  milli-tile. The data, not the shapes, is what the sim and CI read.
+- A circle or a capsule is a 32-gon *inside* it, its vertices on the curve: a circle that only
+  just reaches a sub-tile's centre can miss it, by up to 0.5 % of its radius. Draw it a little
+  larger, or check what the tool wrote.
+- The scene's root is where the game places the element: its position is never read, and a root
+  turned, scaled or skewed is refused (it would turn the art in the game but not the footprint);
+  turn or scale the shapes or a node under the root instead. A shape under a top-level node, or
+  under a node that isn't 2D, is refused too, as is a `CollisionPolygon2D` built as segments.

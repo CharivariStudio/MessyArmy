@@ -1,7 +1,19 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://Messy/Presenter/MapObjectMarker.cs" id="1_marker"]
+
+[sub_resource type="CapsuleShape2D" id="CapsuleShape2D_stone"]
+radius = 20.0
+height = 80.0
 
 [node name="Boulder" type="Node2D"]
 script = ExtResource("1_marker")
 Color = Color(0.55, 0.55, 0.58, 1)
+
+[node name="Footprint" type="StaticBody2D" parent="."]
+collision_layer = 0
+collision_mask = 0
+
+[node name="Stone" type="CollisionShape2D" parent="Footprint"]
+rotation = 1.5707964
+shape = SubResource("CapsuleShape2D_stone")

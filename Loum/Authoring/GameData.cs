@@ -112,7 +112,8 @@ public sealed class GameData
         return DataShapes.Combine(LoumData.Shapes, game.Shapes);
     }
 
-    private static SectionLayout[] Layouts(DataShapes shapes) =>
+    /// <summary>Each section's layout, as the files are merged with it (decision 70).</summary>
+    internal static SectionLayout[] Layouts(DataShapes shapes) =>
         [.. shapes.Sections.AsValueEnumerable().Select(static s => new SectionLayout(s.Key, s.Single))];
 
     private static DataLoad Read(

@@ -353,7 +353,7 @@ public sealed class RunCommandTests
                 ),
                 StringComparison.Ordinal
             );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
 
@@ -393,7 +393,7 @@ public sealed class RunCommandTests
                 Hunger.Replace("value: { decay:", "value: { start: 10, decay:", StringComparison.Ordinal),
                 StringComparison.Ordinal
             );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--unit", "1");
 
@@ -426,7 +426,7 @@ public sealed class RunCommandTests
                 "        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 5 } } }\n        hunger:",
                 StringComparison.Ordinal
             );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
 
@@ -471,7 +471,7 @@ public sealed class RunCommandTests
                         + Hunger,
                     StringComparison.Ordinal
                 );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "20", "--every", "20");
 
@@ -508,7 +508,7 @@ public sealed class RunCommandTests
                     "    chill: { look: { name: Chill, description: \"\" }, stats: { value: { start: 0, max: 100 } } }\n    hunger:\n      look: { name: Hunger",
                     StringComparison.Ordinal
                 );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "0");
 
@@ -535,7 +535,7 @@ public sealed class RunCommandTests
                     "      modifiers: [ { stat: happiness.vlaue, flat: 5 } ]",
                     StringComparison.Ordinal
                 );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "0");
 
@@ -570,7 +570,7 @@ public sealed class RunCommandTests
                     "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 4 } } }\n",
                     StringComparison.Ordinal
                 );
-            File.WriteAllText(Path.Combine(folder.FullName, "GD.yaml"), text);
+            GameDataFileTests.WriteData(folder.FullName, text);
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "5", "--events");
 

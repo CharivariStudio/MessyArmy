@@ -308,6 +308,16 @@ public partial struct PlotEntry
     public TileMasks? Spare;
 }
 
+// Footprints as a game declares them (decision 441): a section keyed by its critters' ids, what FootprintCommand
+// writes into its generated file (#143).
+[SectionData("footprints")]
+public partial struct FootprintEntry
+{
+    public TileOffset? From;
+
+    public TileMasks Rows;
+}
+
 // A game's own event (decision 342): `on_poke` hooks fire on the entity poked, raised by a test's system.
 [HookEvent("poke")]
 public readonly record struct Poked(Entity Target) : IHookEvent

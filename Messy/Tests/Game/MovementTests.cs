@@ -1524,8 +1524,12 @@ public sealed class MovementTests
             rock: { cost: {} }
         map_objects:
           types:
-            tree: { traits: { footprint: { from: [0, 0], rows: [ "....", ".x..", "....", "...." ] } } }
-            boulder: { traits: { footprint: { from: [0, 0], rows: [ "....", ".xx.", ".xx.", "...." ] } } }
+            tree: { traits: {} }
+            boulder: { traits: {} }
+        footprints:
+          types:
+            tree: { rows: [ "....", ".x..", "....", "...." ] }
+            boulder: { rows: [ "....", ".xx.", ".xx.", "...." ] }
         families: { types: { folk: { traits: {} } } }
         factions: { types: { band: { is: folk, recruits: { walker: 1, sitter: 1 }, traits: {} } } }
         units:

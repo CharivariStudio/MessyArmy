@@ -1,12 +1,11 @@
 using Godot;
-using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
 /// The map objects the sim placed (#131, decision 437), trunks and boulders: each its scene, from the one table of a
-/// map object's key to its scene (<see cref="Scenes"/>), placed on its tile, read once as the sim made the map. A child
+/// map object's key to its scene (<see cref="ObjectScenes"/>), placed on its tile, read once as the sim made the map. A child
 /// of the units' node, Y-sorted with them, so a unit walking behind a boulder is drawn behind it. Nothing here reaches
 /// the sim.
 /// </summary>
@@ -44,20 +43,17 @@ public sealed partial class ObjectsView : Node2D
         }
     }
 
-    // Each map object's scene, by its place: the one table from a map object's key to its look, each named by its
-    // handle, so one renamed in the data stops this build. A map object the table doesn't know is drawn magenta.
+    // Each map object's scene, by its place, from the one table of a map object's key to its scene (ObjectScenes). A
+    // map object the table doesn't know is drawn magenta.
     private static PackedScene?[] Scenes(MessyObjects objects)
     {
-        var unknown = GD.Load<PackedScene>("res://Messy/Presenter/Art/Objects/Unknown.tscn");
         var scenes = new PackedScene?[objects.Count];
-        Array.Fill(scenes, unknown);
-        void Put(int place, string path)
+        Array.Fill(scenes, GD.Load<PackedScene>(ObjectScenes.Unknown));
+        foreach (var (entry, path) in ObjectScenes.All)
         {
-            if (place >= 0)
+            if (objects.Place(entry) is var place and >= 0)
                 scenes[place] = GD.Load<PackedScene>(path);
         }
-        Put(objects.Place(MapObjects.Tree), "res://Messy/Presenter/Art/Objects/Tree.tscn");
-        Put(objects.Place(MapObjects.Boulder), "res://Messy/Presenter/Art/Objects/Boulder.tscn");
         return scenes;
     }
 }

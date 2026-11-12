@@ -184,7 +184,8 @@ public sealed class MessyStartTests
             {
                 var lines = File.ReadAllLines(file);
                 var cut = GameDataFileTests.Sections(lines, backwards: true);
-                Assert.NotEqual(GameDataFileTests.Sections(lines, backwards: false), cut); // the cut does reorder
+                if (cut.Count > 1) // a file of one section, the generated footprints (decision 441), has nothing to reorder
+                    Assert.NotEqual(GameDataFileTests.Sections(lines, backwards: false), cut); // the cut does reorder
                 sections.AddRange(cut);
             }
             for (var i = 0; i < sections.Count; i++)

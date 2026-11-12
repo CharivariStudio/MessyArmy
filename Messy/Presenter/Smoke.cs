@@ -3,6 +3,13 @@ using Loum.GodotKit;
 using Loum.Presentation;
 using Messy.Content;
 using Messy.Game;
+#if TOOLS
+using Loum.GodotKit.Editor;
+#endif
+
+#if TOOLS
+using Loum.Values;
+#endif
 
 namespace Messy.Presenter;
 
@@ -20,7 +27,8 @@ namespace Messy.Presenter;
 /// <c>-- --smoke --search jpsw</c> for the other): F3, pressed as a key pushed to the viewport, the Mosaic's pieces,
 /// outlines, storage borders and portals, then the walking unit's chain, or under JPSW the tile grid and none of
 /// them; F1 the walker's route. The map objects must stand on the map, one scene each it places (#131), and in a dev
-/// build F2 must hatch every sub-tile their footprints block. Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
+/// build F2 must hatch every sub-tile their footprints block; in an editor's build each one's footprint in the data
+/// must be what its scene's collision shapes block, read as the editor tool reads them (#143). Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
 /// what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
@@ -124,7 +132,7 @@ public sealed partial class Smoke : Node
             GD.PrintErr($"smoke: a left click on unit 0's disc selected {units.Selected}");
             return false;
         }
-        if (!await Structured() || !await Footprinted())
+        if (!await Structured() || !await Footprinted() || !Current(map.Objects))
             return false;
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var water = map.Terrains.Place(Terrains.Water);
@@ -441,6 +449,49 @@ public sealed partial class Smoke : Node
         }
 #endif
         return true;
+    }
+
+    // Each map object's footprint in the data against its scene's collision shapes, read as Loum's editor tool reads
+    // them and made by the same function (#143, decision 437): a shape moved since the tool last wrote leaves the data
+    // stale, which fails naming the element. Only an editor's build (TOOLS) has the tool; CI, without Godot, checks the
+    // masks' form through `check` only.
+    private static bool Current(MessyObjects objects)
+    {
+#if TOOLS
+        var projection = EditorGame.Load().Projection;
+        var current = true;
+        foreach (var (entry, scene) in ObjectScenes.All)
+        {
+            var element = MessyObjects.Element(entry);
+            var shapes = FootprintShapes.Read(FootprintTool.Scene(scene), projection);
+            if (shapes.Length == 0)
+            {
+                // As the tool: a scene without a shape leaves the data as it is, so there's nothing to compare.
+                GD.Print($"smoke: {element} has no shape in {scene}: its footprint is the data's, unchecked");
+                continue;
+            }
+            var drawn = Loum.Presentation.Footprints.Of(shapes); // Messy.Content has its handles of the same name
+            var written = objects.Footprint(objects.Place(entry));
+            if (drawn == written)
+            {
+                GD.Print($"smoke: {element}'s footprint is what its shapes block");
+                continue;
+            }
+            GD.PrintErr(
+                $"smoke: {element}'s footprint in the data, {Rows(written)}, isn't what its shapes in {scene} block, {Rows(drawn)}: press Write footprints (Project > Tools) and commit the data"
+            );
+            current = false;
+        }
+        return current;
+
+        static string Rows(Footprint? footprint) =>
+            footprint is null
+                ? "none"
+                : $"from [{footprint.From.X}, {footprint.From.Y}] {string.Join(' ', footprint.Masks.ToRows())}";
+#else
+        _ = objects;
+        return true;
+#endif
     }
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,

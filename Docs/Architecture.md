@@ -6651,6 +6651,19 @@ back into C# everywhere.
   sets nothing, the map reading every footprint from the data as it's made (`MessyObjects`). Until the editor tool
   (#143) writes them, the tree's (one sub-tile) and the boulder's (four) are placeholders typed in `GD.yaml` and
   marked so; the smoke run's comparison of shape and mask comes with the tool.
+  Built in #143: the Godot side (`addons/loum_godot/Editor/`) reads the `CollisionShape2D` and `CollisionPolygon2D`
+  nodes of each element scene's `StaticBody2D`, its origin the centre of the element's tile, its root unturned and
+  unscaled (refused otherwise), and hands their rings, cut by `ShapeOutlines` (32 vertices from a table for a circle or
+  a capsule) through `Affine` (each node's transform from its parts, a quarter turn exact) and `Isometric.ShapeVertex`
+  (the nearest whole milli-tile), as JSON on standard input to the game's program, `Messy/Cli footprints <data folder>
+  -` (`Loum.Presentation.FootprintCommand`, the door a Unity tool uses too), which runs `Footprints.Of` and writes what
+  decision 441 says. The program is the one every build of the Godot project publishes, in the folder named by
+  `artifacts/server/platform.txt`; it warns when built from older sources (decision 233's stamp). Project > Tools >
+  Write footprints, its toolbar button, or headless, `res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`;
+  never on Play or on save; the game names its side in `project.godot` (`loum/editor/game`, an `EditorGame`), and all
+  of it is under `#if TOOLS`. The tree's and the boulder's masks are the tool's output from `Tree.tscn` (a circle) and
+  `Boulder.tscn` (a capsule turned a quarter), the same as m4's placeholders; the smoke run, in an editor's build,
+  compares each scene's shapes through the same path with its data's mask and fails naming the element.
 - **A save holds the map's grid** (decided 2026-11-12, decision 438; it answers question 5 of #85, met in m5c,
   #133, and it makes true what decision 428 presumed). Every tile's terrain is written in the save, and with m4
   what footprints sit where, so a load builds the map the save was taken on, never the generator's again: an
@@ -6696,6 +6709,15 @@ back into C# everywhere.
   that must keep every other byte of a hand-written file, a file that grows with what nobody reads by hand) and
   over the trait's value split across two files (a new merge rule for one entry's traits, its places in the
   language server, `traits` and mods).
+  Built in #147: `footprints:` is Messy's `FootprintEntry` (`from`, a tile, optional and `[0, 0]` when absent;
+  `rows`), keyed by map object; `check` refuses a key naming no map object at its rows, a map object the generator
+  places without a footprint at that map object, and a footprint blocking nothing. `FootprintCommand` reads the folder
+  merged but unchecked (a missing footprint is the error a run is there to fix, so a first footprint is written in one
+  run), keeps the entries it isn't given, and rewrites `Generated/footprints.yaml` whole: a header, `from` only when it
+  isn't `[0, 0]`, the rows on one line for a tile's height and a line each beyond, LF, no byte order mark, written only
+  when its text changes, beside its target (a symbolic link's) with its mode and then moved over it, a read-only file
+  refused. The in-place trait writer of #147's first form is gone. A save from before loads by name, the new section's
+  bits noted as new, as m4's did.
 - **A unit standing on a tile an edit closes is moved to the nearest place it can cross** (decided 2026-11-12,
   decision 442; the review of m5c, #146). When a terrain edit makes a unit's tile uncrossable for its kind of
   movement, the unit steps, on the tick the edit applies, to the nearest crossable place, by the rule a load's

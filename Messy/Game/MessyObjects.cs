@@ -23,16 +23,17 @@ public sealed class MessyObjects
     /// <summary>No map object: a map that has none.</summary>
     internal static MessyObjects None { get; } = new([]);
 
-    /// <summary>The map objects of <paramref name="data"/>, each with its <c>footprint</c>.</summary>
+    /// <summary>The map objects of <paramref name="data"/>, each with its footprint, from <c>footprints:</c> (decision 441).</summary>
     internal static MessyObjects Of(GameData data)
     {
         var ids = data.Ids<MapObjectEntry>();
         var objects = new (string, Footprint?)[ids.Length];
         for (var i = 0; i < ids.Length; i++)
         {
-            var footprint = data.Entry(ids[i]).Traits.TryGet<FootprintData>(out var written)
-                ? new Footprint(written.From, written.Rows)
-                : null;
+            var footprint =
+                data.TryFind<FootprintEntry>(data.Key(ids[i]), out var at) && data.Entry(at) is var written
+                    ? new Footprint(written.From ?? default, written.Rows)
+                    : null;
             objects[i] = (data.Key(ids[i]), footprint);
         }
         return new MessyObjects(objects);
@@ -56,6 +57,17 @@ public sealed class MessyObjects
     {
         ArgumentNullException.ThrowIfNull(mapObject);
         return Place(mapObject.Key);
+    }
+
+    /// <summary>
+    /// How the data names a map object, <c>map_objects.tree</c>, from its handle: the name an editor tool writes its
+    /// footprint under (#143), which a presenter can't read off the handle itself.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="mapObject"/> is null.</exception>
+    public static string Element(EntryKey<MapObjectEntry> mapObject)
+    {
+        ArgumentNullException.ThrowIfNull(mapObject);
+        return mapObject.ToString();
     }
 
     /// <summary>The footprint of the map object at <paramref name="place"/>; null when it blocks nothing, or isn't one.</summary>

@@ -86,6 +86,9 @@ auto set(std::vector<Value>& into, std::size_t index, Value value) noexcept -> v
     return place >= 0 ? Cost{at(costs, static_cast<std::size_t>(place))} : 0;
 }
 
+// How many children a slot of a Heap has: against two, half the levels to sink through (#138).
+constexpr std::size_t heap_children = 4;
+
 // The least `columns` and `rows` apart can cost, each tile between costing `least`: as many diagonal steps as the
 // lesser, straight ones for the rest.
 [[nodiscard]] constexpr auto octile(Cost least, std::int64_t columns, std::int64_t rows) noexcept -> Cost {
@@ -339,78 +342,125 @@ auto step_cost(std::span<const std::uint8_t> costs, std::int64_t stride, std::in
     return (here + there + beside + above) * diagonal_scale;
 }
 
-Heap::Heap(std::size_t numbers) : keys_(numbers), slots_(numbers, unqueued), order_(numbers) {}
+Heap::Heap(std::size_t numbers) : keys_(numbers), numbers_(numbers), slots_(numbers, unqueued) {}
 
 auto Heap::clear() noexcept -> void {
-    for (std::size_t slot = 0; slot < count_ && slot < order_.size(); ++slot) { set(slots_, order_[slot], unqueued); }
+    for (std::size_t slot = 0; slot < count_ && slot < numbers_.size(); ++slot) {
+        set(slots_, numbers_[slot], unqueued);
+    }
     count_ = 0;
 }
 
 auto Heap::least() const noexcept -> Cost {
-    return count_ == 0 ? unreached : at(keys_, at(order_, 0));
+    return count_ == 0 ? unreached : at(keys_, 0);
 }
 
-auto Heap::before(std::uint32_t left, std::uint32_t right) const noexcept -> bool {
-    const Cost left_key = at(keys_, left);
-    const Cost right_key = at(keys_, right);
-    return left_key != right_key ? left_key < right_key : left < right;
+// The lesser key, and of two keys alike the lower number (decision 430), in one comparison: a lower number takes
+// one off its key first, so a key as great as the other's is then the lesser. Testing the keys alike on its own
+// cost a route 5 % more (#138). The one is taken off without a sign, so nothing overflows (I2): right for every
+// key but the least number a Cost holds, which no cost is.
+auto Heap::before(Entry left, Entry right) noexcept -> bool {
+    const std::uint64_t lower = left.number < right.number ? 1U : 0U;
+    const auto key = static_cast<Cost>(static_cast<std::uint64_t>(left.key) - lower);
+    return key < right.key;
 }
 
-auto Heap::place(std::size_t slot, std::uint32_t number) noexcept -> void {
-    set(order_, slot, number);
-    set(slots_, number, static_cast<std::uint32_t>(slot));   // I2: a slot is below the numbers' count, 32 bits
+// Each field chosen on its own: chosen whole, the compiler keeps both entries in memory and reads the one chosen
+// back from there, which costs more than the branch this spares (#138).
+auto Heap::either(bool second, Entry one, Entry other) noexcept -> Entry {
+    return Entry{.key = second ? other.key : one.key, .number = second ? other.number : one.number};
 }
 
-auto Heap::rise(std::size_t slot) noexcept -> void {
-    const std::uint32_t number = at(order_, slot);
+auto Heap::rise(std::size_t slot, Entry entry) noexcept -> void {
+    // I1: every slot read or written below, `place`'s `where` among them, is under `count`, which both lists hold.
+    const std::size_t count = std::min({count_, keys_.size(), numbers_.size()});
+    const std::span<Cost> keys = std::span{keys_}.first(count);
+    const std::span<std::uint32_t> numbers = std::span{numbers_}.first(count);
+    if (slot >= count) { return; }
+    const auto place = [&](std::size_t where, Entry placed) noexcept -> void {
+        keys[where] = placed.key;
+        numbers[where] = placed.number;
+        // I2: a slot is below the numbers' count, 32 bits.
+        set(slots_, placed.number, static_cast<std::uint32_t>(where));
+    };
     while (slot > 0) {
-        const std::size_t above = (slot - 1) / 2;
-        const std::uint32_t other = at(order_, above);
-        if (!before(number, other)) { break; }
+        const std::size_t above = (slot - 1) / heap_children;
+        const Entry other{.key = keys[above], .number = numbers[above]};
+        if (!before(entry, other)) { break; }
         place(slot, other);
         slot = above;
     }
-    place(slot, number);
+    place(slot, entry);
 }
 
-auto Heap::sink(std::size_t slot) noexcept -> void {
-    const std::uint32_t number = at(order_, slot);
+auto Heap::sink(std::size_t slot, Entry entry) noexcept -> void {
+    // I1: every slot read or written below, `place`'s `where` among them, is under `count`, which both lists hold.
+    const std::size_t count = std::min({count_, keys_.size(), numbers_.size()});
+    const std::span<Cost> keys = std::span{keys_}.first(count);
+    const std::span<std::uint32_t> numbers = std::span{numbers_}.first(count);
+    if (slot >= count) { return; }
+    const auto place = [&](std::size_t where, Entry placed) noexcept -> void {
+        keys[where] = placed.key;
+        numbers[where] = placed.number;
+        // I2: a slot is below the numbers' count, 32 bits.
+        set(slots_, placed.number, static_cast<std::uint32_t>(where));
+    };
     while (true) {
-        std::size_t below = (2 * slot) + 1;
-        if (below >= count_) { break; }
-        if (below + 1 < count_ && before(at(order_, below + 1), at(order_, below))) { ++below; }
-        const std::uint32_t other = at(order_, below);
-        if (!before(other, number)) { break; }
-        place(slot, other);
+        const std::size_t first = (heap_children * slot) + 1;
+        if (first >= count) { break; }
+        std::size_t below = first;
+        Entry least{.key = keys[first], .number = numbers[first]};
+        const std::size_t fourth_slot = first + heap_children - 1;
+        if (fourth_slot < count) {
+            // All four children: the lesser of the first two, of the last two, then of those, each chosen as a
+            // value. Which child is the lesser is a coin's toss: a branch on it is guessed wrong half the time,
+            // which cost a route a seventh of its time (#138).
+            const Entry second{.key = keys[first + 1], .number = numbers[first + 1]};
+            const Entry third{.key = keys[first + 2], .number = numbers[first + 2]};
+            const Entry fourth{.key = keys[fourth_slot], .number = numbers[fourth_slot]};
+            const bool odd = before(second, least);
+            const bool end = before(fourth, third);
+            const Entry early = either(odd, least, second);
+            const Entry late = either(end, third, fourth);
+            const std::size_t early_slot = first + (odd ? 1U : 0U);
+            const std::size_t late_slot = first + 2 + (end ? 1U : 0U);
+            const bool later = before(late, early);
+            least = either(later, early, late);
+            below = later ? late_slot : early_slot;
+        } else {
+            for (std::size_t child = first + 1; child < count; ++child) {
+                const Entry next{.key = keys[child], .number = numbers[child]};
+                if (before(next, least)) {
+                    least = next;
+                    below = child;
+                }
+            }
+        }
+        if (!before(least, entry)) { break; }
+        place(slot, least);
         slot = below;
     }
-    place(slot, number);
+    place(slot, entry);
 }
 
 auto Heap::put(std::uint32_t number, Cost key) noexcept -> void {
     if (number >= slots_.size()) { return; }   // I1: not one of the numbers it was sized for
     const std::uint32_t slot = slots_[number];
     if (slot == unqueued) {
-        if (count_ >= order_.size()) { return; }   // never: each number is queued once at most
-        set(keys_, number, key);
-        place(count_, number);
+        if (count_ >= numbers_.size()) { return; }   // never: each number is queued once at most
         ++count_;
-        rise(count_ - 1);
-    } else if (key < at(keys_, number)) {
-        set(keys_, number, key);
-        rise(slot);
+        rise(count_ - 1, Entry{.key = key, .number = number});
+    } else if (key < at(keys_, slot)) {
+        rise(slot, Entry{.key = key, .number = number});
     }
 }
 
 auto Heap::take() noexcept -> std::uint32_t {
-    const std::uint32_t least = at(order_, 0);
+    const std::uint32_t least = at(numbers_, 0);
     if (count_ == 0) { return least; }
     set(slots_, least, unqueued);
     --count_;
-    if (count_ > 0) {
-        place(0, at(order_, count_));
-        sink(0);
-    }
+    if (count_ > 0) { sink(0, Entry{.key = at(keys_, count_), .number = at(numbers_, count_)}); }
     return least;
 }
 

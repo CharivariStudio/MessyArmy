@@ -26,6 +26,7 @@
 namespace {
 
 using loum::mosaic::Cost;
+using loum::mosaic::Heap;
 using loum::mosaic::Hierarchy;
 using loum::mosaic::Leaf;
 using loum::mosaic::no_piece;
@@ -677,6 +678,104 @@ auto the_regions_tree_joins_them_as_the_gap_grows() -> void {
           "A walker reaches the dear strip from the grass, and nothing from the corner.");
 }
 
+// What a heap must give next: of `queued`, each number's key while it's queued and `unreached` else, the number of
+// the least key, the first of those alike; as many as there are numbers when none is queued.
+[[nodiscard]] auto next_out(const std::vector<Cost>& queued) noexcept -> std::uint32_t {
+    const auto none = static_cast<std::uint32_t>(queued.size());   // I2: a test's few hundred numbers
+    std::uint32_t best = none;
+    for (std::uint32_t number = 0; number < none; ++number) {
+        if (queued[number] != unreached && (best == none || queued[number] < queued[best])) { best = number; }
+    }
+    return best;
+}
+
+// The heap's order (decision 430), against a list of what's queued searched whole each time: the least key comes
+// out first, and of the keys alike the lower number, whatever was queued, moved up or taken out before. Few keys
+// for many numbers, so most comparisons are ties; and as many queued as a few hundred down to none, so a slot has
+// four children, fewer, and none.
+auto the_heap_gives_the_least_key_first_and_the_lower_number_of_those_alike() -> void {
+    constexpr std::uint32_t numbers = 700;
+    constexpr std::uint32_t keys = 12;
+    constexpr std::uint32_t rounds = 40;
+    constexpr std::uint32_t puts_a_round = 400;
+    constexpr std::uint32_t taken_one_in = 3;    // a take among the puts, one put in three
+    constexpr std::uint32_t emptied_every = 4;   // rounds, the last of which takes everything out
+    constexpr std::uint32_t seed = 138;
+    Heap heap{numbers};
+    std::vector<Cost> queued(numbers, unreached);   // each number's key while it's queued, as the test has it
+    std::mt19937 random{seed};                      // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed
+    check(heap.empty() && heap.least() == unreached, "A new heap holds nothing.");
+    bool ordered = true;
+    bool least_told = true;
+    const auto take_one = [&]() -> void {
+        const std::uint32_t next = next_out(queued);
+        if (next >= numbers) { return; }
+        least_told = least_told && heap.least() == queued[next];
+        ordered = ordered && heap.take() == next;
+        queued[next] = unreached;
+    };
+    for (std::uint32_t round = 0; round < rounds; ++round) {
+        // Queued, or queued again: with a lesser key it moves up, with a greater one it stays as it is.
+        for (std::uint32_t i = 0; i < puts_a_round; ++i) {
+            const std::uint32_t number = draw(random, numbers);
+            const Cost key = Cost{draw(random, keys)};
+            heap.put(number, key);
+            queued[number] = std::min(queued[number], key);
+            if (draw(random, taken_one_in) == 0) { take_one(); }
+        }
+        // Then taken out: all of it every fourth round, a part of it the others.
+        const bool emptied = round % emptied_every == emptied_every - 1;
+        const std::uint32_t takes = emptied ? numbers : draw(random, numbers);
+        for (std::uint32_t i = 0; i < takes; ++i) { take_one(); }
+        ordered = ordered && (!emptied || (heap.empty() && heap.least() == unreached));
+    }
+    check(ordered, "Every number came out in its turn: by key, then by number.");
+    check(least_told, "And the least key was told before each.");
+}
+
+// What a heap leaves out and forgets: a number past those it was sized for, and everything once it's cleared, each
+// number then queued again as if for the first time.
+auto a_heap_cleared_holds_nothing() -> void {
+    constexpr std::uint32_t numbers = 700;
+    Heap heap{numbers};
+    heap.put(numbers, 0);
+    check(heap.empty(), "A number past those it was sized for isn't queued.");
+    constexpr std::array<std::uint32_t, 6> some = {5, 3, 699, 0, 4, 300};
+    for (const std::uint32_t number : some) { heap.put(number, 1); }
+    heap.clear();
+    check(heap.empty() && heap.least() == unreached, "Cleared, it holds nothing.");
+    for (const std::uint32_t number : some) { heap.put(number, Cost{number % 2}); }
+    constexpr std::array<std::uint32_t, 6> in_turn = {0, 4, 300, 3, 5, 699};
+    bool again = true;
+    for (const std::uint32_t number : in_turn) { again = again && heap.take() == number; }
+    check(again && heap.empty(), "What was queued before the clear comes out by its new key, then by number.");
+}
+
+// The order holds at both ends of what a key can be: no cost, and the greatest a Cost holds, which `unreached` is,
+// each tied and not. The heap's one comparison takes one off a key (mosaic.cpp, `before`): here it does so from 0.
+auto the_heap_orders_the_greatest_keys_and_the_least_as_any_other() -> void {
+    constexpr std::uint32_t numbers = 16;
+    constexpr std::uint32_t first_greatest = 7;
+    constexpr std::uint32_t second_greatest = 2;
+    constexpr std::uint32_t first_next = 9;
+    constexpr std::uint32_t second_next = 5;
+    constexpr std::uint32_t first_least = 4;
+    constexpr std::uint32_t second_least = 1;
+    Heap heap{numbers};
+    heap.put(first_greatest, unreached);
+    heap.put(first_next, unreached - 1);
+    heap.put(first_least, 0);
+    heap.put(second_greatest, unreached);
+    heap.put(second_next, unreached - 1);
+    heap.put(second_least, 0);
+    check(heap.least() == 0, "The least key queued is none at all.");
+    constexpr std::array<std::uint32_t, 6> in_turn = {second_least, first_least,     second_next,
+                                                      first_next,   second_greatest, first_greatest};
+    bool ordered = true;
+    for (const std::uint32_t number : in_turn) { ordered = ordered && heap.take() == number; }
+    check(ordered && heap.empty(), "From no cost to the greatest key there is: by key, then by number.");
+}
+
 // A route's turns (loum_mosaic.h): each tile's centre but the last, the goal's own point; one turn, the goal,
 // between two points of one tile; none where no route leads, a tile nothing crosses at either end among the
 // reasons; and the turns past the room given are counted, not written.
@@ -720,6 +819,9 @@ auto a_route_is_given_by_its_turns() -> void {
 }   // namespace
 
 auto loum::tests::mosaic_tests() -> void {
+    the_heap_gives_the_least_key_first_and_the_lower_number_of_those_alike();
+    a_heap_cleared_holds_nothing();
+    the_heap_orders_the_greatest_keys_and_the_least_as_any_other();
     a_stretch_of_border_has_one_portal_at_its_middle();
     a_border_on_a_storage_tiles_edge_has_one_portal_a_stretch();
     the_regions_tree_joins_them_as_the_gap_grows();

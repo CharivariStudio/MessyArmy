@@ -94,6 +94,8 @@ struct Ground {
 
 // A heap of numbers, each queued with a key: the least key comes out first, and among equal keys the lower number
 // (decision 430: every tie broken). Sized once for the numbers below `numbers`, so queueing allocates nothing (A1).
+// How it's laid out is what the routes benchmark measured cheapest (#138), and changes nothing of what comes out
+// when: four children a slot, and each slot's key kept in the heap's own order, beside its number's.
 class Heap {
 public:
     // Throws std::bad_alloc: only made inside `boundary`.
@@ -103,20 +105,29 @@ public:
     [[nodiscard]] auto empty() const noexcept -> bool { return count_ == 0; }
     // The least key queued; `unreached` when nothing is.
     [[nodiscard]] auto least() const noexcept -> Cost;
-    // `number` queued with `key`, or moved up to it when it's queued already with a greater one.
+    // `number` queued with `key`, or moved up to it when it's queued already with a greater one. A key is a cost,
+    // never the least number a Cost holds: the order isn't kept for that one (`before`).
     auto put(std::uint32_t number, Cost key) noexcept -> void;
     // The number with the least key, taken out. Only when something is queued.
     [[nodiscard]] auto take() noexcept -> std::uint32_t;
 
 private:
-    [[nodiscard]] auto before(std::uint32_t left, std::uint32_t right) const noexcept -> bool;
-    auto place(std::size_t slot, std::uint32_t number) noexcept -> void;
-    auto rise(std::size_t slot) noexcept -> void;
-    auto sink(std::size_t slot) noexcept -> void;
+    // What a slot holds: a number queued, and its key.
+    struct Entry {
+        Cost key = 0;
+        std::uint32_t number = 0;
+    };
 
-    std::vector<Cost> keys_;             // each number's key, while it's queued
-    std::vector<std::uint32_t> slots_;   // each number's slot in `order_`; `unqueued` when it has none
-    std::vector<std::uint32_t> order_;   // the heap
+    // True when `left` comes out before `right`.
+    [[nodiscard]] static auto before(Entry left, Entry right) noexcept -> bool;
+    // `other` when `second`, else `one`.
+    [[nodiscard]] static auto either(bool second, Entry one, Entry other) noexcept -> Entry;
+    auto rise(std::size_t slot, Entry entry) noexcept -> void;
+    auto sink(std::size_t slot, Entry entry) noexcept -> void;
+
+    std::vector<Cost> keys_;               // the heap: each slot's key
+    std::vector<std::uint32_t> numbers_;   // and each slot's number
+    std::vector<std::uint32_t> slots_;     // each number's slot in the heap; `unqueued` when it has none
     std::size_t count_ = 0;
 };
 

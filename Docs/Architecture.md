@@ -6625,6 +6625,19 @@ back into C# everywhere.
   from the drawn trunk where art is placed freely), and over one spot a tile (every tree on the same sub-tile, a
   pattern on the map and units always passing on the same side). Rotated or mirrored variants of an element stay
   possible on its shapes, decided when wanted.
+- **A tile's sub-tiles a side are the game's to set in its data; Messy's are five** (decided 2026-11-12, decision
+  445; it amends decisions 426, 429 and 437, which fixed four). `map: { sub_tiles: 5 }`: where a footprint stands,
+  a tile is cut into that many sub-tiles a side, the mask a tile holding as many bits squared, a sub-tile blocked
+  when a shape covers its centre. The value is one of 2, 4, 5 and 8: a sub-tile a whole number of milli-tiles, a
+  tile's mask within 64 bits; `check` refuses any other. Every value is tested every way it can be used (the mask
+  function, the data's rows, the map, the Mosaic's sub-tile leaves and their numbers across the ABI, the save),
+  not only Messy's. Five gives a tile a centre sub-tile, so a thin trunk at a tile's centre blocks one sub-tile,
+  where four cut it at the corner of four; a sub-tile of 200 milli-tiles, and halved three times 25, a fortieth of
+  a tile, whole numbers each, should the leaves later be cut finer along an object's outline (a lab round to come).
+  Changing the value changes every mask: the tool writes the generated file again, and a save of the old value
+  loads by name, as across any data change. Chosen over five fixed in Loum (another game on Loum given Messy's
+  scale) and over four as built in m4 (no centre sub-tile; a quarter tile coarser, and halving it leaves the whole
+  numbers at the second step).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

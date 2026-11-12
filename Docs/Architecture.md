@@ -6575,6 +6575,22 @@ back into C# everywhere.
   and the rest of its tile moved, one tile answering two ways.
   Built in m4 (#131, #144): `MoveRefusal.Blocked` gone; an order onto a masked tile goes through `MessyMap.Reachable`
   as onto rock, a test checking clicks on the trunk, its corner and beside it each land where one onto rock would.
+- **What a tool generates lives in a file of its own, which the tool rewrites whole; footprints are a section,
+  `footprints:`, keyed by map object** (decided 2026-11-12, decision 441; it amends decision 437's `footprint`
+  trait, after the review of the Godot tool, #147). The masks leave the hand-written entries: the Godot tool, or
+  the `footprints` verb of Messy's program, writes `Generated/footprints.yaml` in the data folder it is given, one
+  entry a map object, `{ from, rows }` (`from` written only when it isn't `[0, 0]`), sorted by key, the file
+  rewritten whole, the same bytes on every machine, a header saying it is generated and not to be edited.
+  `check` refuses a key that names no map object and a map object the map generator places that has no
+  footprint. A section of its own needs no new merge rule (decision 70: an id is unique within its section across
+  files), where the trait in a second file would have had one entry's traits come from two files. Nothing writes
+  into a file a person writes, so comments, layout and an editor holding the file open are never at stake. Mods
+  (decision 83): a mod adding a map object ships its own generated file beside its entries, made by the same tool
+  or verb pointed at its folder; a footprint for one of ours in a mod is an id of ours in a mod, an error, until
+  field-by-field overrides come. Chosen over the trait written in place in `GD.yaml` (#147's first form: a writer
+  that must keep every other byte of a hand-written file, a file that grows with what nobody reads by hand) and
+  over the trait's value split across two files (a new merge rule for one entry's traits, its places in the
+  language server, `traits` and mods).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

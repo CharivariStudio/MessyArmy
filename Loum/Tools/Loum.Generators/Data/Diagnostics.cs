@@ -103,7 +103,7 @@ internal static class Diagnostics
     public static readonly DiagnosticDescriptor CheckSignature = new(
         "LOUM1211",
         "A data check has the generator's signature",
-        "{0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet",
+        "{0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in {0} block, DataCheck check)`; a trait has none yet",
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true

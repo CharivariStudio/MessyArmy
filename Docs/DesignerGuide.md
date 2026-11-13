@@ -152,7 +152,10 @@ a tile's centre.
   `.`), rows or a `from` that aren't what the shapes block at a tile's centre at the map's
   `sub_tiles` (it says what they block), shapes blocking nothing there, a footprint whose key names
   no map object, and a map object the map's generator places without one, each at its file and
-  line; and a `sub_tiles` other than 2, 4, 5 or 8, said at the first terrain.
+  line; and a `sub_tiles` other than 2, 4, 5 or 8, said at `map:`. At an even `sub_tiles` a tile's
+  centre is the corner of four sub-tiles, their centres half a sub-tile off it along both axes, so
+  a small shape round its origin can miss them all and is refused, though placed off the centre it
+  would block one: draw it to cover a sub-tile's centre.
 
 ---
 

@@ -10,7 +10,7 @@ namespace Loum.Generators.Tests;
 /// </summary>
 public sealed class DataGeneratorTests
 {
-    // Every kind of field, in two files: a section that spawns with a check, a one-block section,
+    // Every kind of field, in two files: a section that spawns with a check, a one-block section with its own,
     // two traits, one with a Bake.
     private static readonly string[] AcceptedShapes =
     [
@@ -34,7 +34,8 @@ public sealed class DataGeneratorTests
                 private static void Check(in MapObjectEntry entry, Id<MapObjectEntry> self, DataCheck check) { }
             }
             [SectionData("factions", Scope = "faction")] public partial struct FactionEntry { public TraitBlock? Traits; }
-            [SectionData("sim_rules", Single = true)] public partial struct SimRuleSettings { [Count] public long Speed; }
+            [SectionData("sim_rules", Single = true)]
+            public partial struct SimRuleSettings { [Count] public long Speed; private static void Check(in SimRuleSettings rules, DataCheck check) { } }
             [SectionData("status")] public partial struct StatusEntry { }   // already singular: kept, not StatuEntry
             """,
         """
@@ -374,6 +375,7 @@ public sealed class DataGeneratorTests
                 [SectionData("tribes", Scope = "self")] public partial struct TribeEntry { }   // Loum's own scope word
                 [SectionData("clans", Scope = "Clan")] public partial struct ClanEntry { }   // not snake_case
                 [SectionData("camp", Single = true, Scope = "camp_level")] public partial struct CampSettings { }   // one block: not a level of a chain
+                [SectionData("rivers")] public partial struct RiverEntry { private static void Check(in RiverEntry r, DataCheck check) { } }   // an entry's check has its id
                 """ + Wide
             )
         );

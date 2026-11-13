@@ -106,12 +106,12 @@
     },
     {
       Location: File0.cs: (12,101)-(12,106),
-      Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+      Message: LightData.Check: an entry of a section checks itself with `static void Check(in LightData entry, Id<LightData> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in LightData block, DataCheck check)`; a trait has none yet,
       Severity: Error,
       Descriptor: {
         Id: LOUM1211,
         Title: A data check has the generator's signature,
-        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in {0} block, DataCheck check)`; a trait has none yet,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -196,6 +196,19 @@
       }
     },
     {
+      Location: File0.cs: (29,79)-(29,84),
+      Message: RiverEntry.Check: an entry of a section checks itself with `static void Check(in RiverEntry entry, Id<RiverEntry> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in RiverEntry block, DataCheck check)`; a trait has none yet,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1211,
+        Title: A data check has the generator's signature,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in {0} block, DataCheck check)`; a trait has none yet,
+        Category: Loum.Data,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
       Location: File0.cs: (17,77)-(17,81),
       Message: RockEntry.Bake: a trait bakes itself with `static void Bake(in RockEntry data, TraitBake bake)` (decision 104); a section has none,
       Severity: Error,
@@ -223,12 +236,12 @@
     },
     {
       Location: File0.cs: (11,118)-(11,123),
-      Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+      Message: SimSettings.Check: an entry of a section checks itself with `static void Check(in SimSettings entry, Id<SimSettings> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in SimSettings block, DataCheck check)`; a trait has none yet,
       Severity: Error,
       Descriptor: {
         Id: LOUM1211,
         Title: A data check has the generator's signature,
-        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in {0} block, DataCheck check)`; a trait has none yet,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true
@@ -365,7 +378,7 @@
       }
     },
     {
-      Location: File0.cs: (29,45)-(29,54),
+      Location: File0.cs: (30,45)-(30,54),
       Message: WideEntry declares 65 fields: at most 64, each value marking the ones it writes in one 64-bit word so a value written in part merges field by field (decision 292); split it,
       Severity: Error,
       Descriptor: {

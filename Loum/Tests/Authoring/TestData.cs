@@ -246,7 +246,7 @@ public partial struct BannerData
     private static void Bake(in BannerData banner, TraitBake bake) => bake.Set(new Banner { Color = banner.Color });
 }
 
-// A one-block section naming entries: what the bake writes after every id it names.
+// A one-block section naming entries: what the bake writes after every id it names; its check, reported at `rules:`.
 [SectionData("rules", Single = true)]
 public partial struct RuleSettings
 {
@@ -258,6 +258,19 @@ public partial struct RuleSettings
     // The sub-tiles a side a tile is cut into (decision 445): what FootprintCommand writes the rows at.
     [Count(Min = 2, Max = 8)]
     public long? SubTiles;
+
+    private static void Check(in RuleSettings rules, DataCheck check)
+    {
+        if (rules.Leader is not { } leader || rules.Garrison is not { } garrison)
+            return;
+        foreach (var (unit, _) in garrison)
+        {
+            if (ReferenceEquals(unit, leader))
+                check.Error(nameof(Garrison), unit, $"`{check.Data.Key(leader)}` leads: it isn't in the garrison too.");
+        }
+        if (garrison.Count > 2)
+            check.Error(nameof(Leader), $"`{check.Data.Key(leader)}` leads {garrison.Count} kinds: at most 2.");
+    }
 }
 
 // A check that misuses DataCheck: programming errors, refused at load.

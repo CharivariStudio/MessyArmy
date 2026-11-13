@@ -151,10 +151,34 @@ public sealed class MapObjectDataTests
         );
 
         Assert.Equal(
-            "`boulder`'s shapes block no sub-tile standing at a tile's centre: a map object that blocks nothing has none.",
+            "`boulder`'s shapes block no sub-tile standing at a tile's centre, where they're measured: a map object that blocks nothing has none.",
             error.Message
         );
         Assert.Equal(17, error.Range.Line);
+    }
+
+    [Fact]
+    public void Shapes_blocking_nothing_at_an_even_sub_tiles_say_the_centre_is_a_corner()
+    {
+        // At four the tree's trunk, a diamond 150 milli-tiles round its origin, misses every sub-tile's centre, 125 away
+        // along both axes.
+        var error = Error(
+            MovementTests.LoadText(
+                Small
+                    .Replace("sub_tiles: 5", "sub_tiles: 4", StringComparison.Ordinal)
+                    .Replace(
+                        "rows: [ \".....\", \".xxx.\", \".xxx.\", \".xxx.\", \".....\" ]",
+                        "rows: [ \"....\", \".xx.\", \".xx.\", \"....\" ]",
+                        StringComparison.Ordinal
+                    )
+            )
+        );
+
+        Assert.Equal(
+            "`tree`'s shapes block no sub-tile standing at a tile's centre, where they're measured: at 4 sub-tiles a tile, an even number, that centre is the corner of four, their centres half a sub-tile off it along both axes, so a small shape round its origin can miss them all, though placed off it it may block one. Draw it to cover a sub-tile's centre there; a map object that blocks nothing has none.",
+            error.Message
+        );
+        Assert.Equal(16, error.Range.Line);
     }
 
     [Fact]
@@ -242,7 +266,7 @@ public sealed class MapObjectDataTests
             $"`map.sub_tiles` is {n}: a tile is cut into 2, 4, 5 or 8 sub-tiles a side (decision 445), so a sub-tile is a whole number of milli-tiles and a tile's mask fits 64 bits. Write one of those.",
             error.Message
         );
-        Assert.Equal(7, error.Range.Line); // at the first terrain by key, `dirt`: `map:` is a one-block section, with no check yet
+        Assert.Equal((3, 1), (error.Range.Line, error.Range.Column)); // at `map:`, its one-block section's check (#156)
     }
 
     [Theory]

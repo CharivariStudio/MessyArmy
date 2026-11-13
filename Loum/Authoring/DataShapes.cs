@@ -47,6 +47,16 @@ public delegate void EntryCheck<T>(in T entry, Id<T> self, DataCheck check)
     where T : struct, ISectionData<T>;
 
 /// <summary>
+/// A game's own check of a one-block section (<c>map:</c>), run once every file is read and every id resolved, as an
+/// entry's is (decision 94). It has no id: nothing points at a one-block section.
+/// </summary>
+/// <param name="block">The section, as read.</param>
+/// <param name="check">Reports errors at the section's key, where it's written.</param>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public delegate void BlockCheck<T>(in T block, DataCheck check)
+    where T : struct, ISectionData<T>;
+
+/// <summary>
 /// A trait's own <c>Bake</c> (decision 104): writes one value of the trait onto the prefab of the
 /// entry it's on, through <paramref name="bake"/>.
 /// </summary>
@@ -144,8 +154,12 @@ public sealed class SectionShape<T> : SectionShape
     where T : struct, ISectionData<T>
 {
     /// <summary>The section <paramref name="key"/>, read into <typeparamref name="T"/> by <paramref name="fields"/>.</summary>
-    /// <param name="check">The game's own check of each entry (decision 94), or null.</param>
+    /// <param name="check">The game's own check of each entry (decision 94), or null; a section of entries' only.</param>
     /// <param name="scope">The word a scope names this section by (decision 208), or null.</param>
+    /// <param name="blockCheck">The game's own check of the one block, or null; a one-block section's only.</param>
+    /// <exception cref="ArgumentException">
+    /// A one-block section is given an entry's check, or a section of entries a block's (the generator's LOUM1211).
+    /// </exception>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Naming",
         "CA1720",
@@ -156,17 +170,30 @@ public sealed class SectionShape<T> : SectionShape
         bool single,
         IReadOnlyList<FieldShape<T>> fields,
         EntryCheck<T>? check = null,
-        string? scope = null
+        string? scope = null,
+        BlockCheck<T>? blockCheck = null
     )
         : base(key, single, typeof(T), fields, scope)
     {
+        if (single ? check is not null : blockCheck is not null)
+        {
+            throw new ArgumentException(
+                single
+                    ? $"`{key}` is one block: its check is a BlockCheck, `Check(in {typeof(T).Name} block, DataCheck check)`."
+                    : $"`{key}` has entries: its check is an EntryCheck, `Check(in {typeof(T).Name} entry, Id<{typeof(T).Name}> self, DataCheck check)`.",
+                single ? nameof(check) : nameof(blockCheck)
+            );
+        }
         TypedFields = fields;
         Check = check;
+        BlockCheck = blockCheck;
     }
 
     internal IReadOnlyList<FieldShape<T>> TypedFields { get; }
 
     internal EntryCheck<T>? Check { get; }
+
+    internal BlockCheck<T>? BlockCheck { get; }
 
     internal override SectionTable CreateTable(IReadOnlyList<string> keys) => new SectionTable<T>(this, keys);
 }

@@ -20,7 +20,7 @@ namespace Loum.Generators.Data;
 /// <c>LoumGame.Definition</c>, the shapes with the assembly's components (decision 111). It checks
 /// what the reader relies on: the type named after its key (decision 91), each field a kind the
 /// reader knows, optional when nullable (decision 90), <c>Is</c> and <c>Traits</c> (decision 96),
-/// a trait's sections (decision 95), an entry's <c>Check</c> (decision 94), a trait's <c>Bake</c>
+/// a trait's sections (decision 95), an entry's or a one-block section's <c>Check</c> (decision 94), a trait's <c>Bake</c>
 /// (decision 104), a section that spawns (decision 109). A declaration that breaks a rule is an
 /// error on it, and is left out.
 /// </summary>
@@ -273,7 +273,8 @@ public sealed class DataGenerator : IIncrementalGenerator
         var hasCheck = false;
         foreach (var method in type.GetMembers("Check").OfType<IMethodSymbol>())
         {
-            if (isSection && !single && IsCheck(method, type))
+            // A one-block section's check has no id: nothing points at it, and it's written once (#156).
+            if (isSection && (single ? IsBlockCheck(method, type) : IsCheck(method, type)))
                 hasCheck = true;
             else
                 Report(Diagnostics.CheckSignature, Place.Of(method, place, token), display);
@@ -414,6 +415,17 @@ public sealed class DataGenerator : IIncrementalGenerator
         && SymbolEqualityComparer.Default.Equals(id.TypeArguments[0], type)
         && method.Parameters[2].RefKind == RefKind.None
         && method.Parameters[2].Type.ToDisplayString() == "Loum.Authoring.DataCheck";
+
+    // static void Check(in T block, DataCheck check), a one-block section's
+    private static bool IsBlockCheck(IMethodSymbol method, INamedTypeSymbol type) =>
+        method.IsStatic
+        && method.ReturnsVoid
+        && !method.IsGenericMethod
+        && method.Parameters.Length == 2
+        && method.Parameters[0].RefKind == RefKind.In
+        && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, type)
+        && method.Parameters[1].RefKind == RefKind.None
+        && method.Parameters[1].Type.ToDisplayString() == "Loum.Authoring.DataCheck";
 
     // static void Bake(in T data, TraitBake bake)
     private static bool IsBake(IMethodSymbol method, INamedTypeSymbol type) =>
@@ -1030,12 +1042,17 @@ public sealed class DataGenerator : IIncrementalGenerator
             Mark.Effect => $"\"{d.Key}\"",
             _ => $"\"{d.Key}\", {(d.Single ? "true" : "false")}",
         };
+        // A one-block section's check has no id (#156): its own parameter.
+        var check =
+            !d.HasCheck ? ""
+            : d.Single ? ", blockCheck: Check"
+            : ", check: Check";
         code.AppendLine($"{indent}    private static readonly {shape} __LoumShape = new({head},");
         code.AppendLine($"{indent}    [");
         foreach (var field in d.Fields)
             code.AppendLine($"{indent}        {field},");
         code.AppendLine(
-            $"{indent}    ]{(d.HasCheck ? ", check: Check" : "")}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Sharing is null ? "" : $", sharing: {Ns}Sharing.{d.Sharing}")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
+            $"{indent}    ]{check}{(d.HasBake ? ", bake: Bake" : "")}{(d.Lines ? ", lines: true" : "")}{(d.Sharing is null ? "" : $", sharing: {Ns}Sharing.{d.Sharing}")}{(d.Scope is null ? "" : $", scope: {SymbolDisplay.FormatLiteral(d.Scope, quote: true)}")});"
         );
         code.AppendLine();
         code.AppendLine($"{indent}    static {shape} {Ns}I{kind}Data<{d.FullName}>.Shape => __LoumShape;");

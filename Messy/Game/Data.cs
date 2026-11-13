@@ -114,7 +114,7 @@ public partial struct TerrainEntry
                 );
             }
         }
-        // What's of the whole section is said once, at its first terrain: a one-block section has no check yet.
+        // What's of the whole section is said once, at its first terrain.
         if (!ReferenceEquals(check.Data.Ids<TerrainEntry>()[0], self))
             return;
         if (terrains.Count > MessyTerrains.MaxCount)
@@ -130,16 +130,6 @@ public partial struct TerrainEntry
             check.Error(
                 nameof(Cost),
                 $"`terrains:` lists {terrains.Moves.Count} kinds of movement in its costs ({string.Join(", ", terrains.Moves)}): a map holds routes for at most {Map.MaxKinds}."
-            );
-        }
-        // Decision 445, said here as `map:` is a one-block section, which has no check yet: a sub-tile a whole number
-        // of milli-tiles, a tile's mask within 64 bits. Its reader holds it from 2 to 8.
-        var subTiles = check.Data.Settings<MapSettings>().SubTiles;
-        if (subTiles != 0 && !TileMasks.IsSide(subTiles))
-        {
-            check.Error(
-                nameof(Cost),
-                $"`map.sub_tiles` is {subTiles}: a tile is cut into {TileMasks.SidesSaid} sub-tiles a side (decision 445), so a sub-tile is a whole number of milli-tiles and a tile's mask fits 64 bits. Write one of those."
             );
         }
         foreach (var (key, _) in MessyMap.Shares)
@@ -251,12 +241,18 @@ public partial struct FootprintEntry
             );
             return;
         }
-        // A footprint blocking nothing is a mistake: a map object that blocks nothing has none.
+        // A footprint blocking nothing is a mistake: a map object that blocks nothing has none. Measured at the tile's
+        // centre only, where its rows are (#156), the message saying so.
         if (rest is null)
         {
+            // At an even size the centre is four sub-tiles' corner: a small shape round it can miss all their centres.
+            var corner =
+                n % 2 == 0
+                    ? $" at {n} sub-tiles a tile, an even number, that centre is the corner of four, their centres half a sub-tile off it along both axes, so a small shape round its origin can miss them all, though placed off it it may block one. Draw it to cover a sub-tile's centre there;"
+                    : "";
             check.Error(
                 nameof(Shapes),
-                $"`{key}`'s shapes block no sub-tile standing at a tile's centre: a map object that blocks nothing has none."
+                $"`{key}`'s shapes block no sub-tile standing at a tile's centre, where they're measured:{corner} a map object that blocks nothing has none."
             );
             return;
         }
@@ -297,6 +293,19 @@ public partial struct MapSettings
     /// </summary>
     [Count(Min = 2, Max = 8)]
     public long SubTiles;
+
+    private static void Check(in MapSettings map, DataCheck check)
+    {
+        // Decision 445: a sub-tile a whole number of milli-tiles, a tile's mask within 64 bits. Its reader holds it
+        // from 2 to 8; said at `map:`, as a one-block section's check is (#156).
+        if (!TileMasks.IsSide(map.SubTiles))
+        {
+            check.Error(
+                nameof(SubTiles),
+                $"`map.sub_tiles` is {map.SubTiles}: a tile is cut into {TileMasks.SidesSaid} sub-tiles a side (decision 445), so a sub-tile is a whole number of milli-tiles and a tile's mask fits 64 bits. Write one of those."
+            );
+        }
+    }
 }
 
 /// <summary>

@@ -423,6 +423,58 @@ public sealed class GameDataTests
     }
 
     [Fact]
+    public void A_one_block_sections_check_runs_once_and_reports_at_its_key_whatever_it_names()
+    {
+        var load = Load(
+            "units:\n  types:\n    grunt: { is: orc, traits: {} }\n    scout: { is: orc, traits: {} }\n    brawler: { is: orc, traits: {} }\n",
+            "\n\nrules:\n  leader: grunt\n  garrison: { grunt: 1, scout: 2, brawler: 1 }\n"
+        );
+
+        Assert.Null(load.Data);
+        Assert.Equal(
+            [("`grunt` leads: it isn't in the garrison too.", 3), ("`grunt` leads 3 kinds: at most 2.", 3)],
+            load.Diagnostics.AsValueEnumerable().Select(static d => (d.Message, d.Range.Line)).ToArray()
+        );
+        Assert.All(load.Diagnostics, static d => Assert.Equal(("f1.yaml", 1), (d.Range.File, d.Range.Column)));
+    }
+
+    [Fact]
+    public void A_one_block_sections_check_passes_what_holds()
+    {
+        var data = Data(
+            "units:\n  types:\n    grunt: { is: orc, traits: {} }\n    scout: { is: orc, traits: {} }\n",
+            "rules: { leader: grunt, garrison: { scout: 2 } }\n"
+        );
+
+        Assert.Equal(1, data.Settings<RuleSettings>().Garrison?.Count);
+    }
+
+    [Fact]
+    public void A_one_block_sections_check_doesnt_run_on_data_with_errors()
+    {
+        var load = Load(
+            "units:\n  types:\n    grunt: { is: zz, traits: {} }\n",
+            "rules: { leader: grunt, garrison: { grunt: 1 } }\n"
+        );
+
+        Assert.Equal("`zz` isn't in `factions`.", Assert.Single(load.Diagnostics).Message);
+    }
+
+    [Fact]
+    public void A_one_block_section_takes_a_blocks_check_and_a_section_of_entries_an_entrys()
+    {
+        static void Block(in RuleSettings rules, DataCheck check) { }
+        static void Entry(in RuleSettings rules, Id<RuleSettings> self, DataCheck check) { }
+
+        Assert.Throws<ArgumentException>(() => new SectionShape<RuleSettings>("rules", single: true, [], check: Entry));
+        Assert.Throws<ArgumentException>(() =>
+            new SectionShape<RuleSettings>("rules", single: false, [], blockCheck: Block)
+        );
+        _ = new SectionShape<RuleSettings>("rules", single: true, [], blockCheck: Block);
+        _ = new SectionShape<RuleSettings>("rules", single: false, [], check: Entry);
+    }
+
+    [Fact]
     public void A_check_naming_an_id_in_a_field_holding_none_is_refused()
     {
         var error = Assert.Throws<ArgumentException>(() => Load("probes:\n  types:\n    p: { no_ids: 1 }\n"));

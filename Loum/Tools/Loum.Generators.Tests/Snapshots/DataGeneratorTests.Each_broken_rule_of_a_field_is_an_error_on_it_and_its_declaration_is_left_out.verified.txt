@@ -2,12 +2,12 @@
   Diagnostics: [
     {
       Location: File0.cs: (27,23)-(27,28),
-      Message: UnitEntry.Check: an entry of a section checks itself with `static void Check(in UnitEntry entry, Id<UnitEntry> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+      Message: UnitEntry.Check: an entry of a section checks itself with `static void Check(in UnitEntry entry, Id<UnitEntry> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in UnitEntry block, DataCheck check)`; a trait has none yet,
       Severity: Error,
       Descriptor: {
         Id: LOUM1211,
         Title: A data check has the generator's signature,
-        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94); a trait or a one-block section has none yet,
+        MessageFormat: {0}.Check: an entry of a section checks itself with `static void Check(in {0} entry, Id<{0}> self, DataCheck check)` (decision 94), a one-block section with `static void Check(in {0} block, DataCheck check)`; a trait has none yet,
         Category: Loum.Data,
         DefaultSeverity: Error,
         IsEnabledByDefault: true

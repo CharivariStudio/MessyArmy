@@ -6836,6 +6836,12 @@ back into C# everywhere.
   the map's masks, orders onto a mask moved and a walker round a wall of them (`FootprintTests`); the presenter's smoke
   run at each size by hand, the data's `sub_tiles` changed and Write footprints run (#152's PR). The Mosaic's
   sub-tile leaves and their numbering across the ABI (`LOUM_MOSAIC_LEAVES_PER_TILE`, 16 today) are m5b's (#132).
+  Built in #156: a one-block section now has a check of its own (decision 94's note), so a `sub_tiles` of 3, 6 or 7
+  is refused at `map:`'s line, by `MapSettings.Check`, and the first terrain's check no longer says it. `check`'s
+  error for shapes blocking nothing at a tile's centre says that's where they're measured, and at an even
+  `sub_tiles` that the centre is the corner of four sub-tiles, their centres half a sub-tile off it along both axes,
+  so a small shape round its origin can miss them all though placed off it it may block one; testing a second point was set aside (the rows are read at the
+  centre, so a footprint blocking nothing there would have empty rows, and such a speck is likelier a mistake).
 - **A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
   (decided 2026-11-12, decision 446; it replaces decision 437's limits). Decision 437 refused shapes covering more
   than 16 tiles standing at a tile's centre, or whose box spans more than 64; once decision 444 placed objects
@@ -7136,6 +7142,11 @@ back into C# everywhere.
   chain reaching that faction (decision 74). Check classes listed beside the shapes (the rule away from its
   field, a list to forget) and checking in `MessyStart.Of` only (unseen by `check` and the
   language server, found when a game starts) were set aside.
+  Built in #156: a one-block section checks itself too, `static void Check(in MapSettings block, DataCheck check)`,
+  with no id (nothing points at one), wired as `blockCheck` and run once, when a file writes it and the data has no
+  other error. Its fields' places aren't kept, so `check.Error` lands on the section's key, `map:`, whatever field
+  it names. LOUM1211 still refuses any other signature, an entry's on a one-block section and a block's on a section
+  of entries among them, and a `Check` on a trait (none is run yet).
 - **A word names the sections it may appear in** (decided 2026-11-01, decision 95):
   `[Word("needs", KeyedBy = "need", On = [typeof(UnitEntry)])]`. Anywhere else it's reported as
   new, as an unknown word is (decisions 76 and 79): "`needs` on `factions` isn't implemented yet

@@ -29,7 +29,7 @@ internal abstract class SectionTable
     /// <param name="shown">Where the entry is written, as messages name it (<see cref="DataEntry.Shown"/>).</param>
     public abstract void Read(int index, DataValue key, DataNode fields, string shown, DataReader reader);
 
-    /// <summary>Runs the game's <c>Check</c> on one entry, if it declares one (decision 94).</summary>
+    /// <summary>Runs the game's <c>Check</c> on one entry, or on the one block at 0, if it declares one (decision 94).</summary>
     public abstract void RunCheck(int index, DataCheck check);
 
     /// <summary>Leaves unset each entry's stat field naming no stat, said where it's written (decision 306).</summary>
@@ -95,8 +95,13 @@ internal sealed class SectionTable<T>(SectionShape<T> shape, IReadOnlyList<strin
             key is DataReader.Look or DataReader.LookSchema || key == TraitEntry.FieldName(nameof(TraitEntry.Stacks));
     }
 
-    public override void RunCheck(int index, DataCheck check) =>
-        shape.Check?.Invoke(in Entries[index], Ids[index], check);
+    public override void RunCheck(int index, DataCheck check)
+    {
+        if (shape.Single)
+            shape.BlockCheck?.Invoke(in Entries[index], check);
+        else
+            shape.Check?.Invoke(in Entries[index], Ids[index], check);
+    }
 
     public override void Unbind()
     {

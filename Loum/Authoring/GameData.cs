@@ -242,7 +242,15 @@ public sealed class GameData
         {
             foreach (var table in tables)
             {
-                for (var i = 0; i < table.Keys.Count && !table.Shape.Single; i++)
+                // A one-block section's check runs once, at its key, when a file writes it (#156): its fields'
+                // places aren't kept, so what it says lands on the key.
+                if (table.Shape.Single)
+                {
+                    if (set.SingleKey(table.Shape.Key) is { } at)
+                        table.RunCheck(0, new DataCheck(data, reader.Ranges, table, 0, at.Range, diagnostics));
+                    continue;
+                }
+                for (var i = 0; i < table.Keys.Count; i++)
                 {
                     table.RunCheck(
                         i,
@@ -4520,7 +4528,7 @@ public sealed class DataLoad
 
 /// <summary>
 /// What a game's <c>Check</c> reports with (decision 94): errors at the place of one of the entry's
-/// fields, or of one id in an id map.
+/// fields, or of one id in an id map; a one-block section's at its key, <c>map:</c>, whatever it names.
 /// </summary>
 public sealed class DataCheck
 {
@@ -4550,11 +4558,17 @@ public sealed class DataCheck
     /// <summary>Everything loaded, to check against.</summary>
     public GameData Data { get; }
 
-    /// <summary>An error at a field of the entry: <c>check.Error(nameof(Recruits), "...")</c>.</summary>
+    /// <summary>
+    /// An error at a field of the entry: <c>check.Error(nameof(Recruits), "...")</c>. A one-block section's lands at its
+    /// key, <c>map:</c>, whichever field it names.
+    /// </summary>
     /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
     public void Error(string member, string message) => _diagnostics.Error(At(member, -1), message);
 
-    /// <summary>An error at one id of an id map field: <c>check.Error(nameof(Recruits), unit, "...")</c>.</summary>
+    /// <summary>
+    /// An error at one id of an id map field: <c>check.Error(nameof(Recruits), unit, "...")</c>. A one-block section's
+    /// lands at its key.
+    /// </summary>
     /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
     /// <exception cref="ArgumentException">The field doesn't hold ids of <typeparamref name="T"/>.</exception>
     public void Error<T>(string member, Id<T> key, string message)
@@ -4574,7 +4588,8 @@ public sealed class DataCheck
 
     /// <summary>
     /// A warning at a field of the entry, for what the data can be used with but probably didn't mean:
-    /// <c>check.Warning(nameof(Cost), "...")</c>. A Release build fails on it, a Debug one lists it (decision 307).
+    /// <c>check.Warning(nameof(Cost), "...")</c>. A Release build fails on it, a Debug one lists it (decision 307). A
+    /// one-block section's lands at its key.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="member"/> isn't one of the entry's fields.</exception>
     public void Warning(string member, string message) => _diagnostics.Warning(At(member, -1), message);

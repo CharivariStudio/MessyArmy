@@ -221,6 +221,17 @@ internal sealed class DataSet
     }
 
     /// <summary>
+    /// The key a one-block section is written at, where its check reports (decision 94), or null if no file writes
+    /// it as a map of fields.
+    /// </summary>
+    public DataValue? SingleKey(string section)
+    {
+        if (!_shapes.TryGetValue(section, out var shape) || !shape.Single)
+            throw Undeclared(section, single: true);
+        return _singles.TryGetValue(section, out var block) && block.Fields is not null ? block.Key : null;
+    }
+
+    /// <summary>
     /// True when a file writes the one-block section, even as something other than a map of fields:
     /// that file's error says what's wrong, so the section isn't also missing.
     /// </summary>

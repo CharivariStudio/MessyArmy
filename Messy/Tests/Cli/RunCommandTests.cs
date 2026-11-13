@@ -1121,10 +1121,10 @@ public sealed class RunCommandTests
             AwaitWatching(ranOn, run, "No reload's outcome and a row after it in 60 s.");
             stop.CancelAfter(RunOn);
         }
-        finally
+        catch
         {
-            if (!stop.IsCancellationRequested && !ranOn.IsSet)
-                stop.Cancel(); // something above failed: the run stopped before the folder goes
+            StopBeforeTheFolderGoes(stop, run);
+            throw;
         }
         var code = run.GetAwaiter().GetResult();
         return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
@@ -1134,16 +1134,33 @@ public sealed class RunCommandTests
     // delay, for a second reload to show.
     private static readonly TimeSpan RunOn = DataWatch.Settle * 5;
 
+    // A watched run a test failed beside, stopped as Ctrl+C stops it and given a few seconds to end before its caller
+    // deletes the folder: on Windows the watcher still open on it can make the delete fail, its error hiding the
+    // test's. What the run itself ends with is left unread, the failure that brought us here being the one to show.
+    private static void StopBeforeTheFolderGoes(CancellationTokenSource stop, Task<int> run)
+    {
+        stop.Cancel();
+        _ = SpinWait.SpinUntil(() => run.IsCompleted, TimeSpan.FromSeconds(5));
+    }
+
+    // A row of the table, by its shape rather than its first character: the tick then the units, each a whole number
+    // right-aligned in 10 columns, as the command writes them.
+    private static bool IsRow(string line) =>
+        line.Length >= 20 && IsWholeCell(line.AsSpan(0, 10)) && IsWholeCell(line.AsSpan(10, 10));
+
+    // A cell holding a whole number right-aligned: spaces, then digits to its end.
+    private static bool IsWholeCell(ReadOnlySpan<char> cell)
+    {
+        var digits = cell.TrimStart(' ');
+        return !digits.IsEmpty && !digits.ContainsAnyExceptInRange('0', '9');
+    }
+
 #if LOUM_NAMES
     // True when a row of the table follows the line starting with `outcome`: the run ticked on after it.
     private static bool RanOnAfter(string[] lines, string outcome)
     {
         var at = Array.FindIndex(lines, line => line.StartsWith(outcome, StringComparison.Ordinal));
-        return at >= 0
-            && lines
-                .AsValueEnumerable()
-                .Skip(at + 1)
-                .Any(static line => line.TrimStart() is [var first, ..] && char.IsAsciiDigit(first));
+        return at >= 0 && lines.AsValueEnumerable().Skip(at + 1).Any(IsRow);
     }
 #endif
 
@@ -1187,7 +1204,7 @@ public sealed class RunCommandTests
                 action();
             if (value.Contains(" changed: reloading", StringComparison.Ordinal))
                 OnReloading?.Invoke();
-            if (_outcomeSeen && value.TrimStart() is [var first, ..] && char.IsAsciiDigit(first))
+            if (_outcomeSeen && IsRow(value))
             {
                 OnRowAfterOutcome?.Invoke();
                 _outcomeSeen = false; // once
@@ -1266,9 +1283,17 @@ public sealed class RunCommandTests
                 stop.Token
             )
         );
-        AwaitWatching(watching, run);
-        var file = Path.Combine(folder, "GD.yaml");
-        File.WriteAllText(file, File.ReadAllText(file) + "\n# edited\n");
+        try
+        {
+            AwaitWatching(watching, run);
+            var file = Path.Combine(folder, "GD.yaml");
+            File.WriteAllText(file, File.ReadAllText(file) + "\n# edited\n");
+        }
+        catch
+        {
+            StopBeforeTheFolderGoes(stop, run);
+            throw;
+        }
         var code = run.GetAwaiter().GetResult();
         return (code, output.ToString().Replace("\r\n", "\n").TrimEnd().Split('\n'));
     }

@@ -6418,6 +6418,13 @@ back into C# everywhere.
   now waits its turn in the queue, run in the order queued; a run that edits faster than a worker builds holds a
   copy of the costs for each waiting check, a dev build's cost alone. Tested by eight edit ticks back to back on
   one worker and on none, each checked and a wrong hash expected of the third named by its tick.
+  Built in the review points of the m5c follow-ups (#154): each edit tick's check starts in the order queued, but
+  several workers can end them out of it, a short check passing a long one, so the mismatches came out in another
+  tick order run to run under `--path-workers 3`. A take now hands back what it found sorted by tick, then kind,
+  then storage tile, row by row: at a run's end, which waits for every check, the warnings are the same whatever the
+  workers; the takes between rows, which wait for none, each hand back what has ended, sorted, so a check still
+  running comes in a later take. Tested by the eight edit ticks on three workers too, the second of a map of one
+  storage tile, whose check ends first, both wrong hashes named in tick order (failing without the sort).
 - **A leg inside a piece is realised by the kernel's one A\* over the piece's leaves** (decided 2026-11-12,
   decision 431; #129). The join of decision 427 is an A\* over the start piece's leaves with Messy's pricing; a leg
   is that same function from the leaf the unit stands on, or the centre of the portal side's leaf the portal

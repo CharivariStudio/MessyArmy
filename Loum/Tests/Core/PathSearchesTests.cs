@@ -183,14 +183,18 @@ public sealed class PathSearchesTests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
+    [InlineData(3)] // the second check, of a small map, ends long before the first: found out of order
     public void Every_edit_tick_is_checked_however_far_behind_the_workers_are(int workers)
     {
-        // Decision 430, #150: eight edit ticks of one map back to back, faster than one worker builds a mosaic, so
-        // each is queued while the one before waits or runs. None is dropped for the later edit: each is checked,
-        // in its turn, and a wrong hash expected of the third is found and named by its own tick, though the
-        // edits after it leave the tables a fresh build's.
+        // Decision 430, #150: eight edit ticks back to back, faster than one worker builds a mosaic, so each is
+        // queued while the one before waits or runs. None is dropped for the later edit: each is checked, in its
+        // turn, and a wrong hash expected of the first, of a map of three storage tiles by two, and of the second,
+        // of a map of one, are found and named by their own ticks, though the edits after them leave the tables a
+        // fresh build's. With several workers the small map's check ends first; what a take hands back is by tick
+        // all the same (#154).
         var regions = PathMaps.Regions(150, 100, [0, 1, 1, 2, 3], rounds: 2, seed: 7, pairs: 10);
         using var map = new Mosaic(regions.Width, regions.Height, 1, regions.Costs, workers + 1);
+        using var small = new Mosaic(Map.Width, Map.Height, 1, Map.Costs, workers + 1);
         using var searches = new PathSearches(workers);
         var found = new List<MapEditMismatch>();
         searches.CheckEdits();
@@ -198,14 +202,20 @@ public sealed class PathSearchesTests
 
         for (var tick = 2; tick <= 9; tick++)
         {
-            if (tick == 4)
-                searches.MiscountNextCheck(kind: 0, tile: 4);
-            searches.Edit(map, tick * 8, 30, 4, 4, new byte[16]);
+            if (tick <= 3)
+                searches.MiscountNextCheck(kind: 0, tile: tick == 2 ? 4 : 0);
+            if (tick == 3)
+                searches.Edit(small, 0, 0, 4, 4, new byte[16]);
+            else
+                searches.Edit(map, tick * 8, 30, 4, 4, new byte[16]);
             searches.Deliver(new Tick(tick));
         }
         searches.TakeMismatches(found, wait: true);
 
-        Assert.Equal([new MapEditMismatch(Tick: 4, Kind: 0, X: 64, Y: 64)], found);
+        Assert.Equal(
+            [new MapEditMismatch(Tick: 2, Kind: 0, X: 64, Y: 64), new MapEditMismatch(Tick: 3, Kind: 0, X: 0, Y: 0)],
+            found
+        );
         Assert.Equal((8L, 8L), (searches.Checked, searches.Edits));
     }
 

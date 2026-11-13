@@ -16,11 +16,14 @@ public readonly record struct MapEditMismatch(long Tick, int Kind, int X, int Y)
 // turns it on (Sim.CheckMapEdits): then, on the first delivery after an edit, the edited Mosaic's costs and each of
 // its storage tiles' hashes are read, on the sim's thread, and a path worker builds a mosaic anew from those costs
 // and compares the hashes tile by tile. The worker reads its own copy and its own mosaic, never the sim's map: so
-// the sim goes on, edits again, and waits for no check. Each edit tick's check is run, in the order queued, however
-// busy the workers: one a later edit of the same map overtakes before a worker began it waits behind it, never
-// dropped for it, since a mismatch the later edit's rebuild happens to cover would go unseen (#150); so a run that
-// edits faster than the workers build holds a copy of the costs and hashes for each check waiting, growing with
-// them, a dev build's cost alone, which only `run --dev`, `--edit` and `--watch` turn on. Two
+// the sim goes on, edits again, and waits for no check. Each edit tick's check is run, started in the order queued,
+// however busy the workers: one a later edit of the same map overtakes before a worker began it waits behind it,
+// never dropped for it, since a mismatch the later edit's rebuild happens to cover would go unseen (#150); so a run
+// that edits faster than the workers build holds a copy of the costs and hashes for each check waiting, growing with
+// them, a dev build's cost alone, which only `run --dev` and `--watch` turn on. Several workers can end their checks
+// out of the order they began them, so a take hands back what it found sorted by tick, kind and storage tile: the
+// same run to run when it waits for every check; one that doesn't hands back what has ended, a check still running
+// coming in a later take, after mismatches of later ticks maybe. Two
 // things a dev build pays that a tick without the check never does: the lists below grow under the requests' spin
 // lock, which ticks hold for a few moves of memory only; and disposing the sim waits for a check a worker is in the
 // middle of, a whole build, as it waits for a search, the checks still queued going unrun, so whoever wants them
@@ -37,6 +40,11 @@ public sealed partial class PathSearches
         public ulong[][] Expected { get; } = expected; // by kind: each storage tile's hash as the edit left it
         public long Tick { get; } = tick;
     }
+
+    // What a take sorts its mismatches by: tick, kind, then storage tile row by row, every field, so no tie is left.
+    private static readonly Comparer<MapEditMismatch> ByTick = Comparer<MapEditMismatch>.Create(
+        static (a, b) => (a.Tick, a.Kind, a.Y, a.X).CompareTo((b.Tick, b.Kind, b.Y, b.X))
+    );
 
     private readonly List<Mosaic> _edited = []; // the maps edited since the last delivery, each once: the sim's thread's
     private readonly List<EditCheck> _checks = []; // waiting for a worker, in the order queued: under the lock
@@ -71,8 +79,9 @@ public sealed partial class PathSearches
     internal void MiscountNextCheck(int kind, int tile) => _miscounted = (kind, tile);
 
     /// <summary>
-    /// Moves what the checks found so far into <paramref name="into"/>, in the order found; when
-    /// <paramref name="wait"/>, once every check queued has run. On the sim's thread, between ticks.
+    /// Moves what the checks found so far into <paramref name="into"/>, sorted by tick, then kind, then storage tile
+    /// (row by row), whichever worker ended first; when <paramref name="wait"/>, once every check queued has run. On
+    /// the sim's thread, between ticks.
     /// </summary>
     /// <exception cref="InsufficientMemoryException">A check couldn't have the memory for its fresh build: thrown here, never in a tick.</exception>
     internal void TakeMismatches(List<MapEditMismatch> into, bool wait)
@@ -97,12 +106,15 @@ public sealed partial class PathSearches
             }
         }
         Exception? error;
+        var taken = into.Count;
         using (Locked())
         {
             into.AddRange(_mismatches);
             _mismatches.Clear();
             (error, _checkError) = (_checkError, null);
         }
+        // Sorted out of the lock, which ticks spin on: what this take added alone, the caller's own left as they were.
+        into.Sort(taken, into.Count - taken, ByTick);
         if (error is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
     }
@@ -230,10 +242,10 @@ public sealed partial class Sim
     }
 
     /// <summary>
-    /// Moves into <paramref name="into"/> what the Dev check found since the last call (decision 430), in the order
-    /// found: nothing while every edit left a fresh build's tables, which is what it's there to prove. When
-    /// <paramref name="wait"/>, once every check still running or waiting has ended: for a run's end, since a check
-    /// takes a whole build and the sim waits for none. Dev builds only. Between two ticks.
+    /// Moves into <paramref name="into"/> what the Dev check found since the last call (decision 430), sorted by tick,
+    /// kind and storage tile: nothing while every edit left a fresh build's tables, which is what it's there to prove.
+    /// When <paramref name="wait"/>, once every check still running or waiting has ended: for a run's end, since a
+    /// check takes a whole build and the sim waits for none. Dev builds only. Between two ticks.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="into"/> is null.</exception>
     /// <exception cref="InsufficientMemoryException">A check couldn't have the memory for its build.</exception>

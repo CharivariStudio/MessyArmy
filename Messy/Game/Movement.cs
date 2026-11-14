@@ -43,8 +43,9 @@ public record struct Position(int X, int Y)
 /// <para>
 /// A search in flight is this value and nothing else (decision 415): the unit asked the way on from
 /// <see cref="Next"/> to <see cref="Goal"/>, and takes the answer on tick <see cref="Due"/>. So a save holds it, and a
-/// load asks again and takes the same answer on the same tick, but for an answer asked before an edit of the map
-/// (<see cref="SetTerrain"/>) and due after it, which is the map's as it was (decision 432's note).
+/// load asks again and takes the same answer on the same tick, of the map the save holds (decision 449): one asked
+/// before an edit of the map (<see cref="SetTerrain"/>) and due after it is the edited map's, the edit asking it again
+/// (decision 450).
 /// </para>
 /// </remarks>
 [State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114)
@@ -243,10 +244,22 @@ public static class MessySystems
             throw new InvalidOperationException("The data has no map: write `map: { size: 64 }`.");
         var terrains = MessyTerrains.Of(data);
         var objects = MessyObjects.Of(data);
-        return Add(sim, setup => MessyMap.Generate(terrains, objects, (int)size, setup.Random), delay, search);
+        // Decision 449: a load's map is the save's, read before the systems are set up; a new sim's, the generator's.
+        return Add(
+            sim,
+            setup =>
+                MessyMapSave.Loaded(setup, terrains, objects)
+                ?? MessyMap.Generate(terrains, objects, (int)size, setup.Random),
+            delay,
+            search,
+            saved: true
+        );
     }
 
-    /// <summary>As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data.</summary>
+    /// <summary>
+    /// As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data, and no table
+    /// of a save's (decision 449), the test giving its grid again to a load.
+    /// </summary>
     internal static MessyMap Add(
         Sim sim,
         MessyMap map,
@@ -256,20 +269,22 @@ public static class MessySystems
     ) => Add(sim, _ => map, delay, search, patch);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
-    // `Walking.PatchBytes`, so a small map's edit goes in several bands.
+    // `Walking.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
+    // (decision 449), where a test's exact grid comes from the test again, as decision 412 has it.
     private static MessyMap Add(
         Sim sim,
         Func<SystemSetup, MessyMap> map,
         int delay,
         Search search,
-        int patch = Walking.PatchBytes
+        int patch = Walking.PatchBytes,
+        bool saved = false
     )
     {
         ArgumentNullException.ThrowIfNull(sim);
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(patch, 1);
         Mapping? mapping = null;
-        sim.Add(setup => mapping = new Mapping(setup, map(setup)));
+        sim.Add(setup => mapping = new Mapping(setup, map(setup), saved));
         var made = mapping!.Map; // !: Add ran the factory
         sim.Add(setup => new Walking(setup, made, delay, search, patch));
         return made;
@@ -278,20 +293,24 @@ public static class MessySystems
 
 /// <summary>
 /// The map's system (decision 412): made with the sim, it generates the map from its own stream, then places the start's
-/// mobile units on it, in <see cref="SimId"/> order, from the same stream (Messy's rule). A load makes it again, the
-/// same map from the same seed and no unit yet to place, then writes the save over it. It does nothing in a tick.
+/// mobile units on it, in <see cref="SimId"/> order, from the same stream (Messy's rule). It saves the map's grid and the
+/// map objects placed on it as two tables (decision 449, <see cref="MessyMapSave"/>), so a load makes the map the save
+/// holds, read before the system is made, edits in play among it, with no unit yet to place, then writes the save over
+/// the rest; a save holding no grid, one of format 4, gets the generator's map from its seed. It does nothing in a tick.
 /// </summary>
 internal sealed class Mapping : ISystem
 {
     /// <summary>The map, a presenter's too.</summary>
     [NotSimState(
-        "the map, which no save holds until decision 438's step: generated again from the seed by a load, without the tiles edited in play (SetTerrain); MessyMap's summary says what each load then does"
+        "the map, which a save holds through the tables this system declares (decision 449): a load makes it from them before the system is made"
     )]
     internal MessyMap Map { get; }
 
-    internal Mapping(SystemSetup setup, MessyMap map)
+    internal Mapping(SystemSetup setup, MessyMap map, bool saved)
     {
         Map = map;
+        if (saved)
+            MessyMapSave.Declare(setup, map);
         using var walkers = WalkerQuery.Build(setup.World);
         var count = 0;
         foreach (var chunk in walkers)
@@ -337,8 +356,8 @@ internal sealed class Mapping : ISystem
 /// that line, stretch by stretch from tile to tile, each at the pace of the tile it's in; what a stretch leaves of
 /// the tick goes on into the next, and at a waypoint that isn't its goal into the next leg, which it asked for that
 /// many ticks before reaching it, so the answer is there as it arrives and no turn costs it time. It stops exactly on
-/// its goal. No route is kept: a load asks again, of the same map, and takes each answer on the tick it was due
-/// (but one asked before an edit of the map and due after it, decision 432's note).
+/// its goal. No route is kept: a load asks again, of the same map, the save's (decision 449), and takes each answer on
+/// the tick it was due; one asked before an edit and due after it is the edited map's either way (decision 450).
 /// Nothing weighs an order against a unit's own goals (decision 413). A load across a data edit moves a unit
 /// standing where its kind can no longer go to the nearest tile it can cross, and has every other walker ask its way
 /// again (<see cref="Repair"/>). It also runs <see cref="SetTerrain"/> (decision 432): the map's tiles and its
@@ -380,8 +399,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     private static readonly DrawPurpose Placing = DrawPurpose.Of("place"); // decision 418: which tile a unit spawned in play takes
 
-    // The map, the same object the map's system holds: its tiles change by `SetTerrain` alone, here, and no save
-    // holds them yet (decision 438).
+    // The map, the same object the map's system holds: its tiles change by `SetTerrain` alone, here, and a save holds
+    // them through that system's tables (decision 449).
     private readonly MessyMap _map;
     private readonly WalkerQuery _walkers;
     private readonly StillQuery _still;
@@ -438,7 +457,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private int _editedCount;
 
     [NotSimState(
-        "whether the path workers were handed what the units have in flight: when a search starts, and what it answers only across an edit of the map made before a load's first walk (decision 432's note, for decision 438's step)"
+        "whether the path workers were handed what the units have in flight: when a search starts, never what it answers (decision 450)"
     )]
     private bool _asked;
 
@@ -531,8 +550,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // band by row band, each about `PatchBytes`. A band ends on a row where storage tiles do
     // (`Map.StorageSide`), so each storage tile the rectangle covers is rebuilt once, never once for every band
     // crossing it; each band is still an edit of its own, a whole pass under the Mosaic and a grid made anew under
-    // JPSW, which a rectangle of a few million tiles pays a few times. In its turn among the searches
-    // (PathSearches.Edit): nothing is asked between two bands, so no search sees the rectangle half edited.
+    // JPSW, which a rectangle of a few million tiles pays a few times. In its turn among the searches, all the bands
+    // one edit (PathSearches.Editing): no search runs from before the first band to after the last, so none sees the
+    // rectangle half edited, and what was asked before it is asked again once, of the map as edited (decision 450).
     private void Edit(Map ways, in SetTerrain edit)
     {
         const long Side = Map.StorageSide;
@@ -542,6 +562,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         if (_patch.Length < most)
             _patch = new byte[most]; // grown once to the largest band, as a tick's orders are
         long bottom = (long)edit.Y + edit.Height;
+        using var editing = _searches.Editing(ways);
         for (long top = edit.Y; top < bottom; )
         {
             var end = Math.Min(bottom, (top / Side * Side) + band);
@@ -556,7 +577,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                     _map.CostsInto(moves, edit.X, (int)top, edit.Width, (int)(end - top), kind);
                 }
             }
-            _searches.Edit(ways, edit.X, (int)top, edit.Width, (int)(end - top), patch);
+            editing.Edit(edit.X, (int)top, edit.Width, (int)(end - top), patch);
             top = end;
         }
     }

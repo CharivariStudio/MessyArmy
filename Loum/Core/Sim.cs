@@ -52,6 +52,8 @@ public sealed partial class Sim : IDisposable
     private readonly SimEvents _events; // decision 162
     private readonly CommandQueue _commands = new(); // decision 374: what Send stamped, run first in the next tick
     private readonly List<Map> _maps = []; // decision 429: what the systems' setups made, freed with the sim
+    private readonly List<SimTable> _tables = []; // decision 449: what the systems' setups declared, by row's name
+    private Dictionary<string, LoadedRows>? _loadedTables; // decision 449: a load's tables while its systems are set up
     private PathSearches? _searches; // decision 415: what a system's setup made, its workers stopped with the sim
     private readonly int _pathWorkers; // decision 415: how many path workers a system's searches get, a setting
     private readonly Workers _workers; // decisions 182 and 183: Loum's passes split over them
@@ -277,6 +279,9 @@ public sealed partial class Sim : IDisposable
     /// <summary>The maps the systems' setups made, in that order: what a save holds the tables' hashes of (decision 428), and a game's tests search.</summary>
     internal IReadOnlyList<Map> Maps => _maps;
 
+    /// <summary>The tables the systems declared (decision 449), by their rows' names: what a save holds of them.</summary>
+    internal IReadOnlyList<SimTable> Tables => _tables;
+
     /// <summary>The fewest rows a worker gets unless a constructor says otherwise (decision 187).</summary>
     public const int DefaultRowsPerWorker = Workers.DefaultRowsPerWorker;
 
@@ -378,7 +383,8 @@ public sealed partial class Sim : IDisposable
             try
             {
                 walk.Emit(sink);
-                var capture = new SaveData(Draft(walk, sink.All));
+                var tables = EmitTables(sink);
+                var capture = new SaveData(Draft(walk, sink.All, tables));
                 _lastCapture = capture;
                 return capture;
             }
@@ -415,9 +421,11 @@ public sealed partial class Sim : IDisposable
             var walk = NewWalk();
             var chain = new ChainHash();
             chain.Add(SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()));
-            walk.Emit(new SaveHashSink(chain));
+            var hashing = new SaveHashSink(chain);
+            walk.Emit(hashing);
+            var tables = EmitTables(hashing);
             var (streams, readers, sequences, events) = Places(walk);
-            chain.Add(SaveFormat.Places(streams, readers, sequences, events, mapTables ?? MapTables()));
+            chain.Add(SaveFormat.Places(streams, readers, sequences, events, mapTables ?? MapTables(), Shapes(tables)));
             return chain.Finish();
         }
         finally
@@ -474,8 +482,35 @@ public sealed partial class Sim : IDisposable
         return [.. tables];
     }
 
+    // Decision 449: each table the systems declared, by its row's name, its rows as they are now, after the columns and
+    // the events.
+    private SaveTableDraft[] EmitTables(ISaveSink sink)
+    {
+        var drafts = new SaveTableDraft[_tables.Count];
+        for (var i = 0; i < drafts.Length; i++)
+        {
+            var table = _tables[i];
+            var rows = table.Rows();
+            var size = table.Layout.Size;
+            var blocks = sink.BeginColumn(rows.Length, size);
+            sink.Write(rows);
+            drafts[i] = new SaveTableDraft(
+                table.Layout,
+                rows.Length / size,
+                table.Width,
+                SaveBlock.Hash(rows, 0),
+                blocks
+            );
+        }
+        return drafts;
+    }
+
+    // What each table is, for the checksum's places.
+    private static (string Name, long Rows, int Width)[] Shapes(SaveTableDraft[] tables) =>
+        [.. tables.AsValueEnumerable().Select(static t => (t.Layout.Name, t.Rows, t.Width))];
+
     // All a capture says besides its values, taken on the sim's thread: it outlives the tick.
-    private SaveDraft Draft(SaveWalk walk, List<SaveRawBlock> blocks)
+    private SaveDraft Draft(SaveWalk walk, List<SaveRawBlock> blocks, SaveTableDraft[] tableDrafts)
     {
         var state = _simState.Read();
         var save = walk.Save;
@@ -516,9 +551,10 @@ public sealed partial class Sim : IDisposable
             header,
             walk.ColumnDrafts(),
             walk.EventBlocks,
+            tableDrafts,
             blocks,
             SaveFormat.Structure(walk.Groups, walk.ColumnDrafts()),
-            SaveFormat.Places(streams, readers, sequences, events, tables)
+            SaveFormat.Places(streams, readers, sequences, events, tables, Shapes(tableDrafts))
         );
     }
 
@@ -592,7 +628,8 @@ public sealed partial class Sim : IDisposable
                 type.FullName!, // !: as above
                 _commands,
                 _pathWorkers,
-                searching: _searches is not null
+                searching: _searches is not null,
+                loaded: _loadedTables
             );
             try
             {
@@ -604,6 +641,15 @@ public sealed partial class Sim : IDisposable
                     throw new InvalidOperationException(
                         $"The factory for {type.Name} made a {system.GetType().Name}: add it as its own type."
                     );
+                }
+                foreach (var table in setup.Tables)
+                {
+                    if (_tables.AsValueEnumerable().Any(t => ReferenceEquals(t.Layout, table.Layout)))
+                    {
+                        throw new InvalidOperationException(
+                            $"{table.Layout.Name}'s table is {_tables.AsValueEnumerable().First(t => ReferenceEquals(t.Layout, table.Layout)).System}'s already: each table is one system's."
+                        );
+                    }
                 }
                 foreach (var handler in setup.Handlers)
                 {
@@ -635,6 +681,8 @@ public sealed partial class Sim : IDisposable
             _streams.Add((type.FullName!, random)); // !: as above
             _systems = [.. _systems, system];
             _maps.AddRange(setup.Maps);
+            _tables.AddRange(setup.Tables);
+            _tables.Sort(static (a, b) => string.CompareOrdinal(a.Layout.Name, b.Layout.Name)); // D5: by name, whoever declared first
             _searches ??= setup.Searches;
 #if LOUM_NAMES
             if (_checkMapEdits)

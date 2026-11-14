@@ -8,9 +8,10 @@ namespace Messy.Tests.Game;
 
 /// <summary>
 /// Movement across a save (decisions 416 and 425): a save holds a unit's goal, its next waypoint and the step it's on
-/// with its effort left, never a route, nor the map, which comes again from the seed and the data. A load walks on to
-/// the waypoint and asks the way again of the map it has, so most of these load onto a map a test gives, the same or
-/// another; a tolerant load across a data edit moves a unit standing where its kind can no longer go.
+/// with its effort left, never a route; the data's map it holds too (decision 449, <see cref="MapSaveTests"/>), a test's
+/// exact grid never. A load walks on to the waypoint and asks the way again of the map it has, so most of these load
+/// onto a map a test gives, the same or another; a tolerant load across a data edit moves a unit standing where its
+/// kind can no longer go.
 /// </summary>
 public sealed class MovementSaveTests
 {
@@ -787,33 +788,30 @@ public sealed class MovementSaveTests
 #if LOUM_NAMES
     [InlineData(SaveCheck.Dev)]
 #endif
-    public void A_load_across_an_edit_that_changes_the_map_says_nothing_of_its_route_tables(SaveCheck check)
+    public void A_load_across_an_edit_keeps_the_saved_map_and_says_where_its_route_tables_differ(SaveCheck check)
     {
-        // Decision 428: the hash is the same build and data's to compare. The data edited to a map of 16 builds
-        // other tables, as it must: the load neither refuses them nor warns, a dev load no more than a player's.
+        // Decisions 428 and 449: the map is the save's, so the data edited to a map of 16 loads the map of 64 it was
+        // played on; dirt made dearer builds other tables from that grid, which a load across the edit says, never
+        // refusing, a dev load no more than a player's.
         using var played = MovementTests.New();
         Saved(
             played,
             (path, folder) =>
             {
                 var edited = Edited(folder, "  size: 64  ", "  size: 16  ");
-                MessyMap? small = null;
-                var load = Sim.Load(
-                    path,
-                    edited,
-                    check,
-                    loaded => small = MessySystems.Add(loaded, edited),
-                    threads: 1
-                );
-                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                MessyMap? kept = null;
+                var load = Sim.Load(path, edited, check, loaded => kept = MessySystems.Add(loaded, edited), threads: 1);
+                using (var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}"))
+                {
+                    Assert.Equal(64, kept!.Size); // !: the load added the systems
+                    Assert.DoesNotContain(load.Report, static note => note.Item == LoadItem.MapTables);
+                }
 
-                Assert.Equal(16, small!.Size); // !: the load added the systems
-                Assert.DoesNotContain(load.Report, static note => note.Item == LoadItem.MapTables);
-                var kind = small.Terrains.Kind(MessyTerrains.Walk);
-                Assert.NotEqual(
-                    SimColumns.Maps(played)[0].TablesHash(kind),
-                    SimColumns.Maps(loaded)[0].TablesHash(kind)
-                );
+                var dearer = Edited(folder, "cost: { walk: 2 } }", "cost: { walk: 3 } }");
+                var other = Sim.Load(path, dearer, check, loaded => MessySystems.Add(loaded, dearer), threads: 1);
+                using var after = other.Sim ?? throw new InvalidOperationException($"Refused: {other.Refusal}");
+                var note = Assert.Single(other.Report, static n => n.Item == LoadItem.MapTables);
+                Assert.Equal(LoadChange.New, note.Change);
             }
         );
     }
@@ -837,8 +835,10 @@ public sealed class MovementSaveTests
     [Fact]
     public void A_tolerant_load_onto_a_smaller_map_moves_each_unit_off_it_to_the_nearest_tile_it_crosses_and_says_so()
     {
-        // Seed 1's units, walking, near the centre of its 64 tiles; the data edited to a map of 16: every one off it.
-        using var played = MovementTests.Walked(threads: 1);
+        // Seed 1's units, walking, near the centre of a grass map of 64 tiles a test gives, no save holding it; loaded
+        // across a data edit onto one of 16 the test gives: every one off it.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        MovementTests.Send(played, MovementTests.Ids(played), 0);
         for (var tick = 0; tick < 10; tick++)
             played.Step();
         var before = MovementTests.Look.On(played).Units();
@@ -854,7 +854,7 @@ public sealed class MovementSaveTests
                     path,
                     edited,
                     SaveCheck.Tolerant,
-                    loaded => small = MessySystems.Add(loaded, edited),
+                    loaded => small = MessySystems.Add(loaded, MovementTests.Grid(16)),
                     threads: 1
                 );
                 using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");

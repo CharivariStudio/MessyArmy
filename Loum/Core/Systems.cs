@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Loum.Authoring;
 using Loum.Ecs;
 
@@ -59,6 +60,8 @@ public sealed class SystemSetup
     private readonly List<Map> _maps = [];
     private readonly int _pathWorkers; // decision 415: the sim's setting
     private readonly bool _searching; // a system added before this one searches paths already
+    private readonly IReadOnlyDictionary<string, LoadedRows>? _loaded; // decision 449: a load's tables, by row's name
+    private readonly List<SimTable> _tables = [];
     private bool _ended;
 
     internal SystemSetup(
@@ -69,7 +72,8 @@ public sealed class SystemSetup
         string system,
         CommandQueue commands,
         int pathWorkers = 0,
-        bool searching = false
+        bool searching = false,
+        IReadOnlyDictionary<string, LoadedRows>? loaded = null
     )
     {
         _world = world;
@@ -80,6 +84,7 @@ public sealed class SystemSetup
         _commands = commands;
         _pathWorkers = pathWorkers;
         _searching = searching;
+        _loaded = loaded;
     }
 
     /// <summary>The handlers the factory registered, each to be the system it made.</summary>
@@ -87,6 +92,9 @@ public sealed class SystemSetup
 
     /// <summary>The maps the factory made: the sim's to free, or the factory's failure's.</summary>
     internal IReadOnlyList<Map> Maps => _maps;
+
+    /// <summary>The tables the factory declared (decision 449), in the order declared.</summary>
+    internal IReadOnlyList<SimTable> Tables => _tables;
 
     /// <summary>The path searches the factory made, if it did: the sim's to stop, or the factory's failure's.</summary>
     internal PathSearches? Searches { get; private set; }
@@ -262,6 +270,68 @@ public sealed class SystemSetup
         }
         return Searches = new PathSearches(_pathWorkers);
     }
+
+    /// <summary>
+    /// Declares a table the system saves (decision 449): its rows of <typeparamref name="T"/>, a struct marked
+    /// <see cref="SavedTableAttribute"/>, which a capture asks <paramref name="table"/> for, and a load gives back
+    /// before the system is made (<see cref="Loaded{T}"/>). A map's grid of terrains, the map objects placed on it:
+    /// state that isn't entities. Each row type is one system's.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="table"/> is null.</exception>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't marked [SavedTable] in an assembly the game registers, the system declared it already, or setup has ended.</exception>
+    public void Table<T>(ISavedTable<T> table)
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        Open();
+        var layout = TableLayout<T>();
+        foreach (var declared in _tables)
+        {
+            if (ReferenceEquals(declared.Layout, layout))
+                throw new InvalidOperationException($"{typeof(T).Name}'s table is declared already: once a sim.");
+        }
+        _tables.Add(new SimTable<T>(layout, _system, table));
+    }
+
+    /// <summary>
+    /// The table of <typeparamref name="T"/> rows the save being loaded holds (decision 449), as this build lays them
+    /// out and this data numbers its entries: null on a new sim, and for a save that holds none, one of an earlier
+    /// format say, which the system then makes as a new sim would. A <c>Ref</c> whose key is gone from the data is
+    /// none, which a <c>SaveCheck.Dev</c> load alone gives: the system says what it becomes.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't marked [SavedTable] in an assembly the game registers, or setup has ended.</exception>
+    public LoadedTable<T>? Loaded<T>()
+        where T : unmanaged
+    {
+        Open();
+        var layout = TableLayout<T>();
+        return _loaded is not null && _loaded.TryGetValue(layout.Name, out var rows) ? rows.As<T>() : null;
+    }
+
+    /// <summary>
+    /// Refuses the save being loaded (decision 449), for what breaks the system's rules in what it was handed, a table
+    /// that can't be its map say: the load gives <see cref="SaveRefusal.SystemRefused"/>, its
+    /// <see cref="SimLoad.Subject"/> the system and its <see cref="SimLoad.Field"/> <paramref name="reason"/>, a key
+    /// the game's for its presenter to translate, never a sentence. Never returns.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="reason"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The sim isn't being loaded, or setup has ended.</exception>
+    [DoesNotReturn]
+    public void RefuseLoad(string reason)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(reason);
+        Open();
+        if (_loaded is null)
+            throw new InvalidOperationException("Only a load's setup refuses a save: a new sim has none.");
+        throw new LoadRefusedException($"{_system} refused the save: {reason}.") { System = _system, Reason = reason };
+    }
+
+    private SavedLayout TableLayout<T>()
+        where T : unmanaged =>
+        _world.SavedTableOf(typeof(T))
+        ?? throw new InvalidOperationException(
+            $"{typeof(T).Name} is no saved table's row: mark it [SavedTable], in an assembly whose LoumComponents the game registers."
+        );
 
     /// <summary>
     /// What raises a declared event (decision 342), <typeparamref name="T"/> marked

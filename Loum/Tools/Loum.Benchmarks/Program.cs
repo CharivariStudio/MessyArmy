@@ -75,5 +75,12 @@ if (args is ["edits", var editsSearch, var editsSide])
         Console.Out
     );
 }
+if (args is ["grid-save", var gridSide])
+{
+    return Loum.Benchmarks.GridSave.Run(
+        int.Parse(gridSide, System.Globalization.CultureInfo.InvariantCulture),
+        Console.Out
+    );
+}
 BenchmarkSwitcher.FromAssembly(typeof(Loum.Benchmarks.Units).Assembly).Run(args);
 return 0;

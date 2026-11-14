@@ -19,10 +19,9 @@ namespace Loum.Core;
 /// flight is therefore the asking system's to keep, in a component (the unit, where from, where to and the tick
 /// it's due), and a save holds it there: after a load the system asks again, or doesn't, and gets the same answers
 /// on the same ticks. An answer carries <see cref="MostTurns"/> turns at most, what a game pulls its route straight
-/// across (decision 420's note). Across an <see cref="Edit"/> that no longer holds, and the answers asked before
-/// one and due after it are state no component has: they're the map's as it was, which a load between the two,
-/// asking again of the map it has, wouldn't give (decision 432's note; for the step that saves the map, decision
-/// 438, to settle).
+/// across (decision 420's note). Across an <see cref="Edit"/> it holds too: an edit drops what was asked of the map
+/// before it and not yet delivered, and asks each again on the map as edited, due on the same tick (decision 450), so
+/// a load between the two, asking again of the map it has, the edited one, gives the same answers.
 /// </para>
 /// <para>
 /// The workers are threads of their own, not the pool Loum's passes split over (decision 183), so they search while
@@ -44,11 +43,12 @@ namespace Loum.Core;
 /// nothing to search sleeps.
 /// </para>
 /// <para>
-/// A map changes through <see cref="Edit"/> alone (decision 432), which takes its turn among the searches: every
-/// request asked before it is searched first, on the map as it was, and none begins until the edit is done. So what
-/// was asked before an edit is answered on the old map, whatever tick it's due on, and what's asked after on the
-/// new: an answer is still a pure function, of the map as it was when asked. In a dev build a sim can check each
-/// edit against a fresh build of the edited map, on a worker (decision 430, <c>Sim.CheckMapEdits</c>).
+/// A map changes through <see cref="Edit"/> alone (decision 432), which takes its turn among the searches: no search
+/// begins while it waits, and those a worker began end first. Then every request of the map not yet delivered is
+/// asked again, of the map as edited, due on the tick it was (decision 450): what's due after an edit is the edited
+/// map's answer, whenever it was asked, and an answer is still a pure function of the map as it is when it's due. In
+/// a dev build a sim can check each edit against a fresh build of the edited map, on a worker (decision 430,
+/// <c>Sim.CheckMapEdits</c>).
 /// </para>
 /// </remarks>
 public sealed partial class PathSearches : IDisposable
@@ -63,7 +63,8 @@ public sealed partial class PathSearches : IDisposable
 
     private const int Waiting = 0, // asked, no search begun
         Started = 1, // a thread is searching it
-        Done = 2;
+        Done = 2,
+        Parked = 3; // asked, no search begun, held from the workers while an edit waits (decision 450)
 
     // An answer's turns, inline: a request moves as one value.
     [InlineArray(MostTurns)]
@@ -128,6 +129,8 @@ public sealed partial class PathSearches : IDisposable
     private volatile bool _stopping;
     private volatile bool _hold; // a test's, see HoldWorkers
     private volatile bool _waited; // a delivery waits for the workers: a test's held workers go on
+    private Map? _editing; // decision 450: the map an edit is under way of, every request held meanwhile
+    private long _editNumber; // which edit is under way, so a scope ended or copied can't touch a later one
 
     /// <summary>
     /// Searches with <paramref name="workers"/> path workers: 0 to one less than a map has searches at once
@@ -174,8 +177,11 @@ public sealed partial class PathSearches : IDisposable
     /// <summary>How many edits were made so far: for tests and measures.</summary>
     internal long Edits { get; private set; }
 
-    /// <summary>How many requests an edit found asked and not yet searched, and searched itself, on the map as it was: for tests that check it does.</summary>
-    internal long SearchedBeforeEdits { get; private set; }
+    /// <summary>
+    /// How many requests an edit found asked of its map and not yet delivered, and asked again on the map as edited, due
+    /// on the tick they were (decision 450): for tests that check it does.
+    /// </summary>
+    internal long AskedAgain { get; private set; }
 
     /// <summary>
     /// A test's: from now on a worker holds the request it takes, unsearched, until a delivery waits for the workers,
@@ -210,6 +216,7 @@ public sealed partial class PathSearches : IDisposable
         if (!map.Holds(goal))
             throw new ArgumentOutOfRangeException(nameof(goal), goal, "The point is off the map.");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(due, _delivered);
+        ThrowIfEditing();
         using (Locked())
         {
             if (_count == _requests.Length)
@@ -233,15 +240,16 @@ public sealed partial class PathSearches : IDisposable
     }
 
     /// <summary>
-    /// Edits <paramref name="map"/>, in its turn among the searches (decision 432): the tiles of the rectangle
+    /// Edits <paramref name="map"/>, in its turn among the searches (decisions 432 and 450): the tiles of the rectangle
     /// <paramref name="width"/> by <paramref name="height"/> whose first tile is (<paramref name="left"/>,
     /// <paramref name="top"/>) are given <paramref name="costs"/>, a kind's rectangle after another's, each row by
-    /// row, what crossing each tile costs that kind, 0 for a tile it doesn't cross. Every request asked before is
-    /// searched first, on the map as it was: what a worker began is waited for, what none began this thread
-    /// searches now, whatever tick it's due on. So an answer never hangs on whether its search ran before the edit
-    /// or after (decision 415): asked before, it's the old map's; asked after, the new one's. On the sim's thread,
-    /// as a command runs or in the system's tick. Under the Mosaic the tables are rebuilt where the edit reaches,
-    /// to what a fresh build gives (decision 430); under JPSW each kind the edit changes gets a new grid.
+    /// row, what crossing each tile costs that kind, 0 for a tile it doesn't cross. No search begins while it waits,
+    /// and what a worker began is waited for; then every request of the map asked and not yet delivered is dropped and
+    /// asked again of the map as edited, due on the tick it was. So what's due after an edit is the edited map's
+    /// answer, whoever searched it and whenever (decision 415), and a load between the two, asking again of the map
+    /// it has, gives the same. On the sim's thread, as a command runs or in the system's tick. Under the Mosaic the
+    /// tables are rebuilt where the edit reaches, to what a fresh build gives (decision 430); under JPSW each kind the
+    /// edit changes gets a new grid.
     /// </summary>
     /// <param name="map">The map to edit, one the sim owns.</param>
     /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
@@ -250,9 +258,39 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
     public void Edit(Map map, int left, int top, int width, int height, ReadOnlySpan<byte> costs)
     {
+        using var editing = Editing(map);
+        editing.Edit(left, top, width, height, costs);
+    }
+
+    /// <summary>
+    /// Begins an edit of <paramref name="map"/> in several bands (decisions 432 and 450), what one large rectangle is
+    /// handed over in: no search begins from now until the scope is disposed, and what a worker began is waited for,
+    /// so none sees the map half edited; each <see cref="MapEditing.Edit"/> is a band, as <see cref="Edit"/> is; once
+    /// disposed, every request of the map asked and not yet delivered is asked again of the map as edited, once,
+    /// whatever the bands. Nothing is asked or delivered meanwhile. On the sim's thread.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">An edit is under way already.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public MapEditing Editing(Map map)
+    {
         ArgumentNullException.ThrowIfNull(map);
         ObjectDisposedException.ThrowIf(_stopping, this);
-        Drain();
+        if (_editing is not null)
+            throw new InvalidOperationException("An edit of a map is under way: end it before another begins.");
+        Settle();
+        _editing = map;
+        return new MapEditing(this, map, ++_editNumber);
+    }
+
+    /// <summary>A band of the edit <paramref name="number"/> of <paramref name="map"/>, under way (<see cref="MapEditing.Edit"/>).</summary>
+    /// <exception cref="InvalidOperationException">That edit has ended.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal void EditBand(Map map, long number, int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    {
+        ObjectDisposedException.ThrowIf(_stopping, this);
+        if (number != _editNumber || !ReferenceEquals(_editing, map))
+            throw new InvalidOperationException("This edit of the map has ended: begin another.");
         map.Edit(left, top, width, height, costs);
         Edits++;
 #if LOUM_NAMES
@@ -260,18 +298,31 @@ public sealed partial class PathSearches : IDisposable
 #endif
     }
 
-    // Every request asked so far searched, on the maps as they are: by this thread what no worker began, whatever
-    // tick it's due on, and what a worker began waited for, as a delivery waits. After it no thread is in a search,
-    // and none begins one before this thread asks again: a worker only takes what's waiting. What a search throws
-    // is kept with its request, for the tick it's due, as always.
-    private void Drain()
+    /// <summary>
+    /// Ends the edit <paramref name="number"/> of <paramref name="map"/>: its map's requests asked again, once. A band
+    /// refused changed nothing of its own. Nothing for an edit ended already, or once the sim is disposed.
+    /// </summary>
+    internal void EndEdit(Map map, long number)
     {
-        while (Take(long.MaxValue, out var mine))
+        if (number != _editNumber || !ReferenceEquals(_editing, map))
+            return; // ended already
+        _editing = null;
+        if (_stopping)
+            return; // the workers are gone, and the requests with the sim
+        AskAgain(map);
+    }
+
+    // No search begun from now until AskAgain: every request waiting is held from the workers, and what a worker began
+    // is waited for, as a delivery waits. After it no thread is in a search, and none takes one.
+    private void Settle()
+    {
+        using (Locked())
         {
-            Search(ref mine);
-            SearchedBeforeEdits++;
-            using (Locked())
-                Keep(mine);
+            for (var i = _next; i < _count; i++)
+            {
+                if (_requests[i].State == Waiting)
+                    _requests[i].State = Parked;
+            }
         }
         var first = 0;
         if (!AnyStarted(long.MaxValue, ref first))
@@ -281,6 +332,37 @@ public sealed partial class PathSearches : IDisposable
         while (AnyStarted(long.MaxValue, ref first))
             spinner.SpinOnce(sleep1Threshold: -1);
         _waited = false;
+    }
+
+    // Decision 450: every request of `map` not yet delivered, searched or not, waits again for a search of the map as it
+    // now is, due on the tick it was; the other maps' held ones wait again as they were. The workers wake for them.
+    private void AskAgain(Map map)
+    {
+        var waiting = 0;
+        using (Locked())
+        {
+            for (var i = 0; i < _count; i++)
+            {
+                ref var request = ref _requests[i];
+                if (ReferenceEquals(request.Map, map) && request.State is Done or Parked)
+                {
+                    AskedAgain++;
+                    request.Next = default;
+                    request.Count = 0;
+                    request.Error = null;
+                    request.State = Parked;
+                }
+                if (request.State != Parked)
+                    continue;
+                request.State = Waiting;
+                waiting++;
+            }
+            _next = 0;
+        }
+        if (_threads.Length == 0 || waiting == 0)
+            return;
+        StartThreads();
+        _work.Release(waiting);
     }
 
     /// <summary>
@@ -301,6 +383,7 @@ public sealed partial class PathSearches : IDisposable
         ObjectDisposedException.ThrowIf(_stopping, this);
         var now = tick.Number;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(now, _delivered, nameof(tick));
+        ThrowIfEditing();
         _delivered = now;
         _dueCount = 0;
 #if LOUM_NAMES
@@ -353,6 +436,7 @@ public sealed partial class PathSearches : IDisposable
     public int Answer(SimId unit, Map map, int kind, MapPoint from, MapPoint goal, Span<MapPoint> turns)
     {
         ArgumentNullException.ThrowIfNull(map);
+        ThrowIfEditing();
         var due = _due.AsSpan(0, _dueCount);
         int low = 0,
             high = due.Length - 1;
@@ -437,6 +521,16 @@ public sealed partial class PathSearches : IDisposable
     }
 
     private Held Locked() => new(ref _gate);
+
+    private void ThrowIfEditing()
+    {
+        if (_editing is not null)
+        {
+            throw new InvalidOperationException(
+                "An edit of a map is under way: nothing is asked or delivered until it ends."
+            );
+        }
+    }
 
     // Every worker's thread, made and started the first time a system asks.
     private void StartThreads()
@@ -594,4 +688,37 @@ public sealed partial class PathSearches : IDisposable
         _count = kept;
         _next = next < 0 ? kept : next;
     }
+}
+
+/// <summary>
+/// An edit of a map under way (<see cref="PathSearches.Editing"/>), in bands: no search runs until it's disposed, which
+/// asks again, once, every request of the map not yet delivered (decision 450).
+/// </summary>
+public readonly ref struct MapEditing
+{
+    private readonly PathSearches? _searches; // null for `default`, which edits nothing
+    private readonly Map _map;
+    private readonly long _number;
+
+    internal MapEditing(PathSearches searches, Map map, long number)
+    {
+        _searches = searches;
+        _map = map;
+        _number = number;
+    }
+
+    /// <summary>A band of the edit, as <see cref="PathSearches.Edit"/> takes it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
+    /// <exception cref="InvalidOperationException">The edit has ended, or this is no edit's, a <c>default</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    {
+        if (_searches is null)
+            throw new InvalidOperationException("No edit: begin one with PathSearches.Editing.");
+        _searches.EditBand(_map, _number, left, top, width, height, costs);
+    }
+
+    /// <summary>Ends the edit: what was asked of the map is asked again of it as edited. Once; a copy ended does nothing.</summary>
+    public void Dispose() => _searches?.EndEdit(_map, _number);
 }

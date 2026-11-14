@@ -16,6 +16,7 @@ public sealed class MessyObjects
     private readonly string[] _keys;
     private readonly Shapes?[] _shapes;
     private readonly Footprint?[] _rest; // each one's footprint standing at a tile's centre
+    private readonly Ref<MapObjectEntry>[] _refs; // each one as a save names it (decision 449); none for a test's own
 
     /// <summary>
     /// Map objects with their shapes, by place, a tile cut into <paramref name="subTiles"/> a side: a test's exact
@@ -28,6 +29,7 @@ public sealed class MessyObjects
         SubTiles = subTiles;
         _keys = [.. objects.AsValueEnumerable().Select(static o => o.Key)];
         _shapes = [.. objects.AsValueEnumerable().Select(static o => o.Shapes)];
+        _refs = new Ref<MapObjectEntry>[_keys.Length];
         _rest = new Footprint?[_shapes.Length];
         for (var i = 0; i < _shapes.Length; i++)
             _rest[i] = _shapes[i] is { } shapes ? Footprints.Of(subTiles, shapes, Footprints.TileCentre) : null;
@@ -54,11 +56,23 @@ public sealed class MessyObjects
                     : null;
             objects[i] = (data.Key(ids[i]), shapes);
         }
-        return new MessyObjects((int)subTiles, objects);
+        var made = new MessyObjects((int)subTiles, objects);
+        for (var i = 0; i < ids.Length; i++)
+            made._refs[i] = ids[i].AsRef;
+        return made;
     }
 
     /// <summary>The sub-tiles a side a tile is cut into where a footprint stands (decision 445).</summary>
     public int SubTiles { get; }
+
+    /// <summary>The map object at place <paramref name="place"/> as a value points at it: what a save writes a placed one by (decision 449).</summary>
+    internal Ref<MapObjectEntry> RefOf(int place) => _refs[place];
+
+    /// <summary>The place of the map object a value points at; -1 when it points at nothing, or the objects are a test's own.</summary>
+    internal int Place(Ref<MapObjectEntry> mapObject) => mapObject.IsNone ? -1 : Array.IndexOf(_refs, mapObject);
+
+    /// <summary>True when the map objects are the data's, each a <c>Ref</c> a save can write, or there are none: not a test's own table.</summary>
+    internal bool FromData => _refs.Length == 0 || !_refs[0].IsNone;
 
     /// <summary>
     /// Whether the map's generator places the map object named <paramref name="element"/> (<c>map_objects.tree</c>, as

@@ -9,19 +9,16 @@ namespace Messy.Game;
 /// alone (decision 432). Tile <c>(x, y)</c> is Godot's <c>TileMapLayer</c> cell <c>(x, y)</c>, and a point in
 /// milli-tiles is on tile <c>(x / 1000, y / 1000)</c> ("Space and the map"). A presenter reads it from what
 /// <see cref="MessySystems.Add(Loum.Core.Sim, Loum.Authoring.GameData)"/> returns, the same map the sim walks on,
-/// and draws its tiles again when <see cref="Edits"/> says some changed. No save holds it yet: it comes again from
-/// the seed, so until a save holds the grid (decision 438, its own step) a save taken after an edit doesn't load
-/// back as it was. On the same build and data a load is refused under the Mosaic when the edit changed what a tile
-/// costs a kind in use, the tables' hash not the unedited map's (decision 428), a dev load saying so and carrying
-/// on; but an edit between two terrains no kind crosses, water to rock, leaves the hash as it was, and such a save
-/// loads onto the unedited map with no word, as every save does under JPSW, which hashes nothing, and a save of
-/// another build or other data, loaded by name with no hash compared.
+/// and draws its tiles again when <see cref="Edits"/> says some changed. A save holds it (decision 449,
+/// <see cref="MessyMapSave"/>): every tile's terrain by key, so a load, a hot reload and a change of the generator
+/// keep what was edited in play, and the Mosaic's tables hash (decision 428) is checked against tables built from the
+/// saved grid. A save of format 4, from before, holds none: its map comes from its seed, without its edits.
 /// </summary>
 /// <remarks>
 /// The map objects placed on it, trunks and boulders, each standing anywhere to the milli-tile, block the sub-tiles
 /// their shapes cover where they stand (decisions 437 and 444), a tile cut into <see cref="SubTiles"/> a side (decision
-/// 445); until m5b a tile with a mask is crossed by nothing, whole, and no save holds them either (decision 438's step,
-/// #142): they come again from the seed.
+/// 445); until m5b a tile with a mask is crossed by nothing, whole. A save holds where each stands and which it is, by
+/// key (decision 449); what it blocks is made again at load from the loaded data's shapes.
 /// </remarks>
 public sealed class MessyMap
 {

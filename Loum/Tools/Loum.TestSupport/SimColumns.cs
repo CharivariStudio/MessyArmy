@@ -90,13 +90,13 @@ public sealed class SimColumns
 
     /// <summary>
     /// How many edits the sim's path searches made of its maps so far, and how many requests those edits found asked
-    /// and not yet searched, and searched themselves on the map as it was (decision 432): a game's test sees an edit
-    /// take its turn among the searches.
+    /// and not yet delivered, and asked again on the map as edited (decision 450): a game's test sees an edit take its
+    /// turn among the searches.
     /// </summary>
-    public static (long Edits, long SearchedBefore) MapEdits(Sim sim)
+    public static (long Edits, long AskedAgain) MapEdits(Sim sim)
     {
         ArgumentNullException.ThrowIfNull(sim);
-        return sim.Searches is { } searches ? (searches.Edits, searches.SearchedBeforeEdits) : (0, 0);
+        return sim.Searches is { } searches ? (searches.Edits, searches.AskedAgain) : (0, 0);
     }
 
 #if LOUM_NAMES

@@ -221,12 +221,12 @@ public sealed class MovementEditTests
     }
 
     [Fact]
-    public void A_way_on_asked_before_an_edit_that_closes_its_first_leg_is_asked_again_where_the_unit_stands()
+    public void A_way_on_asked_before_an_edit_is_asked_again_of_the_map_as_edited_and_comes_on_its_tick()
     {
-        // Decision 432: an order's way on is asked the tick it runs and comes the delay later; a wall is put right
-        // in front of the unit on the tick between. The answer is the map's as it was, straight through the wall:
-        // it leads nowhere from where the unit stands, so it asks again there, of the map as it is, and sets off
-        // the delay after that, round the wall. Never onto the rock, and every answer it took one it asked.
+        // Decision 450, amending 432: an order's way on is asked the tick it runs and comes the delay later; a wall is
+        // put right in front of the unit on the tick between. The edit asks the way on again, of the map as edited,
+        // due on the same tick: the answer leads round the wall, and the unit sets off on that tick, never asking
+        // again from where it stands. Never onto the rock, and every answer it took one it asked.
         using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
         var look = MovementTests.Look.On(sim);
         var (unit, origin, x, y) = First(look);
@@ -236,16 +236,15 @@ public sealed class MovementEditTests
         sim.Step(); // tick 1: the order, its way on due on tick 1 + Delay
         Assert.Equal(Walking.Standing(origin) with { Goal = goal, Due = 1 + Delay }, look.Units()[0].Walk);
         sim.Send(0, Rock(x + 1, y - 2, 1, 5));
-        MovementTests.Steps(sim, Delay); // the edit, then the tick the old map's answer is taken on
+        MovementTests.Steps(sim, Delay); // the edit, then the tick its answer, asked again, is taken on
 
         Assert.Equal((long)(1 + Delay), sim.Tick);
-        Assert.Equal(
-            (origin, Walking.Standing(origin) with { Goal = goal, Due = 1 + (2 * Delay) }),
-            (look.Units()[0].At, look.Units()[0].Walk)
-        );
+        Assert.NotEqual(origin, look.Units()[0].At); // set off on the answer's tick
+        Assert.NotEqual(Walking.Standing(origin) with { Goal = goal, Due = 1 + (2 * Delay) }, look.Units()[0].Walk);
+        Assert.Equal(1L, SimColumns.MapEdits(sim).AskedAgain);
         var arrived = UntilThere(sim, look, map, goal);
         // Round the wall's end, three tiles up or down and back: longer than the eight tiles straight there.
-        Assert.True(arrived > Delay + (8 * 8), $"Arrived {arrived} ticks after asking again.");
+        Assert.True(arrived >= 8 * 8, $"Arrived {arrived} ticks after setting off.");
         Assert.Empty(look.Rejected);
         Assert.Equal(0L, SimColumns.UnaskedAnswers(sim));
     }
@@ -681,9 +680,9 @@ public sealed class MovementEditTests
     {
         // Decisions 415 and 432. Seed 1's generated map, every unit sent to a corner, a waypoint asked at nearly
         // every tile; walls put across the map's middle on ticks 12, 13 and 40, and pulled down on tick 70, while
-        // ways on are in flight. Whoever searches and whenever it ends, each tick leaves the same sim: an answer
-        // asked before an edit is the old map's and one asked after the new one's, on the sim's thread alone, on
-        // path workers, and on workers that hold what they take until someone waits for it.
+        // ways on are in flight. Whoever searches and whenever it ends, each tick leaves the same sim: an answer due
+        // after an edit is the edited map's, asked again by the edit when it was asked before (decision 450), on the
+        // sim's thread alone, on path workers, and on workers that hold what they take until someone waits for it.
         Sim Edited(int threads, int workers = -1)
         {
             var sim = MovementTests.New(threads: threads, workers: workers, search: search);
@@ -728,8 +727,8 @@ public sealed class MovementEditTests
             Assert.Equal(4L, SimColumns.MapEdits(sim).Edits);
             Assert.Equal(0L, SimColumns.UnaskedAnswers(sim));
         }
-        // Ways on were in flight at the edits: with no worker, every one of them searched by the edit itself.
-        Assert.True(SimColumns.MapEdits(one).SearchedBefore > 0, "No way on was in flight at an edit.");
+        // Ways on were in flight at the edits, each asked again of the edited map (decision 450).
+        Assert.True(SimColumns.MapEdits(one).AskedAgain > 0, "No way on was in flight at an edit.");
         Assert.True(SimColumns.PathSearches(late).ByWorkers > 0, "No search by the held workers.");
         Assert.NotEqual(positions, MovementTests.Look.On(unedited).Units()); // and the edits did change the walks
     }

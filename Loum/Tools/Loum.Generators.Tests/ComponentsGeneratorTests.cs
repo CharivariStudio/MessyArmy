@@ -229,6 +229,24 @@ public class ComponentsGeneratorTests
         Assert.Empty(problems);
     }
 
+    // Decision 449: a table's row lists its fields as a component's, numbers and Refs one after another.
+    private const string TableRows = """
+        using Loum.Authoring;
+        using Loum.Ecs;
+        namespace Game.Rules;
+        [SectionData("places")] public partial struct PlaceEntry { [Count] public long Size; }
+        public struct Point { public int X; public int Y; }
+        [SavedTable] public record struct Tile(Ref<PlaceEntry> Place);
+        [SavedTable(Version = 2)] public record struct Standing(Point At, Ref<PlaceEntry> Place);
+        [SavedTable] public struct Holding { public Entity Who; }
+        [SavedTable] public struct Gapped { public byte A; public int B; }
+        [SavedTable] public struct Trailing { public int A; public byte B; }
+        """;
+
+    [Fact]
+    public Task Each_saved_table_row_lists_its_fields_and_one_with_an_entity_or_a_gap_is_an_error() =>
+        Verify(Generate.Run(new ComponentsGenerator(), TableRows));
+
     [Fact]
     public Task What_a_save_cant_describe_is_an_error_on_its_struct_and_it_is_left_out() =>
         Verify(

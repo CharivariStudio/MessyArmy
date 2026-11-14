@@ -58,17 +58,17 @@ public sealed class PathSearchesTests
     [InlineData(Search.Jpsw, 0, false)]
     [InlineData(Search.Jpsw, 3, false)]
     [InlineData(Search.Jpsw, 3, true)]
-    public void What_was_asked_before_an_edit_is_answered_on_the_map_as_it_was_and_what_is_asked_after_on_the_map_as_it_is(
+    public void What_was_asked_before_an_edit_and_is_due_after_it_is_asked_again_and_answered_on_the_map_as_edited(
         Search search,
         int workers,
         bool held
     )
     {
-        // Decision 432. A hundred requests due on tick 3 and a hundred due on tick 4 are asked on tick 1; on tick 2
-        // a strip across the map is shut, and a hundred more are asked, due on tick 4 too. Whoever searches, and
-        // whenever: those asked before the edit are answered as the map open answers, though the edit came before
-        // their tick, and before any search of them when the workers hold them; those asked after, as the map
-        // walled does. Many of the routes cross the strip, so the two maps' answers differ.
+        // Decision 450, amending 432. A hundred requests due on tick 3 and a hundred due on tick 4 are asked on tick 1;
+        // on tick 2 a strip across the map is shut, and a hundred more are asked, due on tick 4 too. Whoever searches,
+        // and whenever: every one is answered as the map walled answers, those asked before the edit too, though a
+        // worker may have searched them on the map open; when the workers hold what they took, the edit waits for
+        // them, then asks it again. Many of the routes cross the strip, so the two maps' answers differ.
         const int Top = 16;
         var walled = (byte[])Map.Costs.Clone();
         walled.AsSpan(Top * Map.Width, Map.Width - 4).Clear();
@@ -93,25 +93,71 @@ public sealed class PathSearchesTests
         searches.Deliver(new Tick(3));
         for (var i = 0; i < 100; i++)
         {
-            Assert.True(AnswersAs(searches, map, open, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it was.");
-            parted += AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]) ? 0 : 1;
+            Assert.True(AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as edited.");
+            parted += AnswersAs(searches, map, open, i + 1, Map.Pairs[i]) ? 0 : 1;
         }
         searches.Deliver(new Tick(4));
-        for (var i = 100; i < 200; i++)
-            Assert.True(AnswersAs(searches, map, open, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it was.");
-        for (var i = 200; i < 300; i++)
-            Assert.True(AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as it is.");
+        for (var i = 100; i < 300; i++)
+            Assert.True(AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as edited.");
 
         Assert.True(parted > 10, $"The strip changed {parted} of a hundred answers."); // the two maps do differ
         Assert.Equal((1L, 0L, 0L), (searches.Edits, searches.UnaskedAnswers, searches.Failed));
-        // None was left for after the edit: the workers' and this thread's are the two hundred asked before it,
-        // every one of them this thread's when there's no worker.
-        if (workers == 0)
-            Assert.Equal(200L, searches.SearchedBeforeEdits);
-        else
-            Assert.True(searches.SearchedBeforeEdits + searches.SearchedByWorkers >= 200);
+        Assert.Equal(200L, searches.AskedAgain); // the two hundred asked before it, searched or not
         if (held)
             Assert.True(searches.SearchedByWorkers > 0, "The edit didn't wait for the worker that held a request.");
+    }
+
+    [Fact]
+    public void An_edit_in_bands_holds_every_search_until_its_last_band_and_asks_each_request_again_once()
+    {
+        // Decision 450, a large rectangle handed over in bands: no worker searches the map half edited, and what was
+        // asked before is asked again once, of the map as edited whole.
+        const int Top = 16;
+        var walled = (byte[])Map.Costs.Clone();
+        walled.AsSpan(Top * Map.Width, Map.Width - 4).Clear();
+        walled.AsSpan((Top + 1) * Map.Width, Map.Width - 4).Clear();
+        using var shut = Under(Search.Mosaic, walled);
+        using var map = Under(Search.Mosaic, Map.Costs, 4);
+        using var searches = new PathSearches(3);
+        searches.Deliver(new Tick(1));
+        for (var i = 0; i < 50; i++)
+            searches.Ask(3, new SimId(i + 1), map, Map.Pairs[i].From, Map.Pairs[i].Goal);
+
+        using (var editing = searches.Editing(map))
+        {
+            var searched = searches.SearchedByWorkers;
+            editing.Edit(0, Top, Map.Width - 4, 1, new byte[Map.Width - 4]);
+            Thread.Sleep(50); // time for a worker to take one, were any free to
+            Assert.Equal((0, searched), (searches.Searching, searches.SearchedByWorkers));
+            Assert.Throws<InvalidOperationException>(() => searches.Deliver(new Tick(2)));
+            editing.Edit(0, Top + 1, Map.Width - 4, 1, new byte[Map.Width - 4]);
+        }
+
+        Assert.Equal((2L, 50L), (searches.Edits, searches.AskedAgain));
+        searches.Deliver(new Tick(2));
+        searches.Deliver(new Tick(3));
+        for (var i = 0; i < 50; i++)
+            Assert.True(AnswersAs(searches, map, shut, i + 1, Map.Pairs[i]), $"Pair {i}: not the map's as edited.");
+    }
+
+    [Fact]
+    public void An_edit_asks_again_only_what_was_asked_of_its_own_map()
+    {
+        // Decision 450: the other map's answers stand, searched once, never dropped.
+        using var map = Under(Search.Mosaic, Map.Costs, 1);
+        using var other = Under(Search.Mosaic, Map.Costs, 1);
+        using var searches = new PathSearches(0);
+        searches.Deliver(new Tick(1));
+        for (var i = 0; i < 10; i++)
+        {
+            searches.Ask(3, new SimId(i + 1), map, Map.Pairs[i].From, Map.Pairs[i].Goal);
+            searches.Ask(3, new SimId(i + 101), other, Map.Pairs[i].From, Map.Pairs[i].Goal);
+        }
+        searches.Edit(map, 0, 16, Map.Width - 4, 1, new byte[Map.Width - 4]);
+        Assert.Equal(10L, searches.AskedAgain);
+        searches.Deliver(new Tick(2));
+        searches.Deliver(new Tick(3));
+        Assert.Equal(20, searches.Delivered().Length);
     }
 
 #if LOUM_NAMES

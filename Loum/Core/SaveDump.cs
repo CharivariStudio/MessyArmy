@@ -90,7 +90,7 @@ internal static class SaveDump
             if (refusal is not null)
                 return refusal;
             Groups();
-            return Columns() ?? Events();
+            return Columns() ?? Events() ?? Tables();
         }
 
         private void Stamp()
@@ -284,6 +284,50 @@ internal static class SaveDump
                 var refusal = Blocks(kind.Blocks, layout, Numbers(kind.First, kind.Rows).GetEnumerator());
                 if (refusal is not null)
                     return refusal;
+            }
+            return null;
+        }
+
+        // Decision 449: each table a line of its rows at a time, a grid's row by row; a row of one field by its value
+        // alone, so a grid reads as one, a row of more as an event's does.
+        private SaveRefusal? Tables()
+        {
+            foreach (var table in _h.Tables)
+            {
+                var layout = table.Layout;
+                Line($"table {layout.Name}: {table.Rows} rows, {table.Width} a line, hash {table.Hash:x16}");
+                if (layout.Fields.Count != 1)
+                {
+                    var refusal = Blocks(table.Blocks, layout, Numbers(0, table.Rows).GetEnumerator());
+                    if (refusal is not null)
+                        return refusal;
+                    continue;
+                }
+                var field = layout.Fields[0];
+                var line = 0L;
+                var column = 0;
+                foreach (var block in table.Blocks)
+                {
+                    if (_file.ReadBlock(block, out var rows) is { } refusal)
+                        return refusal;
+                    for (var at = 0; at < rows.Length; at += layout.Size)
+                    {
+                        if (column == 0)
+                        {
+                            _out.Write("  ");
+                            _out.Write(line.ToString(CultureInfo.InvariantCulture));
+                            _out.Write(':');
+                        }
+                        _out.Write(' ');
+                        _out.Write(Value(field, rows.AsSpan(at, layout.Size), -1));
+                        if (++column == table.Width)
+                        {
+                            _out.WriteLine();
+                            column = 0;
+                            line++;
+                        }
+                    }
+                }
             }
             return null;
         }
@@ -572,6 +616,14 @@ public static class SaveCommand
         output.WriteLine(FormattableString.Invariant($"checksum {info.Checksum:x16}"));
         output.WriteLine(FormattableString.Invariant($"length {info.Length}"));
         output.WriteLine($"map tables {MapTables(info.MapTables)}");
+        foreach (var table in info.Tables) // decision 449: a map's grid by its side and a hash, from the header
+        {
+            var shape =
+                table.Width == 1
+                    ? FormattableString.Invariant($"{table.Rows} rows")
+                    : FormattableString.Invariant($"{table.Width} x {table.Rows / table.Width}");
+            output.WriteLine(FormattableString.Invariant($"table {table.Name}: {shape}, hash {table.Hash:x16}"));
+        }
         if (!info.LoadChecked)
             return 0;
         // Decision 383: what a load checks before it spawns a unit; the rest needs the game's systems and the units.

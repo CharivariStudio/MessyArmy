@@ -133,6 +133,12 @@ public sealed class MessyTerrains
     /// </summary>
     internal int Place(Ref<TerrainEntry> terrain) => terrain.IsNone ? -1 : Array.IndexOf(_refs, terrain);
 
+    /// <summary>The terrain at place <paramref name="terrain"/> as a value points at it (decision 394): what a save writes a tile as (decision 449).</summary>
+    internal Ref<TerrainEntry> RefOf(int terrain) => _refs[terrain];
+
+    /// <summary>True when the terrains are the data's, each a <c>Ref</c> a save can write: not a test's own table.</summary>
+    internal bool FromData => _refs.Length > 0 && !_refs[0].IsNone;
+
     /// <summary>The place of the kind of movement named <paramref name="moves"/>; -1 when no terrain lists it.</summary>
     public int Kind(string moves) => Array.IndexOf(_moves, moves);
 

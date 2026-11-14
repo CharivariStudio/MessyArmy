@@ -5609,7 +5609,8 @@ back into C# everywhere.
   it again, the same map from the save's seed with no unit to place yet, then writes the save over it. It does
   nothing in a tick. `MessySystems.Add(sim, data)` adds it and the walk and returns the `MessyMap` a presenter reads
   (`Size`, `Tiles` row by row, `At(x, y)`); a test gives an exact grid through `MessySystems.Add(sim, map)`, internal.
-  No save holds the terrain (#85).
+  No save holds the terrain (#85); corrected by decision 449 (#142): a save holds the grid, and a load makes the map from
+  it, a save of format 4 from the seed as above.
   Built in m3a (#109, decision 425): a tile holds its terrain's place in the data's `terrains:`, a byte, so at most
   256 terrains, and `MessyMap.Terrains` (`MessyTerrains`) gives each place its key and what crossing it costs each kind
   of movement; m1's `enum Terrain` is gone. The generator's shares are keyed by terrain key in its code
@@ -6316,6 +6317,10 @@ back into C# everywhere.
   checksum it gave before. `save info` and `save dump` print them, `map tables 0123456789abcdef`, `none` with no
   map. The hierarchy is built on the sim's thread when the walk's system is made, one thread: the parallel build
   comes with decision 430's.
+  Built in #142 (decision 449): the tables are built from the saved grid, read before the systems are set up, so the
+  hash compares what the save's own map gives: an edit that changes no cost of a kind in use (water to rock), and any
+  edit under JPSW, which hashes nothing, now load onto the edited map, the grid being the save's. A load across a data
+  edit that gives other tables, a cost or a footprint changed, says so, `LoadChange.New`, never refusing.
 - **The m5 kernel is one map handle holding a hierarchy per kind of movement** (decided 2026-11-12, decision 429;
   #129). `loum_map`, made from the map's width and height, its kinds, a cost a tile per kind, the footprints, and
   how many searches run at once, which reserves every search's state and per-piece grid state so a search allocates
@@ -6518,8 +6523,9 @@ back into C# everywhere.
   decision counted 50 to 100 µs: it grows with the portals as said, 22 ns each, most of it each portal's two
   pieces read through their storage tiles' tables, and is left as it is. Under JPSW an edit is the grid made
   anew: 6 ms on 512², 0.11 s on 2048².
-  Not done: no save holds the map until decision 438's step, so a save taken after an edit doesn't load back as
-  it was. Checked with saves of the generated map, an edit at tick 20, saved at tick 40, on the same build and
+  Done in #142 (decisions 449 and 450, their notes below): a save holds the map, so a save taken after an edit
+  loads back as it was; what follows is how it went before. Not done then: no save held the map, so a save taken
+  after an edit didn't load back as it was. Checked with saves of the generated map, an edit at tick 20, saved at tick 40, on the same build and
   data, each loaded by `run --load` and by `run --load --dev`, under the search it was saved under: under the
   Mosaic, an edit that changed what a tile costs a kind in use (grass to rock) is refused, `MapTablesMismatch`,
   the tables' hash not the unedited map's, and a `--dev` load says so and carries on, on the unedited map; but an
@@ -6603,8 +6609,8 @@ back into C# everywhere.
   the Mosaic are built from, in the walk's pace and lines, and where units start, are placed and are sent; a map
   without masks walks exactly as before, a test folding every unit's walk on such a map checking it against the
   build before m4. An order whose point is on a masked tile, on a blocked sub-tile or beside it, goes to the
-  nearest tile crossed, as on rock (decision 440). No save holds the masks: they come again from the seed with the terrain, until decision
-  438's step (#142). A save taken before m4 is another build's, so it loads by name, under either search, plain or
+  nearest tile crossed, as on rock (decision 440). No save held the masks: they came again from the seed with the terrain, until decision
+  438's step (#142, decision 449), since which a save holds where each object stands and the masks are made again. A save taken before m4 is another build's, so it loads by name, under either search, plain or
   `--dev`, onto the seed's map as m4 makes it, trees and boulders included, with the notes of the names it doesn't
   hold and no warning of the map: a unit then standing on a masked tile is moved by the load's repair to the
   nearest tile it crosses. The presenter draws each placed object from its scene by its key (`ObjectsView`, `Art/Objects/`), a
@@ -6690,6 +6696,7 @@ back into C# everywhere.
   (a save after an edit refused under the Mosaic by its hash and loaded wrong, silently, under JPSW). Its own
   step after m5c, where the terrain lives as sim state being its plan's first question; m5c ships before it with
   that gap said in its PR: until this step lands, a save taken after an edit doesn't load right.
+  Built in #142, as decisions 449 and 450 say (their notes).
 - **A footprint's shapes are joined: a sub-tile is blocked when any one of them covers its centre** (decided
   2026-11-12, decision 439; it makes decision 437's rule exact, after the review of m4, #144). The function takes a
   list of shapes, each a list of rings: inside one shape the even-odd rule holds over its rings, so a ring inside
@@ -6837,7 +6844,8 @@ back into C# everywhere.
   holds each `PlacedObject` by its `Position`, masks what its shapes cover there (`MessyObjects.Footprint(place,
   at)`), joined with the others', cut at the map's edge. The presenter draws each object's scene at its point
   through `Isometric.MilliTilesToScreen`, Y-sorted by it, its placeholder on the sub-tiles it blocks there. No save
-  holds the positions yet: they come back from the seed until decision 438's step (#142).
+  holds the positions yet: they come back from the seed until decision 438's step (#142, which built it: decision
+  449's note).
 - **A tile's sub-tiles a side are the game's to set in its data; Messy's are five** (decided 2026-11-12, decision
   445; it amends decisions 426, 429 and 437, which fixed four). `map: { sub_tiles: 5 }`: where a footprint stands,
   a tile is cut into that many sub-tiles a side, the mask a tile holding as many bits squared, a sub-tile blocked
@@ -6984,6 +6992,36 @@ back into C# everywhere.
   format before the tables (4) loads onto the map its seed generates, a note for each table it lacks: a one-off
   that #142's plan asked for, made before decision 390's release step (decided 2026-11-14, #165 Q2), so the saves
   taken while developing keep loading; formats before 4 are refused as before.
+  Built in #142. A row is a struct marked `[SavedTable]` (`Loum.Ecs`), its fields numbers and `Ref<T>`s one after
+  another with no padding (LOUM1009 otherwise), listed by the generator as a component's and registered by
+  `ComponentRegistration.RegisterTable`. A system declares a table with `setup.Table<T>(ISavedTable<T>)`, which a
+  capture asks for its rows, its width (rows a line, a grid's side) and its count, and reads a load's back with
+  `setup.Loaded<T>()`, null on a new sim and for a save holding none; `setup.RefuseLoad(reason)` refuses the save,
+  `SaveRefusal.SystemRefused`, the system its `Subject` and the game's reason key its `Field`. Save format 5: after the
+  columns, each table by its row's name, its field list, rows, width, an XXH64 of its rows and its blocks, written
+  after the events' blocks; format 4, which holds none, is still read (`SaveFormat.Oldest`), its sim's systems making
+  their tables as a new sim does. `Sim.Load` reads the tables (`SaveLoader.Tables`) on a sim built from the data with
+  no system yet, matching fields by name and `Ref`s by key as for components, then adds the systems: a key gone is
+  `SaveRefusal.KeyRemoved` (its `Subject` the key, its `Field` the table), and on a dev load none, noted
+  `LoadItem.TableRows` with how many rows; a table no system saves is `LoadItem.Table` dropped, one the save lacks
+  new, both refused by a load of the same build and data as a forged file. The checksum covers each table's rows and
+  shape, adding nothing for a sim with none, so the test game's checked-in checksums are as they were and Messy's
+  runs' change once, on every build alike. `save info` prints each table, `table Messy::Game::TerrainTile: 64 x 64,
+  hash ...`, and with data checks it; `save dump` prints it a line of rows at a time, a grid's tiles by key. Messy:
+  the map's system saves `TerrainTile` (each tile's terrain) and `PlacedTile` (each map object's position in
+  milli-tiles and its key) for the data's map, never a test's exact grid (`MessyMapSave`); a load makes the map from
+  them, the masks from the loaded data's shapes, a terrain gone the data's first, place 0 (`dirt`: entries are in
+  ordinal order, decision 70), a map object gone dropped; a grid that isn't a square of its side or wider than
+  `map.size` may be (2,048), and an object off the map, are `MapRefusal`s. A data edit of `map.size` no longer changes a
+  loaded map: the save's is kept. Measured (`Loum.Benchmarks grid-save <side>`, Release, a sim of 1,000 units with a
+  grid drawn as the generator draws terrains, an int a tile): the save grows by 1.6 KB at 64², 86 KB at 512² and
+  1.38 MB at 2048² (33 KB without), saving in 1.6, 3.1 and 17.7 ms against 1.9 ms, loading in 7.4, 8.8 and 20.8 ms
+  against 8.0 ms, the median of seven each; a tile is 4 bytes before compression, 16 MB at 2048², where the
+  decision estimated a byte. Each table keeps a copy of its rows as large as they are for the sim's life, filled
+  again at each capture and checksum (Messy's grid, about 16 MB on 2048², beside the map's own byte a tile), so
+  neither allocates them anew. A banded edit (`PathSearches.Editing`) holds every search from before its first
+  band to after its last, and asks each request again once. A table's rows are checked against their hash at
+  load, and a `Ref` of none in one refuses a load of the same build and data.
 - **An edit of the map drops every route asked before it and asks it again on the edited map** (decided
   2026-11-14, decision 450; it amends decision 432's in-flight rule, from #142's worker). Decision 432 let a search
   asked before an edit finish on the old map. A save taken in the 2 ticks before its answer was due then loaded to a
@@ -6993,6 +7031,11 @@ back into C# everywhere.
   wall. The searches stay sequenced with the edit (decision 415), so no answer depends on thread timing. Chosen over
   saving those in-flight answers (a new saved component), re-asking them at load on the pre-edit map (the old grid
   saved too), and accepting that the two runs part within 2 ticks of an edit.
+  Built in #142: `PathSearches.Edit`, or the bands of `PathSearches.Editing` as one, holds every request waiting
+  from the workers, waits for those a worker began, edits, then has every request of the edited map not yet delivered asked again, due on its tick (`AskedAgain`
+  counts them); the other maps' are let go as they were. A walker whose way on was asked before an edit that walls
+  its first leg now goes round on the tick its answer was due, where it stood and asked again before. Tested: a save
+  taken on the tick after an edit with ways on in flight continues as the run never saved, at 1 and 4 threads.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

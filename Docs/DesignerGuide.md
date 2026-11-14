@@ -54,6 +54,11 @@ For now a throwaway generator gives each tile its terrain from the game's seed: 
 60 `grass`, 25 `dirt`, 8 `water` and 7 `rock`. Then, out of 100 tiles any unit can stand on, it puts
 a `tree` on 5 and a `boulder` on 1 (map objects, below), each standing anywhere on its tile, to the
 thousandth of a tile, drawn from the seed too (decision 444). The same seed always makes the same map.
+A save holds the map as it is, every tile's terrain and every map object where it stands (decision
+449): a save or a hot reload keeps what was changed in play, and `size` and the generator only shape
+a new game's map, never a saved one's. Removing a terrain a saved map still uses refuses that save
+for a player; a dev load (`--dev`, a hot reload) gives those tiles the first terrain by key instead
+and says how many.
 
 `sub_tiles` is how finely a tile is cut where a map object stands on it (decision 445): 2, 4, 5 or
 8 a side, so a sub-tile is a whole number of thousandths of a tile; anything else is an error.

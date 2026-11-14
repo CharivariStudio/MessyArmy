@@ -231,14 +231,29 @@ public sealed partial class Sim
         var kept = false;
         try
         {
-            addSystems(sim);
+            var builds = matching ? SimContent.BuildsOf(data) : null;
+            // Decision 449: the tables first, so the systems build what they hold once, from them.
+            if (sim.ReadTables(file, room, builds, check, out var tableNotes) is { } unread)
+                return unread;
+            try
+            {
+                addSystems(sim);
+            }
+            catch (LoadRefusedException refused)
+            {
+                return new SimLoad(SaveRefusal.SystemRefused, new SaveRefusalDetail(refused.System, refused.Reason));
+            }
+            finally
+            {
+                sim._loadedTables = null;
+            }
             if (sim.Tick != 0)
             {
                 throw new InvalidOperationException(
                     "AddSystems stepped the sim it was handed: it adds the game's systems only, and the load writes the save over them."
                 );
             }
-            var loaded = sim.LoadFrom(file, room, matching ? SimContent.BuildsOf(data) : null, check);
+            var loaded = sim.LoadFrom(file, room, builds, check, tableNotes);
             kept = loaded.Sim is not null;
             return loaded;
         }
@@ -343,11 +358,110 @@ public sealed partial class Sim
         return header.ContentHash == SimContent.ContentHashOf(data) ? null : SaveRefusal.OtherData;
     }
 
+    // Decision 449: the file's tables, read as this build and data have them, kept for the systems' setups; null, or the
+    // refusal. `notes` are what matching them said, for the load's report.
+    private SimLoad? ReadTables(
+        SaveFile file,
+        long memory,
+        IReadOnlyList<SaveBuild>? builds,
+        SaveCheck check,
+        out IReadOnlyList<LoadNote> notes
+    )
+    {
+        var loader = new SaveLoader(file, _world, _content, _events, _streams, DescribeSave(), _simState.Entity, memory)
+        {
+            Builds = builds,
+#if LOUM_NAMES
+            DropsTemplates = check == SaveCheck.Dev,
+#endif
+        };
+#if !LOUM_NAMES
+        _ = check; // a release build has no Dev: a key gone refuses
+#endif
+        SaveRefusal? refusal;
+        Dictionary<string, LoadedRows>? tables = null;
+        try
+        {
+            refusal = loader.Tables(out tables);
+        }
+        catch (OutOfMemoryException) // the machine's, whatever the file is (decision 408)
+        {
+            refusal = SaveRefusal.TooLarge;
+        }
+        catch (Exception error) when (Forged(error))
+        {
+            refusal = SaveRefusal.BlockCorrupt;
+        }
+        notes = loader.Report;
+        if (refusal is { } refused)
+        {
+            return loader.Detail is { } detail ? new SimLoad(refused, detail) : new SimLoad(refused, loader.Subject);
+        }
+        _loadedTables = tables;
+        return null;
+    }
+
+    // Decision 449: the tables the systems declared against those the file holds. A load of the same refuses any
+    // difference as a forged file; a matching one notes a table no system saves as dropped, and one the file lacks as
+    // new, its system having made it as a new sim does.
+    private SaveRefusal? TablesDeclared(SaveFile file, bool matching, List<LoadNote> notes)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
+        foreach (var table in _tables)
+            declared.Add(table.Layout.Name);
+        var held = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
+        foreach (var entry in file.Header.Tables)
+        {
+            held.Add(entry.Layout.Name);
+            if (declared.Contains(entry.Layout.Name))
+                continue;
+            if (!matching)
+                return SaveRefusal.HeaderCorrupt;
+            if (_world.SavedTableNamed(entry.Layout.Name) is not null) // else noted as it was read
+                notes.Add(new LoadNote(LoadChange.Dropped, LoadItem.Table, entry.Layout.Name, null, entry.Rows));
+        }
+        foreach (var table in _tables) // by name, as Add sorts them (D5)
+        {
+            if (held.Contains(table.Layout.Name))
+                continue;
+            if (!matching)
+                return SaveRefusal.HeaderCorrupt;
+            notes.Add(new LoadNote(LoadChange.New, LoadItem.Table, table.Layout.Name));
+        }
+        return null;
+    }
+
+    // What the tables' reading noted, then what the rest of the load did, a line said by both once, its counts added.
+    private static List<LoadNote> Merged(IReadOnlyList<LoadNote> first, IReadOnlyList<LoadNote> then)
+    {
+        var merged = new List<LoadNote>(first);
+        var at = new Dictionary<(LoadChange, LoadItem, string, string?), int>(); // looked up only (D2)
+        for (var i = 0; i < merged.Count; i++)
+            at.TryAdd((merged[i].Change, merged[i].Item, merged[i].Key, merged[i].Of), i);
+        foreach (var note in then)
+        {
+            if (at.TryGetValue((note.Change, note.Item, note.Key, note.Of), out var line))
+            {
+                merged[line] = merged[line] with { Count = merged[line].Count + note.Count };
+                continue;
+            }
+            at.Add((note.Change, note.Item, note.Key, note.Of), merged.Count);
+            merged.Add(note);
+        }
+        return merged;
+    }
+
     // Steps 4 to 8 of the load (#83), on a sim just built and given its systems, refused when what it will hold doesn't fit
     // in `memory` bytes (decision 419): a refusal leaves it for the caller to dispose. `builds` is this build's when the
     // load matches by name what another build or other data wrote (s5a), null for a load of the same; `check` says
     // whether a template gone drops its units (Dev, decision 396).
-    private SimLoad LoadFrom(SaveFile file, long memory, IReadOnlyList<SaveBuild>? builds, SaveCheck check)
+    private SimLoad LoadFrom(
+        SaveFile file,
+        long memory,
+        IReadOnlyList<SaveBuild>? builds,
+        SaveCheck check,
+        IReadOnlyList<LoadNote> tableNotes
+    )
     {
         Claim();
         SaveDescription save;
@@ -385,13 +499,20 @@ public sealed partial class Sim
                     ? new SimLoad(refusal, detail)
                     : new SimLoad(refusal, loader.Subject);
             }
-            report = loader.Report;
+            var notes = Merged(tableNotes, loader.Report);
+            if (TablesDeclared(file, builds is not null, notes) is { } undeclared)
+                return new SimLoad(undeclared);
+            report = notes;
             // Decision 396: on the same build and data a dev load carries on, and says so. Across an edit the map
-            // may have changed with the data: nothing to say.
+            // may have changed with the data, a cost or a footprint say: said, never refused (decision 449).
             if (tables is not null && builds is null && Dev(check))
             {
                 report = [.. report, new LoadNote(LoadChange.Remapped, LoadItem.MapTables, tables)];
                 differs = true; // the checksum covers the tables' hashes: checked with the save's, below
+            }
+            else if (tables is not null && builds is not null)
+            {
+                report = [.. report, new LoadNote(LoadChange.New, LoadItem.MapTables, tables)];
             }
             var state = _simState.Read();
             // What a header says twice must agree, and the counter must be past every unit's: else a later spawn would
@@ -636,7 +757,7 @@ internal sealed partial class SaveLoader
     public long HighestSimId => _unitIds.Length == 0 ? 0 : _unitIds[^1].Value;
 
     /// <summary>What the load checks before any unit is made, the game's systems aside: null, or why not.</summary>
-    public SaveRefusal? BeforeUnits() => Names() ?? Layouts() ?? Room();
+    public SaveRefusal? BeforeUnits() => Names() ?? Layouts() ?? Room() ?? Tables(out _);
 
     /// <summary>Writes the file over the sim: null, or why not, the sim then half written, to dispose.</summary>
     public SaveRefusal? Load() =>
@@ -850,6 +971,9 @@ internal sealed partial class SaveLoader
             // s5a: a kind a matching load converts is held at this build's row, which may be wider than the file's.
             bytes = checked(bytes + Math.Max(raw, checked(kind.Rows * BuiltEventSize(kind.Kind))));
         }
+        // Decision 449: a table's rows as read, and again as this build's when a matching load writes them anew.
+        foreach (var table in _header.Tables)
+            bytes = checked(bytes + (2 * table.Rows * table.Layout.Size));
         return bytes;
     }
 

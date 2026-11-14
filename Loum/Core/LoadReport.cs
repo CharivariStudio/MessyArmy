@@ -81,10 +81,27 @@ public enum LoadItem
 
     /// <summary>
     /// The tables a map's routes depend on (decision 428): built again, they don't hash to what the save holds of
-    /// them, the note's key saying which map and kind and both hashes. The warning a <c>Dev</c> load prints where a
-    /// load of the same build and data refuses the save; a walker asking its way on may then be told another.
+    /// them, the note's key saying which map and kind and both hashes. <see cref="LoadChange.Remapped"/>, the warning a
+    /// <c>Dev</c> load prints where a load of the same build and data refuses the save; a walker asking its way on may
+    /// then be told another. <see cref="LoadChange.New"/>, a load across a data edit, a cost or a footprint changed say:
+    /// said, never refused (decision 449).
     /// </summary>
     MapTables,
+
+    /// <summary>
+    /// A table a game's system saves (decision 449), by its row's name in a save: <see cref="LoadChange.Dropped"/>, the
+    /// save holds it and no system of the build saves it, the count its rows; <see cref="LoadChange.New"/>, a system
+    /// saves it and the save holds none, one of an earlier format say, so the system made it as a new sim does.
+    /// </summary>
+    Table,
+
+    /// <summary>
+    /// Rows of the table <see cref="LoadNote.Of"/> names, by its row's name, that pointed at the key
+    /// <see cref="LoadNote.Key"/> names, gone from the data (decision 449): a <c>SaveCheck.Dev</c> load made it
+    /// none, the count how many rows, and the table's system says what none becomes. The warning a hot reload prints; a
+    /// player's load refuses (<see cref="SaveRefusal.KeyRemoved"/>).
+    /// </summary>
+    TableRows,
 }
 
 /// <summary>

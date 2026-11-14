@@ -73,6 +73,21 @@ public enum SaveRefusal
     ComponentChanged,
 
     /// <summary>
+    /// A load's (decision 449): a game's system refused the save it was handed at setup, for what breaks its rules, a
+    /// table that can't be its map say: <see cref="SimLoad.Subject"/> names the system, <see cref="SimLoad.Field"/> its
+    /// reason, a key the game's.
+    /// </summary>
+    SystemRefused,
+
+    /// <summary>
+    /// A tolerant load's (decision 449): a row of a saved table points at a key gone from the data, as a template gone
+    /// refuses one (decision 381); <see cref="SimLoad.Subject"/> names the key, <see cref="SimLoad.Field"/> the table's
+    /// row. A <c>SaveCheck.Dev</c> load makes it none instead, and says how many rows, the system saying what none
+    /// becomes.
+    /// </summary>
+    KeyRemoved,
+
+    /// <summary>
     /// The file was written in an earlier format than this build reads, as <see cref="NewerFormat"/> is a later one:
     /// before a first release, an older save is simply refused (decisions 390 and 423).
     /// </summary>
@@ -177,6 +192,20 @@ internal sealed record SaveEventEntry(
     IReadOnlyList<SaveBlockEntry> Blocks
 );
 
+/// <summary>A table a game's system saved (decision 449): its row's field list, its rows and its blocks.</summary>
+/// <param name="Layout">Its row's field list, by which a load matches it, its name the row type's.</param>
+/// <param name="Rows">Its rows.</param>
+/// <param name="Width">Rows a line, from 1: a grid's side, 1 for a list.</param>
+/// <param name="Hash">An XXH64 of its rows' bytes, as written: what <c>save info</c> prints, from the header alone.</param>
+/// <param name="Blocks">Its rows' blocks.</param>
+internal sealed record SaveTableEntry(
+    SavedLayout Layout,
+    long Rows,
+    int Width,
+    ulong Hash,
+    IReadOnlyList<SaveBlockEntry> Blocks
+);
+
 /// <summary>A random stream by its system's type, and where it is (decision 62).</summary>
 internal readonly record struct SaveStreamEntry(string System, ulong Block, uint Word);
 
@@ -189,6 +218,13 @@ internal readonly record struct SaveReaderEntry(string System, string Kind, long
 /// never saved would. The commands waiting aren't saved.
 /// </summary>
 internal readonly record struct SaveSequenceEntry(int Player, long Next);
+
+/// <summary>A table a save holds (decision 449), as <c>save info</c> says it from the header alone.</summary>
+/// <param name="Name">Its row's name in a save: <c>Messy::Game::TerrainTile</c>.</param>
+/// <param name="Rows">Its rows.</param>
+/// <param name="Width">Rows a line: a grid's side.</param>
+/// <param name="Hash">An XXH64 of its rows' bytes.</param>
+public readonly record struct SaveInfoTable(string Name, long Rows, int Width, ulong Hash);
 
 /// <summary>An assembly of the build that wrote a save (decision 376).</summary>
 /// <param name="Assembly">Its name.</param>
@@ -288,6 +324,9 @@ internal sealed record SaveHeader
 
     /// <summary>Its columns.</summary>
     public required IReadOnlyList<SaveColumnEntry> Columns { get; init; }
+
+    /// <summary>The tables the game's systems saved (decision 449), by their rows' names: none before format 5.</summary>
+    public IReadOnlyList<SaveTableEntry> Tables { get; init; } = [];
 }
 
 /// <summary>XXH64 over a stream of bytes, chained through fixed pieces, so how the bytes were handed over can't change the result.</summary>
@@ -378,9 +417,19 @@ internal static class SaveFormat
 {
     /// <summary>
     /// The file format this build writes. Before a first release (decision 390) a file of another is simply refused:
-    /// 2 added what each template gave (decision 423); 3 the players' sequence numbers (decision 414's note, #108).
+    /// 2 added what each template gave (decision 423); 3 the players' sequence numbers (decision 414's note, #108); 4 the
+    /// maps' tables' hashes (decision 428); 5 the tables a game's systems save (decision 449), a map's grid.
     /// </summary>
-    public const int Version = 4;
+    public const int Version = 5;
+
+    /// <summary>
+    /// The oldest format this build reads: 4, which holds no table, so its sim's systems make theirs as a new sim's do,
+    /// a map's from the seed (#142's plan). Anything older is refused (decision 390).
+    /// </summary>
+    public const int Oldest = 4;
+
+    // The first format that holds tables (decision 449), whatever the version goes on to.
+    private const int FirstWithTables = 5;
 
     /// <summary>What Blosc2 was told, as <c>loum_save.h</c> fixes it, named so it can change (decision 385).</summary>
     public const string Compression = "blosc2 zstd 1 bitshuffle";
@@ -419,15 +468,26 @@ internal static class SaveFormat
 
     // ---------- writing
 
-    /// <summary>The prefix, the header and its hash: every byte before the blocks.</summary>
+    /// <summary>
+    /// The prefix, the header and its hash: every byte before the blocks. In the header's <see cref="SaveHeader.Format"/>,
+    /// this build's but for a test writing a file of format 4, which holds no table.
+    /// </summary>
+    /// <exception cref="ArgumentException">The header's format is one this build doesn't write, or format 4 with tables.</exception>
     public static byte[] Head(SaveHeader header)
     {
+        if (header.Format is not (Version or Oldest) || (header.Format < FirstWithTables && header.Tables.Count > 0))
+        {
+            throw new ArgumentException(
+                $"A header of format {header.Format} with {header.Tables.Count} tables: a header is written at format {Version}, or at {Oldest} with no table, a test's file from before tables.",
+                nameof(header)
+            );
+        }
         var body = new Writer();
         WriteHeader(body, header);
         var bytes = body.ToArray();
         var head = new byte[PrefixSize + bytes.Length + HashSize];
         Magic.CopyTo(head);
-        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(8), Version);
+        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(8), header.Format);
         BinaryPrimitives.WriteInt64LittleEndian(head.AsSpan(16), bytes.Length);
         bytes.CopyTo(head, PrefixSize);
         BinaryPrimitives.WriteUInt64LittleEndian(
@@ -472,7 +532,8 @@ internal static class SaveFormat
         IReadOnlyList<SaveReaderEntry> readers,
         IReadOnlyList<SaveSequenceEntry> sequences,
         IReadOnlyList<SaveEventEntry> events,
-        IReadOnlyList<ulong> mapTables
+        IReadOnlyList<ulong> mapTables,
+        IReadOnlyList<(string Name, long Rows, int Width)> tables
     )
     {
         var writer = new Writer();
@@ -498,6 +559,14 @@ internal static class SaveFormat
         {
             foreach (var hash in mapTables)
                 writer.U64(hash);
+        }
+        // Decision 449: what each table is, its rows' bytes being the blocks' own; nothing for a sim with none, so
+        // its checksum is the one it gave before tables were saved.
+        foreach (var (name, rows, width) in tables)
+        {
+            writer.String(name);
+            writer.I64(rows);
+            writer.I32(width);
         }
         return writer.ToArray();
     }
@@ -640,6 +709,19 @@ internal static class SaveFormat
                 WriteBlocks(w, c.Values);
             }
         );
+        if (header.Format < FirstWithTables)
+            return; // decision 449: format 4 holds no table
+        w.List(
+            header.Tables,
+            t =>
+            {
+                WriteLayout(w, t.Layout, places);
+                w.I64(t.Rows);
+                w.I32(t.Width);
+                w.U64(t.Hash);
+                WriteBlocks(w, t.Blocks);
+            }
+        );
     }
 
     private static void WriteGroups(Writer w, IReadOnlyList<SaveGroupEntry> groups) =>
@@ -722,7 +804,7 @@ internal static class SaveFormat
         try
         {
             var reader = new Reader(head.Slice(PrefixSize, (int)bodyLength));
-            var read = ReadHeader(ref reader);
+            var read = ReadHeader(ref reader, BinaryPrimitives.ReadInt32LittleEndian(head[8..]));
             var valuesStart = PrefixSize + bodyLength + HashSize;
             var blocks = Check(read);
             if (read.FileLength != valuesStart + blocks + HashSize)
@@ -757,7 +839,7 @@ internal static class SaveFormat
             return SaveRefusal.NewerFormat;
         if (version < 1 || BinaryPrimitives.ReadInt32LittleEndian(head[12..]) != 0)
             return SaveRefusal.HeaderCorrupt;
-        if (version < Version)
+        if (version < Oldest)
             return SaveRefusal.OlderFormat;
         bodyLength = BinaryPrimitives.ReadInt64LittleEndian(head[16..]);
         if (bodyLength < 0 || bodyLength > MostHeader)
@@ -765,7 +847,7 @@ internal static class SaveFormat
         return bodyLength > length - PrefixSize - HashSize - HashSize ? SaveRefusal.Truncated : null;
     }
 
-    private static SaveHeader ReadHeader(ref Reader r)
+    private static SaveHeader ReadHeader(ref Reader r, int format)
     {
         var builds = new SaveBuild[r.Count(2 * sizeof(int))];
         for (var i = 0; i < builds.Length; i++)
@@ -880,6 +962,38 @@ internal static class SaveFormat
             var rows = r.I64();
             columns[i] = new SaveColumnEntry(component, target, sparse == 1, rows, r.Blocks(), r.Blocks(), r.Blocks());
         }
+        // Decision 449: format 4 holds no table.
+        var tables = new SaveTableEntry[
+            format < FirstWithTables
+                ? 0
+                : r.Count(LayoutBytes + sizeof(long) + sizeof(int) + sizeof(long) + sizeof(int))
+        ];
+        var tableNames = new HashSet<string>(StringComparer.Ordinal); // looked up only (D2)
+        for (var i = 0; i < tables.Length; i++)
+        {
+            var layout = ReadLayout(ref r, lists, reads);
+            if (layout.Kind is not null || !tableNames.Add(layout.Name))
+                throw new SaveCorruptException($"Table {layout.Name} marked {layout.Kind}, or twice.");
+            foreach (var field in layout.Fields)
+            {
+                if (
+                    field.Kind
+                    is SavedKind.Entity
+                        or SavedKind.Gauge
+                        or SavedKind.Zone
+                        or SavedKind.Effect
+                        or SavedKind.Bits
+                )
+                {
+                    throw new SaveCorruptException($"Table {layout.Name}'s {field.Name} is {field.Kind}.");
+                }
+            }
+            var rows = r.I64();
+            var width = r.I32();
+            if (width < 1 || rows < 0 || rows > int.MaxValue || rows % width != 0)
+                throw new SaveCorruptException($"Table {layout.Name} of {rows} rows at {width} a line.");
+            tables[i] = new SaveTableEntry(layout, rows, width, r.U64(), r.Blocks());
+        }
         if (!r.AtEnd)
             throw new SaveCorruptException("Bytes after the header's last list.");
 
@@ -913,38 +1027,45 @@ internal static class SaveFormat
             Groups = groups,
             Templates = templates,
             Columns = columns,
+            Tables = tables,
         };
     }
 
+    // The least a field list's bytes take: its name's length, its mark, version, size, width and its fields' count.
+    private const int LayoutBytes = (2 * sizeof(int)) + 1 + (3 * sizeof(int));
+
     private static SavedLayout[] ReadLayouts(ref Reader r, SavedText[][] lists, long[] keys)
     {
-        var layouts = new SavedLayout[r.Count((2 * sizeof(int)) + 1 + (3 * sizeof(int)))];
+        var layouts = new SavedLayout[r.Count(LayoutBytes)];
         for (var i = 0; i < layouts.Length; i++)
-        {
-            var name = r.String();
-            var mark = r.Byte();
-            if (mark != NoMark && !Enum.IsDefined((ComponentKind)mark))
-                throw new SaveCorruptException($"{name} has mark {mark}.");
-            var version = r.I32();
-            var size = r.I32();
-            var width = r.I32();
-            if (version < 1 || size < 1 || width != ChunkWidth(size))
-                throw new SaveCorruptException($"{name} is version {version}, {size} bytes a row, at width {width}.");
-            var fields = new SavedField[r.Count((2 * sizeof(int)) + 1 + (3 * sizeof(int)) + 1)];
-            var covered = 0;
-            for (var f = 0; f < fields.Length; f++)
-            {
-                fields[f] = ReadField(ref r, name, size, lists, keys);
-                // By offset, none over another, as every list is: otherwise one byte can read a thousand ways, a
-                // thousand fields each printing it. One bit field as wide as its row is still allowed, and a dump
-                // skips its zeros a word at a time (SaveDump.WriteBits), so its cost goes by the row's bytes.
-                if (fields[f].Offset < covered)
-                    throw new SaveCorruptException($"{name}.{fields[f].Name} at {fields[f].Offset}, under {covered}.");
-                covered = fields[f].Offset + fields[f].Width;
-            }
-            layouts[i] = new SavedLayout(name, mark == NoMark ? null : (ComponentKind)mark, version, size, fields);
-        }
+            layouts[i] = ReadLayout(ref r, lists, keys);
         return layouts;
+    }
+
+    private static SavedLayout ReadLayout(ref Reader r, SavedText[][] lists, long[] keys)
+    {
+        var name = r.String();
+        var mark = r.Byte();
+        if (mark != NoMark && !Enum.IsDefined((ComponentKind)mark))
+            throw new SaveCorruptException($"{name} has mark {mark}.");
+        var version = r.I32();
+        var size = r.I32();
+        var width = r.I32();
+        if (version < 1 || size < 1 || width != ChunkWidth(size))
+            throw new SaveCorruptException($"{name} is version {version}, {size} bytes a row, at width {width}.");
+        var fields = new SavedField[r.Count((2 * sizeof(int)) + 1 + (3 * sizeof(int)) + 1)];
+        var covered = 0;
+        for (var f = 0; f < fields.Length; f++)
+        {
+            fields[f] = ReadField(ref r, name, size, lists, keys);
+            // By offset, none over another, as every list is: otherwise one byte can read a thousand ways, a
+            // thousand fields each printing it. One bit field as wide as its row is still allowed, and a dump
+            // skips its zeros a word at a time (SaveDump.WriteBits), so its cost goes by the row's bytes.
+            if (fields[f].Offset < covered)
+                throw new SaveCorruptException($"{name}.{fields[f].Name} at {fields[f].Offset}, under {covered}.");
+            covered = fields[f].Offset + fields[f].Width;
+        }
+        return new SavedLayout(name, mark == NoMark ? null : (ComponentKind)mark, version, size, fields);
     }
 
     private static SavedField ReadField(ref Reader r, string layout, int size, SavedText[][] lists, long[] keys)
@@ -1096,6 +1217,8 @@ internal static class SaveFormat
             }
             at = CheckBlocks(kind.Blocks, kind.Rows, h.EventKinds[kind.Kind].Size, at);
         }
+        foreach (var table in h.Tables)
+            at = CheckBlocks(table.Blocks, table.Rows, table.Layout.Size, at);
         return at;
     }
 
@@ -1389,6 +1512,12 @@ public sealed class SaveInfo
         Checksum = header.ValuesChecksum;
         Length = header.FileLength;
         MapTables = header.MapTables;
+        Tables =
+        [
+            .. header
+                .Tables.AsValueEnumerable()
+                .Select(static t => new SaveInfoTable(t.Layout.Name, t.Rows, t.Width, t.Hash)),
+        ];
     }
 
     /// <summary>Why it can't be read, null when it can: everything below is then what it says.</summary>
@@ -1423,6 +1552,9 @@ public sealed class SaveInfo
     /// sim with no map, 0 for a kind under a search that keeps none.
     /// </summary>
     internal IReadOnlyList<ulong> MapTables { get; } = [];
+
+    /// <summary>The tables the game's systems saved (decision 449), by their rows' names: a map's grid among them.</summary>
+    public IReadOnlyList<SaveInfoTable> Tables { get; } = [];
 
     /// <summary>True when it was read with data (<see cref="Read(string, GameData)"/>): <see cref="LoadRefusal"/> then says.</summary>
     public bool LoadChecked { get; }
@@ -1636,6 +1768,11 @@ internal sealed class SaveFile : IDisposable
         foreach (var kind in header.Events)
         {
             foreach (var block in kind.Blocks)
+                bytes += block.RawSize;
+        }
+        foreach (var table in header.Tables)
+        {
+            foreach (var block in table.Blocks)
                 bytes += block.RawSize;
         }
         return bytes;

@@ -38,12 +38,16 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         ("Loum.Ecs.SparseAttribute", "Sparse"),
         ("Loum.Ecs.SavedEventAttribute", OwnEvent),
         ("Loum.Authoring.HookEventAttribute", GameEvent),
+        ("Loum.Ecs.SavedTableAttribute", TableRow),
     ];
 
     // Not a component's kinds: what lists an event kind's fields (decision 392). A game's shape is the
     // data generator's to refuse, Loum's own here.
     private const string OwnEvent = "SavedEvent";
     private const string GameEvent = "HookEvent";
+
+    // Not a component's kind either: a row of a table a game's system saves (decision 449).
+    private const string TableRow = "SavedTable";
 
     /// <summary>Sets up the pipeline: the marked structs, then the assembly's registration.</summary>
     public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -118,6 +122,7 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         var display = type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
         var problems = ImmutableArray.CreateBuilder<Problem>();
         var isEvent = IsEvent(kind);
+        var isTable = kind == TableRow;
         var generic = IsGeneric(type);
         var reachable = IsReachable(type);
         // A ref struct counts as unmanaged, but can't be a type argument, so it can't be stored.
@@ -139,16 +144,19 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         // Decision 387: what a save holds, a list of its own or a compile error.
         SavedShape? saved = null;
         var version = 1;
-        if ((kind is "State" or "SharedState" or "Sparse" || isEvent) && plain && !generic && reachable)
+        if ((kind is "State" or "SharedState" or "Sparse" || isEvent || isTable) && plain && !generic && reachable)
         {
             version = VersionOf(attributed);
             if (version < 1)
                 problems.Add(new Problem(Diagnostics.BadVersion.Id, display, Text(version)));
             var fields = ImmutableArray.CreateBuilder<SavedField>();
             var (size, _, refusal) = Lay(type, "", fields, 0, type.ContainingAssembly);
-            refusal ??= ZoneWithoutGauge(fields, isEvent);
+            refusal ??= isTable ? null : ZoneWithoutGauge(fields, isEvent);
+            var gap = refusal is null && isTable ? TableRefusal(fields, size) : null;
             if (refusal is not null)
                 problems.Add(new Problem(Diagnostics.Undescribable.Id, display, refusal));
+            else if (gap is not null)
+                problems.Add(new Problem(Diagnostics.TableRow.Id, display, gap));
             else
                 saved = new SavedShape(new EquatableArray<SavedField>(fields.ToImmutable()), size);
         }
@@ -162,13 +170,28 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             kind,
             place,
             new EquatableArray<Problem>(problems.ToImmutable()),
-            kind == "Tag" || isEvent ? null : FieldsOf(type, 0),
+            kind == "Tag" || isEvent || isTable ? null : FieldsOf(type, 0),
             saved,
             version
         );
     }
 
     private static bool IsEvent(string kind) => kind is OwnEvent or GameEvent;
+
+    // Decision 449: a table's row holds numbers and Refs, one after another, so the same rows write the same bytes.
+    private static string? TableRefusal(ImmutableArray<SavedField>.Builder fields, int size)
+    {
+        var covered = 0;
+        foreach (var field in fields)
+        {
+            if (field.Kind is "Entity" or "Gauge" or "Zone" or "Effect")
+                return $"`{field.Name}`, a{(field.Kind == "Entity" ? "n" : "")} {field.Kind}";
+            if (field.Offset != covered)
+                return $"padding before `{field.Name}`";
+            covered += field.Width;
+        }
+        return covered == size ? null : "padding at its end";
+    }
 
     private static string Text(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -476,15 +499,17 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         Diagnostics.NotAccessible,
         Diagnostics.Undescribable,
         Diagnostics.BadVersion,
+        Diagnostics.TableRow,
     }.ToDictionary(descriptor => descriptor.Id);
 
     private static void Emit(SourceProductionContext output, ImmutableArray<Component> found, Target target)
     {
         var registered = new List<Component>();
         var events = new List<Component>();
+        var tables = new List<Component>();
         // Ordinal order of the full name: stable whatever the files' order, so ids are too.
         var byName = found
-            .Where(component => !IsEvent(component.Kind))
+            .Where(component => !IsEvent(component.Kind) && component.Kind != TableRow)
             .GroupBy(component => component.FullName)
             .OrderBy(group => group.Key, StringComparer.Ordinal);
         foreach (
@@ -512,6 +537,19 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
                 output.ReportDiagnostic(Report(problem, only));
             if (only.Saved is not null && only.Problems.Items.IsEmpty)
                 events.Add(only);
+        }
+        foreach (
+            var same in found
+                .Where(component => component.Kind == TableRow)
+                .GroupBy(component => component.FullName)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)
+        )
+        {
+            var only = same.First(); // the same mark twice is the compiler's own error, CS0579
+            foreach (var problem in only.Problems)
+                output.ReportDiagnostic(Report(problem, only));
+            if (only.Saved is not null && only.Problems.Items.IsEmpty)
+                tables.Add(only);
         }
         foreach (var same in byName)
         {
@@ -546,7 +584,13 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         output.AddSource(
             "LoumComponents.g.cs",
             SourceText.From(
-                Write(Namespace(target.AssemblyName), target.IsEngine ? "internal" : "public", registered, events),
+                Write(
+                    Namespace(target.AssemblyName),
+                    target.IsEngine ? "internal" : "public",
+                    registered,
+                    events,
+                    tables
+                ),
                 Encoding.UTF8
             )
         );
@@ -555,7 +599,13 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     private static Diagnostic Report(Problem problem, Component component) =>
         Diagnostic.Create(ById[problem.Id], component.Place.ToLocation(), problem.Argument, problem.Detail);
 
-    private static string Write(string ns, string access, List<Component> components, List<Component> events)
+    private static string Write(
+        string ns,
+        string access,
+        List<Component> components,
+        List<Component> events,
+        List<Component> tables
+    )
     {
         var code = new StringBuilder();
         code.AppendLine("// <auto-generated/>");
@@ -588,6 +638,13 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
             var shape = kind.Saved!; // !: only those with a list are kept
             code.AppendLine(
                 $"            global::Loum.Ecs.ComponentRegistration.RegisterEvent<{kind.FullName}>(world, \"{SavedName(kind)}\", {Text(kind.Version)}, {Text(shape.Size)}, {SavedFields(shape)});"
+            );
+        }
+        foreach (var table in tables)
+        {
+            var shape = table.Saved!; // !: only those with a list are kept
+            code.AppendLine(
+                $"            global::Loum.Ecs.ComponentRegistration.RegisterTable<{table.FullName}>(world, \"{SavedName(table)}\", {Text(table.Version)}, {Text(shape.Size)}, {SavedFields(shape)});"
             );
         }
 

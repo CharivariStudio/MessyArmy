@@ -1,0 +1,43 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File0.cs: (8,27)-(8,33),
+      Message: Gapped is a saved table's row, but holds padding before `B` (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1009,
+        Title: A table's row holds numbers and Refs, with no gap,
+        MessageFormat: {0} is a saved table's row, but holds {1} (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (7,27)-(7,34),
+      Message: Holding is a saved table's row, but holds `Who`, an Entity (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1009,
+        Title: A table's row holds numbers and Refs, with no gap,
+        MessageFormat: {0} is a saved table's row, but holds {1} (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File0.cs: (9,27)-(9,35),
+      Message: Trailing is a saved table's row, but holds padding at its end (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1009,
+        Title: A table's row holds numbers and Refs, with no gap,
+        MessageFormat: {0} is a saved table's row, but holds {1} (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field,
+        Category: Loum.Components,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

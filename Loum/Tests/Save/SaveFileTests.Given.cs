@@ -246,7 +246,7 @@ public sealed partial class SaveFileTests
         var bytes = File.ReadAllBytes(InFolder("a.sav"));
         Assert.Null(SaveFormat.CheckPrefix(bytes, bytes.Length, out _));
 
-        BitConverter.TryWriteBytes(bytes.AsSpan(8, 4), SaveFormat.Version - 1);
+        BitConverter.TryWriteBytes(bytes.AsSpan(8, 4), SaveFormat.Oldest - 1); // format 4 is still read (#142)
 
         Assert.Equal(SaveRefusal.OlderFormat, SaveFormat.CheckPrefix(bytes, bytes.Length, out _));
     }

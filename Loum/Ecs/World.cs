@@ -34,6 +34,8 @@ public sealed partial class World : IDisposable
     private readonly Dictionary<ulong, ComponentKind> _kindOfId = []; // looked up only (D2)
     private readonly Dictionary<ulong, Type> _typeOfId = []; // looked up only (D2)
     private readonly Dictionary<Type, SavedLayout> _savedEvents = [];
+    private readonly Dictionary<Type, SavedLayout> _savedTables = []; // decision 449: a table's row, looked up only (D2)
+    private readonly Dictionary<string, (Type Type, SavedLayout Layout)> _savedTableNames = new(StringComparer.Ordinal); // looked up only (D2)
 
     // The components of words (decision 203): each name's id, each id's size in words; looked up only (D2).
     private readonly Dictionary<string, ulong> _wordNames = new(StringComparer.Ordinal);
@@ -330,6 +332,28 @@ public sealed partial class World : IDisposable
 
     /// <summary>The field list of event kind <paramref name="type"/>, null when no generated code noted one.</summary>
     internal SavedLayout? SavedEventOf(Type type) => _savedEvents.GetValueOrDefault(type);
+
+    /// <summary>Notes the field list of a saved table's row (decision 449).</summary>
+    /// <exception cref="InvalidOperationException">It's noted already.</exception>
+    internal void AddSavedTable(Type type, SavedLayout layout)
+    {
+        if (_savedTableNames.TryGetValue(layout.Name, out var other))
+        {
+            throw new InvalidOperationException(
+                $"{type.FullName} and {other.Type.FullName} are both saved as {layout.Name}: a table's row is named once in a save."
+            );
+        }
+        if (!_savedTables.TryAdd(type, layout))
+            throw new InvalidOperationException($"{layout.Name}'s field list is noted already: once a world.");
+        _savedTableNames.Add(layout.Name, (type, layout));
+    }
+
+    /// <summary>The field list of the table row <paramref name="type"/>, null when no generated code noted one.</summary>
+    internal SavedLayout? SavedTableOf(Type type) => _savedTables.GetValueOrDefault(type);
+
+    /// <summary>The field list of the table row saved as <paramref name="name"/> (decision 449), null when none is noted.</summary>
+    internal SavedLayout? SavedTableNamed(string name) =>
+        _savedTableNames.TryGetValue(name, out var noted) ? noted.Layout : null;
 
     /// <summary>The kind <typeparamref name="T"/> was registered as; throws if it never was.</summary>
     internal ComponentKind KindOf<T>()

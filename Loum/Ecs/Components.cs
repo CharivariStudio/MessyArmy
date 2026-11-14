@@ -105,6 +105,22 @@ public sealed class SavedEventAttribute : Attribute
 }
 
 /// <summary>
+/// A row of a table a game's system saves (decision 449): state that isn't entities, a map's grid of terrains or the
+/// map objects placed on it, which the system declares at setup (<c>SystemSetup.Table</c>) and reads back from a save
+/// before it's made (<c>SystemSetup.Loaded</c>). The generator lists its fields as it does a component's, so a table
+/// gets what saved components have: matching by name, a <c>Ref</c> by its key, <c>save dump</c> and the checksum. Its
+/// fields are numbers and <c>Ref</c>s, with no padding between them: no entity, position or bits. A row's <c>Ref</c> is
+/// never none: a load of the same build and data refuses one, none being what a key gone from the data becomes on a
+/// dev load, for the system to say what it is.
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, Inherited = false)]
+public sealed class SavedTableAttribute : Attribute
+{
+    /// <summary>Its save version (decision 376), as <see cref="StateAttribute.Version"/>.</summary>
+    public int Version { get; set; } = 1;
+}
+
+/// <summary>
 /// The door generated code uses to register an assembly's components (decision 43): each
 /// assembly's <c>LoumComponents.Register(World)</c>, written by Loum.Generators from the marks
 /// above, calls it once per component. Not for handwritten code: a component registered here
@@ -171,6 +187,54 @@ public static class ComponentRegistration
     {
         ArgumentNullException.ThrowIfNull(world);
         world.AddSavedEvent(typeof(T), new SavedLayout<T>(name, null, version, size, fields));
+    }
+
+    /// <summary>
+    /// Lists <typeparamref name="T"/>, a row of a table a game's system saves (decision 449), with its save's field
+    /// list, as <see cref="RegisterEvent{T}"/> does an event kind.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="size"/> isn't the struct's, a field is neither a number nor a <c>Ref</c>, the fields leave a gap,
+    /// or the row is listed already.
+    /// </exception>
+    public static void RegisterTable<T>(
+        World world,
+        string name,
+        int version,
+        int size,
+        IReadOnlyList<SavedField> fields
+    )
+        where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(fields);
+        var covered = 0;
+        foreach (var field in fields)
+        {
+            if (
+                field.Kind
+                is SavedKind.Entity
+                    or SavedKind.Gauge
+                    or SavedKind.Zone
+                    or SavedKind.Effect
+                    or SavedKind.Bits
+            )
+            {
+                throw new InvalidOperationException(
+                    $"{name}.{field.Name} is {field.Kind}: a table's row holds numbers and Refs only (decision 449)."
+                );
+            }
+            if (field.Offset != covered)
+            {
+                throw new InvalidOperationException(
+                    $"{name}.{field.Name} is at {field.Offset}, after {covered} bytes: a table's row has no padding, so the same rows write the same bytes."
+                );
+            }
+            covered += field.Width;
+        }
+        if (covered != size)
+            throw new InvalidOperationException($"{name}'s fields cover {covered} of its {size} bytes: no padding.");
+        world.AddSavedTable(typeof(T), new SavedLayout<T>(name, null, version, size, fields));
     }
 
     /// <summary>

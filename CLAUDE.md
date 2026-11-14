@@ -130,11 +130,10 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unit on a tile the edit closed to it `moved from` it to the nearest place it crosses, or that `stays at` it where
   its kind crosses no tile left (decision 442); an
   order no route answers any more is rejected `Unreachable` the tick it runs; a walker whose later legs alone change
-  takes another way on and nothing is said, no route being kept; no save holds the map until decision 438's step, so a save
-  taken after an edit doesn't load back as it was (on the same build and data, refused `MapTablesMismatch` under the
-  Mosaic when the edit changed a cost of a kind in use, `--dev` loading it onto the unedited map with a warning; an
-  edit between terrains nothing crosses, water to rock, changes no hash and loads onto the unedited map with no word,
-  as every such save does under JPSW and for another build or other data);
+  takes another way on and nothing is said, no route being kept; a way on asked before an edit is asked again of the
+  edited map, due on its tick (decision 450); a save holds the map's grid and its placed map objects (decision 449), so
+  a save taken after an edit, `--save-at`, loads back onto the edited map, a hot reload (`--watch`) keeps the edit, and
+  a save of format 4, from before, gets the seed's map; a data edit of `map.size` doesn't change a loaded map;
   `--checksums`, the sim's checksum every 100 ticks from tick 100 (the one `save info` shows), one `tick checksum`
   line each, to that file and nowhere else, CI's runs at 4 threads adding `--rows-per-worker 2` so a few units' passes
   split (a run whose passes then never split fails), and every one of them a `--move` and an `--edit` across its way,
@@ -161,8 +160,8 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `factions::orc::companion`, stats as `stats::hunger::value`, a zone as the int it holds, its
   place from 1, 0 for none; in its query box, a name's colons are escaped: `Loum\:\:Core\:\:SimId`). A save, from its file
   alone: `dotnet run --project Messy/Cli -- save info a.sav` (decisions 383 and 401: its builds, content hash, data version,
-  mods, seed, tick, checksum, length and its map's route tables' hashes, from the header) and `save dump a.sav` (decision 377: every value as text, each name
-  whole); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
+  mods, seed, tick, checksum, length, its map's route tables' hashes, and each saved table, the map's grid by its side and a hash, from the header) and `save dump a.sav` (decision 377: every value as text, each name
+  whole, the map's grid a row a line by key, decision 449); a broken file is refused with its reason (decision 401). `save info a.sav Messy/Data` says too whether it
   passes what a load checks before spawning a unit, `checks before spawning units: passed` or the refusal (exit 1): the
   file's end checksum, the build, the data, its size, its names and lists, and its units' room from each template
   (decisions 376, 383, 408 and 419); what needs the game's systems or the units (their columns, the checksum, the

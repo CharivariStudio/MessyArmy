@@ -1321,6 +1321,8 @@ public sealed partial class SaveFileTests : IDisposable
         }
         foreach (var kind in header.Events)
             all.AddRange(kind.Blocks);
+        foreach (var table in header.Tables)
+            all.AddRange(table.Blocks);
         return [.. all];
     }
 
@@ -1349,7 +1351,11 @@ public sealed partial class SaveFileTests : IDisposable
         [
             .. header.Events.AsValueEnumerable().Select(e => e with { Blocks = Move(e.Blocks) }),
         ];
-        var placed = header with { Columns = columns, Events = events };
+        SaveTableEntry[] tables =
+        [
+            .. header.Tables.AsValueEnumerable().Select(t => t with { Blocks = Move(t.Blocks) }),
+        ];
+        var placed = header with { Columns = columns, Events = events, Tables = tables };
         return placed with { FileLength = SaveFormat.Head(placed).Length + at + SaveFormat.HashSize };
     }
 
@@ -2002,7 +2008,7 @@ public sealed partial class SaveFileTests : IDisposable
         var bytes = Bytes(sim);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), SaveFormat.Version + 1);
         File.WriteAllBytes(InFolder("newer.sav"), bytes);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), SaveFormat.Version - 1);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), SaveFormat.Oldest - 1);
         File.WriteAllBytes(InFolder("older.sav"), bytes);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), 0);
         File.WriteAllBytes(InFolder("before.sav"), bytes);
@@ -2192,7 +2198,7 @@ public sealed partial class SaveFileTests : IDisposable
             Events = [],
             Groups = [],
         };
-        using var capture = new SaveData(new SaveDraft(hostile, [], [], [], [], []));
+        using var capture = new SaveData(new SaveDraft(hostile, [], [], [], [], [], []));
 
         var refused = Assert.Throws<InvalidOperationException>(() => Write(capture, InFolder("b.sav")));
 
@@ -2432,7 +2438,7 @@ public sealed partial class SaveFileTests : IDisposable
         using var sim = Beasts.New(Data);
         using var file = Written(sim);
         var hostile = WithLongNames(file.Header) with { Columns = [], Events = [], Groups = [] };
-        using var capture = new SaveData(new SaveDraft(hostile, [], [], [], [], []));
+        using var capture = new SaveData(new SaveDraft(hostile, [], [], [], [], [], []));
 
         var refused = Assert.Throws<InvalidOperationException>(() => Write(capture, InFolder("b.sav")));
 

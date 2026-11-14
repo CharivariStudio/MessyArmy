@@ -1836,11 +1836,11 @@ public sealed class RunCommandTests
     }
 
     [Fact]
-    public void A_walker_whose_answer_an_edit_made_stale_is_printed_rerouted_on_the_point_it_asks_again_from()
+    public void A_walker_whose_way_on_was_asked_before_an_edit_goes_round_it_with_no_reroute_said()
     {
-        // Decision 432: ordered, its way on asked; a wall put right in front of it before the answer comes. The
-        // answer, the map's as it was, leads nowhere: it asks again where it stands, said the tick it does, though
-        // it never left the point it waited on. Then it goes round, and arrives.
+        // Decision 450, amending 432: ordered, its way on asked; a wall put right in front of it before the answer
+        // comes. The edit asks it again of the map as edited, due on the same tick: the answer goes round the wall,
+        // so the walker never asks again where it stands, and nothing but the edit and its arrival is said.
         using var sim = MovementTests.New(out var map, map: MovementTests.Grid(64));
         var output = new StringWriter { NewLine = "\n" };
         var options = RunCommand.Options.Parse(["folder", "--every", "1000", "--edit", "0,0,1,1", "rock"])!; // !: one it reads
@@ -1857,13 +1857,9 @@ public sealed class RunCommandTests
         MovementTests.Steps(sim, 300);
 
         var said = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(3, said.Length);
+        Assert.Equal(2, said.Length);
         Assert.Equal($"  tick 2  edit {x + 1},{y - 2} 1x5 rock", said[0]);
-        Assert.Equal(
-            $"  tick {1 + MovementTests.Delay}  unit 1  rerouted at {x}.500,{y}.500: its way to {x + 8}.500,{y}.500 is cut",
-            said[1]
-        );
-        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[2]);
+        Assert.Matches("^  tick [0-9]+  unit 1  arrived$", said[1]);
     }
 
     // What the walkers' watcher of `run` says, on open grass, of an edit sent before tick 1 + `before` and the

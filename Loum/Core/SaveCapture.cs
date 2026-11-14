@@ -931,11 +931,21 @@ internal readonly record struct SaveColumnDraft(
     IReadOnlyList<SaveRawBlock> Values
 );
 
+/// <summary>A table of a capture (decision 449), its blocks not written yet.</summary>
+internal readonly record struct SaveTableDraft(
+    SavedLayout Layout,
+    long Rows,
+    int Width,
+    ulong Hash,
+    IReadOnlyList<SaveRawBlock> Blocks
+);
+
 /// <summary>What a capture's header will say: all but its blocks' sizes, the checksum and the file's length, known once compressed.</summary>
 internal sealed record SaveDraft(
     SaveHeader Header,
     SaveColumnDraft[] Columns,
     IReadOnlyList<SaveRawBlock>[] EventBlocks,
+    SaveTableDraft[] Tables,
     List<SaveRawBlock> Blocks,
     byte[] Structure,
     byte[] Places
@@ -969,7 +979,20 @@ internal sealed record SaveDraft(
         var events = new SaveEventEntry[EventBlocks.Length];
         for (var i = 0; i < events.Length; i++)
             events[i] = Header.Events[i] with { Blocks = Entries(EventBlocks[i]) };
-        return Header with { ValuesChecksum = checksum, FileLength = fileLength, Columns = columns, Events = events };
+        var tables = new SaveTableEntry[Tables.Length];
+        for (var i = 0; i < tables.Length; i++)
+        {
+            var t = Tables[i];
+            tables[i] = new SaveTableEntry(t.Layout, t.Rows, t.Width, t.Hash, Entries(t.Blocks));
+        }
+        return Header with
+        {
+            ValuesChecksum = checksum,
+            FileLength = fileLength,
+            Columns = columns,
+            Events = events,
+            Tables = tables,
+        };
     }
 }
 

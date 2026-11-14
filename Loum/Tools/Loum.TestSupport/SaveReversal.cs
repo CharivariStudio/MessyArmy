@@ -83,7 +83,7 @@ internal static class SaveReversal
             }
             next += count;
         }
-        blocks.AddRange(compressed[next..]); // the events'
+        blocks.AddRange(compressed[next..]); // the events', then the tables' (decision 449), in no group's order
         Put(to, header with { Groups = groups, Columns = columns }, blocks);
     }
 
@@ -168,6 +168,8 @@ internal static class SaveReversal
         }
         foreach (var kind in header.Events)
             all.AddRange(kind.Blocks);
+        foreach (var table in header.Tables)
+            all.AddRange(table.Blocks);
         var bytes = File.ReadAllBytes(path);
         var start = bytes.Length - SaveFormat.HashSize - all.AsValueEnumerable().Sum(static b => b.Size);
         return [.. all.AsValueEnumerable().Select(b => bytes.AsSpan((int)(start + b.Offset), (int)b.Size).ToArray())];
@@ -246,7 +248,11 @@ internal static class SaveReversal
         [
             .. header.Events.AsValueEnumerable().Select(e => e with { Blocks = Move(e.Blocks) }),
         ];
-        var placed = header with { Columns = columns, Events = events };
+        SaveTableEntry[] tables =
+        [
+            .. header.Tables.AsValueEnumerable().Select(t => t with { Blocks = Move(t.Blocks) }),
+        ];
+        var placed = header with { Columns = columns, Events = events, Tables = tables };
         placed = placed with { FileLength = SaveFormat.Head(placed).Length + at + SaveFormat.HashSize };
         using var file = File.Create(path);
         var chain = new ChainHash();

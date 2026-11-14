@@ -73,6 +73,15 @@ internal static class Diagnostics
         isEnabledByDefault: true
     );
 
+    public static readonly DiagnosticDescriptor TableRow = new(
+        "LOUM1009",
+        "A table's row holds numbers and Refs, with no gap",
+        "{0} is a saved table's row, but holds {1} (decision 449): a row's fields are integers, floats, bools, enums, Ref<T> and structs of them, one after another with no padding, so the same rows write the same bytes; move or change the field",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true
+    );
+
     public static readonly DiagnosticDescriptor BadVersion = new(
         "LOUM1008",
         "A save version starts at 1",

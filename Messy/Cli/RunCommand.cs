@@ -407,6 +407,12 @@ internal static class RunCommand
         public void Dispose() => Sim.Dispose();
     }
 
+    // What a refused load is about, as it names it: a system and its reason, a key and its table (decision 449).
+    private static string Subject(SimLoad load) =>
+        load.Subject is null ? ""
+        : load.Field is null ? $" ({load.Subject})"
+        : $" ({load.Subject}: {load.Field})";
+
     /// <summary>
     /// Writes a load's report (s5a), one line a note, each as the load typed it: nothing on the same build and data,
     /// but a <c>Dev</c> load's warning that the map's route tables aren't the save's, as under another search
@@ -429,8 +435,30 @@ internal static class RunCommand
             }
             if (note.Item == LoadItem.MapTables)
             {
-                // Decision 428: what a load of the same build and data refuses, a dev load says and carries on.
-                output.WriteLine($"  warning: the map's route tables aren't the save's ({note.Key})");
+                // Decision 428: what a load of the same build and data refuses, a dev load says and carries on; across
+                // a data edit it's only said (decision 449).
+                output.WriteLine(
+                    note.Change == LoadChange.New
+                        ? $"  note: the map's route tables aren't the save's, loaded across another build or other data ({note.Key})"
+                        : $"  warning: the map's route tables aren't the save's ({note.Key})"
+                );
+                continue;
+            }
+            if (note.Item == LoadItem.TableRows)
+            {
+                // Decision 449: a dev load's, what a tolerant one refuses.
+                var what = note.Of switch
+                {
+                    MessyMapSave.GridRow => "tile(s) given the first terrain by key",
+                    MessyMapSave.PlacedRow => "map object(s) removed",
+                    _ => $"row(s) of {note.Of} without it",
+                };
+                output.WriteLine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"  warning: {note.Key} is gone from the data: {note.Count} {what}"
+                    )
+                );
                 continue;
             }
             var of = note.Of is null ? "" : $" of {note.Of}";
@@ -503,8 +531,7 @@ internal static class RunCommand
         }
         if (load.Sim is not { } reloaded)
         {
-            var subject = load.Subject is null ? "" : $" ({load.Subject})";
-            output.WriteLine($"Reload refused, {load.Refusal}{subject}: the sim runs on as it was.");
+            output.WriteLine($"Reload refused, {load.Refusal}{Subject(load)}: the sim runs on as it was.");
             return;
         }
         var serving = run.Sim.Serving;
@@ -633,8 +660,7 @@ internal static class RunCommand
             }
             if (load.Sim is { } loaded)
                 return (loaded, loadedMap!, null, -1, seed, load.Report); // !: a load that gave a sim ran the factory
-            var subject = load.Subject is null ? "" : $" ({load.Subject})";
-            output.WriteLine($"Couldn't load {path}: refused, {load.Refusal}{subject}.");
+            output.WriteLine($"Couldn't load {path}: refused, {load.Refusal}{Subject(load)}.");
             return null;
         }
         if (Picks(data, options.Factions, output) is not { } picks)

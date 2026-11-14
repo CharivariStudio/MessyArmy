@@ -12,6 +12,7 @@ LOUM1005 | Loum.Components | Error | A component is visible to its assembly
 LOUM1006 | Loum.Components | Error | A [Derived] is the engine's
 LOUM1007 | Loum.Components | Error | A save describes what it holds
 LOUM1008 | Loum.Components | Error | A save version starts at 1
+LOUM1009 | Loum.Components | Error | A table's row holds numbers and Refs, with no gap
 LOUM1101 | Loum.Queries | Error | A query is a readonly partial struct
 LOUM1102 | Loum.Queries | Error | A query's component is marked
 LOUM1103 | Loum.Queries | Error | A query writes [State] or [Derived] only

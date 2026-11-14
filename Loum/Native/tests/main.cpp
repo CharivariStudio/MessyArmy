@@ -21,6 +21,8 @@ auto main(int argc, char** argv) -> int {
             loum::tests::path_tests();
             loum::tests::mosaic_tests();
             loum::tests::profile_tests();   // last: in the Profile build it starts and stops Tracy
+        } else if (scenario == "mosaic-routes") {
+            loum::tests::mosaic_routes_tests();
         } else if (scenario == "short-routes-labs") {
             loum::tests::short_routes_labs_tests();
         } else if (scenario == "short-routes-tile-by-tile") {

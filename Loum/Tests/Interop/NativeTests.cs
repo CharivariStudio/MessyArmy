@@ -20,11 +20,13 @@ public sealed class NativeTests
 
     // Each its own process: a stop of Tracy comes once a process (profile_tests.cpp); decision 447's 10,000 short
     // pairs of a map, a run of their own, 10 to 20 s optimised here, given three minutes for a slower runner and
-    // the sanitized build (mosaic_tests.cpp).
+    // the sanitized build (mosaic_tests.cpp); and decision 426's 200 pairs of a 512 by 512 map with #137's routes
+    // on per-tile noise and walks, 3 s optimised and 37 unoptimised, given as long.
     [Theory]
     [InlineData("")]
     [InlineData("stop-first")]
     [InlineData("stop-while-starting")]
+    [InlineData("mosaic-routes")]
     [InlineData("short-routes-labs")]
     [InlineData("short-routes-tile-by-tile")]
     public async Task The_native_tests_pass(string scenario)
@@ -38,7 +40,8 @@ public sealed class NativeTests
         if (Environment.GetEnvironmentVariable(NativeTestsAsanOptions) is { Length: > 0 } options)
             info.Environment["ASAN_OPTIONS"] = options;
         using var process = Process.Start(info)!; // !: null only when UseShellExecute reuses a process, which is off here
-        var minutes = scenario.StartsWith("short-routes", StringComparison.Ordinal) ? 3 : 1;
+        var minutes =
+            scenario.StartsWith("short-routes", StringComparison.Ordinal) || scenario == "mosaic-routes" ? 3 : 1;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(minutes));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token); // both read at once: a full pipe would block the other
         var errors = process.StandardError.ReadToEndAsync(timeout.Token);

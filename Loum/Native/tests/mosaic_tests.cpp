@@ -149,6 +149,22 @@ constexpr std::array<std::array<std::int32_t, 2>, way_count> ways = {
     return made;
 }
 
+// A map whose tiles are each drawn alone among several costs: 1 to `costs`, alike, but on `shut` in a hundred, a
+// tile nothing crosses. Pieces are a tile or two wide, so nearly every step between tiles is a portal's: the
+// Mosaic's tables at their largest, and its searches at their longest.
+[[nodiscard]] auto per_tile_noise(std::int32_t width, std::int32_t height, std::uint32_t costs, std::uint32_t shut,
+                                  std::uint32_t seed) -> Land {
+    constexpr std::uint32_t hundred = 100;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same map on every run
+    Land made{.width = width, .height = height, .costs = {}};
+    made.costs.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    for (std::uint8_t& tile : made.costs) {
+        const bool closed = draw(random, hundred) < shut;
+        tile = closed ? 0 : static_cast<std::uint8_t>(1 + draw(random, costs));   // I2: callers pass 4 or 5
+    }
+    return made;
+}
+
 // Value noise over a map: a random height at each corner of a grid `cell` tiles a side, and between them, each
 // tile's from its four corners by where it lies among them; whole numbers only.
 auto add_noise(std::vector<std::int64_t>& into, std::int32_t width, std::int32_t height, std::int32_t cell,
@@ -360,15 +376,38 @@ auto routes_cost_what_the_portals_allow_on_maps_of_several_costs() -> void {
     a_route_costs_what_the_cheapest_way_through_the_portals_does(scattered(wide, tall, shut, seed), seed, pairs);
 }
 
-// Decision 426's go: on a 512 by 512 map as the lab drew its own, routes at least 16 tiles long cost 3 % more
-// than the cheapest on average at the most, and none 10 % more (the lab measured 1.3 to 1.4 %, 5.7 % at worst).
+// The same on maps of per-tile noise, each tile's cost drawn alone, so pieces are a tile or two wide: four costs
+// and five, across storage tiles, on maps wide enough that many pairs start outside the box round their goal
+// (decision 447) and are the portals': most on the 192 by 128 map, nearly half on the 150 by 100 one.
+auto routes_cost_what_the_portals_allow_on_per_tile_noise() -> void {
+    constexpr std::uint32_t seed = 137;
+    constexpr int pairs = 120;
+    constexpr std::int32_t wide = 192;
+    constexpr std::int32_t tall = 128;
+    constexpr std::int32_t wider = 150;
+    constexpr std::int32_t shorter = 100;
+    constexpr std::uint32_t four = 4;
+    constexpr std::uint32_t five = 5;
+    constexpr std::uint32_t some_shut = 15;
+    constexpr std::uint32_t fewer_shut = 8;
+    a_route_costs_what_the_cheapest_way_through_the_portals_does(per_tile_noise(wide, tall, four, some_shut, seed),
+                                                                 seed, pairs);
+    a_route_costs_what_the_cheapest_way_through_the_portals_does(
+        per_tile_noise(wider, shorter, five, fewer_shut, seed + 1), seed, pairs);
+}
+
+// Decision 426's go, on a 512 by 512 map as the lab drew its own: routes at least 16 tiles long were to cost 3 %
+// more than the cheapest on average at the most (the lab measured 1.3 to 1.4 %, 5.7 % at worst). Here, 200 pairs
+// measure 1.8 % on average (the mean of each pair's share, exact; floored to a thousandth a pair, as this test
+// sums them, 1.7 %) and 6.3 % at worst (#137), and this test holds them to 2 % and 7 %, so a change that makes routes
+// dearer fails here. Other maps' worst goes past 10 % (Docs/Architecture.md, #137's note): the 7 % is this map's guard.
 auto on_a_512_map_routes_stay_within_the_labs_bounds() -> void {
     constexpr std::int32_t side = 512;
     constexpr std::uint32_t seed = 20261112;
-    constexpr int pairs = 40;
+    constexpr int pairs = 200;
     constexpr std::int64_t apart = 16;
-    constexpr std::int64_t most_mean = 30;   // in a thousand
-    constexpr std::int64_t most_worst = 100;
+    constexpr std::int64_t most_mean = 20;   // in a thousand
+    constexpr std::int64_t most_worst = 70;
     constexpr std::int64_t thousand = 1000;
     constexpr std::int32_t labs_cell = 256;
     const Land map = synthetic(side, seed, labs_cell);
@@ -396,8 +435,8 @@ auto on_a_512_map_routes_stay_within_the_labs_bounds() -> void {
         ++routes;
     }
     check(found_all, "Every pair a walker joins has a route, none cheaper than the cheapest.");
-    check(sum / pairs <= most_mean, "Routes cost 3 % more than the cheapest on average, at the most.");
-    check(worst <= most_worst, "No route costs 10 % more than the cheapest.");
+    check(sum / pairs <= most_mean, "Routes cost 2 % more than the cheapest on average, at the most.");
+    check(worst <= most_worst, "No route costs 7 % more than the cheapest.");
     constexpr std::size_t some_pieces = 100;
     check(tables.pieces() > some_pieces && tables.portals() > some_pieces, "The map is cut into pieces, with portals.");
 }
@@ -558,6 +597,165 @@ auto every_search_state_answers_alike_whatever_it_remembers() -> void {
     check(first_by_portals >= pairs / 2, "Half the pairs' first answers at least are the portals'.");
 }
 
+// What walkers asking on in turn on one state saw: whether each answer was a fresh state's, whether each walker
+// arrived, and how many asks there were and how many of them were read from what was remembered.
+struct Shared {
+    bool alike = true;
+    bool arrived = true;
+    std::int64_t asks = 0;
+    std::int64_t remembered = 0;
+};
+
+// `count` starts of `map` a walker joins to `goal`, outside the box round it (decision 447), so the portals answer;
+// fewer when the map has too few.
+[[nodiscard]] auto starts_toward(const Land& map, const Hierarchy& tables, Leaf goal, std::size_t count,
+                                 std::mt19937& random) -> std::vector<Point> {
+    constexpr std::int64_t outside = loum::mosaic::box_half;
+    std::vector<Point> starts;
+    // Bounded, so a goal on an island too small to start outside its box ends the draws, which the caller checks.
+    for (std::size_t drawn = 0; starts.size() < count && drawn < map.costs.size(); ++drawn) {
+        const Leaf from = two_tiles(map, random)[0];
+        const std::int64_t far = std::max(std::abs((from % map.width) - (goal % map.width)),
+                                          std::abs((from / map.width) - (goal / map.width)));
+        if (far > outside && tables.reach(tables.piece(from)) == tables.reach(tables.piece(goal))) {
+            starts.push_back(centre(map.width, from));
+        }
+    }
+    return starts;
+}
+
+// A walker standing at `standing` asks its way on to `end` on the shared state, and a state that never searched is
+// asked the same; it goes on to the answer's last turn. False once it's on the goal, or has no way on.
+[[nodiscard]] auto ask_on(const Hierarchy& tables, Search& remembering, Point& standing, Point end, Shared& seen)
+    -> bool {
+    constexpr std::size_t room = 8;
+    const std::vector<std::int32_t> turns = way_on(tables, remembering, standing, end, room);
+    // An answer the box gave without the portals' search remembers nothing either.
+    const bool searched = remembering.expanded() > 0 || !remembering.portals_searched();
+    Search fresh{tables.nodes()};
+    seen.alike = seen.alike && turns == way_on(tables, fresh, standing, end, room);
+    if (turns.empty()) {
+        seen.arrived = false;   // its start was drawn in the goal's reach: a route joins them
+        return false;
+    }
+    ++seen.asks;
+    seen.remembered += searched ? 0 : 1;
+    standing = Point{.across = turns[turns.size() - 2], .down = turns[turns.size() - 1]};
+    return standing.across != end.across || standing.down != end.down;
+}
+
+// Several walkers to one goal, as a group sent to one point, ask on in turn on one state, which adds each route it
+// searches through the portals to that goal to what it remembers of it (decision 427, `Search::keep`): every answer is
+// the one a state that never searched gives, so what one walker's search left changes no other's turns. Most asks after
+// the first come from a portal's side, and some of them are read from what was remembered, which the test says, or it
+// would hold of a search that never remembers.
+auto several_starts_to_one_goal_answer_alike_on_one_state() -> void {
+    constexpr std::int32_t side = 200;
+    constexpr std::uint32_t seed = 21;
+    constexpr int goals = 6;
+    constexpr std::size_t walkers = 8;
+    constexpr std::int32_t fine = 64;
+    const Land map = synthetic(side, seed, fine);
+    const Hierarchy tables{map.width, map.height, map.costs};
+    Search remembering{tables.nodes()};
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp)
+    Shared seen;
+    for (int goal_drawn = 0; goal_drawn < goals; ++goal_drawn) {
+        const Leaf goal = two_tiles(map, random)[1];
+        const Point end = centre(side, goal);
+        std::vector<Point> standing = starts_toward(map, tables, goal, walkers, random);
+        seen.arrived = seen.arrived && standing.size() == walkers;
+        standing.resize(walkers, end);
+        std::vector<bool> walking(walkers, true);
+        bool any_walking = true;
+        for (std::size_t round = 0; any_walking && round < map.costs.size(); ++round) {
+            any_walking = false;
+            for (std::size_t walker = 0; walker < walkers; ++walker) {
+                if (!walking[walker]) { continue; }
+                walking[walker] = ask_on(tables, remembering, standing[walker], end, seen);
+                any_walking = any_walking || walking[walker];
+            }
+        }
+        seen.arrived = seen.arrived && !any_walking;
+    }
+    check(seen.arrived, "Every walker starts outside the goal's box, has a way on to it, and arrives.");
+    check(seen.alike, "On one state the walkers share, each ask is answered as by a state that never searched.");
+    check(seen.remembered > 0 && seen.remembered < seen.asks,
+          "Some asks were read from what was remembered, and some searched.");
+}
+
+// A walker that stops at any turn of an answer and asks again from there, as one does whose next waypoint is
+// asked early: what its walk costs in all, -1 when a turn isn't a straight walk from the one before, or it never
+// arrives. `stopped_short` counts the asks made from a turn before an answer's last.
+[[nodiscard]] auto walked_stopping(const Land& map, const Hierarchy& tables, Search& search, Leaf from, Leaf goal,
+                                   std::mt19937& random, int& stopped_short) -> Cost {
+    constexpr std::size_t walker_room = 8;
+    Point standing = centre(map.width, from);
+    const Point end = centre(map.width, goal);
+    Cost cost = 0;
+    for (std::size_t asked = 0; asked < map.costs.size(); ++asked) {
+        const std::vector<std::int32_t> turns = way_on(tables, search, standing, end, walker_room);
+        if (turns.empty()) { return -1; }
+        const std::size_t given = turns.size() / 2;
+        const std::size_t walked_to = draw(random, static_cast<std::uint32_t>(given));   // I2: 8 turns at the most
+        stopped_short += walked_to + 1 < given ? 1 : 0;
+        for (std::size_t i = 0; i <= walked_to; ++i) {
+            const Point turn{.across = turns[2 * i], .down = turns[(2 * i) + 1]};
+            const Cost leg = walk_cost(map, standing, turn);
+            if (leg < 0) { return -1; }
+            cost += leg;
+            standing = turn;
+        }
+        if (standing.across == end.across && standing.down == end.down) { return cost; }
+    }
+    return -1;
+}
+
+// Decision 415's contract holds from any turn, not only an answer's last: a walker stopping at a random turn of
+// each answer and asking on from there arrives by straight walks, for no more than its first answer's whole route
+// promised, since the route on from any of its turns is one the search from there could take. On the lab's kind
+// of map and on per-tile noise; every other pair starts outside the box round its goal (decision 447).
+auto a_walk_stopping_at_any_turn_arrives_for_no_more(const Land& map, std::uint32_t seed, int pairs) -> void {
+    const Hierarchy tables{map.width, map.height, map.costs};
+    Search search{tables.nodes()};
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp)
+    constexpr auto half = static_cast<std::int32_t>(loum::mosaic::box_half);
+    int routes = 0;
+    int by_portals = 0;
+    int stopped_short = 0;
+    bool arrives = true;
+    bool never_dearer = true;
+    for (int pair = 0; pair < pairs; ++pair) {
+        const std::array<Leaf, 2> ends =
+            pair % 2 == 0 ? two_near_tiles(map, random, 1, half) : two_near_tiles(map, random, half + 1, map.width - 1);
+        const Cost whole = route_cost(tables, search, ends[0], ends[1]);
+        if (whole < 0) { continue; }
+        ++routes;
+        by_portals += search.boxed().right < search.boxed().left ? 1 : 0;
+        const Cost cheapest = cost_to(dijkstra(map, ends[0], ends[1], anywhere), ends[1]);
+        const Cost walked = walked_stopping(map, tables, search, ends[0], ends[1], random, stopped_short);
+        arrives = arrives && walked >= cheapest;
+        never_dearer = never_dearer && walked <= whole;
+    }
+    check(routes > pairs / 2, "Most pairs have a route.");
+    constexpr int quarter = 4;
+    check(by_portals >= routes / quarter, "A quarter of them at least are the portals' routes.");
+    check(stopped_short > routes, "Walkers stopped short of an answer's last turn, more than once a walk.");
+    check(arrives, "Stopping at any turn and asking on, a unit arrives by straight walks.");
+    check(never_dearer, "And for no more than its first answer's whole route costs.");
+}
+
+auto walks_stopping_at_any_turn_arrive_for_no_more() -> void {
+    constexpr std::int32_t side = 150;
+    constexpr std::uint32_t seed = 31;
+    constexpr int pairs = 80;
+    constexpr std::int32_t fine = 64;
+    constexpr std::uint32_t four = 4;
+    constexpr std::uint32_t shut = 10;
+    a_walk_stopping_at_any_turn_arrives_for_no_more(synthetic(side, seed, fine), seed, pairs);
+    a_walk_stopping_at_any_turn_arrives_for_no_more(per_tile_noise(side, side, four, shut, seed), seed, pairs);
+}
+
 // A map whose tiles are each drawn alone, as Messy's throwaway generator draws its own (decision 412): grass,
 // costing 1, on 60 in a hundred, dirt, 2, on 25, and on the other 15 a tile nothing crosses. Its pieces are a few
 // tiles wide, and its short routes the Mosaic's dearest (decision 436).
@@ -688,31 +886,30 @@ auto reach_labels_are_the_floods_components() -> void {
     check(same, "Each tile's reach is its flood's, and no two floods share one.");
 }
 
-// The hash is the tables' (decisions 428 and 430): the same from two builds of one map, whatever the number of
-// searches it was made for, and another's as soon as a tile's cost is.
+// The hash is the tables' (decisions 428 and 430): the same from two builds of one map, and another's as soon as a
+// tile's cost is. (The build is one thread's: the same across thread counts is #166's, once it splits.)
 auto two_builds_of_a_map_hash_alike() -> void {
     constexpr std::int32_t side = 200;
     constexpr std::uint32_t seed = 9;
-    constexpr std::int32_t many_searches = 8;
     constexpr std::int32_t fine = 64;
     Land map = synthetic(side, seed, fine);
     const auto length = static_cast<std::int64_t>(map.costs.size());
-    // What a mosaic of `costs` hashes to through the ABI, made for `searches` of them; 0 when a call is refused.
-    const auto hashed = [&](const std::vector<std::uint8_t>& costs, std::int32_t searches) -> std::uint64_t {
+    // What a mosaic of `costs` hashes to through the ABI; 0 when a call is refused.
+    const auto hashed = [&](const std::vector<std::uint8_t>& costs) -> std::uint64_t {
         loum_mosaic made = 0;
         std::uint64_t hash = 0;
-        bool held = loum_mosaic_new(side, side, 1, costs.data(), length, nullptr, searches, &made) == LOUM_OK;
+        bool held = loum_mosaic_new(side, side, 1, costs.data(), length, nullptr, 1, &made) == LOUM_OK;
         held = held && loum_mosaic_tables_hash(made, 0, &hash) == LOUM_OK;
         held = loum_mosaic_free(made) == LOUM_OK && held;
         return held ? hash : 0;
     };
-    const std::uint64_t one = hashed(map.costs, 1);
-    const std::uint64_t again = hashed(map.costs, many_searches);
+    const std::uint64_t one = hashed(map.costs);
+    const std::uint64_t again = hashed(map.costs);
     const std::size_t changed = map.costs.size() / 2;
     map.costs[changed] = map.costs[changed] == 1 ? 2 : 1;
-    const std::uint64_t other = hashed(map.costs, 1);
+    const std::uint64_t other = hashed(map.costs);
     check(one != 0 && other != 0, "Three mosaics made, hashed and freed.");
-    check(one == again, "Two builds of one map hash alike, whatever their searches.");
+    check(one == again, "Two builds of one map hash alike.");
     check(one != other, "A tile's cost changed: another hash.");
     const Hierarchy first{side, side, map.costs};
     const Hierarchy second{side, side, map.costs};
@@ -1663,6 +1860,13 @@ auto a_route_is_given_by_its_turns() -> void {
 
 }   // namespace
 
+auto loum::tests::mosaic_routes_tests() -> void {
+    on_a_512_map_routes_stay_within_the_labs_bounds();
+    routes_cost_what_the_portals_allow_on_per_tile_noise();
+    several_starts_to_one_goal_answer_alike_on_one_state();
+    walks_stopping_at_any_turn_arrive_for_no_more();
+}
+
 auto loum::tests::short_routes_labs_tests() -> void {
     constexpr std::int32_t labs_cell = 256;
     short_routes_are_walked_for_no_more_than_promised(synthetic(contract_side, contract_seed, labs_cell),
@@ -1684,7 +1888,6 @@ auto loum::tests::mosaic_tests() -> void {
     a_route_is_given_by_its_turns();
     on_one_storage_tile_of_one_cost_a_route_is_the_cheapest();
     routes_cost_what_the_portals_allow_on_maps_of_several_costs();
-    on_a_512_map_routes_stay_within_the_labs_bounds();
     a_unit_asking_its_way_on_walks_the_route();
     every_search_state_answers_alike_whatever_it_remembers();
     reach_labels_are_the_floods_components();

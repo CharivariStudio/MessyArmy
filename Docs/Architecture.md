@@ -6287,13 +6287,22 @@ back into C# everywhere.
   for a walker: every turn a straight walk from the one before, so decision 420's pull holds across them, and an
   answer ends on a portal's side, where the next ask is remembered. Measured by the native tests: a route costs
   exactly what the cheapest way through the portals alone does, on maps of one and several costs within and across
-  storage tiles; on a 512 by 512 map as the lab drew its own, 200 pairs at least 16 tiles apart cost 2.0 % more than
-  the cheapest on average and 7.9 % at worst. On Messy's throwaway map, terrain drawn tile by tile, pieces are a
+  storage tiles; on a 512 by 512 map as the lab drew its own, 200 pairs at least 16 tiles apart cost 1.8 % more than
+  the cheapest on average and 6.3 % at worst. On Messy's throwaway map, terrain drawn tile by tile, pieces are a
   few tiles wide and it shows: seed 1's walk across the map takes 426 ticks where JPSW's takes 391; and between
   tiles a few apart there, a route goes by the one portal of a stretch of border, some tiles off: unpulled, a
   quarter more than the cheapest over 59 such pairs, 3.5 times for the worst, which the walk's pull takes most of
   back where the line is open. The Tracy
   zones and the side-by-side numbers are m5e's.
+  Built in #137: those 200 pairs are now the native tests' own (`mosaic-routes`, a process of its own with the tests
+  below: 2 s of its 3 optimised, 25 of its 37 unoptimised), where the test had run 40 and the figures above were 2.0
+  and 7.9 %; its bounds are 2 % on average and 7 % at worst, a guard against a change that makes routes dearer.
+  They are that map's: the worst varies by map and goes past 10 %, so decision 426's 10 % cap isn't met on every
+  map, the 7 % being a guard for this one. Two other seeds of the same generator measure 1.5 and 1.6 % on average,
+  9.2 and 7.2 % at worst, and the 300-pair benchmark on the same kind of map 11.07 % at worst (#137, item 1).
+  Tested beside them: routes exactly the portals' cheapest on maps of per-tile noise, four and five costs a tile
+  drawn alone; several walkers asking on in turn to one goal on one remembering state, each answer a fresh state's;
+  and walks stopping at a random turn of each answer, arriving for no more than the first answer promised.
 - **A save holds nothing of the hierarchy but a checksum of its tables** (decided 2026-11-12, decision 428; #129).
   The hierarchy is derived from the map the save holds, so a load rebuilds it, per kind of movement, parallel per
   storage tile on the path workers (the hierarchy is local per tile by design), and writes beside the map a 64-bit

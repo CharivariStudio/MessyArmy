@@ -93,11 +93,12 @@ public sealed class MosaicTests
                 at = turn;
             }
             Assert.Equal(cost, walked);
-            // JPSW's is the cheapest there is; the Mosaic's the cheapest through its portals, never less.
+            // JPSW's is the cheapest there is; the Mosaic's the cheapest through its portals, never less, and on
+            // this map 12.1 % more at worst (0.9 % on average, #137): 15 % is the bound, a guard against dearer routes.
             if (search == Search.Jpsw)
                 Assert.Equal(cheapest, cost);
             else
-                Assert.InRange(cost, cheapest, cheapest * 2);
+                Assert.InRange(cost, cheapest, cheapest * 115 / 100);
         }
         Assert.True(routes > 100, $"{routes} of the pairs have a route.");
     }

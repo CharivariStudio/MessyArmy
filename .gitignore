@@ -33,3 +33,6 @@ artifacts/
 
 # Verify: a snapshot test's output that differs from its .verified file, for review
 *.received.*
+
+# A coverage run of an instrumented binary by hand writes its profile where it runs.
+*.profraw

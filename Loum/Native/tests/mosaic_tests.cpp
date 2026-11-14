@@ -234,6 +234,23 @@ auto add_noise(std::vector<std::int64_t>& into, std::int32_t width, std::int32_t
     }
 }
 
+// Two different tiles of `map` something crosses, no more than `most` and no fewer than `least` apart each way,
+// drawn from `random`.
+[[nodiscard]] auto two_near_tiles(const Land& map, std::mt19937& random, std::int32_t least, std::int32_t most)
+    -> std::array<Leaf, 2> {
+    while (true) {
+        const std::array<Leaf, 2> ends = two_tiles(map, random);
+        const auto span = static_cast<std::uint32_t>((2 * most) + 1);
+        const std::int32_t across = (ends[0] % map.width) + static_cast<std::int32_t>(draw(random, span)) - most;
+        const std::int32_t down = (ends[0] / map.width) + static_cast<std::int32_t>(draw(random, span)) - most;
+        const std::int32_t far =
+            std::max(std::abs(across - (ends[0] % map.width)), std::abs(down - (ends[0] / map.width)));
+        if (far < least || cost_of(map, across, down) == 0) { continue; }
+        const Leaf goal = (down * map.width) + across;
+        if (goal != ends[0]) { return {ends[0], goal}; }
+    }
+}
+
 // What the route from `from` to `goal` costs, by `search`; -1 when it finds none.
 [[nodiscard]] auto route_cost(const Hierarchy& tables, Search& search, Leaf from, Leaf goal) -> Cost {
     Cost cost = 0;
@@ -283,8 +300,10 @@ auto on_one_storage_tile_of_one_cost_a_route_is_the_cheapest() -> void {
 }
 
 // What the Mosaic promises exactly: a route costs what the cheapest way does that leaves a piece by a portal
-// only. A Dijkstra over the tiles says it, allowed the steps inside a piece and the portals' alone. So the tables
-// hold every piece's distances, the reduced cliques lose none, and the search finds the cheapest route over them.
+// only, or, when the start is in the box round the goal (decision 447), what the cheapest inside the box does if
+// that's less. A Dijkstra over the tiles says each, allowed the steps inside a piece and the portals' alone, or the
+// steps inside the box. So the tables hold every piece's distances, the reduced cliques lose none, the search
+// finds the cheapest route over them, and the box's search the cheapest in it.
 auto a_route_costs_what_the_cheapest_way_through_the_portals_does(const Land& map, std::uint32_t seed, int pairs)
     -> void {
     const Hierarchy tables{map.width, map.height, map.costs};
@@ -301,13 +320,23 @@ auto a_route_costs_what_the_cheapest_way_through_the_portals_does(const Land& ma
         const std::array<Leaf, 2> ends = two_tiles(map, random);
         const Cost by_portals = cost_to(dijkstra(map, ends[0], ends[1], through_portals), ends[1]);
         const Cost cheapest = cost_to(dijkstra(map, ends[0], ends[1], anywhere), ends[1]);
+        const auto in_box = [&](Leaf low, Leaf high) -> bool {
+            const auto near = [&](Leaf leaf) -> bool {
+                return std::abs((leaf % map.width) - (ends[1] % map.width)) <= loum::mosaic::box_half &&
+                       std::abs((leaf / map.width) - (ends[1] / map.width)) <= loum::mosaic::box_half;
+            };
+            return near(low) && near(high);
+        };
+        const Cost by_box =
+            in_box(ends[0], ends[0]) ? cost_to(dijkstra(map, ends[0], ends[1], in_box), ends[1]) : unreached;
+        const Cost expected = std::min(by_portals, by_box);
         const Cost found = route_cost(tables, search, ends[0], ends[1]);
-        equal = equal && found == (by_portals == unreached ? -1 : by_portals);
+        equal = equal && found == (expected == unreached ? -1 : expected);
         never_cheaper = never_cheaper && (cheapest == unreached) == (found == -1) && (found == -1 || found >= cheapest);
         routes += found == -1 ? 0 : 1;
     }
     check(tables.portals() > 0, "The map has portals.");
-    check(equal, "Each route costs what the cheapest way through the portals does.");
+    check(equal, "Each route costs what the cheapest way through the portals does, or in the box when less.");
     check(never_cheaper, "A route is found exactly where one is, and never costs less than the cheapest.");
     check(routes > 0, "Some pairs have a route.");
 }
@@ -443,7 +472,8 @@ auto on_a_512_map_routes_stay_within_the_labs_bounds() -> void {
 // Decision 415's contract: a way on is the next turns of the route, each a straight walk from the one before, and
 // a unit that asks again from the last one arrives, for no more than the whole route costs: asked from a portal's
 // side it is the route's own end, and from a turn inside a piece it's at least as cheap. With room for 8 turns or
-// for 1.
+// for 1. Every other pair starts outside the box round its goal (decision 447), so the portals' routes are walked
+// as much as the box's.
 auto a_unit_asking_its_way_on_walks_the_route() -> void {
     constexpr std::int32_t side = 150;
     constexpr std::uint32_t seed = 11;
@@ -458,11 +488,15 @@ auto a_unit_asking_its_way_on_walks_the_route() -> void {
     bool never_dearer = true;
     bool short_too = true;
     int routes = 0;
+    int by_portals = 0;
+    constexpr auto half = static_cast<std::int32_t>(loum::mosaic::box_half);
     for (int pair = 0; pair < pairs; ++pair) {
-        const std::array<Leaf, 2> ends = two_tiles(map, random);
+        const std::array<Leaf, 2> ends =
+            pair % 2 == 0 ? two_tiles(map, random) : two_near_tiles(map, random, half + 1, side - 1);
         const Cost whole = route_cost(tables, search, ends[0], ends[1]);
         if (whole < 0) { continue; }
         ++routes;
+        by_portals += search.boxed().right < search.boxed().left ? 1 : 0;
         const Cost cheapest = cost_to(dijkstra(map, ends[0], ends[1], anywhere), ends[1]);
         const Cost by_eight = walked(map, tables, search, ends[0], ends[1], walker_room);
         const Cost by_one = walked(map, tables, search, ends[0], ends[1], 1);
@@ -470,7 +504,7 @@ auto a_unit_asking_its_way_on_walks_the_route() -> void {
         never_dearer = never_dearer && by_eight <= whole;
         short_too = short_too && by_one >= cheapest && by_one <= whole;
     }
-    check(routes > 0, "Some pairs have a route.");
+    check(routes > 0 && by_portals >= routes / 2, "Some pairs have a route, half of them at least the portals'.");
     check(arrives, "Asking on from turn to turn, a unit arrives by straight walks, never for less than the cheapest.");
     check(never_dearer, "And for no more than the whole route costs.");
     check(short_too, "The same with room for one turn an answer.");
@@ -479,7 +513,8 @@ auto a_unit_asking_its_way_on_walks_the_route() -> void {
 // Every search state answers alike, and remembering changes no answer (decisions 427 and 430): a unit's asks from
 // turn to turn, on one state that remembers the route it found, give the turns a state that never searched
 // before gives for each. Some of those asks are read from what was remembered: the test says so, or it would
-// hold of a search that never remembers.
+// hold of a search that never remembers. Most pairs start outside the box round their goal (decision 447), so their
+// first asks go by the portals and are remembered.
 auto every_search_state_answers_alike_whatever_it_remembers() -> void {
     constexpr std::int32_t side = 200;
     constexpr std::uint32_t seed = 5;
@@ -493,13 +528,19 @@ auto every_search_state_answers_alike_whatever_it_remembers() -> void {
     bool alike = true;
     std::int64_t remembered = 0;
     std::int64_t asks = 0;
+    int first_by_portals = 0;
+    constexpr auto half = static_cast<std::int32_t>(loum::mosaic::box_half);
     for (int pair = 0; pair < pairs; ++pair) {
-        const std::array<Leaf, 2> ends = two_tiles(map, random);
+        // Three pairs in four start outside the box round their goal.
+        const std::array<Leaf, 2> ends =
+            pair % 4 == 0 ? two_tiles(map, random) : two_near_tiles(map, random, half + 1, side - 1);
         Point standing = centre(side, ends[0]);
         const Point end = centre(side, ends[1]);
         for (std::size_t asked = 0; asked < map.costs.size(); ++asked) {
             const std::vector<std::int32_t> turns = way_on(tables, remembering, standing, end, room);
-            const bool searched = remembering.expanded() > 0;
+            // An answer the box gave without the portals' search remembers nothing either.
+            const bool searched = remembering.expanded() > 0 || !remembering.portals_searched();
+            first_by_portals += asked == 0 && remembering.boxed().right < remembering.boxed().left ? 1 : 0;
             Search fresh{tables.nodes()};
             alike = alike && turns == way_on(tables, fresh, standing, end, room);
             // And the whole route from there, its turns and its cost, read back or searched.
@@ -514,7 +555,90 @@ auto every_search_state_answers_alike_whatever_it_remembers() -> void {
     }
     check(alike, "A state that remembers answers each ask as one that never searched does.");
     check(remembered > 0 && remembered < asks, "Some asks were read from what was remembered, and some searched.");
+    check(first_by_portals >= pairs / 2, "Half the pairs' first answers at least are the portals'.");
 }
+
+// A map whose tiles are each drawn alone, as Messy's throwaway generator draws its own (decision 412): grass,
+// costing 1, on 60 in a hundred, dirt, 2, on 25, and on the other 15 a tile nothing crosses. Its pieces are a few
+// tiles wide, and its short routes the Mosaic's dearest (decision 436).
+[[nodiscard]] auto tile_by_tile(std::int32_t side, std::uint32_t seed) -> Land {
+    constexpr std::uint32_t hundred = 100;
+    constexpr std::uint32_t grass = 60;
+    constexpr std::uint32_t dirt = 85;
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp): a test's seed, the same map on every run
+    Land made{.width = side, .height = side, .costs = {}};
+    made.costs.resize(static_cast<std::size_t>(side) * static_cast<std::size_t>(side));
+    for (std::uint8_t& tile : made.costs) {
+        const std::uint32_t roll = draw(random, hundred);
+        tile = 0;
+        if (roll < dirt) { tile = roll < grass ? 1 : 2; }
+    }
+    return made;
+}
+
+// Decision 447 keeps decision 415's contract: a short route searched in its box is still walked turn by turn, and a
+// unit asking on from the last turn it was given, or from each, arrives for no more than its first answer's whole
+// route promised, never dearer and never lost: every turn of a box's route is in the same box round the goal, so
+// asking again searches the same box. So does one that starts outside the box, on the portals' route, and asks on
+// once inside it. And where the portals weren't searched, the box's route being sure to cost no more than any
+// leaving the box (`outside`), it is the cheapest there is, a plain Dijkstra's.
+auto short_routes_are_walked_for_no_more_than_promised(const Land& map, std::uint32_t seed, int pairs) -> void {
+    constexpr std::size_t walker_room = 8;
+    constexpr auto half = static_cast<std::int32_t>(loum::mosaic::box_half);
+    constexpr int across_every = 5;
+    const Hierarchy tables{map.width, map.height, map.costs};
+    Search search{tables.nodes()};
+    std::mt19937 random{seed};   // NOLINT(cert-msc32-c,cert-msc51-cpp)
+    int routes = 0;
+    int boxed = 0;
+    int skipped = 0;
+    bool skipped_cheapest = true;
+    int dearer = 0;
+    int lost = 0;
+    for (int pair = 0; pair < pairs; ++pair) {
+        // One pair in five starts outside the box and ends in it.
+        const bool across = pair % across_every == across_every - 1;
+        const std::array<Leaf, 2> ends =
+            across ? two_near_tiles(map, random, half + 1, 2 * half) : two_near_tiles(map, random, 1, half);
+        const Cost whole = route_cost(tables, search, ends[0], ends[1]);
+        if (whole < 0) { continue; }
+        ++routes;
+        boxed += search.boxed().right >= search.boxed().left ? 1 : 0;
+        if (!search.portals_searched()) {
+            ++skipped;
+            skipped_cheapest = skipped_cheapest && whole == cost_to(dijkstra(map, ends[0], ends[1], anywhere), ends[1]);
+        }
+        const Cost by_eight = walked(map, tables, search, ends[0], ends[1], walker_room);
+        const Cost by_one = walked(map, tables, search, ends[0], ends[1], 1);
+        lost += by_eight < 0 || by_one < 0 ? 1 : 0;
+        dearer += by_eight > whole || by_one > whole ? 1 : 0;
+    }
+    check(routes > pairs / 2 && boxed > routes / 2, "Most pairs have a route, most of them the box's.");
+    check(skipped > 0 && skipped < boxed, "The portals are searched for some box answers and not for others.");
+    check(skipped_cheapest, "A box answer for which the portals weren't searched is the cheapest route there is.");
+    check(lost == 0, "Asking on from turn to turn, a unit arrives by straight walks.");
+    check(dearer == 0, "And for no more than its first answer's whole route costs.");
+}
+
+// How many short pairs a map's contract run walks: the 10,000 #141 asks for where the build is optimised, a tenth
+// under AddressSanitizer and a fiftieth unoptimised, each map's run its own process (main.cpp, NativeTests.cs).
+#ifdef __SANITIZE_ADDRESS__
+constexpr int contract_pairs = 1000;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+constexpr int contract_pairs = 1000;
+#elif defined(__OPTIMIZE__)
+constexpr int contract_pairs = 10000;
+#else
+constexpr int contract_pairs = 200;
+#endif
+#elif defined(__OPTIMIZE__) || (defined(NDEBUG) && defined(_MSC_VER))
+constexpr int contract_pairs = 10000;
+#else
+constexpr int contract_pairs = 200;
+#endif
+constexpr std::int32_t contract_side = 256;
+constexpr std::uint32_t contract_seed = 436;
 
 // A walker reaches a tile from another exactly when a flood by straight steps does: a diagonal joins nothing two
 // straight steps don't (no corner is cut). Every tile's label compared with every flood's.
@@ -1538,6 +1662,17 @@ auto a_route_is_given_by_its_turns() -> void {
 }
 
 }   // namespace
+
+auto loum::tests::short_routes_labs_tests() -> void {
+    constexpr std::int32_t labs_cell = 256;
+    short_routes_are_walked_for_no_more_than_promised(synthetic(contract_side, contract_seed, labs_cell),
+                                                      contract_seed + 1, contract_pairs);
+}
+
+auto loum::tests::short_routes_tile_by_tile_tests() -> void {
+    short_routes_are_walked_for_no_more_than_promised(tile_by_tile(contract_side, contract_seed), contract_seed + 1,
+                                                      contract_pairs);
+}
 
 auto loum::tests::mosaic_tests() -> void {
     the_heap_gives_the_least_key_first_and_the_lower_number_of_those_alike();

@@ -25,6 +25,8 @@
 #include <utility>
 #include <vector>
 
+#include "loum_mosaic.h"
+
 namespace loum::mosaic {
 
 // What a route costs, in loum_path.h's scale.
@@ -47,6 +49,23 @@ inline constexpr std::size_t storage_leaves = 4096;
 // A leaf's place in its storage tile that is none: no piece, or no node.
 inline constexpr std::uint16_t no_place = std::numeric_limits<std::uint16_t>::max();
 inline constexpr std::size_t way_count = 8;
+// Decisions 436 and 447: a route whose start lies in the square of `box_half` tiles each way round its goal is also
+// searched leaf by leaf in that square, the box, and that route is the answer where it costs no more than the
+// portals' one. Every turn of the box's route is in the same box, so a walker asking on from any of them is
+// searched the same box again and never answered dearer. H, LOUM_MOSAIC_BOX, is 64, one storage tile, as #141's
+// sweep of 16 to 128 chose: from 64 short routes cost what the cheapest does on both its maps (2.3 and 14 % more
+// at 16), twice as fast at the median on the lab's map, while the long routes, whose last asks now search the box,
+// take 3 % longer whole and 11 % walked, where 128 takes 10 and 59 %; and a search state, sized to the box, is
+// 0.8 MB, against 1.4 at 96 and 2.6 at 128. Its cost: the 95th percentile of short routes, a box with no route
+// searched whole before the portals, 1.5 times master's. Counted in leaves, which are tiles until m5b (#132): then
+// the box stays 64 tiles, `box_half` that many leaves where they're sub-tiles, and the 16-bit places below (the
+// static_assert) hold a box of 255 leaves a side at the most, so m5b chooses wider places or a smaller box.
+inline constexpr std::int64_t box_half = LOUM_MOSAIC_BOX;
+// The most leaves a box holds, and what the one A* over leaves (decision 431) is sized for: a storage tile's, or a
+// box's when that's more.
+inline constexpr std::size_t box_leaves = static_cast<std::size_t>(((2 * box_half) + 1) * ((2 * box_half) + 1));
+inline constexpr std::size_t area_leaves = box_leaves > storage_leaves ? box_leaves : storage_leaves;
+static_assert(area_leaves < no_place, "A leaf's place in the area a search goes over fits 16 bits, none aside.");
 // How many values a tile's cost has, none among them: what the map's tiles are counted by.
 inline constexpr std::size_t cost_values = 256;
 
@@ -60,6 +79,14 @@ struct Point {
 struct Spot {
     std::int32_t across = 0;
     std::int32_t down = 0;
+};
+
+// A rectangle of leaves, its first and last columns and rows, both in: the box a short route is searched in.
+struct Box {
+    std::int32_t left = 0;
+    std::int32_t top = 0;
+    std::int32_t right = -1;
+    std::int32_t bottom = -1;
 };
 
 // A portal: the step between `low` and `high`, two leaves of two pieces, and what it costs.
@@ -79,7 +106,8 @@ struct Edge {
 // One storage tile's leaves as a search inside a piece reads them: the map's costs in padded rows, `stride` a row,
 // `origin` the place there of the tile's first leaf; each leaf's piece among the tile's, by its place in the tile,
 // row by row, `storage_side` a row; and how many of the tile's columns and rows are the map's. A view, kept for the
-// length of a call only (O3).
+// length of a call only (O3). `Hierarchy::field` gives one of the whole map instead: no pieces, its first leaf the
+// map's.
 struct Ground {
     std::span<const std::uint8_t> costs;
     std::span<const std::uint16_t> pieces;
@@ -185,6 +213,8 @@ public:
     // and kept no longer; a hierarchy's tables neither change nor move while a search reads them, an edit taking
     // its turn when none does (mosaics.cpp).
     [[nodiscard]] auto ground(std::size_t storage) const noexcept -> Ground;
+    // The whole map's leaves, as a search in a box reads them (decision 436): its costs, no piece. O2: as `ground`.
+    [[nodiscard]] auto field() const noexcept -> Ground;
 
     // `leaf`'s piece; none for a leaf the kind doesn't cross.
     [[nodiscard]] auto piece(Leaf leaf) const noexcept -> Piece;
@@ -344,10 +374,10 @@ private:
     bool written_ = true;    // whether `last_` is a turn already, or where the route starts, which is none
 };
 
-// What a search writes: sized once for a storage tile's leaves and the most nodes a kind of its mosaic has, so
-// searching allocates nothing (A1). A search leaves nothing the next one's answer depends on: every leaf's and
-// node's state is marked with the search it's of, and what it remembers of the last route (decision 427) only
-// spares it searching what it would find again.
+// What a search writes: sized once for a storage tile's leaves, a box's (decision 447) and the most nodes a kind of
+// its mosaic has, so searching allocates nothing (A1). A search leaves nothing the next one's answer depends on: every
+// leaf's and node's state is marked with the search it's of, and what it remembers of the last route (decision 427)
+// only spares it searching what it would find again.
 class Search {
 public:
     // `nodes` is the most a hierarchy searched with it has. Throws std::bad_alloc: only made inside `boundary`.
@@ -366,9 +396,17 @@ public:
     // costs, into `cost`.
     [[nodiscard]] auto route(const Hierarchy& map, std::size_t kind, Point from, Point goal,
                              std::span<std::int32_t> points, Cost& cost) noexcept -> std::int32_t;
-    // How many leaves and nodes the last search took off its open list, or none when it remembered its route: what
-    // remembering is measured by, in the tests.
+    // loum_mosaic_box's: the box the route between two points of `map` is found in, as `boxed` says.
+    [[nodiscard]] auto box(const Hierarchy& map, std::size_t kind, Point from, Point goal) noexcept -> Box;
+    // How many leaves and nodes the last search of the portals took off its open list, or none when it remembered
+    // its route or wasn't run: what remembering is measured by, in the tests. A box's search isn't counted.
     [[nodiscard]] auto expanded() const noexcept -> std::int64_t { return expanded_; }
+    // The box the last answer's route was found in (decision 447); an empty one, `right` before `left`, when it
+    // was the portals' route, or none.
+    [[nodiscard]] auto boxed() const noexcept -> Box { return box_; }
+    // Whether the last answer searched the portals too: false when its box's route was sure to cost no more
+    // (`outside`). For the tests.
+    [[nodiscard]] auto portals_searched() const noexcept -> bool { return portals_searched_; }
 
 private:
     // The cheapest route found so far: what it costs and the node it reaches the goal's piece by; `direct` when it
@@ -388,6 +426,7 @@ private:
     };
 
     [[nodiscard]] auto ask(const Hierarchy& map, std::size_t kind, Point from, Point goal, Ends& ends) noexcept -> bool;
+    [[nodiscard]] auto choose(const Hierarchy& map, std::size_t kind, const Ends& ends) noexcept -> bool;
     [[nodiscard]] auto find(const Hierarchy& map, std::size_t kind, const Ends& ends) noexcept -> bool;
     auto begin() noexcept -> void;
     auto reach_node(const Hierarchy& map, const Ends& ends, Node node, Cost reached, std::uint32_t parent) noexcept
@@ -401,6 +440,10 @@ private:
     auto keep(std::size_t kind, Leaf goal) noexcept -> void;
     [[nodiscard]] auto recall(std::size_t kind, Leaf goal, Node standing) noexcept -> bool;
     [[nodiscard]] auto to_goal(const Hierarchy& map, const Ends& ends, Leaf leaf) noexcept -> Cost;
+    template <class Area>
+    [[nodiscard]] auto cheapest(const Hierarchy& map, const Area& area, Leaf from, Leaf goal) noexcept -> Cost;
+    template <class Area>
+    auto tread(const Area& area, Leaf from, Leaf goal, Turns& turns) noexcept -> void;
     [[nodiscard]] auto leg(const Hierarchy& map, Leaf from, Leaf goal) noexcept -> Cost;
     auto tread(const Hierarchy& map, Leaf from, Leaf goal, Turns& turns) noexcept -> void;
     [[nodiscard]] auto walk_leg(const Hierarchy& map, Leaf from, Leaf goal, Turns& turns) noexcept -> Cost;
@@ -418,7 +461,7 @@ private:
     Heap open_;
     std::uint32_t current_ = 0;
     std::int64_t expanded_ = 0;
-    // A leg: one piece's leaves, from one to another.
+    // A leg, one piece's leaves from one to another, or a box's (decision 436): the one A* over leaves.
     std::vector<Cost> leg_reached_;
     std::vector<std::uint16_t> leg_parents_;
     std::vector<std::uint32_t> leg_stamps_;
@@ -431,11 +474,17 @@ private:
     std::vector<std::uint32_t> goal_settled_;   // the search it was settled in
     Heap goal_open_;
     std::uint32_t goal_begun_ = 0;   // the search the spread from the goal was begun for
-    // The route found: the nodes it goes by, in order.
+    // The route found: the nodes it goes by, in order, and what it costs.
     std::vector<Node> sequence_;
     std::size_t count_ = 0;
-    // What's remembered (decision 427): for one goal of one kind, the node each node of a route found goes on to.
+    Cost cost_ = 0;
+    // The box the answer's route was found in, empty when it's the portals'; and whether they were searched.
+    Box box_;
+    bool portals_searched_ = false;
+    // What's remembered (decision 427): for one goal of one kind, the node each node of a route found goes on to,
+    // and what the route costs from it.
     std::vector<Node> kept_next_;
+    std::vector<Cost> kept_left_;
     std::vector<std::uint32_t> kept_stamps_;
     std::uint32_t kept_epoch_ = 0;
     std::size_t kept_kind_ = 0;

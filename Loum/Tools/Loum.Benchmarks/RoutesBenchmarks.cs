@@ -87,6 +87,90 @@ internal sealed class RouteMap
         return new RouteMap(side, costs, pairs);
     }
 
+    /// <summary>
+    /// A map of <see cref="Side"/> tiles a side whose tiles are each drawn alone from <paramref name="seed"/>, as
+    /// Messy's throwaway generator draws its own (decision 412): grass, costing 1, on 60 in a hundred, dirt, 2, on
+    /// 25, and on the other 15, water or rock, which nothing crosses. Its pieces are a few tiles wide. No pairs: its
+    /// short ones are <see cref="Near"/>'s.
+    /// </summary>
+    public static RouteMap Scattered(int seed)
+    {
+        var random = new Random(seed); // a tool's draw, as above
+        var costs = new byte[Side * Side];
+        for (var tile = 0; tile < costs.Length; tile++)
+        {
+            var roll = random.Next(100);
+            costs[tile] = (byte)(
+                roll < 60 ? 1
+                : roll < 85 ? 2
+                : 0
+            );
+        }
+        return new RouteMap(Side, costs, []);
+    }
+
+    /// <summary>
+    /// <paramref name="count"/> pairs of tiles of the map a route joins, fewer than <paramref name="under"/> tiles
+    /// apart each way and on two tiles, drawn from <paramref name="seed"/>: a route's start, then its goal among the
+    /// tiles round it.
+    /// </summary>
+    public (MapPoint From, MapPoint Goal)[] Near(int seed, int count, int under)
+    {
+        var random = new Random(seed); // a tool's draw, as above
+        using var grid = new GridMap(Tiles, Tiles, 1, Costs);
+        var pairs = new (MapPoint, MapPoint)[count];
+        for (var made = 0; made < pairs.Length; )
+        {
+            var from = random.Next(Costs.Length);
+            int across = (from % Tiles) + random.Next(1 - under, under),
+                down = (from / Tiles) + random.Next(1 - under, under);
+            if (across < 0 || down < 0 || across >= Tiles || down >= Tiles)
+                continue;
+            var goal = (down * Tiles) + across;
+            if (
+                goal == from
+                || Costs[from] == 0
+                || Costs[goal] == 0
+                || !grid.Reaches(0, Centre(from, Tiles), Centre(goal, Tiles))
+            )
+            {
+                continue;
+            }
+            pairs[made++] = (Centre(from, Tiles), Centre(goal, Tiles));
+        }
+        return pairs;
+    }
+
+    /// <summary>
+    /// What walking straight from <paramref name="from"/> to <paramref name="to"/> costs, two tiles' centres along
+    /// a row, a column or a diagonal, step by step as <see cref="Map"/> prices them: what a walker pays between two
+    /// turns.
+    /// </summary>
+    public long Walk(MapPoint from, MapPoint to)
+    {
+        int across = from.X / Map.PerTile,
+            down = from.Y / Map.PerTile;
+        int columns = (to.X / Map.PerTile) - across,
+            rows = (to.Y / Map.PerTile) - down;
+        int x = Math.Sign(columns),
+            y = Math.Sign(rows);
+        long cost = 0;
+        for (var left = Math.Max(Math.Abs(columns), Math.Abs(rows)); left > 0; left--)
+        {
+            long here = Cost(across, down),
+                there = Cost(across + x, down + y);
+            cost +=
+                x != 0 && y != 0
+                    ? (here + there + Cost(across + x, down) + Cost(across, down + y)) * Map.Diagonal
+                    : (here + there) * Map.Straight;
+            across += x;
+            down += y;
+        }
+        return cost;
+    }
+
+    private long Cost(int across, int down) => Costs[(down * Tiles) + across];
+
     /// <summary>The centre of the tile at place <paramref name="tile"/>, row by row, of a map <paramref name="side"/> tiles a side.</summary>
     public static MapPoint Centre(int tile, int side) =>
         new(((tile % side) * Map.PerTile) + (Map.PerTile / 2), ((tile / side) * Map.PerTile) + (Map.PerTile / 2));
@@ -197,7 +281,9 @@ public class RoutesBenchmarks
 /// asking its way on from turn to turn until it arrives, with how many asks that is; what the routes cost over the
 /// cheapest, JPSW's; and what the tables and each search's state hold in memory, read from the kernel's count of
 /// the process's resident memory (Linux): a map made for one search, and one made for five, a state being a
-/// quarter of what the second holds more.
+/// quarter of what the second holds more. Then decision 436's short routes, 300 pairs under 64 tiles apart on that
+/// map and 300 on one drawn tile by tile (<see cref="RouteMap.Scattered"/>): the whole route's and the walk's times,
+/// and what each costs over the cheapest, the walk priced stretch by stretch as the walker goes.
 /// </summary>
 internal static class RoutesReport
 {
@@ -222,38 +308,7 @@ internal static class RoutesReport
             state = (Resident() - before - one - one) / 4.0; // a second map's tables and five states, less one's
         // The cheapest there is, JPSW's: asked after the memory is read, so it's none of it.
         using var cheapest = Made(Search.Jpsw, routes, searches: 1);
-        var count = routes.Routes.Length;
-        var whole = new double[count];
-        var first = new double[count];
-        var walked = new double[count];
-        var points = new MapPoint[64];
-        var turns = new MapPoint[PathSearches.MostTurns];
-        long asks = 0;
-        double over = 0,
-            worst = 0;
-        for (var pair = 0; pair < count; pair++)
-        {
-            var (from, goal) = routes.Routes[pair];
-            long cost = 0;
-            whole[pair] = Best(() => _ = map.Route(0, from, goal, points, out cost));
-            first[pair] = Best(() => _ = map.WayOn(0, from, goal, turns));
-            var asked = 0;
-            walked[pair] = Best(() =>
-            {
-                // As a walker: asked again from the last turn it was given, until it stands on its goal.
-                asked = 0;
-                for (var at = from; at != goal; asked++)
-                    at = turns[map.WayOn(0, at, goal, turns) - 1];
-            });
-            asks += asked;
-            _ = cheapest.Route(0, from, goal, points, out var least);
-            var dearer = 100.0 * (cost - least) / least;
-            over += dearer;
-            worst = Math.Max(worst, dearer);
-        }
-        Array.Sort(whole);
-        Array.Sort(first);
-        Array.Sort(walked);
+        var all = Measured.Of(map, cheapest, routes, routes.Routes);
         output.WriteLine(
             "| search | build ms | whole route µs median | p95 | first answer µs median | p95 | walked µs median | p95 | asks a route | cost over the cheapest, mean % | max % | tables MB | a search state KB |"
         );
@@ -261,10 +316,116 @@ internal static class RoutesReport
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"| {search} | {build:F0} | {Percentile(whole, 50):F0} | {Percentile(whole, 95):F0} | {Percentile(first, 50):F0} | {Percentile(first, 95):F0} | {Percentile(walked, 50):F0} | {Percentile(walked, 95):F0} | {(double)asks / count:F1} | {over / count:F2} | {worst:F2} | {(one - state) / 1024.0:F1} | {state:F0} |"
+                $"| {search} | {build:F0} | {all.Whole(50):F0} | {all.Whole(95):F0} | {all.First(50):F0} | {all.First(95):F0} | {all.Walked(50):F0} | {all.Walked(95):F0} | {all.Asks:F1} | {all.Over:F2} | {all.Worst:F2} | {(one - state) / 1024.0:F1} | {state:F0} |"
             )
         );
+        // Decision 436's short routes: 300 pairs under 64 tiles apart, on this map and on one drawn tile by tile.
+        output.WriteLine();
+        output.WriteLine(
+            "| short routes | search | whole route µs median | p95 | walked µs median | p95 | asks a route | whole route over the cheapest, mean % | max % | walked, mean % | max % |"
+        );
+        output.WriteLine("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+        Short(output, search, "lab's", routes, map, cheapest);
+        var scattered = RouteMap.Scattered(20261113);
+        using var scatteredMap = Made(search, scattered, searches: 1);
+        using var scatteredCheapest = Made(Search.Jpsw, scattered, searches: 1);
+        Short(output, search, "tile by tile", scattered, scatteredMap, scatteredCheapest);
         return 0;
+    }
+
+    // A row of the short routes' table: `routes`' near pairs on `map`, against `cheapest`.
+    private static void Short(TextWriter output, Search search, string name, RouteMap routes, Map map, Map cheapest)
+    {
+        var near = Measured.Of(map, cheapest, routes, routes.Near(20261114, 300, 64));
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {name} | {search} | {near.Whole(50):F1} | {near.Whole(95):F1} | {near.Walked(50):F1} | {near.Walked(95):F1} | {near.Asks:F1} | {near.Over:F2} | {near.Worst:F2} | {near.WalkedOver:F2} | {near.WalkedWorst:F2} |"
+            )
+        );
+    }
+
+    // What a set of pairs measured on a map: each pair's own times, sorted, and the costs over the cheapest.
+    private sealed class Measured
+    {
+        private double[] _whole = [];
+        private double[] _first = [];
+        private double[] _walked = [];
+
+        public double Asks { get; private set; }
+        public double Over { get; private set; }
+        public double Worst { get; private set; }
+        public double WalkedOver { get; private set; }
+        public double WalkedWorst { get; private set; }
+
+        public double Whole(int percent) => Percentile(_whole, percent);
+
+        public double First(int percent) => Percentile(_first, percent);
+
+        public double Walked(int percent) => Percentile(_walked, percent);
+
+        // Each pair's whole route, first answer and walk timed, the best of `Runs`; then what the whole route and
+        // the walk cost over the cheapest, JPSW's.
+        public static Measured Of(Map map, Map cheapest, RouteMap routes, (MapPoint From, MapPoint Goal)[] pairs)
+        {
+            var count = pairs.Length;
+            var measured = new Measured
+            {
+                _whole = new double[count],
+                _first = new double[count],
+                _walked = new double[count],
+            };
+            var points = new MapPoint[64];
+            var turns = new MapPoint[PathSearches.MostTurns];
+            long asks = 0;
+            double over = 0,
+                worst = 0,
+                walkedOver = 0,
+                walkedWorst = 0;
+            for (var pair = 0; pair < count; pair++)
+            {
+                var (from, goal) = pairs[pair];
+                long cost = 0;
+                measured._whole[pair] = Best(() => _ = map.Route(0, from, goal, points, out cost));
+                measured._first[pair] = Best(() => _ = map.WayOn(0, from, goal, turns));
+                var asked = 0;
+                measured._walked[pair] = Best(() =>
+                {
+                    // As a walker: asked again from the last turn it was given, until it stands on its goal.
+                    asked = 0;
+                    for (var at = from; at != goal; asked++)
+                        at = turns[map.WayOn(0, at, goal, turns) - 1];
+                });
+                asks += asked;
+                // The walk again, untimed, each straight stretch priced.
+                long walked = 0;
+                for (var at = from; at != goal; )
+                {
+                    var given = map.WayOn(0, at, goal, turns);
+                    for (var i = 0; i < given; i++)
+                    {
+                        walked += routes.Walk(at, turns[i]);
+                        at = turns[i];
+                    }
+                }
+                _ = cheapest.Route(0, from, goal, points, out var least);
+                var dearer = 100.0 * (cost - least) / least;
+                over += dearer;
+                worst = Math.Max(worst, dearer);
+                var walkedDearer = 100.0 * (walked - least) / least;
+                walkedOver += walkedDearer;
+                walkedWorst = Math.Max(walkedWorst, walkedDearer);
+            }
+            Array.Sort(measured._whole);
+            Array.Sort(measured._first);
+            Array.Sort(measured._walked);
+            measured.Asks = (double)asks / count;
+            measured.Over = over / count;
+            measured.Worst = worst;
+            measured.WalkedOver = walkedOver / count;
+            measured.WalkedWorst = walkedWorst;
+            return measured;
+        }
     }
 
     // The least of `Runs` runs of `route`, in microseconds: one route's own time, the machine's noise left out.

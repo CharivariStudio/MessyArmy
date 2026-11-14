@@ -116,7 +116,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `--move`, that unit sent to that point, in tiles, by a command sent before tick `--at` (the first by default), and
   each walker's position after each row, each arrival and each rejected order (decisions 374, 415, 420 and 425: a unit
   takes the cheapest route round what its kind of movement can't cross, a terrain's `cost` in the data setting the route
-  and the pace, the cheapest there is under `--search jpsw`, the cheapest through the pieces' portals under the Mosaic;
+  and the pace, the cheapest there is under `--search jpsw`, the cheapest through the pieces' portals under the Mosaic,
+  or, when the unit stands within 64 tiles each way of its goal, the cheapest in that square round the goal if that's
+  less (decision 447);
   an order onto a tree's or a boulder's tile is moved like one onto rock, decision 440;
   its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
   then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that

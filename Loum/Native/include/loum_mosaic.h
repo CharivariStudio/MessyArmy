@@ -4,8 +4,10 @@
  * pieces touch, portals, one for each LOUM_MOSAIC_PORTAL tiles of their border; and inside each piece, what going
  * from each portal's side to each other costs. A route is searched over the piece a unit stands in and the portals
  * (decision 427), then walked piece by piece, each leg found inside its piece when the unit asks the way on
- * (decision 431). It works on a copy of the costs, never on a world: nothing here touches Flecs, and a kernel starts
- * no thread. A map that changes is edited (loum_mosaic_edit, decision 432): the tables are rebuilt where the edit
+ * (decision 431). A route whose start lies in the square of LOUM_MOSAIC_BOX tiles each way round its goal, the box,
+ * is also searched leaf by leaf in the box, and that route is the answer where it costs no more than the portals'
+ * one (decisions 436 and 447). It works on a copy of the costs, never on a world: nothing here touches Flecs, and a
+ * kernel starts no thread. A map that changes is edited (loum_mosaic_edit, decision 432): the tables are rebuilt where the edit
  * reaches, to what a mosaic made anew from the edited costs holds, to the bit (decision 430).
  *
  * Positions cross in milli-tiles, LOUM_MOSAIC_MILLI a tile, two int32: the point (x, y) is on the tile
@@ -48,6 +50,9 @@ extern "C" {
 #define LOUM_MOSAIC_LEAVES_PER_TILE 16
 /* No piece: what loum_mosaic_pieces gives for a tile a kind doesn't cross. */
 #define LOUM_MOSAIC_NO_PIECE (-1)
+/* Tiles each way round a goal of the box a route is also searched in, leaf by leaf, when its start lies in it: today
+ * as many leaves, every leaf a tile. What it is once m5b cuts tiles into sub-tiles is m5b's to say. */
+#define LOUM_MOSAIC_BOX 64
 
 /* A mosaic handle. A freed mosaic's handle never matches again (LOUM_BAD_MOSAIC). 0 is no mosaic. */
 typedef uint64_t loum_mosaic;
@@ -105,7 +110,9 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_rebuilt(loum_mosaic mosaic, int3
  * the kind doesn't cross at either end too), 1, the goal, when both points are on one leaf. They are the leg inside
  * the piece the unit stands in, found as it's asked, to the side of the portal the route leaves it by, then that
  * portal's far side; then each leg after it and its portal in turn, while the whole of it still fits: so an answer
- * ends on the goal, on a portal's far side, or, when the first leg alone has more turns than fit, on one of them.
+ * ends on the goal, on a portal's far side, or, when the first leg alone has more turns than fit, on one of them. A
+ * route found in the box (decision 447) is its turns from the first, as many as fit, ending on the goal or a turn:
+ * each of them is in the same box, so a unit asking again from one is searched the same box and answered no dearer.
  * A pure function of the mosaic, the kind, the two points and `capacity`: a unit that asks again from any turn it
  * was given is answered the same whichever state the search ran on and whatever was searched before. `turns` may be
  * null when `capacity` is 0, and `count` is then 0 whether a route leads there or not: loum_mosaic_reaches says. A point off the map, a `kind` the mosaic hasn't, a negative `capacity` or a null
@@ -119,7 +126,8 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_way_on(loum_mosaic mosaic, int32
                                                        int32_t from_y, int32_t goal_x, int32_t goal_y,
                                                        int32_t* turns, int32_t capacity, int32_t* count);
 
-/* The whole route loum_mosaic_way_on answers the start of, every leg found: `count` is how many turns it has, 0
+/* The whole route loum_mosaic_way_on answers the start of, every leg found, or every turn of the box's route:
+ * `count` is how many turns it has, 0
  * when there's none, the goal's point the last; `points` takes the first `capacity` of them, two int32 each, and
  * `count` may be more: a caller that wants them all asks again with that much room. `cost` is what the route costs
  * from the centre of the leaf it starts on to the centre of the one it ends on, in loum_path.h's scale; 0 when
@@ -128,6 +136,14 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_route(loum_mosaic mosaic, int32_
                                                       int32_t from_y, int32_t goal_x, int32_t goal_y,
                                                       int32_t* points, int32_t capacity, int32_t* count,
                                                       int64_t* cost);
+
+/* The box the route loum_mosaic_route gives was found in (decision 447), for a debug view: its first column and row
+ * and its last, in tiles, into `left`, `top`, `right` and `bottom`, when the route is the one found in the box round
+ * the goal; 0, 0, -1, -1 when it's the portals' route, or there's none. A search, as loum_mosaic_route's. The same
+ * errors, a null pointer among them. */
+LOUM_API LOUM_NODISCARD loum_status loum_mosaic_box(loum_mosaic mosaic, int32_t kind, int32_t from_x, int32_t from_y,
+                                                    int32_t goal_x, int32_t goal_y, int32_t* left, int32_t* top,
+                                                    int32_t* right, int32_t* bottom);
 
 /* Whether a route leads from (`from_x`, `from_y`) to (`goal_x`, `goal_y`) for kind `kind`: `reaches` is 1 when one
  * does, else 0. No search: two labels compared, each piece's being the set of pieces portals join it to. The same

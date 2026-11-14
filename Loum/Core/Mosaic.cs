@@ -18,6 +18,12 @@ internal sealed class Mosaic : Map
     /// <summary>No piece: what <see cref="Pieces"/> gives for a tile a kind doesn't cross.</summary>
     public const int NoPiece = Native.MosaicNoPiece;
 
+    /// <summary>
+    /// Tiles each way round a goal of the box a route is also searched in when its start lies inside (decisions 436
+    /// and 447): its route answers where it costs no more than the portals' one.
+    /// </summary>
+    public const int BoxHalf = Native.MosaicBox;
+
     private ulong _handle;
 
     /// <summary>
@@ -62,6 +68,35 @@ internal sealed class Mosaic : Map
         );
         Points(numbers, points[..Math.Min(count, points.Length)]);
         return count;
+    }
+
+    /// <summary>
+    /// The box the route <see cref="Route"/> gives between two points was found in (decisions 436 and 447), for a
+    /// debug view: its first and last tile each way, when the route is the one found in the square of
+    /// <see cref="BoxHalf"/> tiles each way round <paramref name="goal"/>; null when it's the portals' route, or there's
+    /// none. A search, as <see cref="Route"/>'s.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
+    /// <exception cref="LoumNativeException">The map is freed.</exception>
+    public (int Left, int Top, int Right, int Bottom)? Box(int kind, MapPoint from, MapPoint goal)
+    {
+        Check(kind, from, goal);
+        Status.Check(
+            Native.loum_mosaic_box(
+                _handle,
+                kind,
+                from.X,
+                from.Y,
+                goal.X,
+                goal.Y,
+                out var left,
+                out var top,
+                out var right,
+                out var bottom
+            ),
+            "Asking a mosaic for a route's box"
+        );
+        return right < left ? null : (left, top, right, bottom);
     }
 
     /// <inheritdoc/>

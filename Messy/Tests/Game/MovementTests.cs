@@ -1903,16 +1903,16 @@ public sealed class MovementTests
         (4, 5),
     ];
 
-    // The same unit's under the Mosaic (decision 434): its route through the pieces' portals, pulled as it goes.
-    private const int MosaicTicks = 424;
+    // The same unit's under the Mosaic (decisions 434 and 447): the whole map lies in the box round the goal, so its
+    // route is the box's, the cheapest as JPSW's is, but for one turn of two as cheap, pulled as it goes.
+    private const int MosaicTicks = 420;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
-        (33, 30),
-        (33, 29),
-        (31, 29),
+        (31, 31),
+        (31, 30),
         (29, 27),
-        (28, 22),
+        (28, 24),
         (28, 19),
         (27, 18),
         (22, 17),
@@ -1922,9 +1922,9 @@ public sealed class MovementTests
         (17, 16),
         (10, 11),
         (10, 10),
-        (9, 9),
-        (8, 7),
-        (8, 6),
+        (7, 10),
+        (6, 9),
+        (5, 9),
         (4, 5),
     ];
 

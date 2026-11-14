@@ -6631,6 +6631,7 @@ back into C# everywhere.
   its portal's 8 leaves, unmeasured and no help to the short routes either; and over JPSW as the refiner, frozen
   (decision 433), blind to m5b's sub-tile leaves, its jumps leaving any box and its state 15 MB a search. A and B
   stay open for the long routes, judged on m5e's profile.
+  Built in #141, as decision 447 refines it: the box is the square round the goal, its note below.
 - **A footprint is drawn by the artist as a collision shape and reaches the sim as a mask in the data, made by
   one engine-agnostic function** (decided 2026-11-12, decision 437; it settles the data of decision 435's m4). The
   artist draws what a trunk or a boulder blocks once, as a collision shape on the element's art; a tool in the
@@ -6866,6 +6867,34 @@ back into C# everywhere.
   map) and a larger search state (964 KB against 413), are weighed in the H sweep. Chosen over the box round both
   ends as decision 436 wrote it (its contract test would have to be weakened, and it was slower than master), and
   over that box falling back to the portals (still not guaranteed).
+  Built in #141, `Loum/Native/src/kernels/mosaic.cpp`. H is `LOUM_MOSAIC_BOX`, 64, a constant of `loum_mosaic.h`
+  with its reason in `mosaic.hpp`. `Search::choose` runs before the portals' search when the start is within H of
+  the goal each way: decision 431's A\*, now one function over an area (`cheapest`), searches the box's leaves
+  (`BoxArea`, every step a walker makes between two leaves of the box, a tie to the lower place as in a piece),
+  and its route answers when it costs no more than the portals' one. The portals aren't searched when the box's
+  route costs no more than the least any route leaving the box could (`outside`): a leaf past a side the map goes
+  on beyond is at least so many columns or rows from each end, and least_left, which no step undercuts, prices
+  them; a side on the map's edge has none past it. Such a route is then the cheapest there is, which the contract
+  test checks of every one against a plain Dijkstra. A remembered portals' route keeps what it costs from each of
+  its nodes, so it's compared as one searched. The answer is the box's turns from the first, as many as fit; the
+  search state holds the box's leaves, 129 by 129 (0.8 MB a state against 0.4). Tested natively: each route costs
+  what the cheapest way through the portals does, or the cheapest inside the box when that's less, on maps of one
+  and several costs; and decision 415's contract on 10,000 short pairs of each of two 256² maps, the lab's and one
+  drawn tile by tile, one in five starting outside the box, a unit asking on from the last turn of 8 and from each
+  turn: none dearer than its first answer, none lost (`short-routes-labs` and `short-routes-tile-by-tile`, each its
+  own process, 10,000 pairs where the build is optimised, 1,000 sanitized, 200 unoptimised). In C#,
+  `Mosaic.Box` (`loum_mosaic_box`) says which box a route was found in, and F3 outlines it for the selected unit,
+  ringing no portal (`MapChain.Box`); the smoke run sends a unit a few tiles off and checks F3 drew its box. Routes
+  change under the Mosaic, so do its checksums; JPSW's keep theirs. Measured (`-- routes mosaic`, the median of
+  three runs or more, the 512² maps, 300 pairs under 64 tiles apart): short routes 0.00 % over the cheapest on both
+  maps, against 2.31 and 16.3 %; at the median 32 µs whole on the lab's map against 69, 32 on the one drawn tile by
+  tile against 29, walked 31 and 42 against 74 and 60; at the 95th percentile 379 µs and 297 against 254 and 196, a
+  box with no route inside searched whole before the portals. The standing 300 pairs: 358 µs whole at the median
+  against 347, walked 493 against 444, 1.83 % over the cheapest against 1.91. H measured from 16 to 128 (#141's PR).
+  For m5b (#132): `LOUM_MOSAIC_BOX` is in tiles, and the kernel counts the box in leaves, the same while every leaf is
+  a tile. Once a footprint's tiles are cut into sub-tiles, the box stays 64 tiles, so its side in leaves grows with
+  `sub_tiles`; the A\*'s places are 16 bits (a `static_assert` in `mosaic.hpp`), which hold a box of 255 leaves a
+  side, so m5b chooses: wider places, the box's leaves counted by tile, or a smaller box.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

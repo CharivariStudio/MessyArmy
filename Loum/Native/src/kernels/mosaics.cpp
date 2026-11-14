@@ -326,6 +326,32 @@ auto loum_mosaic_route(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_
     });
 }
 
+auto loum_mosaic_box(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
+                     std::int32_t goal_x, std::int32_t goal_y, std::int32_t* left, std::int32_t* top,
+                     std::int32_t* right, std::int32_t* bottom) -> loum_status {
+    return loum::boundary([&]() -> loum::Status {
+        const auto held = loum::mosaic::mosaics().find(mosaic);
+        if (!held) { return loum::Status::bad_mosaic; }
+        if (left == nullptr || top == nullptr || right == nullptr || bottom == nullptr || !held->has(kind)) {
+            return loum::Status::bad_argument;
+        }
+        const loum::mosaic::Asked asked{.from = {.across = from_x, .down = from_y},
+                                        .goal = {.across = goal_x, .down = goal_y}};
+        if (const loum::Status checked = loum::mosaic::check(*held, asked); checked != loum::Status::ok) {
+            return checked;
+        }
+        return held->search(
+            kind, [&](const loum::mosaic::Hierarchy& map, loum::mosaic::Search& search) noexcept -> loum::Status {
+                const loum::mosaic::Box box = search.box(map, static_cast<std::size_t>(kind), asked.from, asked.goal);
+                *left = box.left;
+                *top = box.top;
+                *right = box.right;
+                *bottom = box.bottom;
+                return loum::Status::ok;
+            });
+    });
+}
+
 auto loum_mosaic_reaches(loum_mosaic mosaic, std::int32_t kind, std::int32_t from_x, std::int32_t from_y,
                          std::int32_t goal_x, std::int32_t goal_y, std::int32_t* reaches) -> loum_status {
     return loum::boundary([&]() -> loum::Status {

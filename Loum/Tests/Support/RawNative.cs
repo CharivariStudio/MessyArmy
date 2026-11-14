@@ -442,6 +442,20 @@ internal static unsafe partial class RawNative
     );
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_box(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        int* left,
+        int* top,
+        int* right,
+        int* bottom
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_reaches(
         ulong mosaic,
         int kind,

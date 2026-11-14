@@ -343,13 +343,14 @@ public sealed class FootprintTests
         );
 
     [Theory]
-    [InlineData(Search.Mosaic, 8_766_622_242_898_258_900UL)]
+    [InlineData(Search.Mosaic, 13_409_793_173_460_752_595UL)]
     [InlineData(Search.Jpsw, 16_039_886_670_712_569_711UL)]
     public void A_map_without_footprints_walks_as_it_did_before_them(Search search, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
         // number, written here from the build before m4: a map with no mask on it is walked exactly as before. (The
-        // sim's own checksum holds the data's sections too, which m4 adds one to.)
+        // sim's own checksum holds the data's sections too, which m4 adds one to.) Under the Mosaic, written again
+        // when short routes came to be searched in the box round their goal (decision 447), which changed them.
         using var sim = MovementTests.New(map: Mixed(), search: search);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();

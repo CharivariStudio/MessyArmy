@@ -24,6 +24,8 @@
 //   node's leaf finds, which is what lets a search remember: asked again from such a leaf for the same goal, it
 //   reads what it found. The answer is the same with or without (the tests check).
 // - a leg (decision 431): the same A* inside one piece, between two of its leaves.
+// - a short route (decisions 436 and 447): the same A* again, over every leaf of the square round the goal when the
+//   start lies in it, the answer where its route costs no more than the portals'.
 
 #include "kernels/mosaic.hpp"
 
@@ -186,6 +188,113 @@ auto around(const Ground& ground, std::size_t place, const Visit& visit) noexcep
     // I2: a storage tile's place is below 4,096, and the tile is the map's, whose sides fit 32 bits.
     return Spot{.across = ground.first.across + static_cast<std::int32_t>(place % storage_leaves % storage_side),
                 .down = ground.first.down + static_cast<std::int32_t>(place % storage_leaves / storage_side)};
+}
+
+// The leaves of one piece, as a leg is searched over them (decision 431): its storage tile's, by their place there,
+// a step made only inside the piece. A view, kept for the length of a call (O3).
+class PieceArea {
+public:
+    PieceArea(const Ground& ground, std::int32_t width) noexcept : ground_{ground}, width_{width} {}
+
+    [[nodiscard]] auto place(Leaf leaf) const noexcept -> std::size_t {
+        // I2: a leaf of the tile, so both within it
+        return place_in((leaf % width_) - ground_.first.across, (leaf / width_) - ground_.first.down);
+    }
+    [[nodiscard]] auto leaf(std::size_t place) const noexcept -> Leaf {
+        const Spot where = spot(place);
+        return (where.down * width_) + where.across;
+    }
+    [[nodiscard]] auto spot(std::size_t place) const noexcept -> Spot { return spot_in(ground_, place); }
+    template <class Visit>
+    auto around(std::size_t place, const Visit& visit) const noexcept -> void {
+        loum::mosaic::around(ground_, place, visit);
+    }
+
+private:
+    Ground ground_;
+    std::int32_t width_;
+};
+
+// The leaves of a box (decision 436), by their place in it row by row, a step made between any two of them that a
+// walker can make. A view, as above.
+class BoxArea {
+public:
+    BoxArea(const Ground& field, Box box, std::int32_t width) noexcept : field_{field}, box_{box}, width_{width} {}
+
+    [[nodiscard]] auto place(Leaf leaf) const noexcept -> std::size_t {
+        // I2: a leaf of the box, so both within it
+        return static_cast<std::size_t>(((std::int64_t{leaf / width_} - box_.top) * columns()) + (leaf % width_) -
+                                        box_.left);
+    }
+    [[nodiscard]] auto leaf(std::size_t place) const noexcept -> Leaf {
+        const Spot where = spot(place);
+        return (where.down * width_) + where.across;
+    }
+    [[nodiscard]] auto spot(std::size_t place) const noexcept -> Spot {
+        // I2: a place of the box, whose sides are the map's
+        const auto within = static_cast<std::int64_t>(place);
+        return Spot{.across = box_.left + static_cast<std::int32_t>(within % columns()),
+                    .down = box_.top + static_cast<std::int32_t>(within / columns())};
+    }
+    template <class Visit>
+    auto around(std::size_t place, const Visit& visit) const noexcept -> void {
+        const Spot here = spot(place);
+        const std::int64_t padded = field_.origin + (std::int64_t{here.down} * field_.stride) + here.across;
+        for (std::size_t way = 0; way < ways.size(); ++way) {
+            const std::int64_t across = std::int64_t{here.across} + ways[way].across;
+            const std::int64_t down = std::int64_t{here.down} + ways[way].down;
+            if (across < box_.left || across > box_.right || down < box_.top || down > box_.bottom) { continue; }
+            const Cost cost = step_cost(field_.costs, field_.stride, padded, way);
+            // I2: a leaf of the box
+            if (cost != 0) {
+                visit(static_cast<std::size_t>(((down - box_.top) * columns()) + across - box_.left), cost);
+            }
+        }
+    }
+
+private:
+    [[nodiscard]] auto columns() const noexcept -> std::int64_t { return std::int64_t{box_.right} - box_.left + 1; }
+
+    Ground field_;
+    Box box_;
+    std::int32_t width_;
+};
+
+// The box round `goal`, a leaf of `map`: the square of `box_half` tiles each way round it, clipped to the map
+// (decision 447).
+[[nodiscard]] auto box_round(const Hierarchy& map, Spot goal) noexcept -> Box {
+    // I2: each side between the map's first and last leaf, whose sides fit 32 bits
+    return Box{.left = static_cast<std::int32_t>(std::max<std::int64_t>(0, goal.across - box_half)),
+               .top = static_cast<std::int32_t>(std::max<std::int64_t>(0, goal.down - box_half)),
+               .right = static_cast<std::int32_t>(std::min<std::int64_t>(map.width() - 1, goal.across + box_half)),
+               .bottom = static_cast<std::int32_t>(std::min<std::int64_t>(map.height() - 1, goal.down + box_half))};
+}
+
+// The least a route from `from` to `goal`, two leaves of `box`, can cost if it leaves the box: it steps onto a leaf
+// past one of the box's sides the map goes on beyond (a side on the map's edge has none past it), and least_left
+// says what it costs at least to get there and on to the goal. A leaf `q` past the west side, say, is at least
+// `from.across - (left - 1)` columns from `from`, and least_left grows with the columns whatever the rows, a
+// diagonal step costing more than a straight one: so getting to `q` costs at least what least_left says from
+// `from` to the leaf just past that side in `from`'s row, and from `q` to the goal, from the one in the goal's.
+// `unreached` when the box is the whole map.
+[[nodiscard]] auto outside(const Hierarchy& map, Spot from, Spot goal, Box box) noexcept -> Cost {
+    Cost least = unreached;
+    const auto past = [&](Spot near_from, Spot near_goal) noexcept -> void {
+        least = std::min(least, map.least_left(from, near_from) + map.least_left(near_goal, goal));
+    };
+    if (box.left > 0) {
+        past(Spot{.across = box.left - 1, .down = from.down}, Spot{.across = box.left - 1, .down = goal.down});
+    }
+    if (box.right < map.width() - 1) {
+        past(Spot{.across = box.right + 1, .down = from.down}, Spot{.across = box.right + 1, .down = goal.down});
+    }
+    if (box.top > 0) {
+        past(Spot{.across = from.across, .down = box.top - 1}, Spot{.across = goal.across, .down = box.top - 1});
+    }
+    if (box.bottom < map.height() - 1) {
+        past(Spot{.across = from.across, .down = box.bottom + 1}, Spot{.across = goal.across, .down = box.bottom + 1});
+    }
+    return least;
 }
 
 // FNV-1a over 64 bits (decision 430): ours, so the same on every platform. Each value goes in by its bytes, the
@@ -625,6 +734,16 @@ auto Hierarchy::ground(std::size_t storage) const noexcept -> Ground {
     ground.rows = std::min(storage_side, std::int64_t{height_} - first.down);
     ground.first = first;
     return ground;
+}
+
+auto Hierarchy::field() const noexcept -> Ground {
+    Ground field;
+    field.costs = costs_;
+    field.stride = stride_;
+    field.origin = stride_ + 1;
+    field.columns = width_;
+    field.rows = height_;
+    return field;
 }
 
 auto Hierarchy::piece(Leaf leaf) const noexcept -> Piece {
@@ -1346,17 +1465,18 @@ Search::Search(std::size_t nodes)
       near_reached_(storage_leaves),
       near_stamps_(storage_leaves),
       open_{nodes + storage_leaves},
-      leg_reached_(storage_leaves),
-      leg_parents_(storage_leaves),
-      leg_stamps_(storage_leaves),
-      leg_path_(storage_leaves),
-      leg_open_{storage_leaves},
+      leg_reached_(area_leaves),
+      leg_parents_(area_leaves),
+      leg_stamps_(area_leaves),
+      leg_path_(area_leaves),
+      leg_open_{area_leaves},
       goal_reached_(storage_leaves),
       goal_marks_(storage_leaves),
       goal_settled_(storage_leaves),
       goal_open_{storage_leaves},
       sequence_(nodes),
       kept_next_(nodes),
+      kept_left_(nodes),
       kept_stamps_(nodes) {}
 
 auto Search::fit(std::size_t nodes) -> void {
@@ -1367,6 +1487,7 @@ auto Search::fit(std::size_t nodes) -> void {
     stamps_.resize(nodes);
     sequence_.resize(nodes);
     kept_next_.resize(nodes);
+    kept_left_.resize(nodes);
     kept_stamps_.resize(nodes);
     open_ = Heap{nodes + storage_leaves};
     // The leaves' numbers in the open list start further on: nothing is queued between two searches, and the
@@ -1507,6 +1628,8 @@ auto Search::keep(std::size_t kind, Leaf goal) noexcept -> void {
     }
     for (std::size_t i = 0; i < count_ && i < sequence_.size(); ++i) {
         set(kept_next_, sequence_[i], i + 1 < count_ ? at(sequence_, i + 1) : no_node);
+        // What the route costs from the node on: the same from any route found by it (decision 430).
+        set(kept_left_, sequence_[i], cost_ - at(reached_, sequence_[i]));
         set(kept_stamps_, sequence_[i], kept_epoch_);
     }
 }
@@ -1521,11 +1644,39 @@ auto Search::recall(std::size_t kind, Leaf goal, Node standing) noexcept -> bool
         sequence_[count_] = node;
         ++count_;
     }
+    cost_ = at(kept_left_, standing);
     return true;
 }
 
+// The route between two leaves a route joins, on different leaves (decisions 436 and 447): when the start is in
+// the box round the goal, no more than `box_half` from it each way, the cheapest in the box, unless the portals'
+// route costs less; a tie goes to the box. The portals' isn't searched when the box's costs no more than any route
+// leaving the box could (`outside`): every route staying in it costs at least as much as the box's. True when a
+// route is found; the box's then in `box_` and the A*'s state, the portals' in `sequence_`, and what it costs in
+// `cost_`.
+auto Search::choose(const Hierarchy& map, std::size_t kind, const Ends& ends) noexcept -> bool {
+    box_ = Box{};
+    portals_searched_ = true;
+    const Spot from = map.spot(ends.from);
+    const std::int64_t columns = std::abs(std::int64_t{from.across} - ends.goal_spot.across);
+    const std::int64_t rows = std::abs(std::int64_t{from.down} - ends.goal_spot.down);
+    if (std::max(columns, rows) <= box_half) {
+        const Box box = box_round(map, ends.goal_spot);
+        const Cost inside = cheapest(map, BoxArea{map.field(), box, map.width()}, ends.from, ends.goal);
+        if (inside != unreached) {
+            portals_searched_ = inside > outside(map, from, ends.goal_spot, box);
+            if (!portals_searched_ || !find(map, kind, ends) || inside <= cost_) {
+                box_ = box;
+                cost_ = inside;
+            }
+            return true;
+        }
+    }
+    return find(map, kind, ends);
+}
+
 // The search of decision 427, between two leaves a route joins, on different leaves: true when it found one, its
-// nodes then in `sequence_`, none when it never leaves the piece both are in.
+// nodes then in `sequence_`, none when it never leaves the piece both are in, and what it costs in `cost_`.
 auto Search::find(const Hierarchy& map, std::size_t kind, const Ends& ends) noexcept -> bool {
     count_ = 0;
     expanded_ = 0;
@@ -1552,6 +1703,7 @@ auto Search::find(const Hierarchy& map, std::size_t kind, const Ends& ends) noex
         }
     }
     if (best.cost == unreached) { return false; }
+    cost_ = best.cost;
     if (!best.direct) {
         trace(best.last);
         keep(kind, ends.goal);
@@ -1559,12 +1711,13 @@ auto Search::find(const Hierarchy& map, std::size_t kind, const Ends& ends) noex
     return true;
 }
 
-// The cheapest way from `from` to `goal`, two leaves of one piece, staying inside it (decision 431): what it
-// costs, each leaf's parent left for `tread`. The same A* as the search's, the piece's leaves alone.
-auto Search::leg(const Hierarchy& map, Leaf from, Leaf goal) noexcept -> Cost {
-    const Ground ground = map.ground(map.storage_of(from));
-    const std::size_t first = map.place_of(from);
-    const std::size_t last = map.place_of(goal);
+// The cheapest way from `from` to `goal`, two leaves of `area`, staying inside it: the kernel's one A* over leaves
+// (decision 431), its open list keyed by the way so far and least_left, a tie to the lower place. Returns what it
+// costs, `unreached` when no way inside joins them, and leaves each leaf's parent for `tread`.
+template <class Area>
+auto Search::cheapest(const Hierarchy& map, const Area& area, Leaf from, Leaf goal) noexcept -> Cost {
+    const std::size_t first = area.place(from);
+    const std::size_t last = area.place(goal);
     const Spot goal_spot = map.spot(goal);
     leg_open_.clear();
     ++leg_current_;
@@ -1575,35 +1728,44 @@ auto Search::leg(const Hierarchy& map, Leaf from, Leaf goal) noexcept -> Cost {
     set(leg_reached_, first, Cost{0});
     set(leg_stamps_, first, leg_current_);
     set(leg_parents_, first, no_place);
-    leg_open_.put(static_cast<std::uint32_t>(first), map.least_left(map.spot(from), goal_spot));
+    leg_open_.put(static_cast<std::uint32_t>(first), map.least_left(map.spot(from), goal_spot));   // I2: a place
     while (!leg_open_.empty()) {
         const std::size_t place = leg_open_.take();
         const Cost reached = at(leg_reached_, place);
         if (place == last) { return reached; }
-        around(ground, place, [&](std::size_t next, Cost cost) noexcept -> void {
+        area.around(place, [&](std::size_t next, Cost cost) noexcept -> void {
             if (at(leg_stamps_, next) == leg_current_ && reached + cost >= at(leg_reached_, next)) { return; }
             set(leg_reached_, next, reached + cost);
             set(leg_stamps_, next, leg_current_);
-            set(leg_parents_, next, static_cast<std::uint16_t>(place));   // I2: a place in a storage tile
+            set(leg_parents_, next, static_cast<std::uint16_t>(place));   // I2: below area_leaves
             leg_open_.put(static_cast<std::uint32_t>(next),
-                          reached + cost + map.least_left(spot_in(ground, next), goal_spot));
+                          reached + cost + map.least_left(area.spot(next), goal_spot));
         });
     }
-    return unreached;   // never: two leaves of one piece are joined inside it
+    return unreached;
 }
 
-// The leg `leg` just found walked out, from `from` to `goal`, into `turns`: its leaves from the goal back by
+// The way `cheapest` just found walked out, from `from` to `goal`, into `turns`: its leaves from the goal back by
 // their parents, then in order.
-auto Search::tread(const Hierarchy& map, Leaf from, Leaf goal, Turns& turns) noexcept -> void {
-    const std::size_t storage = map.storage_of(from);
-    const std::size_t first = map.place_of(from);
+template <class Area>
+auto Search::tread(const Area& area, Leaf from, Leaf goal, Turns& turns) noexcept -> void {
+    const std::size_t first = area.place(from);
     std::size_t length = 0;
-    for (std::size_t place = map.place_of(goal); place != first && length < leg_path_.size();) {
-        leg_path_[length] = static_cast<std::uint16_t>(place);   // I2: a place in a storage tile
+    for (std::size_t place = area.place(goal); place != first && length < leg_path_.size();) {
+        leg_path_[length] = static_cast<std::uint16_t>(place);   // I2: below area_leaves
         ++length;
         place = at(leg_parents_, place);
     }
-    for (std::size_t i = length; i > 0; --i) { turns.step(map.leaf_of(storage, at(leg_path_, i - 1))); }
+    for (std::size_t i = length; i > 0; --i) { turns.step(area.leaf(at(leg_path_, i - 1))); }
+}
+
+// The cheapest way from `from` to `goal`, two leaves of one piece, staying inside it (decision 431).
+auto Search::leg(const Hierarchy& map, Leaf from, Leaf goal) noexcept -> Cost {
+    return cheapest(map, PieceArea{map.ground(map.storage_of(from)), map.width()}, from, goal);
+}
+
+auto Search::tread(const Hierarchy& map, Leaf from, Leaf goal, Turns& turns) noexcept -> void {
+    tread(PieceArea{map.ground(map.storage_of(from)), map.width()}, from, goal, turns);
 }
 
 auto Search::walk_leg(const Hierarchy& map, Leaf from, Leaf goal, Turns& turns) noexcept -> Cost {
@@ -1637,6 +1799,12 @@ auto Search::walk_to(const Hierarchy& map, std::size_t place, Leaf standing, Tur
 // The route found walked out into `turns`, as loum_mosaic.h says: all of it when `whole`; else its first leg and
 // the portal it leads to, then each leg and portal after while the whole of it fits. Returns what was walked costs.
 auto Search::walk(const Hierarchy& map, const Ends& ends, Point end, Turns& turns, bool whole) noexcept -> Cost {
+    if (box_.right >= box_.left) {
+        // The box's route (decision 436): every turn of it, as many as fit, the goal its last.
+        tread(BoxArea{map.field(), box_, map.width()}, ends.from, ends.goal, turns);
+        turns.finish(end);
+        return cost_;
+    }
     Cost cost = 0;
     Leaf standing = ends.from;
     Turns fits = turns;   // the turns as they were when what's written last fitted whole
@@ -1670,11 +1838,13 @@ auto Search::ask(const Hierarchy& map, std::size_t kind, Point from, Point goal,
     ends.goal_piece = map.piece(ends.goal);
     count_ = 0;
     expanded_ = 0;
+    box_ = Box{};
+    portals_searched_ = false;
     if (ends.from_piece == no_piece || ends.goal_piece == no_piece ||
         map.reach(ends.from_piece) != map.reach(ends.goal_piece)) {
         return false;
     }
-    return ends.from == ends.goal || find(map, kind, ends);
+    return ends.from == ends.goal || choose(map, kind, ends);
 }
 
 auto Search::way_on(const Hierarchy& map, std::size_t kind, Point from, Point goal,
@@ -1684,6 +1854,12 @@ auto Search::way_on(const Hierarchy& map, std::size_t kind, Point from, Point go
     Turns written{turns, map.width(), ends.from};
     static_cast<void>(walk(map, ends, goal, written, false));   // E3: a walker asks the way, not what it costs
     return std::min(written.count(), written.room());
+}
+
+auto Search::box(const Hierarchy& map, std::size_t kind, Point from, Point goal) noexcept -> Box {
+    Ends ends;
+    static_cast<void>(ask(map, kind, from, goal, ends));   // E3: no route, or the portals', leaves no box
+    return box_;
 }
 
 auto Search::route(const Hierarchy& map, std::size_t kind, Point from, Point goal, std::span<std::int32_t> points,

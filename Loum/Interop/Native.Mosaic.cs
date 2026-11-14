@@ -125,6 +125,20 @@ internal static partial class Native
     );
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_box(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int goalX,
+        int goalY,
+        out int left,
+        out int top,
+        out int right,
+        out int bottom
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_reaches(
         ulong mosaic,
         int kind,

@@ -11,8 +11,9 @@ namespace Messy.Presenter;
 /// The Mosaic's debug view (decision 434), dev builds only: F3 shows over the map the structure a walker's routes are
 /// searched on, F3 again hides it. Every piece is tinted by what its region costs to cross, a colour a cost, and
 /// outlined; the storage tiles' borders are faint lines; each portal is a short bar across the border between its two
-/// tiles. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, and every
-/// piece it can't reach is hatched. Under <c>--search jpsw</c> (decision 433) there's no piece, and it shows the
+/// tiles. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, or, when
+/// it was searched in the box round its goal (decision 447), that route and the box's outline; and every piece it
+/// can't reach is hatched. Under <c>--search jpsw</c> (decision 433) there's no piece, and it shows the
 /// tile grid alone. The structure is asked of the session (<c>SimSession.Structure</c>, absent from a release
 /// build, where this view draws nothing) when it's first shown, and again when an edit changed the map (decision
 /// 432), so the view follows the pieces and portals as they are. The chain (<c>SimSession.Chain</c>) is asked after
@@ -36,7 +37,9 @@ public sealed partial class MosaicView : Node2D
     private static readonly Color Later = new(0.3f, 0.9f, 1, 0.8f);
     private static readonly Color Now = new(1, 0.4f, 0.9f);
     private static readonly Color Hatch = new(0.1f, 0.05f, 0.05f, 0.85f);
+    private static readonly Color Boxed = new(1, 0.85f, 0.2f, 0.9f);
     private readonly Vector2[] _diamond = new Vector2[4]; // one tile's corners, filled per tile
+    private readonly Vector2[] _outline = new Vector2[5]; // the box's corners and the first again, filled per draw
     private readonly MapChain _chain = new(); // the selected unit's, as last asked: empty for none
     private MessySimHost? _host;
     private UnitsView? _units;
@@ -61,6 +64,7 @@ public sealed partial class MosaicView : Node2D
     /// <param name="ChainPoints">Points of the selected unit's chain, 0 for a unit standing still and for none.</param>
     /// <param name="LegPoints">Those of the leg it walks now, where it stands among them.</param>
     /// <param name="Crossings">Portals its chain crosses.</param>
+    /// <param name="Boxes">The box its route was searched in, outlined: 1, or 0 for a route through the portals and for none.</param>
     /// <param name="HatchedPieces">Pieces it can't reach, each hatched.</param>
     /// <param name="GridLines">Lines of the tile grid, drawn under JPSW alone.</param>
     internal readonly record struct Counts(
@@ -71,6 +75,7 @@ public sealed partial class MosaicView : Node2D
         int ChainPoints,
         int LegPoints,
         int Crossings,
+        int Boxes,
         int HatchedPieces,
         int GridLines
     );
@@ -128,9 +133,7 @@ public sealed partial class MosaicView : Node2D
         if (unit == _askedFor && at == _askedAt)
             return false;
         (_askedFor, _askedAt) = (unit, at);
-        _chain.Points.Clear();
-        _chain.Crossings.Clear();
-        _chain.Reached.Clear();
+        _chain.Clear();
         if (unit >= 0 && _structure is { Pieced: true } structure)
             _ = _host.Session.Chain(_host.Session.Snapshot.IdOf(unit), structure, _chain); // empty for one not walked
         return true;
@@ -144,7 +147,7 @@ public sealed partial class MosaicView : Node2D
             return;
         if (!structure.Pieced)
         {
-            Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline));
+            Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline));
             return;
         }
         var hatched = Tints(structure, out var tinted);
@@ -152,7 +155,8 @@ public sealed partial class MosaicView : Node2D
         var outlines = Outlines(structure);
         var bars = Bars(structure);
         var (points, leg) = Chain();
-        Drawn = new Counts(tinted, outlines, borders, bars, points, leg, _chain.Crossings.Count, hatched, 0);
+        var boxes = Box();
+        Drawn = new Counts(tinted, outlines, borders, bars, points, leg, _chain.Crossings.Count, boxes, hatched, 0);
     }
 
     // Every tile of a piece tinted by what its region costs to cross, so a piece is of one colour, and hatched if
@@ -263,6 +267,20 @@ public sealed partial class MosaicView : Node2D
             DrawArc(Pixels((near.X + far.X) / 2, (near.Y + far.Y) / 2), ring, 0, Mathf.Tau, 12, Later, 2 / _zoom, true);
         }
         return (points.Count, first);
+    }
+
+    // The box the selected unit's route was searched in, outlined round its tiles: how many, 1 or 0.
+    private int Box()
+    {
+        if (_chain.Box is not { } box)
+            return 0;
+        _outline[0] = Point(box.Left, box.Top);
+        _outline[1] = Point(box.Right + 1, box.Top);
+        _outline[2] = Point(box.Right + 1, box.Bottom + 1);
+        _outline[3] = Point(box.Left, box.Bottom + 1);
+        _outline[4] = _outline[0];
+        DrawPolyline(_outline, Boxed, 3 / _zoom, true); // three screen pixels at any zoom
+        return 1;
     }
 
     // The tile's diamond: its corners projected, top, right, bottom, left.

@@ -76,6 +76,12 @@ public sealed class MapStructure
     /// <summary>Tiles a side of a storage tile: what cuts a region into pieces.</summary>
     public static int StorageSide => Mosaic.StorageSide;
 
+    /// <summary>
+    /// Tiles each way round a goal of the box a short route is searched in (decisions 436 and 447): a route whose
+    /// start is in it may be that search's.
+    /// </summary>
+    public static int BoxHalf => Mosaic.BoxHalf;
+
     /// <summary>How many pieces there are: a piece is named by its number, from 0.</summary>
     public int PieceCount => _firsts.Length;
 
@@ -113,5 +119,29 @@ public sealed class MapChain
 
     /// <summary>Whether the unit reaches each piece, by the piece's number: none under JPSW.</summary>
     public List<bool> Reached { get; } = [];
+
+    /// <summary>
+    /// The box the route from its next waypoint was searched in (decisions 436 and 447), when it's that search's and
+    /// not the portals': then <see cref="Crossings"/> has none past the next waypoint, the route crossing no portal,
+    /// and the leg walked now one only when it's a portal's step. Null otherwise, for a unit whose next waypoint is
+    /// its goal, and for a structure of another kind or of no pieces.
+    /// </summary>
+    public MapBox? Box { get; internal set; }
+
+    /// <summary>Empties it: no point, no portal crossed, no piece and no box.</summary>
+    public void Clear()
+    {
+        Points.Clear();
+        Crossings.Clear();
+        Reached.Clear();
+        Box = null;
+    }
 }
+
+/// <summary>A box of a map's tiles: its first and last column and row, both in.</summary>
+/// <param name="Left">Its first column.</param>
+/// <param name="Top">Its first row.</param>
+/// <param name="Right">Its last column.</param>
+/// <param name="Bottom">Its last row.</param>
+public readonly record struct MapBox(int Left, int Top, int Right, int Bottom);
 #endif

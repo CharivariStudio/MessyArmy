@@ -140,7 +140,8 @@ public sealed class SimSession : IDisposable
     /// <summary>
     /// A unit's route through <paramref name="structure"/>, into <paramref name="chain"/>, for a debug view
     /// (decision 434): dev builds only. Where it stands, its next waypoint and the whole route from there to its
-    /// goal, the portals it crosses, and which pieces it reaches. A search and a leg for each piece crossed: for the
+    /// goal, the portals it crosses or the box it was searched in (decision 447), and which pieces it reaches. A
+    /// search and a leg for each piece crossed: for the
     /// selected unit when it moved, not every unit every frame. Asking changes nothing in the sim. Between two
     /// steps, like <see cref="Send{T}"/>.
     /// </summary>
@@ -156,9 +157,7 @@ public sealed class SimSession : IDisposable
         ArgumentNullException.ThrowIfNull(structure);
         ArgumentNullException.ThrowIfNull(chain);
         ObjectDisposedException.ThrowIf(_disposed, this);
-        chain.Points.Clear();
-        chain.Crossings.Clear();
-        chain.Reached.Clear();
+        chain.Clear();
         return _sim.Mapped(source =>
         {
             if (
@@ -187,12 +186,24 @@ public sealed class SimSession : IDisposable
             }
             if (kind != structure.Kind || !structure.Pieced)
                 return true;
+            // The box of the route drawn from its next waypoint, when that route is the box's search's (decision
+            // 447): asked as Route was, so the same answer. None for the leg it walks now alone, whose answer was
+            // asked from wherever it last asked, which the walk doesn't keep.
+            if (next != goal && map is Mosaic mosaic && mosaic.Box(kind, next, goal) is { } box)
+                chain.Box = new MapBox(box.Left, box.Top, box.Right, box.Bottom);
             // A portal is crossed between two turns of two pieces: its two sides are turns whichever way the route
-            // goes on (loum_mosaic.h).
+            // goes on (loum_mosaic.h). The box's route crosses none, going from leaf to leaf, from the next waypoint
+            // on. The leg walked now, to it, was answered from wherever the unit last asked: it crosses a portal
+            // when it's a portal's step, from one of its sides to the other.
             for (var i = 1; i < chain.Points.Count; i++)
             {
-                if (PieceAt(structure, chain.Points[i - 1]) != PieceAt(structure, chain.Points[i]))
+                if (PieceAt(structure, chain.Points[i - 1]) == PieceAt(structure, chain.Points[i]))
+                    continue;
+                var walkedNow = i == 1 && next != at;
+                if (chain.Box is null || (walkedNow && IsPortal(structure, chain.Points[0], chain.Points[1])))
                     chain.Crossings.Add(i);
+                else if (!walkedNow)
+                    break; // the box's route, past the leg walked now
             }
             for (var piece = 0; piece < structure.PieceCount; piece++)
             {
@@ -205,6 +216,25 @@ public sealed class SimSession : IDisposable
             }
             return true;
         });
+    }
+
+    // True when the tiles of two points in milli-tiles are a portal's two, either way.
+    private static bool IsPortal(MapStructure structure, (int X, int Y) one, (int X, int Y) other)
+    {
+        int ax = one.X / Map.PerTile,
+            ay = one.Y / Map.PerTile,
+            bx = other.X / Map.PerTile,
+            by = other.Y / Map.PerTile;
+        foreach (var portal in structure.Portals)
+        {
+            int fx = portal.FromX / Map.PerTile,
+                fy = portal.FromY / Map.PerTile,
+                tx = portal.ToX / Map.PerTile,
+                ty = portal.ToY / Map.PerTile;
+            if ((fx, fy, tx, ty) == (ax, ay, bx, by) || (fx, fy, tx, ty) == (bx, by, ax, ay))
+                return true;
+        }
+        return false;
     }
 
     // The piece of the tile a point in milli-tiles is on.

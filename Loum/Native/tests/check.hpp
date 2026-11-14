@@ -27,6 +27,9 @@ auto save_tests() -> void;
 auto ecs_tests() -> void;
 auto path_tests() -> void;
 auto mosaic_tests() -> void;
+// Decision 447's contract on 10,000 short pairs of one map each: a process each, for its time (NativeTests).
+auto short_routes_labs_tests() -> void;
+auto short_routes_tile_by_tile_tests() -> void;
 auto profile_tests() -> void;
 auto profile_stop_first_tests() -> void;
 auto profile_stop_while_starting_tests() -> void;

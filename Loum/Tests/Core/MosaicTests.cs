@@ -110,7 +110,21 @@ public sealed class MosaicTests
         using var map = New(search, Wide);
         var points = new MapPoint[Wide.Costs.Length];
         var turns = new MapPoint[PathSearches.MostTurns];
-        foreach (var (from, goal) in Wide.Pairs.AsSpan(0, 80))
+        // And 40 more pairs a route joins whose start is outside the box round their goal (decision 447), so the
+        // portals' routes are walked too.
+        var far = Wide
+            .Pairs.AsValueEnumerable()
+            .Where(pair =>
+                Math.Max(
+                    Math.Abs((pair.From % Wide.Width) - (pair.Goal % Wide.Width)),
+                    Math.Abs((pair.From / Wide.Width) - (pair.Goal / Wide.Width))
+                ) > Mosaic.BoxHalf
+                && map.Reaches(0, map.Centre(pair.From), map.Centre(pair.Goal))
+            )
+            .Take(40)
+            .ToArray();
+        Assert.Equal(40, far.Length);
+        foreach (var (from, goal) in (ReadOnlySpan<(int From, int Goal)>)[.. Wide.Pairs.AsSpan(0, 40), .. far])
         {
             var end = map.Centre(goal);
             var count = map.Route(0, map.Centre(from), end, points, out _);
@@ -138,6 +152,42 @@ public sealed class MosaicTests
         var other = new MapPoint(corner.X + 999, corner.Y + 499);
         Assert.Equal(1, map.WayOn(0, corner, other, turns));
         Assert.Equal(other, turns[0]);
+    }
+
+    [Fact]
+    public void A_short_routes_box_is_the_square_round_its_goal_and_a_long_ones_none()
+    {
+        using var map = New(Search.Mosaic, Wide);
+        var mosaic = (Mosaic)map;
+        int boxed = 0,
+            far = 0;
+        foreach (var (from, goal) in Wide.Pairs)
+        {
+            var box = mosaic.Box(0, map.Centre(from), map.Centre(goal));
+            int x = goal % Wide.Width,
+                y = goal / Wide.Width;
+            var apart = Math.Max(Math.Abs((from % Wide.Width) - x), Math.Abs((from / Wide.Width) - y));
+            if (apart > Mosaic.BoxHalf)
+            {
+                // Decision 447: a start outside the box round the goal is the portals' alone.
+                Assert.Null(box);
+                far++;
+                continue;
+            }
+            if (box is not { } found)
+                continue; // the portals' route was cheaper, or there's none
+            boxed++;
+            Assert.Equal(
+                (
+                    Math.Max(0, x - Mosaic.BoxHalf),
+                    Math.Max(0, y - Mosaic.BoxHalf),
+                    Math.Min(Wide.Width - 1, x + Mosaic.BoxHalf),
+                    Math.Min(Wide.Height - 1, y + Mosaic.BoxHalf)
+                ),
+                found
+            );
+        }
+        Assert.True(boxed > 100 && far > 10, $"{boxed} pairs boxed, {far} too far apart.");
     }
 
     // The centre of the tile at place `tile`, row by row, of `map`.
@@ -724,7 +774,8 @@ public sealed unsafe class MosaicRawTests
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, &mosaic));
         var turns = stackalloc int[8];
         int count = -5,
-            reaches = -5;
+            reaches = -5,
+            left = -5;
         long cost = -5;
         ulong hash = 5;
 
@@ -746,6 +797,12 @@ public sealed unsafe class MosaicRawTests
             RawNative.loum_mosaic_route(mosaic, 1, 500, 500, 2_500, 1_500, turns, 4, &count, &cost),
             RawNative.loum_mosaic_route(mosaic, 0, 3_000, 500, 2_500, 1_500, turns, 4, &count, &cost),
             RawNative.loum_mosaic_route(mosaic, 0, 500, 500, 2_500, 2_000, turns, 4, &count, &cost),
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 1_500, null, &count, &count, &count),
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 1_500, &left, null, &count, &count),
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 1_500, &left, &count, null, &count),
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 1_500, &left, &count, &count, null),
+            RawNative.loum_mosaic_box(mosaic, 1, 500, 500, 2_500, 1_500, &left, &count, &count, &count),
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 2_000, &left, &count, &count, &count),
             RawNative.loum_mosaic_reaches(mosaic, 0, 500, 500, 2_500, 1_500, null),
             RawNative.loum_mosaic_reaches(mosaic, 1, 500, 500, 2_500, 1_500, &reaches),
             RawNative.loum_mosaic_reaches(mosaic, 0, -1, 500, 2_500, 1_500, &reaches),
@@ -755,7 +812,7 @@ public sealed unsafe class MosaicRawTests
         ];
 
         Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
-        Assert.Equal((-5, -5, -5L, 5UL), (count, reaches, cost, hash)); // a refused call writes nothing
+        Assert.Equal((-5, -5, -5, -5L, 5UL), (count, reaches, left, cost, hash)); // a refused call writes nothing
         // No turns asked for: a null span is fine. The route's count and cost still come; the way on writes none.
         Assert.Equal(
             LoumStatus.Ok,
@@ -764,6 +821,15 @@ public sealed unsafe class MosaicRawTests
         Assert.Equal((2, (4 * 707) + 2_000L), (count, cost));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_way_on(mosaic, 0, 500, 500, 2_500, 1_500, null, 0, &count));
         Assert.Equal(0, count);
+        // The route found in the box round the goal (decision 447): the whole map, clipped to it.
+        int top = -5,
+            right = -5,
+            bottom = -5;
+        Assert.Equal(
+            LoumStatus.Ok,
+            RawNative.loum_mosaic_box(mosaic, 0, 500, 500, 2_500, 1_500, &left, &top, &right, &bottom)
+        );
+        Assert.Equal((0, 0, 2, 1), (left, top, right, bottom));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
     }
 
@@ -885,6 +951,10 @@ public sealed unsafe class MosaicRawTests
                 RawNative.loum_mosaic_route(handle, 0, 0, 0, 0, 0, null, 0, &count, &cost)
             );
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_reaches(handle, 0, 0, 0, 0, 0, &count));
+            Assert.Equal(
+                LoumStatus.BadMosaic,
+                RawNative.loum_mosaic_box(handle, 0, 0, 0, 0, 0, &count, &count, &count, &count)
+            );
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_tables_hash(handle, 0, &hash));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_pieces(handle, 0, null, null, 0));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_portals(handle, 0, null, 0, &count));

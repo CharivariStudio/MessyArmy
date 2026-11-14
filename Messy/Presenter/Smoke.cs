@@ -25,7 +25,8 @@ namespace Messy.Presenter;
 /// in a dev build its route, asked as the debug view asks it (#111), must end there over tiles a walker crosses. In a
 /// dev build too, the debug views must draw under the search the run was started with (decisions 433 and 434,
 /// <c>-- --smoke --search jpsw</c> for the other): F3, pressed as a key pushed to the viewport, the Mosaic's pieces,
-/// outlines, storage borders and portals, then the walking unit's chain, or under JPSW the tile grid and none of
+/// outlines, storage borders and portals, then the walking unit's chain, its short route the box's, outlined (decision
+/// 447), or under JPSW the tile grid and none of
 /// them; F1 the walker's route. The map objects must stand on the map, one scene each it places (#131), and in a dev
 /// build F2 must hatch every sub-tile their footprints block; in an editor's build each one's footprint in the data
 /// must be what its scene's collision shapes block, read as the editor tool reads them (#143). Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
@@ -156,7 +157,7 @@ public sealed partial class Smoke : Node
                 continue;
             }
             return Routed(host, map, walk, to)
-                && await Chained()
+                && await Chained(host, to)
                 && Arrives(host, map, walk, to)
                 && await Sealed(host, units, mapView, camera, walk);
         }
@@ -201,9 +202,13 @@ public sealed partial class Smoke : Node
     }
 
     // Unit 0 walking: F3's view, still shown, draws its chain under the Mosaic, the leg it walks now from where it
-    // stands, and still the grid alone under JPSW; then F1 draws its route, a walker's, under either search. A
+    // stands, and still the grid alone under JPSW; then F1 draws its route, a walker's, under either search. Sent a
+    // few tiles off, well inside the box round its goal (decision 447), its route is the box's: F3 outlines the box
+    // and rings no portal. It's the box's and not the portals': the trip, a few tiles across water, has its cheapest
+    // route within a few tiles of the goal, inside the box, so the box's search finds it and the portals' can't cost
+    // less; and the chain of a box's route crosses no portal (`SimSession.Chain`), so the view must ring none. A
     // release build has neither view: nothing to check.
-    private async Task<bool> Chained()
+    private async Task<bool> Chained(MessySimHost host, Position to)
     {
 #if LOUM_NAMES
         var jpsw = Search() == "jpsw";
@@ -212,8 +217,15 @@ public sealed partial class Smoke : Node
         await Drawn(); // the unit moved since the view asked its chain: it asks again, and draws
         var drawn = mosaic.Drawn;
         GD.Print($"smoke: F3 with unit 0 walking drew {drawn}");
+        var at = host.Positions.Current(0);
+        var apart = Math.Max(Math.Abs(at.X - to.X), Math.Abs(at.Y - to.Y)) / Space.PerTile;
+        if (!jpsw && apart < MapStructure.BoxHalf - 2 && drawn is not { Boxes: 1, Crossings: 0 })
+        {
+            GD.PrintErr($"smoke: F3 should outline the box of a route {apart} tiles long, and ring no portal");
+            return false;
+        }
         var chained = drawn is { Tinted: > 0, Bars: > 0, ChainPoints: >= 2, LegPoints: >= 1 };
-        var grid = drawn is { Tinted: 0, Bars: 0, ChainPoints: 0, Crossings: 0, GridLines: > 0 };
+        var grid = drawn is { Tinted: 0, Bars: 0, ChainPoints: 0, Crossings: 0, Boxes: 0, GridLines: > 0 };
         if (drawn.LegPoints > drawn.ChainPoints || !(jpsw ? grid : chained))
         {
             GD.PrintErr(

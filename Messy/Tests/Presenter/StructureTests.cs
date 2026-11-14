@@ -199,24 +199,91 @@ public sealed class StructureTests
     }
 
     [Fact]
-    public void A_units_chain_crosses_a_portal_wherever_two_points_in_a_row_are_of_two_pieces()
+    public void A_units_chain_whose_next_waypoint_is_its_goal_has_no_box()
     {
-        var (session, look) = New(Halves());
+        // A straight walk on one terrain, well inside the box round its goal: the whole route is the way on, so its
+        // next waypoint is its goal, no route is drawn past it, and no box (decision 447).
+        var (session, look) = New(MovementTests.Grid(64));
         using var _ = session;
         var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
-        var (unit, _) = SendWest(session, look);
+        var (unit, goal) = SendWest(session, look);
         var chain = new MapChain();
 
         Assert.True(session.Chain(unit, structure, chain));
 
-        Assert.NotEmpty(chain.Crossings); // from the grass into the dirt
-        var changes = new List<int>();
-        for (var i = 1; i < chain.Points.Count; i++)
+        Assert.Equal([(look.Units()[0].At.X, look.Units()[0].At.Y), (goal.X, goal.Y)], chain.Points);
+        Assert.Null(chain.Box);
+    }
+
+    [Fact]
+    public void A_short_routes_chain_is_the_box_s_round_its_goal_and_a_long_one_crosses_a_portal_between_two_pieces()
+    {
+        // Decision 447: on a map of 256 tiles, unit 1 (at 130, 128) sent 20 tiles west, well inside the box round its
+        // goal, round a wall of rock that holds its next waypoint off the goal; and another time 100 tiles east,
+        // outside it, across storage tiles: that one's chain crosses a portal wherever two points in a row are of two
+        // pieces.
+        foreach (var (along, boxed) in new[] { (-20, true), (100, false) })
         {
-            if (PieceAt(structure, chain.Points[i - 1]) != PieceAt(structure, chain.Points[i]))
-                changes.Add(i);
+            var (session, look) = New(
+                MovementTests.Map(
+                    256,
+                    static (x, y) =>
+                        x == 120 && y < 150 ? "rock"
+                        : x < 25 ? "dirt"
+                        : "grass"
+                )
+            );
+            using var _ = session;
+            var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+            var (unit, start, _) = look.Units()[0];
+            Assert.Equal((130, 128), (start.X / MessyMap.TileSize, start.Y / MessyMap.TileSize)); // east of the wall
+            var goal = start with { X = start.X + (along * 1_000) };
+            session.Send(new MoveUnit(unit, goal));
+            session.Step(1 + MovementTests.Delay);
+            var chain = new MapChain();
+
+            Assert.True(session.Chain(unit, structure, chain));
+
+            Assert.Equal((goal.X, goal.Y), chain.Points[^1]);
+            Assert.Equal(structure.PieceCount, chain.Reached.Count);
+            if (boxed)
+            {
+                int x = goal.X / MessyMap.TileSize,
+                    y = goal.Y / MessyMap.TileSize;
+                var half = MapStructure.BoxHalf;
+                Assert.Equal(
+                    new MapBox(
+                        Math.Max(0, x - half),
+                        Math.Max(0, y - half),
+                        Math.Min(structure.Width - 1, x + half),
+                        Math.Min(structure.Height - 1, y + half)
+                    ),
+                    chain.Box
+                );
+                // A box's route crosses no portal: only the leg walked now, to the next waypoint, may, when it's a
+                // portal's step, from one tile to the next. Here it's a walk of several tiles toward the wall's end.
+                Assert.NotEqual((goal.X, goal.Y), chain.Points[1]);
+                var (near, far) = (chain.Points[0], chain.Points[1]);
+                var tiles = Math.Max(
+                    Math.Abs((near.X / MessyMap.TileSize) - (far.X / MessyMap.TileSize)),
+                    Math.Abs((near.Y / MessyMap.TileSize) - (far.Y / MessyMap.TileSize))
+                );
+                Assert.True(tiles > 1, $"The leg walked now is {tiles} tiles long.");
+                Assert.Empty(chain.Crossings);
+            }
+            else
+            {
+                Assert.Null(chain.Box);
+                Assert.NotEmpty(chain.Crossings);
+                var changes = new List<int>();
+                for (var i = 1; i < chain.Points.Count; i++)
+                {
+                    if (PieceAt(structure, chain.Points[i - 1]) != PieceAt(structure, chain.Points[i]))
+                        changes.Add(i);
+                }
+                Assert.Equal(changes, chain.Crossings);
+            }
         }
-        Assert.Equal(changes, chain.Crossings);
     }
 
     [Fact]

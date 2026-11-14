@@ -7036,6 +7036,16 @@ back into C# everywhere.
   counts them); the other maps' are let go as they were. A walker whose way on was asked before an edit that walls
   its first leg now goes round on the tick its answer was due, where it stood and asked again before. Tested: a save
   taken on the tick after an edit with ways on in flight continues as the run never saved, at 1 and 4 threads.
+- **A load leaves a unit not yet ticked for its first tick to compute** (decided 2026-11-14, decision 451; #122 Q1;
+  it amends decision 382's rebuild and keeps decision 407's check whole). A unit spawned between two ticks has
+  computed nothing when a save is taken, and the saving sim's checksum is of it so. A load's rebuild computed it,
+  then compared the checksum, and refused the save `ValuesMismatch`. Now the rebuild leaves every unit not yet
+  ticked as the save holds it, still marked, and the load compares the checksum over the same values the saving
+  sim summed. The next tick's first pass computes it, as it would have in the run that never saved. Chosen over
+  comparing the checksum before the rebuild (the check would no longer cover the rebuilt columns, decision 407) and
+  over leaving such units out of the checksum on both sides (every save's checksum and `save info` changed). If
+  which units haven't ticked isn't in a save yet, that is a format change, which the worker brings back before
+  making it.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

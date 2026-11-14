@@ -6851,6 +6851,21 @@ back into C# everywhere.
   tool refuse wider shapes, naming the span. Shapes 15 to 16 tiles wide that the old rule took are refused; none of
   Messy's are near it. Chosen over checking every position a shape may stand at (the same bound, reached at a cost
   per placement) and over a larger bound (the mask table's 16 tiles a side stays).
+- **A short route's box is a square round its goal, searched when the start is inside it** (decided 2026-11-14,
+  decision 447; it refines decision 436, from #141's worker). Decision 436 searched the box round both ends grown
+  by a margin; measured on 20,000 short trips over two maps, that breaks decision 415's contract: a box route can
+  turn outside the reach, and asking again from that turn draws another box that may not hold the rest of the
+  route, so 11 walks arrived 0.6 to 4.6 % dearer than their first answer promised and one never arrived, flipping
+  between the box and the portals. Instead the box is a square of half-side H centred on the goal, and the box
+  search answers when the start lies in it: every turn of its route lies in that same square, so asking again from
+  any turn searches the same box and never comes out dearer, by construction. Reach and margin become the one
+  number H, measured (16 to 128) and kept as a kernel constant, not a data knob; the rest of decision 436 holds
+  (its route answers where it costs no more than the portals' one, a tie to the box). Measured: short routes 0.00 %
+  over the cheapest on both maps, median 28 and 30 µs against master's 68 and 30, no walk dearer, none lost; its
+  costs, a box with no route searched whole before the portals (95th percentile 409 µs against 250 on the lab
+  map) and a larger search state (964 KB against 413), are weighed in the H sweep. Chosen over the box round both
+  ends as decision 436 wrote it (its contract test would have to be weakened, and it was slower than master), and
+  over that box falling back to the portals (still not guaranteed).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

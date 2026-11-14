@@ -6279,8 +6279,9 @@ back into C# everywhere.
   nothing queued could cost as little as the best route, so every cheapest route is seen, and the one kept is the
   same whatever came before: the goal's piece reached by the lowest node, each node from the lowest node before it
   (decision 430). That makes a route's end, from any node it goes by, the route a search from that node's leaf
-  finds, which is what a search remembers by: the node each node of the last route goes on to, for one goal a
-  search state, read back when the same goal is asked from a side of it. Asked from a turn inside a piece, it
+  finds, which is what a search remembers by: the node each node of a route goes on to, every route searched through
+  the portals to the same goal added to what it holds, for one goal a search state, read back when the same goal is
+  asked from a side of one of them (corrected 2026-11-14, #137's review: not the last route alone). Asked from a turn inside a piece, it
   searches again: the route from there may leave the piece by another side, and nothing remembered says so without
   each side's distance to the goal. An answer (`loum_mosaic_way_on`) is the leg inside the piece the unit stands in
   and its portal's far side, then each leg after it and its portal while the whole of it fits the room, 8 turns

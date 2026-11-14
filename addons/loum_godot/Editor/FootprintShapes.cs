@@ -25,34 +25,48 @@ internal static class FootprintShapes
     public static (int X, int Y)[][][] Read(PackedScene scene, Isometric projection)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        ArgumentNullException.ThrowIfNull(projection);
         var root = scene.Instantiate(); // not in the tree: no script of it runs
         try
         {
-            // Its root stands where the game places it, its own position never read; turned, scaled or skewed, it would
-            // turn its shapes in the game but not here: refused rather than read two ways.
-            if (root is Node2D own && (own.Rotation != 0 || own.Skew != 0 || own.Scale != Vector2.One))
-            {
-                throw new InvalidOperationException(
-                    $"`{scene.ResourcePath}`'s root `{root.Name}` is turned, scaled or skewed: leave the root as it is, and turn or scale the shapes, or a node under it, instead."
-                );
-            }
-            var shapes = new List<(int X, int Y)[][]>();
-            foreach (var body in root.FindChildren("*", nameof(StaticBody2D), recursive: true, owned: false))
-            {
-                foreach (var child in body.GetChildren())
-                {
-                    if (Ring(root, child) is { } ring)
-                        shapes.Add([ShapeOutlines.Vertices(projection, ring)]);
-                }
-            }
-            return [.. shapes];
+            return Read(root, projection);
         }
         finally
         {
             root.Free();
         }
     }
+
+    /// <summary>
+    /// The shapes of the static bodies under <paramref name="root"/>, a scene's root as it is now (the one the editor
+    /// edits, #149), as <see cref="Read(PackedScene, Isometric)"/> reads a scene's.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Read(PackedScene, Isometric)"/>.</exception>
+    public static (int X, int Y)[][][] Read(Node root, Isometric projection)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(projection);
+        // Its root stands where the game places it, its own position never read; turned, scaled or skewed, it would
+        // turn its shapes in the game but not here: refused rather than read two ways.
+        if (root is Node2D own && (own.Rotation != 0 || own.Skew != 0 || own.Scale != Vector2.One))
+        {
+            throw new InvalidOperationException(
+                $"`{Named(root)}`'s root `{root.Name}` is turned, scaled or skewed: leave the root as it is, and turn or scale the shapes, or a node under it, instead."
+            );
+        }
+        var shapes = new List<(int X, int Y)[][]>();
+        foreach (var body in root.FindChildren("*", nameof(StaticBody2D), recursive: true, owned: false))
+        {
+            foreach (var child in body.GetChildren())
+            {
+                if (Ring(root, child) is { } ring)
+                    shapes.Add([ShapeOutlines.Vertices(projection, ring)]);
+            }
+        }
+        return [.. shapes];
+    }
+
+    // The scene a root is the root of, as a message names it: its file, or its name when it has none.
+    private static string Named(Node root) => root.SceneFilePath is { Length: > 0 } file ? file : root.Name;
 
     // A shape node's ring in pixels round the scene's origin; null for a node that's no shape, or a disabled one.
     private static ScreenPoint[]? Ring(Node root, Node node)

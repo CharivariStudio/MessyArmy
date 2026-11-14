@@ -43,13 +43,7 @@ public sealed class MessyObjects
     /// <exception cref="InvalidOperationException">The data's map sets no sub-tiles a tile is cut into: its <c>check</c> says so first.</exception>
     internal static MessyObjects Of(GameData data)
     {
-        var subTiles = data.Settings<MapSettings>().SubTiles;
-        if (!TileMasks.IsSide(subTiles))
-        {
-            throw new InvalidOperationException(
-                $"The data's map cuts a tile into {subTiles} sub-tiles a side: write `map: {{ sub_tiles: 5 }}`, or {TileMasks.SidesSaid} (decision 445)."
-            );
-        }
+        var subTiles = SubTilesOf(data);
         var ids = data.Ids<MapObjectEntry>();
         var objects = new (string, Shapes?)[ids.Length];
         for (var i = 0; i < ids.Length; i++)
@@ -65,6 +59,43 @@ public sealed class MessyObjects
 
     /// <summary>The sub-tiles a side a tile is cut into where a footprint stands (decision 445).</summary>
     public int SubTiles { get; }
+
+    /// <summary>
+    /// Whether the map's generator places the map object named <paramref name="element"/> (<c>map_objects.tree</c>, as
+    /// <see cref="Element"/> names it): the data's <c>check</c> then refuses it without a footprint (decision 437), so an
+    /// engine's editor says so when one goes (#149).
+    /// </summary>
+    public static bool Placed(string element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        foreach (var (placed, _) in MessyMap.Placing)
+        {
+            if (string.Equals(element, $"{Section}.{placed}", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    // The data's section of map objects, as an element's name starts.
+    private const string Section = "map_objects";
+
+    /// <summary>
+    /// The sub-tiles a side <paramref name="data"/>'s map cuts a tile into (decision 445): what an engine's editor draws
+    /// a scene's footprint at (#149), the data read as the map reads it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">As <see cref="Of"/>.</exception>
+    public static int SubTilesOf(GameData data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var subTiles = data.Settings<MapSettings>().SubTiles;
+        if (!TileMasks.IsSide(subTiles))
+        {
+            throw new InvalidOperationException(
+                $"The data's map cuts a tile into {subTiles} sub-tiles a side: write `map: {{ sub_tiles: 5 }}`, or {TileMasks.SidesSaid} (decision 445)."
+            );
+        }
+        return (int)subTiles;
+    }
 
     /// <summary>How many map objects there are.</summary>
     public int Count => _keys.Length;

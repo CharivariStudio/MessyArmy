@@ -2,7 +2,8 @@
 // the folder Messy.Content's bake also watches (`LoumBakeAssets`): the two name the same folder; and
 // Messy's own `run` (decision 157), and `checksums`, which compares what `run --checksums` wrote (decision 384);
 // `footprints`, Loum's door for an editor tool's shapes (#143), writing Messy's `footprints:` section into its own
-// generated file (decision 441).
+// generated file (decision 441); `wait-for-writes`, which the bake runs before it reads the data, waiting for the
+// editor's (decision 448).
 const string Assets = "Messy/Art";
 if (args is ["footprints", .. var shapes])
 {
@@ -16,6 +17,8 @@ if (args is ["footprints", .. var shapes])
         Console.Out
     );
 }
+if (args is ["wait-for-writes", .. var held])
+    return Loum.Presentation.WriteLock.Run(held, Console.Out);
 if (args is ["save", .. var save])
     return Loum.Core.SaveCommand.Run(save, Messy.Game.LoumGame.Definition, Assets, Console.Out, Console.Error);
 if (args is ["checksums", .. var files])
@@ -29,7 +32,8 @@ if (args is not ["run", .. var rest])
         Messy.Cli.RunCommand.Command,
         Loum.Core.SaveCommand.Command,
         Messy.Cli.ChecksumsCommand.Command,
-        Loum.Presentation.FootprintCommand.Usage
+        Loum.Presentation.FootprintCommand.Usage,
+        Loum.Presentation.WriteLock.Usage
     );
 }
 

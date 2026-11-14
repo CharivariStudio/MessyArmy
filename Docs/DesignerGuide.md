@@ -135,18 +135,40 @@ a tile's centre.
   itself left unturned and unscaled. Under a `StaticBody2D` child
   (the placeholders call it `Footprint`), draw what it blocks as `CollisionShape2D` nodes (a
   rectangle, a circle, a capsule) or `CollisionPolygon2D` nodes, moved, turned and scaled as you
-  like; several shapes are joined (decision 439), a disabled one is left out. Save the scene, then
-  **Project > Tools > Write footprints** (or the button of the same name in the editor's toolbar).
-  It rewrites `Generated/footprints.yaml` and says, in a dialog and in the Output panel, which
-  objects it wrote, which were unchanged and which have no shape (their entries are kept as they
-  are). It writes nothing if one shape can't be read, and never by itself, on Play or on save. Commit the scene and the generated file together: the presenter's smoke run fails, naming
-  the object, when a scene's shapes and its footprint differ. From a terminal: `godot-mono
-  --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn -- footprints`.
+  like; several shapes are joined (decision 439), a disabled one is left out. While you draw, the
+  sub-tiles they block are shown over the art, the object standing at a tile's centre.
+  **Save the scene: its footprint is written** (#149, decision 443). The scene's root has a box,
+  **Footprint From Colliders**, ticked unless you untick it; ticked, every save writes that object's
+  entry in `Generated/footprints.yaml` when its shapes changed, and says so in the Output panel
+  (`Footprint on save: ... written`, or `unchanged`); the write takes a moment after the save, and
+  when it takes more than a few tenths of a second a "Writing footprints…" window holds the editor
+  until it's done (5 s at most). Pressing Play straight after a save is fine: the build waits for the
+  write. With every collider gone or disabled, the save
+  removes its footprint (the shapes are the truth); if the generator places the object, the save
+  says so, `check` then names it and the build fails until a collider is back. Unticked, nothing
+  ever writes it, and the footprint written stays as it is. The root's node shows a warning (the
+  yellow sign in the scene tree) when the object has no collider, when a collider can't be read or
+  blocks nothing, when the scene is in no list of `ObjectScenes.cs` (nothing is written then), and
+  when its **footprint is out of date**: what its colliders block isn't what
+  `Generated/footprints.yaml` holds, read from the file, so it stays until a save or Write
+  footprints writes it, whatever left it so (a save that couldn't write, a checkout). A save that
+  couldn't write (the data couldn't be read, the game's program isn't built, the file is
+  read-only) says why in the Output panel: the scene is saved all the same, only the footprint is
+  left as it was. **Project > Tools > Write footprints**
+  (or the button of the same name in the editor's toolbar) does every object at once, as a save
+  would, leaving the unticked ones as they are: it rewrites `Generated/footprints.yaml` and says, in
+  a dialog and in the Output panel, which objects it wrote, which were unchanged, which have no
+  collider (their footprint removed) and which are unticked. It writes nothing if one shape can't be
+  read, and never on Play. Commit the scene and the generated file together: the presenter's smoke
+  run fails, naming the object, when a ticked scene's shapes and its footprint differ. From a
+  terminal: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn --
+  footprints`.
 - **A new map object the generator places, in this order**, so the button stays in reach: the
   editor's list of scenes is compiled code (`ObjectScenes.cs`), and while a map object the
   generator places has no footprint the data has an error and the Godot project doesn't build.
   1. Add its entry to `map_objects:`, its scene, and its line in `ObjectScenes.cs`.
-  2. Build the project, and run Write footprints: its footprint is written.
+  2. Build the project, and save its scene again (or run Write footprints): its footprint is
+     written.
   3. Only then make the generator place it.
   If it's placed before it has a footprint, the headless command still works in any state, the
   project built or not: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn

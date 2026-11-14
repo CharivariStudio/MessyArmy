@@ -28,6 +28,18 @@ public abstract partial class EditorGame : RefCounted
     public abstract Isometric Projection { get; }
 
     /// <summary>
+    /// The sub-tiles a side the data cuts a tile into where a footprint stands (decision 445): what the editor's preview
+    /// of a scene's footprint draws (#149), as the data's <c>check</c> reads its rows.
+    /// </summary>
+    public abstract int SubTiles { get; }
+
+    /// <summary>
+    /// Whether the game's map places <paramref name="element"/>, so that its data refuses it without a footprint: what
+    /// the editor says when one goes (#149).
+    /// </summary>
+    public abstract bool Placed(string element);
+
+    /// <summary>
     /// The elements whose footprint the art draws, each by its name in the data (<c>map_objects.tree</c>) and its scene
     /// (a <c>res://</c> path), in the order the tools report them.
     /// </summary>

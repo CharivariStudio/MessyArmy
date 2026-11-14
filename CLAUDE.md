@@ -212,10 +212,21 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   named in `artifacts/server/platform.txt`), which rewrites `Messy/Data/Generated/footprints.yaml`
   whole, the `footprints:` section keyed by map object (decision 441), each entry its shapes and the
   rows they block at a tile's centre (decision 444, `check` refusing rows that aren't what the shapes
-  give; the sim masks with `Loum.Values.Footprints.Of`), never a hand-written data file; never on Play
-  or on save; after a change of `sub_tiles`, run it again. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
-  -- footprints` (exit 0 when done). The smoke run fails naming the object when a scene's shapes and
-  its committed shapes differ. How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
+  give; the sim masks with `Loum.Values.Footprints.Of`), never a hand-written data file; never on Play;
+  after a change of `sub_tiles`, run it again. Each scene's root is a `MapObjectMarker`, a kit
+  `FootprintNode` (#149, decision 443, `[Tool]`), whose box **Footprint From Colliders** (ticked unless
+  unticked; `Unknown.tscn` unticked) has the editor draw the sub-tiles its colliders block over the
+  art (`FootprintPreview`, an internal child, editor only), warn on the node (no collider, a shape
+  the tool refuses, a scene in no list, a footprint out of date against the generated file, and that
+  the build fails when one the map places loses its footprint), and on saving the scene write that
+  one element through the same door (`FootprintSave`, `"shapes": []` when it has no collider, which
+  removes its footprint), in the background, one save after another, a progress window blocking the
+  editor while it takes more than 0.3 s (5 s at most; Write footprints, a minute), said in the Output panel, the
+  bake waiting meanwhile for the editor's lock on `artifacts/data-writes.lock`, at most 5 s (decision 448, the
+  CLI's `wait-for-writes`); Write footprints leaves unticked elements as they are. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
+  -- footprints` (exit 0 when done). The smoke run fails naming the object when a ticked scene's
+  shapes and its committed shapes differ, and checks the save on a copy of the data (moved: written;
+  unticked: kept; no collider: warned and removed; two saves in turn, the last one's kept). How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
   foot, with a marker of the way it faces (one of 8); left click selects the unit whose disc is
   under the pointer, the front one where two overlap, right click sends it there (`MoveUnit`);
   middle drag or the arrow keys pan, kept on the map's diamond, the wheel zooms at the pointer. Dev

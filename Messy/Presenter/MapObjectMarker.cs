@@ -12,9 +12,12 @@ namespace Messy.Presenter;
 /// <c>StaticBody2D</c> what it blocks (#143): Loum's editor tool writes them into the data as its footprint's shapes,
 /// which the sim moves to where it stands. Until its art comes, a placeholder: each sub-tile its shapes block there a
 /// flat diamond of <see cref="Color"/>, drawn through the map's projection, so it lies on the sub-tiles the sim blocks
-/// at any tile size and any number of sub-tiles a tile.
+/// at any tile size and any number of sub-tiles a tile. A <see cref="FootprintNode"/> (#149, decision 443): its box,
+/// Footprint From Colliders, has the editor show what its shapes block and write its footprint when the scene is saved;
+/// a <c>[Tool]</c> for that, its own code running only in a game.
 /// </summary>
-public sealed partial class MapObjectMarker : Node2D
+[Tool]
+public sealed partial class MapObjectMarker : FootprintNode
 {
     private Isometric? _projection;
     private Footprint? _footprint;

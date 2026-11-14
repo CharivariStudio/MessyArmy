@@ -1,6 +1,6 @@
 # Loum's Godot kit
 
-The kit's nodes (`SimHost`, `ScreenPoints`) are the runtime side: a game's presenter derives them
+The kit's nodes (`SimHost`, `ScreenPoints`, `FootprintNode`) are the runtime side: a game's presenter derives them
 (see "Presenter layers" in `Docs/Architecture.md`). `Editor/` is the editor side: tools an artist
 or a designer runs in Godot's editor, which write what the art says into the game's data. Both use
 only `Loum.Presentation` (the presenter profile's bans hold here too): the kit never loads or
@@ -16,8 +16,11 @@ is the kit's is shared, what is the tool's is its own.
 - **How a tool is loaded.** `plugin.cfg` enables `Editor/LoumEditorPlugin.cs`, an `EditorPlugin`
   (`[Tool]`, the whole file under `#if TOOLS`, so no export carries it). A tool is a menu entry in
   Project > Tools and a button in the editor's toolbar, both added in `_EnterTree` and removed in
-  `_ExitTree`; it runs only when pressed, never on Play or on save, and says what it did in the
-  Output panel and in a dialog.
+  `_ExitTree`; it runs only when pressed, never on Play, and says what it did in the Output panel
+  and in a dialog. What follows the art by itself hooks the plugin's `SceneSaved` instead (Footprint
+  on save, below), saying what it did in the Output panel only, never a dialog in the way of a save;
+  what it runs outside the editor runs in the background, behind a modal progress window when it
+  takes long enough to see.
 - **How it finds the game.** `Editor/EditorGame.cs`: an abstract `RefCounted` the game derives
   once, as a `[Tool]` script, named in `project.godot` under `loum/editor/game`. It gives the data
   folder, the game's program, the map's projection and the lists of elements a tool works on. No
@@ -52,7 +55,8 @@ is the kit's is shared, what is the tool's is its own.
   would call it), the writer, the shapes' rings and the conversion
   (`ShapeOutlinesTests.cs`). The Godot side, kept to reading nodes, is exercised by the headless
   run (run it twice: the data's bytes must not change the second time) and by the presenter's
-  smoke run, which checks the shapes the tool would write against those committed.
+  smoke run, which checks the shapes the tool would write against those committed, and saves a
+  scene through the save hook's code on a copy of the data.
 
 **Write footprints' own:**
 
@@ -69,8 +73,42 @@ is the kit's is shared, what is the tool's is its own.
   the milli-tile, and masks what they cover there (`Loum.Values.Footprints.Of`). Changing
   `sub_tiles` changes every row: run the tool again (it writes the rows of elements it isn't given
   again too), or `check` refuses the rows that aren't what the shapes give.
-- `Editor/FootprintTool.cs`: every element of `EditorGame.Footprinted` read, those without a shape
-  reported and skipped, the rest sent to `footprints <data folder> -`; all or nothing.
+- `Editor/FootprintTool.cs`: every element of `EditorGame.Footprinted` read, those whose root's box
+  is unticked reported and left as they are, the rest sent to `footprints <data folder> -`, one with
+  no collider as `"shapes": []`, which the command takes as its footprint removed; all or nothing.
+- **Footprint on save** (#149, decision 443). `FootprintNode.cs` (runtime side, `[Tool]`): the root
+  of an element's scene derives it (Messy's `MapObjectMarker`), and its exported box,
+  `FootprintFromColliders`, true unless unticked, says the footprint follows its colliders. In the
+  editor only (`#if TOOLS`, `Engine.IsEditorHint()`), it adds an internal child,
+  `Editor/FootprintPreview.cs`, which reads its shapes five times a second through
+  `FootprintShapes.Read(Node, ...)` and `Footprints.Of` at `EditorGame.SubTiles`, draws the
+  sub-tiles they block over the art (the element standing at a tile's centre), and gives the node's
+  configuration warnings: no collider ("this object blocks nothing"), a shape the tool refuses or
+  that blocks nothing, a scene in no element's list, and a footprint out of date: what the
+  colliders give isn't the element's entry in the generated file, read from the file
+  (`FootprintCommand.Current`), so whatever wrote it or failed to counts. A removal of an element
+  the game's map places (`EditorGame.Placed`) says the build then fails. Polling rather than
+  each node's signals, so a collider moved, resized, added, removed or toggled shows whatever
+  changed it. `Editor/FootprintSave.cs`: on `SceneSaved` (every scene the editor saves), the root's
+  script read from the scene's state first, so other scenes cost nothing; one whose root is a ticked
+  `FootprintNode` read from the file just saved, its element found in `EditorGame.Footprinted` by
+  its path (none: a warning, nothing written), and that one element sent to the same command, which
+  writes only what differs, or removes its footprint when it has no collider. What the save gives is
+  read on the editor's thread at the save, and the program run on another
+  (Loum's `DataWrites`): one at a time, in the order the saves came, so the last save's state
+  wins, polled by the plugin's `_Process`, which says each in the Output panel, and shows a modal
+  progress window (an indeterminate `ProgressBar`) once one has run 0.3 s, until none is left; the
+  program is stopped after 5 s (Write footprints' after a minute), and what it was writing beside
+  the generated file deleted. While any is queued, the editor holds Loum's `WriteLock` on
+  `artifacts/data-writes.lock` (decision 448), which the bake waits for, at most 5 s, before it reads
+  the data: Godot runs Play's save and then its build in one call, so the build waits for the writes
+  the save queued. Write footprints, and the plugin leaving the tree (an assembly
+  reload, the editor quitting), wait for them first, the editor's thread blocked meanwhile (5 s at
+  most each), its window then not redrawn. A failure is a
+  warning in the Output panel, the node then warning of its footprint out of date; the scene is
+  saved anyway. An unticked scene is
+  never written, by a save or by Write footprints; a scene whose root isn't the kit's node counts
+  as ticked.
 - Its determinism: what reaches the command is whole numbers. The circle's vertices come from a
   table of literals, never `Math.Cos`; every other step is `+`, `−`, `×`, `÷` of doubles, which
   IEEE 754 rounds the same everywhere, and one round to the nearest milli-tile. Only a node turned

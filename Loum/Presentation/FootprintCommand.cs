@@ -18,8 +18,10 @@ namespace Loum.Presentation;
 /// { "elements": [ { "name": "map_objects.tree", "shapes": [ [ [ [-250, -250], [0, -250], [0, 0] ] ] ] } ] }
 /// </code>
 /// each shape a list of rings, each ring a list of <c>[x, y]</c>, whole milli-tiles from the element's origin, the point
-/// it stands on (decisions 439 and 444). The file keeps the entries of elements not given, their rows made again at the
-/// map's sub-tiles, so a change of them is written by one run (decision 445); it's sorted by key,
+/// it stands on (decisions 439 and 444). An element given with no shape, <c>"shapes": []</c>, has its footprint
+/// removed: its colliders all gone or disabled, the shapes are the truth (decision 443). The file keeps the entries of
+/// elements not given, their rows made again at the map's sub-tiles, so a change of them is written by one run
+/// (decision 445); it's sorted by key,
 /// LF, no byte order mark, no time in it, so the same footprints write the same bytes on every machine, and it's
 /// written only when its text changes. It prints a line an element, written or unchanged, and writes nothing when
 /// one can't be made.
@@ -199,12 +201,14 @@ public static class FootprintCommand
         var lines = new List<string>(elements.Count);
         var failed = false;
         var written = 0;
+        var removed = 0;
         var seen = new HashSet<string>(StringComparer.Ordinal); // looked up only
         foreach (var (name, rings) in elements)
         {
             var outcome = Make(n, name, rings, objects, known, seen, footprints, out var line);
             failed |= outcome == Outcome.Refused;
             written += outcome == Outcome.Written ? 1 : 0;
+            removed += outcome == Outcome.Removed ? 1 : 0;
             lines.Add($"{name}: {line}");
         }
         lines.AddRange(dropped);
@@ -238,7 +242,8 @@ public static class FootprintCommand
             footprints[key] = kept with { Made = made };
         }
         var rewritten = false;
-        if (!failed)
+        // No footprint and no file: none made for nothing (an element given without a shape that never had one).
+        if (!failed && (footprints.Count > 0 || File.Exists(Path.Combine(folder, GeneratedFile))))
         {
             var (refused, wrote) = Write(
                 Path.Combine(folder, GeneratedFile),
@@ -253,12 +258,19 @@ public static class FootprintCommand
             rewritten = wrote;
         }
         foreach (var line in lines)
-            output.WriteLine(failed ? line.Replace(", written", ", not written", StringComparison.Ordinal) : line);
+        {
+            output.WriteLine(
+                failed
+                    ? line.Replace(", written", ", not written", StringComparison.Ordinal)
+                        .Replace("footprint removed", "footprint not removed", StringComparison.Ordinal)
+                    : line
+            );
+        }
         output.WriteLine(
             failed
                 ? "Nothing was written."
-                : $"{elements.Count} element(s): {written} written, {elements.Count - written} unchanged"
-                    + (dropped.Count > 0 ? $", {dropped.Count} removed" : "")
+                : $"{elements.Count} element(s): {written} written, {elements.Count - written - removed} unchanged"
+                    + (removed + dropped.Count > 0 ? $", {removed + dropped.Count} removed" : "")
                     + (remade > 0 ? $", {remade} kept made again" : "")
                     + (rewritten ? $"; `{GeneratedFile}` rewritten." : $"; `{GeneratedFile}` already so.")
         );
@@ -269,6 +281,7 @@ public static class FootprintCommand
     {
         Written,
         Unchanged,
+        Removed,
         Refused,
     }
 
@@ -318,6 +331,19 @@ public static class FootprintCommand
             line = "is given twice: give each element once.";
             return Outcome.Refused;
         }
+        var key = Key(name);
+        // Decision 443: no shape, its colliders all gone or disabled, so it blocks nothing: its footprint goes. The map
+        // generator placing it, `check` then names it, where a footprint kept would block what nobody draws.
+        if (shapes.Length == 0)
+        {
+            if (footprints.Remove(key))
+            {
+                line = "no shape, its footprint removed";
+                return Outcome.Removed;
+            }
+            line = "no shape and no footprint, unchanged";
+            return Outcome.Unchanged;
+        }
         Shapes given;
         try
         {
@@ -333,7 +359,6 @@ public static class FootprintCommand
             line = refused;
             return Outcome.Refused;
         }
-        var key = name[(dot + 1)..];
         var made = new Written(given, footprint, footprint);
         if (footprints.TryGetValue(key, out var was) && given.Equals(was.Shapes) && was.Rest == footprint)
         {
@@ -351,49 +376,132 @@ public static class FootprintCommand
     private static string Text(string section, SortedDictionary<string, Written> footprints)
     {
         var text = new StringBuilder();
-        text.Append(Header).Append('\n').Append('\n').Append(section).Append(":\n  types:\n");
+        text.Append(Header).Append('\n').Append('\n').Append(section).Append(":\n  types:");
+        // The last one removed (decision 443): an empty map, which reads as a section with no entry.
+        text.Append(footprints.Count == 0 ? " {}\n" : "\n");
         foreach (var (key, written) in footprints)
+            Entry(text, key, written.Shapes!, written.Made!); // !: every entry made before the file is written, with its shapes
+        return text.ToString();
+    }
+
+    // One entry of the file: its key, its shapes, a ring a line, then the rows they give at a tile's centre, LF only.
+    private static void Entry(StringBuilder text, string key, Shapes shapes, Footprint footprint)
+    {
+        text.Append("    ").Append(key).Append(":\n      shapes:\n");
+        for (var s = 0; s < shapes.Count; s++)
         {
-            var footprint = written.Made!; // !: every entry made before the file is written
-            text.Append("    ").Append(key).Append(":\n      shapes:\n");
-            var shapes = written.Shapes!; // !: every entry made has its shapes
-            for (var s = 0; s < shapes.Count; s++)
+            if (shapes[s].Count == 0)
             {
-                if (shapes[s].Count == 0)
-                {
-                    text.Append("        - []\n");
-                    continue;
-                }
-                for (var r = 0; r < shapes[s].Count; r++)
-                {
-                    text.Append(r == 0 ? "        - - [" : "          - [");
-                    var ring = shapes[s][r];
-                    for (var v = 0; v < ring.Count; v++)
-                    {
-                        text.Append(v == 0 ? "[" : ", [")
-                            .Append(CultureInfo.InvariantCulture, $"{ring[v].X}, {ring[v].Y}")
-                            .Append(']');
-                    }
-                    text.Append("]\n");
-                }
+                text.Append("        - []\n");
+                continue;
             }
-            if (footprint.From != default)
-                text.Append("      from: [").Append(Tile(footprint.From)).Append("]\n");
-            var rows = footprint.Masks.ToRows();
-            if (rows.Length <= footprint.Masks.SubTiles)
+            for (var r = 0; r < shapes[s].Count; r++)
             {
-                text.Append("      rows: [ ")
-                    .AppendJoin(", ", rows.AsValueEnumerable().Select(static r => $"\"{r}\"").ToArray())
-                    .Append(" ]\n");
-            }
-            else
-            {
-                text.Append("      rows:\n");
-                foreach (var row in rows)
-                    text.Append("        - \"").Append(row).Append("\"\n");
+                text.Append(r == 0 ? "        - - [" : "          - [");
+                var ring = shapes[s][r];
+                for (var v = 0; v < ring.Count; v++)
+                {
+                    text.Append(v == 0 ? "[" : ", [")
+                        .Append(CultureInfo.InvariantCulture, $"{ring[v].X}, {ring[v].Y}")
+                        .Append(']');
+                }
+                text.Append("]\n");
             }
         }
-        return text.ToString();
+        if (footprint.From != default)
+            text.Append("      from: [").Append(Tile(footprint.From)).Append("]\n");
+        var rows = footprint.Masks.ToRows();
+        if (rows.Length <= footprint.Masks.SubTiles)
+        {
+            text.Append("      rows: [ ")
+                .AppendJoin(", ", rows.AsValueEnumerable().Select(static r => $"\"{r}\"").ToArray())
+                .Append(" ]\n");
+        }
+        else
+        {
+            text.Append("      rows:\n");
+            foreach (var row in rows)
+                text.Append("        - \"").Append(row).Append("\"\n");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="generated"/>, the text of a data folder's <see cref="GeneratedFile"/> (null when there's
+    /// none), holds for the element keyed <paramref name="key"/> exactly what a run given <paramref name="shapes"/> would
+    /// write at <paramref name="subTiles"/> a side: its entry as this writes it, or none when it has no shape (decision
+    /// 443). What an engine's editor warns of, a scene's colliders and its footprint apart (#149), read from the file
+    /// itself, so a save, a run of the tool, an edit by hand or a checkout each count. Shapes no run would write (refused,
+    /// or covering no centre) are said by what refuses them, and counted current here. The entry must be the run's text
+    /// exactly, followed by the file's end or another key: one with a line added by hand (a blank, a comment) isn't
+    /// current, though a run, comparing shapes, says it unchanged as it writes the file whole again, without the line.
+    /// </summary>
+    public static bool Current(
+        string? generated,
+        string key,
+        IReadOnlyList<IReadOnlyList<IReadOnlyList<(int X, int Y)>>> shapes,
+        int subTiles
+    )
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(shapes);
+        var text = generated ?? "";
+        if (shapes.Count == 0)
+            return Find(text, $"    {key}:\n") < 0;
+        Footprint? made;
+        Shapes given;
+        try
+        {
+            given = new Shapes(shapes);
+            made = Rest(subTiles, given, out _);
+        }
+        catch (ArgumentException) // shapes the command refuses, as the tool says
+        {
+            return true;
+        }
+        if (made is null)
+            return true;
+        var entry = new StringBuilder();
+        Entry(entry, key, given, made);
+        return Find(text, entry.ToString()) >= 0;
+    }
+
+    /// <summary>
+    /// The key in the footprint section of the element named <paramref name="element"/> (<c>map_objects.tree</c>): what
+    /// follows its section's name and the dot, as a run reads it; the whole name when it has no dot.
+    /// </summary>
+    public static string Key(string element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return element[(element.IndexOf('.', StringComparison.Ordinal) + 1)..];
+    }
+
+    // Where `entry`, a whole entry or its key's line, starts in the file's text, at a line's start and ending where
+    // another key or the file does, so neither another key ending in the same word nor an entry with more lines match;
+    // -1 when it's not there.
+    private static int Find(string text, string entry)
+    {
+        for (
+            var at = text.IndexOf(entry, StringComparison.Ordinal);
+            at >= 0;
+            at = text.IndexOf(entry, at + 1, StringComparison.Ordinal)
+        )
+        {
+            var end = at + entry.Length;
+            var keyLineOnly = entry.AsSpan().Count('\n') == 1;
+            if (
+                at > 0
+                && text[at - 1] == '\n'
+                && (
+                    keyLineOnly
+                    || end == text.Length
+                    || (text.AsSpan(end).StartsWith("    ") && text.Length > end + 4 && text[end + 4] != ' ')
+                )
+            )
+            {
+                return at;
+            }
+        }
+        return -1;
     }
 
     // The file written, when its text changed: why it wasn't (null when it was, or needn't be), and whether it was. A
@@ -487,6 +595,35 @@ public static class FootprintCommand
     }
 
     private static void Replace(string from, string to) => File.Move(from, to, overwrite: true);
+
+    // How much coarser a file system's times may be than the clock: a file written as a run began counts as since.
+    private static readonly TimeSpan ClockMargin = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The files a run writes beside the generated file before it replaces it, deleted from <paramref name="folder"/>,
+    /// the data folder, when written since <paramref name="since"/> (UTC, less a second for the file system's coarser
+    /// clock), the stopped run's start: what a run stopped at its time limit left (decision 448), its own cleanup never
+    /// run; how many there were. The editor runs one at a time; a run in another process at once (a headless one, one
+    /// by hand) isn't guarded against, its file deleted under it when written since then, which it then says it
+    /// couldn't write.
+    /// </summary>
+    public static int DeleteLeftovers(string folder, DateTime since)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        var generated = Path.Combine(folder, GeneratedFile);
+        var beside = Path.GetDirectoryName(generated)!; // !: a file's folder
+        if (!Directory.Exists(beside))
+            return 0;
+        var deleted = 0;
+        foreach (var file in Directory.GetFiles(beside, $".{Path.GetFileName(generated)}.*.writing"))
+        {
+            if (File.GetLastWriteTimeUtc(file) + ClockMargin < since)
+                continue;
+            File.Delete(file);
+            deleted++;
+        }
+        return deleted;
+    }
 
     // An exception's message for a designer: its first line, without .NET's own wording (a parameter's name, its
     // value) and its last full stop.

@@ -220,6 +220,139 @@ public sealed class FootprintCommandTests : IDisposable
         Assert.Equal(whole, File.ReadAllText(Generated));
     }
 
+    [Fact]
+    public void An_element_given_without_a_shape_has_its_footprint_removed()
+    {
+        Assert.Equal(0, Run($"{Element("critters.rock", Trunk)}, {Element("critters.bush", Boulder)}").Exit);
+
+        var (exit, output) = Run(Element("critters.rock", "[]"));
+
+        Assert.Equal(0, exit);
+        Assert.Contains("critters.rock: no shape, its footprint removed", output, StringComparison.Ordinal);
+        Assert.Contains(
+            "1 element(s): 0 written, 0 unchanged, 1 removed; `Generated/footprints.yaml` rewritten.",
+            output,
+            StringComparison.Ordinal
+        );
+        var text = File.ReadAllText(Generated);
+        Assert.DoesNotContain("rock:", text, StringComparison.Ordinal);
+        Assert.Contains("    bush:\n      shapes:\n" + BoulderLine, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_last_footprint_removed_leaves_a_file_that_loads_with_none()
+    {
+        Assert.Equal(0, Run(Element("critters.rock", Trunk)).Exit);
+
+        Assert.Equal(0, Run(Element("critters.rock", "[]")).Exit);
+
+        Assert.Equal(Header + "\nfootprints:\n  types: {}\n", File.ReadAllText(Generated));
+        var load = GameData.LoadFolder(_folder, LoumGame.Definition, Path.GetTempPath());
+        Assert.True(load.Data is not null, string.Join("\n", load.Diagnostics));
+        Assert.False(load.Data.TryFind<FootprintEntry>("rock", out _));
+    }
+
+    [Fact]
+    public void An_element_given_without_a_shape_nor_a_footprint_is_unchanged_and_makes_no_file()
+    {
+        var (exit, output) = Run(Element("critters.rock", "[]"));
+
+        Assert.Equal(0, exit);
+        Assert.Contains("critters.rock: no shape and no footprint, unchanged", output, StringComparison.Ordinal);
+        Assert.Contains("1 element(s): 0 written, 1 unchanged;", output, StringComparison.Ordinal);
+        Assert.False(File.Exists(Generated));
+    }
+
+    [Fact]
+    public void A_removal_in_a_run_that_fails_is_said_not_done()
+    {
+        Assert.Equal(0, Run(Element("critters.rock", Trunk)).Exit);
+        var before = File.ReadAllText(Generated);
+
+        var (exit, output) = Run($"{Element("critters.rock", "[]")}, {Element("critters.fern", Trunk)}");
+
+        Assert.Equal(1, exit);
+        Assert.Contains("critters.rock: no shape, its footprint not removed", output, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllText(Generated));
+    }
+
+    // The shapes as a run reads them from JSON.
+    private static (int X, int Y)[][][] Vertices(params (int X, int Y)[] ring) =>
+        [
+            [ring],
+        ];
+
+    private static readonly (int X, int Y)[][][] TrunkVertices = Vertices(
+        (-200, -200),
+        (-50, -200),
+        (-50, -50),
+        (-200, -50)
+    );
+
+    [Fact]
+    public void The_file_is_current_for_the_shapes_it_was_written_from_and_not_for_others()
+    {
+        Assert.Equal(0, Run($"{Element("critters.rock", Trunk)}, {Element("critters.bush", Wide)}").Exit);
+        var text = File.ReadAllText(Generated);
+
+        Assert.True(FootprintCommand.Current(text, "rock", TrunkVertices, 4));
+        Assert.False(
+            FootprintCommand.Current(text, "rock", Vertices((-200, -200), (200, -200), (200, 200), (-200, 200)), 4)
+        );
+        Assert.False(FootprintCommand.Current(text, "rock", TrunkVertices, 5)); // its rows at another size
+        Assert.False(FootprintCommand.Current(text, "stump", TrunkVertices, 4)); // no entry
+        Assert.False(FootprintCommand.Current(null, "rock", TrunkVertices, 4)); // no file
+    }
+
+    [Fact]
+    public void An_element_without_a_shape_is_current_only_without_a_footprint()
+    {
+        Assert.Equal(0, Run(Element("critters.rock", Trunk)).Exit);
+        var text = File.ReadAllText(Generated);
+
+        Assert.False(FootprintCommand.Current(text, "rock", [], 4));
+        Assert.True(FootprintCommand.Current(text, "stump", [], 4));
+        Assert.True(FootprintCommand.Current(null, "stump", [], 4));
+    }
+
+    [Theory]
+    [InlineData("critters.rock", "rock")]
+    [InlineData("rock", "rock")]
+    public void An_elements_key_is_what_follows_its_section(string element, string key) =>
+        Assert.Equal(key, FootprintCommand.Key(element));
+
+    [Fact]
+    public void An_entry_with_lines_more_or_another_ending_in_its_key_is_not_current()
+    {
+        Assert.Equal(0, Run($"{Element("critters.rock", Trunk)}, {Element("critters.stump", Boulder)}").Exit);
+        var text = File.ReadAllText(Generated);
+        var rows = "      rows: [ \"....\", \".x..\", \"....\", \"....\" ]\n";
+
+        Assert.False(
+            FootprintCommand.Current(
+                text.Replace(rows, rows + "      from: [1, 0]\n", StringComparison.Ordinal),
+                "rock",
+                TrunkVertices,
+                4
+            )
+        );
+        Assert.False(
+            FootprintCommand.Current(
+                text.Replace("    rock:", "    bigrock:", StringComparison.Ordinal),
+                "rock",
+                TrunkVertices,
+                4
+            )
+        );
+    }
+
+    [Fact]
+    public void Shapes_no_run_would_write_are_left_to_what_refuses_them()
+    {
+        Assert.True(FootprintCommand.Current(null, "rock", Vertices((0, 0), (2_000_000, 0), (0, 10)), 4)); // refused
+        Assert.True(FootprintCommand.Current(null, "rock", Vertices((-500, -500), (-400, -500), (-400, -400)), 4)); // no centre
+    }
+
     [Theory]
     [InlineData("critters.fern")]
     [InlineData("plants.rock")]

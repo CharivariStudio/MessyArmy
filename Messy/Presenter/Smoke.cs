@@ -29,8 +29,10 @@ namespace Messy.Presenter;
 /// 447), or under JPSW the tile grid and none of
 /// them; F1 the walker's route. The map objects must stand on the map, one scene each it places (#131), and in a dev
 /// build F2 must hatch every sub-tile their footprints block; in an editor's build each one's footprint in the data
-/// must be what its scene's collision shapes block, read as the editor tool reads them (#143). Headless Godot renders nothing, so what the screen shows isn't checked: "draws" is
-/// what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
+/// must be what its scene's collision shapes block, read as the editor tool reads them (#143), unless its box is
+/// unticked, and saving a scene must write its footprint as decision 443 says, on a copy of the data (#149), two
+/// saves in turn written in the background, the last one's shape kept. Headless
+/// Godot renders nothing, so what the screen shows isn't checked: "draws" is what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
@@ -47,6 +49,9 @@ public sealed partial class Smoke : Node
     // The most ticks an order's first waypoint takes to come (decision 415), and more: a unit that hasn't moved by
     // then was refused.
     private const int MostTicksToSetOff = 10;
+
+    // The most milliseconds two saves' writes in turn take, each bound by the program's 5 s, and more.
+    private const ulong MostSavingTime = 15_000;
 
     /// <summary>The host whose session it checks.</summary>
     [Export]
@@ -133,8 +138,19 @@ public sealed partial class Smoke : Node
             GD.PrintErr($"smoke: a left click on unit 0's disc selected {units.Selected}");
             return false;
         }
-        if (!await Structured() || !await Footprinted() || !Current(map.Objects))
+        if (
+            !await Structured()
+            || !await Footprinted()
+            || !Current(map.Objects)
+            || !SavedFootprint()
+#if TOOLS
+            || !await SavedInTurn()
+#endif
+            || !StoppedAtLimit()
+        )
+        {
             return false;
+        }
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var water = map.Terrains.Place(Terrains.Water);
         var from = positions.Current(0);
@@ -477,8 +493,9 @@ public sealed partial class Smoke : Node
 
     // Each map object's shapes in the data against its scene's collision shapes, read as Loum's editor tool reads them
     // (#143, decision 444): a shape moved since the tool last wrote leaves the data stale, which fails naming the
-    // element. Only an editor's build (TOOLS) has the tool; CI, without Godot, checks through `check` that the rows are
-    // what the data's shapes give.
+    // element; a scene ticked without a collider must have no footprint (decision 443), and an unticked one's is the
+    // data's, unchecked. Only an editor's build (TOOLS) has the tool; CI, without Godot, checks through `check` that
+    // the rows are what the data's shapes give.
     private static bool Current(MessyObjects objects)
     {
 #if TOOLS
@@ -487,15 +504,41 @@ public sealed partial class Smoke : Node
         foreach (var (entry, scene) in ObjectScenes.All)
         {
             var element = MessyObjects.Element(entry);
-            var shapes = FootprintShapes.Read(FootprintTool.Scene(scene), projection);
+            var root = FootprintTool.Scene(scene).Instantiate(); // not in the tree: no script of it runs
+            bool ticked;
+            (int X, int Y)[][][] shapes;
+            try
+            {
+                ticked = root is not FootprintNode { FootprintFromColliders: false };
+                shapes = ticked ? FootprintShapes.Read(root, projection) : [];
+            }
+            finally
+            {
+                root.Free();
+            }
+            var place = objects.Place(entry);
+            if (!ticked)
+            {
+                // As the tool: an unticked scene leaves the data as it is, so there's nothing to compare.
+                GD.Print(
+                    $"smoke: {element}'s Footprint From Colliders is unticked in {scene}: its footprint is the data's, unchecked"
+                );
+                continue;
+            }
             if (shapes.Length == 0)
             {
-                // As the tool: a scene without a shape leaves the data as it is, so there's nothing to compare.
-                GD.Print($"smoke: {element} has no shape in {scene}: its footprint is the data's, unchecked");
+                if (objects.Shapes(place) is null)
+                {
+                    GD.Print($"smoke: {element} has no collider in {scene}, and no footprint");
+                    continue;
+                }
+                GD.PrintErr(
+                    $"smoke: {element} has no collider in {scene}, but a footprint in the data, blocking {Rows(objects.Footprint(place))}: save the scene, or press Write footprints (Project > Tools), and commit the data"
+                );
+                current = false;
                 continue;
             }
             var drawn = new Shapes(shapes);
-            var place = objects.Place(entry);
             if (drawn.Equals(objects.Shapes(place)))
             {
                 GD.Print(
@@ -505,7 +548,7 @@ public sealed partial class Smoke : Node
             }
             var made = Loum.Values.Footprints.Of(objects.SubTiles, drawn, Loum.Values.Footprints.TileCentre); // Messy.Content has its handles of the same name
             GD.PrintErr(
-                $"smoke: {element}'s shapes in the data, blocking {Rows(objects.Footprint(place))} at a tile's centre, aren't its shapes in {scene}, blocking {Rows(made)}: press Write footprints (Project > Tools) and commit the data"
+                $"smoke: {element}'s shapes in the data, blocking {Rows(objects.Footprint(place))} at a tile's centre, aren't its shapes in {scene}, blocking {Rows(made)}: save the scene, or press Write footprints (Project > Tools), and commit the data"
             );
             current = false;
         }
@@ -520,6 +563,308 @@ public sealed partial class Smoke : Node
         return true;
 #endif
     }
+
+    // The footprint on save (#149, decision 443), on a copy of the data, the tree's scene as the editor would save it:
+    // ticked, its trunk moved a tile along x, its footprint written from the moved shape; unticked and moved back,
+    // nothing written; ticked with its one collider disabled, its node warning of no collider and its footprint removed.
+    // Each through the same door as the editor's save (FootprintSave.Write) and the game's program, which the build
+    // published. Only an editor's build (TOOLS) has the editor's side.
+    private static bool SavedFootprint()
+    {
+#if TOOLS
+        var game = EditorGame.Load();
+        var projection = game.Projection;
+        var element = MessyObjects.Element(MapObjects.Tree);
+        var path = "";
+        foreach (var (entry, scene) in ObjectScenes.All)
+            path = MessyObjects.Element(entry) == element ? scene : path;
+        var data = Directory.CreateTempSubdirectory("messy-footprint-save-").FullName;
+        MapObjectMarker? tree = null;
+        try
+        {
+            tree = FootprintTool.Scene(path).Instantiate<MapObjectMarker>(); // not in the tree: no script of it runs
+            Copy(ProjectSettings.GlobalizePath(game.DataFolder), data);
+            var generated = Path.Combine(data, FootprintCommand.GeneratedFile);
+            var trunk = tree.GetNode<CollisionShape2D>("Footprint/Trunk");
+            var was = trunk.Position;
+
+            trunk.Position = was + projection.TilesToScreen(1, 0).ToVector2();
+            var moved = FootprintShapes.Read(tree, projection)[0][0][0];
+            var before = File.ReadAllText(generated);
+            if (!OutOfDate(tree, before))
+            {
+                GD.PrintErr("smoke: the tree's trunk moved doesn't warn of its footprint out of date");
+                return false;
+            }
+            if (
+                !Saved(game, path, tree, data, $"{element}: ", "written")
+                || File.ReadAllText(generated) is var after && after == before
+                || !after.Contains($"[[{moved.X}, {moved.Y}]", StringComparison.Ordinal)
+            )
+            {
+                GD.PrintErr(
+                    $"smoke: saving the tree with its trunk moved didn't write its shape, [{moved.X}, {moved.Y}] first"
+                );
+                return false;
+            }
+            if (OutOfDate(tree, after))
+            {
+                GD.PrintErr("smoke: the tree's footprint, saved, still warns of being out of date");
+                return false;
+            }
+
+            tree.FootprintFromColliders = false;
+            trunk.Position = was;
+            if (!Saved(game, path, tree, data, "unticked", "left as it is") || File.ReadAllText(generated) != after)
+            {
+                GD.PrintErr("smoke: saving the tree unticked changed the data");
+                return false;
+            }
+
+            tree.FootprintFromColliders = true;
+            trunk.Disabled = true;
+            var (blocked, warnings) = FootprintPreview.Look(tree, game, projection, game.SubTiles, path, after);
+            if (
+                blocked is not null
+                || !warnings
+                    .AsValueEnumerable()
+                    .Any(static w =>
+                        w.StartsWith("No collider", StringComparison.Ordinal)
+                        && w.Contains("the build fails", StringComparison.Ordinal)
+                    )
+                || !OutOfDate(tree, after)
+            )
+            {
+                GD.PrintErr($"smoke: the tree without a collider doesn't warn of it: {string.Join(" | ", warnings)}");
+                return false;
+            }
+            if (
+                !Saved(
+                    game,
+                    path,
+                    tree,
+                    data,
+                    $"{element}: no shape, its footprint removed",
+                    FootprintTool.NoCollider,
+                    "the build fails"
+                )
+                || File.ReadAllText(generated) is var removed
+                    && removed.Contains("    tree:\n", StringComparison.Ordinal)
+                || OutOfDate(tree, removed)
+            )
+            {
+                GD.PrintErr("smoke: saving the tree without a collider didn't remove its footprint");
+                return false;
+            }
+            // Every scene the editor saves is told apart by its root's script alone: the unticked Unknown is an object's.
+            if (
+                !FootprintSave.Footprinted(FootprintTool.Scene(ObjectScenes.Unknown))
+                || FootprintSave.Footprinted(FootprintTool.Scene("res://Messy/Presenter/Main.tscn"))
+            )
+            {
+                GD.PrintErr("smoke: a map object's scene isn't told from the main scene by its root's script");
+                return false;
+            }
+            GD.Print(
+                "smoke: the tree's footprint followed its saves: moved, out of date then written; unticked, kept; no collider, warned and removed"
+            );
+            return true;
+        }
+        finally
+        {
+            tree?.Free();
+            Directory.Delete(data, recursive: true);
+        }
+
+        // Whether the tree's node warns its footprint is out of date against `text`, the generated file's.
+        bool OutOfDate(MapObjectMarker tree, string text) =>
+            FootprintPreview
+                .Look(tree, game, projection, game.SubTiles, path, text)
+                .Warnings.AsValueEnumerable()
+                .Any(static w => w.StartsWith("Footprint out of date", StringComparison.Ordinal));
+
+        // The tree saved as it is now: true when the save did it, saying each of `said`.
+        static bool Saved(EditorGame game, string path, MapObjectMarker tree, string data, params string[] said)
+        {
+            var scene = new PackedScene();
+            if (scene.Pack(tree) != Error.Ok)
+                throw new InvalidOperationException("The tree's scene couldn't be packed.");
+            var (done, lines) =
+                FootprintSave.Write(game, path, scene, data)
+                ?? throw new InvalidOperationException("The tree's scene isn't a FootprintNode's.");
+            var text = string.Join('\n', lines);
+            GD.Print($"smoke: saved: {text.Replace("\n", " | ", StringComparison.Ordinal)}");
+            return done && said.AsValueEnumerable().All(s => text.Contains(s, StringComparison.Ordinal));
+        }
+
+#else
+        return true;
+#endif
+    }
+
+    // The saves' writes in turn (#149, decision 443), as the editor's plugin runs them, on a copy of the data: two
+    // saves of the tree, its trunk moved one tile then two, each read at its save and written in the background, the
+    // second after the first: neither done when the saves return, both said in their order, the file keeping the
+    // second's shape, the bake's lock held from the first save until the last write (decision 448), and the file
+    // gone then; then a third, moved back, waited for as Write footprints waits.
+#if TOOLS
+    private async Task<bool> SavedInTurn()
+    {
+        var game = EditorGame.Load();
+        var projection = game.Projection;
+        var element = MessyObjects.Element(MapObjects.Tree);
+        var path = "";
+        foreach (var (entry, scene) in ObjectScenes.All)
+            path = MessyObjects.Element(entry) == element ? scene : path;
+        var data = Directory.CreateTempSubdirectory("messy-footprint-turn-").FullName;
+        var held = Path.Combine(data, "writes.lock");
+        var writes = new DataWrites(held);
+        MapObjectMarker? tree = null;
+        try
+        {
+            tree = FootprintTool.Scene(path).Instantiate<MapObjectMarker>(); // not in the tree: no script of it runs
+            Copy(ProjectSettings.GlobalizePath(game.DataFolder), data);
+            var generated = Path.Combine(data, FootprintCommand.GeneratedFile);
+            var trunk = tree.GetNode<CollisionShape2D>("Footprint/Trunk");
+            var was = trunk.Position;
+            var before = File.ReadAllText(generated);
+
+            writes.Add(Saved(1).Finish);
+            // Read as Add returns: a write on the editor's thread would have changed it already.
+            if (File.ReadAllText(generated) != before)
+            {
+                GD.PrintErr("smoke: a save's footprint was written before the save returned, not in the background");
+                return false;
+            }
+            if (WriteLock.Wait(held, TimeSpan.Zero).Free)
+            {
+                GD.PrintErr("smoke: a save's write queued doesn't hold the bake's lock");
+                return false;
+            }
+            var first = FootprintShapes.Read(tree, projection)[0][0][0];
+            writes.Add(Saved(2).Finish);
+            var second = FootprintShapes.Read(tree, projection)[0][0][0];
+            var said = new List<(bool Done, IReadOnlyList<string> Lines)>();
+            var until = Time.GetTicksMsec() + MostSavingTime;
+            while (writes.Busy && Time.GetTicksMsec() < until)
+            {
+                said.AddRange(writes.Finished());
+                _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            var after = File.ReadAllText(generated);
+            if (
+                writes.Busy
+                || said.Count != 2
+                || !said.AsValueEnumerable().All(static s => s.Done)
+                || !after.Contains($"[[{second.X}, {second.Y}]", StringComparison.Ordinal)
+                || after.Contains($"[[{first.X}, {first.Y}]", StringComparison.Ordinal)
+                || !WriteLock.Wait(held, TimeSpan.Zero).Free
+                || File.Exists(held)
+            )
+            {
+                var state = writes.Busy ? "still writing" : "done";
+                GD.PrintErr(
+                    $"smoke: two saves in turn didn't leave the second's shape, [{second.X}, {second.Y}] first, nor let go of the lock: {said.Count} said, {state}"
+                );
+                return false;
+            }
+
+            writes.Add(Saved(0).Finish);
+            if (writes.Drain() is not [{ Done: true }] || writes.Busy || File.ReadAllText(generated) != before)
+            {
+                GD.PrintErr("smoke: a save's write waited for didn't put the tree's shape back");
+                return false;
+            }
+            GD.Print("smoke: the tree's saves wrote in turn, in the background: the last one's shape kept");
+            return true;
+
+            // The tree saved with its trunk moved `tiles` along x, read now as the editor's save reads it.
+            FootprintSave.Pending Saved(int tiles)
+            {
+                trunk.Position = was + projection.TilesToScreen(tiles, 0).ToVector2();
+                var scene = new PackedScene();
+                if (scene.Pack(tree) != Error.Ok)
+                    throw new InvalidOperationException("The tree's scene couldn't be packed.");
+                return FootprintSave.Prepare(game, path, scene, data)
+                    ?? throw new InvalidOperationException("The tree's scene isn't a FootprintNode's.");
+            }
+        }
+        finally
+        {
+            _ = writes.Drain(); // never the folder deleted under a write still running
+            tree?.Free();
+            Directory.Delete(data, recursive: true);
+        }
+    }
+#endif
+
+    // A program stopped at its limit (decision 448): a save's has 5 s, Write footprints' a minute; one that hangs,
+    // having begun its file beside the generated one and never reading what it's given, is stopped and that file
+    // deleted. A shell script stands for the program, so only where there's a shell.
+    private static bool StoppedAtLimit()
+    {
+#if TOOLS
+        var game = EditorGame.Load();
+        if (
+            FootprintTool.PrepareAll(game).Run?.Limit != TimeSpan.FromMinutes(1)
+            || FootprintTool.SaveTime != TimeSpan.FromSeconds(5)
+        )
+        {
+            GD.PrintErr("smoke: Write footprints' program hasn't a minute, or a save's 5 s");
+            return false;
+        }
+        if (OperatingSystem.IsWindows())
+            return true;
+        var data = Directory.CreateTempSubdirectory("messy-footprint-stop-").FullName;
+        try
+        {
+            var hangs = Path.Combine(data, "hangs.sh");
+            var leftover = $".{Path.GetFileName(FootprintCommand.GeneratedFile)}.0.writing";
+            // As the program is called: footprints <data folder> -
+            File.WriteAllText(
+                hangs,
+                $"#!/bin/sh\nmkdir -p \"$2/Generated\"\ntouch \"$2/Generated/{leftover}\"\nexec sleep 30\n"
+            );
+            File.SetUnixFileMode(hangs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var (exit, lines) = FootprintTool.RunProgram(
+                // More than a pipe holds, never read.
+                FootprintTool.Prepare(hangs, data, new byte[1 << 20], TimeSpan.FromSeconds(1))
+            );
+            var left = Directory.GetFiles(Path.Combine(data, "Generated"));
+            if (
+                exit == 0
+                || lines is not [var said]
+                || !said.Contains("was stopped", StringComparison.Ordinal)
+                || left.Length != 0
+            )
+            {
+                GD.PrintErr(
+                    $"smoke: a program stopped at its limit left {left.Length} file(s) beside the generated one: {string.Join(" | ", lines)}"
+                );
+                return false;
+            }
+            GD.Print("smoke: a program stopped at its limit left no file beside the generated one");
+            return true;
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+#else
+        return true;
+#endif
+    }
+
+#if TOOLS
+    // The data folder copied whole.
+    private static void Copy(string from, string to)
+    {
+        foreach (var folder in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
+            _ = Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, folder)));
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)));
+    }
+#endif
 
     // Two frames on: the first runs every node's _Process, and Godot calls _Draw on what they queued at its end,
     // headless too; the second says that's done. The host is paused, so no tick runs meanwhile.

@@ -6781,6 +6781,28 @@ back into C# everywhere.
   Chosen over a warning with the write on a button (the art and the data apart until someone clicks) and over the
   menu tool alone (the designer must remember it; the smoke run the only catch), and, for a ticked scene left
   without colliders, over keeping its old footprint until the smoke run fails.
+  Built in #149: the box is the kit's `FootprintNode` (`addons/loum_godot/`, `[Tool]`), `FootprintFromColliders`,
+  true unless unticked, which `MapObjectMarker` derives; `Tree.tscn` and `Boulder.tscn` ticked, `Unknown.tscn` (no
+  element's) unticked. In the editor only it adds an internal child, `FootprintPreview`, which reads the colliders
+  five times a second through `FootprintShapes.Read` and `Footprints.Of` at the data's sub-tiles as the build baked
+  them (`EditorGame.SubTiles`, Messy's `MessyObjects.SubTilesOf`), draws the sub-tiles they block over the art, the
+  element at a tile's centre, and gives the node's warnings: no collider, a shape the tool refuses or blocking
+  nothing (and that the build fails, when the map places it, `EditorGame.Placed`), a scene in no element's list, a
+  footprint out of date: what the colliders give isn't what `Generated/footprints.yaml` holds, read from the file
+  (`FootprintCommand.Current`, the entry as the command writes it), so a failed save, an assembly reload or a run of
+  the menu tool each count. The plugin's `SceneSaved` runs `FootprintSave`, which tells an object's scene from any
+  other by its root's script in the scene's state (no load from disk nor instance for the others); for a ticked
+  scene, its element, found in `EditorGame.Footprinted` by its path, read from the file just saved and sent alone
+  to the game's `footprints` command, which writes only what changed, in the background (decision 448, built in
+  #158); with no collider it's sent with no shape,
+  `"shapes": []`, which the command now takes as its footprint removed (said `removed`, the last one leaving
+  `footprints: { types: {} }`, no file made for nothing; a removal of an element the map places says the build then
+  fails). The Output panel says each line, a failure as a warning; the scene is saved anyway. Write footprints leaves an unticked element as it is and removes a
+  ticked one's footprint when it has no collider, as a save does; the smoke run skips an unticked element and fails a
+  ticked one without a collider that keeps a footprint, and saves the tree's scene through `FootprintSave` on a copy
+  of the data: moved a tile, out of date then written; unticked, the file unchanged; its collider disabled, warned
+  (the build failing) and removed; two saves in turn through `DataWrites`, neither written when they return,
+  the second's shape kept; and tells the Unknown scene's root from the main scene's.
 - **A map object stands anywhere, to the milli-tile; its mask is made from its shape where it stands** (decided
   2026-11-12, decision 444; it amends decisions 437 and 441, after m4, #144). The map generator draws each placed
   object's position in milli-tiles from the seed, and the presenter draws its art there. What it blocks is its
@@ -6908,6 +6930,40 @@ back into C# everywhere.
   limit has its temporary file deleted, so none is left in `Generated/`. Chosen over catching Play before Godot
   saves (it leans on editor internals that change between versions) and over accepting the race (now and then a
   Play would run with the previous footprint), and, for the menu tool, over the same 5 s as a save.
+  Built in #158: `FootprintSave.Prepare` reads the saved scene on the editor's thread (its shapes, its element, the
+  program's whole paths, a `ProgramRun` with its limit) and `Pending.Finish` runs the program with no Godot API;
+  Loum's `DataWrites` (`Loum.Presentation`) runs the queue on one thread-pool task at a time, the worker letting
+  go of the lock and of itself in the same hold of its gate as it finds the queue empty, so a save landing as the
+  last write ends starts a worker of its own (`DataWritesTests` adds one at that very point); the plugin's
+  `_Process` saying each in the Output panel and showing the window, an exclusive `Window` with an indeterminate
+  `ProgressBar`, once the writes have run 0.3 s. The lock is Loum's `WriteLock` (`Loum.Presentation`), the file
+  `artifacts/data-writes.lock` from the project's folder (`WriteLock.LockFile`): under `artifacts/`, which git ignores
+  and which no data watcher (the language server, `run --watch`) nor Godot's import reads, where the data folder
+  would have every watcher see it come and go. The editor opens it alone (`FileShare.None`, so on Unix .NET's
+  `flock`, on Windows a sharing mode, both the system's and dropped with a crashed process), deleted when closed;
+  it's taken on the editor's thread as the first write is queued, before the save returns, and let go of on the
+  writes' thread after the last, since Play's build blocks the editor's thread. `Bake.targets` runs the CLI's
+  `wait-for-writes <lock file>` (`LoumBakeLock`, that path unless set) in `LoumBakePaths`, before the data's files
+  and times are read against the bake's stamp, and only when the file is there: it waits while the file won't
+  open beside another, at most 5 s (`WriteLock.MostWait`), says `Waited ... s` when it did, and after 5 s says the
+  editor still holds it and bakes on, the build never failed by it. `FootprintTool.SaveTime` is 5 s and `ToolTime`
+  a minute; a program stopped at its limit is killed with its children and waited for, then
+  `FootprintCommand.DeleteLeftovers` deletes the `.footprints.yaml.*.writing` written in `Generated/` since it
+  began, less a second for the file system's clock (a run in another process at once isn't guarded against). The
+  shapes are fed to the program on a task of their own, so its limit runs from its start even when it never reads
+  them; a stopped program is waited for 5 s at most, and a failure to stop it or delete its file is said after the
+  line saying it was stopped. Messy/Cli's own build, and its publish to `artifacts/server/` (`LoumPublishServer`),
+  run before the bake's wait: when the CLI's sources changed with a save and Play, the publish may overwrite, or
+  fail on, the program a background write is running. Write footprints (the menu tool) doesn't take the lock: a
+  build started outside Godot while it runs bakes the previous file. Write footprints
+  and the plugin's leaving the tree (an assembly reload, the editor quitting) wait for the queue first, the
+  editor's thread blocked meanwhile. Tested: `WriteLockTests` (the bake waits while the lock is held and goes on
+  when it's let go of; after its wait it goes on saying so, and waits 5 s; a crashed editor's file holds nothing;
+  leftovers deleted, a time the file system rounded down included, nothing else); `DataWritesTests` (off the adding
+  thread, one at a time in order, the lock held from the first add to the last write, a write added as the last one
+  ends run under the lock again, a write that throws said and the rest run); the smoke run's saves in turn (neither written when the saves return, the lock held from the first
+  until the last write and its file gone then, the second's shape kept), a program that hangs stopped at its limit
+  leaving no file beside the generated one, and the menu tool's minute and a save's 5 s.
 - **The map's grid is a table Loum saves, read before the systems are set up** (decided 2026-11-14, decision 449;
   it carries out decision 438, from #142's worker). A game system declares a typed saved table: one terrain key per
   tile, and one `{position in milli-tiles, map object key}` per placed object (decision 444). Loum writes it in the

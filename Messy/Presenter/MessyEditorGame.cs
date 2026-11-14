@@ -2,14 +2,16 @@
 using Godot;
 using Loum.GodotKit.Editor;
 using Loum.Presentation;
+using Messy.Content;
 using Messy.Game;
 
 namespace Messy.Presenter;
 
 /// <summary>
 /// What Loum's editor tools need of Messy (#143), named in <c>project.godot</c> under <c>loum/editor/game</c>: the
-/// data folder, Messy's program as the build publishes it, the map's projection from <c>Terrain.tres</c>, and the map
-/// objects whose footprint their scene's collision shapes draw (<see cref="ObjectScenes"/>).
+/// data folder, Messy's program as the build publishes it, the map's projection from <c>Terrain.tres</c>, the sub-tiles
+/// its content was baked with, and the map objects whose footprint their scene's collision shapes draw
+/// (<see cref="ObjectScenes"/>).
 /// </summary>
 [Tool]
 public sealed partial class MessyEditorGame : EditorGame
@@ -48,6 +50,12 @@ public sealed partial class MessyEditorGame : EditorGame
                 .TileSize
                 .X
         );
+
+    /// <summary>The data's <c>map: { sub_tiles }</c> as this build baked it (decision 445).</summary>
+    public override int SubTiles => MessyObjects.SubTilesOf(BakedContent.Data);
+
+    /// <inheritdoc/>
+    public override bool Placed(string element) => MessyObjects.Placed(element);
 
     /// <inheritdoc/>
     public override IReadOnlyList<(string Element, string Scene)> Footprinted

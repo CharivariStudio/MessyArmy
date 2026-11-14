@@ -79,6 +79,21 @@ public sealed class MapObjectDataTests
     }
 
     [Fact]
+    public void An_editor_reads_the_real_datas_sub_tiles_as_the_map_does()
+    {
+        Assert.Equal(5, MessyObjects.SubTilesOf(Data));
+    }
+
+    [Fact]
+    public void An_editor_knows_which_map_objects_the_generator_places()
+    {
+        Assert.True(MessyObjects.Placed(MessyObjects.Element(MapObjects.Tree)));
+        Assert.True(MessyObjects.Placed(MessyObjects.Element(MapObjects.Boulder)));
+        Assert.False(MessyObjects.Placed(MessyObjects.Element(MapObjects.BerryBush)));
+        Assert.False(MessyObjects.Placed("tree"));
+    }
+
+    [Fact]
     public void The_small_data_loads_with_nothing_to_say()
     {
         var load = MovementTests.LoadText(Small);

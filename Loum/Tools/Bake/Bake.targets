@@ -11,7 +11,15 @@
          LoumBakeData              the data folder, relative to that directory
          LoumBakeAssets            the assets folder, relative to it too, the one the CLI reads:
                                    a deleted asset rebakes
-         LoumBakeNamespace         the generated class's namespace -->
+         LoumBakeNamespace         the generated class's namespace
+       and may set:
+         LoumBakeLock              the lock file an engine's editor holds while it writes into the data,
+                                   relative to the working directory (decision 448): Loum's
+                                   `WriteLock.LockFile`, `artifacts/data-writes.lock`, unless set -->
+
+  <PropertyGroup>
+    <LoumBakeLock Condition="'$(LoumBakeLock)' == ''">artifacts/data-writes.lock</LoumBakeLock>
+  </PropertyGroup>
 
   <ItemGroup>
     <!-- Built first, never referenced, nothing of it copied (Private): the bake runs it, and its
@@ -41,6 +49,13 @@
       <_LoumBakeStamp>$(LoumBakeFile).stamp</_LoumBakeStamp>
       <_LoumBakeList>$(LoumBakeFile).inputs</_LoumBakeList>
     </PropertyGroup>
+    <!-- Decision 448: while the editor writes into the data after a save (Godot runs Play's save and then this build
+         in one call), it holds the lock; the CLI waits for it, at most 5 s, then bakes on saying so. Here, before
+         the data's files and times are read below and checked against the stamp, so a file written meanwhile
+         counts. Run only when the file is there: a held lock always is, a crashed editor's left one opens at once. -->
+    <Exec Condition="Exists('$(LoumBakeWorkingDirectory)/$(LoumBakeLock)') and Exists('$(_LoumBakeCliDll)') and '$(DesignTimeBuild)' != 'true'"
+          Command="&quot;$(_LoumBakeDotnet)&quot; &quot;$(_LoumBakeCliDll)&quot; wait-for-writes &quot;$(LoumBakeLock)&quot;"
+          WorkingDirectory="$(LoumBakeWorkingDirectory)" StandardOutputImportance="high" UseUtf8Encoding="Always" />
     <ItemGroup>
       <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeData)/**/*.yaml" />
       <_LoumBakeInput Include="$(LoumBakeWorkingDirectory)/$(LoumBakeAssets)/**" Condition="'$(LoumBakeAssets)' != ''" />

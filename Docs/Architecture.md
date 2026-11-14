@@ -6919,11 +6919,15 @@ back into C# everywhere.
   or `sub_tiles` changed is a data change: a strict load refuses it as other data, and a tolerant or `--dev` load
   rebuilds the masks from the new shapes and moves units off newly blocked sub-tiles (decision 442). When the map's
   route tables then differ from the saved hash, the load says so in an informational note, never a refusal. In a
-  `--dev` load, a saved terrain gone from the data becomes the first terrain listed in `terrains:`, and a placed
+  `--dev` load, a saved terrain gone from the data becomes the terrain at place 0 (entries are ordinal by key,
+  decision 70, so the order they're written in isn't kept; corrected 2026-11-14, #165 Q1), and a placed
   object whose key is gone is dropped, with a warning naming the key and the count. A tolerant load refuses both,
   as it does a gone template. Chosen over a game system writing its own block through a door in the save (each game
   redoing matching, dump and checksum) and over entities, one per tile row or storage tile and one per object
-  (entities come after setup, so the map would be built twice, and about 16,000 more on 2048²).
+  (entities come after setup, so the map would be built twice, and about 16,000 more on 2048²). A save of the
+  format before the tables (4) loads onto the map its seed generates, a note for each table it lacks: a one-off
+  that #142's plan asked for, made before decision 390's release step (decided 2026-11-14, #165 Q2), so the saves
+  taken while developing keep loading; formats before 4 are refused as before.
 - **An edit of the map drops every route asked before it and asks it again on the edited map** (decided
   2026-11-14, decision 450; it amends decision 432's in-flight rule, from #142's worker). Decision 432 let a search
   asked before an edit finish on the old map. A save taken in the 2 ticks before its answer was due then loaded to a

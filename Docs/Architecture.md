@@ -4620,7 +4620,8 @@ back into C# everywhere.
   derived columns aren't rebuilt, stale since it was lost and read by nothing until it starts again,
   when they're computed whole. A unit spawned between two ticks, which nothing does yet, is computed
   by the rebuild rather than by the next tick's first pass, the same but for a game's system reading
-  it before then; a sim with every unit still marked has computed nothing, and rebuilds nothing.
+  it before then (amended by decision 451: on the same build and data it's left for its first tick to
+  compute); a sim with every unit still marked has computed nothing, and rebuilds nothing.
 
   | Component | Mark | Why |
   |---|---|---|

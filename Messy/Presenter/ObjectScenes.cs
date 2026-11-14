@@ -6,7 +6,7 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// The one table from a map object to its scene (#131, #143): what <see cref="ObjectsView"/> draws each with, and
-/// whose collision shapes Loum's editor tool writes each footprint from (<see cref="MessyEditorGame"/>). Each named by
+/// whose collision shapes Loum's editor tool writes each footprint from (<c>MessyEditorGame</c>). Each named by
 /// its handle, so one renamed in the data stops this build.
 /// </summary>
 internal static class ObjectScenes

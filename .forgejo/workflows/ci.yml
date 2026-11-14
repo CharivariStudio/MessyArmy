@@ -189,13 +189,17 @@ jobs:
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --path-workers 3 --checksums artifacts/checksums/${{ matrix.os }}-debug-4-paths-3.txt
       - name: Checksums, Debug, 1 thread, JPSW
         run: dotnet run --project Messy/Cli --no-build -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --search jpsw --checksums artifacts/checksums/jpsw/${{ matrix.os }}-debug-1.txt
-      # Its build also checks THIRD_PARTY_NOTICES.md against what the game and Messy/Cli ship (#57).
+      # Its build also checks THIRD_PARTY_NOTICES.md against what Messy/Cli ships (#57).
       - name: Test, Release
         run: dotnet test Messy.slnx -c Release
       - name: Checksums, Release, 1 thread
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 1 --checksums artifacts/checksums/${{ matrix.os }}-release-1.txt
       - name: Checksums, Release, 4 threads
         run: dotnet run --project Messy/Cli --no-build -c Release -- run Messy/Data --ticks 1200 --move 1 45,32.5 --at 2 --edit 38,22,1,22 rock --at 20 --threads 4 --rows-per-worker 2 --checksums artifacts/checksums/${{ matrix.os }}-release-4.txt
+      # The game, Messy.csproj, which no test project references, so the Release tests don't build it (#161): its
+      # Release build, without Godot's TOOLS, and so its notices check against what it ships (#57).
+      - name: Build the game, Release
+        run: dotnet build Messy.csproj -c Release
       # The Profile build (decision 369): optimised like Release, names kept, Tracy's client built
       # in, collecting only while a viewer is connected. Every test runs there too, the allocation
       # ones with Tracy's zones in every tick.

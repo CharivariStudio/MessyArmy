@@ -120,25 +120,57 @@ internal sealed class StatsSystem : ISystem, IPartJob
     }
 
     /// <summary>
-    /// Marks every unit with a stat not marked yet, counted as the threshold pass counts its own: the
-    /// first step of a rebuild (decision 382). False when there's none: every unit is still as its
-    /// spawn left it, its first computation still to come, or there's no unit.
+    /// Marks every unit with a stat, counted as the threshold pass counts its own: the first step of a
+    /// rebuild across a build or a data edit (decisions 382 and 451), which computes every one, those
+    /// already marked among them (a type gaining its first stat comes marked from its new prefab). False
+    /// when no unit has a stat.
     /// </summary>
     public bool MarkEvery()
     {
         var marked = 0L;
         foreach (var chunk in _marked)
         {
-            foreach (ref var mark in chunk.Field<StatsDirty>(0))
-            {
-                if (mark.Value)
-                    continue;
-                mark.Value = true;
-                marked++;
-            }
+            var marks = chunk.Field<StatsDirty>(0);
+            marks.Fill(new StatsDirty { Value = true });
+            marked += marks.Length;
         }
         _marks.Count += marked;
         return marked > 0;
+    }
+
+    /// <summary>
+    /// Turns every unit's mark over: the first and last steps of a rebuild (decisions 382 and 451).
+    /// Between two ticks a unit still marked has computed nothing since its spawn, its first tick
+    /// to compute it; turned over, it's set aside, and every unit already computed is marked for
+    /// the rebuild's passes. Turned over again after them, the units they computed are clear and
+    /// the ones set aside marked again, as the save held them. <see cref="StatMarks.Count"/> is
+    /// left alone: a spawn's marks aren't counted, its first pass finding them by
+    /// <see cref="World.Spawned"/>. True when it marked a unit: one had computed already.
+    /// </summary>
+    public bool TurnMarks()
+    {
+        var marked = false;
+        foreach (var chunk in _marked)
+        {
+            foreach (ref var mark in chunk.Field<StatsDirty>(0))
+            {
+                mark.Value = !mark.Value;
+                marked |= mark.Value;
+            }
+        }
+        return marked;
+    }
+
+    /// <summary>
+    /// A rebuild's stats pass (decisions 382 and 451): the marked units computed, between two ticks,
+    /// their marks left for <see cref="TurnMarks"/> to clear, and what the first pass remembers of
+    /// <see cref="World.Spawned"/> untouched, so the next tick's first pass still computes the units
+    /// set aside.
+    /// </summary>
+    public void Rebuild()
+    {
+        _whole = false; // set before every dispatch, as Run does: only the marked units
+        _workers.Run(_stats, _set, this);
     }
 
     void IPartJob.Run(Query.Chunk chunk, int tag, int worker) => Recompute(chunk, _keys[tag], _statIndex[tag]);

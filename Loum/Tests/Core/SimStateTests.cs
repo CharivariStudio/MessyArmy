@@ -143,8 +143,9 @@ public sealed class SimStateTests
     }
 
     [Fact]
-    public void A_rebuild_counts_a_unit_spawned_between_two_ticks_as_its_stats_pass_saw_it()
+    public void A_rebuild_counts_a_unit_spawned_between_two_ticks_and_leaves_it_to_the_next_first_stats_pass()
     {
+        // Decision 451: the rebuild leaves the unit as spawned, so what the first pass saw is still the last tick's.
         using var sim = New();
         sim.Step();
         sim.World.Spawn(sim.Content.PrefabOf(Data.Find<UnitEntry>("sage")));
@@ -152,6 +153,9 @@ public sealed class SimStateTests
         sim.Rebuild();
 
         var state = sim.State.Read();
+        Assert.Equal((9L, 8L), (state.Spawned, state.StatsSeen));
+        sim.Step();
+        state = sim.State.Read();
         Assert.Equal((9L, 9L), (state.Spawned, state.StatsSeen));
     }
 

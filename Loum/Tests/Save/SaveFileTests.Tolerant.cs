@@ -2,6 +2,7 @@ using Loum.Authoring;
 using Loum.Core;
 using Loum.Ecs;
 using Loum.TestGame;
+using Loum.TestSupport;
 
 namespace Loum.Tests.Save;
 
@@ -185,6 +186,49 @@ public sealed partial class SaveFileTests
         Assert.Equal(8, placed.Length); // each cub's once, from none
         Assert.All(placed, static c => Assert.True(c.From.IsNone));
         Assert.Equal(1, loaded.World.Get<GaugeZone>(Cub(loaded, 1), gauge).Index); // glad
+    }
+
+    [Theory]
+    [InlineData(8)]
+    [InlineData(0)] // the egg alone: every unit with a stat comes marked
+    public void A_type_gaining_its_first_stat_across_a_load_has_it_computed_by_the_first_tick(int cubs)
+    {
+        // #167's review: across a data edit a load's marks aren't only a spawn's. An egg, a type with no stat, gains
+        // cheer: loaded from its new prefab, marked, with nothing telling the next tick's first pass to look. The
+        // rebuild computes it (decision 451 sets units aside only on the same build and data), so it decays at its
+        // rate and its modifier: 20 + 20 a second, 2 points a tick.
+        const string Pup = "    pup:\n";
+        var old = Edited((Pup, "    egg: { is: bears, traits: {} }\n" + Pup));
+        var edited = Edited(
+            (
+                Pup,
+                "    egg: { is: bears, traits: { include: [ cheer ], modifiers: [ { stat: cheer.value.decay, flat: 20 } ] } }\n"
+                    + Pup
+            ),
+            (
+                "grit: { stats:",
+                "cheer: { stats: { value: { start: 50, max: 100, decay: { amount: 20, every: 1s } } } }\n    grit: { stats:"
+            )
+        );
+        SimId egg;
+        using (var sim = cubs > 0 ? Beasts.New(old, cubs) : new Sim(1, old, SimStart.Empty, threads: 1))
+        {
+            if (cubs == 0)
+                Beasts.AddSystems(sim, old);
+            Steps(sim, 10);
+            egg = SimUnits.Spawn(sim, old.Find<BeastEntry>("egg"));
+            Steps(sim, 5);
+            _ = Bytes(sim);
+        }
+        var cheer = edited.Stat(new StatKey("cheer", "value"));
+
+        using var loaded = TolerantLoaded("a.sav", edited);
+        var key = loaded.Content.KeyOf(cheer);
+        Assert.Equal(5_000, loaded.World.Get<StatValue>(Cub(loaded, egg.Value), key).Value);
+        loaded.Step();
+
+        Assert.Equal(4_800, loaded.World.Get<StatValue>(Cub(loaded, egg.Value), key).Value);
+        Assert.False(loaded.World.Get<StatsDirty>(Cub(loaded, egg.Value)).Value);
     }
 
     // ---------- step 3: zones by name

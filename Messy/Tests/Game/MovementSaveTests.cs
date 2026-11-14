@@ -1,6 +1,7 @@
 using Loum.Authoring;
 using Loum.Core;
 using Loum.TestSupport;
+using Messy.Content;
 using Messy.Game;
 using Messy.Tests.Data;
 
@@ -198,6 +199,120 @@ public sealed class MovementSaveTests
         Assert.Equal(left.Ticks, after.Ticks);
         Assert.True(left.Ticks > 60, $"{left.Ticks} ticks"); // the way round the lake still to walk
         Assert.Equal(played.Checksum(), loaded.Checksum());
+    }
+
+    // A goblin spawned between two ticks, 3 ticks in, in two sims alike: one left to run, the other saved before the
+    // unit's first tick and loaded with `check` on `data`. The run that never saved, the load, and the unit's id.
+    private static (Sim Left, SimLoad Load, SimId Spawned) SavedUnticked(int threads, GameData data, SaveCheck check)
+    {
+        var left = MovementTests.New(threads: threads);
+        try
+        {
+            var (load, spawned) = SavedUnticked(left, threads, data, check);
+            return (left, load, spawned);
+        }
+        catch
+        {
+            left.Dispose();
+            throw;
+        }
+    }
+
+    private static (SimLoad Load, SimId Spawned) SavedUnticked(Sim left, int threads, GameData data, SaveCheck check)
+    {
+        using var played = MovementTests.New(threads: threads);
+        MovementTests.Steps(left, 3);
+        MovementTests.Steps(played, 3);
+        var spawned = SimUnits.Spawn(left, GameDataFileTests.Data.Id(Units.Goblin));
+        Assert.Equal(spawned, SimUnits.Spawn(played, GameDataFileTests.Data.Id(Units.Goblin)));
+        var folder = Directory.CreateTempSubdirectory("messy-walk-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "a.sav");
+            using (var capture = played.Capture())
+                Write(capture, path);
+            var load = Sim.Load(
+                path,
+                data,
+                check,
+                sim => MessySystems.Add(sim, data),
+                threads,
+                rowsPerWorker: 4,
+                pathWorkers: threads - 1
+            );
+            return (load, spawned);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void A_unit_spawned_and_saved_before_its_first_tick_loads_and_is_placed_as_in_the_run_that_never_saved(
+        int threads
+    )
+    {
+        // Decision 451 (#122): the saving sim's checksum is of a unit that has computed nothing yet. The load leaves
+        // it so, still marked, and its first tick computes it and places it (#108), as in the run that never saved.
+        var (unsaved, load, spawned) = SavedUnticked(threads, GameDataFileTests.Data, SaveCheck.Strict);
+        using var left = unsaved;
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+        var (leftLook, loadedLook) = (MovementTests.Look.On(left), MovementTests.Look.On(loaded));
+        Assert.Empty(load.Report);
+        Assert.Equal(left.Checksum(), loaded.Checksum());
+
+        left.Step();
+        loaded.Step();
+
+        var at = leftLook.Units().AsValueEnumerable().First(u => u.Id == spawned).At;
+        Assert.NotEqual(Position.Nowhere, at);
+        Assert.Equal(at, loadedLook.Units().AsValueEnumerable().First(u => u.Id == spawned).At);
+        Assert.Equal(left.Checksum(), loaded.Checksum());
+        MovementTests.Steps(left, 40);
+        MovementTests.Steps(loaded, 40);
+        Assert.Equal(left.Checksum(), loaded.Checksum());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void A_unit_spawned_and_saved_before_its_first_tick_loads_across_a_data_edit_and_is_computed_and_placed(
+        int threads
+    )
+    {
+        // A tolerant load across a data edit (a trait nothing holds added) compares no checksum, and its rebuild
+        // computes every unit still marked (decision 451's note): the goblin's stats by the load, all of them cleared
+        // by the end of the first tick, and the goblin placed by it on the tile of the run that never saved, a
+        // placing drawn by its id and the tick.
+        var edited = GameDataFileTests.Edited(
+            "traits.yaml",
+            static text =>
+                text.Replace(
+                    "    cheerful:",
+                    "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
+                    StringComparison.Ordinal
+                )
+        );
+        var (unsaved, load, spawned) = SavedUnticked(threads, edited, SaveCheck.Tolerant);
+        using var left = unsaved;
+        using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
+        var (leftLook, loadedLook) = (MovementTests.Look.On(left), MovementTests.Look.On(loaded));
+        Assert.Contains(
+            load.Report,
+            static n => n is { Item: LoadItem.Bit, Change: LoadChange.New, Key: "traits.reloaded" }
+        );
+        Assert.DoesNotContain(SimColumns.Of(loaded).Rows, static r => r.Column == "StatsDirty" && r.Values[0] != 0);
+
+        left.Step();
+        loaded.Step();
+
+        var at = leftLook.Units().AsValueEnumerable().First(u => u.Id == spawned).At;
+        Assert.NotEqual(Position.Nowhere, at);
+        Assert.Equal(at, loadedLook.Units().AsValueEnumerable().First(u => u.Id == spawned).At);
+        Assert.DoesNotContain(SimColumns.Of(loaded).Rows, static r => r.Column == "StatsDirty" && r.Values[0] != 0);
     }
 
 #if LOUM_NAMES

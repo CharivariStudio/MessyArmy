@@ -7047,6 +7047,23 @@ back into C# everywhere.
   over leaving such units out of the checksum on both sides (every save's checksum and `save info` changed). If
   which units haven't ticked isn't in a save yet, that is a format change, which the worker brings back before
   making it.
+  Built in #122, no format change: a save already holds which units haven't ticked, each unit's `StatsDirty` mark
+  (a `[State]` column, set by its prefab at spawn and cleared by the stats passes, so on the same build and data only
+  a spawn leaves one between two ticks) and `SimState.StatsSeen` against `SimState.Spawned` (decision 386), which
+  sends the next tick's first pass to them. On the same build and data, the load whose checksum is compared,
+  `Sim.Rebuild` turns every mark over (`StatsSystem.TurnMarks`): the units still marked are set aside and the ones
+  already computed marked; the `while` service's sums and the stats pass (`StatsSystem.Rebuild`, which leaves
+  `StatsSeen` alone) compute those, and the marks turned over again clear them and mark the set-aside units as the
+  save held them. The case where every unit is still marked is the same, nothing then computed. A load across a
+  build or a data edit (`Rebuild(leaveUnticked: false)`) computes every unit as before, those marked among them, even
+  when every unit is (`StatsSystem.MarkEvery` now marks and counts them all): its marks aren't only a spawn's, a type
+  gaining its first stat coming marked from its new prefab with nothing sending the next tick's first pass to it. Tested by a goblin spawned through `SimUnits.Spawn` and saved before its first tick, loaded
+  strictly at 1 and 4 threads and placed on the tile of the run that never saved with its checksum, and loaded
+  tolerantly across a data edit, its stats computed by the load and placed on that tile (`MovementSaveTests`); by a
+  type gaining its first stat across a tolerant load, among other units and alone, decaying at its rate and modifier
+  on the first tick (`SaveFileTests`); by
+  the test game's continuation with a pup so spawned (`SaveFileTests`); by `RebuildTests`; and by `SimStateTests`,
+  `StatsSeen` left at the last tick's until the next.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

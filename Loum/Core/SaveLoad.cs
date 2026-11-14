@@ -558,8 +558,9 @@ public sealed partial class Sim
         try
         {
             // Decision 382: the derived columns from what's saved; then decision 407, the sim checks itself, unless its
-            // values differ on purpose, another build or other data having written them.
-            Rebuild();
+            // values differ on purpose, another build or other data having written them. Decision 451: on the same build
+            // and data a unit not yet ticked is left for its first tick; across them every marked unit is computed.
+            Rebuild(leaveUnticked: builds is null);
             var checksum =
                 builds is not null ? 0
                 : differs ? Checksum(file.Header.MapTables)

@@ -16,7 +16,7 @@ namespace Loum.Core;
 /// <see cref="MoveToCurrentThread"/>, between ticks.
 /// </para>
 /// <para>
-/// One operation at a time too: <see cref="Add{T}"/>, <see cref="Step"/>, <see cref="Rebuild"/>,
+/// One operation at a time too: <see cref="Add{T}"/>, <see cref="Step"/>, <see cref="Rebuild()"/>,
 /// <see cref="MoveToCurrentThread"/> and <see cref="Dispose"/> each claim the sim from idle with
 /// one atomic exchange and give it back when done, so none can start while another runs, from any
 /// thread. A system that throws mid-step leaves the tick half done, a rebuild that fails its columns
@@ -916,31 +916,58 @@ public sealed partial class Sim : IDisposable
     /// <summary>
     /// Computes the <see cref="ComponentKind.Derived"/> columns again from what a save holds
     /// (decision 382; only the engine marks one, LOUM1006), with the passes a tick already has:
-    /// every unit marked, its own sums, then its stats, then the types' own stats. Between two
+    /// every unit already computed marked, its own sums, then its stats, then the types' own stats. Between two
     /// ticks, what a load runs. On the same data it leaves every saved column as it was, the
     /// remainders among them, their periods being saved with them. A sim composes what its types
     /// pass down as it's built (<c>PassFromLoad</c>), so a rebuild's composing is its second, its sums
-    /// flagged as changed only where they differ from the ones it was built with. While every unit is still marked its units
-    /// have computed nothing yet, so none is rebuilt: its first tick computes them, as it would
-    /// have. A unit spawned between two ticks, among others already computed, is computed here
-    /// rather than by the next tick's first pass.
+    /// flagged as changed only where they differ from the ones it was built with. A unit still
+    /// marked has computed nothing since its spawn: none is rebuilt, and each is left as the save
+    /// holds it, still marked, for its first tick to compute, as it would have (decision 451), so
+    /// a load's checksum is over the values the saving sim summed. Only the units already computed
+    /// are rebuilt.
     /// </summary>
     /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    internal void Rebuild()
+    internal void Rebuild() => Rebuild(leaveUnticked: true);
+
+    /// <summary>
+    /// As <see cref="Rebuild()"/>, each unit still marked computed too when <paramref name="leaveUnticked"/> is false.
+    /// </summary>
+    /// <param name="leaveUnticked">
+    /// False for a load across a build or a data edit, which compares no checksum and whose marks aren't only a
+    /// spawn's: a type gaining its first stat comes marked from its new prefab, with nothing sending the next tick's
+    /// first pass to it (decision 451's note).
+    /// </param>
+    /// <exception cref="InvalidOperationException">The sim is stepping, faulted, or on another thread.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    internal void Rebuild(bool leaveUnticked)
     {
         Claim();
         var number = 0L; // what a fault says: a world gone can't be asked
         try
         {
             number = _simState.Read().Tick;
-            if (_stats.MarkEvery())
+            if (!leaveUnticked)
             {
-                _whiles.Rebuild();
-                _stats.Run(new Tick(number));
+                if (_stats.MarkEvery())
+                {
+                    _whiles.Rebuild();
+                    _stats.Run(new Tick(number));
+                }
+            }
+            else
+            {
+                // Decision 451: the units still marked set aside, the others marked; then each back as it was, computed.
+                if (_stats.TurnMarks())
+                {
+                    _whiles.Rebuild();
+                    _stats.Rebuild();
+                }
+                _ = _stats.TurnMarks();
             }
             _typeStats?.Rebuild(_world);
-            KeepSpawned(); // a unit spawned between two ticks, which its first stats pass just saw
+            KeepSpawned(); // a unit spawned between two ticks: what the next tick's end would write, its first pass having
+            // seen it already across a build or a data edit
         }
         catch
         {

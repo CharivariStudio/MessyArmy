@@ -329,17 +329,25 @@ public sealed class RebuildTests
     }
 
     [Fact]
-    public void A_unit_spawned_between_two_ticks_is_computed_by_the_rebuild_as_the_next_tick_would()
+    public void A_unit_spawned_between_two_ticks_is_left_by_the_rebuild_for_its_first_tick_to_compute()
     {
+        // Decision 451: among units already computed, the ones spawned since the last tick are left as their spawn
+        // made them, still marked, and the next tick's first pass computes them, as in the sim that never rebuilt.
         using var sim = New(Data);
         using var left = New(Data);
         StepTo(sim, 5);
         StepTo(left, 5);
         var prefab = sim.Content.PrefabOf(Data.Find<UnitEntry>("hermit"));
-        sim.World.Spawn(prefab, new Entity[3]);
+        var spawned = new Entity[3];
+        sim.World.Spawn(prefab, spawned);
         left.World.Spawn(prefab, new Entity[3]);
+        var before = SimColumns.Of(sim);
 
         sim.Rebuild();
+
+        SimColumns.Of(sim).RequireSame(before, "after the rebuild");
+        Assert.All(spawned, unit => Assert.True(sim.World.Get<StatsDirty>(unit).Value));
+        Assert.All(Sages(sim, Data), unit => Assert.False(sim.World.Get<StatsDirty>(unit).Value));
         StepTo(sim, 8);
         StepTo(left, 8);
 

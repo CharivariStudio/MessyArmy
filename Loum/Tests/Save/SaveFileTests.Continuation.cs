@@ -75,6 +75,27 @@ public sealed partial class SaveFileTests
     }
 
     [Fact]
+    public void A_unit_spawned_between_two_ticks_continues_across_a_load_taken_before_its_first_tick()
+    {
+        // Decision 451 (#122): a pup spawned since the last tick, among units already computed, has computed nothing,
+        // and the saving sim's checksum is of it so. The load leaves it as saved, still marked, its first tick to
+        // compute it, so a strict load is accepted and keeps up with the sim it was taken from.
+        Assert.Empty(
+            SaveKit.Continuation(
+                Data,
+                static threads =>
+                {
+                    var sim = Played(threads);
+                    _ = SimUnits.Spawn(sim, Data.Find<BeastEntry>("pup"));
+                    return sim;
+                },
+                AddSystems,
+                After
+            )
+        );
+    }
+
+    [Fact]
     public void A_dead_mate_keeps_its_nest_cold_across_a_load_and_a_live_one_warm()
     {
         using var sim = Played(threads: 1);

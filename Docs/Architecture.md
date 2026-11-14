@@ -6895,6 +6895,19 @@ back into C# everywhere.
   a tile. Once a footprint's tiles are cut into sub-tiles, the box stays 64 tiles, so its side in leaves grows with
   `sub_tiles`; the A\*'s places are 16 bits (a `static_assert` in `mosaic.hpp`), which hold a box of 255 leaves a
   side, so m5b chooses: wider places, the box's leaves counted by tile, or a smaller box.
+- **A footprint written on save goes in the background, and the build waits for it by a lock** (decided
+  2026-11-14, decision 448; it carries out decision 443's write on save, from #149's worker, PR #158). Saving a
+  scene queues its footprint's write and returns. Writes run one at a time and the latest save wins. If one takes
+  more than 0.3 s, a "Writing footprints…" window with a moving bar blocks the editor until the queue is empty, and
+  each write has 5 s before its program is stopped. Godot 4.7.2 runs Play's save and then its C# build in the same
+  call, and the C# build comes before any addon plugin is asked, so the editor can't hold Play back. Instead, while
+  writes are queued the editor holds an OS lock on a lock file, and the bake (`Bake.targets`, before it reads
+  `Generated/footprints.yaml`) waits for that lock, up to 5 s. A crashed editor's lock is freed by the system. The
+  file is still replaced whole (a temporary file renamed over it), so a reader never sees half of one. The menu tool
+  Write footprints, which writes every object and may meet a slow first start, has 1 minute. A program stopped at its
+  limit has its temporary file deleted, so none is left in `Generated/`. Chosen over catching Play before Godot
+  saves (it leans on editor internals that change between versions) and over accepting the race (now and then a
+  Play would run with the previous footprint), and, for the menu tool, over the same 5 s as a save.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

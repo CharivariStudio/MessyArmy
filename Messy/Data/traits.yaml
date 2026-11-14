@@ -1,0 +1,155 @@
+traits:                           # named traits (decisions 165 to 167); a zone's trait follows this schema too
+  look_schema:
+    name: text
+    description: text
+    icon: texture
+
+  types:
+    # Needs (decision 277): each a named trait with one stat, `value` (decision 304), from 0 to
+    # 100, split into zones (decision 286). Each zone is a trait (decision 180): a unit in it has
+    # the zone trait's traits, and its `look` is what the player sees. A level that has a need tunes its
+    # stat by the need's name, `hunger: { stats: { value: { decay: ... } } }` (decision 283).
+    # TODO: names, descriptions and all values.
+    happiness:
+      look: { name: Happiness, description: "" }
+      stats:
+        value:
+          start: 50
+          max: 100
+          margin: 2                     # TODO: value
+          zones:                        # `from`: each zone's lower bound
+            furious: { from: 0, look: { name: Furious, description: "" } }             # 0 to 10
+            dissatisfied: { from: 10, look: { name: Dissatisfied, description: "" } }  # 10 to 40
+            neutral: { from: 40, look: { name: Neutral, description: "" } }           # 40 to 60
+            satisfied: { from: 60, look: { name: Satisfied, description: "" } }       # 60 to 90
+            happy: { from: 90, look: { name: Happy, description: "" } }               # 90 to 100
+
+    # Each zone of a need below may grant mood. TODO: all values.
+
+    hunger:
+      look: { name: Hunger, description: "" }
+      stats:
+        value:
+          start: 100
+          max: 100
+          margin: 2                     # TODO: value
+          zones:                        # TODO: thresholds
+            starving:                   # 0 to 20
+              from: 0
+              look: { name: Starving, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -20 } ]
+              drain: [ { stat: destructible.health, amount: 1, every: 5s } ]   # dies at 0
+            hungry:                     # 20 to 50
+              from: 20
+              look: { name: Hungry, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -5 } ]
+            fed: { from: 50, look: { name: Fed, description: "" } }            # 50 to 100
+
+    sleep:
+      look: { name: Sleep, description: "" }
+      stats:
+        value:
+          start: 100
+          max: 100
+          margin: 2
+          zones:
+            exhausted:
+              from: 0
+              look: { name: Exhausted, description: "" }
+              modifiers:
+                - { stat: happiness.value, flat: -10 }
+                - { stat: builder.rate, percent: -50 }      # works at half speed
+            tired: { from: 20, look: { name: Tired, description: "" } }
+            rested:
+              from: 50
+              look: { name: Rested, description: "" }
+              modifiers: [ { stat: happiness.value, flat: 5 } ]
+
+    heat:
+      look: { name: Heat, description: "" }
+      stats:
+        value:                      # TODO: weather?
+          start: 50
+          max: 100
+          margin: 2
+          zones:
+            freezing:
+              from: 0
+              look: { name: Freezing, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -15 } ]
+              drain: [ { stat: destructible.health, amount: 1, every: 10s } ]
+            cold:
+              from: 20
+              look: { name: Cold, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -5 } ]
+            warm: { from: 50, look: { name: Warm, description: "" } }
+
+    hygiene:
+      look: { name: Hygiene, description: "" }
+      stats:
+        value:                      # TODO: rate
+          start: 100
+          max: 100
+          decay: { amount: 1, every: 10s }
+          margin: 2
+          zones:
+            filthy:
+              from: 0
+              look: { name: Filthy, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -10 } ]
+            dirty: { from: 20, look: { name: Dirty, description: "" } }
+            clean: { from: 50, look: { name: Clean, description: "" } }
+
+    joy:
+      look: { name: Joy, description: "" }
+      stats:
+        value:                      # each unit its own decay
+          start: 100
+          max: 100
+          margin: 2
+          zones:
+            miserable:
+              from: 0
+              look: { name: Miserable, description: "" }
+              modifiers: [ { stat: happiness.value, flat: -10 } ]
+            bored: { from: 20, look: { name: Bored, description: "" } }
+            content:
+              from: 50
+              look: { name: Content, description: "" }
+              modifiers: [ { stat: happiness.value, flat: 5 } ]
+
+    combatant:                      # what fights: every unit (units.traits); combat isn't ported yet (decision 300)
+      look: { name: Combatant, description: "" }
+      stats:
+        attack: { start: 10 }       # TODO: value; `combatant.attack`, read by code through its handle (decision 301)
+
+    berserk:                        # granted to brutes while furious (families.brute)
+      look: { name: Berserk, description: "" }
+      stats:
+        rage:                       # decision 299: from its start each time berserk comes, gone with it (decision 279)
+          start: 100
+          max: 100
+          decay: { amount: 5, every: 1s }   # TODO: value; raging for 10 s
+          zones:
+            spent: { from: 0, look: { name: Spent, description: "" } }
+            raging:
+              from: 50
+              look: { name: Raging, description: "" }
+              modifiers: [ { stat: combatant.attack, percent: 20 } ]   # TODO: value
+
+    cheerful:                       # granted to each goblin while its joy is at least 90 % (factions.goblin)
+      look: { name: Cheerful, description: "" }
+      modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value
+
+    famine_scar:                    # each famine a goblin lives through, up to five (units.goblin, decisions 251 and 352)
+      look: { name: Famine scar, description: "" }
+      stacks: 5                     # TODO: value
+      modifiers: [ { stat: happiness.value.max, flat: -1 } ]          # TODO: value; the ceiling lower for good
+
+    riot:                           # the goblin faction's from its average turning furious until it calms (factions.goblin's shared, decision 251)
+      look: { name: Riot, description: "" }
+      modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster
+
+    fear:                           # the skeleton faction's while it's furious, every skeleton's through it (factions.skeleton's shared)
+      look: { name: Afraid, description: "" }
+      modifiers: [ { stat: joy.value.decay, percent: 50 } ]           # TODO: value; joy drains faster

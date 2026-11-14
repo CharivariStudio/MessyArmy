@@ -12,7 +12,7 @@ namespace Messy.Presenter;
 /// cells whose terrain isn't the one drawn, after the frame's steps. Its <see cref="TileSet"/>
 /// (<c>Art/Tiles/Terrain.tres</c>) sets the tile size, the one place it's set, and the map's
 /// <see cref="Projection"/> takes it: the one conversion between the sim and the screen, which every view uses.
-/// Terrain visuals belong to that resource, never to <c>GD.yaml</c> (decision 425).
+/// Terrain visuals belong to that resource, never to the game data (decision 425).
 /// </summary>
 public sealed partial class MapView : TileMapLayer
 {

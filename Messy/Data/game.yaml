@@ -1,0 +1,6 @@
+sim:
+  ticks_per_second: 20            # changing this needs no other edit
+
+start:
+  factions: 2                     # how many factions the player picks; each brings its recruits
+  resources: { wheat_seed: 5 }    # in camp storage at the start; TODO: value

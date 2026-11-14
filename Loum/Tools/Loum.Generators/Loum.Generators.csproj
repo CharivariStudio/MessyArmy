@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The generators: a game's constants, typed commands and kinds from its GD.yaml; queries;
+  <!-- The generators: a game's constants, typed commands and kinds from its game data; queries;
        component registration with the save schema and layout hash. A compiler plugin, so
        netstandard2.0. -->
 

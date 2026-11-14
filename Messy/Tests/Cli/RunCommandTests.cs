@@ -342,7 +342,7 @@ public sealed class RunCommandTests
         {
             const string Hunger =
                 "        include: [hunger, sleep, heat]\n        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        joy:";
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            var text = GameDataFileTests.Text("units.yaml");
             Assert.Contains(Hunger, text, StringComparison.Ordinal);
             text = text.Replace(
                 Hunger,
@@ -353,7 +353,7 @@ public sealed class RunCommandTests
                 ),
                 StringComparison.Ordinal
             );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", text));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
 
@@ -386,14 +386,14 @@ public sealed class RunCommandTests
         {
             const string Hunger =
                 "        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }\n        sleep:";
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            var text = GameDataFileTests.Text("units.yaml");
             Assert.Contains(Hunger, text, StringComparison.Ordinal);
             text = text.Replace(
                 Hunger,
                 Hunger.Replace("value: { decay:", "value: { start: 10, decay:", StringComparison.Ordinal),
                 StringComparison.Ordinal
             );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", text));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--unit", "1");
 
@@ -419,14 +419,14 @@ public sealed class RunCommandTests
         try
         {
             const string Needs = "        include: [hunger, sleep, heat]\n        hunger:";
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            var text = GameDataFileTests.Text("units.yaml");
             Assert.Contains(Needs, text, StringComparison.Ordinal);
             text = text.Replace(
                 Needs,
                 "        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 5 } } }\n        hunger:",
                 StringComparison.Ordinal
             );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", text));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "2", "--events");
 
@@ -452,10 +452,13 @@ public sealed class RunCommandTests
                 "      shared:                        # the faction's own side, one for all its skeletons (decisions 271 and 287)\n";
             const string Hunger = "    hunger:\n      look: { name: Hunger";
             const string Goblin = "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat]";
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
-            foreach (var place in new[] { Shared, Hunger, Goblin })
-                Assert.Contains(place, text, StringComparison.Ordinal);
-            text = text.Replace(
+            var units = GameDataFileTests.Text("units.yaml");
+            var traits = GameDataFileTests.Text("traits.yaml");
+            foreach (var place in new[] { Shared, Goblin })
+                Assert.Contains(place, units, StringComparison.Ordinal);
+            Assert.Contains(Hunger, traits, StringComparison.Ordinal);
+            units = units
+                .Replace(
                     Shared,
                     Shared + "        include: [ pride ]\n        pride: { stats: { value: { start: 10 } } }\n",
                     StringComparison.Ordinal
@@ -464,14 +467,14 @@ public sealed class RunCommandTests
                     Goblin,
                     "        mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat, pride]",
                     StringComparison.Ordinal
-                )
-                .Replace(
-                    Hunger,
-                    "    pride: { look: { name: Pride, description: \"\" }, stats: { value: { start: 70, max: 100, zones: { meek: { from: 0, look: { name: Meek, description: \"\" } }, proud: { from: 50, look: { name: Proud, description: \"\" } } } } } }\n"
-                        + Hunger,
-                    StringComparison.Ordinal
                 );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            traits = traits.Replace(
+                Hunger,
+                "    pride: { look: { name: Pride, description: \"\" }, stats: { value: { start: 70, max: 100, zones: { meek: { from: 0, look: { name: Meek, description: \"\" } }, proud: { from: 50, look: { name: Proud, description: \"\" } } } } } }\n"
+                    + Hunger,
+                StringComparison.Ordinal
+            );
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", units), ("traits.yaml", traits));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "20", "--every", "20");
 
@@ -492,7 +495,8 @@ public sealed class RunCommandTests
         var folder = Directory.CreateTempSubdirectory("messy-run-");
         try
         {
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"))
+            var units = GameDataFileTests
+                .Text("units.yaml")
                 .Replace(
                     "mobile: { speed: 2.5 }\n        include: [hunger, sleep, heat]",
                     "mobile: { speed: 2.5 }\n        include: [hunger, sleep, chill]",
@@ -502,13 +506,15 @@ public sealed class RunCommandTests
                     "heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }     # TODO: rate",
                     "chill: { stats: { value: { start: 50 } } }",
                     StringComparison.Ordinal
-                )
+                );
+            var traits = GameDataFileTests
+                .Text("traits.yaml")
                 .Replace(
                     "    hunger:\n      look: { name: Hunger",
                     "    chill: { look: { name: Chill, description: \"\" }, stats: { value: { start: 0, max: 100 } } }\n    hunger:\n      look: { name: Hunger",
                     StringComparison.Ordinal
                 );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", units), ("traits.yaml", traits));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,skeleton", "--ticks", "0");
 
@@ -529,13 +535,14 @@ public sealed class RunCommandTests
         var folder = Directory.CreateTempSubdirectory("messy-run-");
         try
         {
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"))
+            var text = GameDataFileTests
+                .Text("traits.yaml")
                 .Replace(
                     "      modifiers: [ { stat: happiness.value, flat: 5 } ]          # TODO: value",
                     "      modifiers: [ { stat: happiness.vlaue, flat: 5 } ]",
                     StringComparison.Ordinal
                 );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("traits.yaml", text));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "0");
 
@@ -564,13 +571,14 @@ public sealed class RunCommandTests
         var folder = Directory.CreateTempSubdirectory("messy-run-");
         try
         {
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"))
+            var text = GameDataFileTests
+                .Text("units.yaml")
                 .Replace(
                     "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n",
                     "        combatant: { stats: { attack: { start: 15 } } }\n        mobile: { speed: 1.5 }\n        include: [hunger, sleep, heat]\n        happiness: { stats: { value: { start: 4 } } }\n",
                     StringComparison.Ordinal
                 );
-            GameDataFileTests.WriteData(folder.FullName, text);
+            GameDataFileTests.WriteData(folder.FullName, ("units.yaml", text));
 
             var (code, lines) = Run(folder.FullName, "--factions", "goblin,orc", "--ticks", "5", "--events");
 
@@ -1011,7 +1019,7 @@ public sealed class RunCommandTests
         );
 
     // A save at tick 20 of the data as it is, and a folder of it edited, the test given both; the folders deleted after.
-    private static void SavedThenEdited(Func<string, string> edit, Action<string, string> test)
+    private static void SavedThenEdited(string file, Func<string, string> edit, Action<string, string> test)
     {
         InFolder(folder =>
         {
@@ -1027,7 +1035,7 @@ public sealed class RunCommandTests
                 path
             );
             Assert.Equal(0, saved);
-            var edited = GameDataFileTests.EditedFolder(edit);
+            var edited = GameDataFileTests.EditedFolder(file, edit);
             try
             {
                 test(path, edited.FullName);
@@ -1043,6 +1051,7 @@ public sealed class RunCommandTests
     public void A_load_across_a_data_edit_is_tolerant_and_prints_its_report()
     {
         SavedThenEdited(
+            "traits.yaml",
             TraitAdded,
             static (path, edited) =>
             {
@@ -1059,6 +1068,7 @@ public sealed class RunCommandTests
     public void A_load_without_dev_refuses_a_template_gone_naming_it()
     {
         SavedThenEdited(
+            "units.yaml",
             SkeletonRenamed,
             static (path, edited) =>
             {
@@ -1074,6 +1084,7 @@ public sealed class RunCommandTests
     public void A_load_with_dev_drops_a_gone_templates_units_with_a_warning()
     {
         SavedThenEdited(
+            "units.yaml",
             SkeletonRenamed,
             static (path, edited) =>
             {
@@ -1117,7 +1128,7 @@ public sealed class RunCommandTests
         try
         {
             AwaitWatching(watching, run);
-            edits(Path.Combine(folder, "GD.yaml"));
+            edits(Path.Combine(folder, "traits.yaml"));
             AwaitWatching(ranOn, run, "No reload's outcome and a row after it in 60 s.");
             stop.CancelAfter(RunOn);
         }
@@ -1225,7 +1236,7 @@ public sealed class RunCommandTests
     [Fact]
     public void A_watched_run_reloads_once_for_a_burst_of_writes()
     {
-        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        var folder = GameDataFileTests.EditedFolder("traits.yaml", static t => t + "\n");
         try
         {
             var (code, lines) = WatchedRun(
@@ -1286,7 +1297,7 @@ public sealed class RunCommandTests
         try
         {
             AwaitWatching(watching, run);
-            var file = Path.Combine(folder, "GD.yaml");
+            var file = Path.Combine(folder, "traits.yaml");
             File.WriteAllText(file, File.ReadAllText(file) + "\n# edited\n");
         }
         catch
@@ -1303,7 +1314,7 @@ public sealed class RunCommandTests
     {
         // Ctrl+C inside the reload: the wait reloads, then says stopped, and what the run reads after it (the split
         // check, with --threads and --rows-per-worker) must be the new sim's, the old one being disposed.
-        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        var folder = GameDataFileTests.EditedFolder("traits.yaml", static t => t + "\n");
         try
         {
             var (code, lines) = StoppedInReload(folder.FullName);
@@ -1320,12 +1331,12 @@ public sealed class RunCommandTests
     [Fact]
     public void A_watched_run_keeps_the_old_sim_on_a_data_error_and_says_why()
     {
-        var folder = GameDataFileTests.EditedFolder(static t => t + "\n");
+        var folder = GameDataFileTests.EditedFolder("traits.yaml", static t => t + "\n");
         try
         {
             var (code, lines) = WatchedRun(
                 folder.FullName,
-                static file => File.WriteAllText(file, "units: ["),
+                static file => File.WriteAllText(file, "traits: ["),
                 "The sim runs on as it was."
             );
 

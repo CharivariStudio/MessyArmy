@@ -21,40 +21,48 @@ public sealed partial class GameDataFileTests
         Path.Combine(Root, "Messy", "Art")
     );
 
+    /// <summary>The text of one of the data's files, its path from the data folder (<c>units.yaml</c>).</summary>
+    internal static string Text(string file) => File.ReadAllText(Path.Combine(Folder, file));
+
     /// <summary>
-    /// A folder of the data with <c>GD.yaml</c>'s text edited by <paramref name="edit"/>, for a test of a load or a
-    /// reload across a data edit (s5a); the caller deletes it. An edit that leaves the text as it was fails here.
+    /// A folder of the data with <paramref name="file"/>'s text edited by <paramref name="edit"/>, for a test of a
+    /// load or a reload across a data edit (s5a); the caller deletes it. An edit that leaves the text as it was fails
+    /// here.
     /// </summary>
-    internal static DirectoryInfo EditedFolder(Func<string, string> edit)
+    internal static DirectoryInfo EditedFolder(string file, Func<string, string> edit)
     {
-        var text = File.ReadAllText(Path.Combine(Folder, "GD.yaml"));
+        var text = Text(file);
         var edited = edit(text);
         Assert.NotEqual(text, edited);
         var folder = Directory.CreateTempSubdirectory("messy-edited-");
-        WriteData(folder.FullName, edited);
+        WriteData(folder.FullName, (file, edited));
         return folder;
     }
 
     /// <summary>
-    /// Writes a data folder of <paramref name="text"/> as its <c>GD.yaml</c>, with the real data's generated files
-    /// beside it (decision 441's <c>Generated/</c>), which a <c>GD.yaml</c> alone lacks.
+    /// Writes a copy of the real data into <paramref name="folder"/>, every <c>*.yaml</c> at its place (decision
+    /// 70, decision 441's <c>Generated/</c> among them), each of <paramref name="edited"/> written with its text
+    /// instead.
     /// </summary>
-    internal static void WriteData(string folder, string text)
+    internal static void WriteData(string folder, params ReadOnlySpan<(string File, string Text)> edited)
     {
-        File.WriteAllText(Path.Combine(folder, "GD.yaml"), text);
-        var generated = Path.Combine(Folder, "Generated");
-        foreach (var file in Directory.EnumerateFiles(generated, "*.yaml"))
+        foreach (var file in Directory.EnumerateFiles(Folder, "*.yaml", SearchOption.AllDirectories))
         {
-            var to = Path.Combine(folder, "Generated", Path.GetFileName(file));
+            var to = Path.Combine(folder, Path.GetRelativePath(Folder, file));
             _ = Directory.CreateDirectory(Path.GetDirectoryName(to)!); // !: a file's folder
             File.Copy(file, to, overwrite: true);
+        }
+        foreach (var (file, text) in edited)
+        {
+            Assert.True(File.Exists(Path.Combine(Folder, file)), $"`{file}` isn't one of the data's files.");
+            File.WriteAllText(Path.Combine(folder, file), text);
         }
     }
 
     /// <summary>The data as <see cref="EditedFolder"/> edits it, loaded, which must load.</summary>
-    internal static GameData Edited(Func<string, string> edit)
+    internal static GameData Edited(string file, Func<string, string> edit)
     {
-        var folder = EditedFolder(edit);
+        var folder = EditedFolder(file, edit);
         try
         {
             var load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
@@ -180,8 +188,7 @@ public sealed partial class GameDataFileTests
     [Fact]
     public void A_decay_period_past_what_a_stat_holds_is_an_error_at_its_line()
     {
-        var file = Path.Combine(Folder, "GD.yaml");
-        var text = File.ReadAllText(file)
+        var text = Text("traits.yaml")
             .Replace(
                 "decay: { amount: 1, every: 10s }",
                 "decay: { amount: 1, every: 999999999s }",
@@ -193,7 +200,7 @@ public sealed partial class GameDataFileTests
         DataLoad load;
         try
         {
-            WriteData(folder.FullName, text);
+            WriteData(folder.FullName, ("traits.yaml", text));
             load = GameData.LoadFolder(folder.FullName, LoumGame.Definition, Path.Combine(Root, "Messy", "Art"));
         }
         finally

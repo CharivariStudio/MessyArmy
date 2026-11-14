@@ -1,0 +1,177 @@
+buildings:
+  types:
+    dungeon:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible:
+          points: 1000                              # 50 s for one builder at 20 points/s
+          requires:
+            families: { mage: 2, worker: 3 }
+            resources: { wood: 10 }
+        destructible: { health: 1000, defense: 100 }
+        slots: { relic: 1 }
+        on_die:
+          - game_over: {}
+
+    warehouse:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 1000 }
+        destructible: { health: 1000, defense: 100 }
+        slots: { relic: 1 }
+        storage: { capacity: 1000, camp: true }     # weight; 100 wood or 1000 berries
+        workplace: { workers: 2, hauls: true, radius: 15 }   # haulers; TODO: values
+
+    lumberyard:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 1000 }
+        destructible: { health: 1000, defense: 100 }
+        workplace: { workers: 1 }
+        producer:                                   # TODO: upgrades
+          plank:
+            points: 10
+            requires:
+              resources: { wood: 3 }
+        slots: { relic: 1 }
+
+    woodcutter:                                     # cuts trees; trolls assigned here also dig stumps
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 500 }              # TODO: value, requires
+        destructible: { health: 500, defense: 50 }  # TODO: values
+        workplace: { workers: 2, gathers: [tree, stump], radius: 10 }   # TODO: values
+        slots: { relic: 1 }
+
+    forager:                                        # picks berries
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 300 }              # TODO: value, requires
+        destructible: { health: 300, defense: 30 }  # TODO: values
+        workplace: { workers: 2, gathers: [berry_bush], radius: 10 }    # TODO: values
+        slots: { relic: 1 }
+
+    kitchen:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 500, builders: 1 } # TODO: value, requires
+        destructible: { health: 500, defense: 50 }  # TODO: values
+        workplace: { workers: 1 }
+        producer:
+          berry_stew:
+            points: 20                              # TODO: value
+            requires:
+              resources: { berry: 4 }
+          bread:
+            points: 30                              # TODO: value
+            requires:
+              resources: { wheat: 3 }               # TODO: value
+        slots: { relic: 1 }
+
+    farm:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible:
+          points: 500                               # TODO: value
+          requires:
+            resources: { wood: 10 }                 # TODO: value
+        destructible: { health: 500, defense: 50 }  # TODO: values
+        workplace: { workers: 1, gathers: [wheat_crop], radius: 3 }   # plant, fertilize, harvest; TODO: values
+        slots: { relic: 1 }
+
+    iron_mine:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 0 }                # TODO: value
+        workplace: { workers: { worker: 1, brute: 1 } }   # the crew that runs it
+        storage: { start: { iron: 500 } }           # stock left to harvest; TODO: value
+        slots: { relic: 1 }
+
+    # Needs: units come on their own when a need runs low. TODO: all values.
+
+    bed:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 200, requires: { resources: { wood: 5 } } }
+        destructible: { health: 200, defense: 10 }
+        decay_per_usage: { stat: construtible.point, amount: 10 }
+        restores: { needs: { sleep: 2 }, users: 1 }  # % per second
+        slots: { relic: 1 }
+
+    campfire:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 100, requires: { resources: { wood: 5 } } }
+        destructible: { health: 100, defense: 0 }
+        restores: { needs: { heat: 5 }, users: 6 }
+        slots: { relic: 1 }
+
+    bath:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 300, requires: { resources: { wood: 10 } } }
+        destructible: { health: 300, defense: 20 }
+        restores: { needs: { hygiene: 5 }, users: 2 }
+        slots: { relic: 1 }
+
+    tavern:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 600, requires: { resources: { wood: 20 } } }
+        destructible: { health: 500, defense: 30 }
+        restores: { needs: { joy: 3 }, users: 4 }
+        slots: { relic: 1 }
+
+    latrine:                                        # cleaners: pick up poop around the camp
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        constructible: { points: 200, requires: { resources: { wood: 5 } } }   # TODO: values
+        destructible: { health: 200, defense: 10 }  # TODO: values
+        workplace: { workers: 1, gathers: [poop], radius: 15 }                 # TODO: values
+        restores: { needs: { hygiene: 1 }, users: 1 }
+        slots: { relic: 1 }
+
+    # Faction special buildings. TODO: skeleton and orc.
+
+    goblin_market:
+      name: Market
+      description: "loc:buildings/goblin_market"
+      icon: "sprite/buildings/goblin_market.sprite"
+      faction: goblin
+      unlock_when: { has: happy, scope: faction }
+      traits:
+        constructible: { points: 1000 }                # TODO: value, requires
+        destructible: { health: 1000, defense: 50 }  # TODO: values
+        while:
+          - when: { has: happy, scope: faction }  # bonuses only while the faction is happy
+            grants:
+              scope: faction                      # held by the faction: every goblin builds faster
+              modifiers:
+                - { stat: builder.rate, percent: 10 }   # TODO: real market bonuses
+        slots: { relic: 1 }

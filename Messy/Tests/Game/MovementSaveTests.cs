@@ -206,12 +206,14 @@ public sealed class MovementSaveTests
     public void A_reload_across_a_data_edit_walks_on_and_arrives_when_the_sim_never_reloaded_does()
     {
         using var played = OnItsFirstLeg(out _, out var goal, out _);
-        var edited = GameDataFileTests.Edited(static text =>
-            text.Replace(
-                "    cheerful:",
-                "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
-                StringComparison.Ordinal
-            )
+        var edited = GameDataFileTests.Edited(
+            "traits.yaml",
+            static text =>
+                text.Replace(
+                    "    cheerful:",
+                    "    reloaded: { look: { name: R, description: \"\" } }\n    cheerful:",
+                    StringComparison.Ordinal
+                )
         );
 
         var load = played.Reload(edited, sim => MessySystems.Add(sim, MovementTests.Lake()));
@@ -758,13 +760,13 @@ public sealed class MovementSaveTests
         Assert.True(map.Tiles.SequenceEqual(made.Tiles));
     }
 
-    // Messy's data with `from` replaced by `to` in GD.yaml's text, checked, from a folder of its own under `folder`.
+    // Messy's data with `from` replaced by `to` in map.yaml's text, checked, from a folder of its own under `folder`.
     private static GameData Edited(string folder, string from, string to)
     {
-        var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+        var text = GameDataFileTests.Text("map.yaml");
         Assert.Contains(from, text, StringComparison.Ordinal);
         var data = Directory.CreateDirectory(Path.Combine(folder, "data"));
-        GameDataFileTests.WriteData(data.FullName, text.Replace(from, to, StringComparison.Ordinal));
+        GameDataFileTests.WriteData(data.FullName, ("map.yaml", text.Replace(from, to, StringComparison.Ordinal)));
         var edited = GameData.LoadFolder(
             data.FullName,
             LoumGame.Definition,

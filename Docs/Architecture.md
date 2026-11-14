@@ -7472,6 +7472,14 @@ back into C# everywhere.
   new loader covers what `Legacy/Runner check` checks (it reads one file); then that checker is
   retired and the file split (decision 71). Teaching the Legacy checker to merge files (work on
   code that goes away) and dropping its check early (most of the data unchecked) were set aside.
+  Built in #148, after decision 290 retired the legacy checker: `GD.yaml` split by aspect into
+  `conventions.yaml` (the header, comments alone), `game.yaml` (`sim`, `start`), `map.yaml`
+  (`map`, `terrains`, `map_objects`), `traits.yaml` (the named traits), `units.yaml` (`families`,
+  `factions`, `units`), `buildings.yaml`, `resources.yaml` (`categories`, `resources`) and
+  `requests.yaml` (`director`, `templates`, `requests`), beside decision 441's
+  `Generated/footprints.yaml`; each section moved whole, as written, so the data, the content hash
+  and the checksums are unchanged, only the places that diagnostics and the baked handles' comments
+  name. The loader needed nothing; a test that edits the data names the file it edits.
 - **The start is part of the sim's construction too** (decided 2026-10-31, decision 73). In
   Messy the player picks two factions (as many as `start.factions` says: decision 120), and the sim starts with N units of each, N set by each
   faction in the data. The choice is a starting condition beside the seed and the data:

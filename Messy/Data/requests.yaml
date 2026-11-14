@@ -1,0 +1,151 @@
+director:
+  offer_every: { min: 1m, max: 3m }             # shortened by pressure
+  pressure: { base: 100, per_faction: 15 }      # %; 4 factions = 160 % = offers 1.6x as often
+  options: { min: 2, max: 3 }
+  prefer_competing: 70                          # % chance to offer requests that compete together
+#  forget_after: 2m                              # a proposed request never offered is dropped
+#  on_ignore:
+#    - add: { stat: happiness.value, amount: -5, scope: camp }
+
+templates:
+  types:
+    need:                                         # a unit asks for something it needs
+      tone: malus
+      deadline: 2m
+      on_success: [ add: { stat: happiness.value, amount: 10 } ]
+      on_fail: [ add: { stat: happiness.value, amount: -20 } ]
+      on_decline: [ add: { stat: happiness.value, amount: -10 } ]
+
+    faction_wish:                                 # a whole faction asks for something
+      tone: malus
+      deadline: 3m
+      on_success: [ add: { stat: happiness.value, amount: 15 } ]
+      on_fail: [ add: { stat: happiness.value, amount: -15 } ]
+      on_decline:
+        - add: { stat: happiness.value, amount: -5 }
+        - add: { relation: chosen, amount: -10 }   # jealous of who you picked
+
+    opportunity:                                  # a chance offered to the camp; declining just loses it
+      tone: bonus
+      deadline: 3m
+
+    event:                                        # unavoidable
+      tone: malus
+      forced: true
+
+requests:
+  types:
+    feed_me:
+      name: ""
+      description: ""
+      is: need
+      trigger: { event: enter_hungry }
+      goal: { reach: { min: fed } }               # the unit found food on the ground and ate
+      competes_for: [food]
+      on_decline:                                  # replaces need's on_decline
+        - add: { stat: happiness.value, amount: -10 }
+        - offer: { request: feed_me_desperate, after: 1m }   # comes back worse
+
+    feed_me_desperate:
+      name: ""
+      description: ""
+      is: need
+      goal: { reach: { min: fed } }
+      deadline: 1m
+      competes_for: [food]
+      on_success: [ add: { stat: happiness.value, amount: 5 } ]
+      on_fail: [ leave: {} ]
+      on_decline: [ leave: {} ]
+
+    goblin_feast:
+      name: ""
+      description: ""
+      is: faction_wish
+      from: { is: factions.goblin }
+      trigger: { every: 6m, chance: 30 }
+      goal: { deliver: { food: 20 } }
+      competes_for: [food]
+
+    goblin_scavenge:
+      name: ""
+      description: ""
+      is: opportunity
+      from: { is: factions.goblin }
+      trigger: { every: 5m, chance: 30 }
+      goal: { deliver: { food: 5 } }              # supplies for the trip
+      competes_for: [food]
+      on_success: [ add: { resource: iron, amount: 15 } ]
+      on_fail: [ add: { stat: happiness.value, amount: -5 } ]
+
+    more_storage:
+      name: ""
+      description: ""
+      from: camp
+      tone: malus
+      trigger: { every: 4m, chance: 50 }
+      goal: { build: { warehouse: 1 } }
+      deadline: 10m
+      competes_for: [wood]
+      on_success: [ add: { stat: happiness.value, amount: 5, scope: camp } ]
+      on_fail: []                                  # TODO
+
+    recruit_orcs:
+      name: ""
+      description: ""
+      is: opportunity
+      from: world
+      trigger: { every: 5m, chance: 40 }
+      only_if: { not: { recruited: orc } }
+      goal: { deliver: { iron: 30 } }
+      competes_for: [iron]
+      on_success: [ unlock: { factions: [orc] } ]
+      on_fail: [ add: { relation: orc, amount: -20 } ]
+
+    recruit_trolls:
+      name: ""
+      description: ""
+      is: opportunity
+      from: world
+      trigger: { every: 5m, chance: 40 }            # TODO: values
+      only_if: { not: { recruited: troll } }
+      goal: { deliver: { food: 30 } }               # trolls come for the food; TODO: value
+      competes_for: [food]
+      on_success: [ unlock: { factions: [troll] } ]
+      on_fail: [ add: { relation: troll, amount: -20 } ]
+
+    cave_in:
+      name: ""
+      description: ""
+      is: event
+      from: world
+      trigger: { every: 6m, chance: 15 }
+      on_success:
+        - kill: { building: warehouse, count: 1, scope: camp }
+        - kill: { unit: any, count: 1, scope: camp }
+
+    fever:                                        # a dilemma
+      name: ""
+      description: ""
+      from: { is: factions.goblin }
+      tone: malus
+      trigger: { every: 8m, chance: 20 }
+      options: [heal_the_sick, burn_the_huts]
+      on_ignore: [ kill: { unit: goblin, count: 5 } ]
+
+    # Options of `fever`; no `from` and no trigger, so only offered through the dilemma.
+
+    heal_the_sick:
+      name: ""
+      description: ""
+      goal: { deliver: { bread: 10 } }
+      deadline: 2m
+      competes_for: [food]
+      on_fail: [ kill: { unit: goblin, count: 3, pick: weakest } ]
+      on_decline: [ kill: { unit: goblin, count: 3, pick: weakest } ]
+
+    burn_the_huts:
+      name: ""
+      description: ""
+      on_success:
+        - kill: { unit: goblin, count: 1, pick: weakest }
+        - add: { stat: happiness.value, amount: -20 }

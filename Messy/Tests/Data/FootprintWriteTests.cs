@@ -22,9 +22,7 @@ public sealed class FootprintWriteTests : IDisposable
 
     public FootprintWriteTests()
     {
-        File.Copy(Path.Combine(GameDataFileTests.Folder, "GD.yaml"), Path.Combine(_folder.FullName, "GD.yaml"));
-        _ = Directory.CreateDirectory(Path.Combine(_folder.FullName, "Generated"));
-        File.Copy(Path.Combine(GameDataFileTests.Folder, FootprintCommand.GeneratedFile), Generated);
+        GameDataFileTests.WriteData(_folder.FullName);
     }
 
     public void Dispose() => _folder.Delete(recursive: true);

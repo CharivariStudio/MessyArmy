@@ -17,7 +17,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 ## D: determinism (the sim: `Loum.Core`, `Loum.Authoring`, `Loum.Ecs`, `Messy.Game`)
 
 - **D1.** No `float` or `double`; integers in sim units. `decimal` only in `Loum.Authoring`, to
-  parse `GD.yaml` exactly. `Loum.Presentation` may use floats, to convert for presenters.
+  parse the game data exactly. `Loum.Presentation` may use floats, to convert for presenters.
   *(analyzer, planned)*
 - **D2.** Never iterate a `Dictionary` or `HashSet` (`foreach`, `.Keys`, `.Values`, LINQ); lookups
   are fine. Iterate in a fixed order. *(analyzer, planned)*

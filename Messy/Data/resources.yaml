@@ -1,0 +1,162 @@
+categories:                       # resource categories; a resource `is` one
+  types:
+    material: { name: "", description: "", icon: "" }
+    seeds: { name: "", description: "", icon: "" }
+    ingredient: { name: "", description: "", icon: "" }   # raw food: not edible, cook it first
+
+    food:
+      name: ""
+      description: ""
+      icon: ""
+      traits:
+        edible: { nutrition: 10 }   # default for every food; a food's own edible replaces it. TODO: value
+
+    consumable: { name: "", description: "", icon: "" }
+    equipment: { name: "", description: "", icon: "" }
+    relic: { name: "", description: "", icon: "" }
+
+resources:
+  types:
+    wood:
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 10
+      rarity: 0
+      traits:
+        harvestable: { points: 30 }   # points per unit harvested; TODO: value
+
+    iron:
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        harvestable:
+          points: 40                  # points per unit harvested; TODO: value
+          # only_if: { is: [factions.skeleton, factions.orc] }   # who can harvest it; anyone if absent
+
+    plank:
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+
+    bone:
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+
+    stump:                          # dug out of a stump map object
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 10                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        harvestable:
+          points: 50                # TODO: value
+          only_if: { is: factions.troll } # only_if should work with trait also
+
+    berry:
+      name: ""
+      description: ""
+      icon: ""
+      is: ingredient
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        harvestable: { points: 20 }   # TODO: value
+
+    wheat:
+      name: ""
+      description: ""
+      icon: ""
+      is: ingredient
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        harvestable: { points: 10 } # TODO: value
+        on_harvested:               # drops at the crop; haulers bring it in
+          - drop: { resource: wheat_seed, chance: 30 }   # TODO: value
+
+    manure:                         # what cleaning poop yields; fertilizer for farms
+      name: ""
+      description: ""
+      icon: ""
+      is: material
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        harvestable: { points: 5 }  # TODO: value
+        use: { targets: [wheat_crop], points: 5 }        # farm workers spread it on growing crops; TODO: value
+        on_used:                    # subject: the crop
+          - add: { stat: storage.grows, percent: -50 }   # ripens twice as fast; TODO: value
+
+    wheat_seed:
+      name: ""
+      description: ""
+      icon: ""
+      is: material                  # not food: can't be eaten or cooked
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+
+    berry_stew:
+      name: ""
+      description: ""
+      icon: ""
+      is: food
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        edible: { nutrition: 25 }   # TODO: value
+
+    # The three entries below are examples of resources that do something. TODO: real items.
+
+    bread:
+      name: ""
+      description: ""
+      icon: ""
+      is: food
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        edible: { nutrition: 20 }   # hunger restored when eaten, out of 100
+
+    iron_sword:
+      name: ""
+      description: ""
+      icon: ""
+      is: equipment
+      weight: 5                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        while:
+          - when: { held: true }    # subject: the unit holding it
+            grants:
+              modifiers:
+                - { stat: combatant.attack, flat: 5 }
+
+    goblin_idol:                    # one idol per faction; TODO: the others
+      name: "loc:resources/goblin_idole"
+      description: "loc:resources/goblin_idole"
+      icon: "sprite:icon/resources/goblin_idole"
+      is: relic
+      weight: 1                     # TODO
+      rarity: 0                     # TODO
+      traits:
+        while:
+          - when: { held: true }    # on display in any building's relic slot
+            grants:
+              scope: factions.goblin  # every goblin gets it, whoever owns the building
+              modifiers:
+                - { stat: happiness.value, flat: 10 }

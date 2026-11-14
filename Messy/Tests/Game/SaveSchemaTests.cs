@@ -138,15 +138,18 @@ public sealed class SaveSchemaTests
                 Write(capture, saved);
             // A zone inside dissatisfied: every later zone and trait at another place, a bit and a key new.
             const string Neutral = "            neutral: { from: 40,";
-            var text = File.ReadAllText(Path.Combine(GameDataFileTests.Folder, "GD.yaml"));
+            var text = GameDataFileTests.Text("traits.yaml");
             Assert.Contains(Neutral, text, StringComparison.Ordinal);
             var data = Directory.CreateDirectory(Path.Combine(folder.FullName, "data"));
             GameDataFileTests.WriteData(
                 data.FullName,
-                text.Replace(
-                    Neutral,
-                    "            upset: { from: 25, look: { name: Upset, description: \"\" } }\n" + Neutral,
-                    StringComparison.Ordinal
+                (
+                    "traits.yaml",
+                    text.Replace(
+                        Neutral,
+                        "            upset: { from: 25, look: { name: Upset, description: \"\" } }\n" + Neutral,
+                        StringComparison.Ordinal
+                    )
                 )
             );
             var edited = GameData.LoadFolder(

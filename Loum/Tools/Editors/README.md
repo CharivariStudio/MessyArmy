@@ -29,7 +29,7 @@ first (`./setup.sh` does).
    `ln -s "$PWD/Loum/Tools/Editors/vscode" ~/.vscode/extensions/messy.loum-data-0.0.1` (Windows:
    `mklink /J "%USERPROFILE%\.vscode\extensions\messy.loum-data-0.0.1" Loum\Tools\Editors\vscode`),
    then reload VS Code.
-3. Open the repo folder and `Messy/Data/GD.yaml`. The "Loum game data" output shows the server's
+3. Open the repo folder and a file of `Messy/Data`, `units.yaml`. The "Loum game data" output shows the server's
    log; "Loum: Restart the game data language server" restarts it after a build.
 
 If the Red Hat YAML extension is installed too, both complete: its items come from its schemas,
@@ -45,7 +45,7 @@ ours from the declarations.
      platform's folder: `win-x64` and `Messy.Cli.exe` on Windows, `osx-arm64` on an Apple Mac).
      LSP4IJ starts it in the project's folder, the repo root, so the assets root resolves.
    - **Mappings** tab → File name patterns: add `*.yaml`, language id `yaml`.
-4. Open `Messy/Data/GD.yaml`. The Language Servers tool window (View → Tool Windows) shows the
+4. Open a file of `Messy/Data`, `units.yaml`. The Language Servers tool window (View → Tool Windows) shows the
    server's state, its log and its traces; right-click it there to restart after a build.
 
 Rider shows LSP information diagnostics as weak warnings, so "not implemented yet" is

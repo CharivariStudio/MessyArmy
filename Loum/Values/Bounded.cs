@@ -19,7 +19,7 @@ public readonly record struct Bounded(int Value, int Min, int Max, int Base)
 {
     /// <summary>
     /// The value as read (decision 152): <c>(base + flat) × (100 + percent) / 100</c>, the percent
-    /// never below -100 and the division toward zero (the <c>GD.yaml</c> header), kept within the limits.
+    /// never below -100 and the division toward zero (the data's conventions), kept within the limits.
     /// </summary>
     internal static int Read(int value, int flat, int percent, int min, int max)
     {

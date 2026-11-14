@@ -1,12 +1,12 @@
 # Demo: the game data language server
 
-Five minutes in `Messy/Data/GD.yaml`, with the server running (`README.md`). Undo each change
+Five minutes in `Messy/Data/units.yaml`, with the server running (`README.md`). Undo each change
 before the next (Ctrl+Z): the file is clean to start with, and only blue to-dos show.
 
 ## 1. What's there already: blue
 
-Open `GD.yaml`. Every trait, section or field with no code yet is underlined in blue
-(information), with the message `check` prints: `combatant`, `mobile`, `buildings`... These
+Open `units.yaml`. Every trait, section or field with no code yet is underlined in blue
+(information), with the message `check` prints: `destructible`, `carrier`, `digests`... These
 are the developers' to-do (decisions 76 and 79), visible where the designer writes them.
 The Problems panel (VS Code) or the Problems tool window (Rider) lists them all.
 

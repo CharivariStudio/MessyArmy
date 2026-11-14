@@ -84,7 +84,9 @@ public sealed partial class UnitsView : Node2D
             var template = snapshot.Templates.Current(_checked);
             if (template == ContentLooks.None || _colors[template] is not { } color)
             {
-                GD.PushError("A unit's faction has no `color` in its look: give every faction one in GD.yaml.");
+                GD.PushError(
+                    "A unit's faction has no `color` in its look: give every faction one in the data (Messy/Data/units.yaml)."
+                );
                 GetTree().Quit(1);
                 return;
             }

@@ -1,0 +1,204 @@
+families:                         # keys match Messy.Core.Enums.FamilyType
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+    color: color
+
+  shared:                         # each family's own side, one for the family (decisions 271 and 327)
+    average: [ happiness.value ]  # every family, faction and unit type averages its happiness (decision 314), each faction counting once (by templates, decision 313)
+    # average: [ { stat: happiness.value, by: units } ]  # instead: every unit counting once; a faction's own line (`factions: shared:`) counts its own way
+
+  types:
+    brute:
+      look:
+        name: Brute
+        description: ""
+        color: "#A05A3C"            # TODO: placeholder
+      traits:
+        modifiers:
+          - { stat: combatant.attack, percent: 10 }          # TODO: value
+        while:
+          - when: { has: furious }        # an existing zone (happiness): brutes rage when furious
+            grants: { include: [berserk] }
+
+    worker:
+      look:
+        name: Worker
+        description: ""
+        color: "#B4A064"            # TODO: placeholder
+      traits:
+        modifiers:
+          - { stat: builder.rate, flat: 1 }                  # +1 point per second
+
+    mage:
+      look:
+        name: Mage
+        description: ""
+        color: "#6464C8"            # TODO: placeholder
+      traits:
+        unlocks: []                 # TODO: bonus ids (MageTrait)
+        unlocks_meta: []            # TODO: meta-progression ids
+
+    scout:
+      look:
+        name: Scout
+        description: ""
+        color: "#64A064"            # TODO: placeholder
+      traits:
+        modifiers:
+          - { stat: explorer.reveal_radius, flat: 1 }   # TODO: no trait has it yet; awareness?
+        lucky_expedition: { percent: 25 }
+        lucky_loot: { source: expedition, percent: 25 }
+        on_enter_happy: []           # TODO: effects; unit's own zone, or on_faction_enter_happy?
+
+factions:
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+    color: color
+
+  types:
+    skeleton:
+      look:
+        name: Skeleton
+        description: ""
+        color: "#C8C8B4"            # TODO: placeholder
+      is: worker
+      recruits: { skeleton: 3 }          # TODO: value (decision 74)
+      traits:
+        on_die:                      # fires for each skeleton unit that dies
+          - drop: { resource: bone, amount: { min: 3, max: 6 } }
+        # TODO (movement, decision 194): a `while` on { near: dog } once positions and proximity exist
+      shared:                        # the faction's own side, one for all its skeletons (decisions 271 and 287)
+        on_enter_furious:            # once on the faction, its average entering furious (decision 271); TODO: which faction does what
+          - leave: {}                # the skeletons walk out
+        while:
+          - when: { has: furious }   # the whole faction furious on average
+            grants: { include: [fear] }   # held once by the faction, every skeleton pointing to it (decision 333)
+
+    goblin:
+      look:
+        name: Goblin
+        description: ""
+        color: "#5A8C3C"            # TODO: placeholder
+      is: scout
+      recruits: { goblin: 3 }            # TODO: value (decision 74)
+      traits:
+        on_shit:                     # goblins enjoy it
+          - add: { stat: happiness.value, amount: 5 }
+        while:
+          - when: { stat: joy.value, at_least: 90, margin: 2 }   # a threshold (decision 213), each goblin its own
+            grants: { include: [cheerful] }
+      shared:
+        on_enter_furious:            # once on the faction (decision 271); TODO: which faction does what
+          - kill: { building: any, count: 2, scope: camp }   # they break stuff
+          - add: { traits: [riot] }  # the faction riots, every goblin with it (decisions 251 and 272)
+        on_exit_furious:
+          - remove: { traits: [riot] }
+
+    orc:
+      look:
+        name: Orc
+        description: ""
+        color: "#8C3C3C"            # TODO: placeholder
+      is: brute
+      recruits: { orc: 3 }               # TODO: value (decision 74)
+      traits:
+        on_die:                      # each dead orc makes every other orc stronger, permanently
+          - add: { stat: combatant.attack, flat: 1, scope: faction }
+      shared:
+        on_enter_furious: []         # TODO: they fight other factions, once combat exists
+
+    troll:
+      look:
+        name: Troll
+        description: ""
+        color: "#6E7882"            # TODO: placeholder
+      is: brute                     # TODO: family
+      recruits: { troll: 3 }             # TODO: value (decision 74)
+      traits: {}                    # TODO; the only faction that can harvest stumps
+      shared:
+        on_enter_furious:            # once on the faction (decision 271); TODO: which faction does what
+          - kill: { building: any, count: 1, scope: camp, pick: weakest }
+          - leave: { chance: 50 }
+
+units:
+  look_schema:                    # what each entry shows (decision 97)
+    name: text
+    description: text
+    icon: texture
+
+  traits:                         # every unit's (decision 285); what a unit writes itself wins, field by field (decision 292)
+    builder: { rate: 20 }                       # construction points per second
+    slots: { equipment: 3 }
+    harvester: { rate: 20 }                     # harvest points per second; TODO: value
+    include: [happiness, hygiene, joy, combatant]   # every unit's needs and attack; a unit tunes only what differs, field by field (decision 292)
+
+  types:
+    skeleton:
+      look:
+        name: Skeleton
+        description: ""
+      is: skeleton
+      traits:
+        destructible: { health: 100, defense: 10 }
+        mobile: { speed: 2.5 }                      # tiles per second on a terrain costing 1; moves: walk unless written; TODO: value
+        respawn: { max_deaths: 3 }
+        happiness: { stats: { value: { start: 100 } } }
+        joy: { stats: { value: { decay: { amount: 1, every: 5s } } } }   # 4x others: the price of no hunger, sleep or heat; TODO: rate
+        carrier: { weight: 20 }                     # max load; TODO: value
+
+    goblin:
+      look:
+        name: Goblin
+        description: ""
+      is: goblin
+      traits:
+        destructible: { health: 100, defense: 10 }
+        mobile: { speed: 2.5 }
+        include: [hunger, sleep, heat]
+        hunger: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
+        sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
+        joy: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }      # TODO: rate
+        heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }     # TODO: rate
+        carrier: { weight: 20 }
+        digests: { after: 1m, waste: poop }         # TODO: value
+        on_enter_starving:           # the famine scar (decisions 251 and 352): each famine costs happiness now, and scars
+          - add: { stat: happiness.value, amount: -10 }   # TODO: value
+          - add: { traits: [famine_scar] }
+
+    orc:                            # TODO: a placeholder, the troll's values, for `recruits`
+      look:
+        name: Orc
+        description: ""
+      is: orc
+      traits:
+        destructible: { health: 200, defense: 20 }
+        combatant: { stats: { attack: { start: 15 } } }
+        mobile: { speed: 1.5 }
+        include: [hunger, sleep, heat]
+        hunger: { stats: { value: { decay: { amount: 1, every: 5s } } } }      # eats twice as fast
+        sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
+        joy: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }
+        heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }
+        carrier: { weight: 40 }
+        digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?
+
+    troll:                          # TODO: all values are placeholders (big, slow, strong)
+      look:
+        name: Troll
+        description: ""
+      is: troll
+      traits:
+        destructible: { health: 200, defense: 20 }
+        combatant: { stats: { attack: { start: 15 } } }
+        mobile: { speed: 1.5 }
+        include: [hunger, sleep, heat]
+        hunger: { stats: { value: { decay: { amount: 1, every: 5s } } } }      # eats twice as fast
+        sleep: { stats: { value: { decay: { amount: 0.5, every: 5s } } } }
+        joy: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }
+        heat: { stats: { value: { decay: { amount: 0.5, every: 10s } } } }
+        carrier: { weight: 40 }
+        digests: { after: 1m, waste: poop }         # TODO: value; bigger poop?

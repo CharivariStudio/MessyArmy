@@ -180,14 +180,19 @@ public sealed class MessyStartTests
             var files = Directory.GetFiles(GameDataFileTests.Folder, "*.yaml", SearchOption.AllDirectories);
             Array.Sort(files, StringComparer.Ordinal);
             var sections = new List<string>();
+            var reordered = false;
             foreach (var file in files)
             {
                 var lines = File.ReadAllLines(file);
                 var cut = GameDataFileTests.Sections(lines, backwards: true);
-                if (cut.Count > 1) // a file of one section, the generated footprints (decision 441), has nothing to reorder
-                    Assert.NotEqual(GameDataFileTests.Sections(lines, backwards: false), cut); // the cut does reorder
+                // A file whose sections each hold one entry, `types:` alone, has nothing to reorder (decision 70's split).
+                reordered |= !GameDataFileTests
+                    .Sections(lines, backwards: false)
+                    .AsValueEnumerable()
+                    .SequenceEqual(cut);
                 sections.AddRange(cut);
             }
+            Assert.True(reordered, "The cut reordered no file's blocks."); // the cut does reorder
             for (var i = 0; i < sections.Count; i++)
                 File.WriteAllText(Path.Combine(folder.FullName, $"{sections.Count - i:D3}.yaml"), sections[i]); // the files' order backwards too
             var load = GameData.LoadFolder(

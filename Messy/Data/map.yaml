@@ -1,0 +1,75 @@
+map:
+  size: 64                        # tiles a side; a throwaway generator gives each its terrain (decision 412)
+  sub_tiles: 5                    # where a map object's shapes block a tile, it's cut into 5 sub-tiles a side (decision 445)
+
+terrains:                         # what a tile can be (decision 425); the generator above gives tiles these four keys
+  look_schema:
+    name: text
+
+  types:
+    # `cost`: what crossing a tile costs each kind of movement, a whole number from 1 to 255. A unit takes the
+    # cheapest route, pulled straight where a line costs no more, and walks at its speed divided by the cost of
+    # the tile under it: twice as long on dirt, changing pace at the tile's edge. Along rows and columns, and on one
+    # terrain, the cheapest route is exactly the fastest; where a diagonal passes tiles costing otherwise than the
+    # two it joins, the route counts those too and the walk doesn't, so the cheapest is the fastest within a few
+    # ticks a step. A kind a terrain doesn't list can't cross it. A unit says its kind in `mobile: { moves: ... }`,
+    # `walk` when it doesn't.
+    # TODO: values.
+    grass: { look: { name: Grass }, cost: { walk: 1 } }
+    dirt:  { look: { name: Dirt },  cost: { walk: 2 } }
+    water: { look: { name: Water }, cost: {} }           # a swimmer would add `swim: 2` here, and nowhere else
+    rock:  { look: { name: Rock },  cost: {} }
+
+map_objects:                      # placed by the level, the map generator or a producer; never built
+  look_schema:
+    name: text
+    description: text
+    icon: texture
+
+  types:
+    # What a map object blocks is its entry in `footprints:` (decision 441), in `Generated/footprints.yaml`: drawn by
+    # the artist as the collision shape on its art and written there whole by Write footprints, never here.
+    tree:
+      look: { name: "", description: "" }
+      traits:
+        storage: { start: { wood: 200 } }            # harvested by units; TODO: value
+        on_empty:
+          - drop: { map_object: stump }             # before kill, while the position is known
+          - kill: {}
+
+    boulder:                                        # placed by the map's generator; blocks, holds nothing yet
+      look: { name: Boulder, description: "" }
+      traits: {}
+
+    berry_bush:
+      look: { name: "", description: "" }
+      traits:
+        storage:
+          start: { berry: 10 }                      # TODO: value
+#          refill: { amount: 1, every: 30s }         # regrows up to `start`; TODO: rate
+
+    crop:                                     # planted by a farm, never placed by the level
+      look: { name: "", description: "" }
+      traits:
+        storage: { capacity: 1, accept: [seeds] }
+        on_empty:
+          - kill: {}                                # harvested, the tile is free again
+
+    poop:                                           # dropped by `digests`; cleaned by a latrine
+      look: { name: "", description: "" }
+      traits:
+#        storage: { start: { manure: 1 } }           # gathering it is cleaning it
+        aura:
+          radius: 2                                 # TODO: value
+          only_if: { not: { is: factions.goblin } } # goblins don't mind
+          grants:
+            drain: [ { stat: hygiene.value, amount: 1, every: 5s } ]   # TODO: rate
+        on_empty:
+          - kill: {}
+
+    stump_map:
+      look: { name: "", description: "" }
+      traits:
+        storage: { start: { stump: 5 } }            # only trolls can harvest it; TODO: value
+        on_empty:
+          - kill: {}                                # fully dug out, the spot is clear

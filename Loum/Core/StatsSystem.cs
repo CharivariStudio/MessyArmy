@@ -203,7 +203,7 @@ internal sealed class StatsSystem : ISystem, IPartJob
 
     /// <summary>
     /// A stat's effective values from its base and its modifiers (decisions 145, 152 and 153), by the
-    /// <c>GD.yaml</c> rule, <c>(base + Σflat) × (100 + Σpercent) / 100</c>, the percent never below
+    /// stacking rule of the data's conventions, <c>(base + Σflat) × (100 + Σpercent) / 100</c>, the percent never below
     /// -100: the decay as an exact fraction, the limits, and the value's sums for the value as read.
     /// Every number kept within <see cref="Limits.Bound"/>, so the columns stay ints (decision 151):
     /// a value flat sum past it is brought to it before the percent applies, where the limits are

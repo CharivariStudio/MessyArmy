@@ -4,23 +4,37 @@ Everything that makes Messy *Messy* (families, factions, units, buildings, resou
 requests) is written as YAML data. You write it; the game reads it; a checker tells you what's
 wrong before anyone launches the game.
 
-This guide covers the basics. The full reference is the header at the top of
-`Messy/Data/GD.yaml`: it lists every shape and trait with its meaning. Use this guide to get
-going, and the header when you need the details.
+This guide covers the basics. The full reference is the header of conventions,
+`Messy/Data/conventions.yaml`: it lists every shape and trait with its meaning. Use this guide to
+get going, and the header when you need the details.
 
 ---
 
 ## 1. Where the data lives
 
-All game data is under **`Messy/Data/`**. Today it's one big file, `GD.yaml`. Design gaps that
-aren't settled yet are listed in `Messy/Data/GD.backlog.md`.
+All game data is under **`Messy/Data/`**, one file per gameplay aspect (decision 70):
 
-The game reads **every `.yaml` file in that folder** and merges them. So, once the data is
-split (this comes later, see "Coming soon"):
+| File | Sections |
+|---|---|
+| `conventions.yaml` | none: the header of conventions, comments alone |
+| `game.yaml` | `sim`, `start` |
+| `map.yaml` | `map`, `terrains`, `map_objects` |
+| `traits.yaml` | `traits`: the named traits, the needs and the traits they and the types grant |
+| `units.yaml` | `families`, `factions`, `units` |
+| `buildings.yaml` | `buildings` |
+| `resources.yaml` | `categories`, `resources` |
+| `requests.yaml` | `director`, `templates`, `requests` |
+| `Generated/footprints.yaml` | `footprints`, written by a tool, never by hand (below) |
+
+Design gaps that aren't settled yet are listed in `Messy/Data/GD.backlog.md`.
+
+The game reads **every `.yaml` file in that folder** and merges them. So:
 
 - you split files however helps you think: by gameplay aspect, not by section. A `food.yaml` can
   hold resources, buildings and requests about food, side by side;
-- a section (`units:`, `buildings:`...) can appear in several files;
+- a section (`units:`, `buildings:`...) can appear in several files, its entries under `types:`
+  in each; its own `traits:`, `shared:` and `look_schema:` blocks are written once, in one file,
+  as `sim:` and `map:` are;
 - **moving an entry from one file to another changes nothing**: not the game, not the saves;
 - `is:` (see below) works across files.
 
@@ -114,7 +128,7 @@ a tile's centre.
 - **You don't write a footprint: the artist draws it.** The source is the collision shape on the
   object's art in the engine, and the engine's tool turns it into these shapes and rows and writes the whole
   file, entries sorted by key, the same bytes on every machine (decision 437). Nothing writes into
-  `GD.yaml` or any file you write: edit the generated file by hand and the next run puts it back.
+  any file you write: edit the generated file by hand and the next run puts it back.
 - **How an artist adds or changes one, in Godot** (#143): open the object's scene
   (`Messy/Presenter/Art/Objects/`, its key's scene in `ObjectScenes.cs`), drawn round its origin,
   the point the object stands on (where the game places it, to the thousandth of a tile), the root
@@ -558,7 +572,7 @@ factions:
 A family or a faction is more than its units: it has a side of its own, one for the whole type,
 written in `shared:`. It holds **averages** (the faction's mood as a whole, which a `while` reads
 with `scope: faction`), **traits the type holds once for all its units**: `include`, `while`
-and `modifiers`, as `traits:` has them, and **its own stats** (below). Here's `GD.yaml`'s average:
+and `modifiers`, as `traits:` has them, and **its own stats** (below). Here's `units.yaml`'s average:
 
 ```yaml
 families:
@@ -605,7 +619,7 @@ families:
   | `units`     | (20 + 80 + 80 + 80) / 4 = **65**   |
 
   `by` counts only on the level whose line writes it: the types below that the line reaches
-  count by templates, unless they write their own. Both are there to try: `GD.yaml`'s happiness
+  count by templates, unless they write their own. Both are there to try: `units.yaml`'s happiness
   line counts by templates, the line commented out under it by units; swap them and `run` again.
   To see a difference, the factions must differ in size and in happiness.
 - **A type with no living unit has no average** and no zone: the level above skips it, and `run`
@@ -625,7 +639,7 @@ families:
 
 **One copy for the whole type.** A trait in `traits:` is each unit's own copy. In `shared:` it's
 one copy the type holds, and every unit below points to it: the game works it out once for the
-whole faction. `GD.yaml`'s skeletons:
+whole faction. `units.yaml`'s skeletons:
 
 ```yaml
 factions:
@@ -1074,8 +1088,6 @@ data with a warning never ships. A new trait fails nothing: it only shows in the
 
 > **Coming soon**
 >
-> - **Split files.** `GD.yaml` stays one file until the new checker covers everything the old
->   one checks. Then the old one retires and the data can be split freely.
 > - **Checking as you type, in Rider and VS Code.** Errors in red, warnings in yellow, new traits
 >   in blue, right in the editor, with the same messages as `check`. Completion too: `is: gob`
 >   offers `goblin`, need names, units in `recruits`. Hovering a trait explains it. Planned, not

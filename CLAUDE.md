@@ -19,8 +19,10 @@ the loader (one reader over the generated field lists of `[SectionData]` and `[T
 decisions 88 to 103; a word is now a trait declared in C#, decision 321); Messy's traits are ported into `Messy/Game/` one at a time as the Flecs
 sim implements them; the sections it doesn't read yet are listed as new, unchecked (the legacy
 checker retired with d1-1, decision 290). The game
-data is already in its new place: **`Messy/Data/GD.yaml`** and `Messy/Data/GD.backlog.md`; read
-`Core/GD.yaml` below as that. Until the new code replaces it, the old code lives under `Legacy/`
+data is already in its new place, **`Messy/Data/`**, split by aspect (decision 70: `conventions.yaml`,
+the header of conventions; `game.yaml`, `map.yaml`, `traits.yaml`, `units.yaml`, `buildings.yaml`,
+`resources.yaml`, `requests.yaml`; `Generated/footprints.yaml`), and `Messy/Data/GD.backlog.md`; read
+`Core/GD.yaml` below as that folder. Until the new code replaces it, the old code lives under `Legacy/`
 with its relative paths unchanged: every other `Core/`, `Authoring/`, `Runner/` and `Tests/` path
 below is under `Legacy/`. This file gets rewritten for the new layout once the code has moved.
 
@@ -92,7 +94,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
-  Run it after any `GD.yaml` edit. A section's entries are written under `types:`, beside its
+  Run it after any edit of the data. A section's entries are written under `types:`, beside its
   `look_schema:` and its own `traits:` block (decision 285). Run the sim headless: `dotnet run --project Messy/Cli -- run Messy/Data [--factions
   goblin,orc] [--ticks 1200] [--every 200] [--seed 1] [--events] [--unit 1] [--template factions.skeleton] [--threads 4] [--path-workers 3] [--search jpsw] [--save-at 600 a.sav] [--load a.sav] [--checksums out.txt] [--move 1 40,30.5 [--at 20]] [--edit 36,0,1,64 rock [--at 22]] [--explorer [27750] [--stats-clock sim]] [--dev] [--watch]` (decisions 157, 163, 178, 182, 374, 383, 384, 396, 422, 432 and 433:
   the start spawned, each stat's average (a need's among them), each gauge's units per zone and each watched
@@ -208,7 +210,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   named in `artifacts/server/platform.txt`), which rewrites `Messy/Data/Generated/footprints.yaml`
   whole, the `footprints:` section keyed by map object (decision 441), each entry its shapes and the
   rows they block at a tile's centre (decision 444, `check` refusing rows that aren't what the shapes
-  give; the sim masks with `Loum.Values.Footprints.Of`), never `GD.yaml`; never on Play
+  give; the sim masks with `Loum.Values.Footprints.Of`), never a hand-written data file; never on Play
   or on save; after a change of `sub_tiles`, run it again. Headless, scriptable: `godot-mono --headless --path . res://addons/loum_godot/Editor/EditorTools.tscn
   -- footprints` (exit 0 when done). The smoke run fails naming the object when a scene's shapes and
   its committed shapes differ. How to write the kit's next editor tool: `addons/loum_godot/README.md`. Each unit is a disc of its faction's look color, Y-sorted by its
@@ -265,7 +267,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   presentation events, view snapshot, generated handles, threading, save and load, determinism
   rules). Follow it, and update it when a decision changes. The plan: the reusable engine is
   named **Loum** and the game stays **Messy**. The sim stays C#: `Authoring` and `Core/Core/Sim`
-  grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the `GD.yaml`
+  grow into the `Loum` assembly (namespaces `Loum.Core`, `Loum.Authoring` for the game data's
   loader, `Loum.Ecs` for our Flecs binding, `Loum.Interop` for every native import,
   `Loum.Presentation` for presenters, `Loum.Values` for the sim's unit types like `Rate`; the
   direction is decision 113) and

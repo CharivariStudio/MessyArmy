@@ -1,0 +1,322 @@
+# Game data spec: the source for the vertical slice. Check it with
+# `dotnet run --project Messy/Cli -- check Messy/Data`. A key with code behind it is read; any
+# other is listed as not implemented yet, the developer's to-do. Docs/DesignerGuide.md explains
+# how to write it.
+#
+# Sections
+# - A section of entries writes them under `types:` (decision 285). Beside it, `look_schema:`
+#   (what each entry shows) and `traits:`, the section's own traits, which every entry of the
+#   section holds, just above the entry in its chain.
+# - What a level writes itself wins, field by field (decisions 278 and 292 to 294): a unit tuning
+#   only a need's `decay` keeps the `start` the need itself gives. A rate is one
+#   value, written whole; a map keyed by ids or names merges key by key. Every entry's traits end up
+#   whole: a required field no level of its chain writes is an error. Modifiers add up.
+#     units:
+#       look_schema: { ... }
+#       traits: { builder: { rate: 20 } }     # every unit
+#       types:
+#         goblin: { look: { ... }, is: goblin, traits: { ... } }
+#   Named traits (`traits:`) have entries under `types:` too, and no section block (decision 291).
+#
+# Hosts and traits
+# - Keys are snake_case ids, unique within their section across all files. The loader numbers
+#   them in ordinal order.
+# - `traits` is a map keyed by trait, so a host has each at most once. A trait is declared in C#,
+#   with its parameters and its system (`mobile: { speed: 3 }`), or named in the data (`traits:`'s
+#   entries, in traits.yaml; decision 321).
+# - Each trait declared in C# says which sections it may appear in (`mobile` on units); written
+#   anywhere else, it's listed as not implemented yet there.
+# - `include: [hunger]` brings a named trait; a key with a named trait's name tunes one the level
+#   has, through its own `include` or a level above's: `hunger: { stats: { value: { decay: ...
+#   } } }`, merged field by field (decision 283). A tune of a trait the level doesn't have is left out,
+#   with a warning (decision 281). A named trait isn't named like a trait declared in C#.
+# - What doesn't bind is left out with a warning (decisions 281, 306 and 307): a name leading
+#   nowhere (an include, a condition's or a grant's trait or entry, a stat a trait doesn't
+#   declare, an id map's key, an optional field) and a modifier, threshold or scope no unit the
+#   block reaches can ever have. A Debug build lists it and runs without it; Release fails. `is`
+#   and required fields naming nothing stay errors; a trait not written yet is new.
+# - `is: id` is inheritance: a unit is a faction, a faction is a family, a resource is a
+#   category, a request is a template.
+#   Families, factions, units, categories and resources are linked at runtime (Parent chain): a
+#   unit sees its faction's traits, a faction its family's, a resource its category's. Inherited
+#   `on_<event>` and `while` fire for each unit or resource below.
+#   Requests are merged at load time: each field of the request replaces the template's (its
+#   `on_decline` replaces only the template's `on_decline`). A template may itself have `is`.
+#   The chain of a host is itself plus everything it `is`, all the way up; cycles are an error.
+# - `recruits: { unit: count }` on a faction: the units recruiting it brings, each a unit whose
+#   chain reaches the faction, each count at least 1. The two factions the player picks are the
+#   first recruited, at the start.
+# - `slots: { category: count }` holds single items that act while there (an equipped sword, a
+#   relic on display): `{ held: true }` means "in a slot". One item per slot. Every building has
+#   `slots: { relic: 1 }` so any of them can display a relic.
+# - `storage: { capacity, start, refill, grows, camp }` holds a stock of resources that is only counted.
+#   All optional:
+#     capacity  max total weight of the stock (sum of resource `weight` x amount), any
+#               resource. Absent: holds exactly `start`.
+#     start     contents when spawned: { iron: 500 }
+#     refill    Rate: adds `amount` of each `start` resource every `every`, never above `start`
+#               (a berry bush regrows)
+#     grows     Duration: the stock can't be taken until this long after the host spawned (a
+#               planted crop ripening)
+#     camp      true: part of camp storage, the combined stock of every `camp: true` storage.
+#               `add: { resource }`, `deliver` goals and producers use it.
+#   Taking a `harvestable` resource from storage that isn't camp storage is harvesting: it
+#   costs the unit's harvester.rate points against the resource's harvestable.points.
+# - `carrier: { weight }` lets a unit move resources: harvested, dropped on the map, or between
+#   storages. The load's total weight (sum of resource `weight` x amount) stays <= carrier.weight.
+#   No carrier: the unit can't pick anything up. Every resource needs a weight >= 1.
+# - `edible: { nutrition }` lets a unit eat the resource: it adds `nutrition` (%) to the eater's
+#   hunger, then `on_eaten` fires (subject: the eater) for anything extra. The `food`
+#   category carries the default; a resource's own `edible` replaces it (found first in the chain).
+#   Raw food (`ingredient`) isn't edible: it has to be cooked by a producer first.
+#   Edible food lives on the ground, never in storage: a producer drops it next to itself, no unit
+#   carries it, and a unit that isn't `fed` walks to the nearest one, at any distance, and eats it
+#   there. First come, first served: whoever arrives first eats it, the others pick the next
+#   nearest (same tick: lowest unit id wins). It never spoils.
+# - `digests: { after, waste }` (on a unit): `after` (Duration) once it has eaten, it fires
+#   `shit` and drops the `waste` map object where it stands. No `digests`: it never does.
+# - `aura: { radius, only_if, grants }` (on a building or map object): every unit within `radius`
+#   tiles gets `grants` (a traits map, as in `while`) for as long as it stays there. `only_if`
+#   (Condition on the unit) limits who is affected.
+# - `footprint: { from, rows }` (on a map object, decision 437): the sub-tiles it blocks, a tile's
+#   four by four, `rows` of `x` (blocked) and `.` (free) from the lowest y, its first tile `from`
+#   `[x, y]` tiles from its own. Made from the artist's collision shape by the engine's tool, never
+#   typed (bar a placeholder, marked so). No unit is sent onto a blocked sub-tile; until m5b a tile
+#   with one is crossed by nothing.
+# - `workplace: { workers, gathers, hauls, radius }` lets the player assign units to a building; they
+#   work it until reassigned. Unassigned units don't work.
+#     workers   how many: a number (any unit) or { id: count } where id is in the unit's chain
+#               ({ worker: 1, brute: 1 }). The building doesn't run until every place is filled.
+#     gathers   map object ids the workers harvest, within `radius` tiles of the building; they
+#               carry the harvest to camp storage. A building's own non-camp storage (a mine)
+#               is harvested the same way, without `gathers`.
+#     hauls     true: the workers pick up resources dropped on the map within `radius` (skeleton
+#               bones, ...) and carry them to camp storage. Edible food is never hauled.
+#   A building under construction is a workplace for builders; progress is their builder.rate
+#   summed. Any number of builders by default; `constructible.builders` caps it, and
+#   `constructible.requires.families` are builders it can't start without.
+# - `producer: { output: { points, requires: { resources } } }` makes `output` from `resources`
+#   taken from camp storage, at its workers' builder.rate summed. Needs a `workplace`.
+#   A resource output goes to camp storage (edible output is dropped instead, see `edible`).
+#   A map object output is placed on a free tile the player picks within the workplace
+#   `radius` (planting a crop); the player can queue as many tiles as they like.
+#   Workers' order: harvest what is ripe, then `use` resources on what they gather, then
+#   produce (plant).
+# - `use: { targets, points }` (on a resource) lets workers apply it to a host in `targets` (map
+#   object ids) that their workplace gathers: it takes one from camp storage, costs `points` of
+#   builder.rate work, then fires `used` on the resource (subject: the target). Once per target.
+#   With several outputs, the player picks the one the building makes (one at a time, per
+#   building); a new building starts on the first one listed.
+# - `restores: { needs: { need: per second }, users }` (on a building) refills needs while a unit
+#   uses it; `users` is how many at once. A unit whose need drops out of the top zone of its
+#   gauge leaves its work, walks to the nearest free building that restores it, and stays until
+#   the need is full (100). Hunger works the same way with food on the ground (see `edible`).
+#   It first finishes its current action (a carry, a work cycle). With several needs low, it
+#   takes the lowest first (tie: the order of its includes), then checks again when that one is
+#   full.
+#   A need a unit doesn't include doesn't exist for it: no decay, no zones, no requests
+#   (skeletons have no hunger, so they never eat, starve or ask to be fed).
+# - `drain: [{ stat, amount, every }]` takes `amount` from a stat with a current value every
+#   `every` (a Rate); usually granted by `while` (a starving unit loses health).
+# - Placeholder values are marked TODO.
+#
+# Text and assets
+# - What an entry shows is its `look`, checked against its section's `look_schema` (an entry may
+#   add fields with its own `look_schema`, never change one). Each schema field is a type:
+#   text, color, number (written in `look`), or texture, animation, sound, scene (assets: a path
+#   written in `look` belongs to the data and is locked in the engine; one not written is set by
+#   the artist in the engine). Every field is required for now.
+# - text: a string starting with `loc:` is a localization key, anything else is literal text
+#   (fine for drafts). color: "#RRGGBB". An asset path is relative to the assets root,
+#   Messy/Art, with `/` and no `..`.
+#
+# Shapes
+# - Map keyed by id when each key appears at most once; list when order matters or an entry can
+#   repeat (effects, modifiers, while); flow array `[a, b]` for a set of ids.
+# - Flow style `{ ... }` when an object fits on one line. Empty list `[]`, empty object `{}`.
+# - Definition fields, in this order, always written even when empty:
+#     family     look, traits
+#     faction    look, is, recruits, traits
+#     unit       look, is, unlock_when (if any), traits
+#     building   name, description, icon, faction (if any), unlock_when (if any), traits
+#                (`faction` is the owner, not inheritance: a building doesn't get its traits)
+#     map object look, traits
+#     category   name, description, icon, traits (if any)
+#     resource   name, description, icon, is, weight, rarity, traits (if any)
+#     request    name, description, is, from, tone, trigger, only_if, goal, deadline,
+#                competes_for, ends_if, forced, options, on_<event> (all optional but name and
+#                description)
+#
+# Shared shapes (one C# type each, reused everywhere)
+#   Amount      10  or  { min: 3, max: 6 }            a number, or random in range (inclusive)
+#   Duration    500ms, 30s, 5m                        converted to ticks
+#   Rate        { amount: 1, every: 10s }             `amount` once per `every`
+#   Stat        a named trait's stat, by the trait and its name (hunger.value, combatant.attack;
+#               decisions 276 and 304); a trait declared in C# declares none (decision 301)
+#   Modifier    { stat, flat } or { stat, percent }   + optional scope
+#   Condition   { has: happy }                        the subject has the trait: from its
+#                                                     chain, an include, or a zone it's in
+#               { min: satisfied, max: happy }        a range of one gauge's zones; each bound
+#                                                     optional
+#               { stat: hunger.value, below: 20 }     a stat's value as read against a bound:
+#               { stat: joy.value, at_least: 80 }     `below` excludes it, `at_least` includes
+#                                                     it; optional `margin` (decisions 202, 207)
+#               { recruited: orc }                    the faction is in the camp
+#               { is: factions.goblin }               it is in the subject's chain (its
+#                                                     unit type, faction or family)
+#               { held: true }                        the resource is in a slot
+#               { not: Condition }
+#               { any: [Condition, ...] }             true if any is
+#               + optional scope (whose traits or zones are read)
+#               An id also takes a list, true if any matches: { is: [factions.troll,
+#               factions.orc] }. `is` names an entry with its section (decision 206).
+#               A list of Conditions is true if all are: [{ is: families.brute }, { has: happy }].
+#               Lists, `any` and `not` nest.
+#   Effect      a one-key map, see Events and effects
+#   scope       self (default), type, faction, family, camp, or a template named with its
+#               section (factions.goblin, families.brute; decision 205). self, type, faction
+#               and family are the levels of the subject's own chain (its unit type, faction,
+#               family); a qualified id names one template. On a template or the camp, a stat
+#               change or a modifier acts where its stat lives: the template's own stat, else
+#               each of its units (decision 338); a zone reads the template's value, its own
+#               stat's or its average's (see Shared). camp is reserved until a camp exists.
+#
+# Design units vs sim units
+# - Values are written in design units and converted once, at load time, to integer sim units:
+#     a stat, two decimals (needs)      hundredths                  x 100
+#     Duration                          ticks                       x sim.ticks_per_second
+#     tiles, tiles per second           milli-tiles per tick        x 1000 / ticks_per_second
+#     counts, health, attack, points    same integer                x 1
+# - Numbers are parsed as decimal. A value that doesn't convert to a whole number of sim units is
+#   a load error, never rounded (0.33s at 20 ticks/s is rejected).
+# - Rates applied every tick are a plain number per second (mobile.speed, builder.rate,
+#   harvester.rate); a Rate (a stat's decay) is spread evenly over its `every`: `amount` in total,
+#   a little each tick, so values move continuously.
+#
+# Modifiers
+# - From the host, everything it inherits, `add: Modifier` effects and `while` grants. They stack as
+#     value = (base + sum of flat) * (100 + sum of percent) / 100
+#   Flats and percents are each summed first, so order never matters. The percent sum is clamped
+#   to >= -100; the division truncates toward zero (C# integer division).
+#
+# Stats and zones
+# - A named trait declares its stats under `stats:`, each with a name (decisions 277, 284 and
+#   304): `stats: { value: { start, min, max, decay, fixed } }`, a number with at most two
+#   decimals, from `min` (0 unless written) to `max` (no top unless written), starting at `start`,
+#   losing `decay`. Its bounds are fixed: modifiers move its limits within them, unless `fixed:
+#   false`. A unit holding the trait holds its stats; each is named by the trait and its name
+#   (`hunger.value`, `hunger.value.decay` for a modifier). A need has one stat, `value`.
+# - A stat's `zones` split it (decision 286), written in the stat. Each zone gives its lower
+#   bound, `from`, and runs to the next one, so a unit is always in exactly one zone; the first is
+#   the stat's minimum. A tune writes a stat's other fields: its zones are its definition's.
+# - `margin`, beside the zones, stops flickering: up a zone at the bound, back down only `margin`
+#   below it.
+# - Each zone is a trait, written in the zone beside its `from`: its `look` (by `traits`'
+#   look_schema) and its traits, as a named trait's (`include` too). A unit in the zone has the
+#   trait, and loses it on leaving: this is how needs move happiness (a starving unit gets -20
+#   while it starves). Request outcomes add on top. A zone's trait can't be included elsewhere,
+#   and holds only what a unit can gain in play (line traits, `modifiers` for now).
+# - Zone names and trait ids are unique together.
+#
+# Shared
+# - A type's own side, one for the type (decisions 271 and 327), is written in `shared:` beside
+#   `traits:`, or beside `types:` for every entry of the section (families and factions have one).
+# - `average: [ happiness.value ]` gives the type, and every template below it, the stat's
+#   average, its values as read (modifiers included), split by the stat's zones, so
+#   `has: furious, scope: faction` reads the faction's. By default each template directly below
+#   counts once (a faction averages its unit types, a family its factions); `{ stat: ..., by:
+#   units }` counts every unit once (decisions 310 and 313 to 315). An average is read, never
+#   written (decision 312). Only a stat with zones yet (decision 330).
+#
+# Events and effects
+# - `on_<event>:` is a list of effects, run once, in order, when the event happens. It sits next
+#   to the traits (or the request's fields); any key starting with `on_` is an event, never a trait.
+#   A hook in `traits` fires on each unit holding it, one in `shared` once on the type (decision
+#   271); every trait a subject holds fires its own, a family's, a faction's and a unit's adding up
+#   (decision 270).
+#   Events: enter_<zone> and exit_<zone> for each zone, Loum's: whenever the subject is now in
+#   the zone and wasn't, or no longer is, its first zone and a zone lost included (decision 339).
+#   In `shared` they're the type's: its average's zone, or its own stat's. The game's: die, shit
+#   (see `digests`), eaten, used (see `use`), empty (a storage ran out), harvested (on a resource,
+#   once per unit taken; subject: the host it was taken from), each declared with the system
+#   raising it (decision 342), reported as not implemented until then.
+#   Requests: success, fail, decline, ignore. Director: ignore.
+#   Elsewhere (a trigger) an event is named without `on_`: { event: enter_hungry }.
+# - Effects apply to the subject (what the event happened to, the eater, the request's issuer, or
+#   in `shared` the type), or to `scope`. Any effect also takes `chance` (%): it only happens that
+#   often. A range `{ min, max }` and a chance are drawn per effect, subject and tick (decision 340).
+#     add: { stat | resource | relation, amount: Amount }   one-shot change of the current
+#                                    value, kept within its limits; it then moves on its own
+#                                    (decay, ...). On a type it changes the stat where it lives:
+#                                    the type's own, else each unit below once (decision 338); an
+#                                    average is never written. Resources go to or from
+#                                    camp storage; relation: a faction id or `chosen` (the issuer
+#                                    of the option picked instead)
+#     add: Modifier                  { stat, flat } or { stat, percent }: a permanent modifier,
+#                                    stacked like any other. Works on every stat. Each add is one
+#                                    more, never capped (decisions 253 and 355): a named trait with
+#                                    `stacks: N` is the capped form. At a type (its `scope`), the
+#                                    type's own: every unit below holds it.
+#     add: { traits: [ids] }         gives named traits, held until an effect removes them, whatever
+#                                    else gives them (decision 348). At a type (in `shared`, or a
+#                                    type's `scope`), the type's own: every unit below holds them.
+#                                    Each add is one more stack: the trait's modifiers count once
+#                                    for every source but effects, then once per stack, up to the
+#                                    trait's `stacks: N`, its types' stacks included (decisions 264,
+#                                    351 and 353).
+#     remove: { traits: [ids] }      takes back what effects gave; at a type, what its `shared`
+#                                    includes too (decision 346); never a unit's data nor a
+#                                    `while`'s grant (decision 250). Both count once the tick's hooks
+#                                    have run: none of that tick hears them (decision 347).
+#     drop: { resource | map_object, amount: Amount }   puts it on the map at the subject's
+#                                    position. A dropped resource has to be carried to storage.
+#                                    `amount` defaults to 1.
+#     kill / leave: { unit | building, count, pick }     an id or any; pick: random
+#                                    (default) or weakest. With no unit or building: the subject
+#                                    (on a faction event, `leave: {}` makes the faction leave).
+#     unlock: { units, buildings, factions }   id lists; unlocking a faction recruits it
+#     offer: { request, after }      proposes a request, optionally after a Duration
+#     game_over: {}
+# - Never a bare `on:` key: YAML 1.1 parsers read it as the boolean true.
+#
+# While
+# - `while:` is a list of `{ when: Condition, grants }`. `grants` is a traits map added when the
+#   condition becomes true and removed when it becomes false, or a list of them; each holds an
+#   optional `scope`, who gets it (self by default; decision 212): `grants: [ { scope: faction,
+#   modifiers: [...] }, { include: [busy] } ]`. A block may say `stacks: 5`: with several holders
+#   feeding one receiver, it applies once per holder up to that many, else once (decision 211).
+# - An item in a slot is `while: [{ when: { held: true }, grants }]`; its subject is the
+#   holder.
+#
+# Unlocking
+# - A unit or building with `unlock_when` can't be built until the condition has been true once;
+#   it then stays available until the end of the current game. Every new game starts locked
+#   again (not meta-progression). The `unlock` effect does the same from an event or a request.
+#
+# Requests
+# - The director shows 2-3 requests at once; the player must pick one and the others are declined.
+#   The game never pauses: if `decision_time` runs out, every option is declined and `ignore`
+#   fires too. Offers stack. Accepted requests are unlimited; abandoning one counts as `fail`.
+# - A request says who can issue it with `from`; issuers don't list their requests.
+#   Issuer: with an event trigger, the event's subject (a hungry unit), limited to `from` if set;
+#   otherwise what `from` names (the camp, the world, or the faction or family in `is`).
+#   No `from` and no trigger: only reached through `options` or an `offer` effect.
+# - Fields:
+#     is             a template (see Hosts and traits)
+#     from           camp, world or { is: id or list } (ids with their section: factions.goblin)
+#     tone           bonus or malus. TODO: how the director and the UI use it
+#     trigger        { event: enter_hungry } or { every: 5m, chance: 30 } (chance in %)
+#     only_if        Condition: only offered while true
+#     goal           { deliver: { resource or category: Amount } }, { build: { building: count } }
+#                    or { reach: Condition }. No goal: done the moment it is picked.
+#                    `deliver` is met as soon as camp storage holds the amount (stock already
+#                    there counts, so a stocked camp completes it the moment it is picked);
+#                    it is then taken out. For edible food, what lies on the ground in the
+#                    camp counts instead.
+#                    `reach` on an event-triggered request reads the issuer (the hungry unit).
+#     deadline       Duration, once picked
+#     competes_for   tags; the director prefers to offer competing requests together
+#     ends_if        Condition: closes quietly when true
+#     forced         true: unavoidable, shown alone, `success` fires at once
+#     options        request ids: a dilemma, always offered together
+#     on_<event>     on_success, on_fail, on_decline, on_ignore

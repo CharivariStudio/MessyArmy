@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The game's tests: GD.yaml, checksum, golden saves, lockstep. -->
+  <!-- The game's tests: the game data, checksum, golden saves, lockstep. -->
 
   <PropertyGroup>
     <RootNamespace>Messy.Tests</RootNamespace>

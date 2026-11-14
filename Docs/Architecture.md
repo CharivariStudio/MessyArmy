@@ -6908,6 +6908,31 @@ back into C# everywhere.
   limit has its temporary file deleted, so none is left in `Generated/`. Chosen over catching Play before Godot
   saves (it leans on editor internals that change between versions) and over accepting the race (now and then a
   Play would run with the previous footprint), and, for the menu tool, over the same 5 s as a save.
+- **The map's grid is a table Loum saves, read before the systems are set up** (decided 2026-11-14, decision 449;
+  it carries out decision 438, from #142's worker). A game system declares a typed saved table: one terrain key per
+  tile, and one `{position in milli-tiles, map object key}` per placed object (decision 444). Loum writes it in the
+  save and reads it before the game's systems are set up, so the Mosaic is built once, from the saved grid, never
+  from the generator first (about 4.5 s on 2048² if built twice). A table gets what saved components already have:
+  matching by name, entries gone from the data, `save dump`, the checksum. The same door lets a game system refuse a
+  load with its reason, which #142 had left for later, and it keeps decision 394's rule that the save is Loum's, for
+  any game. A 2048² grid is about 4 MB before compression (an estimate). A save loaded after the footprints' shapes
+  or `sub_tiles` changed is a data change: a strict load refuses it as other data, and a tolerant or `--dev` load
+  rebuilds the masks from the new shapes and moves units off newly blocked sub-tiles (decision 442). When the map's
+  route tables then differ from the saved hash, the load says so in an informational note, never a refusal. In a
+  `--dev` load, a saved terrain gone from the data becomes the first terrain listed in `terrains:`, and a placed
+  object whose key is gone is dropped, with a warning naming the key and the count. A tolerant load refuses both,
+  as it does a gone template. Chosen over a game system writing its own block through a door in the save (each game
+  redoing matching, dump and checksum) and over entities, one per tile row or storage tile and one per object
+  (entities come after setup, so the map would be built twice, and about 16,000 more on 2048²).
+- **An edit of the map drops every route asked before it and asks it again on the edited map** (decided
+  2026-11-14, decision 450; it amends decision 432's in-flight rule, from #142's worker). Decision 432 let a search
+  asked before an edit finish on the old map. A save taken in the 2 ticks before its answer was due then loaded to a
+  different run, since the loaded run asks on the edited map. Now an edit drops every route asked before it and
+  not yet answered, and asks each again on the edited map, due on the same tick as before, so a loaded run and one
+  that never stopped go on the same. It also stops a walker taking a route searched on the old map into a new
+  wall. The searches stay sequenced with the edit (decision 415), so no answer depends on thread timing. Chosen over
+  saving those in-flight answers (a new saved component), re-asking them at load on the pre-edit map (the old grid
+  saved too), and accepting that the two runs part within 2 ticks of an edit.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

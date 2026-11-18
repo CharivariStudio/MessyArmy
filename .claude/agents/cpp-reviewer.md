@@ -1,6 +1,6 @@
 ---
 name: cpp-reviewer
-description: Strict reviewer for the C++ of loum_native (Loum/Native). Use after any change under Loum/Native, or when asked to review native code. It reports violations of Loum/Native/CppRules.md and does not edit files.
+description: Strict reviewer for the C++ of loum_native (Loum/Native). Use after any change to the C++ under Loum/Native (sources, headers, CMake files), not its MSBuild files alone, or when asked to review native code. It reports violations of Loum/Native/CppRules.md and does not edit files.
 tools: Read, Grep, Glob, Bash
 ---
 

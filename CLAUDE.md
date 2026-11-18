@@ -90,9 +90,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   the native library in this folder`), and a truncated Ninja deps log is deleted and rebuilt once (#182). What C# can't reach is tested in
   `Loum/Native/tests` (`loum_native_tests`, decision 128), which `dotnet test` runs. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
-  (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`
-  agent and fix what it reports before calling the change done, and on Linux the tests under
-  AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs` (CI runs it).
+  (CI checks it with `-- --check`). After any change to its C++ (sources, headers, CMake files),
+  run the `cpp-reviewer` agent and fix what it reports before calling the change done, and on Linux
+  the tests under AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs`
+  (CI runs it). A change to its MSBuild files alone (`Native.targets`, `Native.props`) is C#'s
+  side: the `csharp-reviewer` reviews it.
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used).
@@ -281,6 +283,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
     shows what the build's clang-tidy would refuse, includes too.
   Change these in the GUI: CLion rewrites `.idea` files edited behind its back.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
+- Rider's inspections follow `.editorconfig` (#177): its own where they'd contradict our rules are off there. Rider
+  can miss a change git makes to that file (a pull, a branch switch) and keep the old one: if the false errors come
+  back, touch or save `.editorconfig` (`touch .editorconfig`), or File > Reload All from Disk, and Rider re-reads it.
 
 ## Layout and architecture
 

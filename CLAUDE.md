@@ -85,7 +85,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   system and worker's share is a zone, Flecs' own steps inside them, every native allocation in
   Tracy's memory view; game code times its parts with `using (Profile.Zone()) { ... }`
   (CSharpRules X7). Tracy collects only while its viewer is connected, on localhost only.
-- Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. What C# can't reach is tested in
+- Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. Builds in one checkout share
+  `artifacts/native/<preset>`: the native step locks it, so a second build waits (`another build is building
+  the native library in this folder`), and a truncated Ninja deps log is deleted and rebuilt once (#182). What C# can't reach is tested in
   `Loum/Native/tests` (`loum_native_tests`, decision 128), which `dotnet test` runs. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
   (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`

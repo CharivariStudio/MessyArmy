@@ -42,6 +42,14 @@
     <Compile Include="../Notices/Notices.cs" Link="Notices/Notices.cs" />
   </ItemGroup>
 
+  <!-- The native build's lock (an MSBuild step, #182), compiled here without its tasks. -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);LOUM_NATIVE_BUILD_TESTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../NativeBuild/NativeBuild.cs" Link="NativeBuild/NativeBuild.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
     <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->

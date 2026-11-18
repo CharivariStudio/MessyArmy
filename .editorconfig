@@ -132,8 +132,8 @@ dotnet_diagnostic.CA1001.severity = none
 # Compiled twice: by MSBuild's inline task, which has no implicit usings and an older API (no
 # StringComparison or IFormatProvider overloads), and by Loum.Generators.Tests. Its usings and
 # calls are the task's; it formats strings and invariant numbers only. The notices' check (#57)
-# likewise.
-[{Loum/Tools/HeaderConstants/HeaderConstants.cs,Loum/Tools/Notices/Notices.cs}]
+# and the native build's lock (#182) likewise.
+[{Loum/Tools/HeaderConstants/HeaderConstants.cs,Loum/Tools/Notices/Notices.cs,Loum/Tools/NativeBuild/NativeBuild.cs}]
 dotnet_diagnostic.IDE0005.severity = none
 dotnet_diagnostic.CA1305.severity = none
 dotnet_diagnostic.CA1307.severity = none

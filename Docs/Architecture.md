@@ -7487,6 +7487,16 @@ back into C# everywhere.
   POPCNT, SSE3 to SSE4.2), which Windows 11 already requires, with x86-64-v3 (AVX2) only for its ready-to-run code,
   older CPUs jitting that code at start; on Arm64, as Microsoft's compatibility page states it, the build that moves
   recording it here. The sim's checksums must be byte-identical to .NET 10's (integers only), a difference a bug.
+- **CI skips documentation-only pushes and runs as parallel jobs, a fast gate first** (decided 2026-11-19, decision 473;
+  #179 and #180). A push or PR that changes only `Docs/**` or Markdown runs no build, except where a build reads the
+  file (`THIRD_PARTY_NOTICES.md`, the data, any Markdown the bake, a generator or a test reads), with a small job reporting
+  success under the gate's name if master requires it; the weekly fresh run and a run by hand still run everything. The
+  Linux job, 24 minutes in sequence (measured on PR #185: build and Debug tests about 2.5, Release and Profile 4.3,
+  native debug 6.5, sanitizers 2.5, coverage 8.1), becomes jobs that share only the checkout: `fast` (setup, formatting,
+  Debug build, tests and checksums: the gate a reviewer reads), `release`, `native-debug`, `sanitize` and `coverage`,
+  two at a time on this machine (the two-heavy-builders rule), every job green before a merge as today, a new push
+  cancelling all of an older run's jobs. Windows leaves PR runs until its VM is back (ignored since 2026-11-14), staying
+  on master pushes and the weekly fresh run. Coverage stays on every PR, its floors gating.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

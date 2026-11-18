@@ -7117,6 +7117,43 @@ back into C# everywhere.
   time (whole route +0.1 to +1.8 %, routes inside woods about 1 % cheaper); hugging at 0.5× would need turns split
   round the shape or a taut string, neither measured. It is to be revisited by eye once m5b runs in the Godot view,
   the slide being the first thing to switch on if units pass trees too wide.
+- **A search's places are 32 bits, the box stays 64 tiles, and the states are sized to the map's leaves** (decided
+  2026-11-18, decision 456; #132's Q1, it settles decision 447's note). At `sub_tiles` 5 a storage tile full of trees
+  holds 102,400 leaves and a box about 416,000, over the 16 bits a place had. A place in a storage tile or a box is now
+  32 bits; the box stays 64 tiles each way, as decision 447 measured it. A search state's leaf arrays are sized at
+  `loum_mosaic_new` to the most leaves any storage tile or any box of this map holds, counted over its sub-tiled tiles,
+  and refitted after an edit as the node arrays already are, so a search still allocates nothing (decision 415). On a
+  map with about 6 % of its tiles sub-tiled at 5, a state grows from about 0.8 to about 2 MB; a map thick with trees
+  pays what it needs, up to about 17 MB a state. Chosen over a box counted in leaves (no longer a square in tiles,
+  which decision 447's contract relies on) and over a smaller box (short routes 2 to 14 % over the cheapest at 16
+  tiles, #141).
+- **The kernel takes the map objects' shapes by kind and builds its own lists** (decided 2026-11-18, decision 457;
+  #132's Q2, it carries out decision 454). `loum_mosaic_new` takes the map-object kinds, each kind's rings as vertex
+  counts then vertices in half milli-tiles (as `Shapes.Covering` holds them), the placed objects (x and y in
+  milli-tiles and a kind's index), and a radius per kind of movement, 0 until units have one (decision 429's hook).
+  It builds the per-tile lists and the leaves' marks itself. `loum_mosaic_edit` takes its rectangle's masks and the
+  objects whose position lies in it, which replace those there; the caller's rectangle covers every tile whose mask
+  changes. Chosen over lists built in C# (two places to keep right through an edit).
+- **A step between leaves of two sizes is priced by octile length, each leaf's share at its cost** (decided
+  2026-11-18, decision 458; #132's Q3, it settles decision 431's note in integers). The centre-to-centre segment is
+  split by the leaves' shared edge, each part priced at its leaf's cost, the length octile (1,000 a tile straight,
+  707 × 2 a tile's diagonal), a sub-tile's price rounded up and the heuristic rounded down, so it stays consistent.
+  Plain tiles keep today's prices, routes and tables' hash exactly; an oblique step costs at most 8 % over its
+  straight line. Chosen over the Euclidean length the lab priced with (cheaper oblique steps make the octile heuristic
+  and the box's proof no longer lower bounds, so every map's heuristic and its routes at ties would change). The lab's
+  numbers for decisions 453 and 454 were measured under Euclidean prices; #135 m5e measures them under these.
+- **The walker asks the kernel whether a line is clear** (decided 2026-11-18, decision 459; #132's Q4, it carries
+  out decision 454's walker test). A new call, `loum_mosaic_clear(mosaic, kind, from, to, &clear)`, walks the leaves
+  between two milli-tile points and runs the exact shape test on the kernel's own lists; `Movement.Straight` asks it
+  under the Mosaic, and C# keeps summing the effort from the terrain's costs (an open sub-tile costs its tile's
+  terrain). Under `--search jpsw` `Straight` is unchanged. Chosen over a C# copy of the leaf walk and the 64-bit test
+  (a second exact test to keep equal).
+- **Under the Mosaic a point is closed only where its sub-tile is blocked** (decided 2026-11-18, decision 460;
+  #132's Q5, it amends decisions 440 and 442 for the Mosaic). Walking, stopping, orders (decision 440's move off a
+  closed point), an edit's and a load's repair (decision 442) all judge a point by its sub-tile under the Mosaic: a
+  unit may stand on a masked tile's open sub-tile. Under `--search jpsw` a masked tile stays closed whole, as
+  decision 433 froze it. Chosen over units crossing open sub-tiles but never stopping there (one rule for walking and
+  another for standing, and the point of m5b only half had).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

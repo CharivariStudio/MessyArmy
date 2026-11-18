@@ -7446,6 +7446,23 @@ back into C# everywhere.
   16-bit offsets from `Next` (64 bytes, fiddlier) and over each cut point asked of the routes as a waypoint (units
   pausing at every point, extra searches, the cut not the one planned); and the settings over a section of their own
   or a unit type's `mobile:`.
+- **A walk wraps each turn round the obstacle corner it bends at, on an arc of the kind's radius** (decided
+  2026-11-18, decision 470; #186, it revisits decision 455). On plain ground a turn is a leaf's centre and the pull only
+  drops turns, so round a blocked or dearer tile a route bent at the centres of the tiles beside it, half a tile off,
+  and round a block it went out to the corner tiles and back. Now, for the next turn between the walker and the turn
+  after it, the obstacle corners inside that triangle (the corners of tiles and sub-tiles the kind can't cross or crosses
+  dearer than where it walks, and the vertices of map objects' shapes, a trunk wrapped on its polygon) give the taut chain
+  round them; each corner is rounded on an arc of the kind's radius centred on it, met and left at tangents, 1 to 3 cut
+  points by angle, rounded away from the corner, and at radius 0 the bend stands 1 milli-tile off it, sharp in the sim
+  (the view's curve, #187, smooths it). The corners come from a struct the game supplies beside `ILineCost`, in
+  `Loum.Core`, allocating nothing, Messy's reading its terrain costs, masks and placed shapes, so both searches and any
+  game get it. A wrap is kept only when every new segment passes the exact line test and the effort is no more than the
+  turn's today (decision 420's rule), else the turn is cut as decision 468 does; its first tangent point becomes `Next`
+  and its arc points the cut (decision 469, no new field), a second corner reached as the walk's following turn through
+  the way on asked ahead; the pull then runs again. Its cost on the routes benchmark is to stay within +5 % of the walk's
+  time, else the plan comes back with the profile. Routes, arrival times and checksums change once. Chosen over a native
+  call for the corners (the Mosaic only, more ABI), the lab's slide along the bisector (no corner to centre an arc on),
+  only impassable corners (the user's map bent round dirt as much as water), and a minimum arc at radius 0.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

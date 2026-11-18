@@ -7192,6 +7192,20 @@ back into C# everywhere.
   sub-tile's, so the case can't arise and Messy's rows and checksums are unchanged. Chosen over a list of cut tiles
   through the API and the ABI (a second record of what the shapes already say, to keep in step through edits) and over
   a spare mask bit (none at 8, which decision 445 allows).
+- **A sub-tile is blocked when a shape covers its floored centre, in C# as in the kernel** (decided 2026-11-18,
+  decision 466; PR #169's re-review, it amends decision 445's mask rule after decision 461). The kernel closes a leaf
+  by its centre floored to the milli-tile (461), and the masks blocked a sub-tile by its exact centre; at `sub_tiles`
+  8 (a centre 62.5 milli-tiles into a sub-tile) a shape's edge can pass between the two, so C# took a sub-tile as open
+  that the kernel had closed: an order there was refused, and an edit's or a load's move could set a unit on it for
+  good. `Footprints.Of` now tests each sub-tile's floored centre, as the kernel does. At 2, 4 and 5 the centres are
+  whole milli-tiles, so the masks, Messy's rows and its checksums are unchanged. Closing cells by a kind's radius in
+  C# comes with units that have one. Chosen over C#'s moves asking the kernel about each cell's centre.
+- **A tolerant load moves a walk's goal to the nearest reachable place whatever made it unreachable** (decided
+  2026-11-18, decision 467; PR #169's re-review, it widens decision 464). Decision 464 moved goals and units when the
+  shapes changed; as built, a tolerant or `--dev` load moves any walk's goal no route now reaches, a shape's or a terrain
+  edit's, under the Mosaic and under JPSW alike, as decision 440 moves an order onto a closed point. Before, such a
+  walker found no route and stood. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
+  left standing where an order sent the same way would be moved).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

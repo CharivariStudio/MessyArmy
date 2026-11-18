@@ -7154,6 +7154,21 @@ back into C# everywhere.
   unit may stand on a masked tile's open sub-tile. Under `--search jpsw` a masked tile stays closed whole, as
   decision 433 froze it. Chosen over units crossing open sub-tiles but never stopping there (one rule for walking and
   another for standing, and the point of m5b only half had).
+- **Steps and turns are tested at the points the walker stands on** (decided 2026-11-18, decision 461; PR #169's
+  review, it amends decision 454's step test). A leaf's centre is not always a whole milli-tile (62.5 into a sub-tile
+  at `sub_tiles` 8), and the walker stands on turns floored to milli-tiles, so a step tested between exact centres
+  could be refused by `loum_mosaic_clear` on its floored ends, and a unit re-asked the same leg forever. A step's
+  shape test now uses the same floored centres the kernel hands out as turns, so whatever the kernel lets a route
+  take, the walker's line test passes. Chosen over dropping 8 from the values decision 445 allows.
+- **A tile is masked whole when a shape covers its centre, and masks are grown by each kind's radius** (decided
+  2026-11-18, decision 462; PR #169's review, it amends decisions 437 and 445 and carries out decision 429's radius).
+  At an even `sub_tiles` no sub-tile's centre is the tile's centre, so a small shape could cover the tile's centre,
+  leave the tile unmasked, and make its whole leaf an island (every step from it starting inside the shape): units
+  spawned there stranded and every order onto it was refused. Now a tile whose own centre a shape covers is
+  masked, cut into its sub-tiles as any masked tile. And a leaf, a whole tile or a sub-tile, is blocked for a kind
+  when its centre is within that kind's radius of a shape (the shapes grown by the radius before they're masked,
+  as decision 429 has it), so no open leaf's centre lies inside a grown shape at any radius. With every radius 0
+  and `sub_tiles` 5, Messy's masks are unchanged.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

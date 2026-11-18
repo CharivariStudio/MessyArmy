@@ -88,9 +88,11 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
 - Native C++ (`Loum/Native`): follow `Loum/Native/CppRules.md`. What C# can't reach is tested in
   `Loum/Native/tests` (`loum_native_tests`, decision 128), which `dotnet test` runs. `dotnet build` runs clang-tidy on
   it (a finding fails the build); format with `dotnet run --file Loum/Tools/Format/Format.cs`
-  (CI checks it with `-- --check`). After any change under `Loum/Native`, run the `cpp-reviewer`
-  agent and fix what it reports before calling the change done, and on Linux the tests under
-  AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs` (CI runs it).
+  (CI checks it with `-- --check`). After any change to its C++ (sources, headers, CMake files),
+  run the `cpp-reviewer` agent and fix what it reports before calling the change done, and on Linux
+  the tests under AddressSanitizer and UBSan: `dotnet run --file Loum/Tools/Sanitize/Sanitize.cs`
+  (CI runs it). A change to its MSBuild files alone (`Native.targets`, `Native.props`) is C#'s
+  side: the `csharp-reviewer` reviews it.
 - Build: `dotnet build Legacy/Messy.sln` (net10.0, nullable enabled).
 - Check the game data: `dotnet run --project Messy/Cli -- check Messy/Data` (the new loader: every
   error and warning with its place, then what has no code yet, grouped, with every place it's used).

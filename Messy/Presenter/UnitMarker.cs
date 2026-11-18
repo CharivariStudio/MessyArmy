@@ -7,7 +7,8 @@ namespace Messy.Presenter;
 /// One unit on the map (#116), placed by <see cref="UnitsView"/> at its foot, the point it stands on, by which Godot's
 /// Y-sort orders it: a disc of its faction's colour centred there, the shape a click picks it by, a small marker
 /// pointing the way it faces, and a ring while it's selected. A sprite takes its place later, its <see cref="Facing"/>
-/// choosing its frame. Redrawn only when what it shows changes, never as it moves.
+/// choosing its frame and its <see cref="Stride"/> stepping its walk cycle. Redrawn only when what it shows changes,
+/// never as it moves.
 /// </summary>
 public sealed partial class UnitMarker : Node2D
 {
@@ -33,7 +34,10 @@ public sealed partial class UnitMarker : Node2D
         }
     }
 
-    /// <summary>The way it faces on screen: its last move's, south (toward the viewer) before its first.</summary>
+    /// <summary>
+    /// The way it faces on screen, the nearest of eight to its drawn heading (#171), which turns toward the way it walks:
+    /// south (toward the viewer) before its first move.
+    /// </summary>
     public ScreenDirection Facing
     {
         get => _facing;
@@ -45,6 +49,12 @@ public sealed partial class UnitMarker : Node2D
             QueueRedraw();
         }
     }
+
+    /// <summary>
+    /// How far it was drawn this frame, in the map's pixels (#171): for a walk cycle when its art comes, read by nothing
+    /// yet.
+    /// </summary>
+    public float Stride { get; internal set; }
 
     /// <summary>Whether <paramref name="point"/>, in its parent's space, is on its disc.</summary>
     public bool Holds(Vector2 point) => Position.DistanceTo(point) <= Radius;

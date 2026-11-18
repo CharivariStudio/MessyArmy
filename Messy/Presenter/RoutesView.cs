@@ -138,7 +138,7 @@ public sealed partial class RoutesView : Node2D
         var route = _routes[slot];
         Drawn = (Drawn.Routes + 1, Drawn.Waypoints + route.Count);
         var projection = _units!.Projection; // !: as above
-        var from = _units.At(slot, _host.Alpha);
+        var from = _units.At(slot);
         var smooth = width > 0; // Godot antialiases no hairline
         foreach (var waypoint in route)
         {

@@ -8,7 +8,8 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// Messy's units (#104, #116): each a <see cref="UnitMarker"/> of its faction's look colour, at its position
-/// interpolated in the sim's space between the last two ticks, then projected; ordered by screen depth by Godot's
+/// interpolated in the sim's space between two ticks, then projected; eased as it sets off and as it stops, and
+/// turning toward the way it walks at a bounded rate (#171, <see cref="DrawnMotion"/>); ordered by screen depth by Godot's
 /// Y-sort, so a unit lower on screen is drawn over one above it. Left click selects the unit whose drawn disc is under
 /// the pointer, the one in front where two overlap; right click sends the selected one to the point under the pointer
 /// (<see cref="MoveUnit"/>, through the session's envelope), the projection's inverse giving its milli-tiles at any
@@ -17,11 +18,26 @@ namespace Messy.Presenter;
 public sealed partial class UnitsView : Node2D
 {
     private const float Radius = 0.35f; // a unit's disc, in tile heights
+
+    private const int Track = DrawnTrack.Length;
+
+    /// <summary>
+    /// The longest ease, in ticks: past it, a unit setting off after a stand of two ticks and stopping a tick or two
+    /// later, still the ease behind the sim, has no room left to ease out, and stops hard.
+    /// </summary>
+    public const float MostEase = 3;
+
     private MessySimHost? _host;
     private Isometric? _projection;
     private Color?[] _colors = []; // by template: its faction's look color, none for a template with no colored faction
     private UnitMarker?[] _markers = []; // by slot, in slot order in the tree: none for a slot not checked yet
     private int _checked; // the slots below it have a marker
+    private DrawnUnit[] _drawn = []; // by slot: where its marker is drawn along its track, and its heading
+    private Position[] _tracks = []; // by slot, a DrawnTrack ring each
+    private long[] _recorded = []; // by slot: the last tick its track holds
+    private long _tick; // the ticks this view has seen run, the last one's position at (_tick mod Track)
+    private SimTime _seen; // the snapshot's moment at the last tick seen
+    private double _now; // the moment drawn: _tick − 1 + alpha, in ticks
 
     /// <summary>The host whose snapshot it draws.</summary>
     [Export]
@@ -30,6 +46,17 @@ public sealed partial class UnitsView : Node2D
     /// <summary>The map view, whose projection places the units.</summary>
     [Export]
     public NodePath Map { get; set; } = new("../Map");
+
+    /// <summary>How fast a unit's drawn heading turns toward the way it walks, in degrees a second (#171).</summary>
+    [Export(PropertyHint.Range, "0,1440,15")]
+    public float TurnRate { get; set; } = 540;
+
+    /// <summary>
+    /// How long a unit's drawn pace takes to ease in as it sets off, and out as it stops, in the sim's ticks (#171); 0
+    /// draws it at the sim's pace throughout, as the sim interpolates. At most <see cref="MostEase"/>.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,3,0.25")]
+    public float Ease { get; set; } = 2;
 
     /// <summary>The selected unit's slot, or -1.</summary>
     public int Selected { get; private set; } = -1;
@@ -53,6 +80,9 @@ public sealed partial class UnitsView : Node2D
             return; // its sim or its tile set failed, and says so
         _projection = map.Projection;
         _colors = FactionColors(_host.Session.Looks);
+        _seen = _host.Session.Snapshot.Time;
+        _tick = Track; // so a track's first ticks are never before 0
+        _now = _tick - 1 + (double)_host.Alpha;
         Check();
     }
 
@@ -76,7 +106,14 @@ public sealed partial class UnitsView : Node2D
     {
         var snapshot = _host!.Session.Snapshot; // !: called once ready
         if (_markers.Length < snapshot.Count)
-            Array.Resize(ref _markers, Math.Max(snapshot.Count, _markers.Length * 2));
+        {
+            var length = Math.Max(snapshot.Count, _markers.Length * 2);
+            Array.Resize(ref _markers, length);
+            Array.Resize(ref _drawn, length);
+            Array.Resize(ref _recorded, length);
+            Array.Resize(ref _tracks, length * Track);
+        }
+        Span<Position> track = stackalloc Position[Track];
         for (; _checked < snapshot.Count; _checked++)
         {
             if (!snapshot.Templates.Has(_checked))
@@ -90,10 +127,55 @@ public sealed partial class UnitsView : Node2D
                 GetTree().Quit(1);
                 return;
             }
-            var marker = new UnitMarker { Color = color, Radius = Radius * Projection.TileHeight };
+            var marker = new UnitMarker
+            {
+                Color = color,
+                Radius = Radius * Projection.TileHeight,
+                Visible = false, // until placed
+            };
             AddChild(marker);
             _markers[_checked] = marker;
-            Place(_checked, _host.Alpha);
+            // Its track standing where it's first placed, so it's drawn there and sets off from there; one not placed
+            // yet starts its track once it is (Record).
+            if (Placed(_checked))
+            {
+                _tracks.AsSpan(_checked * Track, Track).Fill(_host.Positions.Current(_checked));
+                _recorded[_checked] = _tick;
+            }
+            _drawn[_checked] = DrawnUnit.Standing(_now, DrawnMotion.South);
+            Place(_checked, track, 0, 0);
+        }
+    }
+
+    // Whether the unit in `slot` stands on the map: it has a position, and not the one of a unit not placed yet.
+    private bool Placed(int slot) =>
+        _host!.Positions.Has(slot) && _host.Positions.Current(slot) != Messy.Game.Position.Nowhere; // !: called once ready
+
+    // Each unit's positions at the ticks run since the last frame, into its track (DrawnTrack.Record).
+    private void Record()
+    {
+        var session = _host!.Session; // !: called once ready
+        var time = session.Snapshot.Time;
+        if (time == _seen)
+            return;
+        var ran = Math.Max(1, (long)Math.Round((time.Elapsed - _seen.Elapsed) / session.TickLength));
+        var held = _tick; // the last tick the tracks hold
+        _seen = time;
+        _tick += ran;
+        var positions = _host.Positions;
+        for (var slot = 0; slot < _checked; slot++)
+        {
+            if (!positions.Has(slot))
+                continue;
+            _ = DrawnTrack.Record(
+                _tracks.AsSpan(slot * Track, Track),
+                ref _drawn[slot],
+                ref _recorded[slot],
+                held,
+                _tick,
+                positions.Previous(slot),
+                positions.Current(slot)
+            );
         }
     }
 
@@ -102,41 +184,48 @@ public sealed partial class UnitsView : Node2D
     {
         if (!Shown)
             return;
+        Record();
+        var now = _tick - 1 + (double)_host.Alpha;
+        var frame = Math.Max(now - _now, 0);
+        _now = now;
         Check();
-        var alpha = _host.Alpha;
+        Span<Position> track = stackalloc Position[Track];
         for (var slot = 0; slot < _checked; slot++)
-            Place(slot, alpha);
+            Place(slot, track, frame, delta);
     }
 
-    // The unit's marker where the unit is drawn this frame, facing its last move, ringed if selected; hidden once the
-    // unit is gone.
-    private void Place(int slot, float alpha)
+    // The unit's marker where the unit is drawn this frame, `frame` ticks on, its heading turned for `seconds`,
+    // ringed if selected; hidden once the unit is gone. Its track is copied in order, oldest first, into `track`.
+    private void Place(int slot, Span<Position> track, double frame, double seconds)
     {
         if (_markers[slot] is not { } marker)
             return;
-        var positions = _host!.Positions; // !: called once ready
-        marker.Visible = positions.Has(slot) && _host.Session.Snapshot.Templates.Has(slot);
+        var shown = marker.Visible;
+        marker.Visible = Placed(slot) && _host!.Session.Snapshot.Templates.Has(slot); // !: called once ready
         if (!marker.Visible)
             return;
-        marker.Position = At(slot, alpha);
-        var (previous, current) = (positions.Previous(slot), positions.Current(slot));
-        if (previous != current) // standing, it keeps its facing
-            marker.Facing = Isometric.Facing((long)current.X - previous.X, (long)current.Y - previous.Y);
+        var first = _tick - Track + 1; // the tick of track[0]
+        DrawnTrack.Order(_tracks.AsSpan(slot * Track, Track), _tick, track);
+        ref var drawn = ref _drawn[slot];
+        var unit = drawn with { Time = drawn.Time - first, Stop = drawn.Stop - first };
+        DrawnMotion.Advance(ref unit, track, _now - first, frame, Math.Clamp(Ease, 0, MostEase));
+        if (frame > 0 && DrawnMotion.Travel(track, unit.Time) is { } travel) // standing or paused, it keeps its heading
+            unit.Heading = DrawnMotion.Turn(unit.Heading, travel, Mathf.DegToRad(TurnRate) * seconds);
+        drawn = unit with { Time = unit.Time + first, Stop = unit.Stop + first };
+        var (x, y) = DrawnMotion.At(track, unit.Time);
+        var position = Projection.TilesToScreen(x, y).ToVector2();
+        marker.Stride = shown ? position.DistanceTo(marker.Position) : 0; // none on (re)appearing
+        marker.Position = position;
+        marker.Facing = DrawnMotion.Facing(drawn.Heading);
         marker.Selected = slot == Selected;
     }
 
-    /// <summary>
-    /// The unit's position in the map's pixels, <paramref name="alpha"/> of the way from the tick before to the last:
-    /// interpolated in the sim's space, then projected.
-    /// </summary>
-    public Vector2 At(int slot, float alpha)
-    {
-        var positions = _host!.Positions; // !: called once ready
-        var (previous, current) = (positions.Previous(slot), positions.Current(slot));
-        return Projection
-            .TilesToScreen(Space.Tiles(previous.X, current.X, alpha), Space.Tiles(previous.Y, current.Y, alpha))
-            .ToVector2();
-    }
+    /// <summary>The unit's position as drawn this frame, in the map's pixels: its marker's.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No unit is drawn in that slot.</exception>
+    public Vector2 At(int slot) =>
+        (uint)slot < (uint)_checked && _markers[slot] is { } marker
+            ? marker.Position
+            : throw new ArgumentOutOfRangeException(nameof(slot), slot, "No unit is drawn in that slot.");
 
     /// <summary>The way the unit in <paramref name="slot"/> faces on screen, for its sprite.</summary>
     /// <exception cref="ArgumentOutOfRangeException">No unit is drawn in that slot.</exception>

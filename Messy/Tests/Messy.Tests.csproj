@@ -31,6 +31,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- How the Godot presenter draws a unit between ticks (#171), compiled here without Godot. -->
+  <ItemGroup>
+    <Compile Include="../Presenter/DrawnMotion.cs" Link="Presenter/DrawnMotion.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../Loum/Loum.csproj" />
     <!-- Decision 382's columns, compared on the real data as on Loum's test data. -->

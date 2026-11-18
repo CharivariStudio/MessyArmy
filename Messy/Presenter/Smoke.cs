@@ -129,7 +129,7 @@ public sealed partial class Smoke : Node
         if (snapshot.Count == 0 || !positions.Has(0) || !Laid(mapView))
             return false;
         var projection = mapView.Projection;
-        var foot = units.At(0, host.Alpha);
+        var foot = units.At(0);
         var onDisc = foot + (new Vector2(0.4f, -0.5f) * 0.35f * projection.TileHeight); // off its centre, on its disc
         if (!View(camera, foot, new Vector2(0.23f, -0.31f), 0.31f) || !Click(units, MouseButton.Left, onDisc))
             return false;
@@ -174,7 +174,8 @@ public sealed partial class Smoke : Node
             }
             return Routed(host, map, walk, to)
                 && await Chained(host, to)
-                && Arrives(host, map, walk, to)
+                && await Arrives(host, map, walk, to)
+                && await DrawnAtRest(host, units, projection, to)
                 && Threaded(host)
                 && await Sealed(host, units, mapView, camera, walk);
         }
@@ -1246,8 +1247,9 @@ public sealed partial class Smoke : Node
         return true;
     }
 
-    // Steps until unit 0 stands on `to`, checking each tick that it stands on a tile a walker crosses.
-    private static bool Arrives(MessySimHost host, MessyMap map, int walk, Position to)
+    // Steps until unit 0 stands on `to`, checking each tick that it stands on a tile a walker crosses: a tick a frame,
+    // so the units' view draws every tick and eases the stop as it does at the clock's pace (#171).
+    private async Task<bool> Arrives(MessySimHost host, MessyMap map, int walk, Position to)
     {
         var positions = host.Positions;
         for (var tick = 1; tick <= MostTicks; tick++)
@@ -1264,9 +1266,53 @@ public sealed partial class Smoke : Node
                 return true;
             }
             host.StepNow(1);
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
         GD.PrintErr($"smoke: still at {positions.Current(0)} after {MostTicks} ticks");
         return false;
+    }
+
+    // Unit 0, arrived on `to` a tick a frame, eases out onto it (#171): drawn behind it the frame it arrives, it draws
+    // nearer to it for at least two frames more, a tick each, never further, then rests on the sim's own position. Drawn
+    // linearly, it would be on `to` the frame after it arrives. Measured as its distance to `to` in the sim's tiles, so a
+    // last turn of its route, or the projection's way, changes nothing.
+    private async Task<bool> DrawnAtRest(MessySimHost host, UnitsView units, Isometric projection, Position to)
+    {
+        const double Noise = 1e-4; // tiles: above a float pixel's rounding far from the origin, far below a frame's step
+        var at = projection.MilliTilesToScreen(to.X, to.Y).ToVector2();
+        var drawn = units.At(0);
+        var (moving, last) = (0, Tiles(projection, drawn - at));
+        for (var tick = 0; tick <= UnitsView.MostEase + 1; tick++)
+        {
+            host.StepNow(1);
+            _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            drawn = units.At(0);
+            var away = Tiles(projection, drawn - at);
+            if (away > last + Noise)
+            {
+                GD.PrintErr($"smoke: unit 0 drew away from {to} as it eased onto it: {away} tiles after {last}");
+                return false;
+            }
+            if (away < last - Noise)
+                moving++;
+            last = away;
+        }
+        if (moving < 2 || drawn.DistanceTo(at) > 0.01f)
+        {
+            GD.PrintErr(
+                $"smoke: unit 0 stands at {to}, the map's {at}: drawn at {drawn}, after moving {moving} frames once it stood"
+            );
+            return false;
+        }
+        GD.Print($"smoke: unit 0 eased onto {to} over {moving} frames after it stood, then rested on it");
+        return true;
+    }
+
+    // How long `step`, a step on screen, is in the sim's tiles.
+    private static double Tiles(Isometric projection, Vector2 step)
+    {
+        var (x, y) = projection.ScreenToTiles(step.X, step.Y);
+        return Math.Sqrt((x * x) + (y * y));
     }
 
     // The centre of each tile a walker crosses, at least 4 tiles from the unit, whose straight line from it crosses

@@ -19,6 +19,7 @@
          preset's cache variables only then. -->
     <_LoumNativeConfig>$(LoumCMake)|$(LoumNinja)|$(LoumLlvmDir)</_LoumNativeConfig>
     <_LoumNativeConfigStamp>$(LoumNativeBuildDir)/.loum-configured</_LoumNativeConfigStamp>
+    <_LoumNativeLockFile>$(LoumNativeBuildDir)/.loum-build.lock</_LoumNativeLockFile>
     <_LoumNativeHint Condition="$([MSBuild]::IsOSPlatform('Linux'))"> On Linux, clang also needs the system's C library and libstdc++: ./setup.sh checks them and names the packages for your distro.</_LoumNativeHint>
   </PropertyGroup>
 
@@ -46,12 +47,13 @@
        CLion's shared settings (decision 39): $PROJECT_DIR$/.tools/bin/clang-format.exe. On Linux a
        folder of links named *.exe (Linux ignores the extension); on Windows a junction to the
        toolchain's bin folder (no admin rights needed; the tools find their DLLs next to them).
-       Rebuilt on every build, so a toolchain bump moves it too. Git-ignored. -->
+       Rebuilt on every build, so a toolchain bump moves it too. Git-ignored. -p:LoumLinkTools=false
+       skips it (NativeBuildLockTests: two builds at once would race on the junction). -->
   <PropertyGroup>
     <_LoumToolLinks>$(MSBuildThisFileDirectory).tools/bin</_LoumToolLinks>
   </PropertyGroup>
   <Target Name="LoumLinkTools" DependsOnTargets="LoumFetchToolchain"
-          Condition="'$(LoumBuildNative)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(LoumBuildNative)' != 'false' and '$(LoumLinkTools)' != 'false' and '$(DesignTimeBuild)' != 'true'">
     <MakeDir Condition="!$([MSBuild]::IsOSPlatform('Windows'))" Directories="$(_LoumToolLinks)" />
     <Exec Condition="!$([MSBuild]::IsOSPlatform('Windows')) and Exists('$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)')"
           Command="ln -sfn &quot;$(LoumLlvmDir)/bin/%(_LoumLinkedTool.Identity)&quot; &quot;$(_LoumToolLinks)/%(_LoumLinkedTool.Identity).exe&quot;" />
@@ -75,6 +77,12 @@
     <PropertyGroup>
       <_LoumNativeConfigNow>$(_LoumNativeConfig)|$(_LoumPresetsHash)</_LoumNativeConfigNow>
     </PropertyGroup>
+    <!-- One build at a time in this folder (#182, Loum/Tools/NativeBuild): Ninja has no lock, and
+         two runs at once, or one cut off, can truncate its deps log. Taken before the stamp's read
+         and the configure step, let go before any error is raised; MSBuild lets go at the build's
+         end otherwise. -->
+    <LoumNativeLock LockFile="$(_LoumNativeLockFile)" />
+    <!-- Read once the lock is held: a build that waited sees what the first one configured. -->
     <ReadLinesFromFile File="$(_LoumNativeConfigStamp)" Condition="Exists('$(_LoumNativeConfigStamp)')">
       <Output TaskParameter="Lines" PropertyName="_LoumNativeConfigured" />
     </ReadLinesFromFile>
@@ -84,18 +92,67 @@
           WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">
       <Output TaskParameter="ExitCode" PropertyName="_LoumConfigureExit" />
     </Exec>
-    <Error Condition="'$(_LoumConfigureExit)' != '' and '$(_LoumConfigureExit)' != '0'"
-           Text="loum_native: configuring the '$(LoumNativePreset)' preset failed (see CMake's output above).$(_LoumNativeHint)" />
-    <WriteLinesToFile Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfigNow)'"
+    <WriteLinesToFile Condition="'$(_LoumNativeConfigured)' != '$(_LoumNativeConfigNow)' and '$(_LoumConfigureExit)' == '0'"
                       File="$(_LoumNativeConfigStamp)" Lines="$(_LoumNativeConfigNow)" Overwrite="true" />
 
-    <Exec Command="&quot;$(LoumCMake)&quot; --build --preset $(LoumNativePreset)"
+    <!-- A truncated deps log stays truncated: Ninja "recovers" on every run, forgets what the
+         objects past the cut depend on, and recompiles them each time (#182). A dry run reads the
+         log and builds nothing; if it finds the log cut, the log goes, and this build recompiles
+         the library once and records it afresh. Its warning is read here, not raised. -->
+    <Exec Condition="Exists('$(LoumNativeBuildDir)/build.ninja') and Exists('$(LoumNativeBuildDir)/.ninja_deps') and ('$(_LoumConfigureExit)' == '' or '$(_LoumConfigureExit)' == '0')"
+          Command="&quot;$(LoumNinja)&quot; -C &quot;$(LoumNativeBuildDir)&quot; -n"
+          StandardOutputImportance="low" StandardErrorImportance="low" IgnoreStandardErrorWarningFormat="true"
+          IgnoreExitCode="true" ConsoleToMSBuild="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_LoumNinjaDryRun" />
+    </Exec>
+    <PropertyGroup>
+      <_LoumNinjaDryRunText>@(_LoumNinjaDryRun)</_LoumNinjaDryRunText>
+      <_LoumNinjaDepsTruncated>$(_LoumNinjaDryRunText.Contains('premature end of file'))</_LoumNinjaDepsTruncated>
+    </PropertyGroup>
+    <Delete Condition="'$(_LoumNinjaDepsTruncated)' == 'true'" Files="$(LoumNativeBuildDir)/.ninja_deps" />
+    <Message Condition="'$(_LoumNinjaDepsTruncated)' == 'true'" Importance="high"
+             Text="loum_native: Ninja's deps log was truncated (an interrupted build?): deleted, so this build recompiles the library once and records it afresh." />
+
+    <Exec Condition="'$(_LoumConfigureExit)' == '' or '$(_LoumConfigureExit)' == '0'"
+          Command="&quot;$(LoumCMake)&quot; --build --preset $(LoumNativePreset)"
           WorkingDirectory="$(LoumNativeSourceDir)" StandardOutputImportance="low" ContinueOnError="ErrorAndContinue">
       <Output TaskParameter="ExitCode" PropertyName="_LoumBuildExit" />
     </Exec>
-    <Error Condition="'$(_LoumBuildExit)' != '0'"
+
+    <LoumNativeUnlock LockFile="$(_LoumNativeLockFile)" />
+
+    <Error Condition="'$(_LoumConfigureExit)' != '' and '$(_LoumConfigureExit)' != '0'"
+           Text="loum_native: configuring the '$(LoumNativePreset)' preset failed (see CMake's output above).$(_LoumNativeHint)" />
+    <Error Condition="'$(_LoumBuildExit)' != '' and '$(_LoumBuildExit)' != '0'"
            Text="loum_native: building the '$(LoumNativePreset)' preset failed (see the compiler's output above)." />
+    <!-- A step failing while the lock is held lets go of it at once: another LoumBuildNative of
+         this build on the same folder would wait for it, and the build never end. -->
+    <OnError ExecuteTargets="_LoumNativeUnlockOnError" />
   </Target>
+
+  <Target Name="_LoumNativeUnlockOnError">
+    <LoumNativeUnlock LockFile="$(_LoumNativeLockFile)" />
+  </Target>
+
+  <!-- The build folder's lock (#182): Loum/Tools/NativeBuild/NativeBuild.cs. -->
+  <UsingTask TaskName="LoumNativeLock" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <LockFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)../Tools/NativeBuild/NativeBuild.cs" />
+    </Task>
+  </UsingTask>
+  <UsingTask TaskName="LoumNativeUnlock" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <LockFile ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)../Tools/NativeBuild/NativeBuild.cs" />
+    </Task>
+  </UsingTask>
 
   <!-- Downloads each missing tool, checks its SHA-256, extracts it into its own folder and writes
        a .loum-ok stamp. Extraction goes to a temporary folder first, so an interrupted fetch never

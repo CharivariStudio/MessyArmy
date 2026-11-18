@@ -279,6 +279,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
     shows what the build's clang-tidy would refuse, includes too.
   Change these in the GUI: CLion rewrites `.idea` files edited behind its back.
 - A Rider MCP server is configured in `.mcp.json`. When Rider is open, its build, inspection and refactoring tools are available.
+- Rider's inspections follow `.editorconfig` (#177): its own where they'd contradict our rules are off there. Rider
+  can miss a change git makes to that file (a pull, a branch switch) and keep the old one: if the false errors come
+  back, touch or save `.editorconfig` (`touch .editorconfig`), or File > Reload All from Disk, and Rider re-reads it.
 
 ## Layout and architecture
 

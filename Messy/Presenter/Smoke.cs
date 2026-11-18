@@ -36,6 +36,8 @@ namespace Messy.Presenter;
 /// Then a right angle's corner cut (decision 468): on a block of grass no footprint masks, round a wall of rock,
 /// the unit's walk keeps off the corner the sharp turn would stand on, and in a dev build its route bends no more than
 /// half the turn anywhere, under either search.
+/// Then a walker turned round (#181): on such a block, sent back behind itself as it walks, a tick a frame, it's
+/// drawn easing onto the corner the sim turns at with no stand, slowing near it, and setting off again.
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
@@ -181,6 +183,7 @@ public sealed partial class Smoke : Node
                 && await DrawnAtRest(host, units, projection, to)
                 && Threaded(host)
                 && Turned(host)
+                && await TurnedRound(host, units, projection)
                 && await Sealed(host, units, mapView, camera, walk);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
@@ -419,6 +422,137 @@ public sealed partial class Smoke : Node
         GD.PrintErr($"smoke: no block of grass round a wall that a route leads to, in {tries} tries");
         return false;
     }
+
+    // A walker the sim turns round with no stand, eased onto the corner (#181). A block of grass 6 tiles wide and 7
+    // tall that no map object's footprint masks: unit 0 sent from tile (0, 3) of the block toward (5, 3), a tick a
+    // frame, then, once it walks at the sim's pace well past its ease in, back to (0, 3), behind it. The sim walks its
+    // step out and turns at once, no tick standing; the drawn unit's distance to that corner, in the sim's tiles, falls
+    // to within a quarter of the sim's step of it and rises again, never the other way, and the two frames either
+    // side of its nearest move it less than one and a half of the sim's steps together, where a unit walked through
+    // the corner at the sim's pace would move two. A frame a tick, where the frames fall against the corner is the
+    // paused clock's, so the bounds hold at any phase: at the ease of 2, 0.1 steps off at most, and 1.3 steps.
+    // A block whose start no route reaches is let go for the next nearest, a few at most.
+    private async Task<bool> TurnedRound(MessySimHost host, UnitsView units, Isometric projection)
+    {
+        if (units.Ease != UnitsView.DefaultEase)
+        {
+            GD.PrintErr(
+                $"smoke: the turnaround's bounds are the default ease's, {UnitsView.DefaultEase} ticks, not {units.Ease}"
+            );
+            return false;
+        }
+        var map = host.Map;
+        var unit = host.Session.Snapshot.IdOf(0);
+        var tries = 0;
+        foreach (var (left, top) in Blocks(map, host.Positions.Current(0)))
+        {
+            if (tries == 5)
+                break;
+            tries++;
+            host.Session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Grass, left, top, 6, 7));
+            host.StepNow(1);
+            var (start, goal) = (MessyMap.Centre(left, top + 3), MessyMap.Centre(left + 5, top + 3));
+            host.Session.Send(new MoveUnit(unit, start));
+            if (host.Positions.Current(0) != start && !SetsOff(host, host.Positions.Current(0)))
+                continue; // no route there from where it stands
+            if (!Stands(host, start, null))
+                return false;
+            host.Session.Send(new MoveUnit(unit, goal));
+            if (!SetsOff(host, start))
+            {
+                GD.PrintErr($"smoke: the order on from {start} to {goal}, across grass, was refused");
+                return false;
+            }
+            var walked = 0; // ticks since it set off: its ease in is over in a few
+            for (
+                var tick = 0;
+                tick < MostTicks && (walked < 12 || host.Positions.Current(0).X - start.X < 1_500);
+                tick++
+            )
+            {
+                host.StepNow(1);
+                _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                walked += host.Positions.Current(0) != start ? 1 : 0;
+            }
+            if (host.Positions.Current(0).X - start.X < 1_500)
+            {
+                GD.PrintErr($"smoke: sent from {start} to {goal}, unit 0 stays short at {host.Positions.Current(0)}");
+                return false;
+            }
+            host.Session.Send(new MoveUnit(unit, start));
+            var (sim, drawn) = (new List<Position> { host.Positions.Current(0) }, new List<(double X, double Y)>());
+            for (var tick = 0; tick < 40; tick++)
+            {
+                host.StepNow(1);
+                _ = await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                sim.Add(host.Positions.Current(0));
+                var at = units.At(0);
+                drawn.Add(projection.ScreenToTiles(at.X, at.Y));
+            }
+            return EasedRound(sim, drawn);
+        }
+        GD.PrintErr($"smoke: no block of grass that a route leads to, in {tries} tries");
+        return false;
+    }
+
+    // TurnedRound's verdict on a walker's positions from its order behind it on, `sim`, a tick each, and where it was
+    // drawn each frame after, `drawn`, a tick a frame.
+    private static bool EasedRound(List<Position> sim, List<(double X, double Y)> drawn)
+    {
+        const double Noise = 1e-4; // tiles: above a float pixel's rounding far from the origin, below a frame's step
+        var corner = -1;
+        for (var i = 1; i < sim.Count - 1 && corner < 0; i++)
+        {
+            var (inX, inY) = ((long)sim[i].X - sim[i - 1].X, (long)sim[i].Y - sim[i - 1].Y);
+            var (outX, outY) = ((long)sim[i + 1].X - sim[i].X, (long)sim[i + 1].Y - sim[i].Y);
+            if ((inX, inY) != (0, 0) && (outX, outY) != (0, 0) && (inX * outX) + (inY * outY) <= 0)
+                corner = i;
+        }
+        if (corner < 0)
+        {
+            GD.PrintErr(
+                $"smoke: the walk sent back behind itself never turned with no stand: {sim.AsValueEnumerable().JoinToString(", ")}"
+            );
+            return false;
+        }
+        var (cx, cy) = (Space.Tiles(sim[corner].X), Space.Tiles(sim[corner].Y));
+        var step = Distance((Space.Tiles(sim[corner - 1].X), Space.Tiles(sim[corner - 1].Y)), (cx, cy));
+        var away = new double[drawn.Count];
+        for (var frame = 0; frame < drawn.Count; frame++)
+            away[frame] = Distance(drawn[frame], (cx, cy));
+        var nearest = Array.IndexOf(away, away.AsValueEnumerable().Min());
+        for (var frame = 1; frame < drawn.Count; frame++)
+        {
+            if (frame <= nearest ? away[frame] > away[frame - 1] + Noise : away[frame] < away[frame - 1] - Noise)
+            {
+                GD.PrintErr(
+                    $"smoke: drawn {away[frame - 1]:F4} then {away[frame]:F4} tiles off the corner at {sim[corner]}, its nearest at frame {nearest}"
+                );
+                return false;
+            }
+        }
+        var around =
+            nearest > 0 && nearest + 1 < drawn.Count
+                ? Distance(drawn[nearest - 1], drawn[nearest]) + Distance(drawn[nearest], drawn[nearest + 1])
+                : double.PositiveInfinity;
+        GD.Print(
+            $"smoke: turned round at {sim[corner]} with no stand, drawn {away[nearest]:F4} tiles off it at the nearest, moving {around:F4} in the frames either side, the sim's step {step:F4}"
+        );
+        // 1.5 steps holds at the default ease, 2, at any phase (1.3 at most); a shorter ease turns quicker, up to 1.8
+        // steps at an ease of 1, so TurnedRound runs only at the default.
+        if (away[nearest] > step / 4 || around > 1.5 * step)
+        {
+            GD.PrintErr(
+                "smoke: the walker turned round should be drawn easing onto the corner and off it, slowing there"
+            );
+            return false;
+        }
+        return true;
+    }
+
+    // How far apart two points are, in tiles.
+    private static double Distance((double X, double Y) a, (double X, double Y) b) =>
+        Math.Sqrt(((a.X - b.X) * (a.X - b.X)) + ((a.Y - b.Y) * (a.Y - b.Y)));
 
     // The first tiles of the blocks of 6 by 7 tiles no map object's footprint masks, a tile in from the map's edge,
     // nearest `near` first: plain tiles under either search, each turn of a route through them a tile's centre.

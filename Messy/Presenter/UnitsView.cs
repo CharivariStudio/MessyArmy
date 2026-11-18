@@ -27,6 +27,9 @@ public sealed partial class UnitsView : Node2D
     /// </summary>
     public const float MostEase = 3;
 
+    /// <summary>The ease a unit is drawn with unless set, in ticks: <see cref="Ease"/>'s default.</summary>
+    public const float DefaultEase = 2;
+
     private MessySimHost? _host;
     private Isometric? _projection;
     private Color?[] _colors = []; // by template: its faction's look color, none for a template with no colored faction
@@ -56,7 +59,7 @@ public sealed partial class UnitsView : Node2D
     /// draws it at the sim's pace throughout, as the sim interpolates. At most <see cref="MostEase"/>.
     /// </summary>
     [Export(PropertyHint.Range, "0,3,0.25")]
-    public float Ease { get; set; } = 2;
+    public float Ease { get; set; } = DefaultEase;
 
     /// <summary>The selected unit's slot, or -1.</summary>
     public int Selected { get; private set; } = -1;

@@ -13,8 +13,8 @@ internal struct DrawnUnit
     public double Time;
 
     /// <summary>
-    /// Walking, how far its ease in has gone, 0 standing to 1 eased in: its pace is
-    /// <see cref="DrawnMotion.Smoothstep"/> of it times <see cref="Catch"/>. Stopping, how much of its ease out is
+    /// Walking, how far its ease in has gone, 0 standing to 1 eased in, over <see cref="Rise"/> of the ease: its pace
+    /// is <see cref="DrawnMotion.Smoothstep"/> of it times <see cref="Catch"/>. Stopping, how much of its ease out is
     /// left, 1 to 0 at rest.
     /// </summary>
     public double Pace;
@@ -34,6 +34,12 @@ internal struct DrawnUnit
     /// <summary>Stopping: how long its ease out takes, in ticks.</summary>
     public double Duration;
 
+    /// <summary>
+    /// How long its ease in takes, in lengths of the ease: 1 setting off from a stand, at most half setting off from a
+    /// turnaround, the walk turned back or aside with no stand, less when the ease leaves less room (#181).
+    /// </summary>
+    public double Rise;
+
     /// <summary>Where it heads on screen, in radians clockwise from east, the screen's y pointing down.</summary>
     public double Heading;
 
@@ -44,6 +50,7 @@ internal struct DrawnUnit
             Time = time,
             Catch = 1,
             Stop = double.PositiveInfinity,
+            Rise = 1,
             Heading = heading,
         };
 }
@@ -60,8 +67,14 @@ internal struct DrawnUnit
 /// <item>Stopping, it eases out by a smoothstep from the pace it has, timed to rest on the sim's own position at most
 /// the ease after the sim, shorter when it sees the stop late.</item>
 /// <item>A stand of a single tick between two walks the same way (less than a right angle apart), its set-off already
-/// in the track (an order's few ticks before its way on comes, say), isn't drawn as a stop: the unit eases toward it,
-/// then walks on through it, the stand costing no motion. One where the walk turns back or aside is a stop.</item>
+/// in the track (a waypoint's leg shorter than the search's delay for the next, say), isn't drawn as a stop: the unit
+/// eases toward it, then walks on through it, the stand costing no motion. One where the walk turns back or aside is a
+/// stop.</item>
+/// <item>A turnaround, a tick where the sim turns the walk back or aside, a right angle or more, with no stand between
+/// (an order behind a walker, its way on taken at once, #181), is a stop of no ticks: the unit eases out onto the
+/// corner and back in along the new way over half the ease each, less when the ease leaves less room, so it turns
+/// without swinging round at pace and stays within the ease behind the sim. One it meets the ease behind already (after
+/// a hitch, or a set-off soon after a stop) leaves no room, and is walked through as the sim walks it.</item>
 /// </list>
 /// Its heading turns toward the way it walks at a bounded rate, and is kept while it stands.
 /// </summary>
@@ -71,10 +84,10 @@ internal static class DrawnMotion
     public const double South = Math.PI / 2;
 
     // The longest stand drawn through rather than stopped at, in ticks: the user's choice for #171 (2026-11-18, option
-    // B), a one-tick stand mid-walk (an order's wait for its way on) passed through with a slight slowdown when the
-    // walk goes on the same way, less than a right angle from the way it came (Passes), every longer one, and every
-    // one where it turns back or aside, a full eased stop. 0 (option A) would draw every stand as a stop, at the cost
-    // of a harder stop after a short leg.
+    // B), a one-tick stand mid-walk (a waypoint's leg shorter than the search's delay) passed through with a slight
+    // slowdown when the walk goes on the same way, less than a right angle from the way it came (Passes), every longer
+    // one, and every one where it turns back or aside, a full eased stop. 0 (option A) would draw every stand as a
+    // stop, at the cost of a harder stop after a short leg.
     private const int Passed = 1;
 
     // The most a frame moves a unit in one step of its integration, in ticks: its pace and its lag change little in it.
@@ -156,10 +169,11 @@ internal static class DrawnMotion
             left -= step;
             if (unit.Stop < double.PositiveInfinity && Passes(track, (int)unit.Stop))
                 Resume(ref unit);
-            if (unit.Stop < double.PositiveInfinity)
-                Stopping(ref unit, step);
-            else
-                Walking(ref unit, track, now - left - step, step, ease);
+            // What's left of a step it comes to rest in goes on, so a turnaround's rest costs no lag beyond its ease.
+            left +=
+                unit.Stop < double.PositiveInfinity
+                    ? Stopping(ref unit, step)
+                    : Walking(ref unit, track, now - left - step, step, ease);
         }
         unit.Time = Math.Min(unit.Time, now);
     }
@@ -172,50 +186,99 @@ internal static class DrawnMotion
         unit = unit with { Stop = double.PositiveInfinity, Catch = paced, Pace = Unsmoothstep(pace / paced) };
     }
 
-    // A step of `step` ticks of a unit easing out to its stop.
-    private static void Stopping(ref DrawnUnit unit, double step)
+    // A step of `step` ticks of a unit easing out to its stop: what's left of the step once it rests there.
+    private static double Stopping(ref DrawnUnit unit, double step)
     {
-        unit.Pace = Math.Max(unit.Pace - (step / unit.Duration), 0);
+        var rest = unit.Pace * unit.Duration; // the ticks its ease out has left
+        if (step >= rest)
+        {
+            unit = Rested(unit, unit.Stop, unit.Rise);
+            return step - rest;
+        }
+        unit.Pace -= step / unit.Duration;
         unit.Time = unit.Stop - (unit.Amplitude * unit.Duration * Covered(unit.Pace));
-        if (unit.Pace <= 0)
-            unit = DrawnUnit.Standing(unit.Stop, unit.Heading);
+        return 0;
     }
 
+    // The most an ease in toward `paced` (its Catch) adds to the lag, in lengths of that ease in: the lag grows while
+    // its pace, `paced` times the smoothstep, is under the sim's, up to the ease's place x where the smoothstep is
+    // 1 / paced, by x − paced · Covered(x); at 1 or under, the whole ease in, `1 − paced / 2`. Past x the lag falls
+    // again, so budgeting the ease in's net cost alone would let the lag peak above the ease, and the cap there jerk
+    // the pace (#181's review).
+    private static double Rising(double paced)
+    {
+        var x = Unsmoothstep(1 / paced);
+        return x - (paced * Covered(x));
+    }
+
+    // `unit` at rest at `stop`, setting off over `rise` of the ease: at a stand it's set off from rest anew, at a
+    // turnaround it sets off at once along the new way, the pace it had won back kept for the lag its rest cost.
+    private static DrawnUnit Rested(in DrawnUnit unit, double stop, double rise) =>
+        DrawnUnit.Standing(stop, unit.Heading) with
+        {
+            Catch = unit.Catch,
+            Rise = rise,
+        };
+
     // A step of `step` ticks of a walking unit from the moment `then` on: its pace eased in and leaning toward a lag of
-    // half the ease or, the stop it sees close enough, its ease out begun.
-    private static void Walking(ref DrawnUnit unit, ReadOnlySpan<Position> track, double then, double step, double ease)
+    // half the ease or, the stop it sees close enough, its ease out begun; what's left of the step if it rests in it,
+    // the stop reached or its ease out over.
+    private static double Walking(
+        ref DrawnUnit unit,
+        ReadOnlySpan<Position> track,
+        double then,
+        double step,
+        double ease
+    )
     {
         var lag = then - unit.Time;
         var pace = Smoothstep(unit.Pace) * unit.Catch;
         var stop = NextStop(track, unit.Time);
+        // Its ease out from this pace takes `room` at most, so it rests no later than the ease after the sim, losing
+        // `1 − pace / 2` of it to the lag; at a turnaround the ease in after it as long, losing up to Rising's share
+        // more, each half the ease at most.
+        var turning = stop < double.PositiveInfinity && Turns(track, (int)stop);
+        var room = turning
+            ? Math.Min(ease / 2, Math.Max((ease - lag) / (1 - (pace / 2) + Rising(unit.Catch)), 0))
+            : Math.Min(ease, Math.Max((ease - lag) / (1 - (pace / 2)), 0));
+        var rise = turning ? room / ease : 1;
         if (stop < double.PositiveInfinity && pace > 0)
         {
-            // Its ease out from this pace takes `room` at most, so it rests no later than the ease after the sim; it
-            // covers half that at this pace, so it begins once the stop is that close.
-            var room = Math.Min(ease, Math.Max((ease - lag) / (1 - (pace / 2)), 0));
+            // It covers half its ease out at this pace, so it begins once the stop is that close.
             var remaining = stop - unit.Time;
             if (remaining <= pace * room / 2)
             {
-                unit = unit with { Stop = stop, Amplitude = pace, Duration = 2 * remaining / pace, Pace = 1 };
-                if (unit.Duration > 0)
-                    Stopping(ref unit, step);
-                else
-                    unit = DrawnUnit.Standing(stop, unit.Heading);
-                return;
+                unit = unit with
+                {
+                    Stop = stop,
+                    Amplitude = pace,
+                    Duration = 2 * remaining / pace,
+                    Pace = 1,
+                    Rise = rise,
+                };
+                return Stopping(ref unit, step); // its stop after its tick, so a Duration above 0
             }
         }
         var lean = Math.Clamp(1 + ((lag - (ease / 2)) / ease), Slowest, Fastest);
         unit.Catch += Math.Clamp(lean - unit.Catch, -step / ease, step / ease);
-        unit.Pace = Math.Min(unit.Pace + (step / ease), 1);
+        unit.Pace = unit.Rise > 0 ? Math.Min(unit.Pace + (step / (ease * unit.Rise)), 1) : 1;
+        if (unit.Pace >= 1)
+            unit.Rise = 1; // eased in: a stand passed later eases back in over the whole ease
         var time = unit.Time + ((pace + (Smoothstep(unit.Pace) * unit.Catch)) / 2 * step);
         var tick = (int)Math.Floor(time);
         if (tick >= 0 && tick < track.Length - 1 && track[tick] == track[tick + 1] && Passes(track, tick))
             time = NextMove(track, tick) + (time - tick); // through the stand, which costs no motion
         time = Math.Max(time, then + step - ease); // never more than the ease behind, after a hitch
-        if (time >= stop)
-            unit = DrawnUnit.Standing(stop, unit.Heading);
-        else
+        if (time < stop)
+        {
             unit.Time = time;
+            return 0;
+        }
+        // At the stop, what's left of the step goes on from it: at a turnaround with no room left, a rise of 0, at once
+        // at its pace, as the sim walks it, and as far as the ease's cap drew it.
+        var past = (time - stop) / (time - unit.Time); // the share of the step it would have walked past the stop
+        unit = Rested(unit, stop, rise);
+        return step * past;
     }
 
     /// <summary>
@@ -282,17 +345,31 @@ internal static class DrawnMotion
         return double.PositiveInfinity;
     }
 
-    // The first tick after `time`'s step that the track stands still from, a stand it walks through aside, or +∞
-    // while it walks on as far as it goes.
+    // The first tick after `time`'s step that the track stands still from, a stand it walks through aside, or turns
+    // round at, or +∞ while it walks on as far as it goes.
     private static double NextStop(ReadOnlySpan<Position> track, double time)
     {
         for (var tick = (int)Math.Max(Math.Floor(time) + 1, 0); tick < track.Length - 1; tick++)
         {
-            if (track[tick] == track[tick + 1] && !Passes(track, tick))
+            if (track[tick] == track[tick + 1] ? !Passes(track, tick) : Turns(track, tick))
                 return tick;
         }
         return double.PositiveInfinity;
     }
+
+    // Whether the track turns round at `tick` with no stand (#181): it moves into it and out of it, a right angle or
+    // more apart, a turn it can't walk through at pace, as Passes refuses a stand.
+    private static bool Turns(ReadOnlySpan<Position> track, int tick)
+    {
+        if (tick < 1 || tick >= track.Length - 1)
+            return false;
+        var (came, at, goes) = (track[tick - 1], track[tick], track[tick + 1]);
+        return came != at && at != goes && Dot(came, at, at, goes) <= 0;
+    }
+
+    // The dot product of the moves from `a` to `b` and from `c` to `d`, in milli-tiles squared.
+    private static long Dot(Position a, Position b, Position c, Position d) =>
+        (((long)b.X - a.X) * ((long)d.X - c.X)) + (((long)b.Y - a.Y) * ((long)d.Y - c.Y));
 
     // Whether the stand from `tick` is one a unit walks through: no longer than Passed, its set-off in the track, and
     // the walk after it going on the same way as the one before, less than a right angle apart. A walk that turns back
@@ -303,11 +380,7 @@ internal static class DrawnMotion
         if (tick < 1 || setOff - tick > Passed)
             return false;
         var on = (int)setOff;
-        var (came, goes) = (track[tick - 1], track[on + 1]);
-        var (stand, from) = (track[tick], track[on]);
-        var (beforeX, beforeY) = ((long)stand.X - came.X, (long)stand.Y - came.Y);
-        var (afterX, afterY) = ((long)goes.X - from.X, (long)goes.Y - from.Y);
-        return (beforeX * afterX) + (beforeY * afterY) > 0;
+        return Dot(track[tick - 1], track[tick], track[on], track[on + 1]) > 0;
     }
 }
 

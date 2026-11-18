@@ -7393,6 +7393,19 @@ back into C# everywhere.
   trigonometry, a new exact curve test, a save format change; and a tick-based sim samples a curve into straight
   pieces anyway), over curving only the drawn path (gameplay and the debug views not seeing it, each presenter
   redoing it), and over the kernel or Messy alone as its place.
+- **A walk holds the rest of its cut, and the cut's settings are the map's** (decided 2026-11-18, decision 469; #173's
+  questions, it amends decision 468's "`Walk` gaining no field"). A cut has 2 to 4 points and `Walk` held one
+  waypoint: reached at the first, nothing told the unit the next, and asking the way on from each would make it wait
+  2 ticks a point and cut again toward the corner. So `Walk` gains the points after `Next`, at most 3, as positions,
+  and how many are left: the cut is worked out and tested once when an answer is taken and pulled (every new segment
+  passing the line test and the effort not rising, or the turn stays sharp), `Next` steps through the points with no
+  search, and the way on is asked from the cut's last point, `_delay` ticks before it, counted along the cut. A save from
+  before loads, the added fields at their default meaning no cut (decisions 376 and 397); a tolerant load's `Reroute`
+  drops a cut. `Walk` grows from 48 to 80 bytes, about 32 MB more a million walkers. The settings are `map:`'s, both
+  optional: `turn_cut: 25`, a percentage of the shorter adjacent leg, and `turn_cut_most: 0.4`, in tiles. Chosen over
+  16-bit offsets from `Next` (64 bytes, fiddlier) and over each cut point asked of the routes as a waypoint (units
+  pausing at every point, extra searches, the cut not the one planned); and the settings over a section of their own
+  or a unit type's `mobile:`.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

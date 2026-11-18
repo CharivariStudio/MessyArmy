@@ -125,11 +125,6 @@ internal static class SaveWorld
 /// </summary>
 [MemoryDiagnoser]
 [SimpleJob(RunStrategy.Monitoring, iterationCount: 5)]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class SaveBenchmarks
 {
     private Sim _sim = null!; // set by [GlobalSetup] before any benchmark runs

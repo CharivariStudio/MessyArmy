@@ -365,11 +365,6 @@ internal sealed class RouteMap
 /// each search state's memory, run <c>-- routes mosaic</c> and <c>-- routes jpsw</c> (<see cref="RoutesReport"/>).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class RoutesBenchmarks
 {
     private const int Count = 300;

@@ -11,11 +11,6 @@ namespace Loum.Benchmarks;
 /// memory. Must report 0 bytes allocated. At 1 and 4 threads (decision 182).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class ThresholdBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs

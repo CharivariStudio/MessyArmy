@@ -11,11 +11,6 @@ namespace Loum.Benchmarks;
 /// thread, the baseline. Must report 0 bytes allocated.
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class SplitBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs

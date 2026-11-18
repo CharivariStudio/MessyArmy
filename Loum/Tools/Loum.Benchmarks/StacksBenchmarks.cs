@@ -14,11 +14,6 @@ namespace Loum.Benchmarks;
 /// </summary>
 [MemoryDiagnoser]
 [InvocationCount(200, 1)]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class StacksBenchmarks
 {
     private Sim _sim = null!; // set by [IterationSetup] before each iteration

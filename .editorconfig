@@ -123,6 +123,11 @@ dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1307.severity = none   # Assert.Contains(text, ...): runs on our machines, never in a sim
 dotnet_diagnostic.CA1711.severity = none   # xUnit's collection definitions are named ...Collection
 
+# Benchmarks (#177): BenchmarkDotNet disposes what a benchmark owns in the [GlobalCleanup] it
+# calls. Here rather than an attribute on each class, since Rider ignores in-code suppressions.
+[Loum/Tools/Loum.Benchmarks/*Benchmarks.cs]
+dotnet_diagnostic.CA1001.severity = none
+
 # Compiled twice: by MSBuild's inline task, which has no implicit usings and an older API (no
 # StringComparison or IFormatProvider overloads), and by Loum.Generators.Tests. Its usings and
 # calls are the task's; it formats strings and invariant numbers only. The notices' check (#57)

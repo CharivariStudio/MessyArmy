@@ -7393,6 +7393,46 @@ back into C# everywhere.
   trigonometry, a new exact curve test, a save format change; and a tick-based sim samples a curve into straight
   pieces anyway), over curving only the drawn path (gameplay and the debug views not seeing it, each presenter
   redoing it), and over the kernel or Messy alone as its place.
+  Built in #173, as decision 469 has the walk hold its cut: `Loum/Core/TurnCuts.cs`. `TurnCuts(share, most)`, the
+  share in basis points of the shorter leg, half at most so two turns' cuts along one leg never cross, the most in
+  milli-tiles, `TurnCuts.None` for none; `TurnCuts.Cut<TLine>(ref line, from, corner, after, pace, points)` over a
+  game's `ILineCost` struct. The first and last points go `d` back along each leg, rounded to the milli-tile; between
+  them a turn past 45° gets one point and one past 90° two, on the circle's arc tangent to both legs there, the rational
+  quadratic with the corner as its control point and cos(θ/2) as its weight (16 bits, by an integer root), at t = 1/2,
+  or 3/8 and 5/8, where thirds of t would bend the middle piece of a 179° turn 63° and these bend it 59.7°, θ/3: no
+  bend past the turn over the pieces, the ends at most about 1.6° over half that. A point fewer while a piece is
+  shorter than `pace`, a tick at the unit's speed on terrain costing 1; no cut straight on or back, nor where the
+  chord's middle is within a milli-tile of the corner, nor where a piece rounds to no length, a turn nearly straight
+  back. Points are a map's, refused past `Map.MaxSide` tiles. Whole numbers only, 64 bits and `Int128` for the angle's
+  products. Kept when every line from `from` to `after` through the points is clear and its effort is no more than the
+  two legs', the provider asked 6 times for a right angle. Messy: `Walk` gains `Cut1` to `Cut3` and `CutsLeft` (80
+  bytes, still version 5: a field added, so a save from before loads with no cut, its walks cutting from their next
+  turn); `Take` pulls (`Pull` now saying which of the answer's turns it reached), pulls on from that turn over the same
+  answer (`PullOn`), and cuts it toward that (`Way`), the line `Straight`'s between points a walker stands on
+  (`WalkedLine`), never the goal nor an answer's last turn; `SetOff` steps along the cut with no search, `Within` counts
+  along it, and the way on is asked from its last point (`AskedFrom`), `AskAgain` and the mid-step take included; an
+  order, an edit's `AskOn` and a tolerant load's `Reroute` let the cut go, the last with what it asked. `map:` gains
+  `turn_cut` (%, 0 to 50, 25 unless written) and `turn_cut_most` (tiles, 0 to 16, 0.4), the latter of a new field unit,
+  `[Tiles]` (Loum.Authoring, x 1000); the debug route (F1) traces the cuts (`Trace`), and `run`'s report says a walker
+  rerouted when an edit closed the piece on from a cut's point. Tested: the geometry on planes (`TurnCutsTests`: the
+  right angle's points exactly, pieces by angle and by pace, 2,000 random turns within the settings, bending no more
+  than the turn over the pieces and no dearer, a wall or dear ground on the cut leaving it sharp); and the walk
+  (`MovementCutTests`, under both searches: a right angle cut through its arc and walked in 71 ticks for the sharp
+  turn's 72, the map's settings as written, a cut through rock left sharp, and on the zigzag, round the lake and across
+  seed 1's map every cut taken within its settings and none of those six routes slower than sharp (each cut is no dearer than its sharp turn, but the way on asked from a cut's last point is pulled afresh, so on random goals a few routes arrive 1 to 7 ticks later than sharp and most sooner: PR #175's review); an order on a cut letting it go and
+  asking from its step's end; an edit closing a cut's next piece stopping the unit on its point to ask its way on; a save
+  on a cut loading and walking on alike, its way on asked from the cut's last point among it or not; a tolerant load
+  letting it go). At 2, 4, 5 and 8 sub-tiles a side, posts on every other tile of a block,
+  every line walked sampled every milli-tile touches none (`FootprintTests`); Messy's units have no radius yet, the
+  kernel's tests holding its line test at every radius. Tests that pin a sharp turn's ticks (the delay's waits, a
+  tolerant load keeping a walk, the pull checked against the route's legs) walk with `TurnCuts.None`; the seed's route
+  arrives 27 ticks sooner under JPSW (392) and 9 under the Mosaic (367), and a map without footprints walks as before
+  with no cut. The smoke run cuts a right angle round a wall under each search, no tick within 100 milli-tiles of the
+  corner and the route bending 45° at most. Checksums alike at 1 and 4 threads and 3 path workers, Debug and Release,
+  and changed once, as said. Measured, RoutesReport's 300 routes on its 512 by 512 map walked as a walk goes, sharp and
+  cut, a route's median: bare, the Mosaic 807 µs and 819 (1.01×), JPSW 1,271 and 1,348 (1.06×), 3 and 8 turns a route,
+  96 % and 62 % of them cut; wooded, the Mosaic 44.3 ms and 42.3 (0.96×), JPSW 18.5 and 17.2 (0.93×), 17 and 24 turns,
+  97 % and 93 % cut, each asked on from a cut's last point reaching further; the effort a few hundredths to 0.4 % less.
 - **A walk holds the rest of its cut, and the cut's settings are the map's** (decided 2026-11-18, decision 469; #173's
   questions, it amends decision 468's "`Walk` gaining no field"). A cut has 2 to 4 points and `Walk` held one
   waypoint: reached at the first, nothing told the unit the next, and asking the way on from each would make it wait

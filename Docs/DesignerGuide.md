@@ -46,8 +46,10 @@ called `goblin`, though: they're in different sections.
 
 ```yaml
 map:
-  size: 64        # tiles a side, 1 to 2048
-  sub_tiles: 5    # where a map object blocks a tile, it's cut into 5 by 5 sub-tiles: 2, 4, 5 or 8
+  size: 64              # tiles a side, 1 to 2048
+  sub_tiles: 5          # where a map object blocks a tile, it's cut into 5 by 5 sub-tiles: 2, 4, 5 or 8
+  turn_cut: 25          # a walker cuts a turn's corner from 25 % of the shorter leg back: 0 to 50
+  turn_cut_most: 0.4    # but from 0.4 tiles back at most: 0 to 16
 ```
 
 For now a throwaway generator gives each tile its terrain from the game's seed: out of 100 tiles,
@@ -65,6 +67,20 @@ and says how many.
 Messy's is 5, which gives a tile a centre sub-tile, so a thin trunk standing at a tile's centre
 blocks that one. Changing it changes every footprint's rows: run Write footprints again (below),
 or `check` says the rows aren't what the shapes give.
+
+`turn_cut` and `turn_cut_most` say how a walker turns (decisions 468 and 469). A unit's route is
+straight lines between turns; at each turn, instead of pivoting on the corner, it cuts across it in a
+few short straight pieces, each about a tick or two of walking: one for a turn up to 45°, two up to
+90°, three past that. The cut starts `turn_cut` % of the shorter of the turn's two legs back from the
+corner, along each of them, and never more than `turn_cut_most` tiles back. A cut is kept only where
+every piece is clear of what the unit can't cross and walking it costs no more than the sharp turn,
+so a unit never cuts across a pond or a dearer tile it was routed round: there the turn stays sharp.
+Both are optional, 25 and 0.4 unless written; `turn_cut` is 0 to 50, so two turns' cuts along one leg
+never cross, and either at 0 turns every corner sharp. They change how every walk goes: a save made
+under other settings loads as one across a data edit, its walkers letting their cuts go and taking
+new ones from their next turn. Each cut costs no more than its sharp turn, but the route asked on
+from a cut's end can differ, so a few walks arrive a tick or a few later than with sharp turns;
+most arrive sooner.
 Those four terrain keys must be in `terrains:` (below), and `tree` and `boulder` in `map_objects:`
 with a footprint in `footprints:`, or `check` says which is missing. The camp's own map
 generator, with rules you write, replaces it later ("Map layout" in `GD.backlog.md`).

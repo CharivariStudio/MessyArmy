@@ -152,8 +152,9 @@ public sealed class MovementSearchTests
         // A delay of 20 ticks, longer than a leg of one step. Sent 1 tile down then 2 across round a rock east of it:
         // the line to the goal passes the rock, so the first leg is the step down, 4,000 effort, 8 ticks. It asks
         // the way on as it sets off, tick 21, due on tick 41; it's on the turn on tick 28, and stands there 13 ticks.
+        // The turn sharp (decision 468), so the unit waits on it: a cut's waits are MovementCutTests'.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20);
+        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         Assert.Equal(origin, look.Units()[0].At);
@@ -190,7 +191,7 @@ public sealed class MovementSearchTests
         // As above: on the turn from tick 28, waiting for the way on due on tick 41. Sent back to its start on tick
         // 31: it waits on, for the new way, on the old tick (#114's rule, the user's answer), then walks the tile up.
         var map = RockEast(out var origin);
-        using var sim = MovementTests.New(map: map, delay: 20);
+        using var sim = MovementTests.New(map: map, delay: 20, cuts: TurnCuts.None);
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         var goal = new Position(origin.X + 2_000, origin.Y + 1_000);
@@ -250,7 +251,7 @@ public sealed class MovementSearchTests
         // On grass with one rock east of the start, sent 1 tile down then 2 across: a straight step, 4,000 effort,
         // then two more, 8,000, the line between refused for the rock. Each leg is under a tick of the runner's, so
         // it's on the turn the tick its first waypoint comes, before it could ask the way on a tick ahead: it asks
-        // there, and stands the delay.
+        // there, and stands the delay. The turn sharp (decision 468), so the leg ends on it.
         var load = MovementTests.LoadText(Runner);
         var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
         var factions = new HashSet<Id<FactionEntry>> { data.Find<FactionEntry>("band") };
@@ -263,7 +264,11 @@ public sealed class MovementSearchTests
         }
         var rock = ((origin.X / 1000) + 1, origin.Y / 1000);
         using var sim = new Sim(1, data, MessyStart.Of(data, factions), 1);
-        MessySystems.Add(sim, MovementTests.Map(8, (x, y) => (x, y) == rock ? "rock" : "grass", terrains));
+        MessySystems.Add(
+            sim,
+            MovementTests.Map(8, (x, y) => (x, y) == rock ? "rock" : "grass", terrains),
+            cuts: TurnCuts.None
+        );
         var look = MovementTests.Look.On(sim);
         var unit = look.Units()[0].Id;
         Assert.Equal(origin, look.Units()[0].At);

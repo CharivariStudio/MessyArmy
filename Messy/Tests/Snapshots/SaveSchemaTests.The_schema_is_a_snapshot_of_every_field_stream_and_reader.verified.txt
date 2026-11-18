@@ -83,7 +83,7 @@ component Loum::WhileHolds v1 State words
 component Messy::Game::Position v1 State 8 bytes
   X I32 @0 4
   Y I32 @4 4
-component Messy::Game::Walk v5 State 48 bytes
+component Messy::Game::Walk v5 State 80 bytes
   Goal.X I32 @0 4
   Goal.Y I32 @4 4
   Next.X I32 @8 4
@@ -95,6 +95,13 @@ component Messy::Game::Walk v5 State 48 bytes
   Left I32 @32 4
   Effort I32 @36 4
   Due I64 @40 8
+  Cut1.X I32 @48 4
+  Cut1.Y I32 @52 4
+  Cut2.X I32 @56 4
+  Cut2.Y I32 @60 4
+  Cut3.X I32 @64 4
+  Cut3.Y I32 @68 4
+  CutsLeft I32 @72 4
 event Loum::Core::CommandRejected v1 24 bytes
   Player I32 @0 4
   Sequence I64 @8 8

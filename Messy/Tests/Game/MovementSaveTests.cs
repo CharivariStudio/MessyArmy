@@ -226,10 +226,11 @@ public sealed class MovementSaveTests
         out Position origin,
         out Position goal,
         out Position turn,
-        Search search = Search.Mosaic
+        Search search = Search.Mosaic,
+        TurnCuts? cuts = null
     )
     {
-        var sim = MovementTests.New(map: MovementTests.Lake(), search: search);
+        var sim = MovementTests.New(map: MovementTests.Lake(), search: search, cuts: cuts);
         var look = MovementTests.Look.On(sim);
         var (unit, start, _) = look.Units()[0];
         origin = start;
@@ -374,11 +375,12 @@ public sealed class MovementSaveTests
 
 #if LOUM_NAMES
     // Decision 422: a reload across a data edit is a load (its searches asked again on the first tick, decision 415),
-    // so a walker in flight walks on and arrives when the sim never reloaded does.
+    // so a walker in flight walks on and arrives when the sim never reloaded does. Its turns sharp: a reload's repair
+    // lets a cut go (decision 469), which MovementCutTests checks.
     [Fact]
     public void A_reload_across_a_data_edit_walks_on_and_arrives_when_the_sim_never_reloaded_does()
     {
-        using var played = OnItsFirstLeg(out _, out var goal, out _);
+        using var played = OnItsFirstLeg(out _, out var goal, out _, cuts: TurnCuts.None);
         var edited = GameDataFileTests.Edited(
             "traits.yaml",
             static text =>
@@ -389,7 +391,7 @@ public sealed class MovementSaveTests
                 )
         );
 
-        var load = played.Reload(edited, sim => MessySystems.Add(sim, MovementTests.Lake()));
+        var load = played.Reload(edited, sim => MessySystems.Add(sim, MovementTests.Lake(), cuts: TurnCuts.None));
 
         using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal} {load.Subject}");
         Assert.Contains(
@@ -1472,8 +1474,11 @@ public sealed class MovementSaveTests
 
     // A sim on open grass saved by `played` with a search in flight, loaded across an edit of a terrain's look, a
     // load that asks every walker's way again (the repair): the ticks the loaded sim and the one never saved take
-    // until unit 1 stands still, and where.
-    private static ((int Ticks, Position At) Loaded, (int Ticks, Position At) Played) AcrossAnEdit(Sim played)
+    // until unit 1 stands still, and where. The loaded sim cuts its turns as `cuts` says, as `played` must.
+    private static ((int Ticks, Position At) Loaded, (int Ticks, Position At) Played) AcrossAnEdit(
+        Sim played,
+        TurnCuts? cuts = null
+    )
     {
         ((int, Position), (int, Position)) both = default;
         Saved(
@@ -1484,7 +1489,13 @@ public sealed class MovementSaveTests
                 var map = MovementTests.Grid(64);
                 var same = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
                 Assert.True(map.Tiles.SequenceEqual(same.Tiles));
-                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, same), 1);
+                var load = Sim.Load(
+                    path,
+                    edited,
+                    SaveCheck.Tolerant,
+                    loaded => MessySystems.Add(loaded, same, cuts: cuts),
+                    1
+                );
                 using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
                 var after = MovementTests.Look.On(loaded);
                 Assert.Equal(MovementTests.Look.On(played).Units(), after.Units()); // the repair changed nothing
@@ -1554,11 +1565,15 @@ public sealed class MovementSaveTests
     {
         // Sent 1 tile down then 2 across round a rock: the first leg is the step down, 4,000 effort, 8 ticks. Saved 7
         // ticks into it, the way on from the turn asked a tick before, due the tick it gets there. The repair asks
-        // its waypoint again, the same turn, so what it asked from there stays asked: no tick lost at the turn.
+        // its waypoint again, the same turn, so what it asked from there stays asked: no tick lost at the turn. The
+        // turn sharp, so the leg ends on it: a repair lets a cut go (decision 469), which MovementCutTests checks.
         using var probe = MovementTests.New(map: MovementTests.Grid(64));
         var start = MovementTests.Look.On(probe).Units()[0].At;
         var rock = ((start.X / 1000) + 1, start.Y / 1000);
-        using var played = MovementTests.New(map: MovementTests.Grid(64, (x, y) => (x, y) == rock));
+        using var played = MovementTests.New(
+            map: MovementTests.Grid(64, (x, y) => (x, y) == rock),
+            cuts: TurnCuts.None
+        );
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         Assert.Equal(start, origin);
@@ -1570,7 +1585,7 @@ public sealed class MovementSaveTests
         Assert.Equal((turn, 500), (walk.Next, walk.Left));
         Assert.True(walk.Due > played.Tick, $"due {walk.Due} at tick {played.Tick}");
 
-        var (loaded, never) = AcrossAnEdit(played);
+        var (loaded, never) = AcrossAnEdit(played, TurnCuts.None);
 
         Assert.Equal(never, loaded);
         Assert.Equal((24 - 7, goal), loaded); // 8 ticks down, 16 across
@@ -1585,6 +1600,7 @@ public sealed class MovementSaveTests
         // the same, the wall letting no line past it, and what's left to it is now 3 ticks' worth, more than the
         // ticks left to the answer, which would come before the unit is there and be lost. The load lets that ask go
         // and the unit asks again in time, so it takes the way on the tick it reaches the turn, waiting on no tick.
+        // The turns sharp, so the walk the repair keeps is the one saved: it lets a cut go (decision 469).
         var load = MovementTests.LoadText(Runner);
         var data = load.Data ?? throw new InvalidOperationException(string.Join("\n", load.Diagnostics));
         var factions = new HashSet<Id<FactionEntry>> { data.Find<FactionEntry>("band") };
@@ -1597,7 +1613,7 @@ public sealed class MovementSaveTests
         }
         string Ground(int x, int y) => MovementTests.ZigzagWall(start, x, y) ? "rock" : "grass";
         using var played = new Sim(1, data, MessyStart.Of(data, factions), 1);
-        MessySystems.Add(played, MovementTests.Map(64, Ground, terrains));
+        MessySystems.Add(played, MovementTests.Map(64, Ground, terrains), cuts: TurnCuts.None);
         var look = MovementTests.Look.On(played);
         var (unit, origin, _) = look.Units()[0];
         Assert.Equal(start, origin);
@@ -1622,7 +1638,13 @@ public sealed class MovementSaveTests
             (path, _) =>
             {
                 var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
-                var loaded = Sim.Load(path, edited, SaveCheck.Tolerant, l => MessySystems.Add(l, map), 1);
+                var loaded = Sim.Load(
+                    path,
+                    edited,
+                    SaveCheck.Tolerant,
+                    l => MessySystems.Add(l, map, cuts: TurnCuts.None),
+                    1
+                );
                 using var sim = loaded.Sim ?? throw new InvalidOperationException($"Refused: {loaded.Refusal}");
                 var after = MovementTests.Look.On(sim);
                 var kept = after.Units()[0].Walk;

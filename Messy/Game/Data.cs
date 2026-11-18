@@ -295,6 +295,26 @@ public partial struct MapSettings
     [Count(Min = 2, Max = 8)]
     public long SubTiles;
 
+    /// <summary>
+    /// How far back along each of a walked turn's two legs its cut starts (decision 468), in % of the shorter leg: 0 to
+    /// 50, so two turns' cuts along one leg never cross; 0 for no cut, every turn sharp. 25 unless said (decision 469).
+    /// A walker crosses a turn's corner in a few short straight pieces, each about a tick or two of walking, where
+    /// they're clear and cost it no more than the sharp turn.
+    /// </summary>
+    [Percent(Min = 0, Max = 50)]
+    public long? TurnCut;
+
+    /// <summary>
+    /// The most a walked turn's cut starts back along a leg, in tiles (decision 468): 0 to 16, 0 for no cut. 0.4
+    /// unless said (decision 469).
+    /// </summary>
+    [Tiles(Min = 0, Max = 16)]
+    public long? TurnCutMost;
+
+    /// <summary>The walk's turn cuts this map's settings say (decision 469): Loum's defaults where they say none.</summary>
+    internal readonly TurnCuts Cuts =>
+        new((int)(TurnCut ?? TurnCuts.DefaultShare), (int)(TurnCutMost ?? TurnCuts.DefaultMost));
+
     private static void Check(in MapSettings map, DataCheck check)
     {
         // Decision 445: a sub-tile a whole number of milli-tiles, a tile's mask within 64 bits. Its reader holds it

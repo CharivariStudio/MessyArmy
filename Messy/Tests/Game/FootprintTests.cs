@@ -309,7 +309,10 @@ public sealed class FootprintTests
     // A walker sent past a wall of `objects`' map object 0 down column 40 but at row 10, each standing at `offset` from
     // its tile's corner: it gets there, nothing refused, never on a closed point. Under JPSW through the gap, never on a
     // masked tile; under the Mosaic between the objects when `between`, crossing the column away from the gap (decision
-    // 460), else through it.
+    // 460), else through it. It crosses where its walk crosses the line its objects stand on, between two ticks' points:
+    // through the gap between the objects of rows 9 and 11, or between two others. Not the tiles it stands on, since a
+    // turn's cut near the gap (decision 468) may take it over the open sub-tiles of a tile of the column a row off the
+    // gap, which is no crossing.
     private static void RoundTheWall(MessyObjects objects, Search search, (int X, int Y) offset, bool between = true)
     {
         var trees = new List<PlacedObject>();
@@ -329,7 +332,9 @@ public sealed class FootprintTests
 
         sim.Send(0, new MoveUnit(unit, goal));
         var ticks = 0;
-        var crossedAt = new List<int>(); // the rows it stood on in column 40
+        var line = (40 * 1_000) + offset.X;
+        var throughGap = new List<bool>(); // each time it crossed the line: through the gap, or not
+        var before = look.Units()[0].At;
         while (look.Units()[0].At != goal && ticks < 3_000)
         {
             sim.Step();
@@ -338,16 +343,20 @@ public sealed class FootprintTests
             if (search == Search.Jpsw)
                 Assert.Equal(0UL, map.Mask(at.X / 1_000, at.Y / 1_000)); // never on a masked tile
             Assert.NotEqual(0, map.Cost(Walk, at)); // never on a blocked sub-tile
-            if (at.X / 1_000 == 40)
-                crossedAt.Add(at.Y / 1_000);
+            if (Math.Sign(before.X - line) != Math.Sign(at.X - line))
+            {
+                var y = before.Y + ((long)(at.Y - before.Y) * (line - before.X) / (at.X - before.X));
+                throughGap.Add(y > (9 * 1_000) + offset.Y && y < (11 * 1_000) + offset.Y);
+            }
+            before = at;
         }
 
         Assert.Equal(goal, look.Units()[0].At);
-        Assert.NotEmpty(crossedAt);
+        Assert.NotEmpty(throughGap);
         if (search == Search.Jpsw || !between)
-            Assert.All(crossedAt, static row => Assert.Equal(10, row)); // through the gap alone
+            Assert.All(throughGap, static through => Assert.True(through)); // through the gap alone
         else
-            Assert.DoesNotContain(10, crossedAt); // between the objects, the gap far off its way
+            Assert.DoesNotContain(true, throughGap); // between the objects, the gap far off its way
         Assert.Empty(look.Rejected);
     }
 
@@ -398,6 +407,86 @@ public sealed class FootprintTests
         // rows' centres are under it: there only the gap is left.
         RoundTheWall(objects, Search.Mosaic, (350, 450), between: n != 2);
     }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(8)]
+    public void At_every_sub_tiles_a_side_walkers_cut_their_turns_between_posts_touching_none(int n)
+    {
+        // Decision 468 under the Mosaic: posts 180 milli-tiles a side on every other tile of a block round the start,
+        // each off its tile's centre, so the routes through the block turn round them at sub-tiles' centres. A unit
+        // sent to points across the block, each from where the last left it: every line it walks, its turns' cuts
+        // among them, sampled every milli-tile, and each tick's point, touches no post; and it cuts turns.
+        var objects = new MessyObjects(n, [("post", Shape((-90, -90), (90, -90), (90, 90), (-90, 90)))]);
+        var posts = new List<PlacedObject>();
+        for (var y = 26; y <= 40; y++)
+        {
+            for (var x = 26; x <= 40; x++)
+            {
+                if ((x + y) % 2 == 0)
+                    posts.Add(At((x * 1_000) + 300, (y * 1_000) + 650, 0));
+            }
+        }
+        PlacedObject[] placed = [.. posts];
+        var map = With(objects, MovementTests.Grid(64), placed);
+        using var sim = MovementTests.New(map: map, search: Search.Mosaic);
+        var look = MovementTests.Look.On(sim);
+        var unit = look.Units()[0].Id;
+        var cuts = 0;
+        foreach (
+            var to in new Position[]
+            {
+                new(39_200, 37_100),
+                new(27_400, 28_100),
+                new(38_900, 27_300),
+                new(27_300, 39_800),
+            }
+        )
+        {
+            sim.Send(0, new MoveUnit(unit, to));
+            var points = new List<Position> { look.Units()[0].At };
+            for (var tick = 0; tick < 1_000; tick++)
+            {
+                sim.Step();
+                var (_, at, walk) = look.Units()[0];
+                Assert.False(Covers(objects, placed, at), $"Sent to {to}: on a post at {at}, tick {sim.Tick}.");
+                foreach (var point in new[] { walk.Next, walk.Cut1, walk.Cut2, walk.Cut3 }[..(1 + walk.CutsLeft)])
+                {
+                    if (!points.AsValueEnumerable().TakeLast(4).Contains(point))
+                        points.Add(point);
+                }
+                cuts += walk.CutsLeft > 0 ? 1 : 0;
+                if (at == walk.Goal && walk.Left == 0 && tick > MovementTests.Delay)
+                    break;
+            }
+            Assert.Equal(look.Units()[0].Walk.Goal, look.Units()[0].At);
+            for (var i = 1; i < points.Count; i++)
+            {
+                var (from, onto) = (points[i - 1], points[i]);
+                long dx = onto.X - from.X,
+                    dy = onto.Y - from.Y;
+                var steps = Math.Max(1, Math.Max(Math.Abs(dx), Math.Abs(dy)));
+                for (var step = 0L; step <= steps; step++)
+                {
+                    var at = new Position((int)(from.X + (dx * step / steps)), (int)(from.Y + (dy * step / steps)));
+                    Assert.False(
+                        Covers(objects, placed, at),
+                        $"Sent to {to}: the line {from} to {onto} comes to {at}."
+                    );
+                }
+            }
+        }
+        Assert.Empty(look.Rejected);
+        Assert.True(cuts > 0, "No turn cut.");
+    }
+
+    // True when a shape of `objects`' standing as `placed` covers `point`.
+    private static bool Covers(MessyObjects objects, PlacedObject[] placed, Position point) =>
+        placed
+            .AsValueEnumerable()
+            .Any(o => objects.Shapes(o.Entry)?.Covers(point.X - o.At.X, point.Y - o.At.Y) == true);
 
     // Decisions 462 and 465: a post, a square 80 milli-tiles a side round the map's middle tile's centre, at `n` a side,
     // under no sub-tile's centre at 2, 4 and 8. Before, the tile was one leaf whose centre lay in the post: no step
@@ -694,15 +783,19 @@ public sealed class FootprintTests
         );
 
     [Theory]
-    [InlineData(Search.Mosaic, 13_409_793_173_460_752_595UL)]
-    [InlineData(Search.Jpsw, 16_039_886_670_712_569_711UL)]
-    public void A_map_without_footprints_walks_as_it_did_before_them(Search search, ulong expected)
+    [InlineData(Search.Mosaic, false, 13_409_793_173_460_752_595UL)]
+    [InlineData(Search.Jpsw, false, 16_039_886_670_712_569_711UL)]
+    [InlineData(Search.Mosaic, true, 8_561_046_267_361_833_085UL)]
+    [InlineData(Search.Jpsw, true, 8_078_654_490_942_198_221UL)]
+    public void A_map_without_footprints_walks_as_it_did_before_them(Search search, bool cut, ulong expected)
     {
         // Every unit sent across the map, every unit's position and walk after each of 400 ticks folded into one
         // number, written here from the build before m4: a map with no mask on it is walked exactly as before. (The
         // sim's own checksum holds the data's sections too, which m4 adds one to.) Under the Mosaic, written again
-        // when short routes came to be searched in the box round their goal (decision 447), which changed them.
-        using var sim = MovementTests.New(map: Mixed(), search: search);
+        // when short routes came to be searched in the box round their goal (decision 447), which changed them. With
+        // its turns sharp, the walk before decision 468's cuts, still exactly; and with them, as they were written
+        // when they came.
+        using var sim = MovementTests.New(map: Mixed(), search: search, cuts: cut ? null : TurnCuts.None);
         var look = MovementTests.Look.On(sim);
         var units = look.Units();
         for (var i = 0; i < units.Length; i++)

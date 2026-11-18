@@ -26,9 +26,10 @@ public record struct Position(int X, int Y)
 /// Where a unit walks (decision 416): its goal, and its next waypoint, the furthest turn of the cheapest route there
 /// it can walk straight to at no more effort (string pulling, decision 420's note), which it asks for again as it
 /// comes to each one, a few ticks ahead (decision 415); and the step it's on, a stretch of that line within one
-/// tile, with the effort it costs (decision 425). A unit standing still has every point where it stands, no effort
-/// and nothing asked. One plain value with no route to go stale: 48 bytes, the 16 decision 416 counts, the step's
-/// two ends, its effort and what's left of it, and the tick its next answer is due.
+/// tile, with the effort it costs (decision 425); and, where its walk cuts a turn's corner (decision 468), the cut's
+/// points after its waypoint. A unit standing still has every point where it stands, no effort and nothing asked. One
+/// plain value with no route to go stale: 80 bytes, the 16 decision 416 counts, the step's two ends, its effort and
+/// what's left of it, the tick its next answer is due, and the cut's points left with how many (decision 469).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -45,10 +46,11 @@ public record struct Position(int X, int Y)
 /// <see cref="Next"/> to <see cref="Goal"/>, and takes the answer on tick <see cref="Due"/>. So a save holds it, and a
 /// load asks again and takes the same answer on the same tick, of the map the save holds (decision 449): one asked
 /// before an edit of the map (<see cref="SetTerrain"/>) and due after it is the edited map's, the edit asking it again
-/// (decision 450).
+/// (decision 450). Where a turn is cut (decision 468), the way on is asked from the cut's last point instead, the
+/// points before it being walked through with no search (decision 469).
 /// </para>
 /// </remarks>
-[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114)
+[State(Version = 5)] // decision 421: `Left` was milli-tiles before m3a; #112 adds the step's start and its effort (3); m3b adds `Due`, `Next` is also where it waits (4, its branch's only, never on master), and a step is a stretch within one tile, priced by that tile (5, #114); decision 469 adds the cut's points and `CutsLeft`, fields added with no meaning changed, so still 5, a save from before loading with no cut
 public struct Walk
 {
     /// <summary>Where it's sent, in milli-tiles.</summary>
@@ -57,9 +59,10 @@ public struct Walk
     /// <summary>
     /// Where it walks straight to now, in milli-tiles: the centre of the furthest tile its route turns at that the
     /// straight line reaches at no more effort than the route, or the goal itself; or, off its tile's centre with no
-    /// open line to the route's first turn, that centre. While <see cref="Due"/> says an answer is coming, also where
-    /// the way on was asked from, and where it waits for it: after an order, the end of the step it was on, or where
-    /// it stood.
+    /// open line to the route's first turn, that centre; or, where its walk cuts that turn (decision 468), a point of
+    /// the cut, <see cref="CutsLeft"/> more to come. While <see cref="Due"/> says an answer is coming and no cut is
+    /// left, also where the way on was asked from, and where it waits for it: after an order, the end of the step it
+    /// was on, or where it stood.
     /// </summary>
     public Position Next;
 
@@ -90,11 +93,30 @@ public struct Walk
     public int Effort;
 
     /// <summary>
-    /// The tick the waypoint after <see cref="Next"/>, on the way to <see cref="Goal"/>, is due (decision 415): the
-    /// tick it was asked on and the walk's delay more. 0 when nothing is asked: standing on its goal, on its last leg,
-    /// or still further from <see cref="Next"/> than that many ticks.
+    /// The tick the waypoint after <see cref="Next"/>, or after the cut's last point when a cut is left, on the way to
+    /// <see cref="Goal"/>, is due (decision 415): the tick it was asked on and the walk's delay more. 0 when nothing is
+    /// asked: standing on its goal, on its last leg, or still further from where it asks than that many ticks.
     /// </summary>
     public long Due;
+
+    /// <summary>
+    /// The cut's point it walks to after <see cref="Next"/> (decisions 468 and 469), when <see cref="CutsLeft"/> is 1
+    /// or more; (0, 0) otherwise, as a save from before holds it.
+    /// </summary>
+    public Position Cut1;
+
+    /// <summary>The cut's point after <see cref="Cut1"/>, when <see cref="CutsLeft"/> is 2 or more; (0, 0) otherwise.</summary>
+    public Position Cut2;
+
+    /// <summary>The cut's point after <see cref="Cut2"/>, when <see cref="CutsLeft"/> is 3; (0, 0) otherwise.</summary>
+    public Position Cut3;
+
+    /// <summary>
+    /// How many of the cut's points it walks through after <see cref="Next"/>, <see cref="Cut1"/> first, 0 to 3
+    /// (decision 469): 0 where its turn is sharp, no cut is left, or a save from before held none. It asks the way on
+    /// from the last of them, and walks to each in turn with no search.
+    /// </summary>
+    public int CutsLeft;
 }
 
 /// <summary>A unit's speed and its kind of movement (<c>mobile</c>): from the data, never changed.</summary>
@@ -239,7 +261,8 @@ public static class MessySystems
     internal static MessyMap Add(Sim sim, GameData data, int delay, Search search = Search.Mosaic)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var size = data.Settings<MapSettings>().Size;
+        var settings = data.Settings<MapSettings>();
+        var size = settings.Size;
         if (size < 1)
             throw new InvalidOperationException("The data has no map: write `map: { size: 64 }`.");
         var terrains = MessyTerrains.Of(data);
@@ -252,21 +275,24 @@ public static class MessySystems
                 ?? MessyMap.Generate(terrains, objects, (int)size, setup.Random),
             delay,
             search,
+            settings.Cuts,
             saved: true
         );
     }
 
     /// <summary>
     /// As <see cref="Add(Sim, GameData)"/>, on an exact grid a test made (decision 412): no word of the data, and no table
-    /// of a save's (decision 449), the test giving its grid again to a load.
+    /// of a save's (decision 449), the test giving its grid again to a load. Its turns are cut as <paramref name="cuts"/>
+    /// says, <see cref="TurnCuts.Default"/> as the data's are unless it says otherwise (decision 469).
     /// </summary>
     internal static MessyMap Add(
         Sim sim,
         MessyMap map,
         int delay = Walking.SearchDelay,
         Search search = Search.Mosaic,
-        int patch = Walking.PatchBytes
-    ) => Add(sim, _ => map, delay, search, patch);
+        int patch = Walking.PatchBytes,
+        TurnCuts? cuts = null
+    ) => Add(sim, _ => map, delay, search, cuts ?? TurnCuts.Default, patch);
 
     // `patch` is a test's: about how many bytes of costs an edit hands the routes at once, in place of
     // `Walking.PatchBytes`, so a small map's edit goes in several bands. `saved`, the data's map's: a save holds it
@@ -276,6 +302,7 @@ public static class MessySystems
         Func<SystemSetup, MessyMap> map,
         int delay,
         Search search,
+        TurnCuts cuts,
         int patch = Walking.PatchBytes,
         bool saved = false
     )
@@ -286,7 +313,7 @@ public static class MessySystems
         Mapping? mapping = null;
         sim.Add(setup => mapping = new Mapping(setup, map(setup), saved));
         var made = mapping!.Map; // !: Add ran the factory
-        sim.Add(setup => new Walking(setup, made, delay, search, patch));
+        sim.Add(setup => new Walking(setup, made, delay, search, cuts, patch));
         return made;
     }
 }
@@ -409,6 +436,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     private readonly SimRandom _random; // drawn from by key only (D3): placing a unit spawned in play
     private readonly int _delay; // decision 415's k, in ticks
     private readonly int _patchBytes; // about what an edit hands the routes at once: `PatchBytes`, but in a test
+    private readonly TurnCuts _cuts; // decision 468: how a turn's corner is cut, the data's (decision 469)
 
     [NotSimState(
         "the routes of each kind of movement, derived from the map: made from it at setup and edited with it (SetTerrain), a load building them again from the map it has; none when the data has no kind"
@@ -472,11 +500,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         MessyMap map,
         int delay = SearchDelay,
         Search search = Search.Mosaic,
+        TurnCuts? cuts = null,
         int patch = PatchBytes
     )
     {
         _map = map;
         _delay = delay;
+        _cuts = cuts ?? TurnCuts.Default; // the data's way unless said, as MessySystems.Add's
         _patchBytes = patch;
         _walkers = WalkerQuery.Build(setup.World);
         _still = StillQuery.Build(setup.World);
@@ -788,7 +818,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 var ticks = walk.Due - now + 1;
                 if (
                     walk.Left > 0
-                    && walk.StepEnd != walk.Next
+                    && (walk.CutsLeft > 0 || walk.StepEnd != walk.Next)
                     && !Within(walk, mobiles[row].Moves, ticks * EffortPerSpeed * mobiles[row].Speed)
                 )
                 {
@@ -866,12 +896,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         if (from == goal)
         {
             // Sent to its step's end, where it walks to and stops, or to where it stands.
-            walk = stepping ? walk with { Goal = goal, Next = goal, Due = 0 } : Standing(position);
+            walk = stepping ? Uncut(walk) with { Goal = goal, Next = goal, Due = 0 } : Standing(position);
             return Taken;
         }
         var due = walk.Due > now ? walk.Due : now + _delay; // an answer still to come keeps its tick
-        if (!stepping)
-            walk = Standing(position); // no step to walk out: it waits where it stands
+        // No step to walk out: it waits where it stands. A cut it was on is let go: it asks from its step's end.
+        walk = stepping ? Uncut(walk) : Standing(position);
         walk.Goal = goal;
         walk.Next = from;
         walk.Due = due;
@@ -888,33 +918,121 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         && _map.Holds(from)
         && ways.Reaches(moves, Point(from), Point(goal));
 
-    // The way on from `walk.Next` to its goal asked of the path workers, for tick `walk.Due` (decision 415): nothing
-    // when a point is off the map or its kind isn't one, where taking the answer finds no route either.
+    // The way on from where the walk asks it (`AskedFrom`: `walk.Next`, or its cut's last point) to its goal asked of
+    // the path workers, for tick `walk.Due` (decision 415): nothing when a point is off the map or its kind isn't one,
+    // where taking the answer finds no route either.
     private void Ask(SimId unit, in Walk walk, int moves)
     {
         if (_ways is not { } ways || (uint)moves >= (uint)ways.Kinds)
             return;
-        if (!_map.Holds(walk.Next) || !_map.Holds(walk.Goal))
+        var from = AskedFrom(walk);
+        if (!_map.Holds(from) || !_map.Holds(walk.Goal))
             return;
-        _searches.Ask(walk.Due, unit, ways, moves, Point(walk.Next), Point(walk.Goal));
+        _searches.Ask(walk.Due, unit, ways, moves, Point(from), Point(walk.Goal));
+    }
+
+    // Where the walk asks its way on from (decision 469): the last point of the cut it walks through, or with none
+    // left, `walk.Next`. A count no build wrote counts as none (`Step` lets it go).
+    private static Position AskedFrom(in Walk walk) =>
+        walk.CutsLeft switch
+        {
+            1 => walk.Cut1,
+            2 => walk.Cut2,
+            3 => walk.Cut3,
+            _ => walk.Next,
+        };
+
+    // The cut's point `walk.Next` is followed by, the `place`th from 1 to `walk.CutsLeft` (decision 469).
+    private static Position CutPoint(in Walk walk, int place) =>
+        place switch
+        {
+            1 => walk.Cut1,
+            2 => walk.Cut2,
+            _ => walk.Cut3,
+        };
+
+    // `walk` with no cut left: the cut's points let go, (0, 0) as a walk with none holds them.
+    private static Walk Uncut(Walk walk) => walk with { Cut1 = default, Cut2 = default, Cut3 = default, CutsLeft = 0 };
+
+    // On at a cut's point, `walk.Next` reached (decision 469): the next of the cut's points becomes it, with no search.
+    private static void OnAlongCut(ref Walk walk)
+    {
+        walk.Next = walk.Cut1;
+        walk.Cut1 = walk.Cut2;
+        walk.Cut2 = walk.Cut3;
+        walk.Cut3 = default;
+        walk.CutsLeft--;
     }
 
     // A point as the map's routes take it (decision 429): the same milli-tiles.
     private static MapPoint Point(Position point) => new(point.X, point.Y);
 
     // The answer due this tick taken (decision 415): the route's next turns after `walk.Next`, where it stands or its
-    // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`. No route from there,
+    // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`; or where that turn is
+    // cut (decision 468), the cut's first point, the rest of it held for after (decision 469). No route from there,
     // which an edit of the map (decision 432) or a load onto another one makes, or no clear line to anywhere it could
     // go on from (decision 463), and that point is its goal: it stands there.
-    private void Take(SimId unit, ref Walk walk, int moves)
+    private void Take(SimId unit, ref Walk walk, in Mobile mobile)
     {
         walk.Due = 0;
         Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
-        var count = Turns(unit, walk.Next, walk.Goal, moves, turns);
-        if (count == 0 || Pull(walk.Next, walk.Goal, moves, turns[..count]) is not { } next)
+        Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
+        var count = Turns(unit, walk.Next, walk.Goal, mobile.Moves, turns);
+        var points = count == 0 ? 0 : Way(walk.Next, walk.Goal, mobile, turns[..count], way);
+        if (points == 0)
+        {
             walk.Goal = walk.Next;
-        else
-            walk.Next = next;
+            return;
+        }
+        walk.Next = way[0];
+        walk.Cut1 = points > 1 ? way[1] : default;
+        walk.Cut2 = points > 2 ? way[2] : default;
+        walk.Cut3 = points > 3 ? way[3] : default;
+        walk.CutsLeft = points - 1;
+    }
+
+    // Where a unit at `from`, a point of the map, walks next on its way to `goal`, given its route's next `turns`
+    // from there, into `way`, room for TurnCuts.MostPoints: the waypoint it pulls to (`Pull`), or where it pulled to
+    // one of the turns and that turn is cut (decision 468), the cut's points in its place, the walk going on from the
+    // last. A turn is cut toward the one the walk would pull to from it over the same turns, so the cut is tested
+    // against the walk's own next leg: not the goal, and not the answer's last turn, whose leg on the answer doesn't
+    // say. How many, 0 when it stands: `Pull`'s null. A pure function of the map, the two points, the turns and the
+    // unit's kind and speed, so the debug view traces what the walk takes.
+    private int Way(Position from, Position goal, in Mobile mobile, ReadOnlySpan<MapPoint> turns, Span<Position> way)
+    {
+        if (Pull(from, goal, mobile.Moves, turns, out var reached) is not { } next)
+            return 0;
+        way[0] = next;
+        if (reached < 0 || next == goal || reached + 1 >= turns.Length || !_cuts.Cuts)
+            return 1;
+        if (PullOn(next, mobile.Moves, turns[(reached + 1)..]) is not { } after)
+            return 1;
+        Span<MapPoint> cut = stackalloc MapPoint[TurnCuts.MostPoints];
+        var line = new WalkedLine(_map, mobile.Moves);
+        var pace = Math.Max(1, mobile.Speed); // a tick's walk on terrain costing 1: no piece shorter, when it has more
+        var count = _cuts.Cut(ref line, Point(from), Point(next), Point(after), pace, cut);
+        if (count == 0)
+            return 1; // decision 468: a cut through what the kind can't cross, or dearer, leaves the turn sharp
+        for (var i = 0; i < count; i++)
+            way[i] = new Position(cut[i].X, cut[i].Y);
+        return count;
+    }
+
+    // Decision 468's line rule for a cut: a straight line the walk takes (`Straight`) and what it costs it, between
+    // two points a walker of the kind stands on, so each of the cut's points is one a step may end on.
+    private readonly struct WalkedLine(MessyMap map, int moves) : ILineCost
+    {
+        public bool Line(MapPoint from, MapPoint onto, out long effort)
+        {
+            effort = 0;
+            Position start = new(from.X, from.Y),
+                end = new(onto.X, onto.Y);
+            return map.Holds(start)
+                && map.Holds(end)
+                && map.Cost(moves, start) != 0
+                && map.Cost(moves, end) != 0
+                && Straight(map, moves, start, end, out effort);
+        }
     }
 
     // True when the unit is on a step it can go on with: some of its effort left, no more than the whole, both ends
@@ -967,7 +1085,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     {
         Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         var count = Turns(default, from, goal, moves, turns);
-        return count == 0 ? null : Pull(from, goal, moves, turns[..count]);
+        return count == 0 ? null : Pull(from, goal, moves, turns[..count], out _);
     }
 
     // The way on from `from` to `goal`, its next turns into `turns`, room for the most an answer carries: for `unit`
@@ -998,14 +1116,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // the line to it isn't open from there, a shape near it under the Mosaic, the goal's cell's centre, which the
     // route's own steps reach. `from` itself only when it's its tile's centre and the route's first leg isn't open
     // from there: a route of the map as it was before an edit (decision 432), or of another map than a load's, which
-    // the caller asks again.
-    private Position? Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns)
+    // the caller asks again. `reached`: the place among `turns` of the one returned, -1 when it's none of them.
+    private Position? Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns, out int reached)
     {
+        reached = -1;
         var first = new Position(turns[0].X, turns[0].Y);
         Position best;
         if (Straight(_map, moves, from, first, out var legs))
         {
             best = first;
+            reached = 0;
         }
         else
         {
@@ -1021,10 +1141,40 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             }
             legs += leg;
         }
-        var at = first;
-        foreach (var turn in turns[1..])
+        best = Furthest(from, moves, best, first, legs, turns[1..], out var further);
+        if (further >= 0)
+            reached = 1 + further;
+        return best;
+    }
+
+    // Decision 468: where a walker pulls on to from `at`, a turn of its route, over `rest`, the route's turns after
+    // it, as `Pull` does from a turn: the furthest the straight line reaches at no more effort than the route's legs;
+    // null when the route's own first leg from it isn't open, an answer of the map before an edit.
+    private Position? PullOn(Position at, int moves, ReadOnlySpan<MapPoint> rest)
+    {
+        var first = new Position(rest[0].X, rest[0].Y);
+        if (!Straight(_map, moves, at, first, out var legs))
+            return null;
+        return Furthest(at, moves, first, first, legs, rest[1..], out _);
+    }
+
+    // The furthest of `rest`, the route's turns after `at`, that the straight line from `from` reaches at no more
+    // effort than the route's legs, `legs` theirs from `from` to `at`, stopping at the first that fails; `best` when
+    // none. `reached`: the place in `rest` of the one returned, -1 for `best`.
+    private Position Furthest(
+        Position from,
+        int moves,
+        Position best,
+        Position at,
+        long legs,
+        ReadOnlySpan<MapPoint> rest,
+        out int reached
+    )
+    {
+        reached = -1;
+        for (var i = 0; i < rest.Length; i++)
         {
-            var point = new Position(turn.X, turn.Y);
+            var point = new Position(rest[i].X, rest[i].Y);
             if (!Straight(_map, moves, at, point, out var leg))
                 break; // the route's own leg, as above
             legs += leg;
@@ -1032,6 +1182,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 break;
             best = point;
             at = point;
+            reached = i;
         }
         return best;
     }
@@ -1173,9 +1324,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             return; // standing on its goal: nothing read further, nothing written
         if (walk.Due != 0 && (walk.Due < now || walk.Due - now > _delay))
             walk.Due = 0; // gone by untaken, or further off than this build asks, a file's no build wrote: asked again
+        if ((uint)walk.CutsLeft > 3)
+            walk = Uncut(walk); // a count no build wrote: the cut let go, it asks from `Next`
         if (walk.Left == 0)
         {
-            if (!SetOff(unit, position, ref walk, mobile.Moves, now))
+            if (!SetOff(unit, position, ref walk, mobile, now))
                 return; // standing: on its goal, or waiting for the way on
         }
         else if (!Stepping(walk, mobile.Moves))
@@ -1191,11 +1344,11 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             AskOn(unit, position, ref walk, mobile.Moves, now);
             return;
         }
-        else if (walk.Due == now && walk.StepEnd == walk.Next)
+        else if (walk.Due == now && walk.CutsLeft == 0 && walk.StepEnd == walk.Next)
         {
             // An answer due now whose point is the step's end, an order's or its own, asked as it neared its
             // waypoint: taken now, and it goes on from the step's end toward the pulled waypoint in this tick.
-            Take(unit, ref walk, mobile.Moves);
+            Take(unit, ref walk, mobile);
         }
         var perTick = (long)EffortPerSpeed * mobile.Speed;
         var effort = perTick;
@@ -1204,12 +1357,13 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
             effort -= walk.Left;
             position = walk.StepEnd;
             walk.Left = 0;
-            if (!SetOff(unit, position, ref walk, mobile.Moves, now))
+            if (!SetOff(unit, position, ref walk, mobile, now))
                 return;
         }
         walk.Left -= (int)effort;
-        // Decisions 415 and 416: the way on asked `_delay` ticks before its waypoint, so it's there as it arrives.
-        if (walk.Due == 0 && walk.Next != walk.Goal && Within(walk, mobile.Moves, _delay * perTick))
+        // Decisions 415 and 416: the way on asked `_delay` ticks before its waypoint, so it's there as it arrives; where
+        // a turn is cut, before the cut's last point, counted along the cut (decision 469).
+        if (walk.Due == 0 && AskedFrom(walk) != walk.Goal && Within(walk, mobile.Moves, _delay * perTick))
         {
             walk.Due = now + _delay;
             Ask(unit, walk, mobile.Moves);
@@ -1227,13 +1381,19 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         );
     }
 
-    // A unit standing on `position` with no step, set off on its next one: true when it has one. On its waypoint, and
-    // that not its goal, it takes the way on when the answer is due this tick (decision 415), and waits there
-    // otherwise, asking now when nothing is asked, which only a leg walked in under a tick, or a file no build wrote,
-    // leaves. On its goal it stands.
-    private bool SetOff(SimId unit, Position position, ref Walk walk, int moves, long now)
+    // A unit standing on `position` with no step, set off on its next one: true when it has one. On a cut's point
+    // with more of it left, it walks on to the next with no search (decision 469). On its waypoint, and that not its
+    // goal, it takes the way on when the answer is due this tick (decision 415), and waits there otherwise, asking now
+    // when nothing is asked, which only a leg walked in under a tick, or a file no build wrote, leaves. On its goal it
+    // stands.
+    private bool SetOff(SimId unit, Position position, ref Walk walk, in Mobile mobile, long now)
     {
-        if (position == walk.Next && position != walk.Goal)
+        var moves = mobile.Moves;
+        if (position == walk.Next && walk.CutsLeft > 0)
+        {
+            OnAlongCut(ref walk);
+        }
+        else if (position == walk.Next && position != walk.Goal)
         {
             if (walk.Due != now)
             {
@@ -1243,7 +1403,7 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                     Ask(unit, walk, moves);
                 return false;
             }
-            Take(unit, ref walk, moves);
+            Take(unit, ref walk, mobile);
             // An answer that leads nowhere from here: asked of the map as it was, before an edit closed its first
             // leg (decision 432), or of another map than a load's. Its way on is asked again, of the map as it is.
             if (walk.Next == position && position != walk.Goal)
@@ -1282,18 +1442,24 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         Ask(unit, walk, moves);
     }
 
-    // True when what's left of the walk to its waypoint, the stretch it's on and those after it, is no more than
-    // `limit` effort: the unit is that near in ticks. It stops counting at the first stretch past the limit.
+    // True when what's left of the walk to where it asks the way on from (`AskedFrom`), the stretch it's on and those
+    // after it, through its waypoint and its cut's points left (decision 469), is no more than `limit` effort: the
+    // unit is that near in ticks. It stops counting at the first stretch past the limit.
     private bool Within(in Walk walk, int moves, long limit)
     {
         long left = walk.Left;
         var at = walk.StepEnd;
-        while (left <= limit && at != walk.Next)
+        var cuts = (uint)walk.CutsLeft > 3 ? 0 : walk.CutsLeft;
+        for (var place = 0; place <= cuts && left <= limit; place++)
         {
-            if (!StepFrom(_map, moves, at, walk.Next, out var end, out var effort))
-                return false; // off the map: it never gets there
-            left += effort;
-            at = end;
+            var to = place == 0 ? walk.Next : CutPoint(walk, place);
+            while (left <= limit && at != to)
+            {
+                if (!StepFrom(_map, moves, at, to, out var end, out var effort))
+                    return false; // off the map: it never gets there
+                left += effort;
+                at = end;
+            }
         }
         return left <= limit;
     }
@@ -1498,6 +1664,15 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         }
         // What it had asked is asked again with the goal as it now is, on the sim's first tick (AskAgain).
         walk.Goal = goal;
+        if (walk.CutsLeft != 0)
+        {
+            // Decision 469: a cut is let go, and what it asked from the cut's last point with it: the walk asks again
+            // in time, from `Next`, of the new map.
+            walk = Uncut(walk) with
+            {
+                Due = 0,
+            };
+        }
         if (walk.Left == 0)
         {
             // Standing on its goal; or waiting on its waypoint for the way on, which still comes on its tick.

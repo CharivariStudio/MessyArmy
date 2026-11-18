@@ -33,6 +33,9 @@ namespace Messy.Presenter;
 /// Then m5b's walk between two trunks (#132, decisions 454 and 460): on a tile two map objects' footprints cut, the
 /// unit, sent along the line between them, threads through under the Mosaic, its walk sampled against every shape and
 /// touching none, and goes round the tile under JPSW, which closes it whole (decision 433).
+/// Then a right angle's corner cut (decision 468): on a block of grass no footprint masks, round a wall of rock,
+/// the unit's walk keeps off the corner the sharp turn would stand on, and in a dev build its route bends no more than
+/// half the turn anywhere, under either search.
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
@@ -177,6 +180,7 @@ public sealed partial class Smoke : Node
                 && await Arrives(host, map, walk, to)
                 && await DrawnAtRest(host, units, projection, to)
                 && Threaded(host)
+                && Turned(host)
                 && await Sealed(host, units, mapView, camera, walk);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
@@ -348,6 +352,117 @@ public sealed partial class Smoke : Node
         }
         return !mosaic || (Clear(map, walked, sampled: true) && Clear(map, stood, sampled: false));
     }
+
+    // Decision 468's cut of a right angle. A block of grass 6 tiles wide and 7 tall that no map object's footprint
+    // masks, its column 2 rock from row 0 to row 4: unit 0, sent from tile (1, 2) of the block to (5, 5), walks down
+    // column 1 and along row 5, the wall between, its route turning once, on tile (1, 5)'s centre. Its cut takes it
+    // across the corner, 400 milli-tiles back along each leg: no tick finds it within 100 of that centre, the arc's
+    // middle passing 166 off it, where the sharp turn would put a tick within 63 of it; and in a dev build its route,
+    // as the debug view asks it, bends at most 45° anywhere, half the turn, where the sharp route bends 90°. A block
+    // whose start no route reaches is let go for the next nearest the unit, a few at most.
+    private static bool Turned(MessySimHost host)
+    {
+        var map = host.Map;
+        var unit = host.Session.Snapshot.IdOf(0);
+        var tries = 0;
+        foreach (var (left, top) in Blocks(map, host.Positions.Current(0)))
+        {
+            if (tries++ == 5)
+                break;
+            host.Session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Grass, left, top, 6, 7));
+            host.Session.Send(SetTerrain.Of(BakedContent.Data, Terrains.Rock, left + 2, top, 1, 5));
+            host.StepNow(1);
+            var start = MessyMap.Centre(left + 1, top + 2);
+            var corner = MessyMap.Centre(left + 1, top + 5);
+            var goal = MessyMap.Centre(left + 5, top + 5);
+            host.Session.Send(new MoveUnit(unit, start));
+            if (host.Positions.Current(0) != start && !SetsOff(host, host.Positions.Current(0)))
+                continue; // no route there from where it stands
+            if (!Stands(host, start, null))
+                return false;
+            host.Session.Send(new MoveUnit(unit, goal));
+            if (!SetsOff(host, start))
+            {
+                GD.PrintErr($"smoke: the order on from {start} to {goal}, round the wall, was refused");
+                return false;
+            }
+#if LOUM_NAMES
+            var route = new List<Position>();
+            _ = host.Session.Route(unit, route); // cleared, then its waypoints from its next on
+            route.Insert(0, host.Positions.Current(0));
+            var bends = 0.0;
+            for (var i = 1; i < route.Count - 1; i++)
+                bends = Math.Max(bends, Bend(route[i - 1], route[i], route[i + 1]));
+            GD.Print($"smoke: round the wall through {route.Count - 1} stretches, bending {bends:F1}° at most");
+            if (bends > 46 || route.Count < 5)
+            {
+                GD.PrintErr("smoke: the route round the wall should cut its right angle in pieces bending 45° at most");
+                return false;
+            }
+#endif
+            var stood = new List<Position>();
+            if (!Stands(host, goal, stood))
+                return false;
+            var nearest = stood
+                .AsValueEnumerable()
+                .Min(at => Math.Sqrt(Math.Pow(at.X - corner.X, 2) + Math.Pow(at.Y - corner.Y, 2)));
+            GD.Print(
+                $"smoke: arrived at {goal} round the wall, {nearest:F0} milli-tiles off the corner at the nearest"
+            );
+            if (nearest < 100)
+            {
+                GD.PrintErr($"smoke: the walk should cut the corner at {corner}, but came within {nearest:F0} of it");
+                return false;
+            }
+            return true;
+        }
+        GD.PrintErr($"smoke: no block of grass round a wall that a route leads to, in {tries} tries");
+        return false;
+    }
+
+    // The first tiles of the blocks of 6 by 7 tiles no map object's footprint masks, a tile in from the map's edge,
+    // nearest `near` first: plain tiles under either search, each turn of a route through them a tile's centre.
+    private static (int Left, int Top)[] Blocks(MessyMap map, Position near)
+    {
+        var size = map.Size;
+        var blocks = new List<(int Left, int Top, long Apart)>();
+        for (var top = 1; top + 8 < size; top++)
+        {
+            for (var left = 1; left + 7 < size; left++)
+            {
+                var free = true;
+                for (var ty = top; ty < top + 7 && free; ty++)
+                {
+                    for (var tx = left; tx < left + 6 && free; tx++)
+                        free = map.Mask(tx, ty) == 0;
+                }
+                if (!free)
+                    continue;
+                long dx = ((left + 1) * MessyMap.TileSize) - near.X,
+                    dy = ((top + 2) * MessyMap.TileSize) - near.Y;
+                blocks.Add((left, top, (dx * dx) + (dy * dy)));
+            }
+        }
+        return blocks
+            .AsValueEnumerable()
+            .OrderBy(static b => b.Apart)
+            .ThenBy(static b => b.Top)
+            .ThenBy(static b => b.Left)
+            .Select(static b => (b.Left, b.Top))
+            .ToArray();
+    }
+
+#if LOUM_NAMES
+    // The turn from the line `a` to `b` onto `b` to `c`, in degrees: 0 straight on.
+    private static double Bend(Position a, Position b, Position c)
+    {
+        double ux = b.X - a.X,
+            uy = b.Y - a.Y,
+            vx = c.X - b.X,
+            vy = c.Y - b.Y;
+        return Math.Abs(Math.Atan2((ux * vy) - (uy * vx), (ux * vx) + (uy * vy))) * 180 / Math.PI;
+    }
+#endif
 
     // Steps until unit 0 stands on `to`, each tick's position into `stood` when there's one: false, saying so, when
     // it doesn't within the bound.

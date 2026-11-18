@@ -78,15 +78,17 @@ public sealed class MovementTests
 
     // The real data's start, Messy's systems added: on the generated map, or on `map`; a waypoint coming `delay`
     // ticks after it's asked, the game's own when none is said; `workers` path workers, one less than the threads
-    // unless said, so a sim of one thread searches on its own thread (decision 415).
+    // unless said, so a sim of one thread searches on its own thread (decision 415); on `map`, turns cut as `cuts`
+    // says, the data's way unless said (decision 469).
     internal static Sim New(
         ulong seed = 1,
         int threads = 1,
         MessyMap? map = null,
         int delay = Delay,
         int workers = -1,
-        Search search = Search.Mosaic
-    ) => New(out _, seed, threads, map, delay, workers, search);
+        Search search = Search.Mosaic,
+        TurnCuts? cuts = null
+    ) => New(out _, seed, threads, map, delay, workers, search, cuts);
 
     internal static Sim New(
         out MessyMap made,
@@ -95,9 +97,12 @@ public sealed class MovementTests
         MessyMap? map = null,
         int delay = Delay,
         int workers = -1,
-        Search search = Search.Mosaic
+        Search search = Search.Mosaic,
+        TurnCuts? cuts = null
     )
     {
+        if (map is null && cuts is not null)
+            throw new ArgumentException("Cuts need a map: the data's are its own `map:` settings.", nameof(cuts));
         // Split from 4 rows a worker past one thread, so Loum's passes split even this small world.
         var sim = SimColumns.NewSplit(
             seed,
@@ -108,7 +113,9 @@ public sealed class MovementTests
             pathWorkers: workers < 0 ? threads - 1 : workers
         );
         // Decision 433: the Mosaic unless a test says JPSW, as the game.
-        made = map is null ? MessySystems.Add(sim, Data, delay, search) : MessySystems.Add(sim, map, delay, search);
+        made = map is null
+            ? MessySystems.Add(sim, Data, delay, search)
+            : MessySystems.Add(sim, map, delay, search, cuts: cuts);
         return sim;
     }
 
@@ -661,10 +668,12 @@ public sealed class MovementTests
 
     // Unit 1 of a new sim on `map` sent to `to`, watched tick by tick. Fails when the unit ever stands on a tile a
     // walker can't cross, or on a stretch of one, or past such a tile's corner; when a line it walks isn't open; or
-    // when a pull costs more than the route's legs it replaces.
+    // when a pull costs more than the route's legs it replaces. Its turns sharp (decision 468): each waypoint it's
+    // given is then a turn of the route, which the pull is checked against; a cut's points are none, and the cuts
+    // have tests of their own (MovementCutTests).
     internal static Seen Sent(MessyMap map, Func<Position, Position> to, int threads = 1)
     {
-        using var sim = New(threads: threads, map: map);
+        using var sim = New(threads: threads, map: map, cuts: TurnCuts.None);
         var walk = map.Terrains.Kind(MessyTerrains.Walk);
         var grid = SimColumns.Maps(sim)[0]; // the walk's routes, the walker's kind among them
         var look = Look.On(sim);
@@ -1846,15 +1855,21 @@ public sealed class MovementTests
         sim.Send(0, new MoveUnit(unit, goal));
 
         var waypoints = new List<(int X, int Y)>();
-        var exact = new List<Position>(); // each waypoint's point: a tile's centre, or a sub-tile's under the Mosaic
+        // Each point it walks to: a tile's centre, or a sub-tile's under the Mosaic, or a turn's cut's (decision 468),
+        // which a walk holds after its next (decision 469), so one passed within a tick is still seen.
+        var exact = new List<Position>();
         var ticks = 0;
         while (look.Units()[0].At != goal && ticks < 5_000)
         {
             sim.Step();
             ticks++;
-            var next = look.Units()[0].Walk.Next;
-            if (exact.Count == 0 || exact[^1] != next)
-                exact.Add(next);
+            var walk = look.Units()[0].Walk;
+            var next = walk.Next;
+            foreach (var point in new[] { next, walk.Cut1, walk.Cut2, walk.Cut3 }[..(1 + walk.CutsLeft)])
+            {
+                if (!exact.AsValueEnumerable().TakeLast(4).Contains(point))
+                    exact.Add(point);
+            }
             if (waypoints.Count == 0 || waypoints[^1] != (next.X / 1000, next.Y / 1000))
                 waypoints.Add((next.X / 1000, next.Y / 1000));
         }
@@ -1880,35 +1895,36 @@ public sealed class MovementTests
     }
 
     private static readonly Position ExpectedGoal = new(4_500, 5_500);
-    private const int ExpectedTicks = 419;
 
-    // The route's turns the walk pulled straight to, across terrain changing tile by tile: a line replaces a turn
-    // or two where it costs no more.
+    // 419 before decision 468: its turns cut, and each pulled on from its cut's last point, it arrives 27 ticks sooner.
+    private const int ExpectedTicks = 392;
+
+    // The tiles of the points the walk took as its next one after the other, across terrain changing tile by tile: a
+    // route's turn pulled straight to where a line replaces a turn or two at no more effort, or the first point of
+    // its cut (decision 468), whose others the walk holds after it.
     private static readonly (int X, int Y)[] ExpectedWaypoints =
     [
         (31, 31),
         (31, 30),
         (29, 27),
-        (28, 21),
+        (28, 20),
         (28, 19),
         (27, 18),
-        (22, 17),
-        (21, 15),
-        (19, 15),
-        (19, 16),
-        (17, 16),
+        (21, 16),
+        (20, 15),
+        (18, 16),
+        (11, 12),
         (10, 11),
-        (10, 10),
-        (7, 10),
-        (6, 9),
+        (9, 10),
         (5, 9),
         (4, 5),
     ];
 
     // The same unit's under the Mosaic (decisions 434 and 447): the whole map lies in the box round the goal, so its
     // route is the box's, pulled as it goes. Since m5b the trees and boulders close only the sub-tiles they block
-    // (decision 460), so it threads between them where JPSW goes round their tiles: 43 ticks sooner.
-    private const int MosaicTicks = 376;
+    // (decision 460), so it threads between them where JPSW goes round their tiles: 25 ticks sooner, and 9 sooner
+    // than the 376 it took before its turns were cut (decision 468).
+    private const int MosaicTicks = 367;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
@@ -1916,18 +1932,21 @@ public sealed class MovementTests
         (31, 30),
         (29, 28),
         (26, 28),
+        (25, 27),
+        (24, 25),
         (24, 24),
+        (23, 24),
         (21, 24),
         (20, 23),
-        (19, 21),
         (15, 18),
         (15, 16),
+        (12, 12),
         (12, 11),
         (12, 10),
+        (11, 10),
         (10, 10),
         (9, 9),
-        (8, 7),
-        (6, 7),
+        (7, 7),
         (4, 5),
     ];
 

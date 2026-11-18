@@ -27,6 +27,7 @@ public sealed class DataGeneratorTests
                 [Count(Min = 1)] public IdMap<MapObjectEntry, long>? Drops;
                 [Count(Min = 0, Max = 9, Exclusive = true)] public long Size;
                 [Percent] public long? Chance;
+                [Tiles(Min = 0, Max = 16)] public long? Reach;
                 public Stat? Mood;
                 [Percent(Min = 0, Max = 100)] public NameMap Levels;
                 public const int NotData = 3;

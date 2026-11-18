@@ -428,7 +428,10 @@ public class RoutesBenchmarks
 /// quarter of what the second holds more. Then decision 436's short routes, 300 pairs under 64 tiles apart on that
 /// map and 300 on one drawn tile by tile (<see cref="RouteMap.Scattered"/>): the whole route's and the walk's times,
 /// and what each costs over the cheapest, the walk priced stretch by stretch as the walker goes (on a bare map only:
-/// "—" on a wooded one, whose stretches between sub-tiles' centres the tiles' prices don't price).
+/// "—" on a wooded one, whose stretches between sub-tiles' centres the tiles' prices don't price). Last, decision
+/// 468's cuts: the 300 routes walked as a game's walk goes, each answer pulled straight and on from the turn it
+/// reached, its turns sharp and then cut (<see cref="TurnCuts"/>), each walk's own time, how many turns a route has,
+/// the share cut, and what the cuts take off the walk's effort.
 /// </summary>
 internal static class RoutesReport
 {
@@ -502,7 +505,172 @@ internal static class RoutesReport
         using var scatteredMap = Made(search, scattered, searches: 1);
         using var scatteredCheapest = Made(Search.Jpsw, scattered, searches: 1);
         Short(output, search, "tile by tile", scattered, scatteredMap, scatteredCheapest);
+        output.WriteLine();
+        Cut(output, search, wooded, routes, map);
         return 0;
+    }
+
+    // Decision 468's table: the routes walked as a walk goes (`Walk`), sharp then cut, at a goblin's pace, 125.
+    private static void Cut(TextWriter output, Search search, bool wooded, RouteMap routes, Map map)
+    {
+        var count = routes.Routes.Length;
+        double[] sharp = new double[count],
+            cut = new double[count];
+        long turns = 0,
+            cuts = 0;
+        double saved = 0;
+        var line = new Priced(map, routes);
+        for (var pair = 0; pair < count; pair++)
+        {
+            var (from, goal) = routes.Routes[pair];
+            sharp[pair] = Best(() => _ = Walk(map, ref line, from, goal, TurnCuts.None));
+            cut[pair] = Best(() => _ = Walk(map, ref line, from, goal, TurnCuts.Default));
+            var straight = Walk(map, ref line, from, goal, TurnCuts.None);
+            var walked = Walk(map, ref line, from, goal, TurnCuts.Default);
+            turns += walked.Turns;
+            cuts += walked.Cut;
+            saved += 100.0 * (straight.Effort - walked.Effort) / straight.Effort;
+        }
+        Array.Sort(sharp);
+        Array.Sort(cut);
+        output.WriteLine(
+            "| turns cut | search | walked sharp µs median | p95 | walked cut µs median | p95 | median, cut over sharp | turns a route | cut, % | effort taken off, mean % |"
+        );
+        output.WriteLine("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+        output.WriteLine(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"| {(wooded ? "wooded" : "bare")} | {search} | {Percentile(sharp, 50):F0} | {Percentile(sharp, 95):F0} | {Percentile(cut, 50):F0} | {Percentile(cut, 95):F0} | {Percentile(cut, 50) / Percentile(sharp, 50):F2}× | {(double)turns / count:F1} | {100.0 * cuts / Math.Max(1, turns):F1} | {saved / count:F2} |"
+            )
+        );
+    }
+
+    // A route walked as a game's walk goes (decisions 415, 420 and 468), from `from` to `goal`: the way on asked from
+    // where it is, pulled to the furthest turn a clear line reaches at no more effort than the route's legs, that turn
+    // cut by `cuts` toward the one the walk pulls to from it, and the way on asked again from the cut's last point, or
+    // the turn when it stays sharp. Its effort as `line` prices it, how many turns it pulled to that weren't the goal
+    // with a turn after them in the answer, and how many of those it cut.
+    private static (double Effort, int Turns, int Cut) Walk(
+        Map map,
+        ref Priced line,
+        MapPoint from,
+        MapPoint goal,
+        TurnCuts cuts
+    )
+    {
+        Span<MapPoint> turns = stackalloc MapPoint[PathSearches.MostTurns];
+        Span<MapPoint> points = stackalloc MapPoint[TurnCuts.MostPoints];
+        var at = from;
+        double effort = 0;
+        int seen = 0,
+            cut = 0;
+        for (var asks = 0; at != goal && asks < 10_000; asks++)
+        {
+            var count = map.WayOn(0, at, goal, turns);
+            if (count == 0)
+                break;
+            var (next, reached) = Pull(ref line, at, turns[..count]);
+            if (next == goal || reached + 1 >= count)
+            {
+                effort += line.Price(at, next);
+                at = next;
+                continue;
+            }
+            seen++;
+            var (after, _) = Pull(ref line, next, turns[(reached + 1)..count]);
+            var made = cuts.Cut(ref line, at, next, after, 125, points);
+            if (made == 0)
+            {
+                effort += line.Price(at, next);
+                at = next;
+                continue;
+            }
+            cut++;
+            effort += line.Price(at, points[0]);
+            for (var i = 1; i < made; i++)
+                effort += line.Price(points[i - 1], points[i]);
+            at = points[made - 1];
+        }
+        return (effort, seen, cut);
+    }
+
+    // The furthest of `turns` a walker at `at` pulls to, and its place among them: the first, then each the straight
+    // line from `at` reaches clear at no more effort than the turns' legs to it, stopping at the first that fails.
+    private static (MapPoint Turn, int Place) Pull(ref Priced line, MapPoint at, ReadOnlySpan<MapPoint> turns)
+    {
+        if (!line.Line(at, turns[0], out var legs))
+            return (turns[0], 0); // the route's own first leg from an off-centre point: walked as it is
+        var place = 0;
+        for (var i = 1; i < turns.Length; i++)
+        {
+            if (!line.Line(turns[i - 1], turns[i], out var leg))
+                break;
+            legs += leg;
+            if (!line.Line(at, turns[i], out var straight) || straight > legs)
+                break;
+            place = i;
+        }
+        return (turns[place], place);
+    }
+
+    // The benchmark's rule for a line, near enough a game's: clear when the map says so (Map.Clear, decision 459), its
+    // effort its length in each tile at that tile's cost, in thousandths of a milli-tile so whole numbers compare.
+    private readonly struct Priced(Map map, RouteMap routes) : ILineCost
+    {
+        public bool Line(MapPoint from, MapPoint onto, out long effort)
+        {
+            effort = 0;
+            if (!map.Clear(0, from, onto))
+                return false;
+            effort = (long)(Price(from, onto) * 1_000);
+            return true;
+        }
+
+        // The line's length in each tile it crosses times that tile's cost.
+        public double Price(MapPoint from, MapPoint onto)
+        {
+            double dx = onto.X - from.X,
+                dy = onto.Y - from.Y;
+            var length = Math.Sqrt((dx * dx) + (dy * dy));
+            if (length == 0)
+                return 0;
+            // Where the line crosses each tile's edge, as a share of it: a stretch between two, priced at its middle.
+            Span<double> at =
+                stackalloc double[2 + (int)(Math.Abs(dx) / Map.PerTile) + (int)(Math.Abs(dy) / Map.PerTile) + 2];
+            var count = 0;
+            at[count++] = 0;
+            Edges(from.X, dx, at, ref count);
+            Edges(from.Y, dy, at, ref count);
+            at[count++] = 1;
+            at[..count].Sort();
+            double price = 0;
+            for (var i = 1; i < count; i++)
+            {
+                var middle = (at[i - 1] + at[i]) / 2;
+                int x = (int)((from.X + (dx * middle)) / Map.PerTile),
+                    y = (int)((from.Y + (dy * middle)) / Map.PerTile);
+                price += (at[i] - at[i - 1]) * length * routes.Costs[(y * routes.Tiles) + x];
+            }
+            return price;
+        }
+
+        // The shares of the line, from `start` along `delta`, where it crosses a tile's edge, into `at`.
+        private static void Edges(int start, double delta, Span<double> at, ref int count)
+        {
+            if (delta == 0)
+                return;
+            var step = Math.Sign(delta);
+            var edge = (start / Map.PerTile) + (step > 0 ? 1 : 0);
+            for (; ; edge += step)
+            {
+                var share = ((edge * (double)Map.PerTile) - start) / delta;
+                if (share <= 0)
+                    continue;
+                if (share >= 1)
+                    break;
+                at[count++] = share;
+            }
+        }
     }
 
     // A row of the short routes' table: `routes`' near pairs on `map`, against `cheapest`.

@@ -1,6 +1,8 @@
 map:
   size: 64                        # tiles a side; a throwaway generator gives each its terrain (decision 412)
   sub_tiles: 5                    # where a map object's shapes block a tile, it's cut into 5 sub-tiles a side (decision 445)
+  turn_cut: 25                    # a walker cuts a turn's corner from 25 % of the shorter leg back (decision 468)
+  turn_cut_most: 0.4              # but from 0.4 tiles back at most
 
 terrains:                         # what a tile can be (decision 425); the generator above gives tiles these four keys
   look_schema:

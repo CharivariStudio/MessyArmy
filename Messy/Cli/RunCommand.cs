@@ -1169,7 +1169,7 @@ internal static class RunCommand
 
         // Last tick's walkers, each with where it was going, its waypoint and the tick its way on was due; looked up
         // only (D2).
-        private readonly Dictionary<SimId, (Position Goal, Position Next, long Due)> _walking = [];
+        private readonly Dictionary<SimId, (Position Goal, Position Next, Position Then, long Due)> _walking = [];
 
         // Where each unit on a tile of the edit's rectangle stood when the edit was sent; looked up only (D2).
         private readonly Dictionary<SimId, Position> _onEdit = [];
@@ -1310,7 +1310,7 @@ internal static class RunCommand
                         Said(ids[i], at, walk, mobiles[i].Moves, before);
                     }
                     if (walking)
-                        _walking[ids[i]] = (walk.Goal, walk.Next, walk.Due);
+                        _walking[ids[i]] = (walk.Goal, walk.Next, walk.CutsLeft > 0 ? walk.Cut1 : walk.Next, walk.Due);
                     else
                         _walking.Remove(ids[i]);
                 }
@@ -1330,17 +1330,19 @@ internal static class RunCommand
         // What became this tick of a unit that was walking to `before.Goal`, its waypoint `before.Next`, no order
         // run for it this tick. Standing on its goal: arrived, or, the goal not the one it had, stopped, the walk
         // having let its goal go for want of a route (decisions 425 and 432). Standing short of its goal with its
-        // goal kept and its way on asked: rerouted when its way was cut, which is told two ways. It stands off the
+        // goal kept and its way on asked: rerouted when its way was cut, which is told three ways. It stands off the
         // waypoint it was walking to, and the straight line there is no longer open on the map: the edit closed a
-        // tile of it. Or it stands on that waypoint and asked again, its way on due later than the one it waited
-        // for: the answer it took was the map's as it was, its first leg closed since. A unit merely waiting on a
-        // waypoint for its way on is neither: the line it walked is open, and what it waits for is due when it was.
+        // tile of it. Or it stands on that waypoint, a point of a turn's cut with more of it to walk (decision 469),
+        // and the line on to the cut's next point is no longer open. Or it stands on that waypoint and asked again,
+        // its way on due later than the one it waited for: the answer it took was the map's as it was, its first leg
+        // closed since. A unit merely waiting on a waypoint for its way on is none of them: the line it walked is
+        // open, and what it waits for is due when it was.
         private void Said(
             SimId unit,
             Position at,
             in Walk walk,
             int moves,
-            (Position Goal, Position Next, long Due) before
+            (Position Goal, Position Next, Position Then, long Due) before
         )
         {
             if (at == walk.Goal)
@@ -1350,7 +1352,10 @@ internal static class RunCommand
             }
             if (walk.Goal != before.Goal || walk.Next != at || walk.Left != 0 || walk.Due == 0)
                 return;
-            var cut = before.Next != at ? !_map.Open(moves, at, before.Next) : before.Due != 0 && walk.Due > before.Due;
+            var cut =
+                before.Next != at ? !_map.Open(moves, at, before.Next)
+                : before.Then != at ? !_map.Open(moves, at, before.Then)
+                : before.Due != 0 && walk.Due > before.Due;
             if (cut)
                 Say(unit, $"rerouted at {Tiles(at)}: its way to {Tiles(walk.Goal)} is cut");
         }

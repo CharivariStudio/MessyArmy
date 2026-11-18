@@ -176,6 +176,24 @@ public sealed class DecimalAttribute : Attribute
 }
 
 /// <summary>
+/// A distance in tiles, <c>map: { turn_cut_most: 0.4 }</c>: milli-tiles, <c>x 1000</c>, a whole number of them or
+/// refused, never rounded.
+/// </summary>
+/// <remarks>Bounds are in tiles, as the designer writes them (decision 99).</remarks>
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class TilesAttribute : Attribute
+{
+    /// <summary>The smallest value allowed, in tiles; none by default.</summary>
+    public long Min { get; set; } = long.MinValue;
+
+    /// <summary>The largest value allowed, in tiles; none by default.</summary>
+    public long Max { get; set; } = long.MaxValue;
+
+    /// <summary>True when the value must be strictly between the bounds.</summary>
+    public bool Exclusive { get; set; }
+}
+
+/// <summary>
 /// A speed in tiles per second, <c>mobile: { speed: 2.5 }</c>: milli-tiles per tick, <c>x 1000 / ticks_per_second</c>,
 /// a whole number of them or refused, never rounded (2.5 tiles/s at 20 ticks a second is 125).
 /// </summary>

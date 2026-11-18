@@ -5,9 +5,9 @@ namespace Messy.Game;
 
 /// <summary>
 /// The walk's routes for a presenter's debug view (#111), dev builds only: a unit's waypoints asked now, from its
-/// next to its goal, each as the walk will ask it on reaching the one before (<see cref="NextWaypoint"/>, a pure
-/// function of the map and the two points), so the route is the one it walks while no order replaces it, under
-/// either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
+/// next to its goal, each as the walk will ask it on reaching the one before (a pure function of the map and the two
+/// points), its turns' cuts among them (decision 468), so the route is the one it walks while no order replaces it,
+/// under either search (decision 433). And the map those routes are searched on, with how a unit walks it, for the view
 /// of its structure (decision 434, <see cref="IMapSource"/>). Nothing is written.
 /// </summary>
 internal sealed partial class Walking : IRouteSource<Position>, IMapSource
@@ -49,32 +49,40 @@ internal sealed partial class Walking : IRouteSource<Position>, IMapSource
             {
                 if (units[row] != unit)
                     continue;
-                Trace(chunk.Walk[row], chunk.Mobile[row].Moves, waypoints);
+                Trace(chunk.Walk[row], chunk.Mobile[row], waypoints);
                 return true;
             }
         }
         return false;
     }
 
-    // The waypoints of `walk`, a unit's of the kind at `moves`: its next, then each the walk asks at the one before,
-    // pulled straight as the walk pulls it (decision 420's note), until its goal; until a waypoint no route leaves,
-    // where the walk would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision
-    // 415), that point first, then the way it will be given.
-    private void Trace(in Walk walk, int moves, List<Position> waypoints)
+    // The waypoints of `walk`, a unit's of `mobile`'s kind and speed: its next and its cut's points left (decision
+    // 469), then each the walk asks at the one before, pulled straight as the walk pulls it (decision 420's note), its
+    // turns cut as the walk cuts them (decision 468), until its goal; until a waypoint no route leaves, where the walk
+    // would stand. None when it stands on its goal; waiting on a waypoint for the way on (decision 415), that point
+    // first, then the way it will be given.
+    private void Trace(in Walk walk, in Mobile mobile, List<Position> waypoints)
     {
         if (walk.Left == 0 && walk.Next == walk.Goal)
             return; // standing
-        var at = walk.Next;
-        waypoints.Add(at);
-        // A waypoint is a tile the route stops or turns at, and a cheapest route crosses a tile once: a bound, not a
-        // limit any route reaches.
-        var most = _map.Size * _map.Size;
+        waypoints.Add(walk.Next);
+        for (var place = 1; place <= Math.Min(walk.CutsLeft, 3); place++)
+            waypoints.Add(CutPoint(walk, place));
+        var at = AskedFrom(walk);
+        // A waypoint is a tile the route stops or turns at, a cut's points at most four for a turn, and a cheapest
+        // route crosses a tile once: a bound, not a limit any route reaches.
+        var most = (long)_map.Size * _map.Size * TurnCuts.MostPoints;
+        Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
+        Span<Position> way = stackalloc Position[TurnCuts.MostPoints];
         while (at != walk.Goal && waypoints.Count <= most)
         {
-            if (NextWaypoint(at, walk.Goal, moves) is not { } next || next == at)
+            var count = Turns(default, at, walk.Goal, mobile.Moves, turns);
+            var points = count == 0 ? 0 : Way(at, walk.Goal, mobile, turns[..count], way);
+            if (points == 0 || way[0] == at)
                 return;
-            waypoints.Add(next);
-            at = next;
+            for (var i = 0; i < points; i++)
+                waypoints.Add(way[i]);
+            at = way[points - 1];
         }
     }
 }

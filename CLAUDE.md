@@ -125,7 +125,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `--search jpsw` such a tile is closed whole;
   its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
   then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that
-  tile's cost, decision 420's note, and under the Mosaic where the kernel says the line is clear, decision 459);
+  tile's cost, decision 420's note, and under the Mosaic where the kernel says the line is clear, decision 459; and
+  each turn it pulls to cut across its corner in a few short straight pieces where they're clear and cost no more,
+  decisions 468 and 469, `map:`'s `turn_cut` and `turn_cut_most`);
   `--edit`, a rectangle of tiles, its first tile then its width and height, turned to that terrain by a `SetTerrain`
   sent before tick `--at` (the first by default; an `--at` goes with the `--move` or `--edit` it follows), the map's
   routes edited with its tiles (decisions 430 and 432): the edit said the tick it runs, or its rejection, then each

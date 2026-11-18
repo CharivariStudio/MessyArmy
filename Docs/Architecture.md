@@ -7497,6 +7497,19 @@ back into C# everywhere.
   two at a time on this machine (the two-heavy-builders rule), every job green before a merge as today, a new push
   cancelling all of an older run's jobs. Windows leaves PR runs until its VM is back (ignored since 2026-11-14), staying
   on master pushes and the weekly fresh run. Coverage stays on every PR, its floors gating.
+- **A unit has a body, named from a list, and each movement and body pair used is a set of routes** (decided
+  2026-11-19, decision 474; #172). A `bodies:` section in `units.yaml` lists named bodies, each with a radius in tiles
+  (0 to 0.5), and a unit type's `mobile` names one (`mobile: { speed: 1.5, body: large }`); with none, a unit is a point
+  of radius 0, as before. Messy derives the kernel's kinds (decision 457's radius a kind): each (`moves`, body) pair the
+  data uses is one kind, its costs the terrains' under `moves`, its radius the body's, so terrains and their costs don't
+  change; `check` reports the route sets and refuses an unknown body, a radius out of range, and more than
+  `Map.MaxKinds` pairs. C# closes cells by a radius as the kernel does (decision 462, terrain tiles as shapes), for the
+  walk, orders, edits and loads (decisions 440, 442, 464); the turn cuts and the wraps take the unit's radius. JPSW
+  stays frozen (decision 433): a unit whose body has a radius is refused under `--search jpsw`. A unit doesn't keep
+  clear of other units by its body; that is avoidance, its own design. Chosen over a radius per movement kind (a second
+  body size meaning a kind whose costs every terrain repeats, or a `like`), over a free radius per unit type (any
+  distinct value a set of routes, near-equal ones costing double), and over a list under `map:` (beside the map's own
+  `size`, and not about the map).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

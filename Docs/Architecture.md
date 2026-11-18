@@ -7074,6 +7074,20 @@ back into C# everywhere.
   on the first tick (`SaveFileTests`); by
   the test game's continuation with a pup so spawned (`SaveFileTests`); by `RebuildTests`; and by `SimStateTests`,
   `StatsSeen` left at the last tick's until the next.
+- **The path-finding kernel grows inside `loum_native`, kept ready to extract as its own library** (decided
+  2026-11-18, decision 452; from the hierarchy lab, rounds 4 and 5, #164). The Mosaic and what the lab adds to it
+  (the integer clearance, the portal rule, steps tested against the grown shapes, the clearance tree for several
+  unit sizes) are built in `Loum/Native`, in a folder and namespace of their own, with no dependence on Loum's other
+  C++, reached only through their C ABI, with their own tests and a benchmark that runs without Messy's data. That
+  way Messy gets them through the existing CI, clang-tidy, sanitizers, coverage, determinism checks and notices.
+  The interface takes its shape from a real user, and nothing is public before it is proven. It becomes a separate
+  MIT library, its own repository with Messy consuming it, once two things hold: it has proven itself on Messy's
+  own maps (the side-by-side of #135 m5e), and the credit and paper timing with the lab's research partners are
+  settled. Extraction is then a copy of the folder and a CMake project. Chosen over a library repository first
+  (an API guessed before a second user, the CI and toolchain built twice, the code public before that conversation)
+  and over keeping it Messy-specific (costly to extract later). Numbers are integers: milli-tiles, squared where
+  distances are compared (lab stage h1). Width templates (16-bit tables) wait for a real memory need: the lab
+  measured that they buy memory, not speed (R5.1g, R5.1g.2b).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

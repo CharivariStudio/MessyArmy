@@ -7181,6 +7181,17 @@ back into C# everywhere.
   changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
   note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
   alone (a unit left inside a trunk).
+- **A tile is cut where its mask has a bit or a shape covers its centre, each side working it out from the shapes**
+  (decided 2026-11-18, decision 465; PR #169's review, it carries out decision 462). At `sub_tiles` 2, 4 and 8 a
+  shape can cover a tile's centre, a corner of four sub-tiles, and no sub-tile's centre: decision 462 cuts that tile
+  with every sub-tile open, so its mask is 0, which otherwise means a whole tile, and at 8 no spare bit is left to say
+  "cut". The kernel cuts a tile where its mask has a bit or a listed shape covers its centre, at build and at every
+  edit; `Footprints.Of`'s footprint gains `Cuts(x, y)`, and `MessyMap` keeps such a tile as masked with mask 0: its
+  sub-tiles under the Mosaic, no spawn place. JPSW is given mask 0 and keeps the tile whole and open (decision 433).
+  The ABI's arrays don't change; its header text and version do. At `sub_tiles` 5 the tile's centre is its middle
+  sub-tile's, so the case can't arise and Messy's rows and checksums are unchanged. Chosen over a list of cut tiles
+  through the API and the ABI (a second record of what the shapes already say, to keep in step through edits) and over
+  a spare mask bit (none at 8, which decision 445 allows).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

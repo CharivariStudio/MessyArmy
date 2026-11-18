@@ -169,7 +169,7 @@ A rule is broken only on purpose, with a comment at the line saying which and wh
 ## X: style
 
 - **X1.** Code reads like the code around it: file-scoped namespaces, `_camelCase` private
-  fields and PascalCase constants and `static readonly` fields, no unused `using`,
+  fields and PascalCase constants (local ones too) and `static readonly` fields, no unused `using`,
   `readonly` where a field never changes, internal classes `sealed`, braces around a body that
   spans lines (decision 134); `var` wherever C# takes it, with a name that says what it holds;
   `sealed` public classes unless designed for inheritance, expression bodies for one-liners.

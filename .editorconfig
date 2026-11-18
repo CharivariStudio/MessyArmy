@@ -55,7 +55,8 @@ dotnet_diagnostic.IDE0040.severity = error
 dotnet_diagnostic.CA1852.severity = error    # an internal class nothing derives from is sealed (X1)
 
 # Names: other private fields `_camelCase` (instance ones; a mutable static, which the sim never
-# has, S1, too); constants and static readonly fields PascalCase, whatever their access.
+# has, S1, too); constants, local ones too (#177), and static readonly fields PascalCase, whatever
+# their access.
 dotnet_naming_rule.private_fields.symbols = private_fields
 dotnet_naming_rule.private_fields.style = underscore_camel
 dotnet_naming_rule.private_fields.severity = error
@@ -67,7 +68,7 @@ dotnet_naming_style.underscore_camel.capitalization = camel_case
 dotnet_naming_rule.constants.symbols = constants
 dotnet_naming_rule.constants.style = pascal
 dotnet_naming_rule.constants.severity = error
-dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_kinds = field, local
 dotnet_naming_symbols.constants.applicable_accessibilities = *
 dotnet_naming_symbols.constants.required_modifiers = const
 
@@ -80,11 +81,53 @@ dotnet_naming_symbols.static_readonly.required_modifiers = static, readonly
 dotnet_naming_style.pascal.capitalization = pascal_case
 dotnet_diagnostic.IDE1006.severity = error
 
+# Rider (#177): its own inspections where they contradict the rules above or the tools that own a
+# rule, so a fresh clone opens without a flood of false errors. Rider runs the compiler's
+# analyzers too, so every rule the build checks still shows.
+# Local constants are PascalCase, as constant fields (the naming rule above). Local functions are
+# named either way (`Side(...)`, `past(...)`), which the compiler's rules leave free; Rider's
+# default (an error, since IDE1006 is one) flagged every camelCase one.
+resharper_csharp_naming_rule.local_constants = AaBb
+resharper_csharp_naming_rule.local_functions = AaBb, aaBb
+# Parentheses that show precedence are kept (`a + (b * c)`): Rider called them redundant.
+dotnet_style_parentheses_in_arithmetic_binary_operators = always_for_clarity:silent
+dotnet_style_parentheses_in_other_binary_operators = always_for_clarity:silent
+dotnet_style_parentheses_in_relational_binary_operators = always_for_clarity:silent
+# Trailing commas are CSharpier's (decision 122), which writes them in some lists and not others.
+resharper_arrange_trailing_comma_in_multiline_lists_highlighting = none
+resharper_arrange_trailing_comma_in_singleline_lists_highlighting = none
+# Its LINQ rewrites would bring in System.Linq's operators, which are banned (decision 138).
+resharper_loop_can_be_converted_to_query_highlighting = none
+resharper_loop_can_be_partly_converted_to_query_highlighting = none
+resharper_foreach_can_be_converted_to_query_using_another_get_enumerator_highlighting = none
+resharper_foreach_can_be_partly_converted_to_query_using_another_get_enumerator_highlighting = none
+# The Heap Allocations Viewer marks every `new`, string and closure, presenter and tools alike.
+# What a tick allocates is checked by Loum/Tests/Ecs/AllocationTests.cs (decision 49); turn these
+# back on in your own settings layer to hunt allocations in a file.
+resharper_heap_view_object_allocation_highlighting = none
+resharper_heap_view_object_allocation_evident_highlighting = none
+resharper_heap_view_object_allocation_possible_highlighting = none
+resharper_heap_view_delegate_allocation_highlighting = none
+resharper_heap_view_closure_allocation_highlighting = none
+resharper_heap_view_boxing_allocation_highlighting = none
+resharper_heap_view_possible_boxing_allocation_highlighting = none
+resharper_heap_view_can_avoid_closure_highlighting = none
+
+# Godot's project (Messy.csproj, root namespace Messy.Presenter) compiles the kit and the
+# presenter from their folders, so a namespace can't follow the folder there.
+[{Messy/Presenter,addons}/**.cs]
+resharper_check_namespace_highlighting = none
+
 # Tests: their names are sentences, and their string checks never ship (decision 133).
 [{Loum/Tests,Loum/Tools/Loum.Generators.Tests,Messy/Tests}/**.cs]
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1307.severity = none   # Assert.Contains(text, ...): runs on our machines, never in a sim
 dotnet_diagnostic.CA1711.severity = none   # xUnit's collection definitions are named ...Collection
+
+# Benchmarks (#177): BenchmarkDotNet disposes what a benchmark owns in the [GlobalCleanup] it
+# calls. Here rather than an attribute on each class, since Rider ignores in-code suppressions.
+[Loum/Tools/Loum.Benchmarks/*Benchmarks.cs]
+dotnet_diagnostic.CA1001.severity = none
 
 # Compiled twice: by MSBuild's inline task, which has no implicit usings and an older API (no
 # StringComparison or IFormatProvider overloads), and by Loum.Generators.Tests. Its usings and

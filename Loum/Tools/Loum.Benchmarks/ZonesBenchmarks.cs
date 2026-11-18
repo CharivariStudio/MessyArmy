@@ -11,11 +11,6 @@ namespace Loum.Benchmarks;
 /// threads (decision 182), one gauge at a time (decision 186).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class ZonesBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs

@@ -233,9 +233,9 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
         IAssemblySymbol assembly
     )
     {
-        const int deepest = 8;
-        if (depth > deepest)
-            return (0, 1, $"`{prefix.TrimEnd('.')}`, structs nested past {Text(deepest)} levels");
+        const int Deepest = 8;
+        if (depth > Deepest)
+            return (0, 1, $"`{prefix.TrimEnd('.')}`, structs nested past {Text(Deepest)} levels");
         var whose = prefix.Length == 0 ? "its" : $"`{prefix.TrimEnd('.')}`, by its";
         if (!IsSequential(type))
             return (0, 1, $"{whose} [StructLayout]");
@@ -298,11 +298,11 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     // compiler made for anything else, a primary constructor's parameter: it isn't in source's list.
     private static string? BackingName(string field)
     {
-        const string backing = ">k__BackingField";
+        const string Backing = ">k__BackingField";
         if (!field.StartsWith("<", StringComparison.Ordinal))
             return field;
-        return field.EndsWith(backing, StringComparison.Ordinal)
-            ? field.Substring(1, field.Length - backing.Length - 1)
+        return field.EndsWith(Backing, StringComparison.Ordinal)
+            ? field.Substring(1, field.Length - Backing.Length - 1)
             : null;
     }
 
@@ -371,8 +371,8 @@ public sealed class ComponentsGenerator : IIncrementalGenerator
     // backing field goes by the property's name.
     private static EquatableArray<Field>? FieldsOf(INamedTypeSymbol type, int depth)
     {
-        const int deepest = 8;
-        if (depth > deepest || !IsSequential(type) || IsInlineArray(type))
+        const int Deepest = 8;
+        if (depth > Deepest || !IsSequential(type) || IsInlineArray(type))
             return null;
         var fields = ImmutableArray.CreateBuilder<Field>();
         foreach (var member in type.GetMembers().OfType<IFieldSymbol>())

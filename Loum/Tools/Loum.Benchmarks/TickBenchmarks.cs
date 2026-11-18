@@ -8,11 +8,6 @@ namespace Loum.Benchmarks;
 /// 0 bytes allocated.
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class TickBenchmarks
 {
     private Units _units = null!; // set by [GlobalSetup] before any benchmark runs

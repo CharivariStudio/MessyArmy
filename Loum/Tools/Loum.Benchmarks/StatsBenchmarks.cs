@@ -12,11 +12,6 @@ namespace Loum.Benchmarks;
 /// (decision 182), both stats in one dispatch (decision 189).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class StatsBenchmarks
 {
     private World _world = null!; // set by [GlobalSetup] before any benchmark runs

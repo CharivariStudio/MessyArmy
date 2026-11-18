@@ -14,11 +14,6 @@ namespace Loum.Benchmarks;
 /// flips. Must report 0 bytes allocated. At 1 and 4 threads (decision 182).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class WhileBenchmarks
 {
     private const int Starving = 0; // trait bits: the gauge's three zones', then the grant's

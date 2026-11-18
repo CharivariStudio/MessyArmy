@@ -15,11 +15,6 @@ namespace Loum.Benchmarks;
 /// report 0 bytes allocated. At 1 and 4 threads (decision 182).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class SharedBenchmarks
 {
     private const string Data = """

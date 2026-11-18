@@ -15,11 +15,6 @@ namespace Loum.Benchmarks;
 /// allocated. At 1 and 4 threads (decision 182).
 /// </summary>
 [MemoryDiagnoser]
-[System.Diagnostics.CodeAnalysis.SuppressMessage(
-    "Design",
-    "CA1001",
-    Justification = "BenchmarkDotNet disposes it in the cleanup it calls."
-)]
 public class ScopedWhileBenchmarks
 {
     private const int Starving = 0; // trait bits: the gauge's three zones', then the grant's

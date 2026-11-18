@@ -22,11 +22,11 @@ public enum Search
 
 /// <summary>
 /// A map's routes for each kind of movement (decisions 429 and 433): what a game's walk asks the way on of. A system
-/// makes one from its map's costs with <see cref="SystemSetup.Map"/>; the sim owns it and frees it when it's
+/// makes one from its map's costs with <see cref="SystemSetup.Map(int, int, int, ReadOnlySpan{byte}, MapGround, ReadOnlySpan{ulong}, ReadOnlySpan{MapObject}, Search)"/>; the sim owns it and frees it when it's
 /// disposed. Two searches answer the same calls, so no game code knows which did: the Mosaic (<see cref="Mosaic"/>)
 /// and JPSW (<see cref="GridMap"/>), chosen when the map is made (<see cref="Core.Search"/>). The map is a copy of
 /// the costs, and changes only by an edit (decision 432), which a game makes through
-/// <see cref="PathSearches.Edit"/>, in turn with the searches.
+/// <see cref="PathSearches.Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/>, in turn with the searches.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -35,6 +35,12 @@ public enum Search
 /// step costs its two tiles' costs added, times <see cref="Straight"/>; a diagonal step its four tiles' costs added,
 /// the two it joins and the two beside it, times <see cref="Diagonal"/>. Whole numbers only: the same map gives the
 /// same answer on every build and machine, whatever was searched before.
+/// </para>
+/// <para>
+/// What stands on the map (m5b, <see cref="Ground"/>): under the Mosaic a tile a footprint's mask is set on is its
+/// sub-tiles, its blocked ones holes, a point floored to its sub-tile, a step between leaves of two sizes priced by
+/// its octile length and each leaf's part at its cost (decision 458), and no step touches a map object's shape grown
+/// by its kind's radius (decision 454); under JPSW such a tile is crossed by nothing, whole (decision 433).
 /// </para>
 /// <para>
 /// Any thread may search, <see cref="Searches"/> of them at once (decision 415), each on a state of its own that
@@ -72,13 +78,17 @@ public abstract class Map : IDisposable
     /// <summary>The most searches of one map that run at once.</summary>
     internal const int MaxSearches = Native.MosaicMaxSearches;
 
-    private protected Map(int width, int height, int kinds, int searches)
+    private protected Map(int width, int height, int kinds, int searches, MapGround ground)
     {
         Width = width;
         Height = height;
         Kinds = kinds;
         Searches = searches;
+        Ground = ground;
     }
+
+    /// <summary>What the map's objects are (m5b): their kinds' shapes and the sub-tiles a tile is cut into.</summary>
+    public MapGround Ground { get; }
 
     /// <summary>Tiles a row.</summary>
     public int Width { get; }
@@ -133,6 +143,18 @@ public abstract class Map : IDisposable
     public abstract bool Reaches(int kind, MapPoint from, MapPoint goal);
 
     /// <summary>
+    /// True when a unit of kind <paramref name="kind"/> walks the straight line from <paramref name="from"/> to
+    /// <paramref name="onto"/> clear (decision 459): through tiles or, under the Mosaic, leaves its kind crosses alone,
+    /// those its two ends are on among them, a line along an edge passing both sides of it and one through a corner
+    /// every one round it; and, under the Mosaic, clear of every map object's shape grown by the kind's radius,
+    /// touching counting as a cut (decision 454). Exact, in whole numbers. What a walker pulling its route straight
+    /// asks of each line; what walking it costs is the walk's own to add up. Allocates nothing.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A point is off the map, or <paramref name="kind"/> isn't one of the map's.</exception>
+    /// <exception cref="LoumNativeException">The map is freed.</exception>
+    public abstract bool Clear(int kind, MapPoint from, MapPoint onto);
+
+    /// <summary>
     /// A hash of the tables a route of kind <paramref name="kind"/> depends on (decision 428): what a save holds of
     /// them, and a load compares with what it built. 0 under a search that keeps no such tables
     /// (<see cref="Core.Search.Jpsw"/>, whose grid is its costs): nothing is saved or compared then.
@@ -145,19 +167,46 @@ public abstract class Map : IDisposable
     /// whose first tile is (<paramref name="left"/>, <paramref name="top"/>) are given <paramref name="costs"/>, a
     /// kind's rectangle after another's, each row by row, as the map was made from a kind's tiles after another's.
     /// From then on every call answers for the map as it now is, as a map made anew from the edited costs would
-    /// (decision 430). Loum's alone: a game edits through <see cref="PathSearches.Edit"/>, which lets no search
+    /// (decision 430). Loum's alone: a game edits through <see cref="PathSearches.Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/>, which lets no search
     /// asked before run after, nor one asked after run before. No search runs meanwhile: its caller's to see to.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
+    /// <param name="masks">The rectangle's tiles' masks, one a tile, row by row, or none for none of them masked: the rectangle covers every tile whose mask changes (decision 457).</param>
+    /// <param name="objects">The map objects standing in the rectangle, by their points, which replace those there.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, the costs aren't one a tile of it and kind, the masks aren't none or one a tile with no bit past <see cref="MapGround.SubTiles"/> squared, or an object stands outside the rectangle or is of no kind of <see cref="Ground"/>'s.</exception>
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route, and is only to be disposed.</exception>
     /// <exception cref="LoumNativeException">The map is freed.</exception>
-    internal abstract void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs);
+    internal abstract void Edit(
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    );
+
+    /// <summary>
+    /// <see cref="Edit(int, int, int, int, ReadOnlySpan{byte}, ReadOnlySpan{ulong}, ReadOnlySpan{MapObject})"/> of a
+    /// rectangle where nothing stands: no mask, no object.
+    /// </summary>
+    internal void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs) =>
+        Edit(left, top, width, height, costs, [], []);
 
     /// <summary>Frees the map, once: its sim's call when it's disposed. A search after it is refused.</summary>
     public abstract void Dispose();
 
-    /// <summary>Refuses a rectangle that isn't whole on the map, or costs that aren't one a tile of it and kind.</summary>
-    private protected void Check(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    /// <summary>
+    /// Refuses a rectangle that isn't whole on the map, costs that aren't one a tile of it and kind, or masks that
+    /// aren't none or one a tile of it as <see cref="Ground"/> has them.
+    /// </summary>
+    private protected void Check(
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks
+    )
     {
         ArgumentOutOfRangeException.ThrowIfNegative(left);
         ArgumentOutOfRangeException.ThrowIfNegative(top);
@@ -166,6 +215,7 @@ public abstract class Map : IDisposable
         ArgumentOutOfRangeException.ThrowIfGreaterThan(width, Width - left);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(height, Height - top);
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * Kinds, nameof(costs));
+        Ground.Check(masks, (long)width * height);
     }
 
     /// <summary>Refuses a kind that isn't the map's, or a point off it.</summary>
@@ -185,9 +235,18 @@ public abstract class Map : IDisposable
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(kind, Kinds);
     }
 
-    /// <summary>Refuses sides, kinds, costs or searches a map can't be made of: what both searches check alike.</summary>
-    private protected static void Check(int width, int height, int kinds, ReadOnlySpan<byte> costs, int searches)
+    /// <summary>Refuses sides, kinds, costs, masks or searches a map can't be made of: what both searches check alike.</summary>
+    private protected static void Check(
+        int width,
+        int height,
+        int kinds,
+        ReadOnlySpan<byte> costs,
+        int searches,
+        MapGround ground,
+        ReadOnlySpan<ulong> masks
+    )
     {
+        ArgumentNullException.ThrowIfNull(ground);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(width, MaxSide);
         ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
@@ -197,5 +256,6 @@ public abstract class Map : IDisposable
         ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, (long)width * height * kinds, nameof(costs));
         ArgumentOutOfRangeException.ThrowIfLessThan(searches, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(searches, MaxSearches);
+        ground.Check(masks, (long)width * height);
     }
 }

@@ -17,8 +17,12 @@ namespace Messy.Game;
 /// <remarks>
 /// The map objects placed on it, trunks and boulders, each standing anywhere to the milli-tile, block the sub-tiles
 /// their shapes cover where they stand (decisions 437 and 444), a tile cut into <see cref="SubTiles"/> a side (decision
-/// 445); until m5b a tile with a mask is crossed by nothing, whole. A save holds where each stands and which it is, by
-/// key (decision 449); what it blocks is made again at load from the loaded data's shapes.
+/// 445). How a tile with a mask is crossed is the search's (decisions 433 and 460, <see cref="Route"/>): under the
+/// Mosaic at its open sub-tiles, a point closed only where its sub-tile is blocked; under JPSW, and before the walk
+/// says which, by nothing, whole. A tile whose centre a shape covers and no sub-tile's has a mask of 0 (decision 465,
+/// at 2, 4 and 8 a side alone): its sub-tiles all open under the Mosaic, whole and open under JPSW, as JPSW is given
+/// its mask, and no spawn place under either. A save holds where each stands and which it is, by key (decision 449); what it
+/// blocks is made again at load from the loaded data's shapes.
 /// </remarks>
 public sealed class MessyMap
 {
@@ -40,11 +44,14 @@ public sealed class MessyMap
 
     private readonly byte[] _tiles; // row by row: tile (x, y) at y * Size + x, each a terrain's place
     private readonly bool[] _crossable; // by kind of movement: whether it crosses some tile of the map (#108)
-    private readonly long[] _counts; // by terrain: how many tiles without a mask are of it, kept as tiles change
+    private readonly long[] _counts; // by terrain: how many tiles with no sub-tile blocked are of it, kept as tiles change
+    private readonly long[] _openCounts; // by terrain: how many tiles with a sub-tile blocked and one open are of it
+    private readonly ulong _full; // a mask blocking every sub-tile
     private readonly PlacedObject[] _placed; // row by row, then by object
-    private readonly int[] _maskedTiles; // decision 437: the tiles a footprint masks, sorted, each once
+    private readonly int[] _maskedTiles; // decisions 437 and 465: the tiles a footprint cuts, sorted, each once
     private readonly ulong[] _masks; // each one's mask, beside it
     private readonly ulong[] _masked; // a bit a tile, row by row: whether it has a mask, read on every step of a walk
+    private Map? _routes; // the routes the walk made of it, set once at setup: whose line test it asks (decision 459)
 
     /// <summary>
     /// A map of <paramref name="size"/> tiles a side, <paramref name="tiles"/> row by row, each a place in
@@ -82,29 +89,67 @@ public sealed class MessyMap
         foreach (var tile in _maskedTiles)
             _masked[tile >> 6] |= 1UL << tile;
         _counts = new long[terrains.Count];
+        _openCounts = new long[terrains.Count];
+        var bits = SubTiles * SubTiles;
+        _full = bits >= 64 ? ulong.MaxValue : (1UL << bits) - 1;
         for (var i = 0; i < tiles.Length; i++)
         {
-            if (!Masked(i))
-                _counts[tiles[i]]++; // a terrain only under masks is crossed nowhere
+            if (Blocks(i) == 0)
+                _counts[tiles[i]]++; // a terrain only under masks is crossed nowhere but at their open sub-tiles
+            else if (MaskOf(i) != _full)
+                _openCounts[tiles[i]]++;
         }
         _crossable = new bool[terrains.Moves.Count];
         Count();
     }
 
-    // Which kinds of movement cross some tile, from how many tiles without a mask each terrain has: here and after
-    // each edit, so an order for a kind that crosses nothing is refused without a search of the whole map (#108).
+    // Which kinds of movement cross some tile, from how many tiles each terrain has with no sub-tile blocked, and
+    // under the Mosaic with an open sub-tile: here and after each edit, so an order for a kind that crosses nothing is
+    // refused without a search of the whole map (#108).
     private void Count()
     {
         for (var moves = 0; moves < _crossable.Length; moves++)
         {
             _crossable[moves] = false;
             for (var terrain = 0; terrain < _counts.Length; terrain++)
-                _crossable[moves] |= _counts[terrain] > 0 && Terrains.Cost(moves, terrain) != 0;
+            {
+                var tiles = _counts[terrain] + (BySubTile ? _openCounts[terrain] : 0);
+                _crossable[moves] |= tiles > 0 && Terrains.Cost(moves, terrain) != 0;
+            }
         }
     }
 
-    // Each tile the placed objects' shapes mask where they stand, sorted, and its mask, the masks of objects sharing a
-    // tile joined (decision 444), what lies past the map's edge cut there.
+    /// <summary>
+    /// The routes the walk made of the map, and so which search it's walked by (decisions 433 and 460): once, at setup.
+    /// Under the Mosaic a tile with a mask is crossed at its open sub-tiles, a point judged by its sub-tile, and a
+    /// straight line asks the routes whether it passes clear of every shape (decision 459); under JPSW it's crossed by
+    /// nothing, whole. A map is one sim's at a time, as its tiles are, which that sim's edits change: the last walk set
+    /// up on it routes it, and a sim disposed leaves it to be set up again.
+    /// </summary>
+    internal void Route(Map routes)
+    {
+        _routes = routes;
+        Count();
+    }
+
+    /// <summary>
+    /// True when a point is judged by its sub-tile (decision 460): the map is walked by the Mosaic and objects stand on
+    /// it. A map with none is walked tile by tile under either search, as before m5b, and asks its routes nothing.
+    /// </summary>
+    internal bool BySubTile => _routes is { Search: Search.Mosaic } && _placed.Length > 0;
+
+    /// <summary>
+    /// True when a unit of the kind at <paramref name="moves"/> walks the straight line from <paramref name="from"/>
+    /// to <paramref name="to"/>, both points of the map, through leaves it crosses and clear of every map object's
+    /// shape (decision 459): the routes' own line test. True when the map isn't judged by sub-tile
+    /// (<see cref="BySubTile"/>). The routes are the sim's: a map whose sim is disposed is asked no line.
+    /// </summary>
+    internal bool LineClear(int moves, Position from, Position to) =>
+        !BySubTile || _routes!.Clear(moves, new MapPoint(from.X, from.Y), new MapPoint(to.X, to.Y)); // !: BySubTile says it's set
+
+    // Each tile the placed objects' shapes cut where they stand, sorted, and its mask, the masks of objects sharing a
+    // tile joined (decision 444), what lies past the map's edge cut there: those with a sub-tile blocked, and those a
+    // shape covers the centre of, their mask 0 where no sub-tile's is (decision 465).
     private static (int[] Tiles, ulong[] Masks) Masks(int size, MessyObjects objects, PlacedObject[] placed)
     {
         var masked = new List<(int Tile, ulong Mask)>();
@@ -125,7 +170,7 @@ public sealed class MessyMap
                     int tileX = footprint.From.X + x,
                         tileY = footprint.From.Y + y;
                     var mask = footprint.Masks[x, y];
-                    if (mask != 0 && tileX >= 0 && tileY >= 0 && tileX < size && tileY < size)
+                    if (footprint.Cuts(tileX, tileY) && tileX >= 0 && tileY >= 0 && tileX < size && tileY < size)
                         masked.Add(((tileY * size) + tileX, mask));
                 }
             }
@@ -146,11 +191,27 @@ public sealed class MessyMap
         return ([.. tiles], [.. masks]);
     }
 
-    // True when the tile at `tile`, row by row, has a mask: crossed by nothing until m5b (decision 435).
+    // True when the tile at `tile`, row by row, has a mask: a footprint cuts it (decision 465), a sub-tile blocked or
+    // not.
     private bool Masked(int tile) => (_masked[tile >> 6] & (1UL << tile)) != 0;
 
-    // What crossing the tile at `tile`, row by row, costs the kind at `moves`: its terrain's cost, 0 under a mask.
-    private int TileCost(int moves, int tile) => Masked(tile) ? 0 : Terrains.Cost(moves, _tiles[tile]);
+    // The mask of the tile at `tile`, row by row, which has one.
+    private ulong MaskOf(int tile) => _masks[Array.BinarySearch(_maskedTiles, tile)];
+
+    // The sub-tiles a footprint blocks on the tile at `tile`, row by row: 0 for one with no mask.
+    private ulong Blocks(int tile) => Masked(tile) ? MaskOf(tile) : 0;
+
+    // What crossing the tile at `tile`, row by row, costs the kind at `moves`: its terrain's cost; under a mask, 0
+    // under JPSW (decision 433) and where it blocks every sub-tile, its terrain's under the Mosaic (decision 460). A
+    // mask of 0, a tile cut by its centre alone (decision 465), is JPSW's mask too, crossed whole there.
+    private int TileCost(int moves, int tile) =>
+        !Masked(tile) || (BySubTile ? MaskOf(tile) != _full : MaskOf(tile) == 0)
+            ? Terrains.Cost(moves, _tiles[tile])
+            : 0;
+
+    // What crossing the tile at `tile` costs the kind at `moves` whole: 0 under a mask, whatever the search, one of 0
+    // among them (decision 465), its centre in a shape.
+    private int WholeCost(int moves, int tile) => Masked(tile) ? 0 : Terrains.Cost(moves, _tiles[tile]);
 
     /// <summary>The map objects a placed one is one of, by its place: what a presenter draws it by.</summary>
     public MessyObjects Objects { get; }
@@ -167,7 +228,8 @@ public sealed class MessyMap
     /// <summary>
     /// The sub-tiles of tile <c>(x, y)</c> the footprints on it block (decisions 437 and 445): a mask of
     /// <see cref="SubTiles"/> squared bits, the bit <c>N × sy + sx</c> the sub-tile <c>sx</c> along x and <c>sy</c>
-    /// along y (<see cref="TileMasks.Bit"/>); 0 when none does. Until m5b, a tile with a mask is crossed by nothing.
+    /// along y (<see cref="TileMasks.Bit"/>); 0 when none does, a tile a shape cuts by its centre alone among them
+    /// (decision 465, <see cref="Cut"/>).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public ulong Mask(int x, int y)
@@ -177,6 +239,13 @@ public sealed class MessyMap
             return 0;
         return _masks[Array.BinarySearch(_maskedTiles, tile)];
     }
+
+    /// <summary>
+    /// True when a footprint cuts tile <c>(x, y)</c> into its sub-tiles (decisions 462 and 465): it blocks one, or a
+    /// shape covers the tile's centre, its <see cref="Mask"/> then perhaps 0.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
+    internal bool Cut(int x, int y) => Masked(Index(x, y));
 
     /// <summary>
     /// How many edits changed the map so far (decision 432): a presenter that drew the tiles draws them again when
@@ -202,7 +271,7 @@ public sealed class MessyMap
     /// <summary>
     /// The tiles of a rectangle whole on the map given the terrain at place <paramref name="terrain"/>, one of
     /// <see cref="Terrains"/> (<see cref="SetTerrain"/>, decision 432): true when a tile changed. A tile keeps the
-    /// mask of the footprints on it (decision 437), under which it's crossed by nothing whatever its terrain. The
+    /// mask of the footprints on it (decision 437), its blocked sub-tiles crossed by nothing whatever its terrain. The
     /// walk's alone, which edits its routes with it.
     /// </summary>
     internal bool Set(int left, int top, int width, int height, byte terrain)
@@ -214,10 +283,15 @@ public sealed class MessyMap
             {
                 if (_tiles[tile] == terrain)
                     continue;
-                if (!Masked(tile))
+                if (Blocks(tile) == 0)
                 {
                     _counts[_tiles[tile]]--;
                     _counts[terrain]++;
+                }
+                else if (MaskOf(tile) != _full)
+                {
+                    _openCounts[_tiles[tile]]--;
+                    _openCounts[terrain]++;
                 }
                 _tiles[tile] = terrain;
                 changed = true;
@@ -232,16 +306,107 @@ public sealed class MessyMap
 
     /// <summary>
     /// What crossing each tile of a rectangle whole on the map costs the kind at place <paramref name="moves"/>, row
-    /// by row, into <paramref name="costs"/>, one a tile: 0 for a tile it can't cross, one under a mask among them,
-    /// as <see cref="Costs()"/> gives the whole map's. What an edit hands the map's routes (decision 432).
+    /// by row, into <paramref name="costs"/>, one a tile: its terrain's, 0 for one it can't cross, a tile under a mask
+    /// as any, as <see cref="Costs()"/> gives the whole map's. What an edit hands the map's routes (decision 432),
+    /// with <see cref="MasksInto"/> and <see cref="ObjectsIn"/>.
     /// </summary>
     internal void CostsInto(int moves, int left, int top, int width, int height, Span<byte> costs)
     {
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
-                costs[(y * width) + x] = (byte)TileCost(moves, ((top + y) * Size) + left + x);
+                costs[(y * width) + x] = (byte)Terrains.Cost(moves, _tiles[((top + y) * Size) + left + x]);
         }
+    }
+
+    /// <summary>
+    /// Each tile's mask of a rectangle whole on the map, row by row, into <paramref name="masks"/>, one a tile: true
+    /// when one has a mask, and none is written otherwise. What an edit hands the map's routes (decision 457).
+    /// </summary>
+    internal bool MasksInto(int left, int top, int width, int height, Span<ulong> masks)
+    {
+        var first = Array.BinarySearch(_maskedTiles, top * Size);
+        first = first < 0 ? ~first : first;
+        if (first == _maskedTiles.Length || _maskedTiles[first] >= (top + height) * Size)
+            return false; // no masked tile in its rows
+        masks.Clear();
+        var any = false;
+        for (var i = first; i < _maskedTiles.Length && _maskedTiles[i] < (top + height) * Size; i++)
+        {
+            int x = _maskedTiles[i] % Size,
+                y = _maskedTiles[i] / Size;
+            if (x < left || x >= left + width)
+                continue;
+            masks[((y - top) * width) + x - left] = _masks[i];
+            any = true;
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// The map objects standing on the tiles of a rectangle whole on the map, by where they stand, row by row, into
+    /// <paramref name="into"/>, grown when it's too small: how many. What an edit hands the map's routes (decision 457).
+    /// </summary>
+    internal int ObjectsIn(int left, int top, int width, int height, ref MapObject[] into)
+    {
+        // The placed objects are sorted by row of milli-tiles: the first at or past the rectangle's first row.
+        int low = 0,
+            high = _placed.Length;
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (_placed[middle].At.Y < top * TileSize)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        var count = 0;
+        for (var i = low; i < _placed.Length && _placed[i].At.Y < (top + height) * TileSize; i++)
+        {
+            var x = _placed[i].At.X / TileSize;
+            if (x < left || x >= left + width)
+                continue;
+            if (count == into.Length)
+                Array.Resize(ref into, Math.Max(4, into.Length * 2)); // grown once to the most a band holds
+            into[count++] = new MapObject(new MapPoint(_placed[i].At.X, _placed[i].At.Y), _placed[i].Entry);
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// What the map's objects are, for its routes (m5b, decision 457): <see cref="SubTiles"/> a side, each map
+    /// object's shapes by its place among <see cref="Objects"/>, none for one without, and no radius for any kind of
+    /// movement (decision 429's hook: units have none yet).
+    /// </summary>
+    internal MapGround Ground()
+    {
+        var kinds = new Shapes[Objects.Count];
+        for (var place = 0; place < kinds.Length; place++)
+            kinds[place] = Objects.Shapes(place) ?? Shapes.None;
+        return new MapGround(SubTiles, kinds);
+    }
+
+    /// <summary>
+    /// Each tile's mask, row by row, for the map's routes; none when no tile has one. A tile cut by its centre alone has
+    /// 0 (decision 465): the routes cut it themselves.
+    /// </summary>
+    internal ulong[] Masks()
+    {
+        if (_maskedTiles.Length == 0)
+            return [];
+        var masks = new ulong[_tiles.LongLength];
+        for (var i = 0; i < _maskedTiles.Length; i++)
+            masks[_maskedTiles[i]] = _masks[i];
+        return masks;
+    }
+
+    /// <summary>Every map object placed on the map, for its routes, by where it stands, row by row.</summary>
+    internal MapObject[] MapObjects()
+    {
+        var objects = new MapObject[_placed.Length];
+        for (var i = 0; i < objects.Length; i++)
+            objects[i] = new MapObject(new MapPoint(_placed[i].At.X, _placed[i].At.Y), _placed[i].Entry);
+        return objects;
     }
 
     /// <summary>
@@ -279,14 +444,79 @@ public sealed class MessyMap
 
     /// <summary>
     /// What crossing tile <c>(x, y)</c> costs the kind of movement at place <paramref name="moves"/> among
-    /// <see cref="MessyTerrains.Moves"/> (decision 425); 0 when it can't cross it, and under a mask (decision 435,
-    /// until m5b).
+    /// <see cref="MessyTerrains.Moves"/> (decision 425); 0 when it can't cross it. A tile with a mask: under JPSW 0,
+    /// crossed by nothing whole (decision 433); under the Mosaic its terrain's, crossed at its open sub-tiles alone,
+    /// and 0 where it blocks every one (decision 460): <see cref="Cost(int, Position)"/> says a point's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is off the map.</exception>
     public int Cost(int moves, int x, int y) => TileCost(moves, Index(x, y));
 
-    /// <summary>What crossing the tile <paramref name="point"/> is on, a point of the map, costs the kind at place <paramref name="moves"/>; 0 when it can't cross it.</summary>
-    internal int Cost(int moves, Position point) => TileCost(moves, TileOf(point));
+    /// <summary>
+    /// What crossing where <paramref name="point"/> is, a point of the map, costs the kind at place
+    /// <paramref name="moves"/>; 0 when it can't cross it: under the Mosaic, on a tile with a mask, by its sub-tile
+    /// (decision 460), else by its tile.
+    /// </summary>
+    internal int Cost(int moves, Position point) => CellCost(moves, CellOf(point, 0, 0));
+
+    /// <summary>
+    /// The cell <paramref name="point"/>, a point of the map, is on, going along x by the sign of
+    /// <paramref name="alongX"/> and along y by that of <paramref name="alongY"/>: on an edge, the cell before it along
+    /// an axis it goes down on. A tile; under the Mosaic, on a tile with a mask, its sub-tile (decision 460), what a
+    /// walk steps through one at a time.
+    /// </summary>
+    internal Cell CellOf(Position point, long alongX, long alongY)
+    {
+        int x = point.X / TileSize,
+            y = point.Y / TileSize;
+        if (alongX < 0 && point.X % TileSize == 0)
+            x--;
+        if (alongY < 0 && point.Y % TileSize == 0)
+            y--;
+        var tile = (y * Size) + x;
+        if (!BySubTile || x < 0 || y < 0 || !Masked(tile))
+            return new Cell(x * TileSize, y * TileSize, TileSize);
+        var side = TileSize / SubTiles;
+        int intoX = point.X - (x * TileSize),
+            intoY = point.Y - (y * TileSize);
+        int across = intoX / side,
+            down = intoY / side;
+        if (alongX < 0 && intoX % side == 0)
+            across--;
+        if (alongY < 0 && intoY % side == 0)
+            down--;
+        across = Math.Clamp(across, 0, SubTiles - 1);
+        down = Math.Clamp(down, 0, SubTiles - 1);
+        return new Cell((x * TileSize) + (across * side), (y * TileSize) + (down * side), side);
+    }
+
+    /// <summary>
+    /// What crossing <paramref name="cell"/>, one of the map's (<see cref="CellOf"/>), costs the kind at place
+    /// <paramref name="moves"/>: a tile's as <see cref="Cost(int, int, int)"/> says, a sub-tile's its tile's terrain's,
+    /// 0 where it's blocked.
+    /// </summary>
+    internal int CellCost(int moves, Cell cell)
+    {
+        if (cell.Left < 0 || cell.Top < 0)
+            return 0; // before the map's first tile: no cell of it
+        var tile = ((cell.Top / TileSize) * Size) + (cell.Left / TileSize);
+        if (cell.Side == TileSize)
+            return TileCost(moves, tile);
+        var side = cell.Side;
+        int across = (cell.Left % TileSize) / side,
+            down = (cell.Top % TileSize) / side;
+        var blocked = (MaskOf(tile) & TileMasks.Bit(SubTiles, across, down)) != 0;
+        return blocked ? 0 : Terrains.Cost(moves, _tiles[tile]);
+    }
+
+    /// <summary>
+    /// The centre of the cell <paramref name="point"/> is on (<see cref="CellOf"/>), in milli-tiles, a sub-tile's
+    /// floored: where a route the search finds from <paramref name="point"/> begins (decisions 431 and 460).
+    /// </summary>
+    internal Position CellCentre(Position point)
+    {
+        var cell = CellOf(point, 0, 0);
+        return new Position(cell.Left + (cell.Side / 2), cell.Top + (cell.Side / 2));
+    }
 
     /// <summary>True when the point, in milli-tiles, is on the map.</summary>
     public bool Holds(Position point) =>
@@ -407,7 +637,7 @@ public sealed class MessyMap
         {
             if (!Terrains.Used(moves))
                 continue;
-            if (TileCost(moves, tile) == 0)
+            if (WholeCost(moves, tile) == 0)
                 return false;
             stands = true;
         }
@@ -545,8 +775,9 @@ public sealed class MessyMap
     /// <summary>
     /// What the map's routes are made from (decision 429, <c>SystemSetup.Map</c>): what crossing each tile costs
     /// each kind of movement, a kind's tiles after another's in <see cref="MessyTerrains.Moves"/>' order, each
-    /// kind's row by row; 0 for a tile it can't cross, and on every tile for a kind no unit moves by, which then
-    /// costs the routes next to nothing.
+    /// kind's row by row: its terrain's, 0 for a tile it can't cross, and on every tile for a kind no unit moves by,
+    /// which then costs the routes next to nothing. A tile under a mask is costed as any: its masks
+    /// (<see cref="Masks()"/>) say which sub-tiles the Mosaic leaves out, and JPSW blocks it whole (decision 433).
     /// </summary>
     internal byte[] Costs()
     {
@@ -558,26 +789,43 @@ public sealed class MessyMap
                 continue;
             var first = (long)moves * _tiles.Length;
             for (var i = 0; i < _tiles.Length; i++)
-                costs[first + i] = (byte)TileCost(moves, i);
+                costs[first + i] = (byte)Terrains.Cost(moves, _tiles[i]);
         }
         return costs;
     }
 
     /// <summary>
     /// Where a unit moving by the kind at place <paramref name="moves"/>, sent to <paramref name="point"/>, goes
-    /// (decision 374, "Exact destinations"; decision 416's note, #108): the point itself on a tile of the map it can
-    /// cross; anywhere else, the nearest point of the tile it can cross whose nearest point is nearest the point, in
+    /// (decision 374, "Exact destinations"; decision 416's note, #108): the point itself where it can cross it;
+    /// anywhere else, the nearest point of the tile it can cross whose nearest point is nearest the point, in
     /// milli-tiles, ties to the lower row, then the lower column. So a click at x = 10.999 on a blocked tile 10 goes
-    /// to tile 11, a milli-tile away, not to tile 9. Null when it can cross no tile. The point may be off the map,
-    /// where a load onto a smaller one leaves a unit (<see cref="Walking.Repair"/>).
+    /// to tile 11, a milli-tile away, not to tile 9. Under the Mosaic a tile with a mask is crossed at its open
+    /// sub-tiles, each as a tile would be, its own tile's among them (decisions 440 and 460): a click on a trunk goes
+    /// to the nearest free sub-tile. There, as anywhere objects stand, a point the walk can't come to in a straight
+    /// line from its cell's centre, a shape covering it or lying between (decision 454: no line touches a shape), is
+    /// that centre instead, the nearest place it can reach (decision 440). Null when it can cross no tile. The point
+    /// may be off the map, where a load onto a smaller one leaves a unit (<see cref="Walking.Repair"/>).
     /// </summary>
-    internal Position? Reachable(int moves, Position point)
+    internal Position? Reachable(int moves, Position point) =>
+        NearestPlace(moves, point) is { } nearest ? ComeTo(moves, nearest) : null;
+
+    // `at`, or its cell's centre when no straight line comes to it from there (`Reachable`).
+    private Position ComeTo(int moves, Position at)
+    {
+        if (!BySubTile)
+            return at;
+        var centre = CellCentre(at);
+        return LineClear(moves, centre, at) ? at : centre;
+    }
+
+    // `Reachable`'s point before `ComeTo`: the point, or the nearest point of a tile or open sub-tile it crosses.
+    private Position? NearestPlace(int moves, Position point)
     {
         if (!Crossable(moves))
             return null; // nowhere to go, known at once: no search of the whole map for each order
         int x = TileAlong(point.X),
             y = TileAlong(point.Y);
-        if (Holds(point) && TileCost(moves, (y * Size) + x) != 0)
+        if (Holds(point) && Cost(moves, point) != 0)
             return point;
         // How far outside the map the point's tile is, in tiles along x or y, 0 on it: no tile of the map is nearer,
         // and every one is less than that and a side away.
@@ -586,12 +834,13 @@ public sealed class MessyMap
         // Ring by ring round the point's tile: a tile at ring r is r tiles away along one axis at least, so its
         // nearest point is r − 1 tiles and a milli-tile off at the least, and once that's past the best found, no
         // later ring beats it.
-        var best = -1;
-        var bestDistance = long.MaxValue;
+        var best = new Nearest(-1, long.MaxValue, point);
+        if (outside == 0)
+            Nearer(moves, point, x, y, ref best); // its own tile's open sub-tiles, under the Mosaic
         for (var ring = Math.Max(1, outside); ring < Size + outside; ring++)
         {
             var least = ((long)(ring - 1) * TileSize) + 1;
-            if (least * least > bestDistance)
+            if (least * least > best.Distance)
                 break;
             for (var ty = Math.Max(0, y - ring); ty <= Math.Min(Size - 1, y + ring); ty++)
             {
@@ -599,51 +848,82 @@ public sealed class MessyMap
                 {
                     // The ring's top or bottom row, whole, as far as the map goes.
                     for (var tx = Math.Max(0, x - ring); tx <= Math.Min(Size - 1, x + ring); tx++)
-                        Nearer(moves, point, tx, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, tx, ty, ref best);
                 }
                 else
                 {
                     // Its other rows at its two ends only: inside was searched already.
                     if (x - ring >= 0 && x - ring < Size)
-                        Nearer(moves, point, x - ring, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, x - ring, ty, ref best);
                     if (x + ring >= 0 && x + ring < Size)
-                        Nearer(moves, point, x + ring, ty, ref best, ref bestDistance);
+                        Nearer(moves, point, x + ring, ty, ref best);
                 }
             }
         }
-        return best < 0 ? null : NearestPoint(best, point);
+        return best.Key < 0 ? null : best.Point;
     }
 
-    // The point of tile `tile` nearest `point`: each coordinate held within the tile's milli-tiles.
-    private Position NearestPoint(int tile, Position point)
-    {
-        int x = tile % Size,
-            y = tile / Size;
-        return new Position(
-            Math.Clamp(point.X, x * TileSize, (x * TileSize) + TileSize - 1),
-            Math.Clamp(point.Y, y * TileSize, (y * TileSize) + TileSize - 1)
-        );
-    }
+    // The best place found so far for `Reachable`: its tile's place row by row times 64 and its sub-tile's in it, its
+    // squared distance in milli-tiles, and its point.
+    private record struct Nearest(long Key, long Distance, Position Point);
+
+    // The point of the square from (`left`, `top`) of `side` milli-tiles nearest `point`: each coordinate held within.
+    private static Position NearestIn(int left, int top, int side, Position point) =>
+        new(Math.Clamp(point.X, left, left + side - 1), Math.Clamp(point.Y, top, top + side - 1));
 
     // Tile (tx, ty) of the map kept as the best when the kind at `moves` crosses it and its nearest point is nearer
-    // `point` than the best so far's, in milli-tiles, or as near and before it row by row.
-    private void Nearer(int moves, Position point, int tx, int ty, ref int best, ref long bestDistance)
+    // `point` than the best so far's, in milli-tiles, or as near and before it row by row; under the Mosaic, a tile
+    // with a mask by each of its open sub-tiles, row by row.
+    private void Nearer(int moves, Position point, int tx, int ty, ref Nearest best)
     {
         var index = (ty * Size) + tx;
         if (TileCost(moves, index) == 0)
             return;
-        var nearest = NearestPoint(index, point);
+        if (!BySubTile || !Masked(index))
+        {
+            Keep(NearestIn(tx * TileSize, ty * TileSize, TileSize, point), (long)index * 64, point, ref best);
+            return;
+        }
+        var mask = MaskOf(index);
+        var side = TileSize / SubTiles;
+        for (var down = 0; down < SubTiles; down++)
+        {
+            for (var across = 0; across < SubTiles; across++)
+            {
+                if ((mask & TileMasks.Bit(SubTiles, across, down)) != 0)
+                    continue;
+                var nearest = NearestIn(
+                    (tx * TileSize) + (across * side),
+                    (ty * TileSize) + (down * side),
+                    side,
+                    point
+                );
+                Keep(nearest, ((long)index * 64) + (down * SubTiles) + across, point, ref best);
+            }
+        }
+    }
+
+    // `nearest`, of the place `key`, kept as the best when it's nearer `point` than the best so far, or as near and
+    // before it.
+    private static void Keep(Position nearest, long key, Position point, ref Nearest best)
+    {
         long dx = (long)nearest.X - point.X,
             dy = (long)nearest.Y - point.Y;
         var distance = (dx * dx) + (dy * dy);
-        if (distance < bestDistance || (distance == bestDistance && index < best))
-        {
-            best = index;
-            bestDistance = distance;
-        }
+        if (distance < best.Distance || (distance == best.Distance && key < best.Key))
+            best = new Nearest(key, distance, nearest);
     }
 
     // The tile a coordinate in milli-tiles is on along its axis, floored: below 0 off the map's start.
     private static int TileAlong(int milliTiles) =>
         milliTiles >= 0 ? milliTiles / TileSize : ((milliTiles + 1) / TileSize) - 1;
 }
+
+/// <summary>
+/// A cell of the map a walk steps through one at a time (decision 460): a tile, or under the Mosaic a sub-tile of a tile
+/// with a mask, its first corner and its side in milli-tiles.
+/// </summary>
+/// <param name="Left">Its first column of milli-tiles.</param>
+/// <param name="Top">Its first row of milli-tiles.</param>
+/// <param name="Side">Its side, in milli-tiles: <see cref="MessyMap.TileSize"/> for a tile.</param>
+internal readonly record struct Cell(int Left, int Top, int Side);

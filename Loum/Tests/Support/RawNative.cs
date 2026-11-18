@@ -385,7 +385,15 @@ internal static unsafe partial class RawNative
         int kinds,
         byte* costs,
         long length,
-        ushort* footprints,
+        int subTiles,
+        ulong* masks,
+        long masksLength,
+        int objectKinds,
+        int* shapes,
+        long shapesLength,
+        int* objects,
+        long objectsLength,
+        int* radii,
         int searches,
         ulong* mosaic
     );
@@ -402,7 +410,39 @@ internal static unsafe partial class RawNative
         int height,
         byte* costs,
         long length,
-        ushort* footprints
+        ulong* masks,
+        long masksLength,
+        int* objects,
+        long objectsLength
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_clear(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int toX,
+        int toY,
+        int* clear
+    );
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_masks(ulong mosaic, ulong* masks, long length);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_objects(ulong mosaic, int* objects, int capacity, int* count);
+
+    [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_leaf_pieces(
+        ulong mosaic,
+        int kind,
+        int x,
+        int y,
+        int* pieces,
+        byte* costs,
+        int capacity,
+        int* count
     );
 
     [LibraryImport(LoumNative.Library)]

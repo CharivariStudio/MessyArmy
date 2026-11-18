@@ -41,7 +41,7 @@ public sealed class MovementEditTests
         {
             sim.Step();
             var (_, at, walk) = look.Units()[0];
-            Assert.True(map.Cost(byFoot, at.X / 1000, at.Y / 1000) != 0, $"On a closed tile at {at}, tick {sim.Tick}.");
+            Assert.True(map.Cost(byFoot, at) != 0, $"On a closed point at {at}, tick {sim.Tick}.");
             if (at == goal && walk.Left == 0)
                 return tick;
         }
@@ -322,14 +322,55 @@ public sealed class MovementEditTests
     }
 #endif
 
-    [Theory]
-    [InlineData(Search.Mosaic)]
-    [InlineData(Search.Jpsw)]
-    public void A_tile_under_a_footprint_keeps_its_mask_and_stays_closed_whatever_terrain_an_edit_gives_it(
-        Search search
-    )
+    [Fact]
+    public void Under_the_mosaic_a_tile_under_a_footprint_keeps_its_mask_its_open_sub_tiles_following_its_terrain()
     {
-        // Decisions 432 and 437. A wall of rock six tiles east of unit 1, top to bottom but for one tile, on which a
+        // Decisions 432, 437 and 460. A wall of rock six tiles east of unit 1, top to bottom but for one tile, on which
+        // a tree stands: under the Mosaic the trunk closes its sub-tile alone, and the unit crosses beside it, never on
+        // it. The whole wall's column turned to grass, the tree's tile with it: the tile keeps its mask, its trunk's
+        // sub-tile closed, the routes a map's made so from the start. Turned back to rock, the tile with it: sealed,
+        // and the way back refused.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var (_, _, px, py) = First(MovementTests.Look.On(probe));
+        var tree = new PlacedObject(MessyMap.Centre(px + 6, py), 0);
+        var walled = FootprintTests.With(MovementTests.Grid(64, (x, y) => x == px + 6 && y != py), tree);
+        using var sim = MovementTests.New(out var map, map: walled, search: Search.Mosaic);
+        using var open = MovementTests.New(
+            map: FootprintTests.With(MovementTests.Grid(64), tree),
+            search: Search.Mosaic
+        );
+        var look = MovementTests.Look.On(sim);
+        var (unit, origin, x, y) = First(look);
+        var byFoot = map.Terrains.Kind(MessyTerrains.Walk);
+        var goal = MessyMap.Centre(x + 12, y);
+        var trunk = MessyMap.Centre(x + 6, y);
+        var mask = map.Mask(x + 6, y);
+        Assert.NotEqual(0UL, mask);
+
+        sim.Send(0, new MoveUnit(unit, goal));
+        Assert.True(UntilThere(sim, look, map, goal) > 0, "It never arrived through the gap, beside the trunk.");
+        Assert.Empty(look.Rejected);
+        Assert.Equal((1, 0), (map.Cost(byFoot, x + 6, y), map.Cost(byFoot, trunk)));
+
+        sim.Send(0, Grass(x + 6, 0, 1, 64));
+        sim.Step();
+        Assert.Equal((mask, 1, 0), (map.Mask(x + 6, y), map.Cost(byFoot, x + 6, y), map.Cost(byFoot, trunk)));
+        // The routes are a map's made so from the start, by their tables' hash.
+        Assert.Equal(SimColumns.Maps(open)[0].TablesHash(0), SimColumns.Maps(sim)[0].TablesHash(0));
+
+        // Back to rock, top to bottom: the tree's tile closed with it, and the way back refused.
+        sim.Send(0, Rock(x + 6, 0, 1, 64));
+        sim.Send(0, new MoveUnit(unit, origin));
+        sim.Step();
+        Assert.Equal((mask, 0), (map.Mask(x + 6, y), map.Cost(byFoot, x + 6, y)));
+        Assert.Equal([new CommandRejected(0, 4, (int)MoveRefusal.Unreachable)], look.Rejected);
+    }
+
+    [Fact]
+    public void Under_jpsw_a_tile_under_a_footprint_keeps_its_mask_and_stays_closed_whatever_terrain_an_edit_gives_it()
+    {
+        const Search search = Search.Jpsw;
+        // Decisions 432, 433 and 437. A wall of rock six tiles east of unit 1, top to bottom but for one tile, on which a
         // tree stands: no way across. The whole wall's column turned to grass, the tree's tile with it: every tile
         // of it opens but that one, whose mask is the tree's still, so the routes are those of a map made so from
         // the start, and the unit crosses beside the tree, never over it. Turned back to rock, it's sealed again.

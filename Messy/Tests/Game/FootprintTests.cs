@@ -9,8 +9,10 @@ namespace Messy.Tests.Game;
 
 /// <summary>
 /// The footprints (decisions 435, 437, 444 and 445): trunks and boulders standing anywhere to the milli-tile, each
-/// masking the sub-tiles its shapes cover there, N a side, on the map; an order onto one moved as one onto rock is
-/// (decision 440), and a masked tile uncrossable whole under both searches until m5b; at 2, 4, 5 and 8 sub-tiles a side.
+/// masking the sub-tiles its shapes cover there, N a side, on the map; at 2, 4, 5 and 8 sub-tiles a side. Under JPSW a
+/// masked tile is crossed by nothing, whole, an order onto it moved as one onto rock is (decisions 433 and 440); under
+/// the Mosaic (m5b, decision 460) a point is closed only where its sub-tile is blocked, an order onto one moved to the
+/// nearest free sub-tile, and walkers thread between trunks.
 /// </summary>
 public sealed class FootprintTests
 {
@@ -84,7 +86,8 @@ public sealed class FootprintTests
 
         Assert.Equal(Bit(0, 4), corner.Mask(10, 5));
         Assert.Equal((Bit(4, 2), Bit(0, 2)), (border.Mask(9, 5), border.Mask(10, 5)));
-        Assert.Equal((0, 0), (border.Cost(Walk, 9, 5), border.Cost(Walk, 10, 5))); // both crossed by nothing until m5b
+        // Both crossed by nothing on a map no walk routes, as under JPSW (decision 433).
+        Assert.Equal((0, 0), (border.Cost(Walk, 9, 5), border.Cost(Walk, 10, 5)));
     }
 
     [Fact]
@@ -122,14 +125,31 @@ public sealed class FootprintTests
     }
 
     [Fact]
-    public void A_masked_tile_costs_nothing_crosses_it_until_m5b()
+    public void A_masked_tile_is_costed_by_its_terrain_for_the_routes_and_crossed_whole_by_nothing_under_jpsw()
     {
-        var map = Grass(OnTile(10, 5, Tree));
+        // The routes get its terrain's cost and its mask beside it (decision 457): JPSW blocks it whole (decision 433).
+        using var sim = MovementTests.New(out var map, map: Grass(OnTile(10, 5, Tree)), search: Search.Jpsw);
 
+        Assert.Equal(1, map.Costs()[(Walk * 64 * 64) + (5 * 64) + 10]);
         Assert.Equal(0, map.Cost(Walk, 10, 5));
         Assert.Equal(0, map.Costs(Walk)[(5 * 64) + 10]);
-        Assert.Equal(0, map.Costs()[(Walk * 64 * 64) + (5 * 64) + 10]);
+        Assert.Equal(0, map.Cost(Walk, new Position(10_100, 5_100))); // beside the trunk: the tile whole
         Assert.Equal(1, map.Cost(Walk, 11, 5));
+        Assert.False(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(500, 500), new MapPoint(10_100, 5_100)));
+    }
+
+    [Fact]
+    public void Under_the_mosaic_a_point_on_a_masked_tile_is_closed_only_where_its_sub_tile_is_blocked()
+    {
+        // Decision 460: the tile is its terrain's, its trunk's sub-tile alone closed; the routes reach beside it.
+        using var sim = MovementTests.New(out var map, map: Grass(OnTile(10, 5, Tree)), search: Search.Mosaic);
+        var routes = SimColumns.Maps(sim)[0];
+
+        Assert.Equal(1, map.Cost(Walk, 10, 5));
+        Assert.Equal(0, map.Cost(Walk, new Position(10_500, 5_500))); // on the trunk's sub-tile
+        Assert.Equal(1, map.Cost(Walk, new Position(10_100, 5_100))); // beside it, on the same tile
+        Assert.True(routes.Reaches(Walk, new MapPoint(500, 500), new MapPoint(10_100, 5_100)));
+        Assert.False(routes.Reaches(Walk, new MapPoint(500, 500), new MapPoint(10_500, 5_500)));
     }
 
     [Fact]
@@ -150,9 +170,9 @@ public sealed class FootprintTests
     }
 
     // Where unit 0 is sent by an order to `to` on `map`: its goal once the order ran, and what was rejected.
-    private static (Position Goal, int Rejected) Sent(MessyMap map, Position to)
+    private static (Position Goal, int Rejected) Sent(MessyMap map, Position to, Search search = Search.Mosaic)
     {
-        using var sim = MovementTests.New(map: map);
+        using var sim = MovementTests.New(map: map, search: search);
         var look = MovementTests.Look.On(sim);
         sim.Send(0, new MoveUnit(look.Units()[0].Id, to));
         sim.Step();
@@ -163,21 +183,134 @@ public sealed class FootprintTests
     [InlineData(40_500, 32_500)] // on the trunk's own sub-tile
     [InlineData(40_600, 32_600)] // on a corner of it
     [InlineData(40_875, 32_875)] // beside it, on the same tile
-    public void An_order_onto_a_trees_tile_goes_where_one_onto_rock_there_would(int x, int y)
+    public void Under_jpsw_an_order_onto_a_trees_tile_goes_where_one_onto_rock_there_would(int x, int y)
     {
-        // Decision 440: moved to the nearest place crossed, never refused, the tile whole until m5b.
+        // Decision 440: moved to the nearest place crossed, never refused, the tile whole (decision 433).
         var to = new Position(x, y);
         var rock = MovementTests.Grid(64, static (tx, ty) => (tx, ty) == (40, 32));
 
-        var onTree = Sent(Grass(OnTile(40, 32, Tree)), to);
+        var onTree = Sent(Grass(OnTile(40, 32, Tree)), to, Search.Jpsw);
 
-        Assert.Equal((Sent(rock, to).Goal, 0), onTree);
+        Assert.Equal((Sent(rock, to, Search.Jpsw).Goal, 0), onTree);
         Assert.NotEqual((40, 32), (onTree.Goal.X / 1_000, onTree.Goal.Y / 1_000)); // off the tree's tile
     }
 
+    [Fact]
+    public void Under_the_mosaic_a_unit_sent_anywhere_round_two_trunks_arrives_touching_neither()
+    {
+        // Decisions 440, 454 and 460: a goal off its leaf's centre beside a trunk, or on a trunk, a boulder off its
+        // tile's centre among them. Each order, from where the last left the unit, ends where the unit stands still on
+        // its goal, a point no shape covers, and no tick finds it on one.
+        var placed = new[] { OnTile(40, 32, Tree), At(41_603, 33_278, Boulder) };
+        var map = Grass(placed);
+        using var sim = MovementTests.New(map: map, search: Search.Mosaic);
+        var look = MovementTests.Look.On(sim);
+        var unit = look.Units()[0].Id;
+        for (var y = 31_150; y < 35_000; y += 350)
+        {
+            for (var x = 39_150; x < 43_000; x += 350)
+            {
+                sim.Send(0, new MoveUnit(unit, new Position(x, y)));
+                var arrived = false;
+                for (var tick = 0; tick < 600 && !arrived; tick++)
+                {
+                    sim.Step();
+                    var (_, at, walk) = look.Units()[0];
+                    Assert.False(Covered(placed, at), $"Sent to {x},{y}: on a shape at {at}, tick {sim.Tick}.");
+                    arrived = at == walk.Goal && walk.Left == 0 && tick > MovementTests.Delay;
+                }
+                Assert.True(
+                    arrived,
+                    $"Sent to {x},{y}: still at {look.Units()[0].At}, its goal {look.Units()[0].Walk.Goal}."
+                );
+                Assert.Empty(look.Rejected); // taken, never refused (decision 440): a refusal would stand as arrived
+            }
+        }
+    }
+
+    // The centre of the cell of `map` `point` is on: its sub-tile's on a tile with a mask, floored to the milli-tile,
+    // else its tile's.
+    private static Position CentreOf(MessyMap map, Position point)
+    {
+        var side = map.Mask(point.X / 1_000, point.Y / 1_000) == 0 ? 1_000 : 1_000 / map.SubTiles;
+        return new((point.X / side * side) + (side / 2), (point.Y / side * side) + (side / 2));
+    }
+
+    // True when a shape of one of `placed` covers `point`.
+    private static bool Covered(PlacedObject[] placed, Position point) =>
+        placed
+            .AsValueEnumerable()
+            .Any(o => Objects.Shapes(o.Entry)?.Covers(point.X - o.At.X, point.Y - o.At.Y) == true);
+
+    [Theory]
+    [InlineData(40_500, 32_500, 40_700, 32_500)] // on the trunk's own sub-tile: to the nearest free one, east first
+    [InlineData(40_600, 32_600, 40_600, 32_600)] // on a corner of it, the free sub-tile's: where it is
+    [InlineData(40_875, 32_875, 40_875, 32_875)] // beside it, on the same tile: where it is
+    public void Under_the_mosaic_an_order_onto_a_trees_tile_goes_to_the_nearest_free_sub_tile(
+        int x,
+        int y,
+        int goalX,
+        int goalY
+    )
+    {
+        // Decisions 440 and 460: a click on the trunk goes to the nearest free sub-tile, never refused. The trunk's is
+        // the middle one, from 40,400 to 40,599 each way: 40,600 along x and along y are as near, the lower row first;
+        // but the diamond covers 40,600, which no line comes to (decision 454), so it's that sub-tile's centre.
+        var placed = OnTile(40, 32, Tree);
+        var map = Grass(placed);
+
+        var sent = Sent(map, new Position(x, y), Search.Mosaic);
+
+        Assert.Equal((new Position(goalX, goalY), 0), sent);
+        var nearest = NearestOpen(map, new Position(x, y));
+        Assert.Equal(sent.Goal, Covered([placed], nearest) ? CentreOf(map, nearest) : nearest);
+    }
+
+    // The point of a free sub-tile, or of a tile no footprint touches, of `map` nearest `point`, by every one of them
+    // within three tiles: the lower tile, then the lower sub-tile row by row, when two are as near. Grass everywhere.
+    private static Position NearestOpen(MessyMap map, Position point)
+    {
+        var (bestKey, bestDistance, best) = (long.MaxValue, long.MaxValue, point);
+        var side = 1_000 / map.SubTiles;
+        for (var ty = (point.Y / 1_000) - 3; ty <= (point.Y / 1_000) + 3; ty++)
+        {
+            for (var tx = (point.X / 1_000) - 3; tx <= (point.X / 1_000) + 3; tx++)
+            {
+                var mask = map.Mask(tx, ty);
+                var leaves = mask == 0 ? 1 : map.SubTiles * map.SubTiles;
+                for (var sub = 0; sub < leaves; sub++)
+                {
+                    if (mask != 0 && (mask & (1UL << sub)) != 0)
+                        continue;
+                    var (left, top, size) =
+                        mask == 0
+                            ? (tx * 1_000, ty * 1_000, 1_000)
+                            : (
+                                (tx * 1_000) + (sub % map.SubTiles * side),
+                                (ty * 1_000) + (sub / map.SubTiles * side),
+                                side
+                            );
+                    var nearest = new Position(
+                        Math.Clamp(point.X, left, left + size - 1),
+                        Math.Clamp(point.Y, top, top + size - 1)
+                    );
+                    long dx = nearest.X - point.X,
+                        dy = nearest.Y - point.Y;
+                    var key = ((((long)ty * map.Size) + tx) * 64) + sub;
+                    var distance = (dx * dx) + (dy * dy);
+                    if (distance < bestDistance || (distance == bestDistance && key < bestKey))
+                        (bestKey, bestDistance, best) = (key, distance, nearest);
+                }
+            }
+        }
+        return best;
+    }
+
     // A walker sent past a wall of `objects`' map object 0 down column 40 but at row 10, each standing at `offset` from
-    // its tile's corner: it gets there through the gap, never on a masked tile, nothing refused.
-    private static void RoundTheWall(MessyObjects objects, Search search, (int X, int Y) offset)
+    // its tile's corner: it gets there, nothing refused, never on a closed point. Under JPSW through the gap, never on a
+    // masked tile; under the Mosaic between the objects when `between`, crossing the column away from the gap (decision
+    // 460), else through it.
+    private static void RoundTheWall(MessyObjects objects, Search search, (int X, int Y) offset, bool between = true)
     {
         var trees = new List<PlacedObject>();
         for (var y = 0; y < 64; y++)
@@ -196,18 +329,25 @@ public sealed class FootprintTests
 
         sim.Send(0, new MoveUnit(unit, goal));
         var ticks = 0;
-        var throughGap = false;
+        var crossedAt = new List<int>(); // the rows it stood on in column 40
         while (look.Units()[0].At != goal && ticks < 3_000)
         {
             sim.Step();
             ticks++;
             var at = look.Units()[0].At;
-            Assert.Equal(0UL, map.Mask(at.X / 1_000, at.Y / 1_000)); // never on a masked tile
-            throughGap |= at.X / 1_000 == 40;
+            if (search == Search.Jpsw)
+                Assert.Equal(0UL, map.Mask(at.X / 1_000, at.Y / 1_000)); // never on a masked tile
+            Assert.NotEqual(0, map.Cost(Walk, at)); // never on a blocked sub-tile
+            if (at.X / 1_000 == 40)
+                crossedAt.Add(at.Y / 1_000);
         }
 
         Assert.Equal(goal, look.Units()[0].At);
-        Assert.True(throughGap);
+        Assert.NotEmpty(crossedAt);
+        if (search == Search.Jpsw || !between)
+            Assert.All(crossedAt, static row => Assert.Equal(10, row)); // through the gap alone
+        else
+            Assert.DoesNotContain(10, crossedAt); // between the objects, the gap far off its way
         Assert.Empty(look.Rejected);
     }
 
@@ -245,10 +385,212 @@ public sealed class FootprintTests
         }
         Assert.Equal(Loum.Values.Footprints.Of(n, objects.Shapes(0)!, (at.X, at.Y)), footprint); // !: it has shapes
         Assert.NotEqual(0UL, map.Mask(40, 32));
-        // An order onto it goes where one onto rock on the tiles it masks would.
+        // An order onto it goes, under JPSW, where one onto rock on the tiles it masks would; under the Mosaic to the
+        // nearest free sub-tile or tile (decision 460), its centre where the square covers its nearest point, on its
+        // edge.
         var rock = MovementTests.Grid(64, (tx, ty) => footprint.Mask(tx, ty) != 0);
-        Assert.Equal((Sent(rock, at).Goal, 0), Sent(map, at));
-        RoundTheWall(objects, Search.Mosaic, (350, 450)); // each within its tile, so the gap stays open
+        Assert.Equal((Sent(rock, at, Search.Jpsw).Goal, 0), Sent(map, at, Search.Jpsw));
+        var nearest = NearestOpen(map, at);
+        var covered = objects.Shapes(0)!.Covers(nearest.X - at.X, nearest.Y - at.Y); // !: as above
+        Assert.Equal((covered ? CentreOf(map, nearest) : nearest, 0), Sent(map, at, Search.Mosaic));
+        RoundTheWall(objects, Search.Jpsw, (350, 450)); // each within its tile, so the gap stays open
+        // Under the Mosaic each leaves a row of sub-tiles open between it and the next, but at two a side, where both
+        // rows' centres are under it: there only the gap is left.
+        RoundTheWall(objects, Search.Mosaic, (350, 450), between: n != 2);
+    }
+
+    // Decisions 462 and 465: a post, a square 80 milli-tiles a side round the map's middle tile's centre, at `n` a side,
+    // under no sub-tile's centre at 2, 4 and 8. Before, the tile was one leaf whose centre lay in the post: no step
+    // left it, units started on it, and JPSW was given its mask as any.
+    private static MessyMap Post(int n) =>
+        With(
+            new MessyObjects(n, [("post", Shape((-40, -40), (40, -40), (40, 40), (-40, 40)))]),
+            MovementTests.Grid(64),
+            new PlacedObject(MessyMap.Centre(32, 32), 0)
+        );
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void At_an_even_size_a_tile_whose_centre_a_shape_covers_is_cut_with_mask_0(int n) =>
+        Assert.Equal((true, 0UL), (Post(n).Cut(32, 32), Post(n).Mask(32, 32)));
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void No_unit_starts_on_a_tile_cut_by_its_centre(int n)
+    {
+        var map = Post(n);
+        using var sim = MovementTests.New(map: map);
+
+        Assert.DoesNotContain(MessyMap.Centre(32, 32), map.SpawnPlaces());
+        Assert.All(
+            MovementTests.Look.On(sim).Units(),
+            unit => Assert.NotEqual((32, 32), (unit.At.X / 1_000, unit.At.Y / 1_000))
+        );
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void Under_the_mosaic_a_tile_cut_by_its_centre_is_its_sub_tiles_all_open_and_reached(int n)
+    {
+        using var sim = MovementTests.New(out var map, map: Post(n), search: Search.Mosaic);
+        var corner = new Position(32_000 + (500 / n), 32_000 + (500 / n)); // its first sub-tile's centre, floored
+
+        Assert.Equal(1, map.Cost(Walk, 32, 32));
+        Assert.Equal(corner, map.CellCentre(new Position(32_010, 32_010)));
+        Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(500, 500), new MapPoint(corner.X, corner.Y)));
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void Under_jpsw_a_tile_cut_by_its_centre_is_whole_and_open(int n)
+    {
+        using var sim = MovementTests.New(out var map, map: Post(n), search: Search.Jpsw);
+
+        Assert.Equal(1, map.Cost(Walk, 32, 32));
+        Assert.Equal(MessyMap.Centre(32, 32), map.CellCentre(new Position(32_010, 32_010)));
+        Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(500, 500), new MapPoint(32_010, 32_010)));
+    }
+
+    // A slab, 20 milli-tiles wide and 160 tall; and a pen, a square ring 120 a side round a hole 80 a side. Neither
+    // covers a sub-tile's centre where the tests below stand them.
+    private static readonly MessyObjects Walls = new(
+        5,
+        [
+            ("slab", Shape((-10, -80), (10, -80), (10, 80), (-10, 80))),
+            (
+                "pen",
+                new Shapes([
+                    [
+                        [(-60, -60), (60, -60), (60, 60), (-60, 60)],
+                        [(-40, -40), (40, -40), (40, 40), (-40, 40)],
+                    ],
+                ])
+            ),
+        ]
+    );
+
+    // The walk alone on `map`, on a sim of its own with no unit: what a test asks the way of.
+    private static Walking WalkOn(Sim sim, MessyMap map)
+    {
+        Walking? walking = null;
+        sim.Add(setup => walking = new Walking(setup, map));
+        return walking!; // !: Add ran the factory
+    }
+
+    [Fact]
+    public void A_walker_cut_off_from_its_way_and_its_cells_centre_steps_to_the_nearest_centre_it_sees()
+    {
+        // Decision 463: a slab between a unit standing in the west of tile (10, 5) and the tile's centre, the way east
+        // to its goal past the slab's far side. It walks to tile (9, 5)'s centre, the nearest it sees, never through
+        // the slab, and asks on from there. Before, it walked to the tile's centre through the slab.
+        var map = With(Walls, MovementTests.Grid(64), At(10_340, 5_500, 0));
+        using var sim = new Sim(1, GameDataFileTests.Data, SimStart.Empty, 1);
+        var walk = WalkOn(sim, map);
+        var from = new Position(10_320, 5_500);
+
+        var next = walk.NextWaypoint(from, new Position(20_500, 5_500), Walk);
+
+        Assert.False(Walking.Straight(map, Walk, from, map.CellCentre(from), out _)); // the slab between
+        Assert.Equal(new Position(9_500, 5_500), next);
+        Assert.True(Walking.Straight(map, Walk, from, new Position(9_500, 5_500), out _));
+    }
+
+    [Fact]
+    public void A_walker_that_sees_no_centre_round_it_stands_for_good()
+    {
+        // Decision 463: a pen round a unit standing in its hole, every line out of it crossing its walls: no way on,
+        // so the walk stands it where it is, its goal let go, rather than walk it through.
+        var map = With(Walls, MovementTests.Grid(64), At(10_200, 5_200, 1));
+        using var sim = new Sim(1, GameDataFileTests.Data, SimStart.Empty, 1);
+        var walk = WalkOn(sim, map);
+
+        Assert.Null(walk.NextWaypoint(new Position(10_200, 5_200), new Position(20_500, 5_500), Walk));
+        Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(10_200, 5_200), new MapPoint(20_500, 5_500)));
+    }
+
+    // Decision 466's case, at eight sub-tiles a side (the review's repro): a rectangle whose east edge lies 62
+    // milli-tiles past its point, the floored centre of a column of sub-tiles there (62 for 62.5); and a post, a square
+    // 24 milli-tiles a side.
+    internal static readonly MessyObjects Edged = new(
+        8,
+        [
+            ("rectangle", Shape((-200, -200), (62, -200), (62, 200), (-200, 200))),
+            ("post", Shape((-12, -12), (12, -12), (12, 12), (-12, 12))),
+        ]
+    );
+
+    // The rectangle at the corner of tile (40, 32), its edge through (40_062, 32_062), the point the routes close that
+    // tile's first sub-tile by; the post on the tile's last sub-tile's centre, so the tile is cut into its sub-tiles
+    // whatever the rectangle blocks of it, the first a leaf of the routes of its own.
+    internal static readonly PlacedObject[] EdgedPlaced =
+    [
+        new(new Position(40_000, 32_000), 0),
+        new(new Position(40_937, 32_937), 1),
+    ];
+
+    // The steps of `sim` until its first unit stands on `goal`, its walk done: -1 when it doesn't within 600.
+    private static int Arrives(Sim sim, MovementTests.Look look, Position goal)
+    {
+        for (var tick = 1; tick <= 600; tick++)
+        {
+            sim.Step();
+            if (look.Units()[0].At == goal && look.Units()[0].Walk.Left == 0)
+                return tick;
+        }
+        return -1;
+    }
+
+    [Fact]
+    public void At_eight_an_order_onto_a_sub_tile_the_routes_close_by_its_floored_centre_goes_to_a_place_they_reach()
+    {
+        // Decisions 440 and 466: an order onto (40_062, 32_062), on the rectangle's edge, its sub-tile closed by the
+        // routes. It goes to the nearest open sub-tile's nearest point, the one east, 63 milli-tiles on, clear of the
+        // rectangle, and the unit arrives. Before, the mask left that sub-tile open, the order kept its point, and
+        // the routes refused it Unreachable.
+        using var sim = MovementTests.New(map: With(Edged, MovementTests.Grid(64), EdgedPlaced), search: Search.Mosaic);
+        var look = MovementTests.Look.On(sim);
+
+        sim.Send(0, new MoveUnit(look.Units()[0].Id, new Position(40_062, 32_062)));
+        sim.Step();
+
+        var goal = new Position(40_125, 32_062);
+        Assert.Empty(look.Rejected);
+        Assert.Equal(goal, look.Units()[0].Walk.Goal);
+        Assert.True(Arrives(sim, look, goal) > 0, $"It never arrived: at {look.Units()[0].At}."); // by that order
+        Assert.Empty(look.Rejected);
+    }
+
+    [Fact]
+    public void At_eight_an_edit_moves_a_unit_off_its_tile_to_a_place_the_routes_reach_never_onto_one_they_close()
+    {
+        // Decisions 442 and 466: the first unit stands on tile (39, 32), 300 milli-tiles west of tile (40, 32), the
+        // rectangle between; its column, three tiles, turned to rock. The nearest open place the mask left it was the
+        // point of tile (40, 32)'s first sub-tile nearest it, inside the rectangle, so that sub-tile's centre, which
+        // the routes close: it stood there for good. That sub-tile blocked now, it goes to the corner of the one two
+        // rows down, which the routes reach, and takes an order from there.
+        using var sim = MovementTests.New(map: With(Edged, MovementTests.Grid(64), EdgedPlaced), search: Search.Mosaic);
+        var look = MovementTests.Look.On(sim);
+        var west = new Position(39_700, 32_050);
+        sim.Send(0, new MoveUnit(look.Units()[0].Id, west));
+        Assert.True(Arrives(sim, look, west) > 0, "It never reached tile (39, 32).");
+
+        sim.Send(0, SetTerrain.Of(GameDataFileTests.Data, Terrains.Rock, 39, 31, 1, 3));
+        sim.Step();
+
+        var moved = new Position(40_000, 32_250);
+        Assert.Equal((moved, Walking.Standing(moved)), (look.Units()[0].At, look.Units()[0].Walk));
+        Assert.True(SimColumns.Maps(sim)[0].Reaches(Walk, new MapPoint(moved.X, moved.Y), new MapPoint(500, 500)));
+        sim.Send(0, new MoveUnit(look.Units()[0].Id, MessyMap.Centre(45, 32)));
+        Assert.True(Arrives(sim, look, MessyMap.Centre(45, 32)) > 0, $"It never left: at {look.Units()[0].At}.");
+        Assert.Empty(look.Rejected);
     }
 
     [Fact]
@@ -284,8 +626,17 @@ public sealed class FootprintTests
                         continue;
                     var mask = footprint.Masks[tx, ty];
                     Assert.Equal(mask, one.Mask(mx, my) & mask);
-                    if (mask != 0)
-                        Assert.Equal(0, one.Cost(Walk, mx, my));
+                    // Each sub-tile it blocks closed under the Mosaic, the game's (decision 460).
+                    for (var sub = 0; sub < 25; sub++)
+                    {
+                        if ((mask & (1UL << sub)) == 0)
+                            continue;
+                        var centre = new Position(
+                            (mx * 1_000) + (sub % 5 * 200) + 100,
+                            (my * 1_000) + (sub / 5 * 200) + 100
+                        );
+                        Assert.Equal(0, one.Cost(Walk, centre));
+                    }
                 }
             }
         }
@@ -419,14 +770,23 @@ public sealed class FootprintAllocationTests
         );
 
         Assert.Equal((0L, 0L, 0L), moved);
-        // Moved off the tile, every one: none rejected, each going to a place beside it.
+        // Moved off the boulder's sub-tiles, every one: none rejected, each going to a free sub-tile beside them
+        // (decision 460).
         var look = MovementTests.Look.On(sim);
+        var map = SimColumns.Maps(sim)[0];
         Send();
         sim.Step();
         Assert.Empty(look.Rejected);
         Assert.All(
             look.Units(),
-            static unit => Assert.NotEqual((40, 32), (unit.Walk.Goal.X / 1_000, unit.Walk.Goal.Y / 1_000))
+            unit =>
+            {
+                Assert.Equal((40, 32), (unit.Walk.Goal.X / 1_000, unit.Walk.Goal.Y / 1_000));
+                var walk = MovementTests.Terrains.Kind(MessyTerrains.Walk);
+                Assert.True(
+                    map.Reaches(walk, new MapPoint(500, 500), new MapPoint(unit.Walk.Goal.X, unit.Walk.Goal.Y))
+                );
+            }
         );
     }
 }

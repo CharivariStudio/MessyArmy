@@ -316,32 +316,128 @@ public sealed class FootprintsTests
     }
 
     [Theory]
-    [InlineData(2, ".. .. .. ..")]
+    [InlineData(2, ".. ..")]
     [InlineData(4, ".... .xx. .xx. ....")]
     [InlineData(5, "..... .xxx. .xxx. .xxx. .....")]
     [InlineData(8, "........ ........ ..xxxx.. ..xxxx.. ..xxxx.. ..xxxx.. ........ ........")]
     public void A_shape_at_a_tiles_centre_blocks_the_centres_it_holds_at_every_size(int n, string rows)
     {
         // Its edges at 300 and 700: at two a side the centres, 250 and 750, lie outside; at eight, 312.5 to 687.5 in.
-        if (rows.Contains('x', StringComparison.Ordinal))
-            Assert.Equal((new TileOffset(0, 0), rows), At(n, Square, Footprints.TileCentre));
-        else
-            Assert.Null(Footprints.Of(n, Square, Footprints.TileCentre));
+        // At two it covers the tile's own centre all the same, so it cuts the tile, blocking none of it (decision 465).
+        Assert.Equal((new TileOffset(0, 0), rows), At(n, Square, Footprints.TileCentre));
+        Assert.True(Footprints.Of(n, Square, Footprints.TileCentre)!.Cuts(0, 0)); // !: At says it's there
     }
 
     [Theory]
-    [InlineData(2, null)]
-    [InlineData(4, null)]
+    [InlineData(2, ".. ..")]
+    [InlineData(4, ".... .... .... ....")]
     [InlineData(5, "..... ..... ..x.. ..... .....")]
     [InlineData(8, "........ ........ ........ ...xx... ...xx... ........ ........ ........")]
-    public void A_thin_trunk_at_a_tiles_centre_blocks_its_centre_sub_tile_at_five(int n, string? rows)
+    public void A_thin_trunk_at_a_tiles_centre_blocks_its_centre_sub_tile_at_five(int n, string rows)
     {
-        // Decision 445: five gives a tile a centre sub-tile; at four the trunk falls between the centres of four.
-        if (rows is null)
-            Assert.Null(Footprints.Of(n, Trunk, Footprints.TileCentre));
-        else
-            Assert.Equal((new TileOffset(0, 0), rows), At(n, Trunk, Footprints.TileCentre));
+        // Decision 445: five gives a tile a centre sub-tile; at two and four the trunk falls between the centres of
+        // four, and covers the tile's centre, their corner: the tile is cut, its sub-tiles all open (decision 465).
+        Assert.Equal((new TileOffset(0, 0), rows), At(n, Trunk, Footprints.TileCentre));
+        var footprint = Footprints.Of(n, Trunk, Footprints.TileCentre)!; // !: At says it's there
+        Assert.True(footprint.Cuts(0, 0));
+        Assert.Equal(n is 2 or 4, footprint.Masks.Empty);
     }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void At_an_even_size_a_shape_covering_a_tiles_centre_alone_cuts_it_and_blocks_none_of_it(int n)
+    {
+        // Decision 465: a square 80 milli-tiles a side round the centre of tile (3, 2), and none of its sub-tiles'
+        // centres, which lie 62.5 off it each way at the least. The tile is cut, its mask 0; the tiles round it aren't.
+        Shapes small = new([
+            [Ring(-40, -40, 40, -40, 40, 40, -40, 40)],
+        ]);
+        var footprint = Footprints.Of(n, small, (3_500, 2_500));
+
+        Assert.NotNull(footprint);
+        Assert.Equal(new TileOffset(3, 2), footprint.From);
+        Assert.True(footprint.Masks.Empty);
+        Assert.Equal(0UL, footprint.Mask(3, 2));
+        Assert.True(footprint.Cuts(3, 2));
+        Assert.False(footprint.Cuts(4, 2));
+        Assert.False(footprint.Cuts(2, 2));
+        // 45 milli-tiles east, it covers neither the tile's centre nor a sub-tile's: nothing is cut.
+        Assert.Null(Footprints.Of(n, small, (3_545, 2_500)));
+    }
+
+    [Fact]
+    public void At_eight_a_sub_tile_is_blocked_by_its_centre_floored_to_the_milli_tile()
+    {
+        // Decision 466: at eight a sub-tile's centre is 62.5 milli-tiles into it, and the routes close it by the
+        // milli-tile it lies in, 62, where a walker stands (decision 461). A rectangle standing at the corner of tile
+        // (1, 1), its east edge 62 past it, runs through (1062, 1062), the floored centre of that tile's first
+        // sub-tile, and west of its exact one: it blocks that sub-tile and the one below it, the two of tile (1, 0)
+        // above them, and the two columns west of them in tiles (0, 0) and (0, 1). Before, tiles (1, 0) and (1, 1)
+        // were left out.
+        Shapes rectangle = new([
+            [Ring(-200, -200, 62, -200, 62, 200, -200, 200)],
+        ]);
+        static ulong Bits(params (int X, int Y)[] subTiles) =>
+            subTiles.AsValueEnumerable().Aggregate(0UL, static (mask, s) => mask | TileMasks.Bit(8, s.X, s.Y));
+
+        var footprint = Footprints.Of(8, rectangle, (1_000, 1_000));
+
+        Assert.NotNull(footprint);
+        Assert.Equal((new TileOffset(0, 0), 2, 2), (footprint.From, footprint.Masks.Width, footprint.Masks.Height));
+        Assert.Equal(Bits((0, 0), (0, 1)), footprint.Mask(1, 1));
+        Assert.Equal(Bits((0, 6), (0, 7)), footprint.Mask(1, 0));
+        Assert.Equal(Bits((6, 0), (7, 0), (6, 1), (7, 1)), footprint.Mask(0, 1));
+        // A milli-tile west, its edge at 1061, it covers neither centre of that column: tile (1, 1) is left out.
+        Assert.Equal(1, Footprints.Of(8, rectangle, (999, 1_000))?.Masks.Width);
+    }
+
+    [Fact]
+    public void A_footprint_cutting_a_tile_by_its_centre_equals_one_made_alike_and_not_its_block_alone()
+    {
+        Shapes small = new([
+            [Ring(-40, -40, 40, -40, 40, 40, -40, 40)],
+        ]);
+        var footprint = Footprints.Of(4, small, (3_500, 2_500))!; // !: it cuts the tile, the test above says
+        var again = Footprints.Of(4, small, (3_500, 2_500))!; // !: as above
+        var block = new Footprint(footprint.From, footprint.Masks);
+
+        Assert.Equal(again, footprint);
+        Assert.Equal(again.GetHashCode(), footprint.GetHashCode());
+        Assert.NotEqual(block, footprint);
+        Assert.False(block.Cuts(3, 2));
+    }
+
+    // A block of two tiles at four a side, the first with no sub-tile blocked, the second with one.
+    private static readonly TileMasks TwoTiles = new(4, 2, 1, [0UL, 1UL]);
+
+    [Fact]
+    public void A_footprint_cuts_its_bare_tiles_and_its_masked_ones()
+    {
+        var footprint = new Footprint(new TileOffset(0, 0), TwoTiles, [true, false]);
+
+        Assert.Equal((true, true, false), (footprint.Cuts(0, 0), footprint.Cuts(1, 0), footprint.Cuts(2, 0)));
+    }
+
+    [Fact]
+    public void A_bare_tile_with_a_blocked_sub_tile_is_refused() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Footprint(new TileOffset(0, 0), TwoTiles, [true, true]));
+
+    [Fact]
+    public void Bare_tiles_not_one_a_tile_of_the_block_are_refused() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Footprint(new TileOffset(0, 0), TwoTiles, [true]));
+
+    [Fact]
+    public void A_footprint_with_no_bare_tile_equals_one_made_without() =>
+        Assert.Equal(
+            new Footprint(new TileOffset(0, 0), TwoTiles),
+            new Footprint(new TileOffset(0, 0), TwoTiles, [false, false])
+        );
+
+    [Fact]
+    public void A_footprint_without_masks_is_refused() =>
+        Assert.Throws<ArgumentNullException>(() => new Footprint(new TileOffset(0, 0), null!)); // !: what's tested
 
     [Theory]
     [InlineData(2)]
@@ -387,6 +483,27 @@ public sealed class FootprintsTests
         Assert.NotNull(Footprints.Of(5, Square, (Footprints.MaxPosition, -Footprints.MaxPosition)));
         Assert.Throws<ArgumentOutOfRangeException>(() => Footprints.Of(3, Square, (0, 0)));
         Assert.Null(Footprints.Of(5, Shapes.None, (500, 500)));
+    }
+
+    [Fact]
+    public void A_point_is_covered_inside_a_shape_and_on_its_edges_but_not_in_a_hole_nor_past_the_reach()
+    {
+        // A square of 400 from (-200, -200), a hole of 200 in it; and a flat ring, which covers nothing.
+        var shapes = new Shapes([
+            [Ring(-200, -200, 200, -200, 200, 200, -200, 200), Ring(-100, -100, 100, -100, 100, 100, -100, 100)],
+            [Ring(300, 0, 400, 0, 500, 0)],
+        ]);
+
+        Assert.True(shapes.Covers(150, 0)); // inside the square, outside the hole
+        Assert.True(shapes.Covers(200, 37)); // on an edge
+        Assert.True(shapes.Covers(-200, -200)); // on a vertex
+        Assert.True(shapes.Covers(100, 0)); // on the hole's edge
+        Assert.False(shapes.Covers(0, 0)); // in the hole
+        Assert.False(shapes.Covers(201, 0)); // just outside
+        Assert.False(shapes.Covers(400, 0)); // on the flat ring
+        Assert.False(shapes.Covers(Footprints.MaxReach + 1, 0));
+        Assert.False(shapes.Covers(int.MinValue, int.MaxValue));
+        Assert.False(Shapes.None.Covers(0, 0));
     }
 
     [Fact]

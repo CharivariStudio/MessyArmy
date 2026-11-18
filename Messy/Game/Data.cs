@@ -242,8 +242,9 @@ public partial struct FootprintEntry
             return;
         }
         // A footprint blocking nothing is a mistake: a map object that blocks nothing has none. Measured at the tile's
-        // centre only, where its rows are (#156), the message saying so.
-        if (rest is null)
+        // centre only, where its rows are (#156), the message saying so. One that cuts a tile by its centre alone
+        // (decision 465) blocks nothing there either.
+        if (rest is null || rest.Masks.Empty)
         {
             // At an even size the centre is four sub-tiles' corner: a small shape round it can miss all their centres.
             var corner =

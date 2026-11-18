@@ -10,8 +10,9 @@ namespace Messy.Presenter;
 /// <summary>
 /// The Mosaic's debug view (decision 434), dev builds only: F3 shows over the map the structure a walker's routes are
 /// searched on, F3 again hides it. Every piece is tinted by what its region costs to cross, a colour a cost, and
-/// outlined; the storage tiles' borders are faint lines; each portal is a short bar across the border between its two
-/// tiles. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, or, when
+/// outlined, leaf by leaf: a tile, or each sub-tile of a tile a footprint cuts (m5b, decision 445), those it blocks
+/// left bare and outlined; the storage tiles' borders are faint lines; each portal is a short bar across the border
+/// between its two leaves. The selected unit's route is a chain through the portals it crosses, the leg it walks now marked, or, when
 /// it was searched in the box round its goal (decision 447), that route and the box's outline; and every piece it
 /// can't reach is hatched. Under <c>--search jpsw</c> (decision 433) there's no piece, and it shows the
 /// tile grid alone. The structure is asked of the session (<c>SimSession.Structure</c>, absent from a release
@@ -57,7 +58,7 @@ public sealed partial class MosaicView : Node2D
     internal Counts Drawn { get; private set; }
 
     /// <summary>What one draw of the view drew.</summary>
-    /// <param name="Tinted">Tiles tinted by their region's cost.</param>
+    /// <param name="Tinted">Tiles tinted by their region's cost, a cut tile when one of its sub-tiles is.</param>
     /// <param name="Outlines">Tile edges between two pieces, each a line.</param>
     /// <param name="Borders">Storage tiles' border lines.</param>
     /// <param name="Bars">Portals, each a bar.</param>
@@ -67,6 +68,7 @@ public sealed partial class MosaicView : Node2D
     /// <param name="Boxes">The box its route was searched in, outlined: 1, or 0 for a route through the portals and for none.</param>
     /// <param name="HatchedPieces">Pieces it can't reach, each hatched.</param>
     /// <param name="GridLines">Lines of the tile grid, drawn under JPSW alone.</param>
+    /// <param name="SubTiles">Sub-tiles tinted, on the tiles a footprint cuts.</param>
     internal readonly record struct Counts(
         int Tinted,
         int Outlines,
@@ -77,7 +79,8 @@ public sealed partial class MosaicView : Node2D
         int Crossings,
         int Boxes,
         int HatchedPieces,
-        int GridLines
+        int GridLines,
+        int SubTiles
     );
 
     /// <inheritdoc/>
@@ -147,35 +150,59 @@ public sealed partial class MosaicView : Node2D
             return;
         if (!structure.Pieced)
         {
-            Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline));
+            Drawn = new Counts(0, 0, 0, 0, 0, 0, 0, 0, 0, GridLines: Lines(structure, 1, Outline), SubTiles: 0);
             return;
         }
-        var hatched = Tints(structure, out var tinted);
+        var hatched = Tints(structure, out var tinted, out var subTiles);
         var borders = Lines(structure, MapStructure.StorageSide, Border);
         var outlines = Outlines(structure);
         var bars = Bars(structure);
         var (points, leg) = Chain();
         var boxes = Box();
-        Drawn = new Counts(tinted, outlines, borders, bars, points, leg, _chain.Crossings.Count, boxes, hatched, 0);
+        Drawn = new Counts(
+            tinted,
+            outlines,
+            borders,
+            bars,
+            points,
+            leg,
+            _chain.Crossings.Count,
+            boxes,
+            hatched,
+            0,
+            subTiles
+        );
     }
 
-    // Every tile of a piece tinted by what its region costs to cross, so a piece is of one colour, and hatched if
-    // the selected unit can't reach its piece: how many pieces are hatched, and how many tiles tinted.
-    private int Tints(MapStructure structure, out int tinted)
+    // Every leaf of a piece tinted by what its region costs to cross, so a piece is of one colour, and hatched if the
+    // selected unit can't reach its piece: how many pieces are hatched, how many tiles tinted, and how many sub-tiles
+    // of the tiles a footprint cuts.
+    private int Tints(MapStructure structure, out int tinted, out int subTiles)
     {
-        tinted = 0;
+        (tinted, subTiles) = (0, 0);
         var reached = _chain.Reached.Count == structure.PieceCount ? _chain.Reached : null; // none with no unit
+        var n = structure.SubTiles;
         for (var y = 0; y < structure.Height; y++)
         {
             for (var x = 0; x < structure.Width; x++)
             {
-                var piece = structure.Piece(x, y);
-                if (piece < 0)
-                    continue; // a tile no walker crosses is of no piece
-                DrawColoredPolygon(Diamond(x, y), Tint(structure.Cost(x, y)));
-                tinted++;
-                if (reached is not null && !reached[piece])
-                    Hatched(x, y);
+                var leaves = structure.Leaves(x, y);
+                var side = leaves == 1 ? 1.0 : 1.0 / n;
+                var any = false;
+                for (var sub = 0; sub < leaves; sub++)
+                {
+                    var piece = structure.LeafPiece(x, y, sub);
+                    if (piece < 0)
+                        continue; // a leaf no walker crosses, or a footprint blocks, is of no piece
+                    var (left, top) =
+                        leaves == 1 ? ((double)x, (double)y) : (x + (sub % n * side), y + (sub / n * side));
+                    DrawColoredPolygon(Diamond(left, top, side), Tint(structure.LeafCost(x, y, sub)));
+                    any = true;
+                    subTiles += leaves == 1 ? 0 : 1;
+                    if (reached is not null && !reached[piece])
+                        Hatched(left, top, side);
+                }
+                tinted += any ? 1 : 0;
             }
         }
         var pieces = 0;
@@ -187,7 +214,8 @@ public sealed partial class MosaicView : Node2D
     // A cost's colour: the hues a golden step apart, so two costs next to each other are told apart.
     private static Color Tint(int cost) => Color.FromHsv(cost * 0.618034f % 1, 0.65f, 0.95f, 0.3f);
 
-    // A line on every tile edge whose two tiles are of different pieces, the map's edge among them: how many.
+    // A line on every edge between two leaves of different pieces, the map's edge among them: how many. Between two
+    // whole tiles, one line a tile edge; where a tile a footprint cuts is on either side, one a sub-tile's side.
     private int Outlines(MapStructure structure)
     {
         var count = 0;
@@ -195,20 +223,91 @@ public sealed partial class MosaicView : Node2D
         {
             for (var x = 0; x <= structure.Width; x++)
             {
-                var piece = structure.Piece(x, y); // -1 past the map's last row and column
-                if (y < structure.Height && piece != structure.Piece(x - 1, y))
+                if (y < structure.Height)
+                    count += Edge(structure, x, y, upright: true);
+                if (x < structure.Width)
+                    count += Edge(structure, x, y, upright: false);
+                if (structure.Leaves(x, y) > 1)
+                    count += Inner(structure, x, y);
+            }
+        }
+        return count;
+    }
+
+    // The edge between tile (x, y) and the one before it, along x when `upright`, else along y, outlined: how many
+    // lines.
+    private int Edge(MapStructure structure, int x, int y, bool upright)
+    {
+        var (beforeX, beforeY) = upright ? (x - 1, y) : (x, y - 1);
+        if (structure.Leaves(x, y) <= 1 && structure.Leaves(beforeX, beforeY) <= 1)
+        {
+            // Two whole tiles, or one off the map: -1 past the map's last row and column.
+            if (structure.Piece(x, y) == structure.Piece(beforeX, beforeY))
+                return 0;
+            DrawLine(Point(x, y), upright ? Point(x, y + 1) : Point(x + 1, y), Outline, -1);
+            return 1;
+        }
+        var n = structure.SubTiles;
+        var count = 0;
+        for (var along = 0; along < n; along++)
+        {
+            int fineX = (x * n) + (upright ? 0 : along),
+                fineY = (y * n) + (upright ? along : 0);
+            var before = upright ? Fine(structure, fineX - 1, fineY) : Fine(structure, fineX, fineY - 1);
+            if (Fine(structure, fineX, fineY) == before)
+                continue;
+            var (from, to) = ((double)along / n, (double)(along + 1) / n);
+            if (upright)
+                DrawLine(Point(x, y + from), Point(x, y + to), Outline, -1);
+            else
+                DrawLine(Point(x + from, y), Point(x + to, y), Outline, -1);
+            count++;
+        }
+        return count;
+    }
+
+    // The edges between the sub-tiles of tile (x, y), which a footprint cuts, outlined where their pieces differ:
+    // how many lines.
+    private int Inner(MapStructure structure, int x, int y)
+    {
+        var n = structure.SubTiles;
+        var count = 0;
+        for (var across = 1; across < n; across++)
+        {
+            var line = (double)across / n;
+            for (var along = 0; along < n; along++)
+            {
+                var (from, to) = ((double)along / n, (double)(along + 1) / n);
+                var (row, column) = (along * n, along);
+                if (structure.LeafPiece(x, y, row + across - 1) != structure.LeafPiece(x, y, row + across))
                 {
-                    DrawLine(Point(x, y), Point(x, y + 1), Outline, -1);
+                    DrawLine(Point(x + line, y + from), Point(x + line, y + to), Outline, -1);
                     count++;
                 }
-                if (x < structure.Width && piece != structure.Piece(x, y - 1))
+                if (
+                    structure.LeafPiece(x, y, ((across - 1) * n) + column)
+                    != structure.LeafPiece(x, y, (across * n) + column)
+                )
                 {
-                    DrawLine(Point(x, y), Point(x + 1, y), Outline, -1);
+                    DrawLine(Point(x + from, y + line), Point(x + to, y + line), Outline, -1);
                     count++;
                 }
             }
         }
         return count;
+    }
+
+    // The piece of the leaf at (fineX, fineY), in sub-tiles from the map's origin: a whole tile's for every one of
+    // its places; -1 off the map.
+    private static int Fine(MapStructure structure, int fineX, int fineY)
+    {
+        var n = structure.SubTiles;
+        if (fineX < 0 || fineY < 0)
+            return -1;
+        var (x, y) = (fineX / n, fineY / n);
+        return structure.Leaves(x, y) > 1
+            ? structure.LeafPiece(x, y, (fineY % n * n) + (fineX % n))
+            : structure.Piece(x, y);
     }
 
     // The grid's lines every `every` tiles, both ways, across the whole map: how many.
@@ -283,13 +382,14 @@ public sealed partial class MosaicView : Node2D
         return 1;
     }
 
-    // The tile's diamond: its corners projected, top, right, bottom, left.
-    private Vector2[] Diamond(int x, int y)
+    // The diamond of the square `side` tiles a side from (x, y), in tiles: its corners projected, top, right, bottom,
+    // left.
+    private Vector2[] Diamond(double x, double y, double side)
     {
         _diamond[0] = Point(x, y);
-        _diamond[1] = Point(x + 1, y);
-        _diamond[2] = Point(x + 1, y + 1);
-        _diamond[3] = Point(x, y + 1);
+        _diamond[1] = Point(x + side, y);
+        _diamond[2] = Point(x + side, y + side);
+        _diamond[3] = Point(x, y + side);
         return _diamond;
     }
 
@@ -299,12 +399,14 @@ public sealed partial class MosaicView : Node2D
     // A point of the map in milli-tiles, projected.
     private Vector2 Pixels(int x, int y) => _units!.Projection.MilliTilesToScreen(x, y).ToVector2(); // !: as above
 
-    // A tile of a piece the unit can't reach: three strokes across it, level on screen, as the costs' overlay hatches.
-    private void Hatched(int x, int y)
+    // A leaf of a piece the unit can't reach, the square `side` tiles a side from (x, y): three strokes across it,
+    // level on screen, as the costs' overlay hatches.
+    private void Hatched(double x, double y, double side)
     {
-        DrawLine(Point(x, y + 0.5), Point(x + 0.5, y), Hatch, -1);
-        DrawLine(Point(x, y + 1), Point(x + 1, y), Hatch, -1);
-        DrawLine(Point(x + 0.5, y + 1), Point(x + 1, y + 0.5), Hatch, -1);
+        var half = side / 2;
+        DrawLine(Point(x, y + half), Point(x + half, y), Hatch, -1);
+        DrawLine(Point(x, y + side), Point(x + side, y), Hatch, -1);
+        DrawLine(Point(x + half, y + side), Point(x + side, y + half), Hatch, -1);
     }
 #endif
 }

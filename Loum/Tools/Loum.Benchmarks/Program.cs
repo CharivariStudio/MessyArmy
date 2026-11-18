@@ -67,6 +67,14 @@ if (args is ["routes", var search])
 {
     return Loum.Benchmarks.RoutesReport.Run(Enum.Parse<Loum.Core.Search>(search, ignoreCase: true), Console.Out);
 }
+if (args is ["routes", var woodsSearch, "woods"])
+{
+    return Loum.Benchmarks.RoutesReport.Run(
+        Enum.Parse<Loum.Core.Search>(woodsSearch, ignoreCase: true),
+        Console.Out,
+        wooded: true
+    );
+}
 if (args is ["edits", var editsSearch, var editsSide])
 {
     return Loum.Benchmarks.EditsReport.Run(

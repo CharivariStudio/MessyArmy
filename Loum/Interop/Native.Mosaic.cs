@@ -11,16 +11,44 @@ internal static partial class Native
     /// <summary>
     /// A mosaic of <paramref name="width"/> by <paramref name="height"/> tiles for <paramref name="kinds"/> kinds of
     /// movement from <paramref name="costs"/>, a kind's tiles after another's, <paramref name="searches"/> of which
-    /// run at once. No footprints yet (m5b): none is passed.
+    /// run at once; and what stands on it (m5b, decision 457): <paramref name="subTiles"/> a side where a footprint
+    /// stands, each tile's mask or none, <paramref name="objectKinds"/> kinds' shapes as one stream, the placed objects
+    /// three numbers each, and a radius a kind of movement.
     /// </summary>
     internal static LoumStatus MosaicNew(
         int width,
         int height,
         int kinds,
         ReadOnlySpan<byte> costs,
+        int subTiles,
+        ReadOnlySpan<ulong> masks,
+        int objectKinds,
+        ReadOnlySpan<int> shapes,
+        ReadOnlySpan<int> objects,
+        ReadOnlySpan<int> radii,
         int searches,
         out ulong mosaic
-    ) => loum_mosaic_new(width, height, kinds, costs, costs.Length, default, searches, out mosaic);
+    ) =>
+        radii.Length == kinds
+            ? loum_mosaic_new(
+                width,
+                height,
+                kinds,
+                costs,
+                costs.Length,
+                subTiles,
+                masks,
+                masks.Length,
+                objectKinds,
+                shapes,
+                shapes.Length,
+                objects,
+                objects.Length,
+                radii,
+                searches,
+                out mosaic
+            )
+            : Refused(out mosaic);
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_mosaic_new(
@@ -29,10 +57,25 @@ internal static partial class Native
         int kinds,
         ReadOnlySpan<byte> costs,
         long length,
-        ReadOnlySpan<ushort> footprints,
+        int subTiles,
+        ReadOnlySpan<ulong> masks,
+        long masksLength,
+        int objectKinds,
+        ReadOnlySpan<int> shapes,
+        long shapesLength,
+        ReadOnlySpan<int> objects,
+        long objectsLength,
+        ReadOnlySpan<int> radii,
         int searches,
         out ulong mosaic
     );
+
+    // A radius a kind, or the call is refused before it's made: the native side reads as many as there are kinds.
+    private static LoumStatus Refused(out ulong mosaic)
+    {
+        mosaic = 0;
+        return LoumStatus.BadArgument;
+    }
 
     [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_free(ulong mosaic);
@@ -40,7 +83,8 @@ internal static partial class Native
     /// <summary>
     /// The tiles of the rectangle <paramref name="width"/> by <paramref name="height"/> from tile
     /// (<paramref name="left"/>, <paramref name="top"/>) given <paramref name="costs"/>, a kind's rectangle after
-    /// another's, each row by row (decision 432). No footprints yet (m5b): none is passed.
+    /// another's, each row by row (decision 432), and <paramref name="masks"/>, none or one a tile, and the placed
+    /// objects whose point lies in it, three numbers each (decision 457).
     /// </summary>
     internal static LoumStatus MosaicEdit(
         ulong mosaic,
@@ -48,8 +92,23 @@ internal static partial class Native
         int top,
         int width,
         int height,
-        ReadOnlySpan<byte> costs
-    ) => loum_mosaic_edit(mosaic, left, top, width, height, costs, costs.Length, default);
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<int> objects
+    ) =>
+        loum_mosaic_edit(
+            mosaic,
+            left,
+            top,
+            width,
+            height,
+            costs,
+            costs.Length,
+            masks,
+            masks.Length,
+            objects,
+            objects.Length
+        );
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_mosaic_edit(
@@ -60,7 +119,10 @@ internal static partial class Native
         int height,
         ReadOnlySpan<byte> costs,
         long length,
-        ReadOnlySpan<ushort> footprints
+        ReadOnlySpan<ulong> masks,
+        long masksLength,
+        ReadOnlySpan<int> objects,
+        long objectsLength
     );
 
     [LibraryImport(LoumNative.Library)]
@@ -150,6 +212,17 @@ internal static partial class Native
     );
 
     [LibraryImport(LoumNative.Library)]
+    internal static partial LoumStatus loum_mosaic_clear(
+        ulong mosaic,
+        int kind,
+        int fromX,
+        int fromY,
+        int toX,
+        int toY,
+        out int clear
+    );
+
+    [LibraryImport(LoumNative.Library)]
     internal static partial LoumStatus loum_mosaic_tables_hash(ulong mosaic, int kind, out ulong hash);
 
     /// <summary>Each storage tile's own hash, in tile order: as many as <paramref name="hashes"/> holds, and how many there are.</summary>
@@ -171,6 +244,51 @@ internal static partial class Native
 
     [LibraryImport(LoumNative.Library)]
     private static partial LoumStatus loum_mosaic_costs(ulong mosaic, int kind, Span<byte> costs, long length);
+
+    /// <summary>Each tile's mask, row by row, as the mosaic holds them: <paramref name="masks"/> one a tile.</summary>
+    internal static LoumStatus MosaicMasks(ulong mosaic, Span<ulong> masks) =>
+        loum_mosaic_masks(mosaic, masks, masks.Length);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_masks(ulong mosaic, Span<ulong> masks, long length);
+
+    /// <summary>The placed objects, three numbers each: as many as <paramref name="objects"/> holds, and how many there are.</summary>
+    internal static LoumStatus MosaicObjects(ulong mosaic, Span<int> objects, out int count) =>
+        loum_mosaic_objects(mosaic, objects, objects.Length / 3, out count);
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_objects(ulong mosaic, Span<int> objects, int capacity, out int count);
+
+    /// <summary>The pieces of one tile's leaves and their regions' costs: as many as both spans hold, and how many there are.</summary>
+    internal static LoumStatus MosaicLeafPieces(
+        ulong mosaic,
+        int kind,
+        int x,
+        int y,
+        Span<int> pieces,
+        Span<byte> costs,
+        out int count
+    )
+    {
+        if (pieces.Length != costs.Length)
+        {
+            count = 0;
+            return LoumStatus.BadArgument;
+        }
+        return loum_mosaic_leaf_pieces(mosaic, kind, x, y, pieces, costs, pieces.Length, out count);
+    }
+
+    [LibraryImport(LoumNative.Library)]
+    private static partial LoumStatus loum_mosaic_leaf_pieces(
+        ulong mosaic,
+        int kind,
+        int x,
+        int y,
+        Span<int> pieces,
+        Span<byte> costs,
+        int capacity,
+        out int count
+    );
 
     /// <summary>Each tile's piece and its region's cost, row by row: both spans one a tile.</summary>
     internal static LoumStatus MosaicPieces(ulong mosaic, int kind, Span<int> pieces, Span<byte> costs) =>

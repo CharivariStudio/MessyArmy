@@ -6240,6 +6240,20 @@ back into C# everywhere.
   regions double the portals of a plain tile cut; the speed against JPSW is unmeasured; a wood is not found from
   trunk density by any merge rule tried, so the data declares it. The 4×4 masks go ahead as m4 whichever way those
   come out. The kernel's design, what a save holds of the hierarchy, and its determinism rules are the next decisions.
+  Built in m5b (#132), `Loum/Native/src/mosaic/` (`layout.hpp`, `mosaic.hpp`): the leaves are the whole tiles and,
+  on every tile a footprint masks, its `sub_tiles` squared sub-tiles (decision 445, five a side for Messy), those
+  its mask blocks holes, no leaf of any piece. `Layout` holds what stands on the map, every kind alike: each tile's
+  mask, the map objects' shapes and points, each tile's list of the objects near it; each kind's `Hierarchy` cuts
+  pieces, portals and tables over those leaves as m5a did over tiles. Inside the kernel a sub-tile is numbered after
+  every tile (`tiles + tile × 64 + sub`), so a map no footprint touches numbers its leaves as tiles and builds the
+  same tables, hashes and routes as before m5b, which a driver checked against step 0's kernel on random maps and
+  edits. A storage tile no footprint touches (`Storage::plain`) and a tile all of whose neighbours are whole and no
+  shape near (`Layout::plain`) step by m5a's loop, read from the costs alone; a cut storage tile keeps where each
+  tile's leaves start among its places (`firsts`) and each place's tile (`owners`, two bytes a leaf). Measured on the
+  512 by 512 routes map (`routes mosaic` and `routes mosaic woods`, the same map with Messy's tree and boulder
+  shapes, 12,316 objects, 16,960 tiles under a footprint): see decision 454's note. On a plain 512 by 512 map,
+  against step 0's kernel in one native driver, the build 93 ms to 116, a long route's median 197 µs to 213, a short
+  one's 8.6 to 8.9: the 32-bit places and the leaves' look-ups, left as they are.
 - **The m5 kernel realises a route piece by piece as the unit walks** (decided 2026-11-11, decision 427; #128's
   round 2, #129). Decision 415's contract stands: a walker asks the way on from where it is to its goal and takes
   the next turns, a pure function of the map and two positions, so `Walk` and what a save holds of it (goal, next,
@@ -6362,6 +6376,19 @@ back into C# everywhere.
   its own component); `Mosaic` and `GridMap` (decision 433) are the two behind it; `SystemSetup.Map(width, height,
   kinds, costs, search)` makes one, a kind named by its place; `PathSearches.Ask` and `Answer` take a map, a kind
   and two points. `Movement.cs` converts no tile index.
+  Built in m5b (#132; decisions 456, 457 and 459): `loum_mosaic_new(width, height, kinds, costs, length, sub_tiles,
+  masks, masks_length, object_kinds, shapes, shapes_length, objects, objects_length, radii, searches, out)`, the
+  footprints' place now what stands on the map, every tile's mask or none, the kinds' shapes as one stream, the
+  placed objects three numbers each and a radius a kind of movement, all 0 for now; `loum_mosaic_edit` takes its
+  rectangle's masks and the objects standing in it with its costs. A leaf is named across the boundary by
+  `tile * 64 + sub` (`LOUM_MOSAIC_LEAVES_PER_TILE`, 16 before: room for 8 a side), as `loum_mosaic_portals` gives
+  them. New calls: `loum_mosaic_clear` (decision 459), `loum_mosaic_leaf_pieces` for the debug view, and
+  `loum_mosaic_masks` and `loum_mosaic_objects`, what a check makes a mosaic anew from with `loum_mosaic_costs`
+  (decision 430); `LOUM_ABI_VERSION` 33. In C#, `MapGround` (sub-tiles a side, each map object kind's `Shapes`, a
+  radius a kind of movement) and `MapObject` (a point and a kind) make a map with
+  `SystemSetup.Map(width, height, kinds, costs, ground, masks, objects, search)`; `Map.Clear(kind, from, onto)`
+  asks a line, and under JPSW, which has no leaf but tiles, a masked tile is crossed by nothing (decision 433), its
+  line test a walk over tiles. `Mosaic.Standing()` reads masks and objects back, `Mosaic.LeafPieces` a tile's leaves.
 - **The m5 kernel's tables are bit-identical for a map and a kind, enforced by tests, CI and a Dev check in
   play** (decided 2026-11-12, decision 430; #129). Decision 428's hash demands it: the same tables on every
   platform, with any thread count and after any sequence of edits. The rules: integer only, Messy's pricing (1000
@@ -6456,6 +6483,11 @@ back into C# everywhere.
   Built in m5a (#130): `Search::leg`, the search's own A\* over one piece's leaves, used for every leg of an
   answer, the first among them. The first leg isn't read out of the search's own state as decision 427 has it:
   it's found again by the same function, a leg's cost more, so one function says what a leg is from any leaf.
+  Built in m5b (#132): the leg's A\* steps between leaves of any size, as decision 458 prices them (`leaf_step`):
+  from a leaf, each leaf along each of its sides, then each touching it at a corner alone with the two beside that
+  corner crossed (no corner cut), the steps of round 4's `around` in the hierarchy lab. A diagonal step's price
+  blends in the two leaves beside the corner it crosses as a whole tile's diagonal does, so between two leaves of
+  one size it is m5a's price exactly. A leaf's centre is found only for a step the A\* keeps.
 - **An edit rebuilds one storage tile's pieces and the tree above the pieces whole** (decided 2026-11-12,
   decision 432; #129; it amends decision 426's border trees and outside summaries, which go). A storage tile holds
   its pieces, its portals and its intra-piece tables and nothing of the outside; the levels above α = 0 are one
@@ -6884,6 +6916,13 @@ back into C# everywhere.
   `sub_tiles` that the centre is the corner of four sub-tiles, their centres half a sub-tile off it along both axes,
   so a small shape round its origin can miss them all though placed off it it may block one; testing a second point was set aside (the rows are read at the
   centre, so a footprint blocking nothing there would have empty rows, and such a speck is likelier a mistake).
+  Built in m5b (#132): the Mosaic's sub-tile leaves at the data's `sub_tiles`, named `tile * 64 + sub` across the ABI
+  (`LOUM_MOSAIC_LEAVES_PER_TILE`, decision 429's note), a sub-tile's centre on the half milli-tile lattice (62.5
+  milli-tiles at 8, floored to the milli-tile where a turn is given). Tested natively at 2, 4, 5 and 8: the leaves
+  and their numbers, the portals' names, no step cutting a corner past a blocked sub-tile, and routes on wooded maps
+  against an independent leaf graph built from a fine grid (`leaves_tests.cpp`); in C#, a cut tile's leaves and
+  portals read back (`MapGroundTests`), and a map, its orders and its walkers at each size under both searches
+  (`FootprintTests`).
 - **A footprint's shapes span less than 15 tiles each way, so they touch at most 16 tiles wherever they stand**
   (decided 2026-11-12, decision 446; it replaces decision 437's limits). Decision 437 refused shapes covering more
   than 16 tiles standing at a tile's centre, or whose box spans more than 64; once decision 444 placed objects
@@ -6936,6 +6975,11 @@ back into C# everywhere.
   a tile. Once a footprint's tiles are cut into sub-tiles, the box stays 64 tiles, so its side in leaves grows with
   `sub_tiles`; the A\*'s places are 16 bits (a `static_assert` in `mosaic.hpp`), which hold a box of 255 leaves a
   side, so m5b chooses: wider places, the box's leaves counted by tile, or a smaller box.
+  Built in m5b (#132), as decision 456 chose: the box stays 64 tiles each way, its places 32 bits. A box's places are
+  its tiles row by row, then `sub_tiles` squared a cut tile, numbered as the search first reaches each one
+  (`BoxPlaces`), so a search numbers only the cut tiles it reaches and a box of whole tiles reads no mask. The state
+  holds the most cut tiles any square of the box's side holds anywhere on the map (`Layout::most_split`), counted
+  from a sum of cut tiles above and left of each tile corner whenever the masks change, never while a search runs.
 - **A footprint written on save goes in the background, and the build waits for it by a lock** (decided
   2026-11-14, decision 448; it carries out decision 443's write on save, from #149's worker, PR #158). Saving a
   scene queues its footprint's write and returns. Writes run one at a time and the latest save wins. If one takes
@@ -7088,6 +7132,11 @@ back into C# everywhere.
   and over keeping it Messy-specific (costly to extract later). Numbers are integers: milli-tiles, squared where
   distances are compared (lab stage h1). Width templates (16-bit tables) wait for a real memory need: the lab
   measured that they buy memory, not speed (R5.1g, R5.1g.2b).
+  Built in m5b (#132): the Mosaic is `Loum/Native/src/mosaic/` (step 0, no behaviour change), namespace
+  `loum::mosaic`, its own object library (`loum_mosaic`) linked into `loum_native`, reached only through
+  `loum_mosaic.h`, its tests beside it (`src/mosaic/tests/`); what stands on the map is `layout.hpp`, the tables
+  `mosaic.hpp`, the C ABI `mosaics.cpp`. The routes benchmark runs on a map of its own with Messy's shapes copied in
+  (`RouteMap.Wooded`), no data read.
 - **Portals along sub-tiled borders are spaced by length, one a bucket of 8 tiles** (decided 2026-11-18, decision
   453; hierarchy lab R5.2 and R5.3, #164). A piece border's steps are bucketed by their midpoint on a fixed grid of
   8,000 milli-tiles whatever the leaves' size, one portal a bucket, placed as today. On plain tiles that is today's
@@ -7098,6 +7147,10 @@ back into C# everywhere.
   +1 % everywhere), up to +2.1 % on routes inside woods. Chosen over the rule of 8 leaves (twice the build for
   under 1 % of cost) and over 6 tiles (more portals than today on plain tiles, and it misses the work line on 5
   of 18 cells). Built in m5b (#132).
+  Built in m5b (#132): a border's steps are bucketed by their midpoint over `portal_milli`, 8,000 milli-tiles, half
+  milli-tiles inside, one portal a bucket placed as before; on a map no footprint touches the tables and their hash
+  are m5a's, checked against step 0's kernel. A portal's two leaves are named as decision 429's note says, and the
+  view draws its bar between their centres.
 - **A step whose segment cuts a grown shape is not a step, and the walker's lines are tested against the grown
   shapes** (decided 2026-11-18, decision 454; R5.3, #164). A coarse cell is free when its centre is, so a route
   through free cells clipped a trunk grown by the unit's radius in 18 to 71 % of the lab's routes. Now, when the
@@ -7111,6 +7164,44 @@ back into C# everywhere.
   walker 1.06 to 1.20× its time, a whole route +0.0 to +0.5 %. Chosen over refining cells on demand where a step
   cuts (W3, also 0 %, at 1.2 to 1.9× the walker's time and a local search to splice) and over leaving the cuts.
   Reach on Messy's own maps is checked in #135 m5e: a gap only a cut step crossed would close. Built in m5b (#132).
+  Built in m5b (#132), `layout.cpp`. Each tile lists the objects whose shapes, grown by the largest radius, meet it
+  (`Layout::list`); a leaf is marked, a byte a place of its storage tile, when a listed shape's box grown by the
+  kind's radius and 1 milli-tile meets its square. A step from or to a marked leaf is tested (`Layout::cuts`): every
+  object listed on a tile its segment's box, grown by the radius, meets, once, each shape whose box meets that box in one pass over its
+  edges (`shape_meets`): an end within the radius of an edge, a vertex within it of the segment, or an edge crossed,
+  else the segment lies all inside or all outside, as its start's even-odd count says. Products are 64-bit, and
+  128-bit where a square is compared (`Wide`), on the half milli-tile lattice. The line test
+  (`loum_mosaic_clear`, decision 459) sweeps, in whole numbers, every leaf whose closed square the open segment
+  meets, those it meets only at an end left out, and each end's own leaf: all must be crossed, then the same shape
+  test runs on the objects listed on them. Messy's walk (decision 460): under the Mosaic, where a footprint stands,
+  a walker's stretch is cut at each sub-tile's edge and priced at its tile's terrain, its pull asks the line test
+  (`MessyMap.LineClear`), and a point is judged by its sub-tile (`MessyMap.Cost(moves, point)`,
+  `MessyMap.Reachable`); under JPSW, as before. A route's last turn is the goal's point in place of its leaf's
+  centre, the segment to it tested by no step: where the walker's line to it isn't clear, it walks to that centre
+  first, the route's own steps away. An order onto a point no straight line comes to from its cell's centre, a shape
+  covering it or lying between, goes to that centre, the nearest place the unit can reach as decision 440 has it
+  (`MessyMap.Reachable`); a unit sent all round two trunks arrives every time, touching neither
+  (`FootprintTests`). An edit of masks or objects lays the whole map's lists, its tiles' `plain` flags and its cut
+  tiles' sums again, O(the map), its tables still rebuilt only where it reaches; an edit of costs alone, none of it.
+  PR #169's review settled the two things first left as they were: a tile whose centre a shape covers and no
+  sub-tile's (decisions 462 and 465's notes), and an edge through a piece past 32 bits, now kept whole (`Edge`,
+  `wide_edge`: such an edge holds a mark, its cost kept beside it in its storage tile's list, in the hash too; a map
+  with none has 8-byte edges and the same tables, hash and memory as before; a test map of two mazes of lanes, 8.3e9
+  and 5.9e9 along them, took the dearer before and the cheaper now). Tested: the step test against doubles on random shapes and
+  segments away from the edge; the line test by hand round a hole and a trunk grown by 200; routes on wooded maps
+  at every `sub_tiles` and on a thicket grown by 150, each costing what an independent leaf graph's cheapest way
+  through the portals costs, or in the box, no leg cutting a shape; edits with objects leaving a fresh build's
+  tables; and the smoke run's unit threading between two trunks, its route sampled every milli-tile against every
+  shape. Measured on the routes map with Messy's trees and boulders (12,316, 16,960 tiles cut; `routes mosaic
+  woods`, against `routes mosaic` on the bare map, one run each, a few per cent of noise between days): the build
+  1,660 ms against 295, a whole route's median 6.1 ms against 0.40 (p95 10.6 against 0.70), a walker's walk 12.0
+  ms against 0.55, routes 0.01 % over JPSW's on average (2.97 % at most) where JPSW closes each cut tile whole,
+  tables 12.4 MB against 3.1, a search state 3.0 MB against 0.9; short routes 508 µs at the median against 32,
+  2.15 % cheaper than JPSW's. JPSW on the wooded map: 1.4 ms a whole route, 9.4 ms a walk, 11 µs a short route.
+  Before the kernel's look-ups were made cheap (a storage tile's steps found once a build, a cut tile's leaf read
+  in one place, the step test once an object and in one pass), the wooded build took 9.0 s and a whole route 9.1 ms.
+  What a leaf costs is now its steps found and tested again at each search: keeping each leaf's steps would cost
+  memory the tables don't hold (decisions 429 and 456), so it waits for #135 m5e's measures on Messy's own maps.
 - **A walker's turns stay where the pull leaves them** (decided 2026-11-18, decision 455; R5.3, #164). A turn round
   a trunk stands at a coarse cell's centre, a median of about 165 to 193 milli-tiles beyond the radius from the
   shape, and is not slid toward it. The lab's slide (W2) brings that to 0.78 to 0.87× for 1.15 to 1.59× the walker's
@@ -7154,12 +7245,27 @@ back into C# everywhere.
   unit may stand on a masked tile's open sub-tile. Under `--search jpsw` a masked tile stays closed whole, as
   decision 433 froze it. Chosen over units crossing open sub-tiles but never stopping there (one rule for walking and
   another for standing, and the point of m5b only half had).
+  Built in m5b (#132), `MessyMap.cs`: under the Mosaic where objects stand (`BySubTile`), a point's cost is its
+  sub-tile's (`Cost(moves, point)`, `CellOf`), a walker's stretches are cut at each sub-tile's edge, and an order, an
+  edit's repair and a load's go to the nearest point of an open sub-tile or whole tile (`Reachable`). An order onto a
+  point a shape covers, its sub-tile open, goes to that sub-tile's centre, as to any point no straight line comes to
+  from its cell's centre: decision 440's nearest place the unit can reach, since no line touches a shape (decision
+  454), confirmed by the user, 2026-11-18. Under `--search jpsw`, and on a map no object stands on, as before.
 - **Steps and turns are tested at the points the walker stands on** (decided 2026-11-18, decision 461; PR #169's
   review, it amends decision 454's step test). A leaf's centre is not always a whole milli-tile (62.5 into a sub-tile
   at `sub_tiles` 8), and the walker stands on turns floored to milli-tiles, so a step tested between exact centres
   could be refused by `loum_mosaic_clear` on its floored ends, and a unit re-asked the same leg forever. A step's
   shape test now uses the same floored centres the kernel hands out as turns, so whatever the kernel lets a route
   take, the walker's line test passes. Chosen over dropping 8 from the values decision 445 allows.
+  Built in m5b (#132), `mosaic.cpp`: a step's shape test runs between the two centres floored (`floored`, in
+  `layout.hpp`), and a route's turns are written where the way between floored centres bends (`Turns::step`), not the
+  exact ones': at 8 a side a sub-tile meeting a whole tile on a diagonal is one line between exact centres and a bend
+  between floored ones, so each leg the walker walks is a run of steps one way, each tested on its very points. At 2,
+  4 and 5 a floored centre is the centre: nothing changes there. Tested: every leg of every route on the wooded maps
+  at each size, the first and the last among them, as `loum_mosaic_clear` says (`walked`, where only the steps'
+  exact segments were tested before); a slab whose edge runs along the row of floored centres between two, which the
+  step between them now goes round; and the turn written at that bend. The review's walk driver: 12 legs of 19,041
+  refused at 8 before, 0 since, at every size.
 - **A tile is masked whole when a shape covers its centre, and masks are grown by each kind's radius** (decided
   2026-11-18, decision 462; PR #169's review, it amends decisions 437 and 445 and carries out decision 429's radius).
   At an even `sub_tiles` no sub-tile's centre is the tile's centre, so a small shape could cover the tile's centre,
@@ -7169,6 +7275,17 @@ back into C# everywhere.
   when its centre is within that kind's radius of a shape (the shapes grown by the radius before they're masked,
   as decision 429 has it), so no open leaf's centre lies inside a grown shape at any radius. With every radius 0
   and `sub_tiles` 5, Messy's masks are unchanged.
+  Built in m5b (#132), `mosaic.cpp`: a kind's leaves are closed where their floored centre is within its radius of a
+  listed shape, touching counting, asked once a leaf when its storage tile's marks are laid (`lay_marks`, a second
+  bit of the mark), at build and at every edit; a leaf its mask blocks already isn't asked again. A kind none of whose
+  leaves is closed, every kind at radius 0 on masks made from the shapes, pays nothing more on a cost (`closes_`). The
+  tile's own cut is decision 465's. `loum_mosaic_clear` of one point is no longer clear inside a shape. Measured on a
+  512 by 512 map with Messy's trunks and boulders (14,668), in one native driver against the kernel before: at radius 0
+  and 5 a side the same hash, the build 667 ms against 672; at radius 150, 776 ms against 822, its tables now closing
+  what it can't stand on. Tested: a sub-tile 80 milli-tiles from a trunk closed to a kind of radius 200 and open at
+  0, a whole tile closed alike at 900; and edits of costs, objects or masks alone or all three, at 2, 4, 5 and 8 a
+  side and radii 0, 150 and 400, each leaving a fresh build's tables and answering its routes and ways on (the review's
+  edit driver, made small).
 - **A walker cut off from its next turn and its cell's centre steps to the nearest neighbouring centre it sees**
   (decided 2026-11-18, decision 463; PR #169's review, finding 3). Under the Mosaic a cell can hold part of a shape,
   so a unit standing off-centre (stopped mid-step beside a shape by an edit) may see neither its route's first turn
@@ -7176,11 +7293,29 @@ back into C# everywhere.
   ties broken by row then column, and asks the way on from there. If it sees none, it stands where it is for good,
   its goal let go, so it never asks again in a loop. Chosen over standing at once (a unit stopped where one step would
   free it).
+  Built in m5b (#132), `Movement.cs`: `Pull` asks the line to the cell's centre, which it took as open before, and when
+  it isn't, `Aside` looks at the cells round the unit's own, by the points just past its edges and corners a least
+  cell's side apart, and keeps the nearest crossed centre a clear line reaches, each centre's line asked once (a whole
+  tile beside sub-tiles is come on at several points, a refused line kept); none, and `Take` stands the unit, its
+  goal let go, as when no route is left (`NextWaypoint` says null). Tested (`FootprintTests`): a slab between a unit
+  and its tile's centre, its way past the slab's far side, sends it to the tile west's centre; a pen round a unit stands
+  it. Both walked it through before. And through the ticks (`MovementSaveTests`, dev builds): a unit waiting for its
+  way on, loaded by a dev load, which repairs nothing, onto a map with a pen round it, stands for good on taking it,
+  asking nothing more.
 - **A load moves a unit standing inside a shape, or cut off from its cell's centre, to the nearest reachable place**
   (decided 2026-11-18, decision 464; PR #169's review, finding 4). After a tolerant or `--dev` load whose shapes
   changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
   note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
   alone (a unit left inside a trunk).
+  Built in m5b (#132), `Movement.cs`: a tolerant load's repair moves a unit where `Reachable` doesn't leave it, standing
+  there, but a walker on a step it goes on with, the step's rest still clear of every shape, its ends among it
+  (`OnItsStep`): it walked to its point on that line, its cell's centre hidden or not. A walk's goal goes where an
+  order onto it goes (`Reroute`), on a point a terrain or a shape closed or a shape cut off from its cell's centre,
+  under either search (decision 467), what it had asked asked again with it on the first tick, and a step whose rest a
+  shape now cuts is let go. A strict load runs no repair. Tested (`MovementSaveTests`): a unit standing beside a trunk's point and a
+  walker's goal there, the trunks placed by the load's map, each moved to its sub-tile's centre, the walker arriving
+  there; a walker mid-step west of a slab that hides its tile's centre, left on its step and arriving; and a walker
+  mid-step a pen shuts in, moved to its tile's centre.
 - **A tile is cut where its mask has a bit or a shape covers its centre, each side working it out from the shapes**
   (decided 2026-11-18, decision 465; PR #169's review, it carries out decision 462). At `sub_tiles` 2, 4 and 8 a
   shape can cover a tile's centre, a corner of four sub-tiles, and no sub-tile's centre: decision 462 cuts that tile
@@ -7192,6 +7327,19 @@ back into C# everywhere.
   sub-tile's, so the case can't arise and Messy's rows and checksums are unchanged. Chosen over a list of cut tiles
   through the API and the ABI (a second record of what the shapes already say, to keep in step through edits) and over
   a spare mask bit (none at 8, which decision 445 allows).
+  Built in m5b (#132). The kernel (`layout.cpp`, `cut_bare`): a tile whose mask is 0 is cut where a shape listed on it
+  covers its centre, its mask place holding 0, at build and over each edit's changed tiles, the cut tiles' sums counted
+  again only where a tile's cut changed; `split` asks the place, `mask` reads the mask as given, so `loum_mosaic_masks`
+  gives back the caller's. `LOUM_ABI_VERSION` is the PR's 33.
+  C#: `Footprints.Of` cuts such a tile too, its block holding it with a mask of 0 (`Footprint.Cuts`, a bare tile a
+  third member, equality and hash with it), and `MessyMap` keeps it among its masked tiles: sub-tiles under the
+  Mosaic, whole and open under JPSW (`TileCost`), no spawn place, counted with the tiles no sub-tile of which is
+  blocked. A footprint that cuts a tile by its centre alone still blocks nothing, which the data's check, the tool and
+  the editor's preview refuse as before (#156). Messy's rows are unchanged: at 5 the tile's centre is its middle
+  sub-tile's. The tool compares a footprint by its first tile and rows, what its file holds. Tested: the review's repro,
+  a square round the middle tile's centre of a three by three map, cut and left at 2, 4 and 8, through the ABI; `Cuts`
+  at each size; on a map, the tile cut with mask 0, no unit starting on it, reached under the Mosaic, whole under JPSW;
+  and the tool saying such a footprint unchanged, given again or kept.
 - **A sub-tile is blocked when a shape covers its floored centre, in C# as in the kernel** (decided 2026-11-18,
   decision 466; PR #169's re-review, it amends decision 445's mask rule after decision 461). The kernel closes a leaf
   by its centre floored to the milli-tile (461), and the masks blocked a sub-tile by its exact centre; at `sub_tiles`
@@ -7200,6 +7348,19 @@ back into C# everywhere.
   good. `Footprints.Of` now tests each sub-tile's floored centre, as the kernel does. At 2, 4 and 5 the centres are
   whole milli-tiles, so the masks, Messy's rows and its checksums are unchanged. Closing cells by a kind's radius in
   C# comes with units that have one. Chosen over C#'s moves asking the kernel about each cell's centre.
+  Built in m5b (#132), `Footprints.cs`: `Footprints.Of` tests each sub-tile's centre at ⌊(2k + 1) × 1000 / 2N⌋
+  milli-tiles into its tile (`Centre`), the point `MessyMap.CellCentre` and the routes' turns already stand on; `check`,
+  the tool and the editor's preview all mask through it. Tested: the review's rectangle at 8, its east edge 62 past a
+  tile's corner, blocking the first column's two sub-tiles of the tile it stands on and of the one above, which it
+  left out before, and a milli-tile west, neither (`FootprintsTests`); on a map at 8 with a post cutting that tile, as
+  the review's repro does, an order onto the floored centre goes to the open sub-tile east's nearest point and the unit
+  arrives, where it was refused `Unreachable`; an edit turning the tiles west to rock moves the unit standing there to
+  the corner of the sub-tile two rows down, which the routes reach, where it was set on that centre for good
+  (`FootprintTests`); and a tolerant load onto that map moves a unit inside the rectangle to the sub-tile east's
+  nearest point, where it was moved onto that centre (`MovementSaveTests`). At 5: `check Messy/Data` clean, the
+  headless Write footprints leaving `Generated/footprints.yaml` as it was, and the CLI's `--checksums`, at 1 and 4
+  threads and with 3 path workers, each a `--move` and an `--edit`, under the Mosaic and under JPSW, alike to the
+  commit before's.
 - **A tolerant load moves a walk's goal as an order onto it would be moved, whatever closed it** (decided
   2026-11-18, decision 467; PR #169's re-review, it widens decision 464). Decision 464 moved goals and units when the
   shapes changed; as built, a tolerant or `--dev` load moves a walk's goal by decision 440's rule (`Reachable`), under
@@ -7208,6 +7369,16 @@ back into C# everywhere.
   no route and stood. A goal on open ground that a wall seals off stays where it is and the walker stands, as an order
   there is refused `Unreachable`. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
   left standing where an order sent the same way would be moved).
+  Built in m5b (#132), `Movement.cs`: on any load across another build or other data, `Repair` asks each unit once
+  where it goes (where it is on a step it goes on with, `OnItsStep`, else `MessyMap.Reachable`), and `Reroute` moves
+  each walk's goal by `Reachable`, the goal's move counting no unit moved; their comments say so. "No route now
+  reaches" is `Reachable`'s, decision 440's: a goal on a point its kind no longer crosses, or one a shape cuts off from
+  its cell's centre, is moved; one on open ground a wall seals off stays where it is, and the walker stands for want of
+  a route, as an order there is refused `Unreachable` (decision 425). Tested
+  (`MovementSaveTests`): a tolerant load across a data edit that makes dirt a terrain nothing crosses, a walker's goal
+  on the dirt, under the Mosaic and under JPSW, the goal moved to the east tile's west edge, as an order onto it goes,
+  and the walker arriving round the dirt; and a strict load onto a map with rock on a walker's goal tile leaving every
+  unit and walk as the save holds them. Both fail with the goal's move or with a repair on a strict load taken out.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

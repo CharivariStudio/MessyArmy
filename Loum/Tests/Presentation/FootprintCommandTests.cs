@@ -180,6 +180,38 @@ public sealed class FootprintCommandTests : IDisposable
         );
     }
 
+    // At four a side, a square 80 milli-tiles a side round its own tile's centre, under none of its sub-tiles', which
+    // cuts that tile by its centre alone (decision 465); and one round the centre of a sub-tile of the tile east.
+    private const string CentreAndEast =
+        "[[[[-40, -40], [40, -40], [40, 40], [-40, 40]]], [[[585, -165], [665, -165], [665, -85], [585, -85]]]]";
+
+    [Fact]
+    public void A_footprint_cutting_a_tile_by_its_centre_alone_run_twice_says_unchanged()
+    {
+        var element = Element("critters.rock", CentreAndEast);
+        Assert.Equal(0, Run(element).Exit);
+
+        var (exit, output) = Run(element);
+
+        Assert.Equal(0, exit);
+        Assert.Contains(
+            "1 element(s): 0 written, 1 unchanged; `Generated/footprints.yaml` already so.",
+            output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void A_kept_footprint_cutting_a_tile_by_its_centre_alone_is_not_made_again()
+    {
+        Assert.Equal(0, Run($"{Element("critters.rock", CentreAndEast)}, {Element("critters.bush", Boulder)}").Exit);
+
+        var (exit, output) = Run(Element("critters.bush", Boulder));
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("its rows made again", output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_element_not_given_keeps_its_footprint()
     {

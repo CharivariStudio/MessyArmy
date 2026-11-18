@@ -526,7 +526,7 @@ public sealed class MosaicTests
         walled.Pieces(0, pieces.AsSpan(0, 2), regions.AsSpan(0, 2));
         Assert.Equal((0, Mosaic.NoPiece, 1, 0), (pieces[0], pieces[1], regions[0], regions[1]));
         Assert.Empty(walled.Portals(0));
-        Assert.Equal((-1, 16), (Mosaic.NoPiece, Mosaic.LeavesPerTile));
+        Assert.Equal((-1, 64), (Mosaic.NoPiece, Mosaic.LeavesPerTile));
     }
 
     [Theory]
@@ -724,46 +724,167 @@ public sealed class MosaicTests
 /// <summary>The mosaic ABI called as C# never calls it (CppRules T1): null pointers, sizes that disagree, handles never made.</summary>
 public sealed unsafe class MosaicRawTests
 {
+    // Every kind's radius 0, as many as there can be kinds: what a plain mosaic is made with.
+    private static readonly int[] NoRadii = new int[Native.MosaicMaxKinds + 1];
+
+    // loum_mosaic_new of a map nothing stands on, at five sub-tiles a side.
+    private static LoumStatus New(
+        int width,
+        int height,
+        int kinds,
+        byte* costs,
+        long length,
+        int searches,
+        ulong* mosaic
+    )
+    {
+        fixed (int* radii = NoRadii)
+        {
+            return RawNative.loum_mosaic_new(
+                width,
+                height,
+                kinds,
+                costs,
+                length,
+                5,
+                null,
+                0,
+                0,
+                null,
+                0,
+                null,
+                0,
+                radii,
+                searches,
+                mosaic
+            );
+        }
+    }
+
+    // loum_mosaic_edit of a rectangle nothing stands on.
+    private static LoumStatus Edit(ulong mosaic, int left, int top, int width, int height, byte* costs, long length) =>
+        RawNative.loum_mosaic_edit(mosaic, left, top, width, height, costs, length, null, 0, null, 0);
+
     [Fact]
-    public void A_mosaic_refuses_null_pointers_any_footprints_and_sides_kinds_searches_or_a_length_out_of_range()
+    public void A_mosaic_refuses_null_pointers_and_sides_kinds_searches_or_a_length_out_of_range()
     {
         ulong mosaic = 0;
         var costs = stackalloc byte[12] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
-        var footprints = stackalloc ushort[6];
         var side = Native.MosaicMaxSide + 1;
 
         LoumStatus[] statuses =
         [
-            RawNative.loum_mosaic_new(3, 2, 1, null, 6, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, null),
-            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, footprints, 1, &mosaic), // none is read before m5b
-            RawNative.loum_mosaic_new(0, 2, 1, costs, 0, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 0, 1, costs, 0, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(-3, -2, 1, costs, 6, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(side, 1, 1, costs, side, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(1, side, 1, costs, side, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 2, 0, costs, 0, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 2, -1, costs, 6, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(
-                1,
-                1,
-                Native.MosaicMaxKinds + 1,
-                costs,
-                Native.MosaicMaxKinds + 1,
-                null,
-                1,
-                &mosaic
-            ),
-            RawNative.loum_mosaic_new(3, 2, 2, costs, 6, null, 1, &mosaic), // one kind's worth for two
-            RawNative.loum_mosaic_new(3, 2, 1, costs, 7, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 2, 1, costs, -6, null, 1, &mosaic),
-            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 0, &mosaic), // made for no search
-            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, Native.MosaicMaxSearches + 1, &mosaic),
+            New(3, 2, 1, null, 6, 1, &mosaic),
+            New(3, 2, 1, costs, 6, 1, null),
+            New(0, 2, 1, costs, 0, 1, &mosaic),
+            New(3, 0, 1, costs, 0, 1, &mosaic),
+            New(-3, -2, 1, costs, 6, 1, &mosaic),
+            New(side, 1, 1, costs, side, 1, &mosaic),
+            New(1, side, 1, costs, side, 1, &mosaic),
+            New(3, 2, 0, costs, 0, 1, &mosaic),
+            New(3, 2, -1, costs, 6, 1, &mosaic),
+            New(1, 1, Native.MosaicMaxKinds + 1, costs, Native.MosaicMaxKinds + 1, 1, &mosaic),
+            New(3, 2, 2, costs, 6, 1, &mosaic), // one kind's worth for two
+            New(3, 2, 1, costs, 7, 1, &mosaic),
+            New(3, 2, 1, costs, -6, 1, &mosaic),
+            New(3, 2, 1, costs, 6, 0, &mosaic), // made for no search
+            New(3, 2, 1, costs, 6, Native.MosaicMaxSearches + 1, &mosaic),
         ];
 
         Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
         Assert.Equal(0UL, mosaic);
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 2, costs, 12, null, 1, &mosaic));
+        Assert.Equal(LoumStatus.Ok, New(3, 2, 2, costs, 12, 1, &mosaic));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
+    }
+
+    [Fact]
+    public void A_mosaic_refuses_sub_tiles_masks_shapes_objects_and_radii_not_as_said()
+    {
+        ulong mosaic = 0;
+        var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
+        var masks = stackalloc ulong[6];
+        var past = stackalloc ulong[6] { 1UL << 25, 0, 0, 0, 0, 0 }; // a bit past five by five
+        // One kind of one shape of one ring: a triangle, and one of two vertices.
+        var shapes = stackalloc int[] { 1, 1, 3, 0, 0, 100, 0, 0, 100 };
+        var flat = stackalloc int[] { 1, 1, 2, 0, 0, 100, 0 };
+        var objects = stackalloc int[] { 500, 500, 0 };
+        var offMap = stackalloc int[] { 3_000, 500, 0 };
+        var noKind = stackalloc int[] { 500, 500, 1 };
+        var radii = stackalloc int[] { 0 };
+        var wide = stackalloc int[] { Native.MosaicMaxRadius + 1 };
+        var below = stackalloc int[] { -1 };
+
+        LoumStatus[] statuses =
+        [
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 3, null, 0, 0, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, past, 6, 0, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, masks, 5, 0, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 6, 0, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, masks, -1, 0, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, flat, 7, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, shapes, 8, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, null, 9, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, -1, null, 0, null, 0, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, shapes, 9, offMap, 3, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, shapes, 9, noKind, 3, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, shapes, 9, objects, 2, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 1, shapes, 9, null, 3, radii, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 0, null, 0, null, 0, null, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 0, null, 0, null, 0, wide, 1, &mosaic),
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, null, 0, 0, null, 0, null, 0, below, 1, &mosaic),
+        ];
+
+        Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
+        Assert.Equal(0UL, mosaic);
+        Assert.Equal(
+            LoumStatus.Ok,
+            RawNative.loum_mosaic_new(3, 2, 1, costs, 6, 5, masks, 6, 1, shapes, 9, objects, 3, radii, 1, &mosaic)
+        );
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
+    }
+
+    [Fact]
+    public void The_line_test_the_leaves_and_the_ground_refuse_null_pointers_kinds_tiles_and_rooms_not_as_said()
+    {
+        ulong mosaic = 0;
+        var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
+        Assert.Equal(LoumStatus.Ok, New(3, 2, 1, costs, 6, 1, &mosaic));
+        var pieces = stackalloc int[1];
+        var regions = stackalloc byte[1];
+        var masks = stackalloc ulong[6];
+        var objects = stackalloc int[3];
+        int clear = -5,
+            count = -5;
+
+        LoumStatus[] statuses =
+        [
+            RawNative.loum_mosaic_clear(mosaic, 0, 500, 500, 2_500, 1_500, null),
+            RawNative.loum_mosaic_clear(mosaic, 1, 500, 500, 2_500, 1_500, &clear),
+            RawNative.loum_mosaic_clear(mosaic, 0, -1, 500, 2_500, 1_500, &clear),
+            RawNative.loum_mosaic_clear(mosaic, 0, 500, 500, 2_500, 2_000, &clear),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 0, 0, pieces, regions, 1, null),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 0, 0, null, regions, 1, &count),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 0, 0, pieces, null, 1, &count),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 0, 0, pieces, regions, -1, &count),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 1, 0, 0, pieces, regions, 1, &count),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 3, 0, pieces, regions, 1, &count),
+            RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 0, -1, pieces, regions, 1, &count),
+            RawNative.loum_mosaic_masks(mosaic, null, 6),
+            RawNative.loum_mosaic_masks(mosaic, masks, 5),
+            RawNative.loum_mosaic_objects(mosaic, objects, 1, null),
+            RawNative.loum_mosaic_objects(mosaic, null, 1, &count),
+            RawNative.loum_mosaic_objects(mosaic, objects, -1, &count),
+        ];
+
+        Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
+        Assert.Equal((-5, -5), (clear, count)); // a refused call writes nothing
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_clear(mosaic, 0, 500, 500, 2_500, 1_500, &clear));
+        Assert.Equal(1, clear);
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_leaf_pieces(mosaic, 0, 2, 1, pieces, regions, 1, &count));
+        Assert.Equal((1, (byte)1), (count, regions[0]));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_masks(mosaic, masks, 6));
+        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_objects(mosaic, null, 0, &count));
+        Assert.Equal(0, count);
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
     }
 
@@ -772,7 +893,7 @@ public sealed unsafe class MosaicRawTests
     {
         ulong mosaic = 0;
         var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, &mosaic));
+        Assert.Equal(LoumStatus.Ok, New(3, 2, 1, costs, 6, 1, &mosaic));
         var turns = stackalloc int[8];
         int count = -5,
             reaches = -5,
@@ -839,7 +960,7 @@ public sealed unsafe class MosaicRawTests
     {
         ulong mosaic = 0;
         var costs = stackalloc byte[6] { 1, 1, 1, 2, 2, 2 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, &mosaic));
+        Assert.Equal(LoumStatus.Ok, New(3, 2, 1, costs, 6, 1, &mosaic));
         var pieces = stackalloc int[6];
         var regions = stackalloc byte[6];
         var leaves = stackalloc long[2];
@@ -861,21 +982,22 @@ public sealed unsafe class MosaicRawTests
         Assert.All(statuses, static status => Assert.Equal(LoumStatus.BadArgument, status));
         Assert.Equal(-5, count);
         // No room asked for: the count still comes. With room for one, the one portal: a leaf is its tile's place
-        // times 16 (loum_mosaic.h), the step from (1, 0) down to (1, 1), the middle of the border.
+        // times 64 (loum_mosaic.h), the step from (1, 0) down to (1, 1), the middle of the border.
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_portals(mosaic, 0, null, 0, &count));
         Assert.Equal(1, count);
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_portals(mosaic, 0, leaves, 1, &count));
-        Assert.Equal((1 * 16L, 4 * 16L), (leaves[0], leaves[1]));
+        Assert.Equal((1 * 64L, 4 * 64L), (leaves[0], leaves[1]));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
     }
 
     [Fact]
-    public void An_edit_and_what_reads_it_refuse_null_pointers_any_footprints_a_rectangle_off_the_map_and_a_wrong_length()
+    public void An_edit_and_what_reads_it_refuse_null_pointers_masks_objects_a_rectangle_off_the_map_and_a_wrong_length()
     {
         ulong mosaic = 0;
         var costs = stackalloc byte[6] { 1, 1, 1, 1, 1, 1 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(3, 2, 1, costs, 6, null, 1, &mosaic));
-        var footprints = stackalloc ushort[6];
+        Assert.Equal(LoumStatus.Ok, New(3, 2, 1, costs, 6, 1, &mosaic));
+        var past = stackalloc ulong[6] { 1UL << 25, 0, 0, 0, 0, 0 }; // a bit past five by five
+        var objects = stackalloc int[] { 500, 500, 0 }; // of a kind the mosaic hasn't
         var read = stackalloc byte[6];
         var hashes = stackalloc ulong[1];
         int count = -5,
@@ -887,17 +1009,21 @@ public sealed unsafe class MosaicRawTests
 
         LoumStatus[] statuses =
         [
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, null, 6, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, footprints), // none is read before m5b
-            RawNative.loum_mosaic_edit(mosaic, -1, 0, 3, 2, costs, 6, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, -1, 3, 2, costs, 6, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 0, 2, costs, 0, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 0, costs, 0, null),
-            RawNative.loum_mosaic_edit(mosaic, 1, 0, 3, 2, costs, 6, null), // a column past the map's last
-            RawNative.loum_mosaic_edit(mosaic, 0, 1, 3, 2, costs, 6, null),
-            RawNative.loum_mosaic_edit(mosaic, int.MaxValue, 0, int.MaxValue, 1, costs, int.MaxValue, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 5, null),
-            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, -6, null),
+            Edit(mosaic, 0, 0, 3, 2, null, 6),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, past, 6, null, 0),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, null, 6, null, 0),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, past, 5, null, 0),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, null, 0, objects, 3),
+            RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, null, 0, null, 3),
+            Edit(mosaic, -1, 0, 3, 2, costs, 6),
+            Edit(mosaic, 0, -1, 3, 2, costs, 6),
+            Edit(mosaic, 0, 0, 0, 2, costs, 0),
+            Edit(mosaic, 0, 0, 3, 0, costs, 0),
+            Edit(mosaic, 1, 0, 3, 2, costs, 6), // a column past the map's last
+            Edit(mosaic, 0, 1, 3, 2, costs, 6),
+            Edit(mosaic, int.MaxValue, 0, int.MaxValue, 1, costs, int.MaxValue),
+            Edit(mosaic, 0, 0, 3, 2, costs, 5),
+            Edit(mosaic, 0, 0, 3, 2, costs, -6),
             RawNative.loum_mosaic_rebuilt(mosaic, 1, &tiles, &took, &took),
             RawNative.loum_mosaic_rebuilt(mosaic, -1, &tiles, &took, &took),
             RawNative.loum_mosaic_rebuilt(mosaic, 0, null, &took, &took),
@@ -919,7 +1045,7 @@ public sealed unsafe class MosaicRawTests
         Assert.Equal(before, after); // a refused edit changes nothing
         // And answered: an edit of the whole map, its costs read back, its one storage tile's hash.
         costs[4] = 0;
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_edit(mosaic, 0, 0, 3, 2, costs, 6, null));
+        Assert.Equal(LoumStatus.Ok, Edit(mosaic, 0, 0, 3, 2, costs, 6));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_rebuilt(mosaic, 0, &tiles, &took, &took));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_costs(mosaic, 0, read, 6));
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_storage_hashes(mosaic, 0, null, 0, &count));
@@ -936,7 +1062,7 @@ public sealed unsafe class MosaicRawTests
     {
         ulong mosaic = 0;
         var costs = stackalloc byte[1] { 1 };
-        Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(1, 1, 1, costs, 1, null, 1, &mosaic));
+        Assert.Equal(LoumStatus.Ok, New(1, 1, 1, costs, 1, 1, &mosaic));
         Assert.NotEqual(0UL, mosaic);
         Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
         int count;
@@ -959,10 +1085,17 @@ public sealed unsafe class MosaicRawTests
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_tables_hash(handle, 0, &hash));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_pieces(handle, 0, null, null, 0));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_portals(handle, 0, null, 0, &count));
-            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_edit(handle, 0, 0, 1, 1, costs, 1, null));
+            Assert.Equal(LoumStatus.BadMosaic, Edit(handle, 0, 0, 1, 1, costs, 1));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_rebuilt(handle, 0, &count, &cost, &cost));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_storage_hashes(handle, 0, &hash, 1, &count));
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_costs(handle, 0, costs, 1));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_clear(handle, 0, 0, 0, 0, 0, &count));
+            Assert.Equal(
+                LoumStatus.BadMosaic,
+                RawNative.loum_mosaic_leaf_pieces(handle, 0, 0, 0, null, null, 0, &count)
+            );
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_masks(handle, &hash, 1));
+            Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_objects(handle, null, 0, &count));
             // A mosaic that isn't one is said before its arguments are looked at.
             Assert.Equal(LoumStatus.BadMosaic, RawNative.loum_mosaic_way_on(handle, 0, 0, 0, 0, 0, null, 0, null));
         }
@@ -976,7 +1109,7 @@ public sealed unsafe class MosaicRawTests
         for (var i = 0; i < 50; i++)
         {
             ulong mosaic = 0;
-            Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_new(1, 1, 1, costs, 1, null, 1, &mosaic));
+            Assert.Equal(LoumStatus.Ok, New(1, 1, 1, costs, 1, 1, &mosaic));
             Assert.True(handles.Add(mosaic));
             Assert.Equal(LoumStatus.Ok, RawNative.loum_mosaic_free(mosaic));
         }

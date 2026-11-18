@@ -1361,8 +1361,8 @@ internal static class RunCommand
         // was moved.
         private bool MovedOff(SimId unit, Position stood, Position at, int moves)
         {
-            if (_map.Cost(moves, stood.X / MessyMap.TileSize, stood.Y / MessyMap.TileSize) != 0)
-                return false; // still a tile it crosses: the edit left it where it was
+            if (_map.Cost(moves, stood) != 0)
+                return false; // still a place it crosses, its sub-tile's under the Mosaic: the edit left it there
             if (at == stood && _map.Reachable(moves, stood) is null)
             {
                 Say(unit, $"stays at {Tiles(at)}, a tile it can no longer cross: its kind crosses none of the map");

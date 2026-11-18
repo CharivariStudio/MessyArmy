@@ -3,8 +3,9 @@
 // edit of the map's costs rebuilt where the edit reaches, to what a fresh build of the edited map gives (decisions
 // 430 and 432); a Search, everything a search writes, so several read one hierarchy at once, each on its own
 // (decision 415's workers; mosaics.cpp keeps as many as a mosaic is made for, and lets none run during an edit);
-// and a Mosaic, a map's hierarchies, one a kind (decision 429). Whole numbers only (CppRules D1), every tie broken
-// by position (decision 430): the same costs give the same tables and the same routes on every build.
+// and a Mosaic, a map's hierarchies, one a kind (decision 429), over one Layout, what stands on the map (layout.hpp).
+// Whole numbers only (CppRules D1), every tie broken by position (decision 430): the same costs give the same tables
+// and the same routes on every build.
 //
 // What the tables hold, per storage tile (decision 432): each leaf's piece, a piece being the leaves of one cost a
 // walker steps between without leaving the tile; the portals, one step each between two pieces, one for each
@@ -12,42 +13,49 @@
 // its portals, and inside its piece to each other node no third one lies on the way to, with what the cheapest way
 // there costs (the piece's clique of all pairs, transitively reduced: decision 427). Above the pieces, whole: which
 // pieces portals join (a walker's reach), and the tree of the regions they make as the cost gap allowed grows.
+//
+// A leaf is a whole tile, or one of the sub-tiles of a tile a footprint touches (m5b, #132): `sub_tiles` a side,
+// those it blocks holes. A step joins two leaves sharing an edge, or a corner alone with both leaves beside it
+// crossed (no corner cut), and is no step when the segment between their centres comes within the kind's radius of
+// a map object's shape (decision 454).
 
-#ifndef LOUM_KERNELS_MOSAIC_HPP
-#define LOUM_KERNELS_MOSAIC_HPP
+#ifndef LOUM_MOSAIC_MOSAIC_HPP
+#define LOUM_MOSAIC_MOSAIC_HPP
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "layout.hpp"
 #include "loum_mosaic.h"
 
 namespace loum::mosaic {
 
 // What a route costs, in loum_path.h's scale.
 using Cost = std::int64_t;
-// A leaf, the least thing a route steps between: a tile, by its place row by row in the map. (m5b's sub-tiles get
-// places of their own here; loum_mosaic.h's numbering, which the ABI names a leaf by, has room for them already.)
-using Leaf = std::int32_t;
-// A piece's number among its kind's: by storage tile, then by its first leaf row by row.
+// A piece's number among its kind's: by storage tile, then by its first leaf.
 using Piece = std::int32_t;
-// A node's number among its kind's: by storage tile, then by its leaf row by row.
+// A node's number among its kind's: by storage tile, then by its leaf.
 using Node = std::uint32_t;
+// A leaf's place in its storage tile, or in a box: by its tile's place row by row, then by its place in its tile.
+// 32 bits: a storage tile whose tiles are all cut has 64 times as many leaves as tiles at 8 a side.
+using Place = std::uint32_t;
 
-inline constexpr Leaf no_leaf = -1;
 inline constexpr Piece no_piece = -1;
 inline constexpr Node no_node = std::numeric_limits<Node>::max();
 inline constexpr Cost unreached = std::numeric_limits<Cost>::max();
-// Leaves a side of a storage tile, and in one: what a search inside a piece is sized for.
+// The place that is none: no piece, or no node.
+inline constexpr Place no_place = std::numeric_limits<Place>::max();
+// Tiles a side of a storage tile, and in one: as many leaves when none of them is cut.
 inline constexpr std::int64_t storage_side = 64;
-inline constexpr std::size_t storage_leaves = 4096;
-// A leaf's place in its storage tile that is none: no piece, or no node.
-inline constexpr std::uint16_t no_place = std::numeric_limits<std::uint16_t>::max();
+inline constexpr std::size_t storage_tiles = 4096;
 inline constexpr std::size_t way_count = 8;
 // Decisions 436 and 447: a route whose start lies in the square of `box_half` tiles each way round its goal is also
 // searched leaf by leaf in that square, the box, and that route is the answer where it costs no more than the
@@ -57,31 +65,22 @@ inline constexpr std::size_t way_count = 8;
 // at 16), twice as fast at the median on the lab's map, while the long routes, whose last asks now search the box,
 // take 3 % longer whole and 11 % walked, where 128 takes 10 and 59 %; and a search state, sized to the box, is
 // 0.8 MB, against 1.4 at 96 and 2.6 at 128. Its cost: the 95th percentile of short routes, a box with no route
-// searched whole before the portals, 1.5 times master's. Counted in leaves, which are tiles until m5b (#132): then
-// the box stays 64 tiles, `box_half` that many leaves where they're sub-tiles, and the 16-bit places below (the
-// static_assert) hold a box of 255 leaves a side at the most, so m5b chooses wider places or a smaller box.
+// searched whole before the portals, 1.5 times master's. In tiles whatever the leaves (m5b, #132): a box holds as
+// many leaves as its tiles have, its places 32 bits, and a search state is sized to the most any box of its map
+// holds (decision 447's note).
 inline constexpr std::int64_t box_half = LOUM_MOSAIC_BOX;
-// The most leaves a box holds, and what the one A* over leaves (decision 431) is sized for: a storage tile's, or a
-// box's when that's more.
-inline constexpr std::size_t box_leaves = static_cast<std::size_t>(((2 * box_half) + 1) * ((2 * box_half) + 1));
-inline constexpr std::size_t area_leaves = box_leaves > storage_leaves ? box_leaves : storage_leaves;
-static_assert(area_leaves < no_place, "A leaf's place in the area a search goes over fits 16 bits, none aside.");
+inline constexpr std::int64_t box_side = (2 * box_half) + 1;
+inline constexpr std::size_t box_tiles = static_cast<std::size_t>(box_side * box_side);
 // How many values a tile's cost has, none among them: what the map's tiles are counted by.
 inline constexpr std::size_t cost_values = 256;
 
-// A point, in milli-tiles.
-struct Point {
-    std::int32_t across = 0;
-    std::int32_t down = 0;
-};
-
-// A leaf by its column and row.
+// A tile by its column and row.
 struct Spot {
     std::int32_t across = 0;
     std::int32_t down = 0;
 };
 
-// A rectangle of leaves, its first and last columns and rows, both in: the box a short route is searched in.
+// A rectangle of tiles, its first and last columns and rows, both in: the box a short route is searched in.
 struct Box {
     std::int32_t left = 0;
     std::int32_t top = 0;
@@ -97,32 +96,32 @@ struct Portal {
 };
 
 // An edge of the portal graph: from a node to `to`, across a portal or through their piece. 32 bits hold the
-// dearest way through a piece: fewer than 4,096 steps of 4 * 255 * 707 at most.
+// dearest way through a piece of whole tiles, fewer than 4,096 steps of 4 * 255 * 707 at most. A way winding through
+// a storage tile's sub-tiles one by one can cost more (up to about 2^35 at 8 a side): its edge holds `wide_edge`, and
+// what it costs is kept whole beside it, in its storage tile's list of such edges, so a map of any costs is searched
+// exactly (PR #169's review). A map with none has 8-byte edges, its tables as before.
 struct Edge {
     Node to = no_node;
     std::uint32_t cost = 0;
 };
-
-// One storage tile's leaves as a search inside a piece reads them: the map's costs in padded rows, `stride` a row,
-// `origin` the place there of the tile's first leaf; each leaf's piece among the tile's, by its place in the tile,
-// row by row, `storage_side` a row; and how many of the tile's columns and rows are the map's. A view, kept for the
-// length of a call only (O3). `Hierarchy::field` gives one of the whole map instead: no pieces, its first leaf the
-// map's.
-struct Ground {
-    std::span<const std::uint8_t> costs;
-    std::span<const std::uint16_t> pieces;
-    std::int64_t stride = 0;
-    std::int64_t origin = 0;
-    std::int64_t columns = 0;
-    std::int64_t rows = 0;
-    Spot first;   // the tile's first leaf
-};
+inline constexpr std::uint32_t wide_edge = std::numeric_limits<std::uint32_t>::max();
 
 // What the step from the padded place `place` going `way`, 0 to 7, the four straight ways first, costs, in
 // loum_path.h's scale; 0 when it can't be made: an end nothing crosses, or, for a diagonal, a tile beside it nothing
-// crosses (no corner is cut).
+// crosses (no corner is cut). Between two whole tiles.
 [[nodiscard]] auto step_cost(std::span<const std::uint8_t> costs, std::int64_t stride, std::int64_t place,
                              std::size_t way) noexcept -> Cost;
+
+// What a step between two leaves of `side` and `other_side` milli-tiles, crossed at `cost` and `other_cost`,
+// costs (decision 431's note, m5b): each leaf's share of the segment between their centres, `across` and `down`
+// half milli-tiles apart, at its cost, the segment's length taken octile (a straight milli-tile 1, a diagonal one
+// 1.414); for a diagonal step, whose segment passes the corner, that and the mean of the two leaves beside the
+// corner, at `beside` and `other_beside`, halved, as Messy's pricing has it (loum_path.h). So a step between two
+// whole tiles costs what step_cost says, to the unit. Rounded up, which keeps least_left, rounded down, a bound no
+// route undercuts.
+[[nodiscard]] auto leaf_step(std::int64_t side, Cost cost, std::int64_t other_side, Cost other_cost,
+                             std::int64_t across, std::int64_t down, bool diagonal, Cost beside,
+                             Cost other_beside) noexcept -> Cost;
 
 // A heap of numbers, each queued with a key: the least key comes out first, and among equal keys the lower number
 // (decision 430: every tie broken). Sized once for the numbers below `numbers`, so queueing allocates nothing (A1).
@@ -187,34 +186,56 @@ struct Join;
 // One kind of movement's tables. Nothing changes once it's made, but by `edit`, which no search runs beside.
 class Hierarchy {
 public:
-    // `costs` holds `width * height` of them, row by row, each side at least 1: checked by the caller. Throws
-    // std::bad_alloc: only made inside `boundary`.
+    // A map with no footprint and no shape: `costs` holds `width * height` of them, row by row, each side at least
+    // 1, checked by the caller. Throws std::bad_alloc: only made inside `boundary`.
     Hierarchy(std::int32_t width, std::int32_t height, std::span<const std::uint8_t> costs);
+    // `layout`'s map, its leaves and shapes, the kind's `costs` a tile as above, its shapes grown by `radius`
+    // milli-tiles (decision 454; at most the layout's reach). Throws std::bad_alloc.
+    Hierarchy(std::shared_ptr<const Layout> layout, std::span<const std::uint8_t> costs, std::int64_t radius);
 
     [[nodiscard]] auto width() const noexcept -> std::int32_t { return width_; }
     [[nodiscard]] auto height() const noexcept -> std::int32_t { return height_; }
+    // What stands on the map. O2: lent for the length of the call that asked, as `edges`.
+    [[nodiscard]] auto layout() const noexcept -> const Layout& { return *layout_; }
+    [[nodiscard]] auto radius() const noexcept -> std::int64_t { return radius_; }
     // True when `point` is on the map.
     [[nodiscard]] auto holds(Point point) const noexcept -> bool;
     // The leaf `point`, a point of the map, is on.
     [[nodiscard]] auto leaf_at(Point point) const noexcept -> Leaf;
-    // Where `leaf`, one of the map's, is.
+    // The tile `leaf`, one of the map's, is of.
     [[nodiscard]] auto spot(Leaf leaf) const noexcept -> Spot;
-    // What crossing `leaf` costs; 0 for one the kind doesn't cross, and for none of the map's.
+    // What crossing `leaf` costs; 0 for one the kind doesn't cross, a hole or a leaf closed to it (decision 462), and
+    // for none of the map's.
     [[nodiscard]] auto cost(Leaf leaf) const noexcept -> Cost;
-    // The least a route between two leaves can cost: as if every leaf between cost the map's least.
+    // The least a route between two points of the half milli-tile lattice can cost: as if every leaf between cost
+    // the map's least, the length octile, rounded down.
+    [[nodiscard]] auto least_left(Half from, Half goal) const noexcept -> Cost;
+    // The same between two tiles' centres.
     [[nodiscard]] auto least_left(Spot from, Spot goal) const noexcept -> Cost;
+    // The most leaves a storage tile of the map has, and a box: what a search is sized for.
+    [[nodiscard]] auto most_storage_leaves() const noexcept -> std::size_t { return most_leaves_; }
 
     // The storage tile `leaf`, one of the map's, is in, and its place there.
     [[nodiscard]] auto storage_of(Leaf leaf) const noexcept -> std::size_t;
     [[nodiscard]] auto place_of(Leaf leaf) const noexcept -> std::size_t;
     // The leaf at `place` in storage tile `storage`.
     [[nodiscard]] auto leaf_of(std::size_t storage, std::size_t place) const noexcept -> Leaf;
-    // A storage tile's leaves, to search a piece of. O2: a view into the hierarchy, lent to the function that asked
-    // and kept no longer; a hierarchy's tables neither change nor move while a search reads them, an edit taking
-    // its turn when none does (mosaics.cpp).
-    [[nodiscard]] auto ground(std::size_t storage) const noexcept -> Ground;
-    // The whole map's leaves, as a search in a box reads them (decision 436): its costs, no piece. O2: as `ground`.
-    [[nodiscard]] auto field() const noexcept -> Ground;
+    // How many leaves storage tile `storage` has.
+    [[nodiscard]] auto leaves_in(std::size_t storage) const noexcept -> std::size_t;
+    // The centre of the leaf at `place` in storage tile `storage`, on the half milli-tile lattice.
+    [[nodiscard]] auto centre_of(std::size_t storage, std::size_t place) const noexcept -> Half;
+    // Calls `visit(way, cost)` for each way of the eight from the whole tile at `spot`, `plain` in the layout, a step
+    // leads, with what it costs from the costs alone: the steps of a whole tile among whole tiles, by way.
+    template <class Visit>
+    auto tile_steps(Spot spot, const Visit& visit) const noexcept -> void;
+    // Calls `visit(next, cost)` for each leaf a step from `leaf` leads to, with what the step costs: every step a
+    // walker makes (decision 454's among them), in a fixed order.
+    template <class Visit>
+    auto steps(Leaf leaf, const Visit& visit) const noexcept -> void;
+    // Calls `visit(next, cost)` for each leaf of storage tile `storage` and of the piece of its leaf at `place` a
+    // step leads to, by its place: the steps a search inside a piece makes.
+    template <class Visit>
+    auto around(std::size_t storage, std::size_t place, const Visit& visit) const noexcept -> void;
 
     // `leaf`'s piece; none for a leaf the kind doesn't cross.
     [[nodiscard]] auto piece(Leaf leaf) const noexcept -> Piece;
@@ -222,8 +243,18 @@ public:
     [[nodiscard]] auto node(Leaf leaf) const noexcept -> Node;
     // The leaf `node` stands on.
     [[nodiscard]] auto leaf(Node node) const noexcept -> Leaf;
-    // `node`'s edges, by the node each leads to. O2: as `ground`.
+    // That leaf's centre, read from its place in its storage tile.
+    [[nodiscard]] auto centre(Node node) const noexcept -> Half;
+    // `node`'s edges, by the node each leads to. O2: a view into the hierarchy, lent to the function that asked and
+    // kept no longer; a hierarchy's tables neither change nor move while a search reads them, an edit taking its
+    // turn when none does (mosaics.cpp). An edge's cost may be `wide_edge`: `edge_cost` says what it is.
     [[nodiscard]] auto edges(Node node) const noexcept -> std::span<const Edge>;
+    // What `node`'s edge at `index` among its own costs, whole: 0 for none.
+    [[nodiscard]] auto edge_cost(Node node, std::size_t index) const noexcept -> Cost;
+    // Calls `visit(to, cost)` for each of `node`'s edges, by the node each leads to, with what it costs whole. Defined
+    // in mosaic.cpp, whose search alone calls it: elsewhere `edge_cost` reads an edge's whole cost.
+    template <class Visit>
+    auto far(Node node, const Visit& visit) const noexcept -> void;
     // What walkers reach from `piece`, as a label: two pieces a route joins have the same.
     [[nodiscard]] auto reach(Piece piece) const noexcept -> Piece;
     // `piece`'s region: the pieces of its cost that portals join to it.
@@ -252,12 +283,14 @@ public:
     auto costs_into(std::span<std::uint8_t> costs) const noexcept -> void;
 
     // The tiles of the rectangle `columns` by `rows` whose first is `first`, all of them the map's, given `costs`,
-    // one each, row by row (decision 432): the storage tiles a cost changes in are rebuilt, with those round them
-    // whose portals or nodes stood on theirs, and what's above the pieces, whole. The tables are then a fresh
-    // build's of the map as it now is, to the bit (decision 430). No search may run meanwhile, and what one
-    // remembers is no use after: the caller's to see to (mosaics.cpp). Throws std::bad_alloc, so it's only called
-    // inside `boundary`; its tables may then be half rebuilt, and the caller spoils it (`spoil`).
-    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void;
+    // one each, row by row (decision 432), and the layout changed by its own edit in `changed`'s tiles: the storage
+    // tiles a cost or a leaf changes in are rebuilt, with those round them whose portals or nodes stood on theirs,
+    // and what's above the pieces, whole. The tables are then a fresh build's of the map as it now is, to the bit
+    // (decision 430). No search may run meanwhile, and what one remembers is no use after: the caller's to see to
+    // (mosaics.cpp). Throws std::bad_alloc, so it's only called inside `boundary`; its tables may then be half
+    // rebuilt, and the caller spoils it (`spoil`).
+    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs,
+              Layout::Changed changed) -> void;
     // From now on no leaf of it is crossed: no route, no reach, no piece, no portal, and its hash and its storage
     // tiles' are 0. What the caller of an edit that ran out of memory does, to this kind and to the others of its
     // mosaic, so that nothing is ever read from tables half rebuilt. Its costs alone are still read, as they
@@ -266,22 +299,45 @@ public:
     // What the last edit rebuilt; nothing before the first.
     [[nodiscard]] auto rebuilt() const noexcept -> Rebuilt { return rebuilt_; }
     // Each tile's piece and its region's cost, row by row, as loum_mosaic_pieces gives them: both hold a place for
-    // each tile of the map.
+    // each tile of the map. A cut tile's piece is its first crossed leaf's.
     auto pieces_into(std::span<std::int32_t> pieces, std::span<std::uint8_t> costs) const noexcept -> void;
+    // The pieces of tile `tile`'s leaves and their regions' costs, as loum_mosaic_leaf_pieces gives them, as many as
+    // both hold: how many leaves the tile is.
+    [[nodiscard]] auto leaf_pieces_into(std::int64_t tile, std::span<std::int32_t> pieces,
+                                        std::span<std::uint8_t> costs) const noexcept -> std::int32_t;
+    // True when a unit of this kind walks the straight line from `from` to `goal`, two points of the map, clear
+    // (decision 459), as loum_mosaic_clear says: through leaves it crosses alone, and clear of every shape grown by
+    // its radius. Allocates nothing.
+    [[nodiscard]] auto clear(Point from, Point goal) const noexcept -> bool;
     // The portals, as loum_mosaic_portals gives them, two leaves each in loum_mosaic.h's numbering: as many as
     // `leaves` holds.
     auto portals_into(std::span<std::int64_t> leaves) const noexcept -> void;
 
 private:
+    // An edge past 32 bits: its place among its storage tile's edges, and what it costs.
+    struct Wide {
+        std::uint32_t edge = 0;
+        Cost cost = 0;
+    };
     // One storage tile (decision 432): its pieces, its portals and its tables, and nothing of the outside.
     struct Storage {
-        std::vector<std::uint16_t> pieces;       // each leaf's piece among the tile's, by place; `no_place` for none
+        std::vector<Place> firsts;           // each tile's first leaf's place, and the count; empty: none cut
+        std::vector<std::uint16_t> owners;   // each leaf's tile's place, by the leaf's place; empty: none cut
+        // Each leaf's mark by place, `near` and `closed` (decisions 454 and 462); empty: none marked.
+        std::vector<std::uint8_t> marks;
+        bool closed = false;   // some leaf of it `closed`
+        bool plain = true;     // every tile of it `plain` in the layout: no step from one is but between whole tiles
+        std::vector<Place> pieces;               // each leaf's piece among the tile's, by place; `no_place` for none
         std::vector<std::uint8_t> piece_costs;   // each of its pieces' cost
         std::vector<Portal> portals;             // those it holds, between its leaves or onto a later tile's
-        std::vector<std::uint16_t> sides;        // each of its nodes' leaf's place, ascending
-        std::vector<std::uint16_t> nodes;        // each leaf's node among the tile's, by place; `no_place` for none
+        std::vector<Place> sides;                // each of its nodes' leaf's place, ascending
+        std::vector<Place> nodes;                // each leaf's node among the tile's, by place; `no_place` for none
         std::vector<std::uint32_t> starts;       // where each node's edges start in `edges`, and where the last end
         std::vector<Edge> edges;
+        std::vector<Wide> wide;     // what its edges holding `wide_edge` cost, by their place, ascending
+        Spot first;                 // its first tile, the map's
+        std::int64_t columns = 0;   // how many of its columns and rows are the map's
+        std::int64_t rows = 0;
         Piece first_piece = 0;    // its first piece's number among the kind's
         Node first_node = 0;      // its first node's
         std::uint64_t hash = 0;   // its tables' own hash, kept: an edit hashes again only the tiles it rebuilt
@@ -289,14 +345,55 @@ private:
     // What an edit keeps of the nodes as they were numbered before it, to number the edges it leaves again.
     struct Former;
 
+    // A leaf's storage tile and its place there.
+    struct Located {
+        std::size_t storage = 0;
+        std::size_t place = 0;
+    };
+    [[nodiscard]] auto locate(Leaf leaf) const noexcept -> Located;
+    // What `held`'s edge at `index` costs whole, its cost there being `wide_edge`.
+    [[nodiscard]] static auto wide_of(const Storage& held, std::size_t index) noexcept -> Cost;
     // How many storage tiles hold a row of the map.
     [[nodiscard]] auto across() const noexcept -> std::int64_t;
-    [[nodiscard]] auto padded(Leaf leaf) const noexcept -> std::int64_t;
+    [[nodiscard]] auto padded(std::int64_t tile) const noexcept -> std::int64_t;
     [[nodiscard]] auto first_spot(std::size_t storage) const noexcept -> Spot;
+    // The tiles of `storage` that are the map's: how many columns and rows.
+    [[nodiscard]] auto columns_of(std::size_t storage) const noexcept -> std::int64_t;
+    [[nodiscard]] auto rows_of(std::size_t storage) const noexcept -> std::int64_t;
+    // True when every step from `leaf` is between whole tiles no shape is near: priced from their costs alone.
+    [[nodiscard]] auto plain(Leaf leaf) const noexcept -> bool;
+    [[nodiscard]] auto marked(Leaf leaf) const noexcept -> bool;
+    // The same, `square` being the leaf's, which places it with no division by the map's width.
+    [[nodiscard]] auto marked(Leaf leaf, Square square) const noexcept -> bool;
+    // `leaf`'s mark, `square` its own: 0 for one with none.
+    [[nodiscard]] auto mark_of(Leaf leaf, Square square) const noexcept -> std::uint8_t;
+    // True when `leaf` is closed to the kind (decision 462): its centre, floored, within the radius of a shape.
+    [[nodiscard]] auto closed(Leaf leaf) const noexcept -> bool;
+    // The cost of the leaf the point (`across`, `down`), milli-tiles, lies on: 0 off the map, or where nothing crosses.
+    [[nodiscard]] auto cost_at_point(std::int64_t across, std::int64_t down) const noexcept -> Cost;
+    // `steps` inside storage tile `storage`, from its leaf at `place`, each to a place of it.
+    template <class Visit>
+    auto local(std::size_t storage, std::size_t place, const Visit& visit) const noexcept -> void;
+    // `local` from a whole tile among whole tiles, no shape near: read from the costs alone.
+    template <class Visit>
+    auto plain_local(std::size_t storage, std::size_t place, const Visit& visit) const noexcept -> void;
     auto copy(std::span<const std::uint8_t> costs) noexcept -> void;
     [[nodiscard]] auto least_counted() const noexcept -> Cost;
+    auto lay(std::size_t storage) -> void;
+    [[nodiscard]] auto tile_in(std::size_t storage, std::int64_t across, std::int64_t down) const noexcept
+        -> std::int64_t;
+    auto lay_firsts(std::size_t storage) -> void;
+    auto lay_marks(std::size_t storage) -> void;
+    auto count_closed() noexcept -> void;
+    auto count_leaves() noexcept -> void;
     auto cut(std::size_t storage, Workshop& workshop) -> void;
-    auto flood(std::size_t storage, std::size_t first, std::uint16_t piece, Workshop& workshop) -> void;
+    auto flood(std::size_t storage, std::size_t first, Place piece, Workshop& workshop) -> void;
+    auto link(std::size_t storage, Workshop& workshop) const -> void;
+    template <class Visit>
+    auto linked_steps(std::size_t storage, std::size_t place, const Workshop& workshop,
+                      const Visit& visit) const noexcept -> void;
+    [[nodiscard]] auto linked_cost(std::size_t storage, std::size_t place, const Workshop& workshop) const noexcept
+        -> Cost;
     auto number_pieces() noexcept -> void;
     auto open(std::size_t storage, Workshop& workshop) -> void;
     auto borders(std::size_t storage, std::size_t place, std::size_t holder, Workshop& workshop) const -> void;
@@ -311,9 +408,12 @@ private:
     auto count_portals() noexcept -> void;
     [[nodiscard]] auto rewrite(std::size_t storage, Spot first, std::int32_t columns, std::int32_t rows,
                                std::span<const std::uint8_t> costs) noexcept -> bool;
-    auto rebuild(const std::vector<std::size_t>& touched, Workshop& workshop) -> void;
+    auto rebuild(const std::vector<std::size_t>& touched, const std::vector<std::size_t>& laid,
+                 const std::vector<std::size_t>& relaid, Workshop& workshop) -> void;
+    [[nodiscard]] auto side_leaves(std::size_t storage) const -> std::vector<Leaf>;
     [[nodiscard]] auto reopen(const std::vector<std::size_t>& opened, Workshop& workshop) -> std::vector<std::size_t>;
-    auto restand(const std::vector<std::size_t>& stood, Former& former) -> void;
+    auto restand(const std::vector<std::size_t>& stood, const std::vector<std::size_t>& near,
+                 std::vector<std::vector<Leaf>>& before, Former& former) -> void;
     [[nodiscard]] auto renumbered(const Former& former) const -> std::vector<Node>;
     auto renumber(const Former& former, const std::vector<std::size_t>& priced) -> void;
     auto price(std::size_t storage, Workshop& workshop) -> void;
@@ -325,7 +425,18 @@ private:
         -> void;
     [[nodiscard]] auto hashed() const noexcept -> std::uint64_t;
     [[nodiscard]] auto hashed(std::size_t storage) const noexcept -> std::uint64_t;
+    template <class Visit>
+    auto plain_steps(Leaf leaf, const Visit& visit) const noexcept -> void;
+    template <class Visit>
+    auto mixed_steps(Leaf leaf, const Visit& visit) const noexcept -> void;
+    [[nodiscard]] auto look(std::int64_t across, std::int64_t down) const noexcept -> Leaf;
+    template <class Offer>
+    auto side_steps(Square here, const Offer& offer) const noexcept -> void;
+    template <class Offer>
+    auto corner_steps(Square here, const Offer& offer) const noexcept -> void;
 
+    std::shared_ptr<const Layout> layout_;
+    std::int64_t radius_ = 0;
     std::int32_t width_;
     std::int32_t height_;
     std::int64_t stride_;
@@ -333,6 +444,7 @@ private:
     std::array<std::int64_t, cost_values> counts_{};   // how many of the map's tiles cost each value
     std::vector<std::uint8_t> costs_;   // padded: one more row and column all round, which nothing crosses
     std::vector<Storage> storages_;
+    std::size_t most_leaves_ = storage_tiles;    // the most leaves a storage tile has
     std::vector<std::uint32_t> node_storages_;   // each node's storage tile
     std::vector<Piece> regions_;                 // each piece's region
     std::vector<Piece> reaches_;                 // each piece's reach
@@ -342,6 +454,7 @@ private:
     std::size_t portal_count_ = 0;
     std::uint64_t hash_ = 0;
     Rebuilt rebuilt_;
+    bool closes_ = false;   // some leaf of the map `closed`: a cost then asks its mark
     bool spoiled_ = false;
 };
 
@@ -349,10 +462,10 @@ private:
 // or when it's said to be one. Values only, so a copy is a mark to go back to.
 class Turns {
 public:
-    // The turns of a route from `from`, a leaf of a map `width` wide, written to `into`, two int32 a turn: those
-    // past its end are counted and not written.
-    Turns(std::span<std::int32_t> into, std::int32_t width, Leaf from) noexcept
-        : into_{into}, width_{width}, last_{from} {}
+    // The turns of a route from `from`, a leaf of `layout`'s map, written to `into`, two int32 a turn: those past its
+    // end are counted and not written. O3: `layout` is kept no longer than the call that made it.
+    Turns(std::span<std::int32_t> into, const Layout& layout, Leaf from) noexcept
+        : into_{into}, layout_{layout}, last_{from} {}
 
     // How many turns were walked so far, written or not, and how many `into` holds.
     [[nodiscard]] auto count() const noexcept -> std::int32_t { return count_; }
@@ -367,26 +480,45 @@ private:
     auto write(Point point) noexcept -> void;
 
     std::span<std::int32_t> into_;
-    std::int32_t width_;
+    std::reference_wrapper<const Layout> layout_;
     std::int32_t count_ = 0;
-    Leaf last_;              // the leaf walked to last
-    std::int32_t way_ = 0;   // the way of the step onto it; 0 for none yet
-    bool written_ = true;    // whether `last_` is a turn already, or where the route starts, which is none
+    Leaf last_;             // the leaf walked to last
+    Half way_;              // the way of the step onto it, from centre to centre; none yet when both are 0
+    bool written_ = true;   // whether `last_` is a turn already, or where the route starts, which is none
 };
 
-// What a search writes: sized once for a storage tile's leaves, a box's (decision 447) and the most nodes a kind of
-// its mosaic has, so searching allocates nothing (A1). A search leaves nothing the next one's answer depends on: every
-// leaf's and node's state is marked with the search it's of, and what it remembers of the last route (decision 427)
-// only spares it searching what it would find again.
+// The places a box's cut tiles' sub-tiles take (decision 456), numbered as a search reaches each tile: `bases`, each
+// cut tile's first, by its place among the box's tiles, `stamps` saying which box it was numbered in; and `tiles`,
+// each numbered tile's place, in the order numbered. The box's search writes them, and walks its route by them.
+struct BoxPlaces {
+    std::vector<std::uint32_t> stamps;
+    std::vector<Place> bases;
+    std::vector<Place> tiles;
+    std::uint32_t current = 0;   // the box being searched
+    std::size_t count = 0;       // how many of its cut tiles are numbered
+};
+
+// What a search writes: sized once for the most leaves a storage tile of its mosaic has, the most a box (decision
+// 447) holds and the most nodes a kind has, so searching allocates nothing (A1). A search leaves nothing the next
+// one's answer depends on: every leaf's and node's state is marked with the search it's of, and what it remembers of
+// the last route (decision 427) only spares it searching what it would find again.
 class Search {
 public:
-    // `nodes` is the most a hierarchy searched with it has. Throws std::bad_alloc: only made inside `boundary`.
-    explicit Search(std::size_t nodes);
+    // How many a search is sized for.
+    struct Sizes {
+        std::size_t nodes = 0;            // the most a hierarchy searched with it has
+        std::size_t storage_leaves = 0;   // the most leaves a storage tile has
+        std::size_t box_leaves = 0;       // the most leaves a box holds
+        std::size_t box_cut_tiles = 0;    // the most cut tiles a box holds
+    };
 
-    // Made ready for hierarchies an edit changed, `nodes` the most one of them now has: room for as many when
-    // that's more than it had, and nothing remembered (decision 432), a node's number being another's now. Throws
-    // std::bad_alloc: only called inside `boundary`, and what it's left as then is searched no more (`spoil`).
-    auto fit(std::size_t nodes) -> void;
+    // Throws std::bad_alloc: only made inside `boundary`.
+    explicit Search(Sizes sizes);
+
+    // Made ready for hierarchies an edit changed, `sizes` what they now need: room for as many when that's more than
+    // it had, and nothing remembered (decision 432), a node's number being another's now. Throws std::bad_alloc:
+    // only called inside `boundary`, and what it's left as then is searched no more (`spoil`).
+    auto fit(Sizes sizes) -> void;
 
     // loum_mosaic_way_on's answer on `map`, the mosaic's kind `kind`, between two of its points: how many turns
     // were written to `turns`, two int32 each.
@@ -420,7 +552,7 @@ private:
     struct Ends {
         Leaf from = no_leaf;
         Leaf goal = no_leaf;
-        Spot goal_spot;
+        Half goal_centre;
         Piece from_piece = no_piece;
         Piece goal_piece = no_piece;
     };
@@ -431,15 +563,16 @@ private:
     auto begin() noexcept -> void;
     auto reach_node(const Hierarchy& map, const Ends& ends, Node node, Cost reached, std::uint32_t parent) noexcept
         -> void;
-    auto reach_leaf(const Ground& ground, const Hierarchy& map, const Ends& ends, std::size_t place,
+    auto reach_leaf(const Hierarchy& map, std::size_t storage, const Ends& ends, std::size_t place,
                     Cost reached) noexcept -> void;
     auto expand_node(const Hierarchy& map, const Ends& ends, Node node, Best& best) noexcept -> void;
-    [[nodiscard]] auto expand_leaf(const Hierarchy& map, const Ground& ground, const Ends& ends, std::size_t place,
+    [[nodiscard]] auto expand_leaf(const Hierarchy& map, std::size_t storage, const Ends& ends, std::size_t place,
                                    Best& best) noexcept -> bool;
     auto trace(Node last) noexcept -> void;
     auto keep(std::size_t kind, Leaf goal) noexcept -> void;
     [[nodiscard]] auto recall(std::size_t kind, Leaf goal, Node standing) noexcept -> bool;
     [[nodiscard]] auto to_goal(const Hierarchy& map, const Ends& ends, Leaf leaf) noexcept -> Cost;
+    auto new_box() noexcept -> void;
     template <class Area>
     [[nodiscard]] auto cheapest(const Hierarchy& map, const Area& area, Leaf from, Leaf goal) noexcept -> Cost;
     template <class Area>
@@ -463,11 +596,12 @@ private:
     std::int64_t expanded_ = 0;
     // A leg, one piece's leaves from one to another, or a box's (decision 436): the one A* over leaves.
     std::vector<Cost> leg_reached_;
-    std::vector<std::uint16_t> leg_parents_;
+    std::vector<Place> leg_parents_;
     std::vector<std::uint32_t> leg_stamps_;
-    std::vector<std::uint16_t> leg_path_;
+    std::vector<Place> leg_path_;
     Heap leg_open_;
     std::uint32_t leg_current_ = 0;
+    BoxPlaces box_places_;   // a box's cut tiles' places
     // The goal's piece: each leaf's cheapest way to the goal, as far as the search asked.
     std::vector<Cost> goal_reached_;
     std::vector<std::uint32_t> goal_marks_;     // the search a leaf's way is of
@@ -489,25 +623,34 @@ private:
     std::uint32_t kept_epoch_ = 0;
     std::size_t kept_kind_ = 0;
     Leaf kept_goal_ = no_leaf;
+    Sizes sizes_;
 };
 
-// A map's hierarchies, one a kind of movement (decision 429). Nothing changes once it's made, but by `edit`.
+// A map's hierarchies, one a kind of movement (decision 429), over one layout. Nothing changes once it's made, but
+// by `edit`.
 class Mosaic {
 public:
     // `costs` holds `width * height * kinds` of them, a kind's after another's, and `kinds` is at least 1: checked
-    // by the caller. Throws std::bad_alloc: only made inside `boundary`.
+    // by the caller. A map with no footprint and no shape. Throws std::bad_alloc: only made inside `boundary`.
     Mosaic(std::int32_t width, std::int32_t height, std::int32_t kinds, std::span<const std::uint8_t> costs);
+    // The same over `layout`, each kind's shapes grown by its `radii`, one a kind. Throws std::bad_alloc.
+    Mosaic(Layout layout, std::int32_t kinds, std::span<const std::uint8_t> costs, std::span<const std::int64_t> radii);
 
     [[nodiscard]] auto kinds() const noexcept -> std::size_t { return kinds_.size(); }
     [[nodiscard]] auto width() const noexcept -> std::int32_t { return width_; }
     [[nodiscard]] auto height() const noexcept -> std::int32_t { return height_; }
-    // `Hierarchy::edit` for every kind: `costs` holds a kind's rectangle after another's, `columns * rows` each,
-    // checked by the caller with the rectangle. Throws as it does: the caller then spoils every kind.
-    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs) -> void;
+    [[nodiscard]] auto sub_tiles() const noexcept -> std::int32_t { return layout_->sub_tiles(); }
+    [[nodiscard]] auto object_kinds() const noexcept -> std::int32_t { return layout_->object_kinds(); }
+    // `Hierarchy::edit` for every kind, after the layout's own edit, `masks` and `placed` its rectangle's: `costs`
+    // holds a kind's rectangle after another's, `columns * rows` each, checked by the caller with the rectangle.
+    // Throws as it does: the caller then spoils every kind.
+    auto edit(Spot first, std::int32_t columns, std::int32_t rows, std::span<const std::uint8_t> costs,
+              std::span<const std::uint64_t> masks, std::span<const Placed> placed) -> void;
     // `Hierarchy::spoil` for every kind.
     auto spoil() noexcept -> void;
-    // The most nodes one of its kinds has: what a Search of it is sized for.
-    [[nodiscard]] auto most_nodes() const noexcept -> std::size_t;
+    // What a Search of it is sized for: the most nodes one of its kinds has, the most leaves a storage tile and a
+    // box of its map hold.
+    [[nodiscard]] auto sizes() const noexcept -> Search::Sizes;
     // Runs `use` on kind `kind`'s hierarchy, which the mosaic has. O2 and O3: lent for the length of the call.
     template <class Use>
         requires std::is_nothrow_invocable_v<Use, const Hierarchy&>
@@ -515,13 +658,21 @@ public:
         // I1: `kind` is below `kinds()`, the caller's check; any other reads the first, which every mosaic has.
         return std::forward<Use>(use)(kinds_[kind < kinds_.size() ? kind : 0]);
     }
+    // Runs `use` on the layout. O2 and O3: as `with`.
+    template <class Use>
+        requires std::is_nothrow_invocable_v<Use, const Layout&>
+    [[nodiscard]] auto with_layout(Use&& use) const noexcept -> std::invoke_result_t<Use, const Layout&> {
+        return std::forward<Use>(use)(*layout_);
+    }
 
 private:
     std::int32_t width_;
     std::int32_t height_;
+    std::shared_ptr<Layout> layout_;
     std::vector<Hierarchy> kinds_;
+    bool spoiled_ = false;   // an edit ran out of memory: no edit runs again
 };
 
 }   // namespace loum::mosaic
 
-#endif   // LOUM_KERNELS_MOSAIC_HPP
+#endif   // LOUM_MOSAIC_MOSAIC_HPP

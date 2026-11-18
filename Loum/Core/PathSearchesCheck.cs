@@ -30,15 +30,48 @@ public readonly record struct MapEditMismatch(long Tick, int Kind, int X, int Y)
 // takes the mismatches first (`TakeMismatches`, waiting).
 public sealed partial class PathSearches
 {
-    // One edit tick's check of one map: what was read on the sim's thread, for a worker.
-    private sealed class EditCheck(Mosaic map, byte[] costs, ulong[][] expected, long tick)
+    // One edit tick's check of one map: what was read on the sim's thread, for a worker. What stands on the map too
+    // (m5b): its masked tiles alone, each with its mask, so a check waiting holds a few bytes a footprint, not a tile.
+    private sealed class EditCheck(
+        Mosaic map,
+        byte[] costs,
+        (ulong[] Masks, MapObject[] Objects) standing,
+        ulong[][] expected,
+        long tick
+    )
     {
+        private readonly (int Tile, ulong Mask)[] _masked = Masked(standing.Masks);
+
         public int Width { get; } = map.Width;
         public int Height { get; } = map.Height;
         public int Kinds { get; } = map.Kinds;
         public byte[] Costs { get; } = costs;
+        public MapGround Ground { get; } = map.Ground;
+        public MapObject[] Objects { get; } = standing.Objects;
         public ulong[][] Expected { get; } = expected; // by kind: each storage tile's hash as the edit left it
         public long Tick { get; } = tick;
+
+        // Each tile's mask again, row by row; none when no tile has one.
+        public ulong[] Masks()
+        {
+            if (_masked.Length == 0)
+                return [];
+            var masks = new ulong[(long)Width * Height];
+            foreach (var (tile, mask) in _masked)
+                masks[tile] = mask;
+            return masks;
+        }
+
+        private static (int Tile, ulong Mask)[] Masked(ulong[] masks)
+        {
+            var masked = new List<(int, ulong)>();
+            for (var tile = 0; tile < masks.Length; tile++)
+            {
+                if (masks[tile] != 0)
+                    masked.Add((tile, masks[tile]));
+            }
+            return [.. masked];
+        }
     }
 
     // What a take sorts its mismatches by: tick, kind, then storage tile row by row, every field, so no tie is left.
@@ -141,7 +174,7 @@ public sealed partial class PathSearches
                 expected[wrong.Kind][wrong.Tile] ^= 1; // a test's (MiscountNextCheck)
                 _miscounted = null;
             }
-            var check = new EditCheck(map, map.Costs(), expected, tick);
+            var check = new EditCheck(map, map.Costs(), map.Standing(), expected, tick);
             using (Locked())
                 _checks.Add(check); // every edit tick's, a later one's queued behind it, never in its place
             if (_threads.Length == 0)
@@ -168,7 +201,7 @@ public sealed partial class PathSearches
         }
     }
 
-    // A check, on whichever thread took it: a mosaic made anew from the costs the edit left, its storage tiles'
+    // A check, on whichever thread took it: a mosaic made anew from the costs and what stands where the edit left, its storage tiles'
     // hashes against the edited one's, kind by kind; the first that differs is the mismatch. What it throws, the
     // memory for a second mosaic not to be had, is kept for whoever takes the mismatches: a check faults no tick.
     private void Run(EditCheck check)
@@ -177,7 +210,16 @@ public sealed partial class PathSearches
         Exception? thrown = null;
         try
         {
-            using var fresh = new Mosaic(check.Width, check.Height, check.Kinds, check.Costs);
+            using var fresh = new Mosaic(
+                check.Width,
+                check.Height,
+                check.Kinds,
+                check.Costs,
+                1,
+                check.Ground,
+                check.Masks(),
+                check.Objects
+            );
             var columns = (check.Width + Mosaic.StorageSide - 1) / Mosaic.StorageSide;
             for (var kind = 0; kind < check.Kinds && found is null; kind++)
             {

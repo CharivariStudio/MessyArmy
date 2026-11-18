@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using BenchmarkDotNet.Attributes;
 using Loum.Core;
+using Loum.Values;
 
 namespace Loum.Benchmarks;
 
@@ -20,11 +21,148 @@ internal sealed class RouteMap
     private const int Pairs = 300;
     private const int Apart = 16;
 
-    private RouteMap(int side, byte[] costs, (MapPoint From, MapPoint Goal)[] pairs)
+    private RouteMap(int side, byte[] costs, (MapPoint From, MapPoint Goal)[] pairs, Woods? woods = null)
     {
         Tiles = side;
         Costs = costs;
         Routes = pairs;
+        Standing = woods;
+    }
+
+    /// <summary>
+    /// What stands on a wooded map (m5b, <see cref="Wooded"/>): its ground, each tile's mask and the placed objects;
+    /// null on a bare one.
+    /// </summary>
+    public Woods? Standing { get; }
+
+    /// <summary>What stands on a wooded map.</summary>
+    internal sealed record Woods(MapGround Ground, ulong[] Masks, MapObject[] Objects);
+
+    // Messy's tree and boulder as its editor tool wrote them (Messy/Data/Generated/footprints.yaml, decision 441):
+    // copied here so the benchmark runs without Messy's data (decision 452). A trunk 0.42 tiles across, a boulder 0.5.
+    private static readonly Shapes Tree = new([
+        [
+            [
+                (112, -75),
+                (144, -35),
+                (171, 6),
+                (191, 46),
+                (204, 85),
+                (210, 121),
+                (207, 152),
+                (196, 177),
+                (177, 196),
+                (152, 207),
+                (121, 210),
+                (85, 204),
+                (46, 191),
+                (6, 171),
+                (-35, 144),
+                (-75, 112),
+                (-112, 75),
+                (-144, 35),
+                (-171, -6),
+                (-191, -46),
+                (-204, -85),
+                (-210, -121),
+                (-207, -152),
+                (-196, -177),
+                (-177, -196),
+                (-152, -207),
+                (-121, -210),
+                (-85, -204),
+                (-46, -191),
+                (-6, -171),
+                (35, -144),
+                (75, -112),
+            ],
+        ],
+    ]);
+
+    private static readonly Shapes Boulder = new([
+        [
+            [
+                (70, 241),
+                (49, 250),
+                (23, 253),
+                (-7, 248),
+                (-39, 238),
+                (-73, 221),
+                (-108, 198),
+                (-141, 171),
+                (-171, 141),
+                (-198, 108),
+                (-221, 73),
+                (-238, 39),
+                (-248, 7),
+                (-253, -23),
+                (-250, -49),
+                (-241, -70),
+                (-70, -241),
+                (-49, -250),
+                (-23, -253),
+                (7, -248),
+                (39, -238),
+                (73, -221),
+                (108, -198),
+                (141, -171),
+                (171, -141),
+                (198, -108),
+                (221, -73),
+                (238, -39),
+                (248, -7),
+                (253, 23),
+                (250, 49),
+                (241, 70),
+            ],
+        ],
+    ]);
+
+    /// <summary>
+    /// The map of <paramref name="seed"/> with Messy's trees and boulders on it (m5b, #132), as its throwaway
+    /// generator places them (decisions 437 and 444): on each tile something crosses, a tree on 5 in a hundred and a
+    /// boulder on 1, each at a point drawn to the milli-tile in its tile, its mask made from its shape there at five
+    /// sub-tiles a side; and its own 300 pairs, as <see cref="Of(int)"/>'s, both ends on tiles no footprint touches so
+    /// JPSW, which blocks such a tile whole (decision 433), answers them too.
+    /// </summary>
+    public static RouteMap Wooded(int seed)
+    {
+        const int SubTiles = 5;
+        var bare = Of(seed, Side, routes: false);
+        var random = new Random(seed + 1); // a tool's draw, as above
+        var ground = new MapGround(SubTiles, [Tree, Boulder]);
+        var masks = new ulong[bare.Costs.Length];
+        var objects = new List<MapObject>();
+        for (var tile = 0; tile < bare.Costs.Length; tile++)
+        {
+            if (bare.Costs[tile] == 0)
+                continue;
+            var roll = random.Next(100);
+            if (roll >= 6)
+                continue;
+            var kind = roll < 5 ? 0 : 1;
+            var at = new MapPoint(
+                ((tile % Side) * Map.PerTile) + random.Next(Map.PerTile),
+                ((tile / Side) * Map.PerTile) + random.Next(Map.PerTile)
+            );
+            objects.Add(new MapObject(at, kind));
+            var footprint = Footprints.Of(SubTiles, ground.Kinds[kind], (at.X, at.Y));
+            if (footprint is null)
+                continue;
+            for (var y = 0; y < footprint.Masks.Height; y++)
+            {
+                for (var x = 0; x < footprint.Masks.Width; x++)
+                {
+                    int tx = footprint.From.X + x,
+                        ty = footprint.From.Y + y;
+                    if (tx >= 0 && ty >= 0 && tx < Side && ty < Side)
+                        masks[(ty * Side) + tx] |= footprint.Masks[x, y];
+                }
+            }
+        }
+        var woods = new Woods(ground, masks, [.. objects]);
+        var wooded = new RouteMap(Side, bare.Costs, [], woods);
+        return new RouteMap(Side, bare.Costs, wooded.Near(seed, Pairs, Side, Apart), woods);
     }
 
     /// <summary>Tiles a side: <see cref="Side"/> unless another was asked.</summary>
@@ -91,7 +229,7 @@ internal sealed class RouteMap
     /// A map of <see cref="Side"/> tiles a side whose tiles are each drawn alone from <paramref name="seed"/>, as
     /// Messy's throwaway generator draws its own (decision 412): grass, costing 1, on 60 in a hundred, dirt, 2, on
     /// 25, and on the other 15, water or rock, which nothing crosses. Its pieces are a few tiles wide. No pairs: its
-    /// short ones are <see cref="Near"/>'s.
+    /// short ones are <see cref="Near(int, int, int)"/>'s.
     /// </summary>
     public static RouteMap Scattered(int seed)
     {
@@ -114,10 +252,13 @@ internal sealed class RouteMap
     /// apart each way and on two tiles, drawn from <paramref name="seed"/>: a route's start, then its goal among the
     /// tiles round it.
     /// </summary>
-    public (MapPoint From, MapPoint Goal)[] Near(int seed, int count, int under)
+    public (MapPoint From, MapPoint Goal)[] Near(int seed, int count, int under) => Near(seed, count, under, 1);
+
+    // As above, at least `least` tiles apart the furthest way; on a wooded map, both ends on tiles no footprint touches.
+    private (MapPoint From, MapPoint Goal)[] Near(int seed, int count, int under, int least)
     {
         var random = new Random(seed); // a tool's draw, as above
-        using var grid = new GridMap(Tiles, Tiles, 1, Costs);
+        using var grid = RoutesReport.Made(Search.Jpsw, this, searches: 1); // a masked tile blocked whole
         var pairs = new (MapPoint, MapPoint)[count];
         for (var made = 0; made < pairs.Length; )
         {
@@ -127,8 +268,10 @@ internal sealed class RouteMap
             if (across < 0 || down < 0 || across >= Tiles || down >= Tiles)
                 continue;
             var goal = (down * Tiles) + across;
+            var far = Math.Max(Math.Abs((from % Tiles) - across), Math.Abs((from / Tiles) - down));
             if (
                 goal == from
+                || far < least
                 || Costs[from] == 0
                 || Costs[goal] == 0
                 || !grid.Reaches(0, Centre(from, Tiles), Centre(goal, Tiles))
@@ -274,8 +417,9 @@ public class RoutesBenchmarks
 
 /// <summary>
 /// The comparison decision 433 keeps JPSW for, as a table's row: <c>dotnet run -c Release --project
-/// Loum/Tools/Loum.Benchmarks -- routes mosaic</c>, then <c>-- routes jpsw</c>, each in its own process so its
-/// memory is its own, under <c>systemd-run --user --scope -q -p MemoryMax=...</c>. For the search on
+/// Loum/Tools/Loum.Benchmarks -- routes mosaic</c>, then <c>-- routes jpsw</c>, and each again with <c>woods</c> after
+/// it (m5b: the same map with Messy's trees and boulders, <see cref="RouteMap.Wooded"/>), each in its own process so
+/// its memory is its own, under <c>systemd-run --user --scope -q -p MemoryMax=...</c>. For the search on
 /// <see cref="RouteMap"/>: what building its tables takes; each of the 300 routes' own time, the best of 5 runs,
 /// at the median and the 95th percentile, for the whole route, for a walker's first answer, and for a walker
 /// asking its way on from turn to turn until it arrives, with how many asks that is; what the routes cost over the
@@ -283,21 +427,39 @@ public class RoutesBenchmarks
 /// the process's resident memory (Linux): a map made for one search, and one made for five, a state being a
 /// quarter of what the second holds more. Then decision 436's short routes, 300 pairs under 64 tiles apart on that
 /// map and 300 on one drawn tile by tile (<see cref="RouteMap.Scattered"/>): the whole route's and the walk's times,
-/// and what each costs over the cheapest, the walk priced stretch by stretch as the walker goes.
+/// and what each costs over the cheapest, the walk priced stretch by stretch as the walker goes (on a bare map only:
+/// "—" on a wooded one, whose stretches between sub-tiles' centres the tiles' prices don't price).
 /// </summary>
 internal static class RoutesReport
 {
     private const int Runs = 5;
 
-    /// <summary>A map of <paramref name="routes"/> under <paramref name="search"/>, made for <paramref name="searches"/> of them at once.</summary>
-    public static Map Made(Search search, RouteMap routes, int searches) =>
-        search == Search.Mosaic
-            ? new Mosaic(routes.Tiles, routes.Tiles, 1, routes.Costs, searches)
-            : new GridMap(routes.Tiles, routes.Tiles, 1, routes.Costs, searches);
-
-    public static int Run(Search search, TextWriter output)
+    /// <summary>
+    /// A map of <paramref name="routes"/> under <paramref name="search"/>, made for <paramref name="searches"/> of
+    /// them at once, with what stands on it when it's wooded.
+    /// </summary>
+    public static Map Made(Search search, RouteMap routes, int searches)
     {
-        var routes = RouteMap.Of(20261112);
+        var tiles = routes.Tiles;
+        if (routes.Standing is not { } woods)
+        {
+            return search == Search.Mosaic
+                ? new Mosaic(tiles, tiles, 1, routes.Costs, searches)
+                : new GridMap(tiles, tiles, 1, routes.Costs, searches);
+        }
+        return search == Search.Mosaic
+            ? new Mosaic(tiles, tiles, 1, routes.Costs, searches, woods.Ground, woods.Masks, woods.Objects)
+            : new GridMap(tiles, tiles, 1, routes.Costs, searches, woods.Ground, woods.Masks);
+    }
+
+    /// <summary>
+    /// The report, as a table's rows: on the bare map, or with <paramref name="wooded"/> on the same map with Messy's
+    /// trees and boulders (<see cref="RouteMap.Wooded"/>), where the costs are over JPSW's, which blocks a tile under a
+    /// footprint whole and so is no longer the cheapest.
+    /// </summary>
+    public static int Run(Search search, TextWriter output, bool wooded = false)
+    {
+        var routes = wooded ? RouteMap.Wooded(20261112) : RouteMap.Of(20261112);
         var before = Resident();
         var clock = Stopwatch.StartNew();
         using var map = Made(search, routes, searches: 1);
@@ -316,9 +478,19 @@ internal static class RoutesReport
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"| {search} | {build:F0} | {all.Whole(50):F0} | {all.Whole(95):F0} | {all.First(50):F0} | {all.First(95):F0} | {all.Walked(50):F0} | {all.Walked(95):F0} | {all.Asks:F1} | {all.Over:F2} | {all.Worst:F2} | {(one - state) / 1024.0:F1} | {state:F0} |"
+                $"| {search}{(wooded ? ", wooded" : "")} | {build:F0} | {all.Whole(50):F0} | {all.Whole(95):F0} | {all.First(50):F0} | {all.First(95):F0} | {all.Walked(50):F0} | {all.Walked(95):F0} | {all.Asks:F1} | {all.Over:F2} | {all.Worst:F2} | {(one - state) / 1024.0:F1} | {state:F0} |"
             )
         );
+        if (wooded)
+        {
+            output.WriteLine();
+            output.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{routes.Standing!.Objects.Length} trees and boulders, {routes.Standing.Masks.AsValueEnumerable().Count(static mask => mask != 0)} tiles under a footprint; costs over JPSW's, which blocks those whole." // !: wooded
+                )
+            );
+        }
         // Decision 436's short routes: 300 pairs under 64 tiles apart, on this map and on one drawn tile by tile.
         output.WriteLine();
         output.WriteLine(
@@ -340,10 +512,14 @@ internal static class RoutesReport
         output.WriteLine(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"| {name} | {search} | {near.Whole(50):F1} | {near.Whole(95):F1} | {near.Walked(50):F1} | {near.Walked(95):F1} | {near.Asks:F1} | {near.Over:F2} | {near.Worst:F2} | {near.WalkedOver:F2} | {near.WalkedWorst:F2} |"
+                $"| {name} | {search} | {near.Whole(50):F1} | {near.Whole(95):F1} | {near.Walked(50):F1} | {near.Walked(95):F1} | {near.Asks:F1} | {near.Over:F2} | {near.Worst:F2} | {Cell(near.WalkedOver)} | {Cell(near.WalkedWorst)} |"
             )
         );
     }
+
+    // A percentage's cell: "—" where it isn't measured.
+    private static string Cell(double percent) =>
+        double.IsNaN(percent) ? "—" : percent.ToString("F2", CultureInfo.InvariantCulture);
 
     // What a set of pairs measured on a map: each pair's own times, sorted, and the costs over the cheapest.
     private sealed class Measured
@@ -397,6 +573,16 @@ internal static class RoutesReport
                         at = turns[map.WayOn(0, at, goal, turns) - 1];
                 });
                 asks += asked;
+                _ = cheapest.Route(0, from, goal, points, out var least);
+                var dearer = 100.0 * (cost - least) / least;
+                over += dearer;
+                worst = Math.Max(worst, dearer);
+                if (routes.Standing is not null)
+                {
+                    // Turns at sub-tiles' centres, oblique steps among them: `Walk` prices tiles' alone.
+                    (walkedOver, walkedWorst) = (double.NaN, double.NaN);
+                    continue;
+                }
                 // The walk again, untimed, each straight stretch priced.
                 long walked = 0;
                 for (var at = from; at != goal; )
@@ -408,10 +594,6 @@ internal static class RoutesReport
                         at = turns[i];
                     }
                 }
-                _ = cheapest.Route(0, from, goal, points, out var least);
-                var dearer = 100.0 * (cost - least) / least;
-                over += dearer;
-                worst = Math.Max(worst, dearer);
                 var walkedDearer = 100.0 * (walked - least) / least;
                 walkedOver += walkedDearer;
                 walkedWorst = Math.Max(walkedWorst, walkedDearer);

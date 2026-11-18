@@ -19,7 +19,7 @@ namespace Loum.Core;
 /// flight is therefore the asking system's to keep, in a component (the unit, where from, where to and the tick
 /// it's due), and a save holds it there: after a load the system asks again, or doesn't, and gets the same answers
 /// on the same ticks. An answer carries <see cref="MostTurns"/> turns at most, what a game pulls its route straight
-/// across (decision 420's note). Across an <see cref="Edit"/> it holds too: an edit drops what was asked of the map
+/// across (decision 420's note). Across an <see cref="Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> it holds too: an edit drops what was asked of the map
 /// before it and not yet delivered, and asks each again on the map as edited, due on the same tick (decision 450), so
 /// a load between the two, asking again of the map it has, the edited one, gives the same answers.
 /// </para>
@@ -43,7 +43,7 @@ namespace Loum.Core;
 /// nothing to search sleeps.
 /// </para>
 /// <para>
-/// A map changes through <see cref="Edit"/> alone (decision 432), which takes its turn among the searches: no search
+/// A map changes through <see cref="Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> alone (decision 432), which takes its turn among the searches: no search
 /// begins while it waits, and those a worker began end first. Then every request of the map not yet delivered is
 /// asked again, of the map as edited, due on the tick it was (decision 450): what's due after an edit is the edited
 /// map's answer, whenever it was asked, and an answer is still a pure function of the map as it is when it's due. In
@@ -256,16 +256,38 @@ public sealed partial class PathSearches : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    public void Edit(Map map, int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    public void Edit(Map map, int left, int top, int width, int height, ReadOnlySpan<byte> costs) =>
+        Edit(map, left, top, width, height, costs, [], []);
+
+    /// <summary>
+    /// <see cref="Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> with what stands on the rectangle (m5b, decision
+    /// 457): <paramref name="masks"/>, its tiles' masks row by row, or none for none masked, and
+    /// <paramref name="objects"/>, the map objects standing in it, by their points, which replace those there. The
+    /// rectangle covers every tile whose mask changes.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="map"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or the masks aren't none or one a tile with no bit past the sub-tiles squared, or an object stands outside the rectangle or is of no kind of the map's ground.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Edit(
+        Map map,
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    )
     {
         using var editing = Editing(map);
-        editing.Edit(left, top, width, height, costs);
+        editing.Edit(left, top, width, height, costs, masks, objects);
     }
 
     /// <summary>
     /// Begins an edit of <paramref name="map"/> in several bands (decisions 432 and 450), what one large rectangle is
     /// handed over in: no search begins from now until the scope is disposed, and what a worker began is waited for,
-    /// so none sees the map half edited; each <see cref="MapEditing.Edit"/> is a band, as <see cref="Edit"/> is; once
+    /// so none sees the map half edited; each <see cref="MapEditing.Edit(int, int, int, int, ReadOnlySpan{byte})"/> is a band, as <see cref="Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> is; once
     /// disposed, every request of the map asked and not yet delivered is asked again of the map as edited, once,
     /// whatever the bands. Nothing is asked or delivered meanwhile. On the sim's thread.
     /// </summary>
@@ -283,15 +305,25 @@ public sealed partial class PathSearches : IDisposable
         return new MapEditing(this, map, ++_editNumber);
     }
 
-    /// <summary>A band of the edit <paramref name="number"/> of <paramref name="map"/>, under way (<see cref="MapEditing.Edit"/>).</summary>
+    /// <summary>A band of the edit <paramref name="number"/> of <paramref name="map"/>, under way (<see cref="MapEditing.Edit(int, int, int, int, ReadOnlySpan{byte})"/>).</summary>
     /// <exception cref="InvalidOperationException">That edit has ended.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    internal void EditBand(Map map, long number, int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    internal void EditBand(
+        Map map,
+        long number,
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    )
     {
         ObjectDisposedException.ThrowIf(_stopping, this);
         if (number != _editNumber || !ReferenceEquals(_editing, map))
             throw new InvalidOperationException("This edit of the map has ended: begin another.");
-        map.Edit(left, top, width, height, costs);
+        map.Edit(left, top, width, height, costs, masks, objects);
         Edits++;
 #if LOUM_NAMES
         Edited(map);
@@ -707,16 +739,37 @@ public readonly ref struct MapEditing
         _number = number;
     }
 
-    /// <summary>A band of the edit, as <see cref="PathSearches.Edit"/> takes it.</summary>
+    /// <summary>A band of the edit, as <see cref="PathSearches.Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> takes it.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle isn't whole on the map, or the costs aren't one a tile of it and kind.</exception>
     /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
     /// <exception cref="InvalidOperationException">The edit has ended, or this is no edit's, a <c>default</c>.</exception>
     /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
-    public void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    public void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs) =>
+        Edit(left, top, width, height, costs, [], []);
+
+    /// <summary>
+    /// A band of the edit, as <see cref="Edit(int, int, int, int, ReadOnlySpan{byte})"/>, with what stands on it (m5b,
+    /// decision 457): <paramref name="masks"/>, the band's tiles' masks row by row, or none for none masked, and
+    /// <paramref name="objects"/>, the map objects standing in it, by their points, which replace those there. The
+    /// band covers every tile whose mask changes.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or the masks aren't none or one a tile with no bit past the sub-tiles squared, or an object stands outside the band or is of no kind of the map's ground.</exception>
+    /// <exception cref="InsufficientMemoryException">The memory can't be had: the map then answers no route.</exception>
+    /// <exception cref="InvalidOperationException">The edit has ended, or this is no edit's, a <c>default</c>.</exception>
+    /// <exception cref="ObjectDisposedException">The sim is disposed.</exception>
+    public void Edit(
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    )
     {
         if (_searches is null)
             throw new InvalidOperationException("No edit: begin one with PathSearches.Editing.");
-        _searches.EditBand(_map, _number, left, top, width, height, costs);
+        _searches.EditBand(_map, _number, left, top, width, height, costs, masks, objects);
     }
 
     /// <summary>Ends the edit: what was asked of the map is asked again of it as edited. Once; a copy ended does nothing.</summary>

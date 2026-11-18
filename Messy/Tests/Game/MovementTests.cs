@@ -1846,12 +1846,15 @@ public sealed class MovementTests
         sim.Send(0, new MoveUnit(unit, goal));
 
         var waypoints = new List<(int X, int Y)>();
+        var exact = new List<Position>(); // each waypoint's point: a tile's centre, or a sub-tile's under the Mosaic
         var ticks = 0;
         while (look.Units()[0].At != goal && ticks < 5_000)
         {
             sim.Step();
             ticks++;
             var next = look.Units()[0].Walk.Next;
+            if (exact.Count == 0 || exact[^1] != next)
+                exact.Add(next);
             if (waypoints.Count == 0 || waypoints[^1] != (next.X / 1000, next.Y / 1000))
                 waypoints.Add((next.X / 1000, next.Y / 1000));
         }
@@ -1862,9 +1865,8 @@ public sealed class MovementTests
         // costs it a tick, each asked before the unit is there.
         var effort = 0L;
         var at = origin;
-        foreach (var (x, y) in expectedWaypoints)
+        foreach (var next in exact[1..])
         {
-            var next = (x, y) == (goal.X / 1000, goal.Y / 1000) ? goal : MessyMap.Centre(x, y);
             effort += Line(map, at, next);
             at = next;
         }
@@ -1904,27 +1906,28 @@ public sealed class MovementTests
     ];
 
     // The same unit's under the Mosaic (decisions 434 and 447): the whole map lies in the box round the goal, so its
-    // route is the box's, the cheapest as JPSW's is, but for one turn of two as cheap, pulled as it goes.
-    private const int MosaicTicks = 420;
+    // route is the box's, pulled as it goes. Since m5b the trees and boulders close only the sub-tiles they block
+    // (decision 460), so it threads between them where JPSW goes round their tiles: 43 ticks sooner.
+    private const int MosaicTicks = 376;
 
     private static readonly (int X, int Y)[] MosaicWaypoints =
     [
         (31, 31),
         (31, 30),
-        (29, 27),
-        (28, 24),
-        (28, 19),
-        (27, 18),
-        (22, 17),
-        (21, 15),
-        (19, 15),
-        (19, 16),
-        (17, 16),
-        (10, 11),
+        (29, 28),
+        (26, 28),
+        (24, 24),
+        (21, 24),
+        (20, 23),
+        (19, 21),
+        (15, 18),
+        (15, 16),
+        (12, 11),
+        (12, 10),
         (10, 10),
-        (7, 10),
-        (6, 9),
-        (5, 9),
+        (9, 9),
+        (8, 7),
+        (6, 7),
         (4, 5),
     ];
 

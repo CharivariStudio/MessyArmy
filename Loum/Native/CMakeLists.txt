@@ -3,8 +3,8 @@ project(LoumNative LANGUAGES C CXX ASM)   # ASM: zstd's Huffman decoder on x86-6
 
 # loum_native: Flecs (extern/flecs, pinned submodule, C), Blosc2, zstd and lz4 for a save's columns
 # (extern/, pinned submodules, C, decision 385), our layer (include/ is the only entry point: a C
-# ABI over C++20 sources) and the C++ kernels (src/kernels: the path search, decision 420). See "The
-# native library" in Docs/Architecture.md.
+# ABI over C++20 sources) and the C++ kernels (src/kernels: JPSW, decision 420; src/mosaic: the Mosaic,
+# decisions 426 to 434 and 452). See "The native library" in Docs/Architecture.md.
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -29,9 +29,17 @@ add_library(loum_sources OBJECT
   src/profile.cpp
   src/save.cpp
   src/kernels/jpsw.cpp
-  src/kernels/path.cpp
-  src/kernels/mosaic.cpp
-  src/kernels/mosaics.cpp)
+  src/kernels/path.cpp)
+
+# Decision 452: the path-finding kernel, the Mosaic, in a folder of its own, kept ready to be extracted as a
+# library: it reaches the standard library, its C ABI headers (include/) and status.hpp, and nothing else of
+# Loum's. Its target is given those alone, status.hpp copied into a folder of the build where it's the only
+# header, so an include of anything else of src/ fails to compile here rather than in a review.
+configure_file(src/status.hpp ${CMAKE_CURRENT_BINARY_DIR}/mosaic_shared/status.hpp COPYONLY)
+add_library(loum_mosaic OBJECT
+  src/mosaic/layout.cpp
+  src/mosaic/mosaic.cpp
+  src/mosaic/mosaics.cpp)
 
 # The native tests (CppRules T3, decision 128): what C# can't reach, such as the forms of operator
 # new our code never calls. Their own sources get the same strictness as ours; the executable
@@ -44,8 +52,12 @@ add_library(loum_test_sources OBJECT
   tests/save_tests.cpp
   tests/ecs_tests.cpp
   tests/path_tests.cpp
-  tests/mosaic_tests.cpp
+  src/mosaic/tests/mosaic_tests.cpp
+  src/mosaic/tests/leaves_tests.cpp
   tests/profile_tests.cpp)
+
+# Every target of our own code, which gets our warnings, clang-tidy and each preset's instrumentation.
+set(LOUM_OWN loum_sources loum_mosaic loum_test_sources)
 
 set(BLOSC2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/c-blosc2)
 set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/extern/zstd)
@@ -56,6 +68,9 @@ foreach(target loum_sources loum_test_sources)
   # No warnings from Flecs', Blosc2's or XXH64's headers.
   target_include_directories(${target} SYSTEM PRIVATE ${FLECS_DIR} ${BLOSC2_DIR}/include ${ZSTD_DIR}/lib/common)
   target_compile_definitions(${target} PRIVATE XXH_NAMESPACE=ZSTD_)   # zstd's XXH64, as it's built below
+endforeach()
+target_include_directories(loum_mosaic PRIVATE include ${CMAKE_CURRENT_BINARY_DIR}/mosaic_shared)
+foreach(target ${LOUM_OWN})
   target_compile_definitions(${target} PRIVATE LOUM_BUILDING)   # the tests link our code in: nothing is imported
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /WX /permissive-)
@@ -64,6 +79,8 @@ foreach(target loum_sources loum_test_sources)
                                              -Wshadow -Wnon-virtual-dtor -Wold-style-cast -Werror)
   endif()
 endforeach()
+# The Mosaic's tests sit beside it (decision 452) and share the tests' check.hpp.
+target_include_directories(loum_test_sources PRIVATE tests)
 # The tests also reach each library's own allocators, to see them counted.
 target_include_directories(loum_test_sources SYSTEM PRIVATE ${ZSTD_DIR}/lib ${LZ4_DIR}/lib)
 
@@ -78,7 +95,7 @@ if(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR AND WIN32)
 elseif(LOUM_CLANG_TIDY AND LOUM_LLVM_DIR)
   find_program(LOUM_CLANG_TIDY_EXE clang-tidy PATHS ${LOUM_LLVM_DIR}/bin NO_DEFAULT_PATH)
   if(LOUM_CLANG_TIDY_EXE)
-    set_target_properties(loum_sources loum_test_sources PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")
+    set_target_properties(${LOUM_OWN} PROPERTIES CXX_CLANG_TIDY "${LOUM_CLANG_TIDY_EXE}")
   else()
     message(WARNING "The pinned toolchain has no clang-tidy: our sources aren't checked here (CI checks them).")
   endif()
@@ -166,7 +183,7 @@ endforeach()
 # file), and, below, no symbol but the exports.
 option(LOUM_SHIPPED "Build the library a release ships: Flecs' core, OS layer and reflection, stripped" OFF)
 if(LOUM_SHIPPED)
-  foreach(target loum_sources loum_test_sources flecs_objects)
+  foreach(target ${LOUM_OWN} flecs_objects)
     target_compile_definitions(${target} PRIVATE FLECS_CUSTOM_BUILD FLECS_OS_API_IMPL FLECS_META)
     if(NOT MSVC)
       target_compile_options(${target} PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/=)
@@ -202,22 +219,22 @@ if(LOUM_PROFILE)
     target_compile_definitions(tracy_objects PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00)
     target_compile_options(tracy_objects PRIVATE -w)
   endif()
-  foreach(target loum_sources loum_test_sources)
+  foreach(target ${LOUM_OWN})
     target_compile_definitions(${target} PRIVATE ${LOUM_TRACY_DEFINITIONS})
     target_include_directories(${target} SYSTEM PRIVATE ${TRACY_DIR}/public)   # no warnings from Tracy's header
   endforeach()
-  foreach(target loum_sources loum_test_sources flecs_objects)
+  foreach(target ${LOUM_OWN} flecs_objects)
     target_compile_definitions(${target} PRIVATE FLECS_PERF_TRACE)
   endforeach()
 endif()
 
-add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:flecs_objects>)
+add_library(loum_native SHARED $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:flecs_objects>)
 set_target_properties(loum_native PROPERTIES PREFIX "")   # loum_native.dll with every compiler
 
 # Built with the library on every build, on purpose: a test that no longer compiles fails the
 # build at once, as the library's own code would.
 add_executable(loum_native_tests
-  $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
+  $<TARGET_OBJECTS:loum_sources> $<TARGET_OBJECTS:loum_mosaic> $<TARGET_OBJECTS:loum_test_sources> $<TARGET_OBJECTS:flecs_objects>)
 target_link_libraries(loum_native PRIVATE blosc2_static)
 target_link_libraries(loum_native_tests PRIVATE blosc2_static)
 if(LOUM_PROFILE)
@@ -232,7 +249,7 @@ if(LOUM_PROFILE)
   # Decision 369's debug info, for Tracy to resolve call stacks and show source lines: on Windows it
   # asks DbgHelp, which reads a PDB and no DWARF.
   if(MINGW)
-    foreach(target loum_sources loum_test_sources flecs_objects tracy_objects ${LOUM_THIRD_PARTY})
+    foreach(target ${LOUM_OWN} flecs_objects tracy_objects ${LOUM_THIRD_PARTY})
       target_compile_options(${target} PRIVATE -gcodeview)
     endforeach()
     target_link_options(loum_native PRIVATE -Wl,--pdb=)
@@ -240,7 +257,7 @@ if(LOUM_PROFILE)
 endif()
 
 # Determinism: no contraction into FMA, no fast math (see "Determinism"), for what we link and for us.
-foreach(target loum_sources loum_test_sources flecs_objects ${LOUM_THIRD_PARTY})
+foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY})
   if(MSVC)
     target_compile_options(${target} PRIVATE /fp:precise /utf-8)
   else()
@@ -280,7 +297,7 @@ endif()
 # now; what it saves and costs is measured there, and a line in CMakePresets.json turns it on.
 option(LOUM_GC_SECTIONS "Keep only what the library's exports reach, at link time" OFF)
 if(LOUM_GC_SECTIONS AND NOT MSVC)
-  foreach(target loum_sources flecs_objects ${LOUM_THIRD_PARTY})
+  foreach(target loum_sources loum_mosaic flecs_objects ${LOUM_THIRD_PARTY})
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections)
   endforeach()
   if(APPLE)
@@ -298,7 +315,9 @@ if(LOUM_COVERAGE)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "LOUM_COVERAGE needs Clang")
   endif()
-  target_compile_options(loum_sources PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+  foreach(target loum_sources loum_mosaic)
+    target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+  endforeach()
   target_link_options(loum_native PRIVATE -fprofile-instr-generate)
   target_link_options(loum_native_tests PRIVATE -fprofile-instr-generate)   # the tests' own code isn't measured
 endif()
@@ -321,7 +340,7 @@ if(LOUM_SANITIZE)
   if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "LOUM_SANITIZE needs Clang on Linux")
   endif()
-  foreach(target loum_sources loum_test_sources flecs_objects ${LOUM_THIRD_PARTY})
+  foreach(target ${LOUM_OWN} flecs_objects ${LOUM_THIRD_PARTY})
     target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=all
                                              -fno-omit-frame-pointer)
   endforeach()

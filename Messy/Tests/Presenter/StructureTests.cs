@@ -3,6 +3,7 @@ using Messy.Content;
 using Messy.Game;
 #if LOUM_NAMES
 using Loum.Core;
+using Loum.Values;
 using Messy.Tests.Game;
 #endif
 
@@ -92,8 +93,24 @@ public sealed class StructureTests
         return (unit, goal);
     }
 
-    private static int PieceAt(MapStructure structure, (int X, int Y) point) =>
-        structure.Piece(point.X / MessyMap.TileSize, point.Y / MessyMap.TileSize);
+    private static int PieceAt(MapStructure structure, (int X, int Y) point) => structure.PieceAt(point.X, point.Y);
+
+    // All grass, 64 tiles a side, with one object at tile (40, 20)'s centre whose one shape is a square of `outer`
+    // milli-tiles each way from its point, a hole of `hole` each way in it when it's more than 0.
+    private static MessyMap Squared(int outer, int hole)
+    {
+        static (int X, int Y)[] Square(int half) => [(-half, -half), (half, -half), (half, half), (-half, half)];
+        var rings = hole > 0 ? new[] { Square(outer), Square(hole) } : [Square(outer)];
+        var objects = new MessyObjects(5, [("square", new Shapes([rings]))]);
+        var bare = MovementTests.Grid(64);
+        return new MessyMap(
+            bare.Terrains,
+            bare.Size,
+            bare.Tiles.ToArray(),
+            objects,
+            [new PlacedObject(MessyMap.Centre(40, 20), 0)]
+        );
+    }
 
     [Fact]
     public void The_word_mosaic_picks_the_Mosaic_and_the_word_jpsw_JPSW()
@@ -305,6 +322,57 @@ public sealed class StructureTests
         Assert.False(chain.Reached[walled]);
         Assert.NotEqual(own, structure.Piece(0, 0));
         Assert.True(chain.Reached[structure.Piece(0, 0)]); // the dirt outside the ring, another piece it walks to
+    }
+
+    [Fact]
+    public void On_a_tile_a_footprint_cuts_the_structure_has_each_sub_tile_s_piece_and_cost()
+    {
+        // A square of 500 on tile (40, 20)'s centre blocks its middle three by three sub-tiles; its ring of sixteen is
+        // crossed, of the grass's one piece.
+        var (session, _) = New(Squared(250, 0));
+        using var _ = session;
+
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+
+        var grass = structure.Piece(0, 0);
+        Assert.Equal(5, structure.SubTiles);
+        Assert.Equal((25, 1, 0), (structure.Leaves(40, 20), structure.Leaves(39, 20), structure.Leaves(64, 0)));
+        Assert.Equal(1, structure.PieceCount);
+        Assert.Equal((grass, 1), (structure.LeafPiece(40, 20, 0), structure.LeafCost(40, 20, 0)));
+        Assert.Equal((-1, 0), (structure.LeafPiece(40, 20, 12), structure.LeafCost(40, 20, 12))); // blocked
+        Assert.Equal((-1, 0), (structure.LeafPiece(40, 20, 25), structure.LeafCost(40, 20, -1))); // no such leaf
+        Assert.Equal((grass, 1), (structure.LeafPiece(39, 20, 0), structure.LeafCost(39, 20, 0))); // a whole tile's
+        Assert.Equal((-1, 0), (structure.LeafPiece(39, 20, 1), structure.LeafCost(64, 0, 0)));
+        Assert.Equal(grass, structure.Piece(40, 20)); // its first crossed sub-tile's
+        Assert.Equal(grass, structure.PieceAt(40_100, 20_100));
+        Assert.Equal(-1, structure.PieceAt(40_500, 20_500));
+        Assert.Equal(grass, structure.PieceAt(39_500, 20_500));
+        Assert.Equal(-1, structure.PieceAt(-1, 0));
+        Assert.Equal(-1, structure.PieceAt(64_000, 0));
+    }
+
+    [Fact]
+    public void A_piece_of_sub_tiles_alone_is_the_structure_s_and_a_units_chain_says_whether_it_reaches_it()
+    {
+        // A square ring round tile (40, 20)'s centre sub-tile blocks the eight round it: that one is a piece of its
+        // own, no route leading to it, no tile's first crossed leaf (the tile's is its corner's, the grass's).
+        var (session, look) = New(Squared(350, 100));
+        using var _ = session;
+        var structure = session.Structure(Walk)!; // !: the sim has a map and walkers
+        var (unit, _, _) = look.Units()[0];
+        var chain = new MapChain();
+
+        Assert.True(session.Chain(unit, structure, chain));
+
+        var (grass, enclosed) = (structure.Piece(0, 0), structure.LeafPiece(40, 20, 12));
+        Assert.Equal(2, structure.PieceCount);
+        Assert.True(enclosed >= 0 && enclosed != grass, $"pieces {grass} and {enclosed}");
+        Assert.Equal(grass, structure.Piece(40, 20));
+        Assert.Equal(-1, structure.LeafPiece(40, 20, 6));
+        Assert.Equal(enclosed, structure.PieceAt(40_500, 20_500));
+        Assert.Equal(2, chain.Reached.Count);
+        Assert.True(chain.Reached[grass]);
+        Assert.False(chain.Reached[enclosed]);
     }
 
     [Fact]

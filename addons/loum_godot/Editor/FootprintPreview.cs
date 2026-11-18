@@ -98,7 +98,7 @@ internal sealed partial class FootprintPreview : Node2D
             if (shapes.Length > 0)
             {
                 blocked = Footprints.Of(subTiles, new Shapes(shapes), Footprints.TileCentre);
-                if (blocked is null)
+                if (blocked is null || blocked.Masks.Empty) // one that cuts a tile by its centre alone blocks nothing
                 {
                     warnings.Add(
                         $"Its colliders cover no sub-tile's centre at {subTiles} sub-tiles a tile, so saving the scene writes no footprint: draw what it blocks."

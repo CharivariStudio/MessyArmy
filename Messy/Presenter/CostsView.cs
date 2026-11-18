@@ -11,9 +11,10 @@ namespace Messy.Presenter;
 
 /// <summary>
 /// The terrain costs' debug overlay (#111), dev builds only: F2 shows over the map what crossing each tile costs a
-/// walker, its diamond darker the dearer (#116), its number written on it, and hatches the tiles a walker can't cross,
-/// and over them, darker, each sub-tile a footprint blocks (decision 437), its tile crossed by nothing until m5b; F2
-/// again hides it. The costs are the map's, drawn again when an edit changed its tiles (decision 432). Nothing here
+/// walker, its diamond darker the dearer (#116), its number written on it, hatches the tiles a walker can't cross, and
+/// over every tile, darker, each sub-tile a footprint blocks (decision 437): its tile crossed by nothing under JPSW
+/// (decision 433), at its open sub-tiles under the Mosaic (m5b, decision 460), its cost then written on it; F2 again
+/// hides it. The costs are the map's, drawn again when an edit changed its tiles (decision 432). Nothing here
 /// reaches the sim.
 /// </summary>
 public sealed partial class CostsView : Node2D
@@ -93,6 +94,7 @@ public sealed partial class CostsView : Node2D
                     Diamond(x, y),
                     new Color(0, 0, 0, 0.15f + (0.55f * (cost - 1) / Math.Max(1, dearest - 1)))
                 );
+                Masked(x, y, map.SubTiles, map.Mask(x, y)); // a cut tile crossed at its open sub-tiles
                 var text = cost.ToString(CultureInfo.InvariantCulture);
                 var centre = _projection.TileCentre(x, y).ToVector2();
                 var baseline = centre + new Vector2(-width / 2f, fontSize * 0.35f);

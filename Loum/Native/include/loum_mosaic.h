@@ -11,19 +11,30 @@
  * reaches, to what a mosaic made anew from the edited costs holds, to the bit (decision 430).
  *
  * Positions cross in milli-tiles, LOUM_MOSAIC_MILLI a tile, two int32: the point (x, y) is on the tile
- * (x / 1000, y / 1000), and the kernel floors it to its leaf. A leaf is the least thing a route steps between: a
- * tile today; in a later step (m5b) each of the 4 by 4 sub-tiles of a tile a footprint touches. Where a leaf is
- * named, loum_mosaic_portals only, it's by a number that already has room for them:
+ * (x / 1000, y / 1000), and the kernel floors it to its leaf. A leaf is the least thing a route steps between (m5b,
+ * decisions 445 and 453 to 465): a whole tile where no footprint stands, and where one does, each of the tile's
+ * `sub_tiles` by `sub_tiles` sub-tiles, those the footprint blocks holes no route crosses. A tile is cut so where its
+ * mask has a bit or a shape covers its centre (decision 465); and a leaf, whole or not, whose centre, floored to the
+ * milli-tile, lies within a kind's radius of a shape is closed to that kind (decision 462), so no open leaf's centre is
+ * inside a grown shape.
+ * Where a leaf is named,
+ * loum_mosaic_portals only, it's by
  *   leaf = tile * LOUM_MOSAIC_LEAVES_PER_TILE + sub
  * with tile the tile's place row by row, y * width + x, and sub 0 for a whole tile, or the sub-tile's place row by
- * row within its tile, 0 to 15, once tiles have them. So a whole tile and its first sub-tile never both exist, a
- * leaf's tile is leaf / LOUM_MOSAIC_LEAVES_PER_TILE, and no call changes when the sub-tiles come.
+ * row within its tile, sub_tiles * sy + sx (the bit of its tile's mask), 0 to 63. So a whole tile and its first
+ * sub-tile never both exist, and a leaf's tile is leaf / LOUM_MOSAIC_LEAVES_PER_TILE.
  *
- * Steps and their costs are loum_path.h's: a unit steps to any of a leaf's eight neighbours, never across one
- * nothing crosses nor diagonally past one; a straight step costs its two tiles' costs added, times
- * LOUM_PATH_STRAIGHT, a diagonal its four tiles' costs added, times LOUM_PATH_DIAGONAL. Whole numbers only, every
- * tie broken by position (decision 430): the same map gives the same tables, the same hash and the same routes on
- * every build and machine, whatever was searched before and on whichever of its search states. */
+ * Steps and their costs are loum_path.h's, from leaf to leaf: a unit steps to any leaf sharing an edge with its own,
+ * or a corner alone, never onto one nothing crosses nor diagonally past one (no corner is cut). Between two whole
+ * tiles a straight step costs its two tiles' costs added, times LOUM_PATH_STRAIGHT, a diagonal its four tiles' costs
+ * added, times LOUM_PATH_DIAGONAL; between leaves of other sides the segment from centre to centre is priced by its
+ * octile length, each leaf's part at its own cost, a diagonal's with the two leaves beside the corner as between
+ * tiles, rounded up (decision 458). A step whose segment touches a map object's shape, grown by the kind's radius, is
+ * none (decision 454), the segment tested between the two centres floored to the milli-tile, as a walker stands on
+ * them (decision 461): so each leg of a route, a run of steps one way between its turns, is as clear as its steps.
+ * The kernel holds the objects' shapes, by kind, and where each stands. Whole numbers only,
+ * every tie broken by position (decision 430): the same map gives the same tables, the same hash and the same
+ * routes on every build and machine, whatever was searched before and on whichever of its search states. */
 
 #ifndef LOUM_MOSAIC_H
 #define LOUM_MOSAIC_H
@@ -46,12 +57,19 @@ extern "C" {
 #define LOUM_MOSAIC_PORTAL 8
 /* Milli-tiles a tile: what positions are counted in. */
 #define LOUM_MOSAIC_MILLI 1000
-/* What a tile's place is multiplied by in a leaf's number: room for its 4 by 4 sub-tiles. */
-#define LOUM_MOSAIC_LEAVES_PER_TILE 16
+/* What a tile's place is multiplied by in a leaf's number: room for its 8 by 8 sub-tiles at the most. */
+#define LOUM_MOSAIC_LEAVES_PER_TILE 64
+/* The most a kind of movement grows the map objects' shapes by, its radius, in milli-tiles (decisions 429 and 454). */
+#define LOUM_MOSAIC_MAX_RADIUS 1000
+/* The farthest a shape's vertex lies from its object's point, in half milli-tiles either way: Loum.Values'
+ * Footprints.MaxReach, doubled. */
+#define LOUM_MOSAIC_MAX_REACH 2000000
+/* What a map object kind's shapes span each way, in half milli-tiles, less than: 15 tiles (decision 446). */
+#define LOUM_MOSAIC_MAX_SPAN 30000
 /* No piece: what loum_mosaic_pieces gives for a tile a kind doesn't cross. */
 #define LOUM_MOSAIC_NO_PIECE (-1)
-/* Tiles each way round a goal of the box a route is also searched in, leaf by leaf, when its start lies in it: today
- * as many leaves, every leaf a tile. What it is once m5b cuts tiles into sub-tiles is m5b's to say. */
+/* Tiles each way round a goal of the box a route is also searched in, leaf by leaf, when its start lies in it: in tiles
+ * whatever the leaves, a sub-tiled tile's leaves all in it (decision 456). */
 #define LOUM_MOSAIC_BOX 64
 
 /* A mosaic handle. A freed mosaic's handle never matches again (LOUM_BAD_MOSAIC). 0 is no mosaic. */
@@ -60,39 +78,66 @@ typedef uint64_t loum_mosaic;
 /* A mosaic of a map `width` by `height` tiles (1 to LOUM_MOSAIC_MAX_SIDE each) for `kinds` kinds of movement (1 to
  * LOUM_MOSAIC_MAX_KINDS), from `costs`, `length` of them, `width * height * kinds`: a kind's tiles after another's,
  * each kind's row by row, what crossing the tile costs that kind, 1 to LOUM_PATH_MAX_COST, or 0 for a tile it
- * doesn't cross. `footprints` is what stands on the tiles, a 4 by 4 mask of sub-tiles a tile (decision 429): no step
- * reads them yet, so it must be null, and anything else is LOUM_BAD_ARGUMENT until the sub-tile leaves come (m5b).
- * The costs are copied, and every kind's tables are built here, once. `searches` (1 to LOUM_MOSAIC_MAX_SEARCHES) is
- * how many searches of it run at once (decision 415): each writes a state of its own, sized here to a storage tile
- * and the kind with the most portals, never to the map, so a search allocates nothing. A null pointer, a side,
- * `kinds` or `searches` out of range, or a `length` that isn't `width * height * kinds` is LOUM_BAD_ARGUMENT;
- * LOUM_OUT_OF_MEMORY when the memory can't be had. */
+ * doesn't cross.
+ *
+ * What stands on the map (m5b, decisions 445 and 457): `sub_tiles`, a tile's sub-tiles a side where a footprint
+ * stands, 2, 4, 5 or 8; `masks`, `masks_length` of them, `width * height`, each tile's row by row, the bit
+ * `sub_tiles * sy + sx` set where a footprint blocks that sub-tile, 0 where none stands; or none at all, a length of
+ * 0, for a map no footprint touches. `shapes`, `shapes_length` of them, are the shapes of `object_kinds` kinds of map
+ * object, one kind after another: a kind's count of shapes, then each shape's count of rings, then each ring's count
+ * of vertices, at least 3, then its vertices, x then y, in half milli-tiles from the object's point, within
+ * LOUM_MOSAIC_MAX_REACH, a kind's spanning less than LOUM_MOSAIC_MAX_SPAN each way; a shape covers a point inside an
+ * odd number of its rings or on one of their edges, and a kind's shapes are joined, as Loum.Values' Shapes.Covering
+ * holds them (decision 439). `objects`, `objects_length` of them, three a placed object: its point, x then y in
+ * milli-tiles, on the map, and its kind's place among the `object_kinds`. `radii`, `kinds` of them, are what each
+ * kind of movement grows the shapes by, 0 to LOUM_MOSAIC_MAX_RADIUS milli-tiles (decision 429's hook, 0 while units
+ * have none). A pointer may be null where its length is 0. The masks are the caller's to make from the shapes
+ * (Loum.Values' Footprints.Of), and the kernel holds a sub-tile a hole by its mask. Two things a mask can't say it
+ * works out from the shapes itself, at every edit too: a tile whose centre a shape covers, touching counting, is cut,
+ * its mask 0 where no sub-tile's centre is covered, every sub-tile then open (decision 465, at 2, 4 and 8 a side); and
+ * a leaf whose centre, floored to the milli-tile, lies within a kind's radius of a shape is closed to that kind
+ * (decision 462).
+ *
+ * Everything is copied, and every kind's tables are built here, once. `searches` (1 to LOUM_MOSAIC_MAX_SEARCHES) is
+ * how many searches of it run at once (decision 415): each writes a state of its own, sized here to the most leaves
+ * a storage tile or a box of this map holds and to the kind with the most portals, never to the map, so a search
+ * allocates nothing (decision 456). A null pointer where a length isn't 0; a side, `kinds`, `sub_tiles` or
+ * `searches` out of range; a length that isn't what's said; a mask with a bit past `sub_tiles` squared; or shapes,
+ * objects or radii not as said are LOUM_BAD_ARGUMENT. LOUM_OUT_OF_MEMORY when the memory can't be had. */
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_new(int32_t width, int32_t height, int32_t kinds,
-                                                    const uint8_t* costs, int64_t length,
-                                                    const uint16_t* footprints, int32_t searches, loum_mosaic* out);
+                                                    const uint8_t* costs, int64_t length, int32_t sub_tiles,
+                                                    const uint64_t* masks, int64_t masks_length, int32_t object_kinds,
+                                                    const int32_t* shapes, int64_t shapes_length,
+                                                    const int32_t* objects, int64_t objects_length,
+                                                    const int32_t* radii, int32_t searches, loum_mosaic* out);
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_free(loum_mosaic mosaic);
 
 /* Edits the map (decision 432): the tiles of the rectangle `width` by `height` whose first tile is (`left`, `top`),
  * all of them the map's, are given `costs`, `length` of them, `width * height * kinds`: a kind's rectangle after
- * another's, each row by row, as loum_mosaic_new takes a map's. Every kind's tables are rebuilt inside the call:
- * the storage tiles a cost changes in, those round them whose portals stood on theirs, and what's above the pieces
- * whole. They are then what loum_mosaic_new builds from the edited costs, to the bit: the same hash, the same
- * routes (decision 430). Costs the tiles have already rebuild nothing. `footprints` is the rectangle's, as
- * loum_mosaic_new's: null until the sub-tile leaves come (m5b), anything else LOUM_BAD_ARGUMENT.
+ * another's, each row by row, as loum_mosaic_new takes a map's; and `masks`, `masks_length` of them, `width *
+ * height`, the rectangle's row by row, or a length of 0 for none of its tiles masked; and the placed objects whose
+ * point lies in the rectangle are `objects`, `objects_length` of them, three each as loum_mosaic_new takes them, each
+ * of them in the rectangle, those there before gone (decision 457). The rectangle covers every tile whose mask
+ * changes: the caller's to see to, the masks being its own. Every kind's tables are rebuilt inside the call: the
+ * storage tiles a cost or a leaf changes in or a shape reaches, those round them whose portals stood on theirs, and
+ * what's above the pieces whole. They are then what loum_mosaic_new builds from the edited map, to the bit: the same
+ * hash, the same routes (decision 430). Costs, masks and objects the map has already rebuild nothing.
  *
  * An edit waits for every search of the mosaic running to end, and none starts until it has: a search asked before
  * it is answered on the map as it was, one asked after on the map as it is. Which of two calls made at once on
  * two threads comes first is the caller's to say, by making them in turn (the sim's thread does, decision 432).
  * What a search state remembered is dropped, and each has room for the nodes the kinds now have.
  *
- * A null pointer, a rectangle that isn't whole on the map, or a `length` that isn't `width * height * kinds` is
+ * A null pointer where a length isn't 0, a rectangle that isn't whole on the map, a length that isn't what's said, a
+ * mask or an object not as loum_mosaic_new takes them, or an object whose point is outside the rectangle is
  * LOUM_BAD_ARGUMENT, and changes nothing. LOUM_OUT_OF_MEMORY when the memory can't be had: the mosaic is then
  * spoiled, since its tables may be half rebuilt. No route leads anywhere on it, no tile has a piece, it has no
- * portal, its hash and its storage tiles' are 0 and a further edit does nothing; its costs read back as they
- * stand, some kinds' perhaps the edit's and others' not. It can only be freed. */
+ * portal, its hash and its storage tiles' are 0 and a further edit does nothing; its costs, masks and objects read
+ * back as they stand, some perhaps the edit's and others not. It can only be freed. */
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_edit(loum_mosaic mosaic, int32_t left, int32_t top, int32_t width,
                                                      int32_t height, const uint8_t* costs, int64_t length,
-                                                     const uint16_t* footprints);
+                                                     const uint64_t* masks, int64_t masks_length,
+                                                     const int32_t* objects, int64_t objects_length);
 
 /* What the last loum_mosaic_edit rebuilt of kind `kind`'s tables, for a benchmark and a dev build's eyes: `tiles`
  * is how many storage tiles' tables were worked out again, `tiles_ns` what that took in nanoseconds, and
@@ -104,8 +149,10 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_rebuilt(loum_mosaic mosaic, int3
 
 /* The way on for a unit of kind `kind` (its place among the mosaic's, from 0) at (`from_x`, `from_y`) going to
  * (`goal_x`, `goal_y`), decision 415's answer: the route's next turns, each a point to walk straight to from the one
- * before, along a row, a column or a diagonal, the first from the centre of the leaf the unit is on. Each is the
- * centre of a leaf, but the last of the whole route, which is the goal's point itself. `turns` takes `capacity` of
+ * before, the first from the centre of the leaf the unit is on: between whole tiles along a row, a column or a
+ * diagonal, and where leaves of two sides meet, from one's centre to the other's (m5b). Each is the centre of a leaf,
+ * floored to the milli-tile (a sub-tile's of 125 milli-tiles is 62.5 into it), but the last of the whole route, which
+ * is the goal's point itself. `turns` takes `capacity` of
  * them at most, two int32 each, x then y, and `count` is how many were written: 0 when no route leads there (a tile
  * the kind doesn't cross at either end too), 1, the goal, when both points are on one leaf. They are the leg inside
  * the piece the unit stands in, found as it's asked, to the side of the portal the route leaves it by, then that
@@ -152,6 +199,16 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_reaches(loum_mosaic mosaic, int3
                                                         int32_t from_y, int32_t goal_x, int32_t goal_y,
                                                         int32_t* reaches);
 
+/* Whether a unit of kind `kind` walks the straight line from (`from_x`, `from_y`) to (`to_x`, `to_y`) clear
+ * (decision 459): `clear` is 1 when every leaf the line passes through, its ends' among them, is one the kind crosses,
+ * and the line, its ends included, stays clear of every map object's shape grown by the kind's radius, touching
+ * counting as a cut (decision 454), else 0. A line through the corner where four leaves meet passes through all four.
+ * A line of one point is clear where its leaf is crossed and no grown shape covers the point.
+ * What a walker pulling its route straight asks of each line: the effort along it is the caller's to add up, an open
+ * sub-tile costing its tile's terrain. The same errors as loum_mosaic_reaches. */
+LOUM_API LOUM_NODISCARD loum_status loum_mosaic_clear(loum_mosaic mosaic, int32_t kind, int32_t from_x, int32_t from_y,
+                                                      int32_t to_x, int32_t to_y, int32_t* clear);
+
 /* A 64-bit hash of the tables a route of kind `kind` depends on (decision 428): the costs, each tile's piece, the
  * portals and what going between two sides of a piece costs. A fixed function of them, FNV-1a over their bytes in
  * a fixed order, worked out here and never the platform's (decision 430): the same on every build and machine,
@@ -173,12 +230,33 @@ LOUM_API LOUM_NODISCARD loum_status loum_mosaic_storage_hashes(loum_mosaic mosai
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_costs(loum_mosaic mosaic, int32_t kind, uint8_t* costs,
                                                       int64_t length);
 
+/* What stands on the map as the mosaic holds it, made with it and edited since (m5b): what a check makes a mosaic anew
+ * from, with loum_mosaic_costs (decision 430). `masks` takes each tile's mask, row by row, as loum_mosaic_new takes
+ * them; `length` is how many it holds, `width * height`: anything else, or a null pointer, is LOUM_BAD_ARGUMENT. */
+LOUM_API LOUM_NODISCARD loum_status loum_mosaic_masks(loum_mosaic mosaic, uint64_t* masks, int64_t length);
+
+/* The placed objects the mosaic holds, in the order it holds them, three numbers each as loum_mosaic_new takes them:
+ * `count` is how many objects there are, and `objects` takes the first `capacity` of them, three numbers each; it may
+ * be null when `capacity` is 0. A negative `capacity` or a null pointer is LOUM_BAD_ARGUMENT. */
+LOUM_API LOUM_NODISCARD loum_status loum_mosaic_objects(loum_mosaic mosaic, int32_t* objects, int32_t capacity,
+                                                        int32_t* count);
+
 /* Each tile's piece for kind `kind`, row by row, for a debug view: `pieces` takes the piece's number, pieces
- * numbered from 0 by storage tile, then by their first tile row by row, LOUM_MOSAIC_NO_PIECE for a tile the kind
- * doesn't cross; `costs` takes what the piece's region costs to cross, 0 for such a tile. `length` is how many
- * each holds, `width * height`: anything else, or a null pointer, is LOUM_BAD_ARGUMENT. */
+ * numbered from 0 by storage tile, then by their first leaf, LOUM_MOSAIC_NO_PIECE for a tile the kind doesn't cross;
+ * `costs` takes what the piece's region costs to cross, 0 for such a tile. A sub-tiled tile's are its first crossed
+ * sub-tile's; loum_mosaic_leaf_pieces gives each sub-tile's. `length` is how many each holds, `width * height`:
+ * anything else, or a null pointer, is LOUM_BAD_ARGUMENT. */
 LOUM_API LOUM_NODISCARD loum_status loum_mosaic_pieces(loum_mosaic mosaic, int32_t kind, int32_t* pieces,
                                                        uint8_t* costs, int64_t length);
+
+/* The pieces of the leaves of tile (`x`, `y`) for kind `kind`, for a debug view (m5b): `count` is how many leaves the
+ * tile is, 1 for a whole tile or `sub_tiles` squared; `pieces` and `costs` take, as loum_mosaic_pieces gives them,
+ * each of its leaves' by the leaf's place in the tile, the first `capacity` of them. `pieces` and `costs` may be null
+ * when `capacity` is 0. A tile off the map, a `kind` the mosaic hasn't, a negative `capacity` or a null pointer is
+ * LOUM_BAD_ARGUMENT. */
+LOUM_API LOUM_NODISCARD loum_status loum_mosaic_leaf_pieces(loum_mosaic mosaic, int32_t kind, int32_t x, int32_t y,
+                                                            int32_t* pieces, uint8_t* costs, int32_t capacity,
+                                                            int32_t* count);
 
 /* The portals of kind `kind`, for a debug view: `count` is how many there are; `leaves` takes the first `capacity`
  * of them, two leaves each, the step a route crosses between two pieces, by storage tile then by the lower leaf.

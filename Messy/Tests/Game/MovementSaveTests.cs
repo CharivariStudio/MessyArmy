@@ -121,6 +121,63 @@ public sealed class MovementSaveTests
     }
 #endif
 
+#if LOUM_NAMES
+    [Fact]
+    public void A_walker_a_shape_shuts_in_off_its_cells_centre_stands_for_good_and_asks_no_more()
+    {
+        // Decision 463 through the ticks: unit 0 waits for its way on 300 and 100 milli-tiles off its tile's centre,
+        // saved on grass where nothing stands, and loaded by a dev load of the same data, which repairs nothing, onto
+        // the grass with a pen round it, every line out of the pen crossing its walls, the tile's centre outside. Taking
+        // its way on, it stands where it is, its goal let go, and asks nothing more. Before, it walked to the tile's
+        // centre through the pen.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var (unit, start, _) = look.Units()[0];
+        var inside = new Position(start.X + 300, start.Y + 100);
+        played.Send(0, new MoveUnit(unit, inside));
+        MovementTests.Steps(played, 40);
+        played.Send(0, new MoveUnit(unit, new Position(inside.X + 10_000, inside.Y)));
+        played.Step(); // the order taken: it waits on `inside` for its way on
+        Assert.Equal((inside, inside), (look.Units()[0].At, look.Units()[0].Walk.Next));
+        Assert.NotEqual(0, look.Units()[0].Walk.Due);
+
+        Saved(
+            played,
+            (path, _) =>
+            {
+                Loum.Values.Shapes walls = new([
+                    [
+                        [(-60, -60), (60, -60), (60, 60), (-60, 60)],
+                        [(-40, -40), (40, -40), (40, 40), (-40, 40)],
+                    ],
+                ]);
+                var bare = MovementTests.Grid(64);
+                var map = new MessyMap(
+                    bare.Terrains,
+                    bare.Size,
+                    bare.Tiles.ToArray(),
+                    new MessyObjects(5, [("pen", walls)]),
+                    [new PlacedObject(inside, 0)]
+                );
+                var load = Sim.Load(
+                    path,
+                    GameDataFileTests.Data,
+                    SaveCheck.Dev,
+                    loaded => MessySystems.Add(loaded, map),
+                    1
+                );
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+
+                MovementTests.Steps(loaded, MovementTests.Delay + 5);
+                Assert.Equal((inside, Walking.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
+                MovementTests.Steps(loaded, 50);
+                Assert.Equal((inside, Walking.Standing(inside)), (after.Units()[0].At, after.Units()[0].Walk));
+            }
+        );
+    }
+#endif
+
     // `sim` saved to a file, and that file loaded strictly on the generated map, with `pathWorkers` path workers
     // (decision 415): a setting, no part of a save.
     private static Sim LoadedWith(Sim sim, GameData data, int pathWorkers)
@@ -1042,6 +1099,296 @@ public sealed class MovementSaveTests
     }
 
     [Fact]
+    public void A_tolerant_load_moves_a_unit_and_a_goal_a_shape_now_covers_where_an_order_onto_them_goes()
+    {
+        // Decision 464: saved on grass where nothing stands, unit 1 standing off its tile's centre and unit 0 walking to
+        // a point off another's; loaded across a data edit onto the same grass with a tree beside each point, its
+        // diamond covering the point and not the centre of its sub-tile. Each is moved where an order onto it goes, that
+        // centre, from which no straight line comes to it (decision 460's note): unit 1 among the moved, unit 0 arriving
+        // on its goal so moved. Before, unit 1 stood inside the trunk and unit 0 asked its way on there for good.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var units = look.Units();
+        var off = new Position(units[1].At.X + 130, units[1].At.Y);
+        var goal = new Position(units[0].At.X + 8_130, units[0].At.Y);
+        played.Send(0, new MoveUnit(units[1].Id, off));
+        played.Send(0, new MoveUnit(units[0].Id, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 10);
+        Assert.Equal(off, look.Units()[1].At);
+        Assert.NotEqual(goal, look.Units()[0].At); // still on its way
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                );
+                var bare = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
+                var map = FootprintTests.With(
+                    bare,
+                    new PlacedObject(new Position(off.X - 110, off.Y), 0),
+                    new PlacedObject(new Position(goal.X - 110, goal.Y), 0)
+                );
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+                // Each point's sub-tile, 200 milli-tiles a side, and its centre.
+                static Position CentreOf(Position point) =>
+                    new((point.X / 200 * 200) + 100, (point.Y / 200 * 200) + 100);
+
+                Assert.Equal(
+                    (CentreOf(off), Walking.Standing(CentreOf(off))),
+                    (after.Units()[1].At, after.Units()[1].Walk)
+                );
+                Assert.Equal(CentreOf(goal), after.Units()[0].Walk.Goal);
+                Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
+                MovementTests.Steps(loaded, 300);
+                Assert.Equal(
+                    (CentreOf(goal), Walking.Standing(CentreOf(goal))),
+                    (after.Units()[0].At, after.Units()[0].Walk)
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public void A_tolerant_load_leaves_a_walker_mid_step_beside_a_shape_on_its_way()
+    {
+        // Decision 464 moves a unit inside a shape, not one on a step a shape is merely near: unit 0 walks down its
+        // tile 320 milli-tiles in, west of a slab between it and the tile's centre, and is saved mid-step there, cut
+        // off from that centre but in no shape; loaded across a data edit onto the same map, it walks on and arrives.
+        var walls = new MessyObjects(
+            5,
+            [
+                (
+                    "slab",
+                    new([
+                        [
+                            [(-10, -80), (10, -80), (10, 80), (-10, 80)],
+                        ],
+                    ])
+                ),
+            ]
+        );
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(probe).Units()[0].At;
+        var (left, top) = (start.X / 1000 * 1000, start.Y / 1000 * 1000);
+        var placed = new PlacedObject(new Position(left + 340, top + 500), 0);
+        MessyMap Slab(MessyTerrains terrains)
+        {
+            var bare = MovementTests.Map(64, static (_, _) => "grass", terrains);
+            return new MessyMap(bare.Terrains, bare.Size, bare.Tiles.ToArray(), walls, [placed]);
+        }
+        using var played = MovementTests.New(map: Slab(MovementTests.Terrains));
+        var look = MovementTests.Look.On(played);
+        var unit = look.Units()[0].Id;
+        var (north, south) = (new Position(left + 320, top + 100), new Position(left + 320, top + 900));
+        played.Send(0, new MoveUnit(unit, north));
+        MovementTests.Steps(played, 60);
+        Assert.Equal(north, look.Units()[0].At);
+        played.Send(0, new MoveUnit(unit, south));
+        for (var tick = 0; tick < 100 && look.Units()[0].At.Y < top + 440; tick++)
+            played.Step();
+        var (_, at, walk) = look.Units()[0];
+        Assert.InRange(at.Y, top + 440, top + 560); // the slab between it and the tile's centre
+        Assert.NotEqual(0, walk.Left);
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                );
+                var load = Sim.Load(
+                    path,
+                    edited,
+                    SaveCheck.Tolerant,
+                    loaded => MessySystems.Add(loaded, Slab(MessyTerrains.Of(edited))),
+                    1
+                );
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+
+                Assert.Equal((at, walk), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.DoesNotContain(load.Report, static note => (note with { Count = 0 }) == WalkersMoved);
+                MovementTests.Steps(loaded, 40);
+                Assert.Equal((south, Walking.Standing(south)), (after.Units()[0].At, after.Units()[0].Walk));
+            }
+        );
+    }
+
+    [Fact]
+    public void A_tolerant_load_moves_a_walker_a_shape_shuts_in_on_its_step_to_its_cells_centre()
+    {
+        // Decision 464 for a walker whose step a shape now cuts: unit 0, walking down its tile on grass where nothing
+        // stands, is saved mid-step, and loaded across a data edit onto the grass with a pen round where it is. Its step
+        // crosses the pen's walls, so it isn't one it goes on with: it's moved as a unit standing there would be, to its
+        // tile's centre, among the moved, its goal let go. Before, it stood in the pen for good.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var (unit, start, _) = look.Units()[0];
+        var (left, top) = (start.X / 1000 * 1000, start.Y / 1000 * 1000);
+        var (north, south) = (new Position(left + 320, top + 100), new Position(left + 320, top + 900));
+        played.Send(0, new MoveUnit(unit, north));
+        MovementTests.Steps(played, 60);
+        played.Send(0, new MoveUnit(unit, south));
+        for (var tick = 0; tick < 100 && look.Units()[0].At.Y < top + 440; tick++)
+            played.Step();
+        var at = look.Units()[0].At;
+        Assert.NotEqual(0, look.Units()[0].Walk.Left);
+        Assert.InRange(at.Y, top + 440, top + 580); // its sub-tile's centre, (300, 500) in, inside the pen's hole
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                );
+                Loum.Values.Shapes walls = new([
+                    [
+                        [(-100, -100), (100, -100), (100, 100), (-100, 100)],
+                        [(-80, -80), (80, -80), (80, 80), (-80, 80)],
+                    ],
+                ]);
+                var bare = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
+                var map = new MessyMap(
+                    bare.Terrains,
+                    bare.Size,
+                    bare.Tiles.ToArray(),
+                    new MessyObjects(5, [("pen", walls)]),
+                    [new PlacedObject(at, 0)]
+                );
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var centre = new Position(left + 500, top + 500);
+
+                Assert.Equal(
+                    (centre, Walking.Standing(centre)),
+                    (MovementTests.Look.On(loaded).Units()[0].At, MovementTests.Look.On(loaded).Units()[0].Walk)
+                );
+                Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
+            }
+        );
+    }
+
+    [Fact]
+    public void At_eight_a_tolerant_load_moves_a_unit_inside_a_shape_to_a_place_the_routes_reach()
+    {
+        // Decisions 464 and 466: the first unit, on grass where nothing stands, sent to (40_030, 32_050) and saved;
+        // loaded across a data edit onto the grass with decision 466's rectangle at eight a side at the corner of tile
+        // (40, 32) (FootprintTests.Edged), it stands inside it, on that tile's first sub-tile, which the routes close
+        // by its floored centre on the rectangle's edge. It's moved to the nearest open sub-tile's nearest point, the
+        // one east, which the routes reach. Before, the mask left that sub-tile open, and the unit was moved to its
+        // centre, (40_062, 32_062), which they close: it stood there for good.
+        using var played = MovementTests.New(map: MovementTests.Grid(64));
+        var look = MovementTests.Look.On(played);
+        var inside = new Position(40_030, 32_050);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, inside));
+        MovementTests.Steps(played, 200);
+        Assert.Equal(inside, look.Units()[0].At);
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 3 } }"
+                );
+                var bare = MovementTests.Map(64, static (_, _) => "grass", MessyTerrains.Of(edited));
+                var map = new MessyMap(
+                    bare.Terrains,
+                    bare.Size,
+                    bare.Tiles.ToArray(),
+                    FootprintTests.Edged,
+                    FootprintTests.EdgedPlaced
+                );
+                var load = Sim.Load(path, edited, SaveCheck.Tolerant, loaded => MessySystems.Add(loaded, map), 1);
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded).Units();
+                var walk = map.Terrains.Kind(MessyTerrains.Walk);
+
+                var moved = new Position(40_125, 32_050);
+                Assert.Equal((moved, Walking.Standing(moved)), (after[0].At, after[0].Walk));
+                Assert.Contains(WalkersMoved with { Count = 1 }, load.Report);
+                Assert.True(
+                    SimColumns.Maps(loaded)[0].Reaches(walk, new MapPoint(moved.X, moved.Y), new MapPoint(500, 500))
+                );
+            }
+        );
+    }
+
+    [Theory]
+    [InlineData(Search.Mosaic)]
+    [InlineData(Search.Jpsw)]
+    public void A_tolerant_load_that_closes_a_walkers_goal_tile_moves_the_goal_where_an_order_goes_and_it_arrives(
+        Search search
+    )
+    {
+        // Decision 467: grass but one tile of dirt six tiles east of the first unit, which is sent to its centre and
+        // saved on its way; loaded across a data edit that makes dirt a terrain nothing crosses. Whatever closed it,
+        // a terrain here, under either search, its goal goes where an order onto it would (decision 440): the nearest
+        // point of the tile nearest it, east and south both 500 off, the lower row first, so the east tile's west
+        // edge. The goal's move counts no unit moved. It walks round the dirt to it, never onto it.
+        using var probe = MovementTests.New(map: MovementTests.Grid(64));
+        var start = MovementTests.Look.On(probe).Units()[0].At;
+        var dirt = (X: (start.X / 1000) + 6, Y: start.Y / 1000);
+        string Ground(int x, int y) => (x, y) == dirt ? "dirt" : "grass";
+        using var played = MovementTests.New(map: MovementTests.Map(64, Ground), search: search);
+        var look = MovementTests.Look.On(played);
+        var goal = MessyMap.Centre(dirt.X, dirt.Y);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 10);
+        Assert.Equal(goal, look.Units()[0].Walk.Goal);
+        Assert.NotEqual(goal, look.Units()[0].At); // still on its way
+
+        Saved(
+            played,
+            (path, folder) =>
+            {
+                var edited = Edited(
+                    folder,
+                    "dirt:  { look: { name: Dirt },  cost: { walk: 2 } }",
+                    "dirt:  { look: { name: Dirt },  cost: {} }"
+                );
+                var map = MovementTests.Map(64, Ground, MessyTerrains.Of(edited));
+                var walk = map.Terrains.Kind(MessyTerrains.Walk);
+                var load = Sim.Load(
+                    path,
+                    edited,
+                    SaveCheck.Tolerant,
+                    loaded => MessySystems.Add(loaded, map, search: search),
+                    1
+                );
+                using var loaded = load.Sim ?? throw new InvalidOperationException($"Refused: {load.Refusal}");
+                var after = MovementTests.Look.On(loaded);
+                var moved = new Position((dirt.X + 1) * 1000, goal.Y);
+
+                Assert.Equal(moved, after.Units()[0].Walk.Goal);
+                Assert.DoesNotContain(load.Report, static n => n.Change == LoadChange.Repaired);
+                for (var tick = 0; tick < 300 && after.Units()[0].At != moved; tick++)
+                {
+                    loaded.Step();
+                    var at = after.Units()[0].At;
+                    Assert.True(map.Cost(walk, at.X / 1000, at.Y / 1000) != 0, $"On the dirt at {at}.");
+                }
+                Assert.Equal((moved, Walking.Standing(moved)), (after.Units()[0].At, after.Units()[0].Walk));
+                Assert.Empty(after.Rejected);
+            }
+        );
+    }
+
+    [Fact]
     public void A_tolerant_load_reroutes_a_walker_whose_way_an_edit_closed_and_never_walks_it_onto_that()
     {
         // Grass, and dirt three tiles wide and nine high across unit 1's way east, 3 tiles on: sent 8 tiles east, its
@@ -1423,6 +1770,28 @@ public sealed class MovementSaveTests
 
         Assert.Equal(before, MovementTests.Look.On(loaded).Units());
         Assert.Equal(0, rocky.Cost(rocky.Terrains.Kind(MessyTerrains.Walk), at.X / 1000, at.Y / 1000));
+    }
+
+    [Fact]
+    public void A_strict_load_leaves_a_walkers_goal_on_a_tile_its_kind_cant_cross_as_the_save_holds_it()
+    {
+        // Decision 467: a strict load runs no repair, as no load of the same build and data does, strict or tolerant.
+        // The first unit sent across the grass, saved on its way, and loaded strictly onto a map a test gives with rock
+        // on its goal's tile: its goal is left where the save holds it, and so is every unit.
+        using var played = MovementTests.New(map: MovementTests.Grid(64), search: Search.Jpsw);
+        var look = MovementTests.Look.On(played);
+        var start = look.Units()[0].At;
+        var goal = new Position(start.X + 6_000, start.Y);
+        played.Send(0, new MoveUnit(look.Units()[0].Id, goal));
+        MovementTests.Steps(played, MovementTests.Delay + 10);
+        var before = look.Units();
+        Assert.Equal(goal, before[0].Walk.Goal);
+        var rocky = MovementTests.Grid(64, (x, y) => (x, y) == (goal.X / 1000, goal.Y / 1000));
+
+        using var loaded = LoadedOn(played, GameDataFileTests.Data, rocky);
+
+        Assert.Equal(before, MovementTests.Look.On(loaded).Units());
+        Assert.Equal(0, rocky.Cost(rocky.Terrains.Kind(MessyTerrains.Walk), goal.X / 1000, goal.Y / 1000));
     }
 
     [Fact]

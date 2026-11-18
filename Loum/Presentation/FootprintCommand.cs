@@ -234,7 +234,7 @@ public static class FootprintCommand
                 failed = true;
                 continue;
             }
-            if (made != kept.Rest)
+            if (!SameRows(kept.Rest, made))
             {
                 lines.Add($"{objects}.{key}: kept, its rows made again at {n} sub-tiles a tile, written");
                 remade++;
@@ -290,13 +290,19 @@ public static class FootprintCommand
     // An entry written before the file kept shapes (decision 444) has none: it's written again when its element is given.
     private sealed record Written(Shapes? Shapes, Footprint? Rest, Footprint? Made = null);
 
+    // True when `written`, as the file holds it, has `made`'s first tile and rows: all the file keeps of a footprint,
+    // the tiles it cuts by their centre alone (decision 465) none of it.
+    private static bool SameRows(Footprint? written, Footprint made) =>
+        written is not null && written.From == made.From && written.Masks.Equals(made.Masks);
+
     // What `shapes` give standing at a tile's centre at `n` sub-tiles a side; null with why when nothing, or too much.
     private static Footprint? Rest(int n, Shapes shapes, out string refused)
     {
         refused = "";
         try
         {
-            if (Footprints.Of(n, shapes, Footprints.TileCentre) is { } footprint)
+            // One that cuts a tile by its centre alone (decision 465) covers no sub-tile's centre either.
+            if (Footprints.Of(n, shapes, Footprints.TileCentre) is { Masks.Empty: false } footprint)
                 return footprint;
             refused =
                 $"its shapes cover no sub-tile's centre at {n} sub-tiles a tile: draw what it blocks, or leave the shapes out.";
@@ -360,7 +366,7 @@ public static class FootprintCommand
             return Outcome.Refused;
         }
         var made = new Written(given, footprint, footprint);
-        if (footprints.TryGetValue(key, out var was) && given.Equals(was.Shapes) && was.Rest == footprint)
+        if (footprints.TryGetValue(key, out var was) && given.Equals(was.Shapes) && SameRows(was.Rest, footprint))
         {
             footprints[key] = made;
             line = "unchanged";

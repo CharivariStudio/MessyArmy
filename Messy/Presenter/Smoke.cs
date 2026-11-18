@@ -1,14 +1,11 @@
 using Godot;
 using Loum.GodotKit;
 using Loum.Presentation;
+using Loum.Values;
 using Messy.Content;
 using Messy.Game;
 #if TOOLS
 using Loum.GodotKit.Editor;
-#endif
-
-#if TOOLS
-using Loum.Values;
 #endif
 
 namespace Messy.Presenter;
@@ -33,6 +30,9 @@ namespace Messy.Presenter;
 /// unticked, and saving a scene must write its footprint as decision 443 says, on a copy of the data (#149), two
 /// saves in turn written in the background, the last one's shape kept. Headless
 /// Godot renders nothing, so what the screen shows isn't checked: "draws" is what each view counts in its <c>_Draw</c>, which Godot calls headless too, the frame after the key.
+/// Then m5b's walk between two trunks (#132, decisions 454 and 460): on a tile two map objects' footprints cut, the
+/// unit, sent along the line between them, threads through under the Mosaic, its walk sampled against every shape and
+/// touching none, and goes round the tile under JPSW, which closes it whole (decision 433).
 /// Last, the map edited in play (decision 432): a band of grass across the map through the unit's row and a wall of
 /// rock top to bottom but for that row, by <see cref="SetTerrain"/>, so the gap is the one way across; the unit,
 /// sent through it, sets off; the gap is walled while it walks, and it must stop before the wall, on no tick on a
@@ -175,6 +175,7 @@ public sealed partial class Smoke : Node
             return Routed(host, map, walk, to)
                 && await Chained(host, to)
                 && Arrives(host, map, walk, to)
+                && Threaded(host)
                 && await Sealed(host, units, mapView, camera, walk);
         }
         GD.PrintErr($"smoke: no tile across water that a route leads to, in {tries} tries");
@@ -182,8 +183,8 @@ public sealed partial class Smoke : Node
     }
 
     // F3 shows the Mosaic's view, and it draws the structure of the search the run was started with (decisions 433
-    // and 434), unit 0 selected and standing: under the Mosaic tinted tiles, outlines, storage borders and portals, no
-    // grid; under `--search jpsw` the tile grid alone. A release build has no such view: nothing to check.
+    // and 434), unit 0 selected and standing: under the Mosaic tinted tiles, the sub-tiles of those footprints cut
+    // among them (m5b), outlines, storage borders and portals, no grid; under `--search jpsw` the tile grid alone. A release build has no such view: nothing to check.
     private async Task<bool> Structured()
     {
 #if LOUM_NAMES
@@ -199,15 +200,16 @@ public sealed partial class Smoke : Node
         await Drawn();
         var drawn = mosaic.Drawn;
         GD.Print($"smoke: F3 under {host.Search} drew {drawn}");
-        var pieces = drawn is { Tinted: > 0, Outlines: > 0, Borders: > 0, Bars: > 0, GridLines: 0 };
-        var grid = drawn is { Tinted: 0, Outlines: 0, Borders: 0, Bars: 0, HatchedPieces: 0, GridLines: > 0 };
+        var pieces = drawn is { Tinted: > 0, SubTiles: > 0, Outlines: > 0, Borders: > 0, Bars: > 0, GridLines: 0 };
+        var grid =
+            drawn is { Tinted: 0, SubTiles: 0, Outlines: 0, Borders: 0, Bars: 0, HatchedPieces: 0, GridLines: > 0 };
         if (!mosaic.Visible || drawn.ChainPoints != 0 || !(jpsw ? grid : pieces))
         {
             GD.PrintErr(
                 jpsw
                     ? "smoke: F3 under jpsw should draw the tile grid alone"
-                    : "smoke: F3 under mosaic should draw tinted pieces, outlines, storage borders and portals, no "
-                        + "chain for a unit standing and no grid"
+                    : "smoke: F3 under mosaic should draw tinted pieces, the sub-tiles of the tiles footprints cut "
+                        + "among them, outlines, storage borders and portals, no chain for a unit standing and no grid"
             );
             return false;
         }
@@ -268,6 +270,254 @@ public sealed partial class Smoke : Node
 #endif
         return true;
     }
+
+    // m5b's walk between two trunks (#132): a tile two map objects' footprints cut, the sub-tiles of its middle column
+    // (or row) open between them, and the line along it clear of every shape two tiles either way (`Between`). Its
+    // block painted grass, the cheapest, the straight line is the cheapest route; unit 0, sent to one end of it, is
+    // sent on to the other. Under the Mosaic it threads between the trunks (decisions 454 and 460): its walk crosses
+    // the segment between their points, through the cut tile, and comes within none of the shapes of the map's
+    // objects, sampled every milli-tile along the route the session gives (#111), as the hierarchy lab samples its
+    // routes, and where it stands each tick. Under `--search jpsw` (decision 433), which closes the cut tile whole, the
+    // same order goes round it: it never stands on the tile, nor does its route cross the segment. A release build
+    // has no route to ask: its ticks alone are sampled.
+    private static bool Threaded(MessySimHost host)
+    {
+        var (map, positions) = (host.Map, host.Positions);
+        if (Between(map) is not { } found)
+        {
+            GD.PrintErr("smoke: no tile two map objects cut with a clear line between them, to thread a unit through");
+            return false;
+        }
+        var (tile, upright, first, second) = found;
+        var (start, goal) = Ends(tile, upright);
+        var (one, other) = (map.Placed[first].At, map.Placed[second].At);
+        GD.Print(
+            $"smoke: tile {tile} cut by the map objects at {one} and {other}; unit 0 sent to {start}, then on to {goal}"
+        );
+        // Its block grass: two tiles either side of the line, three past each end.
+        var (across, along) = upright ? (tile.X, tile.Y) : (tile.Y, tile.X);
+        int low = Math.Max(0, across - 2),
+            high = Math.Min(map.Size - 1, across + 2),
+            before = Math.Max(0, along - 3),
+            after = Math.Min(map.Size - 1, along + 3);
+        host.Session.Send(
+            upright
+                ? SetTerrain.Of(BakedContent.Data, Terrains.Grass, low, before, high - low + 1, after - before + 1)
+                : SetTerrain.Of(BakedContent.Data, Terrains.Grass, before, low, after - before + 1, high - low + 1)
+        );
+        host.StepNow(1);
+        var unit = host.Session.Snapshot.IdOf(0);
+        host.Session.Send(new MoveUnit(unit, start));
+        if (!Stands(host, start, null))
+            return false;
+        host.Session.Send(new MoveUnit(unit, goal));
+        if (!SetsOff(host, start))
+        {
+            GD.PrintErr($"smoke: the order on from {start} to {goal} was refused");
+            return false;
+        }
+        var walked = new List<Position> { start };
+#if LOUM_NAMES
+        var route = new List<Position>();
+        _ = host.Session.Route(unit, route);
+        walked.AddRange(route);
+#endif
+        var stood = new List<Position> { positions.Current(0) };
+        if (!Stands(host, goal, stood))
+            return false;
+        var mosaic = host.Search == "mosaic";
+        var through = stood
+            .AsValueEnumerable()
+            .Any(at => at.X / MessyMap.TileSize == tile.X && at.Y / MessyMap.TileSize == tile.Y);
+        var crossed = false;
+        for (var i = 1; i < walked.Count; i++)
+            crossed |= Cross(walked[i - 1], walked[i], one, other);
+        GD.Print(
+            $"smoke: arrived at {goal} through {walked.Count - 1} stretches, {(through ? "through" : "round")} tile {tile}"
+        );
+        if (mosaic && (!through || (walked.Count > 1 && !crossed)))
+        {
+            GD.PrintErr($"smoke: under mosaic the unit should thread between the trunks, through tile {tile}");
+            return false;
+        }
+        if (!mosaic && (through || crossed))
+        {
+            GD.PrintErr($"smoke: under jpsw the unit should go round tile {tile}, which it closes whole");
+            return false;
+        }
+        return !mosaic || (Clear(map, walked, sampled: true) && Clear(map, stood, sampled: false));
+    }
+
+    // Steps until unit 0 stands on `to`, each tick's position into `stood` when there's one: false, saying so, when
+    // it doesn't within the bound.
+    private static bool Stands(MessySimHost host, Position to, List<Position>? stood)
+    {
+        for (var tick = 1; tick <= MostTicks; tick++)
+        {
+            if (host.Positions.Current(0) == to)
+                return true;
+            host.StepNow(1);
+            stood?.Add(host.Positions.Current(0));
+        }
+        GD.PrintErr($"smoke: still at {host.Positions.Current(0)}, {MostTicks} ticks after it was sent to {to}");
+        return false;
+    }
+
+    // True when no map object's shape covers a point of `points`: each point, or with `sampled` every milli-tile of
+    // the line through them, one point a milli-tile along the longer axis of each stretch.
+    private static bool Clear(MessyMap map, List<Position> points, bool sampled)
+    {
+        for (var i = sampled ? 1 : 0; i < points.Count; i++)
+        {
+            var (from, to) = sampled ? (points[i - 1], points[i]) : (points[i], points[i]);
+            long dx = to.X - from.X,
+                dy = to.Y - from.Y;
+            var steps = Math.Max(Math.Abs(dx), Math.Abs(dy));
+            for (var step = 0L; step <= steps; step++)
+            {
+                var at =
+                    steps == 0
+                        ? from
+                        : new Position((int)(from.X + (dx * step / steps)), (int)(from.Y + (dy * step / steps)));
+                if (CoveredBy(map, at) is { } placed)
+                {
+                    GD.PrintErr($"smoke: the walk comes to {at}, which the map object at {placed} covers");
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // The point of the map object whose shapes cover `at`, of those standing within two tiles of it; null for none.
+    private static Position? CoveredBy(MessyMap map, Position at)
+    {
+        const int Near = 2 * MessyMap.TileSize;
+        foreach (var placed in map.Placed)
+        {
+            if (Math.Abs(placed.At.X - at.X) > Near || Math.Abs(placed.At.Y - at.Y) > Near)
+                continue;
+            if (map.Objects.Shapes(placed.Entry)?.Covers(at.X - placed.At.X, at.Y - placed.At.Y) == true)
+                return placed.At;
+        }
+        return null;
+    }
+
+    // True when the stretch from `a` to `b` crosses the segment from `c` to `d`, each strictly between its ends.
+    private static bool Cross(Position a, Position b, Position c, Position d)
+    {
+        static long Side(Position p, Position q, Position r) =>
+            ((long)(q.X - p.X) * (r.Y - p.Y)) - ((long)(q.Y - p.Y) * (r.X - p.X));
+        return Math.Sign(Side(a, b, c)) * Math.Sign(Side(a, b, d)) < 0
+            && Math.Sign(Side(c, d, a)) * Math.Sign(Side(c, d, b)) < 0;
+    }
+
+    // The line between two trunks the unit threads along, `Threaded`'s: the first tile, row by row, a map object's
+    // footprint cuts, with a way along y (`upright`) or else along x through its centre such that the sub-tiles of
+    // its middle column (row), the one or two the line runs through, are open; two map objects cut the tile, one on
+    // each side of the line, the segment between their points crossing the line on the tile; the tiles two before it
+    // and two after along the line, where the walk starts and ends, are on the map, cut by none; and no shape covers
+    // a point of the line from one end to the other, nor of the lines two milli-tiles either side. The two objects
+    // are by their place in the map's placed objects. Null when there's none.
+    private static ((int X, int Y) Tile, bool Upright, int First, int Second)? Between(MessyMap map)
+    {
+        for (var y = 0; y < map.Size; y++)
+        {
+            for (var x = 0; x < map.Size; x++)
+            {
+                if (map.Mask(x, y) == 0)
+                    continue;
+                foreach (var upright in (ReadOnlySpan<bool>)[true, false])
+                {
+                    if (Pair(map, (x, y), upright) is { } pair)
+                        return ((x, y), upright, pair.First, pair.Second);
+                }
+            }
+        }
+        return null;
+    }
+
+    // The two objects of `Between` for `tile` and the way along y or x; null when the tile isn't one.
+    private static (int First, int Second)? Pair(MessyMap map, (int X, int Y) tile, bool upright)
+    {
+        var n = map.SubTiles;
+        var mask = map.Mask(tile.X, tile.Y);
+        for (var middle = (n - 1) / 2; middle <= n / 2; middle++)
+        {
+            for (var sub = 0; sub < n; sub++)
+            {
+                var (sx, sy) = upright ? (middle, sub) : (sub, middle);
+                if ((mask & TileMasks.Bit(n, sx, sy)) != 0)
+                    return null;
+            }
+        }
+        var (across, along) = upright ? (tile.X, tile.Y) : (tile.Y, tile.X);
+        if (along < 2 || along + 2 >= map.Size)
+            return null;
+        var (start, goal) = Ends(tile, upright);
+        foreach (var end in (ReadOnlySpan<Position>)[start, goal])
+        {
+            if (map.Mask(end.X / MessyMap.TileSize, end.Y / MessyMap.TileSize) != 0)
+                return null;
+        }
+        var line = (across * MessyMap.TileSize) + (MessyMap.TileSize / 2);
+        int first = -1,
+            second = -1;
+        for (var i = 0; i < map.Placed.Length && (first < 0 || second < 0); i++)
+        {
+            var (at, entry) = map.Placed[i];
+            if (
+                map.Objects.Shapes(entry) is not { } shapes
+                || !Cuts(Loum.Values.Footprints.Of(n, shapes, (at.X, at.Y)), tile)
+            )
+            {
+                continue;
+            }
+            var side = upright ? at.X : at.Y;
+            if (side < line && first < 0)
+                first = i;
+            else if (side > line && second < 0)
+                second = i;
+        }
+        if (first < 0 || second < 0)
+            return null;
+        var (one, other) = (map.Placed[first].At, map.Placed[second].At);
+        var (oneAcross, oneAlong, otherAcross, otherAlong) = upright
+            ? (one.X, one.Y, other.X, other.Y)
+            : (one.Y, one.X, other.Y, other.X);
+        // Where the segment between them meets the line, along it: on the tile.
+        var met = oneAlong + ((long)(line - oneAcross) * (otherAlong - oneAlong) / (otherAcross - oneAcross));
+        if (met < along * MessyMap.TileSize || met >= (along + 1) * MessyMap.TileSize)
+            return null;
+        for (var offset = -2; offset <= 2; offset += 2)
+        {
+            var points = new List<Position>
+            {
+                upright ? start with { X = start.X + offset } : start with { Y = start.Y + offset },
+                upright ? goal with { X = goal.X + offset } : goal with { Y = goal.Y + offset },
+            };
+            for (var step = 0; step <= 4 * MessyMap.TileSize; step++)
+            {
+                var at = upright
+                    ? new Position(points[0].X, points[0].Y + step)
+                    : new Position(points[0].X + step, points[0].Y);
+                if (CoveredBy(map, at) is not null)
+                    return null;
+            }
+        }
+        return (first, second);
+    }
+
+    // True when `footprint` blocks a sub-tile of `tile`.
+    private static bool Cuts(Footprint? footprint, (int X, int Y) tile) =>
+        footprint is not null && footprint.Masks[tile.X - footprint.From.X, tile.Y - footprint.From.Y] != 0;
+
+    // The ends of the line through `tile`'s centre along y (`upright`) or x: the centres of the tiles two before it
+    // and two after.
+    private static (Position Start, Position Goal) Ends((int X, int Y) tile, bool upright) =>
+        upright
+            ? (MessyMap.Centre(tile.X, tile.Y - 2), MessyMap.Centre(tile.X, tile.Y + 2))
+            : (MessyMap.Centre(tile.X - 2, tile.Y), MessyMap.Centre(tile.X + 2, tile.Y));
 
     // The map edited in play (decision 432), unit 0 standing where it arrived. A band of grass across the map through
     // its row joins both sides, but for the tiles under a footprint, which stay closed whatever their terrain

@@ -434,6 +434,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     [NotSimState("scratch: an edit's costs, read by nothing once it's made")]
     private byte[] _patch = [];
 
+    [NotSimState("scratch: an edit's masks, read by nothing once it's made")]
+    private ulong[] _patchMasks = [];
+
+    [NotSimState("scratch: the map objects standing in an edit's band, read by nothing once it's made")]
+    private MapObject[] _patchObjects = [];
+
     [NotSimState("scratch: this tick's orders, empty between ticks")]
     private (SimId Unit, Position To, CommandStamp Stamp, int Outcome)[] _orders = new (
         SimId,
@@ -479,10 +485,24 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         _random = setup.Random;
         _spawnPlaces = map.SpawnPlaces();
         // Decisions 425 and 429: one map of routes, a copy of what the map costs each kind of movement; a kind no
-        // unit moves by crosses nothing there.
+        // unit moves by crosses nothing there. With what stands on it (m5b, decision 457): under the Mosaic a tile a
+        // footprint stands on is its sub-tiles, under JPSW it's blocked whole (decision 433); the map judges points
+        // as its routes do from then on (decision 460).
         var kinds = map.Terrains.Moves.Count;
         if (kinds > 0)
-            _ways = setup.Map(map.Size, map.Size, kinds, map.Costs(), search);
+        {
+            _ways = setup.Map(
+                map.Size,
+                map.Size,
+                kinds,
+                map.Costs(),
+                map.Ground(),
+                map.Masks(),
+                map.MapObjects(),
+                search
+            );
+            map.Route(_ways);
+        }
         _walkable = Walkable();
         _crossable = new bool[kinds];
         for (var moves = 0; moves < kinds; moves++)
@@ -545,8 +565,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     }
 
     // The routes edited as the map's tiles were (decision 432): what crossing each tile of the rectangle now costs
-    // each kind, a kind's rectangle after another's, 0 for a tile under a footprint's mask whatever its terrain
-    // (decision 437) and for a kind no unit moves by, as `MessyMap.Costs` gives the whole map's; handed over row
+    // each kind, a kind's rectangle after another's, its terrain's whatever its mask, 0 for a kind no unit moves by,
+    // as `MessyMap.Costs` gives the whole map's, with each band's masks and objects as they stand, which a terrain
+    // edit leaves as they were (decision 457: the routes take a band's whole, or they'd lose them); handed over row
     // band by row band, each about `PatchBytes`. A band ends on a row where storage tiles do
     // (`Map.StorageSide`), so each storage tile the rectangle covers is rebuilt once, never once for every band
     // crossing it; each band is still an edit of its own, a whole pass under the Mosaic and a grid made anew under
@@ -577,7 +598,14 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                     _map.CostsInto(moves, edit.X, (int)top, edit.Width, (int)(end - top), kind);
                 }
             }
-            editing.Edit(edit.X, (int)top, edit.Width, (int)(end - top), patch);
+            var rows = (int)(end - top);
+            if (_patchMasks.Length < tiles)
+                _patchMasks = new ulong[tiles]; // grown once to the largest band, as the costs' scratch is
+            var masks = _map.MasksInto(edit.X, (int)top, edit.Width, rows, _patchMasks.AsSpan(0, (int)tiles))
+                ? _patchMasks.AsSpan(0, (int)tiles)
+                : [];
+            var objects = _map.ObjectsIn(edit.X, (int)top, edit.Width, rows, ref _patchObjects);
+            editing.Edit(edit.X, (int)top, edit.Width, rows, patch, masks, _patchObjects.AsSpan(0, objects));
             top = end;
         }
     }
@@ -876,17 +904,17 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     // The answer due this tick taken (decision 415): the route's next turns after `walk.Next`, where it stands or its
     // step ends, pulled to the one it walks straight to from there, which becomes `walk.Next`. No route from there,
-    // which an edit of the map (decision 432) or a load onto another one makes, and that point is its goal: it
-    // stands there.
+    // which an edit of the map (decision 432) or a load onto another one makes, or no clear line to anywhere it could
+    // go on from (decision 463), and that point is its goal: it stands there.
     private void Take(SimId unit, ref Walk walk, int moves)
     {
         walk.Due = 0;
         Span<MapPoint> turns = stackalloc MapPoint[MostTurns];
         var count = Turns(unit, walk.Next, walk.Goal, moves, turns);
-        if (count == 0)
+        if (count == 0 || Pull(walk.Next, walk.Goal, moves, turns[..count]) is not { } next)
             walk.Goal = walk.Next;
         else
-            walk.Next = Pull(walk.Next, walk.Goal, moves, turns[..count]);
+            walk.Next = next;
     }
 
     // True when the unit is on a step it can go on with: some of its effort left, no more than the whole, both ends
@@ -909,8 +937,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         {
             return false;
         }
-        Stretch(walk.StepStart, walk.StepEnd, out var end, out var x, out var y);
-        return end == walk.StepEnd && _map.Cost(moves, x, y) != 0;
+        Stretch(_map, walk.StepStart, walk.StepEnd, out var end, out var cell);
+        return end == walk.StepEnd && _map.CellCost(moves, cell) != 0;
     }
 
     /// <summary>A unit standing at <paramref name="at"/>: every point there, no effort and nothing asked.</summary>
@@ -928,8 +956,9 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     /// <paramref name="from"/>, moving by the kind at place <paramref name="moves"/>, walks straight to next on the
     /// cheapest route to <paramref name="goal"/>, both points on the map. The furthest of the route's next turns the
     /// straight line reaches at no more effort than the route's legs to it, over tiles its kind crosses; the goal
-    /// itself on the last leg, and on its own tile; null when no route leads there, the kind isn't one, or a point
-    /// is off the map, where a load onto a smaller map can leave a unit. A pure function of the map and the two
+    /// itself on the last leg, and on its own tile; null when no route leads there, the kind isn't one, a point is off
+    /// the map, where a load onto a smaller map can leave a unit, or, under the Mosaic, a shape hides from
+    /// <paramref name="from"/> its next turn, its cell's centre and every centre round it (decision 463). A pure function of the map and the two
     /// points: a load asks again and gets the same answer. Searched now, on this thread: what a load's repair and a
     /// debug view ask between ticks; in a tick a unit takes what the path workers searched (decision 415), the same
     /// turns, pulled the same way.
@@ -961,10 +990,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     // `from` reaches, through no tile its kind can't cross nor past one's corner, at no more effort than the route's
     // own legs to it, in the walk's effort (stretch by stretch), stopping at the first that fails. When the line to
     // the first turn isn't open, which only a point off its tile's centre makes, that tile's centre first, where the
-    // search began the route. On the goal's tile, the goal itself. `from` itself only when it's its tile's centre
-    // and the route's first leg isn't open from there: a route of the map as it was before an edit (decision 432),
-    // or of another map than a load's, which the caller asks again.
-    private Position Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns)
+    // search began the route: under the Mosaic its leaf's, a sub-tile's where a footprint stands (decision 460), and
+    // the lines asked of the routes too (decision 459). When the line to that centre isn't open either, a shape between
+    // in its own cell under the Mosaic (decision 463), the nearest centre of a cell round it the line to is (`Aside`),
+    // the way on asked from there; null when there's none, the unit standing there for good. On the goal's tile, the
+    // goal itself. The route's last turn is the goal's point in place of its leaf's centre (loum_mosaic.h), so where
+    // the line to it isn't open from there, a shape near it under the Mosaic, the goal's cell's centre, which the
+    // route's own steps reach. `from` itself only when it's its tile's centre and the route's first leg isn't open
+    // from there: a route of the map as it was before an edit (decision 432), or of another map than a load's, which
+    // the caller asks again.
+    private Position? Pull(Position from, Position goal, int moves, ReadOnlySpan<MapPoint> turns)
     {
         var first = new Position(turns[0].X, turns[0].Y);
         Position best;
@@ -974,10 +1009,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         }
         else
         {
-            best = MessyMap.Centre(from.X / MessyMap.TileSize, from.Y / MessyMap.TileSize);
-            Straight(_map, moves, from, best, out legs); // within the tile the unit stands on: open
+            best = _map.CellCentre(from); // a sub-tile's under the Mosaic where a footprint stands (decision 460)
+            if (!Straight(_map, moves, from, best, out legs))
+                return Aside(from, moves); // decision 463: a shape between the unit and its cell's centre
             if (!Straight(_map, moves, best, first, out var leg))
-                return best; // the route's own leg, which the search found open: another map's routes
+            {
+                var centre = _map.CellCentre(first);
+                return best == from && first == goal && centre != first && Straight(_map, moves, from, centre, out _)
+                    ? centre // the goal's leaf's centre, a run of the route's own steps away
+                    : best; // the route's own leg, which the search found open: another map's routes
+            }
             legs += leg;
         }
         var at = first;
@@ -995,30 +1036,97 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         return best;
     }
 
+    // Decision 463: the nearest centre of a cell round `from`'s own, one the kind at `moves` crosses, that a straight
+    // line from `from` reaches clear, ties to the lower row then the lower column; null when there's none. The cells
+    // round it are found by the points just past its edges and corners, a least cell's side apart, so a tile beside
+    // sub-tiles has each of them looked at, and a whole tile beside a tile's sub-tiles is come on at several points:
+    // each centre's line is asked once, one refused kept so. What a unit cut off from its next turn and its own cell's
+    // centre walks to, asking the way on from there, a centre of the route's leaves.
+    private Position? Aside(Position from, int moves)
+    {
+        var own = _map.CellOf(from, 0, 0);
+        var step = _map.BySubTile ? MessyMap.TileSize / _map.SubTiles : MessyMap.TileSize;
+        Position? best = null;
+        var nearest = (Distance: long.MaxValue, Y: int.MaxValue, X: int.MaxValue); // the best's, the ties broken
+        int left = own.Left - 1,
+            right = own.Left + own.Side,
+            top = own.Top - 1,
+            bottom = own.Top + own.Side;
+        // The centres whose lines were refused: one a point looked at, at most, the corners and each side's.
+        Span<Position> refused = stackalloc Position[4 + (4 * (own.Side / step))];
+        var count = 0;
+        Consider(left, top, refused, ref count);
+        Consider(right, top, refused, ref count);
+        Consider(left, bottom, refused, ref count);
+        Consider(right, bottom, refused, ref count);
+        for (var along = 0; along < own.Side; along += step)
+        {
+            Consider(own.Left + along, top, refused, ref count);
+            Consider(own.Left + along, bottom, refused, ref count);
+            Consider(left, own.Top + along, refused, ref count);
+            Consider(right, own.Top + along, refused, ref count);
+        }
+        return best;
+
+        // The cell the point (x, y) is on kept when it's crossed and its centre is nearer than the best so far, or as
+        // near and before it, and the line to it is clear; a refused line kept among the first `held` of `lines`.
+        void Consider(int x, int y, Span<Position> lines, ref int held)
+        {
+            var point = new Position(x, y);
+            if (!_map.Holds(point) || _map.Cost(moves, point) == 0)
+                return;
+            var centre = _map.CellCentre(point);
+            var key = (Distance: Squared(centre, from), centre.Y, centre.X);
+            if (key.CompareTo(nearest) >= 0 || lines[..held].Contains(centre))
+                return;
+            if (!Straight(_map, moves, from, centre, out _))
+            {
+                lines[held++] = centre;
+                return;
+            }
+            (best, nearest) = (centre, key);
+        }
+    }
+
     /// <summary>
     /// True when the straight line from <paramref name="from"/> to <paramref name="to"/>, both points of the map, is
     /// open to the kind at <paramref name="moves"/>, with what walking it costs, <paramref name="effort"/>: the line
     /// stretch by stretch (<see cref="StepFrom"/>), each in a tile the kind crosses, through no exact corner of a tile
     /// it can't, as the search cuts no corner, nor along an edge of one. The two ends are exempt, a goal being the
-    /// nearest point of its tile to a pond, say; each stands on a tile the kind crosses already.
+    /// nearest point of its tile to a pond, say; each stands on a tile the kind crosses already. Under the Mosaic
+    /// (decisions 459 and 460) the routes say whether the line passes through leaves the kind crosses alone, along
+    /// their edges and through their corners as here, and clear of every map object's shape; and each stretch, a
+    /// sub-tile's where a footprint stands, is in a cell the kind crosses, its effort its tile's terrain's.
     /// </summary>
     internal static bool Straight(MessyMap map, int moves, Position from, Position to, out long effort)
     {
         effort = 0;
         if (!map.Holds(from) || !map.Holds(to))
             return false;
+        var bySubTile = map.BySubTile;
+        if (bySubTile && !map.LineClear(moves, from, to))
+            return false;
         var at = from;
-        // Each stretch ends on a tile's edge or on `to`, strictly ahead: one an edge crossed, at most, and one more.
-        var most = ((Math.Abs((long)to.X - from.X) + Math.Abs((long)to.Y - from.Y)) / MessyMap.TileSize) + 3;
+        // Each stretch ends on a cell's edge or on `to`, strictly ahead: one an edge crossed, at most, and one more; a
+        // sub-tile's edges where a footprint stands under the Mosaic.
+        var side = bySubTile ? MessyMap.TileSize / map.SubTiles : MessyMap.TileSize;
+        var most = ((Math.Abs((long)to.X - from.X) + Math.Abs((long)to.Y - from.Y)) / side) + 3;
         for (var stretches = 0; at != to; stretches++)
         {
             if (stretches > most)
                 return false; // never: a guard on the loop
-            Stretch(at, to, out var end, out var x, out var y);
-            var cost = map.Cost(moves, x, y);
+            Stretch(map, at, to, out var end, out var cell);
+            var cost = map.CellCost(moves, cell);
             if (cost == 0)
                 return false;
             effort += Math.Max(1, (long)EffortPerSpeed * cost * Rounded(Squared(end, at)));
+            if (bySubTile)
+            {
+                at = end; // its edges and corners the routes' line test took, leaf by leaf, exactly
+                continue;
+            }
+            int x = cell.Left / MessyMap.TileSize,
+                y = cell.Top / MessyMap.TileSize;
             // Along a tile's edge: the tile on its other side too.
             if (at.X == end.X && at.X % MessyMap.TileSize == 0 && !Crosses(map, moves, x - 1, y))
                 return false;
@@ -1201,8 +1309,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     {
         if (!_map.Holds(from) || !_map.Holds(walk.Next))
             return false;
-        Stretch(from, walk.Next, out _, out var x, out var y);
-        if (_map.Cost(moves, x, y) == 0)
+        Stretch(_map, from, walk.Next, out _, out var cell);
+        if (_map.CellCost(moves, cell) == 0)
             return false;
         if (!StepFrom(_map, moves, from, walk.Next, out var end, out var effort) || _map.Cost(moves, end) == 0)
             return false;
@@ -1215,11 +1323,12 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
 
     /// <summary>
     /// The step from <paramref name="from"/> toward <paramref name="to"/>, both points of the map: the stretch of the
-    /// straight line between them within the tile it begins in, to where it leaves that tile, or to
-    /// <paramref name="to"/> when that comes first (<see cref="Stretch"/>). Its effort is its length in milli-tiles
-    /// at that tile's pace, <see cref="EffortPerSpeed"/> times what the tile costs the kind at
+    /// straight line between them within the cell it begins in, a tile or under the Mosaic a sub-tile of a tile with
+    /// a mask (decision 460), to where it leaves that cell, or to <paramref name="to"/> when that comes first
+    /// (<see cref="Stretch(MessyMap, Position, Position, out Position, out Cell)"/>). Its effort is its length in
+    /// milli-tiles at that cell's pace, <see cref="EffortPerSpeed"/> times what its tile's terrain costs the kind at
     /// <paramref name="moves"/>: a unit's pace is the tile under it, changing at the tile's edge (#114's rule, the
-    /// user's B). Centre to centre along a row or a column that's what the search counts, twice; across a corner,
+    /// user's B), a sub-tile's its tile's. Centre to centre along a row or a column that's what the search counts, twice; across a corner,
     /// the two tiles the diagonal joins, where the search counts the two beside it too, so the cheapest route is
     /// the fastest there within a few ticks a step. A tile its kind can't cross, where only an edit of the map, a
     /// load onto another one or a file no build wrote can leave a step, slows it no more than the cheapest. False
@@ -1231,8 +1340,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         effort = 0;
         if (!map.Holds(from) || !map.Holds(to))
             return false;
-        Stretch(from, to, out end, out var x, out var y);
-        var cost = Math.Max(1, map.Cost(moves, x, y));
+        Stretch(map, from, to, out end, out var cell);
+        var cost = Math.Max(1, map.CellCost(moves, cell));
         effort = (int)Math.Max(1, (long)EffortPerSpeed * cost * Rounded(Squared(end, from)));
         return true;
     }
@@ -1245,41 +1354,60 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     /// down on from an exact edge. The end is the first tile edge ahead, its other coordinate rounded to the nearest
     /// milli-tile; through an exact corner, the corner itself. Integers only, so the same on every machine; each
     /// stretch starts where the last one ended, so nothing rounded adds up, and the last ends on
-    /// <paramref name="to"/> exactly.
+    /// <paramref name="to"/> exactly. The stretches of a map walked by JPSW, or with no mask.
     /// </summary>
     internal static void Stretch(Position from, Position to, out Position end, out int x, out int y)
     {
         long dx = (long)to.X - from.X,
             dy = (long)to.Y - from.Y;
-        int sx = Math.Sign(dx),
-            sy = Math.Sign(dy);
         x = from.X / MessyMap.TileSize;
         y = from.Y / MessyMap.TileSize;
-        if (sx < 0 && from.X % MessyMap.TileSize == 0)
+        if (Math.Sign(dx) < 0 && from.X % MessyMap.TileSize == 0)
             x--;
-        if (sy < 0 && from.Y % MessyMap.TileSize == 0)
+        if (Math.Sign(dy) < 0 && from.Y % MessyMap.TileSize == 0)
             y--;
-        // How far the next edge ahead is along each axis, 1 to 1,000: past `to`, there's none before it.
+        end = Leave(from, to, new Cell(x * MessyMap.TileSize, y * MessyMap.TileSize, MessyMap.TileSize));
+    }
+
+    /// <summary>
+    /// <see cref="Stretch(Position, Position, out Position, out int, out int)"/> of <paramref name="map"/>'s cells
+    /// (decision 460): its part within the cell <paramref name="cell"/> it begins in, a tile, or under the Mosaic a
+    /// sub-tile of a tile with a mask, to its first edge ahead. So a walk under the Mosaic steps through a sub-tile at
+    /// a time where a footprint stands, and a point it stands on mid-step, rounded toward the step's start, is on the
+    /// sub-tile it crosses, never on a blocked one beside the line.
+    /// </summary>
+    internal static void Stretch(MessyMap map, Position from, Position to, out Position end, out Cell cell)
+    {
+        cell = map.CellOf(from, (long)to.X - from.X, (long)to.Y - from.Y);
+        end = Leave(from, to, cell);
+    }
+
+    // Where the straight line from `from` to `to`, apart, leaves `cell`, the one it begins in: its first edge ahead, the
+    // other coordinate rounded to the nearest milli-tile, through an exact corner the corner itself; or `to` when that
+    // comes first.
+    private static Position Leave(Position from, Position to, Cell cell)
+    {
+        long dx = (long)to.X - from.X,
+            dy = (long)to.Y - from.Y;
+        int sx = Math.Sign(dx),
+            sy = Math.Sign(dy);
+        // How far the next edge ahead is along each axis, 1 to the cell's side: past `to`, there's none before it.
         var ax =
-            sx > 0 ? ((x + 1L) * MessyMap.TileSize) - from.X
-            : sx < 0 ? from.X - ((long)x * MessyMap.TileSize)
+            sx > 0 ? ((long)cell.Left + cell.Side) - from.X
+            : sx < 0 ? from.X - (long)cell.Left
             : long.MaxValue;
         var ay =
-            sy > 0 ? ((y + 1L) * MessyMap.TileSize) - from.Y
-            : sy < 0 ? from.Y - ((long)y * MessyMap.TileSize)
+            sy > 0 ? ((long)cell.Top + cell.Side) - from.Y
+            : sy < 0 ? from.Y - (long)cell.Top
             : long.MaxValue;
         var crossX = sx != 0 && ax < Math.Abs(dx);
         var crossY = sy != 0 && ay < Math.Abs(dy);
         if (!crossX && !crossY)
-        {
-            end = to;
-            return;
-        }
+            return to;
         // Which edge the line meets first: ax / |dx| against ay / |dy|, cross-multiplied, so integers.
         var byX = crossX && (!crossY || ax * Math.Abs(dy) <= ay * Math.Abs(dx));
         var byY = crossY && (!crossX || ay * Math.Abs(dx) <= ax * Math.Abs(dy));
-        end =
-            byX && byY ? new Position(from.X + (int)(sx * ax), from.Y + (int)(sy * ay)) // a corner, exactly
+        return byX && byY ? new Position(from.X + (int)(sx * ax), from.Y + (int)(sy * ay)) // a corner, exactly
             : byX ? new Position(from.X + (int)(sx * ax), from.Y + (int)RoundDiv(dy * ax, Math.Abs(dx)))
             : new Position(from.X + (int)RoundDiv(dx * ay, Math.Abs(dy)), from.Y + (int)(sy * ay));
     }
@@ -1287,10 +1415,16 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
     /// <summary>
     /// After a load across a data edit (<see cref="ILoadRepair"/>): each unit standing off a map made smaller, or on a
     /// tile its kind of movement can no longer cross, moved to the nearest point of the nearest tile it can, by the rule
-    /// an order's point is moved by (<see cref="MessyMap.Reachable"/>), where it stands; each kind's count said once.
+    /// an order's point is moved by (<see cref="MessyMap.Reachable"/>), where it stands; so too, under the Mosaic, one
+    /// inside a map object's shape or cut off by one from its cell's centre, but on a step it goes on with (decision
+    /// 464); each kind's count said once. Every unit is asked, whatever the data changed.
     /// A unit whose kind crosses no tile of the map stands where it is, and its orders are refused, as before. A unit
-    /// where it may be that walks asks its way again, from the end of the step it's on when that's still open to it,
-    /// else from where it stands, so no step leads it onto a tile the edit closed; it stands when no route is left.
+    /// where it may be that walks has its goal moved where an order onto it goes, on a point its kind no longer
+    /// crosses or one a shape cuts off from its cell's centre, a terrain's doing or a shape's, under the Mosaic and
+    /// under JPSW alike (decision 467), uncounted; a goal walled off on open ground stays, and the walker stands, as an
+    /// order there is refused. It asks its way again, from the end of the step it's on when that's still open to it,
+    /// else from where it stands, so no step leads it onto a tile the edit closed; it stands when no route is left. A
+    /// load of the same build and data, strict or not, runs none of it: what the save holds is the sim's own.
     /// That's one search for each walker, on the load's thread: about 17 µs each on a 64×64 map (decision 420's note),
     /// so some 17 ms at 1,000 walkers and 17 s at a million.
     /// </summary>
@@ -1309,18 +1443,20 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 var moves = mobiles[row].Moves;
                 if (at == Position.Nowhere)
                     continue; // spawned in play and not yet placed: the walk's pass places it on its first tick (#108)
-                if (_map.Holds(at) && _map.Cost(moves, at) != 0)
+                // Where it goes, found once: where it is on a step it goes on with, else where an order onto it goes.
+                var to = OnItsStep(at, walks[row], moves) ? at : _map.Reachable(moves, at);
+                if (to == at)
                 {
                     Reroute(at, ref walks[row], moves);
                     continue;
                 }
-                if (_map.Reachable(moves, at) is not { } to)
+                if (to is not { } place)
                 {
                     walks[row] = Standing(at); // its kind crosses nothing here: it stands
                     continue;
                 }
-                positions[row] = to;
-                walks[row] = Standing(to);
+                positions[row] = place;
+                walks[row] = Standing(place);
                 moved[moves]++;
             }
         }
@@ -1331,21 +1467,37 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
         }
     }
 
-    // A walk a data edit may have cut, from `at`, a point of the map its kind crosses: its waypoint asked again of the
-    // new map, now, as an order's was before the path workers. On a step onto a tile its kind still crosses, it walks
-    // the step out at the effort it set off with, and asks from the step's end (#112), so a load keeps the tick it
-    // lands there on; a step onto a tile the edit closed, or off the map, is let go, and it sets off again from `at`
-    // at the new costs. It stands when no route leads to its goal from where it would ask, or its goal is off the
-    // map. So no step leads onto a tile the edit closed. What it had asked of the way on stays asked when it's still
-    // asked from the same point: the answer comes on its tick, of the new map (decision 415); from another point,
-    // it's asked again in time.
+    // Decision 464: whether a load leaves a unit on `at` for being on a step it goes on with, `at` a point of the map
+    // its kind crosses, the step's rest still clear, its ends among it (`Reroute`'s rule): it walked to the point on
+    // that line, its cell's centre hidden or not. Any other stays only where an order onto its point goes, the point
+    // itself.
+    private bool OnItsStep(Position at, in Walk walk, int moves) =>
+        _map.Holds(at)
+        && _map.Cost(moves, at) != 0
+        && walk.Left != 0
+        && Stepping(walk, moves)
+        && _map.LineClear(moves, at, walk.StepEnd);
+
+    // A walk a data edit may have cut, from `at`, a point of the map its kind crosses: its goal moved where an order
+    // onto it goes (decisions 464 and 467: every goal is asked, one on a terrain the edit closed or under a shape, or
+    // a shape now between it and its cell's centre, moved, under the Mosaic and under JPSW alike; one walled off on
+    // open ground stays, and the walker stands for want of a route, as an order there is refused), its waypoint asked
+    // again of the new map, now, as an order's was before the path workers. On a step onto a tile
+    // its kind still crosses, it walks the step out at the effort it set off with, and asks from the step's end (#112),
+    // so a load keeps the tick it lands there on; a step onto a tile the edit closed, or off the map, is let go, and it
+    // sets off again from `at` at the new costs. It stands when no route leads to its goal from where it would ask, or
+    // its goal is off the map. So no step leads onto a tile the edit closed. What it had asked of the way on stays
+    // asked when it's still asked from the same point: the answer comes on its tick, of the new map (decision 415);
+    // from another point, it's asked again in time.
     private void Reroute(Position at, ref Walk walk, int moves)
     {
-        if (!_map.Holds(walk.Goal))
+        if (!_map.Holds(walk.Goal) || _map.Reachable(moves, walk.Goal) is not { } goal)
         {
             walk = Standing(at);
             return;
         }
+        // What it had asked is asked again with the goal as it now is, on the sim's first tick (AskAgain).
+        walk.Goal = goal;
         if (walk.Left == 0)
         {
             // Standing on its goal; or waiting on its waypoint for the way on, which still comes on its tick.
@@ -1353,7 +1505,8 @@ internal sealed partial class Walking : ISystem, ICommandHandler<MoveUnit>, ICom
                 walk = Standing(at);
             return;
         }
-        var stepping = Stepping(walk, moves);
+        // A step whose rest a shape now cuts is let go (decision 464), as one onto a tile the edit closed.
+        var stepping = Stepping(walk, moves) && _map.LineClear(moves, at, walk.StepEnd);
         if (stepping && walk.Due != 0 && walk.StepEnd == walk.Next)
             return; // on the step to the point it asked from: nothing of its way is older than the answer to come
         if (NextWaypoint(stepping ? walk.StepEnd : at, walk.Goal, moves) is not { } next || (!stepping && next == at))

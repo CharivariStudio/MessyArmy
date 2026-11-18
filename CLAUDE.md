@@ -119,10 +119,13 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   and the pace, the cheapest there is under `--search jpsw`, the cheapest through the pieces' portals under the Mosaic,
   or, when the unit stands within 64 tiles each way of its goal, the cheapest in that square round the goal if that's
   less (decision 447);
-  an order onto a tree's or a boulder's tile is moved like one onto rock, decision 440;
+  under the Mosaic a tile a tree or a boulder masks is crossed at its open sub-tiles, five a side, no step touching a
+  trunk's shape, and an order onto a blocked sub-tile is moved like one onto rock, one onto a point a shape covers to
+  its sub-tile's centre (decisions 440, 454 and 460); under
+  `--search jpsw` such a tile is closed whole;
   its first waypoint comes 2 ticks after the order runs, searched meanwhile on Loum's path workers, so it sets off
   then; its route is pulled straight where the line costs no more in its own effort, a stretch of each tile at that
-  tile's cost, decision 420's note);
+  tile's cost, decision 420's note, and under the Mosaic where the kernel says the line is clear, decision 459);
   `--edit`, a rectangle of tiles, its first tile then its width and height, turned to that terrain by a `SetTerrain`
   sent before tick `--at` (the first by default; an `--at` goes with the `--move` or `--edit` it follows), the map's
   routes edited with its tiles (decisions 430 and 432): the edit said the tick it runs, or its rejection, then each
@@ -234,7 +237,7 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   route, F2 an overlay of what each tile costs a walker, darker the dearer, the tiles it can't
   cross hatched, each sub-tile a footprint blocks darker, F3 the Mosaic's structure (decision 434, `MosaicView.cs`, through
   `SimSession.Structure` and `SimSession.Chain`): each piece tinted by its region's cost and
-  outlined, the storage tiles' edges faint, the portals short bars, the selected unit's leg and
+  outlined, leaf by leaf, a tile a footprint masks by its sub-tiles, the blocked ones bare (m5b), the storage tiles' edges faint, the portals short bars, the selected unit's leg and
   its chain through the portals, the pieces it can't reach hatched. `-- --seed 7` after Godot's
   own arguments picks the seed, and in a dev build `-- --search jpsw` the search (decision 433):
   the Mosaic unless said, JPSW showing F3 the tile grid alone. The kit's nodes are in
@@ -246,7 +249,9 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   unit by a left click pushed to the viewport and sends it by a right click at another zoom and
   pan, asks its route and checks it ends at the clicked milli-tile, presses F3 and F1 and checks
   what each drew under the search it runs (pieces, portals and the unit's chain under the Mosaic,
-  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, then edits the map (a wall with one
+  the grid alone under JPSW), counts the map objects drawn and the sub-tiles F2 hatches, ticks until the unit stands there, sends it along a line between
+  two trunks that cut one tile (under the Mosaic it must thread between them, its route sampled every milli-tile
+  against every shape, under JPSW go round the tile), then edits the map (a wall with one
   gap, the unit sent through it, the gap walled as it walks: it must stop before the wall, an order
   across be refused, and F3 show the map as edited), and exits 0, or 1 saying what failed
   (under `systemd-run --user --scope -q -p MemoryMax=4G` beside other builds). After new art,

@@ -147,15 +147,15 @@ public sealed class MessyObjects
 
     /// <summary>
     /// What the map object at <paramref name="place"/> blocks standing at a tile's centre (decision 444), its
-    /// <see cref="Footprint.From"/> from that tile: the rows the data keeps beside its shapes. Null when it blocks
-    /// nothing there, or isn't one.
+    /// <see cref="Footprint.From"/> from that tile: the rows the data keeps beside its shapes. Null when it cuts no
+    /// tile there, or isn't one; its masks all 0 when it cuts its tile by the tile's centre alone (decision 465).
     /// </summary>
     public Footprint? Footprint(int place) => (uint)place < (uint)_rest.Length ? _rest[place] : null;
 
     /// <summary>
     /// What the map object at <paramref name="place"/> blocks standing at <paramref name="at"/>, in milli-tiles
-    /// (decision 444): its shapes moved there, its <see cref="Footprint.From"/> a tile of the map. Null when it blocks
-    /// nothing there, or isn't one.
+    /// (decision 444): its shapes moved there, its <see cref="Footprint.From"/> a tile of the map, and the tiles it cuts
+    /// by their centre alone (decision 465, <see cref="Footprint.Cuts"/>). Null when it cuts no tile there, or isn't one.
     /// </summary>
     public Footprint? Footprint(int place, Position at) =>
         Shapes(place) is { } shapes ? Footprints.Of(SubTiles, shapes, (at.X, at.Y)) : null;

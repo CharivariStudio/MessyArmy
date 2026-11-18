@@ -232,20 +232,45 @@ public sealed class SystemSetup
     /// row by row, what crossing the tile costs that kind, 1 to <see cref="Loum.Core.Map.MaxCost"/>, or 0 for a tile
     /// it doesn't cross. <paramref name="search"/> says what answers it, the Mosaic unless said: a game passes its
     /// <c>--search</c> switch on. The costs are copied, and the map changes only by an edit the system makes through
-    /// its <see cref="Loum.Core.PathSearches.Edit"/> (decision 432); the sim frees it when it's disposed. As many
+    /// its <see cref="Loum.Core.PathSearches.Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> (decision 432); the sim frees it when it's disposed. As many
     /// searches of it run at once as the sim has path workers and one more (decision 415): theirs and its own
     /// thread's.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Loum.Core.Map.MaxSide"/>, <paramref name="kinds"/> 1 to <see cref="Loum.Core.Map.MaxKinds"/>, the costs aren't one a tile and kind, or <paramref name="search"/> is no search.</exception>
     /// <exception cref="InvalidOperationException">Setup has ended.</exception>
     /// <exception cref="InsufficientMemoryException">The map's memory can't be had.</exception>
-    public Map Map(int width, int height, int kinds, ReadOnlySpan<byte> costs, Search search = Search.Mosaic)
+    public Map Map(int width, int height, int kinds, ReadOnlySpan<byte> costs, Search search = Search.Mosaic) =>
+        Map(width, height, kinds, costs, MapGround.None, [], [], search);
+
+    /// <summary>
+    /// The same, with what stands on the map (m5b, decision 457): <paramref name="ground"/>, what its objects are;
+    /// <paramref name="masks"/>, each tile's mask, row by row, the bit <c>N × sy + sx</c> set where a footprint blocks
+    /// that sub-tile (decision 445, <c>Loum.Values.TileMasks</c>), or none for a map no footprint touches; and
+    /// <paramref name="objects"/>, each placed on the map. The masks are the game's to make from the shapes
+    /// (<c>Loum.Values.Footprints.Of</c>). Under the Mosaic a tile with a mask is its sub-tiles, the blocked ones holes,
+    /// and no step touches a shape; under JPSW it's crossed by nothing, whole (decision 433). The costs are the
+    /// terrain's under both, a masked tile's included.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or the masks aren't none or one a tile with no bit past the sub-tiles squared, or an object is off the map or of no kind of <paramref name="ground"/>'s.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Setup has ended.</exception>
+    /// <exception cref="InsufficientMemoryException">The map's memory can't be had.</exception>
+    public Map Map(
+        int width,
+        int height,
+        int kinds,
+        ReadOnlySpan<byte> costs,
+        MapGround ground,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects,
+        Search search = Search.Mosaic
+    )
     {
         Open();
         Map map = search switch
         {
-            Search.Mosaic => new Mosaic(width, height, kinds, costs, _pathWorkers + 1),
-            Search.Jpsw => new GridMap(width, height, kinds, costs, _pathWorkers + 1),
+            Search.Mosaic => new Mosaic(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
+            Search.Jpsw => new GridMap(width, height, kinds, costs, _pathWorkers + 1, ground, masks, objects),
             _ => throw new ArgumentOutOfRangeException(nameof(search), search, "No such search."),
         };
         _maps.Add(map);

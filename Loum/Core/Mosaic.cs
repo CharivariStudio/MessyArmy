@@ -8,11 +8,12 @@ namespace Loum.Core;
 /// pieces touch; and inside each piece what going from one portal to another costs. A route is searched over the
 /// piece the unit stands in and the portals (decision 427), and walked piece by piece, each leg found as the unit
 /// asks the way on (decision 431). Its memory is sized to the map's tables, and each search's state to a storage
-/// tile and the portals, never to the map: a search allocates nothing.
+/// tile and the portals, never to the map: a search allocates nothing. Where a footprint stands, a tile is its
+/// sub-tiles (m5b, <see cref="Map.Ground"/>).
 /// </summary>
 internal sealed class Mosaic : Map
 {
-    /// <summary>What a tile's place is multiplied by in a leaf's number (<c>loum_mosaic.h</c>): room for its 4 by 4 sub-tiles.</summary>
+    /// <summary>What a tile's place is multiplied by in a leaf's number (<c>loum_mosaic.h</c>): room for its 8 by 8 sub-tiles at the most.</summary>
     public const int LeavesPerTile = Native.MosaicLeavesPerTile;
 
     /// <summary>No piece: what <see cref="Pieces"/> gives for a tile a kind doesn't cross.</summary>
@@ -28,16 +29,52 @@ internal sealed class Mosaic : Map
 
     /// <summary>
     /// A mosaic of <paramref name="width"/> by <paramref name="height"/> tiles from <paramref name="costs"/>, a
-    /// kind's tiles after another's, each kind's row by row, <paramref name="searches"/> of which run at once: a
-    /// sim's are made by <see cref="SystemSetup.Map"/>.
+    /// kind's tiles after another's, each kind's row by row, <paramref name="searches"/> of which run at once, nothing
+    /// standing on it: a sim's are made by <see cref="SystemSetup.Map(int, int, int, ReadOnlySpan{byte}, Core.Search)"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A side isn't 1 to <see cref="Map.MaxSide"/>, <paramref name="kinds"/> 1 to <see cref="Map.MaxKinds"/>, the costs aren't one a tile and kind, or <paramref name="searches"/> isn't 1 to <see cref="Map.MaxSearches"/>.</exception>
     internal Mosaic(int width, int height, int kinds, ReadOnlySpan<byte> costs, int searches = 1)
-        : base(width, height, kinds, searches)
+        : this(width, height, kinds, costs, searches, MapGround.None, [], []) { }
+
+    /// <summary>
+    /// The same, with what stands on the map (m5b, decision 457): <paramref name="ground"/>'s sub-tiles, kinds and
+    /// radii, <paramref name="masks"/>, each tile's mask row by row or none for none masked, and
+    /// <paramref name="objects"/>, each placed on the map.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">As the other's, or the masks aren't none or one a tile with no bit past the sub-tiles squared, or an object is off the map or of no kind of <paramref name="ground"/>'s.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="ground"/> is null.</exception>
+    internal Mosaic(
+        int width,
+        int height,
+        int kinds,
+        ReadOnlySpan<byte> costs,
+        int searches,
+        MapGround ground,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    )
+        : base(width, height, kinds, searches, ground)
     {
-        Check(width, height, kinds, costs, searches);
+        Check(width, height, kinds, costs, searches, ground, masks);
+        var numbers = ground.Numbers(objects, 0, 0, width - 1, height - 1);
         LoumNative.EnsureCompatible();
-        Status.Check(Native.MosaicNew(width, height, kinds, costs, searches, out _handle), "Making a mosaic");
+        Status.Check(
+            Native.MosaicNew(
+                width,
+                height,
+                kinds,
+                costs,
+                ground.SubTiles,
+                masks,
+                ground.Kinds.Count,
+                ground.Stream,
+                numbers,
+                ground.RadiiOf(kinds),
+                searches,
+                out _handle
+            ),
+            "Making a mosaic"
+        );
     }
 
     /// <inheritdoc/>
@@ -111,6 +148,17 @@ internal sealed class Mosaic : Map
     }
 
     /// <inheritdoc/>
+    public override bool Clear(int kind, MapPoint from, MapPoint onto)
+    {
+        Check(kind, from, onto);
+        Status.Check(
+            Native.loum_mosaic_clear(_handle, kind, from.X, from.Y, onto.X, onto.Y, out var clear),
+            "Asking a mosaic whether a line is clear"
+        );
+        return clear != 0;
+    }
+
+    /// <inheritdoc/>
     public override ulong TablesHash(int kind)
     {
         Check(kind);
@@ -119,14 +167,23 @@ internal sealed class Mosaic : Map
     }
 
     /// <inheritdoc/>
-    internal override void Edit(int left, int top, int width, int height, ReadOnlySpan<byte> costs)
+    internal override void Edit(
+        int left,
+        int top,
+        int width,
+        int height,
+        ReadOnlySpan<byte> costs,
+        ReadOnlySpan<ulong> masks,
+        ReadOnlySpan<MapObject> objects
+    )
     {
-        Check(left, top, width, height, costs);
-        Status.Check(Native.MosaicEdit(_handle, left, top, width, height, costs), "Editing a mosaic");
+        Check(left, top, width, height, costs, masks);
+        var numbers = objects.IsEmpty ? [] : Ground.Numbers(objects, left, top, left + width - 1, top + height - 1);
+        Status.Check(Native.MosaicEdit(_handle, left, top, width, height, costs, masks, numbers), "Editing a mosaic");
     }
 
     /// <summary>
-    /// What the last <see cref="Edit"/> rebuilt of kind <paramref name="kind"/>'s tables (decision 432), for a
+    /// What the last <see cref="Edit(int, int, int, int, ReadOnlySpan{byte}, ReadOnlySpan{ulong}, ReadOnlySpan{MapObject})"/> rebuilt of kind <paramref name="kind"/>'s tables (decision 432), for a
     /// benchmark and a dev build's eyes: how many storage tiles' tables were worked out again, what that took, and
     /// what's rebuilt whole took, the numbering, the regions' tree and the reach. Nothing before the first edit, or
     /// after one that changed no cost. The times are a clock's: nothing of the sim reads them.
@@ -177,6 +234,46 @@ internal sealed class Mosaic : Map
     }
 
     /// <summary>
+    /// What stands on the map as the mosaic holds it, made with it and edited since (m5b): each tile's mask, row by
+    /// row, and the placed objects, in the order it holds them. What a mosaic is made anew from, with
+    /// <see cref="Costs"/>, for a check (decision 430).
+    /// </summary>
+    public (ulong[] Masks, MapObject[] Objects) Standing()
+    {
+        var masks = new ulong[(long)Width * Height];
+        Status.Check(Native.MosaicMasks(_handle, masks), "Reading a mosaic's masks");
+        Status.Check(Native.MosaicObjects(_handle, [], out var count), "Counting a mosaic's objects");
+        var numbers = new int[count * 3];
+        Status.Check(Native.MosaicObjects(_handle, numbers, out _), "Reading a mosaic's objects");
+        var objects = new MapObject[count];
+        for (var i = 0; i < count; i++)
+            objects[i] = new MapObject(new MapPoint(numbers[3 * i], numbers[(3 * i) + 1]), numbers[(3 * i) + 2]);
+        return (masks, objects);
+    }
+
+    /// <summary>
+    /// The pieces of tile (<paramref name="x"/>, <paramref name="y"/>)'s leaves for kind <paramref name="kind"/>, for a
+    /// debug view (m5b): how many leaves it is, 1 for a whole tile or <see cref="MapGround.SubTiles"/> squared; each
+    /// leaf's piece into <paramref name="pieces"/> and its region's cost into <paramref name="costs"/>, as
+    /// <see cref="Pieces"/> gives a tile's, by the leaf's place in the tile, as many as both hold.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's, the tile is off it, or the spans aren't the same length.</exception>
+    public int LeafPieces(int kind, int x, int y, Span<int> pieces, Span<byte> costs)
+    {
+        Check(kind);
+        ArgumentOutOfRangeException.ThrowIfNegative(x);
+        ArgumentOutOfRangeException.ThrowIfNegative(y);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, Width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Height);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(costs.Length, pieces.Length, nameof(costs));
+        Status.Check(
+            Native.MosaicLeafPieces(_handle, kind, x, y, pieces, costs, out var count),
+            "Reading a tile's leaves"
+        );
+        return count;
+    }
+
+    /// <summary>
     /// Each tile's piece for kind <paramref name="kind"/>, row by row, for a debug view (decision 434): its number
     /// into <paramref name="pieces"/>, <see cref="NoPiece"/> for a tile the kind doesn't cross, and what its region
     /// costs to cross into <paramref name="costs"/>, 0 for such a tile. Both hold one a tile.
@@ -192,7 +289,8 @@ internal sealed class Mosaic : Map
 
     /// <summary>
     /// The portals of kind <paramref name="kind"/>, for a debug view (decision 434): each the step a route crosses
-    /// between two pieces, its two tiles' centres. Every one of them, by storage tile then by the lower tile.
+    /// between two pieces, its two leaves' centres, a sub-tile's floored to the milli-tile. Every one of them, by
+    /// storage tile then by the lower leaf.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> isn't one of the map's.</exception>
     public (MapPoint From, MapPoint To)[] Portals(int kind)
@@ -202,8 +300,9 @@ internal sealed class Mosaic : Map
         var leaves = new long[count * 2];
         Status.Check(Native.MosaicPortals(_handle, kind, leaves, out _), "Reading a mosaic's portals");
         var portals = new (MapPoint, MapPoint)[count];
+        var masks = Standing().Masks;
         for (var i = 0; i < portals.Length; i++)
-            portals[i] = (Centre(leaves[2 * i]), Centre(leaves[(2 * i) + 1]));
+            portals[i] = (Centre(leaves[2 * i], masks), Centre(leaves[(2 * i) + 1], masks));
         return portals;
     }
 
@@ -215,14 +314,24 @@ internal sealed class Mosaic : Map
             Status.Check(Native.loum_mosaic_free(handle), "Freeing a mosaic");
     }
 
-    // The centre of the tile `leaf` is of, a leaf's number being its tile's place times LeavesPerTile (loum_mosaic.h):
-    // every leaf is a whole tile until the sub-tiles come (m5b).
-    private MapPoint Centre(long leaf)
+    // The centre of leaf `leaf`, its tile's place times LeavesPerTile plus its place in the tile (loum_mosaic.h): a
+    // whole tile's when its tile has no mask in `masks`, the map's, else its sub-tile's, floored to the milli-tile. A
+    // whole tile and its cut form's first sub-tile have one number, so the mask tells them apart.
+    private MapPoint Centre(long leaf, ulong[] masks)
     {
         var tile = leaf / LeavesPerTile;
+        var sub = (int)(leaf % LeavesPerTile);
+        int left = (int)(tile % Width) * PerTile,
+            top = (int)(tile / Width) * PerTile;
+        if (masks[tile] == 0)
+            return new MapPoint(left + (PerTile / 2), top + (PerTile / 2));
+        var n = Ground.SubTiles;
+        int across = sub % n,
+            down = sub / n;
+        // The centre at ((2k + 1) × 1000 / 2n): whole but at 8 a side, where it's floored.
         return new MapPoint(
-            ((int)(tile % Width) * PerTile) + (PerTile / 2),
-            ((int)(tile / Width) * PerTile) + (PerTile / 2)
+            left + (((2 * across) + 1) * PerTile / (2 * n)),
+            top + (((2 * down) + 1) * PerTile / (2 * n))
         );
     }
 

@@ -57,7 +57,7 @@ public sealed class Shapes : IEquatable<Shapes>
                 _shapes[s][r] = copy;
                 if (Flat(copy))
                     continue; // covers nothing, not even its edges
-                // Doubled, so a sub-tile's centre is whole at every size (decision 445: 62.5 milli-tiles at 8).
+                // Doubled, in half milli-tiles, as the routes take them (decision 457).
                 var doubled = new (int X, int Y)[copy.Length];
                 for (var v = 0; v < copy.Length; v++)
                 {
@@ -89,6 +89,16 @@ public sealed class Shapes : IEquatable<Shapes>
 
     /// <summary>Shape <paramref name="shape"/>'s rings, each its vertices, as given.</summary>
     public IReadOnlyList<IReadOnlyList<(int X, int Y)>> this[int shape] => Array.AsReadOnly(_views[shape]);
+
+    /// <summary>
+    /// True when a shape covers the point (<paramref name="x"/>, <paramref name="y"/>), milli-tiles from the
+    /// element's origin: on an edge of one, or inside it by the even-odd rule, as a footprint's sub-tiles are read
+    /// (decision 439). A point past <see cref="Footprints.MaxReach"/> either way is covered by none.
+    /// </summary>
+    public bool Covers(int x, int y) =>
+        Math.Abs((long)x) <= Footprints.MaxReach
+        && Math.Abs((long)y) <= Footprints.MaxReach
+        && Footprints.Covers(Covering, (2 * x, 2 * y));
 
     /// <summary>The shapes' rings that enclose something, each vertex doubled: what <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/> reads.</summary>
     internal (int X, int Y)[][][] Covering { get; }
@@ -200,13 +210,17 @@ public static class Footprints
     /// <summary>
     /// The footprint of <paramref name="shapes"/> standing at <paramref name="at"/>, each tile cut into
     /// <paramref name="subTiles"/> a side (decisions 437, 439, 444 and 445): the shapes' vertices moved by
-    /// <paramref name="at"/>, a sub-tile blocked when any one shape covers its centre, at <c>(2k + 1) × 1000 / 2N</c>
-    /// milli-tiles into its tile each way: inside a shape by the even-odd rule over its rings, so a ring inside another
-    /// of the same shape is a hole; between shapes joined, so two that overlap block their overlap, and one lying in
-    /// another's hole fills it. A centre on an edge or a vertex of any ring is covered. A ring of fewer than three
-    /// vertices, or with all of them on one line, covers nothing. Its <see cref="Footprint.From"/> is in the frame of
-    /// <paramref name="at"/>: the first tile, <c>(0, 0)</c> holding the points 0 to 999 each way. The limit holds for
-    /// all the shapes together, whatever the point. Null when nothing is covered.
+    /// <paramref name="at"/>, a sub-tile blocked when any one shape covers its centre floored to the milli-tile, at
+    /// <c>⌊(2k + 1) × 1000 / 2N⌋</c> milli-tiles into its tile each way, where a walker stands on it and the routes
+    /// close it (decisions 461 and 466; the exact centre but at 8, 62 for 62.5): inside a shape by the even-odd rule
+    /// over its rings, so a ring inside another of the same shape is a hole; between shapes joined, so two that overlap
+    /// block their overlap, and one lying in another's hole fills it. A centre on an edge or a vertex of any ring is
+    /// covered. A ring of fewer than three vertices, or with all of them on one line, covers nothing. A tile whose own
+    /// centre a shape covers is cut too (decisions 462 and 465, <see cref="Footprint.Cuts"/>), its mask 0 where no
+    /// sub-tile's centre is covered, which only 2, 4 and 8 a side can give, the centre then the corner of four. Its
+    /// block holds every tile it cuts; its <see cref="Footprint.From"/> is in the frame of <paramref name="at"/>: the
+    /// first tile, <c>(0, 0)</c> holding the points 0 to 999 each way. The limit holds for all the shapes together,
+    /// whatever the point. Null when it cuts no tile.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="shapes"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="subTiles"/> isn't one of <see cref="TileMasks.Sides"/>, or <paramref name="at"/> lies past <see cref="MaxPosition"/>.</exception>
@@ -243,6 +257,7 @@ public static class Footprints
         var n = subTiles;
         var width = lastX - firstX + 1;
         var masks = new ulong[width * (lastY - firstY + 1)];
+        var bare = new bool[masks.Length]; // each tile cut by its centre alone (decision 465)
         int coveredLow = int.MaxValue,
             coveredHigh = int.MinValue,
             coveredTop = int.MaxValue,
@@ -251,26 +266,13 @@ public static class Footprints
         {
             for (var tx = firstX; tx <= lastX; tx++)
             {
-                ulong mask = 0;
-                for (var sy = 0; sy < n; sy++)
-                {
-                    // The centre, doubled, from the element's origin, doubled too: whole at every size. One outside
-                    // the rings' box is covered by none of them, so it's never tried.
-                    var centreY = Centre(n, ty, sy, at.Y);
-                    if (centreY < 2L * top || centreY > 2L * bottom)
-                        continue;
-                    for (var sx = 0; sx < n; sx++)
-                    {
-                        var centreX = Centre(n, tx, sx, at.X);
-                        if (centreX < 2L * low || centreX > 2L * high)
-                            continue;
-                        if (Covers(kept, (centreX, centreY)))
-                            mask |= TileMasks.Bit(n, sx, sy);
-                    }
-                }
-                if (mask == 0)
+                var mask = TileMask(kept, shapes.Box, n, (tx, ty), at);
+                var cut = mask != 0 || CentreCovered(kept, shapes.Box, (tx, ty), at);
+                if (!cut)
                     continue;
-                masks[((ty - firstY) * width) + (tx - firstX)] = mask;
+                var place = ((ty - firstY) * width) + (tx - firstX);
+                masks[place] = mask;
+                bare[place] = mask == 0;
                 (coveredLow, coveredHigh) = (Math.Min(coveredLow, tx), Math.Max(coveredHigh, tx));
                 (coveredTop, coveredBottom) = (Math.Min(coveredTop, ty), Math.Max(coveredBottom, ty));
             }
@@ -279,15 +281,68 @@ public static class Footprints
             return null;
         var (coveredWidth, coveredHeight) = (coveredHigh - coveredLow + 1, coveredBottom - coveredTop + 1); // at most MaxSide
         var block = new ulong[coveredWidth * coveredHeight];
+        var bareBlock = new bool[block.Length];
         for (var y = 0; y < coveredHeight; y++)
         {
             for (var x = 0; x < coveredWidth; x++)
-                block[(y * coveredWidth) + x] = masks[((coveredTop - firstY + y) * width) + (coveredLow - firstX + x)];
+            {
+                var from = ((coveredTop - firstY + y) * width) + (coveredLow - firstX + x);
+                block[(y * coveredWidth) + x] = masks[from];
+                bareBlock[(y * coveredWidth) + x] = bare[from];
+            }
         }
         return new Footprint(
             new TileOffset(coveredLow, coveredTop),
-            new TileMasks(n, coveredWidth, coveredHeight, block)
+            new TileMasks(n, coveredWidth, coveredHeight, block),
+            bareBlock
         );
+    }
+
+    // The sub-tiles of `tile` the rings cover the centres of, standing at `at`, `n` a side.
+    private static ulong TileMask(
+        (int X, int Y)[][][] kept,
+        (int Low, int Top, int High, int Bottom) box,
+        int n,
+        (int X, int Y) tile,
+        (int X, int Y) at
+    )
+    {
+        ulong mask = 0;
+        for (var sy = 0; sy < n; sy++)
+        {
+            // The centre, floored, doubled, from the element's origin, doubled too. One outside the rings' box is
+            // covered by none of them, so it's never tried.
+            var centreY = Centre(n, tile.Y, sy, at.Y);
+            if (centreY < 2L * box.Top || centreY > 2L * box.Bottom)
+                continue;
+            for (var sx = 0; sx < n; sx++)
+            {
+                var centreX = Centre(n, tile.X, sx, at.X);
+                if (centreX < 2L * box.Low || centreX > 2L * box.High)
+                    continue;
+                if (Covers(kept, (centreX, centreY)))
+                    mask |= TileMasks.Bit(n, sx, sy);
+            }
+        }
+        return mask;
+    }
+
+    // Whether the rings, standing at `at`, cover `tile`'s own centre (decision 465): the centre of its one sub-tile
+    // were it cut into one.
+    private static bool CentreCovered(
+        (int X, int Y)[][][] kept,
+        (int Low, int Top, int High, int Bottom) box,
+        (int X, int Y) tile,
+        (int X, int Y) at
+    )
+    {
+        int centreX = Centre(1, tile.X, 0, at.X),
+            centreY = Centre(1, tile.Y, 0, at.Y);
+        return centreX >= 2L * box.Low
+            && centreX <= 2L * box.High
+            && centreY >= 2L * box.Top
+            && centreY <= 2L * box.Bottom
+            && Covers(kept, (centreX, centreY));
     }
 
     /// <summary>
@@ -307,17 +362,18 @@ public static class Footprints
     private static int Tile(long milliTiles) =>
         (int)(milliTiles >= 0 ? milliTiles / PerTile : ((milliTiles + 1) / PerTile) - 1);
 
-    // The centre of sub-tile `sub` of tile `tile` along one axis, of N a side, doubled, from `at` doubled: in the
-    // doubled frame of the shapes' rings. Within the rings' box, so within an int.
+    // The centre of sub-tile `sub` of tile `tile` along one axis, of N a side, floored to the milli-tile as the routes
+    // close a leaf by it (decision 466), doubled, from `at` doubled: in the doubled frame of the shapes' rings. Within
+    // the rings' box, so within an int.
     private static int Centre(int n, int tile, int sub, int at) =>
-        (int)((tile * 2L * PerTile) + ((2L * sub + 1) * PerTile / n) - (2L * at));
+        (int)(2L * ((tile * (long)PerTile) + ((2L * sub + 1) * PerTile / (2L * n)) - at));
 
     /// <summary>(b − a) × (p − a): 0 when the three points are on one line, its sign which side of a→b the point p is on.</summary>
     internal static long Cross((int X, int Y) a, (int X, int Y) b, (int X, int Y) p) =>
         (((long)b.X - a.X) * ((long)p.Y - a.Y)) - (((long)b.Y - a.Y) * ((long)p.X - a.X));
 
     // Whether any one shape covers `point` (decision 439): the shapes joined.
-    private static bool Covers((int X, int Y)[][][] shapes, (int X, int Y) point)
+    internal static bool Covers((int X, int Y)[][][] shapes, (int X, int Y) point)
     {
         foreach (var rings in shapes)
         {

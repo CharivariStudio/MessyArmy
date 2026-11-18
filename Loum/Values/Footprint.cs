@@ -304,12 +304,82 @@ public sealed class TileRows : IEquatable<TileRows>
 
 /// <summary>
 /// What an element of the map blocks where it stands (decisions 437 and 444): the sub-tiles of the tiles its shapes
-/// touch, a mask a tile (<see cref="TileMasks"/>), from its first tile. Made by <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>.
+/// touch, a mask a tile (<see cref="TileMasks"/>), from its first tile; and the tiles it cuts into their sub-tiles
+/// (decisions 462 and 465), those with a sub-tile blocked and those whose centre a shape covers, a tile of the block
+/// each. Made by <see cref="Footprints.Of(int, Shapes, ValueTuple{int, int})"/>. Two are equal when their blocks, masks
+/// and cut tiles are.
 /// </summary>
 /// <param name="From">The block's first tile: from the element's own tile, or the map's first, as the position it was made at.</param>
 /// <param name="Masks">The block's masks.</param>
 public sealed record Footprint(TileOffset From, TileMasks Masks)
 {
+    private readonly bool[] _bare = []; // each tile of the block, row by row: cut with no sub-tile blocked; none: no such tile
+
+    /// <summary>The block's first tile. Read-only, so no <c>with</c> moves the block from under its cut tiles.</summary>
+    public TileOffset From { get; } = From;
+
+    /// <summary>The block's masks. Read-only, as <see cref="From"/>.</summary>
+    public TileMasks Masks { get; } = Masks ?? throw new ArgumentNullException(nameof(Masks));
+
+    /// <summary>
+    /// As <see cref="Footprint(TileOffset, TileMasks)"/>, cutting too the tiles of the block <paramref name="bare"/>
+    /// says, row by row, none of whose sub-tiles is blocked: the tiles a shape covers the centre of and no sub-tile's
+    /// centre, which only 2, 4 and 8 sub-tiles a side can give (decision 465).
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="masks"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bare"/> isn't one a tile of the block, or says a tile with a blocked sub-tile is bare.</exception>
+    public Footprint(TileOffset from, TileMasks masks, ReadOnlySpan<bool> bare)
+        : this(from, masks)
+    {
+        ArgumentOutOfRangeException.ThrowIfNotEqual(bare.Length, masks.Width * masks.Height, nameof(bare));
+        for (var tile = 0; tile < bare.Length; tile++)
+        {
+            if (bare[tile] && masks.Masks[tile] != 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(bare),
+                    $"Tile {tile} of the block has a blocked sub-tile: it's cut already, and isn't bare."
+                );
+            }
+        }
+        if (bare.Contains(true))
+            _bare = bare.ToArray();
+    }
+
     /// <summary>The mask of tile <c>(x, y)</c>, in the frame <see cref="From"/> is in: 0 for a tile the footprint doesn't touch.</summary>
     public ulong Mask(int x, int y) => Masks[x - From.X, y - From.Y];
+
+    /// <summary>
+    /// True when the footprint cuts tile <c>(x, y)</c>, in the frame <see cref="From"/> is in, into its sub-tiles
+    /// (decisions 462 and 465): a sub-tile of it blocked, or its centre covered by a shape, every sub-tile then open.
+    /// </summary>
+    public bool Cuts(int x, int y)
+    {
+        if (Mask(x, y) != 0)
+            return true;
+        int across = x - From.X,
+            down = y - From.Y;
+        return _bare.Length > 0
+            && (uint)across < (uint)Masks.Width
+            && (uint)down < (uint)Masks.Height
+            && _bare[(down * Masks.Width) + across];
+    }
+
+    /// <inheritdoc/>
+    public bool Equals(Footprint? other) =>
+        other is not null
+        && From == other.From
+        && Masks.Equals(other.Masks)
+        && _bare.AsSpan().SequenceEqual(other._bare);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(From);
+        hash.Add(Masks);
+        foreach (var bare in _bare)
+            hash.Add(bare);
+        return hash.ToHashCode();
+    }
 }

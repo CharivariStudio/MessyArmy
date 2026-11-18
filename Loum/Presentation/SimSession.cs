@@ -207,39 +207,29 @@ public sealed class SimSession : IDisposable
             }
             for (var piece = 0; piece < structure.PieceCount; piece++)
             {
-                var first = structure.First(piece);
-                var centre = new MapPoint(
-                    ((first % structure.Width) * Map.PerTile) + (Map.PerTile / 2),
-                    ((first / structure.Width) * Map.PerTile) + (Map.PerTile / 2)
-                );
-                chain.Reached.Add(map.Reaches(kind, at, centre));
+                var (x, y) = structure.Inside(piece);
+                chain.Reached.Add(map.Reaches(kind, at, new MapPoint(x, y)));
             }
             return true;
         });
     }
 
-    // True when the tiles of two points in milli-tiles are a portal's two, either way.
+    // True when the leaves of two points in milli-tiles are a portal's two, either way: a tile, or a sub-tile on a
+    // tile a footprint cuts (m5b).
     private static bool IsPortal(MapStructure structure, (int X, int Y) one, (int X, int Y) other)
     {
-        int ax = one.X / Map.PerTile,
-            ay = one.Y / Map.PerTile,
-            bx = other.X / Map.PerTile,
-            by = other.Y / Map.PerTile;
+        var (a, b) = (structure.LeafAt(one.X, one.Y), structure.LeafAt(other.X, other.Y));
         foreach (var portal in structure.Portals)
         {
-            int fx = portal.FromX / Map.PerTile,
-                fy = portal.FromY / Map.PerTile,
-                tx = portal.ToX / Map.PerTile,
-                ty = portal.ToY / Map.PerTile;
-            if ((fx, fy, tx, ty) == (ax, ay, bx, by) || (fx, fy, tx, ty) == (bx, by, ax, ay))
+            var (from, to) = (structure.LeafAt(portal.FromX, portal.FromY), structure.LeafAt(portal.ToX, portal.ToY));
+            if ((from, to) == (a, b) || (from, to) == (b, a))
                 return true;
         }
         return false;
     }
 
-    // The piece of the tile a point in milli-tiles is on.
-    private static int PieceAt(MapStructure structure, (int X, int Y) point) =>
-        structure.Piece(point.X / Map.PerTile, point.Y / Map.PerTile);
+    // The piece of the leaf a point in milli-tiles is on.
+    private static int PieceAt(MapStructure structure, (int X, int Y) point) => structure.PieceAt(point.X, point.Y);
 #endif
 
     /// <summary>Frees the snapshot's queries, then the sim.</summary>

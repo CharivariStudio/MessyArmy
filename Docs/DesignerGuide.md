@@ -104,7 +104,8 @@ terrains:
 units has a **footprint**: its **shapes**, drawn by the artist round the point it stands on, and
 wherever it stands the parts of the tiles they cover that nobody walks through. Each tile is cut
 into `sub_tiles` by `sub_tiles` **sub-tiles** (5 by 5 for Messy), and a sub-tile is blocked when a
-shape covers its centre. The footprint isn't written in the map object's entry: it's its entry in
+shape covers its centre (at 8 a side, 62.5 milli-tiles into it, the milli-tile it lies in, where units
+stand: decision 466). The footprint isn't written in the map object's entry: it's its entry in
 `footprints:`, keyed by the map object's id, in a file of its own that the tool generates,
 `Generated/footprints.yaml` (decisions 441 and 444):
 

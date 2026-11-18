@@ -7463,6 +7463,18 @@ back into C# everywhere.
   time, else the plan comes back with the profile. Routes, arrival times and checksums change once. Chosen over a native
   call for the corners (the Mosaic only, more ABI), the lab's slide along the bisector (no corner to centre an arc on),
   only impassable corners (the user's map bent round dirt as much as water), and a minimum arc at radius 0.
+- **A wrap's chain is held in the walk, its obstacles judged against the dearest ground it stands on** (decided
+  2026-11-18, decision 471; #186's questions and its benchmark gate, it amends decision 470). A cell is an obstacle for
+  a wrap when its kind can't cross it or it costs more than the dearest of the cells under the walker, the turn and the
+  turn after, so a walker never bends round its own cell and a patch the route walks onto bounds nothing. At a radius
+  above 0 the arc's points lie on the circle of radius r / cos(α/2), α the angle a piece turns, so every chord keeps at
+  least r off the corner. The wrap is on whatever `turn_cut` says (that governs open-field turns and the fallback); tests
+  that pin sharp turns switch it off. Decision 470 took one corner a search, and round a stand of trees that asked a new
+  route at every corner (22 searches a route became 95 on the wooded benchmark map, the walk 1.58× slower): the walk now
+  holds up to 3 more bends of the chain in its cut's fields (decision 469, no new field) and asks its way on only after
+  the last. Its cost is then judged on both the routes benchmark and Messy's own seeds (on which the wrap already arrives
+  2.6 to 4.4 % sooner), after a profile of why the Mosaic's search from a bend costs about 9 % more than from a cell's
+  centre; the +5 % budget is revisited with those numbers, not applied to the benchmark alone.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

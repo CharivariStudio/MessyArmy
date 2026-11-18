@@ -7088,6 +7088,35 @@ back into C# everywhere.
   and over keeping it Messy-specific (costly to extract later). Numbers are integers: milli-tiles, squared where
   distances are compared (lab stage h1). Width templates (16-bit tables) wait for a real memory need: the lab
   measured that they buy memory, not speed (R5.1g, R5.1g.2b).
+- **Portals along sub-tiled borders are spaced by length, one a bucket of 8 tiles** (decided 2026-11-18, decision
+  453; hierarchy lab R5.2 and R5.3, #164). A piece border's steps are bucketed by their midpoint on a fixed grid of
+  8,000 milli-tiles whatever the leaves' size, one portal a bucket, placed as today. On plain tiles that is today's
+  rule (8 tiles) exactly, so today's maps, tables and saves' table hashes (decision 428) don't change; along the
+  borders of m5b's 200-milli-tile cells it replaces one portal every 1.6 tiles. Measured on the lab's six maps
+  against the rule of 8 leaves: build and tables' work 0.47–0.66× and 0.45–0.67×, tables' memory 0.68–0.88×,
+  route time 0.77–0.96× at the median and 0.68–0.95× at p95, walked cost +0.21 to +0.83 % over all pairs (under
+  +1 % everywhere), up to +2.1 % on routes inside woods. Chosen over the rule of 8 leaves (twice the build for
+  under 1 % of cost) and over 6 tiles (more portals than today on plain tiles, and it misses the work line on 5
+  of 18 cells). Built in m5b (#132).
+- **A step whose segment cuts a grown shape is not a step, and the walker's lines are tested against the grown
+  shapes** (decided 2026-11-18, decision 454; R5.3, #164). A coarse cell is free when its centre is, so a route
+  through free cells clipped a trunk grown by the unit's radius in 18 to 71 % of the lab's routes. Now, when the
+  tables are built, a step between two leaves whose centre-to-centre segment comes within the radius of a map
+  object's shape is dropped, and the walker accepts a pulled line only if it passes through crossable leaves and
+  stays outside every grown shape. Both tests are exact, in 64-bit integers on h1's half-milli-tile lattice, with
+  touching counting as a cut (decision 437's rule). The kernel keeps each map object kind's shape once (as decision
+  441's footprints already are), each placed object's position, a per-tile list of the objects whose grown box meets
+  it, and a 1-bit mark per leaf saying a listed shape is near. Measured: 0 % of routes cutting on all 18 cells, every
+  pair still answered, 0.03 to 0.19 % of steps dropped, build +0.8 to +1.6 %, route cost +0.000 to +0.048 %, the
+  walker 1.06 to 1.20× its time, a whole route +0.0 to +0.5 %. Chosen over refining cells on demand where a step
+  cuts (W3, also 0 %, at 1.2 to 1.9× the walker's time and a local search to splice) and over leaving the cuts.
+  Reach on Messy's own maps is checked in #135 m5e: a gap only a cut step crossed would close. Built in m5b (#132).
+- **A walker's turns stay where the pull leaves them** (decided 2026-11-18, decision 455; R5.3, #164). A turn round
+  a trunk stands at a coarse cell's centre, a median of about 165 to 193 milli-tiles beyond the radius from the
+  shape, and is not slid toward it. The lab's slide (W2) brings that to 0.78 to 0.87× for 1.15 to 1.59× the walker's
+  time (whole route +0.1 to +1.8 %, routes inside woods about 1 % cheaper); hugging at 0.5× would need turns split
+  round the shape or a taut string, neither measured. It is to be revisited by eye once m5b runs in the Godot view,
+  the slide being the first thing to switch on if units pass trees too wide.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

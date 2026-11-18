@@ -7475,6 +7475,18 @@ back into C# everywhere.
   the last. Its cost is then judged on both the routes benchmark and Messy's own seeds (on which the wrap already arrives
   2.6 to 4.4 % sooner), after a profile of why the Mosaic's search from a bend costs about 9 % more than from a cell's
   centre; the +5 % budget is revisited with those numbers, not applied to the benchmark alone.
+- **The repo's .NET is .NET 11** (decided 2026-11-18, decision 472; #189). Moved from .NET 10 before the code grows
+  further: every project in `Messy.slnx`, the Godot project, `Samples/` and `Legacy/` (a Legacy project that needs more
+  than its target framework changed stays on .NET 10, Legacy retiring), the SDK pinned in `global.json` to the current
+  .NET 11 SDK from Microsoft's release metadata, the packages at their 11 versions where they have them, the Roslyn
+  version the generators build against kept where Godot's generators need it, and the notices' runtime entry. Pinned
+  at its first release (2026-11-10) rather than waiting for its first servicing patch, which comes as a one-line bump.
+  .NET 11 is a Standard Term release, supported two years, about as long as .NET 10's LTS. Gains: the JIT's work (among it
+  bounds checks removed for index-plus-constant patterns, as grid neighbours are read) and C# 15 (union types, closed
+  hierarchies), whose adoption is its own work. Players' minimum hardware rises with it: on x86/x64, x86-64-v2 (CX16,
+  POPCNT, SSE3 to SSE4.2), which Windows 11 already requires, with x86-64-v3 (AVX2) only for its ready-to-run code,
+  older CPUs jitting that code at start; on Arm64, as Microsoft's compatibility page states it, the build that moves
+  recording it here. The sim's checksums must be byte-identical to .NET 10's (integers only), a difference a bug.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

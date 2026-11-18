@@ -58,13 +58,13 @@ internal sealed class ExplorerFront : IDisposable
     /// </summary>
     internal static string[] HostsOf(int port)
     {
-        const int web = 80;
+        const int Web = 80;
         string[] named =
         [
             string.Create(CultureInfo.InvariantCulture, $"127.0.0.1:{port}"),
             string.Create(CultureInfo.InvariantCulture, $"localhost:{port}"),
         ];
-        return port == web ? [.. named, "127.0.0.1", "localhost"] : named;
+        return port == Web ? [.. named, "127.0.0.1", "localhost"] : named;
     }
 
     /// <summary>

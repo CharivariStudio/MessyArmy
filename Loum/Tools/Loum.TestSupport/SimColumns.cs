@@ -320,11 +320,11 @@ public sealed class SimColumns
     public IReadOnlyList<string> Differences(SimColumns expected, string? except = null)
     {
         ArgumentNullException.ThrowIfNull(expected);
-        const int shown = 12;
+        const int Shown = 12;
         var lines = new List<string>();
         foreach (var row in expected._rows)
         {
-            if (lines.Count == shown)
+            if (lines.Count == Shown)
                 break;
             if (row.Column == except)
                 continue;
@@ -334,7 +334,7 @@ public sealed class SimColumns
             else if (!values.AsSpan().SequenceEqual(row.Values))
                 lines.Add($"{Name(row)}: {Text(values)}, was {Text(row.Values)}");
         }
-        if (lines.Count < shown && _rows.Count != expected._rows.Count)
+        if (lines.Count < Shown && _rows.Count != expected._rows.Count)
             lines.Add($"{_rows.Count} rows, was {expected._rows.Count}");
         return lines;
     }

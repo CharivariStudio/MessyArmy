@@ -208,8 +208,8 @@ public sealed class SimExplorerTests
     // A companion's template view's first flags, by name.
     private static string[] View(string body)
     {
-        const string from = "\"Loum::TemplateView\":{\"view\":{\"bits_0\":\"";
-        var names = Between(body, from, "\",")[from.Length..].Split('|');
+        const string From = "\"Loum::TemplateView\":{\"view\":{\"bits_0\":\"";
+        var names = Between(body, From, "\",")[From.Length..].Split('|');
         Array.Sort(names, StringComparer.Ordinal);
         return names;
     }

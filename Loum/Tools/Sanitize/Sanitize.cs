@@ -46,18 +46,18 @@ if (!File.Exists(runtime))
 // handle_segv=0: .NET turns some SIGSEGVs into NullReferenceException; ASan must leave them to it.
 // allocator_may_return_null=1: a size no machine has fails like an allocation, for the tests that
 // provoke LOUM_OUT_OF_MEMORY (decision 385's buffers), instead of ending the run.
-const string options = "detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:allocator_may_return_null=1";
+const string Options = "detect_leaks=0:handle_segv=0:allow_user_segv_handler=1:allocator_may_return_null=1";
 
 // loum_native_tests (decision 128) has no .NET runtime to excuse: it runs with leak detection on,
 // so a form of operator new or a realloc that loses its block fails the run. NativeTests.cs gives
 // it these instead of the inherited ones.
-const string nativeTestsOptions = "detect_leaks=1:allocator_may_return_null=1";
+const string NativeTestsOptions = "detect_leaks=1:allocator_may_return_null=1";
 Run(
     "dotnet",
     $"test \"{Path.Combine(root, "Messy.slnx")}\" -- "
         + $"\"RunConfiguration.EnvironmentVariables.LD_PRELOAD={runtime}\" "
-        + $"\"RunConfiguration.EnvironmentVariables.ASAN_OPTIONS={options}\" "
-        + $"\"RunConfiguration.EnvironmentVariables.LOUM_NATIVE_TESTS_ASAN_OPTIONS={nativeTestsOptions}\" "
+        + $"\"RunConfiguration.EnvironmentVariables.ASAN_OPTIONS={Options}\" "
+        + $"\"RunConfiguration.EnvironmentVariables.LOUM_NATIVE_TESTS_ASAN_OPTIONS={NativeTestsOptions}\" "
         + $"\"RunConfiguration.EnvironmentVariables.UBSAN_OPTIONS=print_stacktrace=1\"",
     environment: new() { ["LOUM_NATIVE_DIR"] = nativeBuild }
 );

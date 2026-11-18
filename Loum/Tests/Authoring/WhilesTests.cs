@@ -728,8 +728,8 @@ public sealed class WhilesTests
         // calm_down lifts calm by 5 %, past no margin: granted below 60 % by a `while` reading calm, it would
         // flicker, but every unit has it already through its section's block (decision 285), so
         // the grant adds nothing (decision 219).
-        const string item = "{ when: { stat: calm.value, below: 60 }, grants: { include: [calm_down] } }";
-        var text = Family(item)
+        const string Item = "{ when: { stat: calm.value, below: 60 }, grants: { include: [calm_down] } }";
+        var text = Family(Item)
             .Replace(
                 "units:\n  types:",
                 "units:\n  traits: { include: [calm_down] }\n  types:",
@@ -741,7 +741,7 @@ public sealed class WhilesTests
             static e => e.Contains("would switch every tick", StringComparison.Ordinal)
         );
         Assert.Contains(
-            Errors(Family(item)),
+            Errors(Family(Item)),
             static e => e.Contains("would switch every tick", StringComparison.Ordinal)
         ); // without the block, it does
     }

@@ -547,8 +547,8 @@ internal sealed class WhileService : ISystem, IPartJob
             lone[w] = (w < alone.Length ? alone[w] : 0) & stacking[w];
             anyAlone |= lone[w] != 0;
         }
-        const int unknown = -2;
-        var type = unknown; // the part's, one prefab's: looked up by the first unit set aside
+        const int Unknown = -2;
+        var type = Unknown; // the part's, one prefab's: looked up by the first unit set aside
         for (var i = 0; i < own.Length; i++)
         {
             if (!marks[i].Value)
@@ -570,7 +570,7 @@ internal sealed class WhileService : ISystem, IPartJob
                 || (anyAlone && Intersects(traits.Slice(i * words, words), lone))
             )
             {
-                if (type == unknown)
+                if (type == Unknown)
                     type = TypeOf(part);
                 var size = (2 * words) + template.Length;
                 var at = _stacked[worker].Count * size;

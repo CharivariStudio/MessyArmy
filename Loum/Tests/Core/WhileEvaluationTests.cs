@@ -428,16 +428,16 @@ public sealed class WhileEvaluationTests
     public void A_threshold_while_on_a_named_trait_is_held_wherever_the_trait_is(string how)
     {
         // Decision 220: whatever brings the trait carrying it, a unit with the stat can hold it.
-        const string watchful =
+        const string Watchful =
             "watchful: { while: [ { when: { stat: ease.value, at_least: 50 }, grants: { include: [focus] } } ] }";
         var text = how switch
         {
             "include" => Build(
                 "{ when: { has: serene }, grants: { include: [a] } }",
                 include: ", watchful",
-                filler: $"    {watchful}\n"
+                filler: $"    {Watchful}\n"
             ),
-            "grant" => Build("{ when: { has: serene }, grants: { include: [watchful] } }", filler: $"    {watchful}\n"),
+            "grant" => Build("{ when: { has: serene }, grants: { include: [watchful] } }", filler: $"    {Watchful}\n"),
             _ => Build("{ when: { has: serene }, grants: { include: [a] } }")
                 .Replace(
                     "serene: { from: 60 }",

@@ -55,7 +55,8 @@ dotnet_diagnostic.IDE0040.severity = error
 dotnet_diagnostic.CA1852.severity = error    # an internal class nothing derives from is sealed (X1)
 
 # Names: other private fields `_camelCase` (instance ones; a mutable static, which the sim never
-# has, S1, too); constants and static readonly fields PascalCase, whatever their access.
+# has, S1, too); constants, local ones too (#177), and static readonly fields PascalCase, whatever
+# their access.
 dotnet_naming_rule.private_fields.symbols = private_fields
 dotnet_naming_rule.private_fields.style = underscore_camel
 dotnet_naming_rule.private_fields.severity = error
@@ -67,7 +68,7 @@ dotnet_naming_style.underscore_camel.capitalization = camel_case
 dotnet_naming_rule.constants.symbols = constants
 dotnet_naming_rule.constants.style = pascal
 dotnet_naming_rule.constants.severity = error
-dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_kinds = field, local
 dotnet_naming_symbols.constants.applicable_accessibilities = *
 dotnet_naming_symbols.constants.required_modifiers = const
 
@@ -83,10 +84,10 @@ dotnet_diagnostic.IDE1006.severity = error
 # Rider (#177): its own inspections where they contradict the rules above or the tools that own a
 # rule, so a fresh clone opens without a flood of false errors. Rider runs the compiler's
 # analyzers too, so every rule the build checks still shows.
-# Local constants and local functions: the code names them either way (`const int Step`,
-# `const int deepest`, `past(...)`), and the compiler's naming rules cover fields only. Rider's
-# defaults (an error, since IDE1006 is one) flagged every one the other way.
-resharper_csharp_naming_rule.local_constants = AaBb, aaBb
+# Local constants are PascalCase, as constant fields (the naming rule above). Local functions are
+# named either way (`Side(...)`, `past(...)`), which the compiler's rules leave free; Rider's
+# default (an error, since IDE1006 is one) flagged every camelCase one.
+resharper_csharp_naming_rule.local_constants = AaBb
 resharper_csharp_naming_rule.local_functions = AaBb, aaBb
 # Parentheses that show precedence are kept (`a + (b * c)`): Rider called them redundant.
 dotnet_style_parentheses_in_arithmetic_binary_operators = always_for_clarity:silent

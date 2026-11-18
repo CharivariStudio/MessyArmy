@@ -369,7 +369,6 @@ public sealed class MovementEditTests
     [Fact]
     public void Under_jpsw_a_tile_under_a_footprint_keeps_its_mask_and_stays_closed_whatever_terrain_an_edit_gives_it()
     {
-        const Search search = Search.Jpsw;
         // Decisions 432, 433 and 437. A wall of rock six tiles east of unit 1, top to bottom but for one tile, on which a
         // tree stands: no way across. The whole wall's column turned to grass, the tree's tile with it: every tile
         // of it opens but that one, whose mask is the tree's still, so the routes are those of a map made so from
@@ -378,8 +377,8 @@ public sealed class MovementEditTests
         var (_, _, px, py) = First(MovementTests.Look.On(probe));
         var tree = new PlacedObject(MessyMap.Centre(px + 6, py), 0);
         var walled = FootprintTests.With(MovementTests.Grid(64, (x, y) => x == px + 6 && y != py), tree);
-        using var sim = MovementTests.New(out var map, map: walled, search: search);
-        using var open = MovementTests.New(map: FootprintTests.With(MovementTests.Grid(64), tree), search: search);
+        using var sim = MovementTests.New(out var map, map: walled, search: Search.Jpsw);
+        using var open = MovementTests.New(map: FootprintTests.With(MovementTests.Grid(64), tree), search: Search.Jpsw);
         var look = MovementTests.Look.On(sim);
         var (unit, origin, x, y) = First(look);
         var byFoot = map.Terrains.Kind(MessyTerrains.Walk);

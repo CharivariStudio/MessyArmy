@@ -7510,6 +7510,14 @@ back into C# everywhere.
   body size meaning a kind whose costs every terrain repeats, or a `like`), over a free radius per unit type (any
   distinct value a set of routes, near-equal ones costing double), and over a list under `map:` (beside the map's own
   `size`, and not about the map).
+- **A tolerant load keeps a walker's cut while it still holds** (decided 2026-11-19, decision 475; #176's Q2, it amends
+  decision 469's "a tolerant load's `Reroute` drops a cut"). Dropping it, with the way on it had asked, made a walker wait
+  at its next waypoint after most hot reloads (`--watch`): with cuts, 11 to 24 of 48 arrivals came later than the run
+  that never reloaded, sharp turns 2 to 9. Now a tolerant load keeps a walk's cut points, and the bends of a wrap's
+  chain held with them (decisions 470 and 471), when the cut settings are unchanged and every remaining piece still
+  passes the line test on the loaded map; otherwise it lets them go as before. The way on asked is still asked again,
+  as decision 450 has it. A strict load needs no repair and keeps everything. #176's Q1 (a few walks arriving a tick or
+  more later than the sharp walk) is decided once #186's held chain is measured on it.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

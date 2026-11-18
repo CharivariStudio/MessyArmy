@@ -7379,6 +7379,20 @@ back into C# everywhere.
   on the dirt, under the Mosaic and under JPSW, the goal moved to the east tile's west edge, as an order onto it goes,
   and the walker arriving round the dirt; and a strict load onto a map with rock on a walker's goal tile leaving every
   unit and walk as the save holds them. Both fail with the goal's move or with a repair on a strict load taken out.
+- **Loum's walk turns smoothly by chamfering each turn into short straight cuts** (decided 2026-11-18, decision 468;
+  #173). Each sharp turn of the pulled route is replaced by points pulled back along its two segments, and for
+  sharper turns more points between them on the arc they approximate: one cut up to about 45°, at most 3 for the
+  sharpest, each piece about one or two ticks of walking at the unit's speed, the cut-back a quarter of the shorter
+  adjacent segment, capped at 400 milli-tiles (both Loum settings, set from the game's data). A cut is kept only if
+  every new segment passes the exact line test (`Map.Clear`, decisions 454, 459 and 461) and the walk's effort doesn't
+  rise (decision 420's rule for the pull); otherwise the turn stays sharp. It lives in `Loum.Core`, a walk helper
+  generic over a struct line-cost provider the game supplies (Messy's `Movement.Straight`), so it allocates nothing,
+  works under both searches and serves any game on Loum; it runs on the turns handed to the walk (decision 427),
+  which become `Walk.Next` in turn, `Walk` gaining no field: no save format change, every route with turns and so the
+  checksums changing once. Chosen over true arcs (non-integer tangent points, arc pricing and motion needing
+  trigonometry, a new exact curve test, a save format change; and a tick-based sim samples a curve into straight
+  pieces anyway), over curving only the drawn path (gameplay and the debug views not seeing it, each presenter
+  redoing it), and over the kernel or Messy alone as its place.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

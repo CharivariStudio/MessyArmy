@@ -7169,6 +7169,18 @@ back into C# everywhere.
   when its centre is within that kind's radius of a shape (the shapes grown by the radius before they're masked,
   as decision 429 has it), so no open leaf's centre lies inside a grown shape at any radius. With every radius 0
   and `sub_tiles` 5, Messy's masks are unchanged.
+- **A walker cut off from its next turn and its cell's centre steps to the nearest neighbouring centre it sees**
+  (decided 2026-11-18, decision 463; PR #169's review, finding 3). Under the Mosaic a cell can hold part of a shape,
+  so a unit standing off-centre (stopped mid-step beside a shape by an edit) may see neither its route's first turn
+  nor its own cell's centre. It then walks to the nearest crossable neighbouring cell's centre whose line is clear,
+  ties broken by row then column, and asks the way on from there. If it sees none, it stands where it is for good,
+  its goal let go, so it never asks again in a loop. Chosen over standing at once (a unit stopped where one step would
+  free it).
+- **A load moves a unit standing inside a shape, or cut off from its cell's centre, to the nearest reachable place**
+  (decided 2026-11-18, decision 464; PR #169's review, finding 4). After a tolerant or `--dev` load whose shapes
+  changed, a unit standing where a shape now is, or a walk's goal now under a shape, is moved as decision 442 and 460's
+  note move units and orders on closed points (`Reachable`), and counted among the moved. Chosen over fixing the goals
+  alone (a unit left inside a trunk).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

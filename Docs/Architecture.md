@@ -7200,11 +7200,13 @@ back into C# everywhere.
   good. `Footprints.Of` now tests each sub-tile's floored centre, as the kernel does. At 2, 4 and 5 the centres are
   whole milli-tiles, so the masks, Messy's rows and its checksums are unchanged. Closing cells by a kind's radius in
   C# comes with units that have one. Chosen over C#'s moves asking the kernel about each cell's centre.
-- **A tolerant load moves a walk's goal to the nearest reachable place whatever made it unreachable** (decided
+- **A tolerant load moves a walk's goal as an order onto it would be moved, whatever closed it** (decided
   2026-11-18, decision 467; PR #169's re-review, it widens decision 464). Decision 464 moved goals and units when the
-  shapes changed; as built, a tolerant or `--dev` load moves any walk's goal no route now reaches, a shape's or a terrain
-  edit's, under the Mosaic and under JPSW alike, as decision 440 moves an order onto a closed point. Before, such a
-  walker found no route and stood. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
+  shapes changed; as built, a tolerant or `--dev` load moves a walk's goal by decision 440's rule (`Reachable`), under
+  the Mosaic and under JPSW alike, whether a shape or a terrain edit closed it: a goal on a point its kind no longer
+  crosses, or one a shape cuts off from its cell's centre, goes to the nearest place reached. Before, such a walker found
+  no route and stood. A goal on open ground that a wall seals off stays where it is and the walker stands, as an order
+  there is refused `Unreachable`. A strict load runs no repair. Chosen over narrowing it to changed shapes (a walker
   left standing where an order sent the same way would be moved).
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live

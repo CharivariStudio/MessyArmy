@@ -83,10 +83,11 @@ dotnet_diagnostic.IDE1006.severity = error
 # Rider (#177): its own inspections where they contradict the rules above or the tools that own a
 # rule, so a fresh clone opens without a flood of false errors. Rider runs the compiler's
 # analyzers too, so every rule the build checks still shows.
-# Local constants: the code names them either way (`const int Step`, `const int deepest`), and
-# the compiler's naming rules cover fields only. Rider's default (camelCase, an error since
-# IDE1006 is one) flagged every PascalCase one.
+# Local constants and local functions: the code names them either way (`const int Step`,
+# `const int deepest`, `past(...)`), and the compiler's naming rules cover fields only. Rider's
+# defaults (an error, since IDE1006 is one) flagged every one the other way.
 resharper_csharp_naming_rule.local_constants = AaBb, aaBb
+resharper_csharp_naming_rule.local_functions = AaBb, aaBb
 # Parentheses that show precedence are kept (`a + (b * c)`): Rider called them redundant.
 dotnet_style_parentheses_in_arithmetic_binary_operators = always_for_clarity:silent
 dotnet_style_parentheses_in_other_binary_operators = always_for_clarity:silent

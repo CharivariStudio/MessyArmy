@@ -28,10 +28,10 @@ internal interface IPartJob
 /// The one place Loum makes threads (rule D4 keeps them out of every other file of the sim).
 /// Each thread starts the first time a pass needs it, so a sim whose passes never split makes
 /// none; a started thread lives until <see cref="Dispose"/>, which its owner must call. The
-/// first pass that splits allocates: the threads it starts, and <c>SemaphoreSlim</c>'s class
-/// constructor at the process's first wait (64 bytes, measured in #120). No later pass does: the
-/// semaphores, which spin a little before they sleep, each come with their lock (a
-/// <c>CountdownEvent</c> made its lock the first time it blocked, inside some later tick).
+/// first pass that splits allocates: the threads it starts. No later pass does: a handover is a
+/// <see cref="Wakes"/>, which spins a little and then sleeps on the OS's semaphore, never on a
+/// monitor, which on .NET 11 allocates the first time a thread sleeps to enter it, at a moment no
+/// warm-up bounds (#191), as a <c>CountdownEvent</c>'s lock once did inside some later tick.
 /// </remarks>
 internal sealed class Workers : IDisposable
 {
@@ -40,8 +40,8 @@ internal sealed class Workers : IDisposable
 
     private readonly int _rowsPerWorker;
     private readonly Thread?[] _threads; // workers 1 and on, each made when first needed; the sim's thread is worker 0
-    private readonly SemaphoreSlim[] _start; // one per thread: released when it has a range to run
-    private readonly SemaphoreSlim _done = new(0); // released once by each worker done with its range
+    private readonly Wakes[] _start; // one per thread: woken when it has a range to run
+    private readonly Wakes _done = new(); // woken once by each worker done with its range
     private readonly Exception?[] _errors; // what each worker threw during the pass
     private readonly long[] _allocated; // what each worker allocated during the pass (decision 188)
 
@@ -62,10 +62,10 @@ internal sealed class Workers : IDisposable
         _rowsPerWorker = rowsPerWorker;
         _errors = new Exception?[threads];
         _allocated = new long[threads];
-        _start = new SemaphoreSlim[threads - 1];
+        _start = new Wakes[threads - 1];
         _threads = new Thread?[threads - 1];
         for (var t = 0; t < _start.Length; t++)
-            _start[t] = new SemaphoreSlim(0);
+            _start[t] = new Wakes();
     }
 
     /// <summary>The default number of threads (decision 187): half the cores, 2 to 4, the sim's among them.</summary>
@@ -148,7 +148,7 @@ internal sealed class Workers : IDisposable
             {
                 SplitPasses++;
                 for (var w = 1; w < used; w++)
-                    _start[w - 1].Release();
+                    _start[w - 1].Wake();
             }
 
             try
@@ -203,8 +203,8 @@ internal sealed class Workers : IDisposable
         for (var t = 0; t < _threads.Length; t++)
         {
             if (_threads[t] is not { } thread)
-                continue; // never needed: nothing waits on its semaphore
-            _start[t].Release();
+                continue; // never needed: nothing waits on its wakes
+            _start[t].Wake();
             thread.Join();
         }
         foreach (var start in _start)
@@ -239,6 +239,7 @@ internal sealed class Workers : IDisposable
     {
         var worker = (int)state!; // !: Start always passes the worker's index
         Tracy.NameThread($"Loum worker {worker}"); // decision 369: named in Tracy, in the Profile build
+        Wakes.Prepare(); // its first wait's bytes now, not whenever it first sleeps
         var start = _start[worker - 1];
         while (true)
         {
@@ -256,7 +257,7 @@ internal sealed class Workers : IDisposable
             }
 
             _allocated[worker] = GC.GetAllocatedBytesForCurrentThread() - before; // decision 188
-            _done.Release();
+            _done.Wake();
         }
     }
 

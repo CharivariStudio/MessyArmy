@@ -180,7 +180,7 @@ public sealed partial class PathSearches
             if (_threads.Length == 0)
                 continue;
             StartThreads();
-            _work.Release();
+            _work.Wake();
         }
         _edited.Clear();
         while (_threads.Length == 0 && TakeCheck() is { } mine)

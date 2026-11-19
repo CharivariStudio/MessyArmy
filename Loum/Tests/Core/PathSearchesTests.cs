@@ -362,6 +362,70 @@ public sealed class PathSearchesTests
     }
 
     [Fact]
+    public void Thousands_of_ticks_of_asks_on_three_workers_asleep_or_spinning_are_answered_as_the_grids_own()
+    {
+        // #191: 3,000 ticks asking 1 to 4 requests each, due 2 ticks on, some ticks after a pause that puts the
+        // workers to sleep in the OS before the requests wake them: every answer is the grid's own, the workers search
+        // some, and the pool stops at the end, each worker woken from its sleep once more. On a thread of its own, its
+        // Dispose too, so a lost wake, which would hang the Dispose's join on a worker never woken, fails the test.
+        var grid = Grid(4);
+        var alone = Alone(grid);
+        string? wrong = null;
+        Exception? thrown = null;
+        var searched = 0L;
+        var runner = new Thread(() =>
+        {
+            try
+            {
+                Run();
+            }
+            catch (Exception error)
+            {
+                thrown = error; // this test's failure, not the test host's crash
+            }
+        })
+        {
+            IsBackground = true, // a lost wake fails the test rather than hang the run
+        };
+
+        runner.Start();
+
+        Assert.True(runner.Join(Patience), "The searches never stopped: a wake was lost.");
+        grid.Dispose(); // only once no worker can still search it
+        Assert.Null(thrown);
+        Assert.Null(wrong);
+        Assert.True(searched > 0, "No worker searched.");
+
+        void Run()
+        {
+            using var searches = new PathSearches(3); // stopped on every path, so the grid outlives its workers
+            var random = new Random(191); // the test's own sequence, never the sim's
+            var asked = new List<(int Unit, int Pair, long Due)>();
+            var next = 0;
+            for (var tick = 1; tick <= 3_000 && wrong is null; tick++)
+            {
+                searches.Deliver(new Tick(tick));
+                foreach (var (unit, pair, due) in asked)
+                {
+                    var (from, goal) = Map.Pairs[pair];
+                    if (due == tick && First(searches, new SimId(unit), grid, from, goal) != alone[pair])
+                        wrong = $"Tick {tick}: unit {unit}'s answer isn't the grid's own.";
+                }
+                asked.RemoveAll(a => a.Due <= tick);
+                if (random.Next(25) == 0)
+                    Thread.Sleep(2); // past every worker's spin
+                for (var i = random.Next(1, 5); i > 0; i--)
+                {
+                    var pair = next++ % Map.Pairs.Length;
+                    asked.Add((next, pair, tick + 2));
+                    searches.Ask(tick + 2, new SimId(next), grid, Map.Pairs[pair].From, Map.Pairs[pair].Goal);
+                }
+            }
+            searched = searches.SearchedByWorkers;
+        }
+    }
+
+    [Fact]
     public void A_ticks_answers_are_kept_by_unit_then_in_the_order_asked_whatever_order_the_searches_end_in()
     {
         using var grid = Grid(4);

@@ -39,8 +39,8 @@ namespace Loum.Core;
 /// <c>Lock</c> makes its wait event the first time a thread has to block for it, managed bytes that would land in
 /// some later tick: 280 in a tick of the coverage build, where the lock is held longer. The sim's thread can still
 /// give way in two places, neither of which allocates: the spin lock's own back-off, when a worker is put aside
-/// while it holds it, and the monitor inside the semaphore a request wakes a worker through. Only a worker with
-/// nothing to search sleeps.
+/// while it holds it, and the OS's semaphore a request wakes a sleeping worker through (<see cref="Wakes"/>, never
+/// a monitor, whose waits allocate now and then on .NET 11: #191). Only a worker with nothing to search sleeps.
 /// </para>
 /// <para>
 /// A map changes through <see cref="Edit(Map, int, int, int, int, ReadOnlySpan{byte})"/> alone (decision 432), which takes its turn among the searches: no search
@@ -109,7 +109,7 @@ public sealed partial class PathSearches : IDisposable
         }
     }
 
-    private readonly SemaphoreSlim _work = new(0); // released once a request asked: a worker wakes for it
+    private readonly Wakes _work = new(); // woken once a request is asked: a worker wakes for it
     private readonly Thread?[] _threads; // the workers, each made at the first request
 
     // Guards the requests, their count and what's next; a search runs outside it. Not readonly: a spin lock is a
@@ -236,7 +236,7 @@ public sealed partial class PathSearches : IDisposable
         if (_threads.Length == 0)
             return;
         StartThreads();
-        _work.Release();
+        _work.Wake();
     }
 
     /// <summary>
@@ -394,7 +394,7 @@ public sealed partial class PathSearches : IDisposable
         if (_threads.Length == 0 || waiting == 0)
             return;
         StartThreads();
-        _work.Release(waiting);
+        _work.Wake(waiting);
     }
 
     /// <summary>
@@ -545,7 +545,7 @@ public sealed partial class PathSearches : IDisposable
         foreach (var thread in _threads)
         {
             if (thread is not null)
-                _work.Release(); // one each: a worker that wakes sees it's stopping
+                _work.Wake(); // one each: a worker that wakes sees it's stopping
         }
         foreach (var thread in _threads)
             thread?.Join();
@@ -582,6 +582,7 @@ public sealed partial class PathSearches : IDisposable
     {
         var worker = (int)state!; // !: Start always passes the worker's number
         Tracy.NameThread($"Loum path worker {worker}"); // decision 369: named in Tracy, in the Profile build
+        Wakes.Prepare(); // its first wait's bytes now, not in a search a tick counts: a spin lock's back-off sleeps
         while (true)
         {
             _work.Wait();

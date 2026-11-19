@@ -406,4 +406,100 @@ public sealed class WorkersTests
             Assert.Equal(rows, job.Rows); // every part done before Run returned
         }
     }
+
+    // Counts each worker's runs and rows in a pass; on the passes it's told to, the workers but the caller's sleep a
+    // little first, so the barrier's wait outlasts its spin and the caller sleeps in the OS.
+    private sealed class Counted : IPartJob
+    {
+        private readonly int[] _runs = new int[4];
+        private int _rows;
+
+        public bool Slow { get; set; }
+
+        public int Rows => Volatile.Read(ref _rows);
+
+        public int Runs(int worker) => Volatile.Read(ref _runs[worker]);
+
+        public void Clear()
+        {
+            Array.Clear(_runs);
+            Volatile.Write(ref _rows, 0);
+        }
+
+        public void Run(Query.Chunk part, int tag, int worker)
+        {
+            if (Slow && worker != 0)
+                Thread.Sleep(1);
+            Interlocked.Increment(ref _runs[worker]);
+            Interlocked.Add(ref _rows, part.Count);
+        }
+    }
+
+    [Fact]
+    public void Thousands_of_passes_of_any_width_each_wake_every_worker_once_and_wait_for_it()
+    {
+        // #191: 6,000 passes of 1 to 4 workers in a seeded order, some after a pause that puts the workers to sleep
+        // in the OS before their wake, some whose workers sleep so the caller does at the barrier. A lost wake would
+        // hang a pass (run on a thread of its own, so the test fails instead); a wake too many would run a worker
+        // twice in a pass, or let a pass return before a worker is done with it.
+        // Disposed only once the runner is back: a hung pass refuses its pool's Dispose, and its loops are open.
+        var worlds = new Worlds(10, 20, 30, 40);
+        var workers = new Workers(4, rowsPerWorker: 10);
+        var set = new ChunkSet();
+        var job = new Counted();
+        string? failed = null;
+        var passes = 0;
+        var runner = new Thread(() =>
+        {
+            var random = new Random(191); // the test's own sequence, never the sim's
+            for (var pass = 0; pass < 6_000 && failed is null; pass++)
+            {
+                var width = random.Next(1, 5);
+                job.Clear();
+                job.Slow = random.Next(40) == 0;
+                if (random.Next(40) == 0)
+                    Thread.Sleep(2); // past every worker's spin: each is woken from its sleep
+                workers.Run(worlds.Query(width - 1), 0, set, job);
+                var runs = $"{job.Runs(0)} {job.Runs(1)} {job.Runs(2)} {job.Runs(3)}";
+                var expected = ValueEnumerable.Range(0, 4).Select(w => w < width ? "1" : "0").JoinToString(" ");
+                if (job.Rows != width * 10 || runs != expected)
+                    failed = $"Pass {pass} of {width} workers: {job.Rows} rows, runs by worker {runs}.";
+                passes++;
+            }
+        })
+        {
+            IsBackground = true,
+        };
+
+        runner.Start();
+
+        Assert.True(runner.Join(TimeSpan.FromMinutes(2)), $"Pass {passes} never came back: a wake was lost.");
+        workers.Dispose();
+        worlds.Dispose();
+        Assert.Null(failed);
+        Assert.Equal(6_000, passes);
+    }
+
+    // One world and query per row count, each its own table: a pass's width set by which it runs.
+    private sealed class Worlds : IDisposable
+    {
+        private readonly World[] _worlds;
+        private readonly Query[] _queries;
+
+        public Worlds(params int[] rows)
+        {
+            _worlds = [.. rows.AsValueEnumerable().Select(static r => NewWorld(r))];
+            _queries = [.. _worlds.AsValueEnumerable().Select(static w => Values(w))];
+        }
+
+        public Query Query(int index) => _queries[index];
+
+        public void Dispose()
+        {
+            foreach (var query in _queries)
+                query.Dispose();
+            foreach (var world in _worlds)
+                world.Dispose();
+        }
+    }
 }

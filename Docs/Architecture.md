@@ -7605,6 +7605,23 @@ back into C# everywhere.
   0 in 8 runs of 8 of the allocation tests that `SemaphoreSlim` failed with 88 or 280 bytes. Chosen as the smallest
   change, no ABI change, over the native semaphore, which gained nothing measurable. The runtime's behaviour is to be
   reported to dotnet/runtime by the user.
+  Built in (2026-11-19, #191): `Wakes` (`Loum/Core/Wakes.cs`, internal) counts the wakes given less the threads asleep,
+  and releases the OS semaphore only for what the sleepers are owed, so a wake given before its sleeper reaches the OS's
+  wait is kept for it; its spin is `SemaphoreSlim`'s, 140 turns, 4 on a single processor. `Wake(n)` and `Wait()` take
+  the places of `Release` and `Wait` in `Workers` (`_start`, `_done`) and `PathSearches` (`_work`,
+  `PathSearchesCheck.cs` too), the same handoffs in the same order, the CLI's checksums byte for byte those of the build
+  before. `Wakes.Prepare()` makes the calling thread's wait state, which its first OS wait or sleep makes otherwise at a
+  moment nothing bounds (32 to 136 bytes on .NET 10, 136 with tiered compilation on; 224 on .NET 11): a wait without
+  sleeping on a semaphore no one releases, which takes no thread's wake. A `Wakes`' constructor calls it on the making
+  thread, the sim's, and each worker's and path worker's loop before its first wait; without it, on .NET 11, a path
+  worker whose wakes never ran out first slept in a spin lock's back-off inside a counted search (192 bytes, 2 runs of
+  9). Tests: `WakesTests` (a wake kept for the next to wait, a sleeper woken, 30,000 wakes given 1 to 3 at a time each
+  taken once, a prepared thread's first sleep in the OS allocating nothing), `WakesAllocationTests` (a pass whose
+  workers sleep before their wake and whose caller sleeps at the barrier allocates nothing), 6,000 pool passes of 1 to 4
+  workers each waking every worker once and waiting for it, and 3,000 ticks on three path workers answered as the grid's
+  own, each run on a thread of its own so that a hang fails it; a lost or doubled wake fails at least one of them
+  (checked by breaking the count each way). `RoutesOnWorkersBenchmarks` times a tick's asks and answers on 0 or 3 path
+  workers.
 - **A template's state in play lives on a companion entity** (decided 2026-11-04, decision 228;
   built in c1d). Each template (a faction, a family, a unit type) gets a plain entity, the live
   faction, holding what play changes about it: traits gained (a decree, a market's grant), the

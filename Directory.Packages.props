@@ -7,6 +7,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The presenter's DI (decision 477): our fork, from Packages/ (nuget.config), until Pure.DI ships
+         Builders<T, TAttribute>. -->
+    <PackageVersion Include="Pure.DI" Version="2.5.8-messy.1" />
     <PackageVersion Include="YamlDotNet" Version="18.1.0" />
     <!-- The sim's random numbers (decision 63): pinned, since a new version may change the numbers
          a seed gives; SimRandomTests' pinned values say when. -->

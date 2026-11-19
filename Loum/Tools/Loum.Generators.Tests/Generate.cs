@@ -20,6 +20,18 @@ internal static class Generate
     internal static GeneratorDriver Run(IIncrementalGenerator generator, params string[] sources) =>
         RunAs("Game.Rules", generator, sources);
 
+    /// <summary>
+    /// Runs <paramref name="generator"/> on <paramref name="sources"/> parsed as C#'s preview: what this Roslyn calls
+    /// preview, the SDK's compiler parses as released (partial constructors, C# 14).
+    /// </summary>
+    internal static GeneratorDriver RunPreview(IIncrementalGenerator generator, params string[] sources)
+    {
+        var options = new CSharpParseOptions(LanguageVersion.Preview);
+        return CSharpGeneratorDriver
+            .Create([generator.AsSourceGenerator()], parseOptions: options)
+            .RunGenerators(Compile("Game.Rules", sources, options));
+    }
+
     /// <summary>Runs <paramref name="generator"/> on <paramref name="sources"/>, as assembly <paramref name="assembly"/>.</summary>
     internal static GeneratorDriver RunAs(string assembly, IIncrementalGenerator generator, params string[] sources) =>
         CSharpGeneratorDriver.Create(generator).RunGenerators(Compile(assembly, sources));
@@ -63,12 +75,12 @@ internal static class Generate
         );
     }
 
-    private static CSharpCompilation Compile(string assembly, string[] sources) =>
+    private static CSharpCompilation Compile(string assembly, string[] sources, CSharpParseOptions? options = null) =>
         CSharpCompilation.Create(
             assembly,
             sources
                 .AsValueEnumerable()
-                .Select((source, i) => CSharpSyntaxTree.ParseText(source, path: $"File{i}.cs"))
+                .Select((source, i) => CSharpSyntaxTree.ParseText(source, options, path: $"File{i}.cs"))
                 .ToArray(),
             References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)

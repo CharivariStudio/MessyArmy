@@ -59,6 +59,15 @@ one, only "Built in" notes under its own, and parallel branches don't meet in `D
   `Loum/Tools/Loum.Generators.Tests`. When generated code changes on purpose, the test writes a
   `.received` file next to its `.verified` one in `Snapshots/`: read it, and if it's right, rename
   it to `.verified` (that's the approval). Never accept one unread.
+- The presenter's DI (decision 477): a node receives a client service by `[Inject]` (`addons/loum_godot/README.md`,
+  "Giving a node a service"), bound in `Messy/Presenter/Composition.cs`; Loum.Godot.Generators
+  (`Loum/Tools/Loum.Godot.Generators`, its snapshot tests beside the other generators') writes the node's
+  constructor. Pure.DI is our fork until upstream ships `Builders<T, TAttribute>`: `Packages/Pure.DI.2.5.8-messy.1.nupkg`,
+  mapped by `nuget.config` (only `Pure.DI` comes from `Packages/`). To rebuild it, in a clone of
+  `DevTeam/Pure.DI` on the `builders-attribute-filter` branch: `dotnet run --project ./build -- "-p:version=2.5.8-messy.N"
+  "-p:tests=false" pack` (its full tests: `-- check`), then the package from `.packages/` into `Packages/`, its version
+  in `Directory.Packages.props` and its commit in `THIRD_PARTY_NOTICES.md`. Once upstream releases it: the official
+  version from nuget.org, `Packages/` and its `nuget.config` mapping removed.
 - Third-party notices (#57): `THIRD_PARTY_NOTICES.md` holds each shipped dependency's copyright lines and licence
   text, copied from its own files. Every Release build of `Messy.csproj` and `Messy/Cli` checks it
   (`Loum/Tools/Notices`): a package, native submodule or .NET runtime that ships with no `Checked:` line at its

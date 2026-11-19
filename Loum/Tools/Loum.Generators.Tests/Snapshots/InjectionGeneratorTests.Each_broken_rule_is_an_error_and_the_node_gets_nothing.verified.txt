@@ -1,0 +1,108 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File3.cs: (43,21)-(43,33),
+      Message: EmptyPrimary has a primary constructor: Godot constructs a node with no argument, so mark what it needs [Inject] instead,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1408,
+        Title: An injected node has no primary constructor,
+        MessageFormat: {0} has a primary constructor: Godot constructs a node with no argument, so mark what it needs [Inject] instead,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (17,42)-(17,47),
+      Message: Exported.Audio is both [Inject] and [Export]: Godot sets an exported value after the constructor, over what was injected; keep one of the two,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1402,
+        Title: An injected member isn't exported,
+        MessageFormat: {0} is both [Inject] and [Export]: Godot sets an exported value after the constructor, over what was injected; keep one of the two,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (32,19)-(32,28),
+      Message: FileLocal is file-local, so its constructor can't be written in another file: declare it internal or public,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1407,
+        Title: An injected node isn't file-local,
+        MessageFormat: {0} is file-local, so its constructor can't be written in another file: declare it internal or public,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (2,13)-(2,23),
+      Message: NotPartial has [Inject] members, so its constructor is generated: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1401,
+        Title: An injected node is partial,
+        MessageFormat: {0} has [Inject] members, so its constructor is generated: declare it partial, and each class it's nested in,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (9,25)-(9,37),
+      Message: InNotPartial has [Inject] members, so its constructor is generated: declare it partial, and each class it's nested in,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1401,
+        Title: An injected node is partial,
+        MessageFormat: {0} has [Inject] members, so its constructor is generated: declare it partial, and each class it's nested in,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (28,11)-(28,25),
+      Message: OwnConstructor declares its parameterless constructor, so none is generated: call InjectDependencies() in it, or declare it 'public partial OwnConstructor();' and the generator writes it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1404,
+        Title: A node's own constructor calls InjectDependencies,
+        MessageFormat: {0} declares its parameterless constructor, so none is generated: call InjectDependencies() in it, or declare it 'public partial {0}();' and the generator writes it,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (37,21)-(37,28),
+      Message: Primary has a primary constructor: Godot constructs a node with no argument, so mark what it needs [Inject] instead,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1408,
+        Title: An injected node has no primary constructor,
+        MessageFormat: {0} has a primary constructor: Godot constructs a node with no argument, so mark what it needs [Inject] instead,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: File3.cs: (21,21)-(21,25),
+      Message: Tool is a [Tool] with [Inject] members: the editor would construct it, and injection only runs in the game; take its services another way,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1403,
+        Title: An injected node isn't a tool,
+        MessageFormat: {0} is a [Tool] with [Inject] members: the editor would construct it, and injection only runs in the game; take its services another way,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

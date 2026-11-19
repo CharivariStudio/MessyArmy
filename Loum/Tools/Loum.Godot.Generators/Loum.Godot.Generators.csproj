@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Godot's generators (decision 477): the constructor that fills a node's [Inject] members, Godot creating the
+       node. Apart from Loum.Generators, which is engine-agnostic and runs on Loum and the sim: only Godot's project
+       references this one. A compiler plugin, so netstandard2.0. -->
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <!-- Shared with Loum.Generators: what netstandard2.0 lacks, and the array incremental steps compare by value. -->
+  <ItemGroup>
+    <Compile Include="../Loum.Generators/Polyfills.cs" Link="Polyfills.cs" />
+    <Compile Include="../Loum.Generators/EquatableArray.cs" Link="EquatableArray.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

@@ -25,7 +25,7 @@ Contents:
 - Compiled into `loum_native`: [Flecs](#flecs), [Blosc2](#blosc2) (with FastLZ and Bitshuffle),
   [Zstandard](#zstandard) (with divsufsort), [LZ4](#lz4), [Warthog](#warthog) (ported), and the
   [C and C++ runtimes](#the-c-and-c-runtimes) linked in.
-- Managed: [YamlDotNet](#yamldotnet), [RandN](#randn), [ZLinq](#zlinq).
+- Managed: [YamlDotNet](#yamldotnet), [RandN](#randn), [ZLinq](#zlinq), [Pure.DI](#puredi) (generated code).
 - The engine and runtime: [Godot Engine](#godot-engine), [.NET](#net).
 - [What isn't shipped](#what-isnt-shipped), for the record.
 
@@ -405,6 +405,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## Pure.DI
+
+Pure.DI, by Nikolay Pianikov, MIT: a source generator, so no assembly of it ships, but the code it writes (the
+presenter's composition, decision 477) is compiled into the game assembly, and carries its parts. Messy builds a fork
+(`Packages/Pure.DI.2.5.8-messy.1.nupkg`: Pure.DI 2.5.8 with `Builders<T, TAttribute>`, commit 08b7401 of the
+`builders-attribute-filter` branch, proposed upstream), same licence. Generated code, not a package the check sees
+(`PrivateAssets="all"`): kept by hand. Text: the repository's `LICENSE` at 2.5.8.
+
+```
+The MIT License
+
+Copyright (c) 2024 Nikolay Pianikov
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ## Godot Engine

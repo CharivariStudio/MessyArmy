@@ -50,7 +50,18 @@
     <Compile Include="../NativeBuild/NativeBuild.cs" Link="NativeBuild/NativeBuild.cs" />
   </ItemGroup>
 
+  <!-- Pure.DI's generator, run in-process beside Loum.Godot.Generators by InjectionGeneratorTests (decision 477): the
+       package's files only, its path from GeneratePathProperty, nothing of it compiled into these tests. -->
   <ItemGroup>
+    <PackageReference Include="Pure.DI" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PureDIPackage</_Parameter1>
+      <_Parameter2>$(PkgPure_DI)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Loum.Godot.Generators/Loum.Godot.Generators.csproj" />
     <ProjectReference Include="../Loum.Generators/Loum.Generators.csproj" />
     <ProjectReference Include="../../Loum.csproj" />   <!-- the attributes and World the sources use -->
   </ItemGroup>

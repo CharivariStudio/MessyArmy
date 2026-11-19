@@ -1,0 +1,17 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (0,11)-(0,82),
+      Message: Composition, which [LoumComposition] names, must be a partial class (not a record) declared in this assembly, in partial classes if nested: the generator writes its Shared instance into it,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1406,
+        Title: The composition is a partial class of the assembly,
+        MessageFormat: {0}, which [LoumComposition] names, must be a partial class (not a record) declared in this assembly, in partial classes if nested: the generator writes its Shared instance into it,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

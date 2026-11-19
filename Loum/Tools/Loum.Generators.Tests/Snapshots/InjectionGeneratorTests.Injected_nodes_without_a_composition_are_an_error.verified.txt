@@ -1,0 +1,17 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: File2.cs: (2,21)-(2,25),
+      Message: Door has [Inject] members, but the assembly names no composition: add [assembly: Loum.Presentation.LoumComposition(typeof(Composition))] beside the Pure.DI setup,
+      Severity: Error,
+      Descriptor: {
+        Id: LOUM1405,
+        Title: An assembly with injected nodes names its composition,
+        MessageFormat: {0} has [Inject] members, but the assembly names no composition: add [assembly: Loum.Presentation.LoumComposition(typeof(Composition))] beside the Pure.DI setup,
+        Category: Loum.Injection,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

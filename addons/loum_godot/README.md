@@ -6,6 +6,31 @@ or a designer runs in Godot's editor, which write what the art says into the gam
 only `Loum.Presentation` (the presenter profile's bans hold here too): the kit never loads or
 writes the data itself.
 
+## Giving a node a service
+
+A node receives the presenter's client services (audio, settings, resources…) by marking members `[Inject]`
+(decision 477); nothing else:
+
+```csharp
+public partial class Door : Node2D
+{
+    [Inject] internal IAudio Audio { get; set; } = null!;          // a property or a field
+    [Inject("ui")] internal ISounds? UiSounds;                       // a tagged binding
+    [Inject] internal void Receive(ISettings settings) { /* ... */ } // a method, its parameters filled
+
+    public override void _Ready() => Audio.Play("creak");            // filled before _Ready, from the constructor on
+}
+```
+
+The services are bound in the game's composition (Messy: `Messy/Presenter/Composition.cs`), a Pure.DI setup:
+`.Bind().As(Singleton).To<GodotAudio>()`, and so on. The kit adds the rest (`Injection.cs`, a global setup), and
+Loum.Godot.Generators writes the node's constructor, which Godot calls. The class is `partial`, as Godot already
+asks. If it needs its own parameterless constructor, it declares it `public partial Door();` (the generator writes
+it), or writes it and calls `InjectDependencies()`. Not with `[Export]` on the same member (Godot sets exports after
+the constructor), not in a `[Tool]` node (the editor would construct it): both are build errors, as each other rule.
+A subclass of an injected node needs nothing of its own: its base's constructor fills it, its own members too.
+A service that needs nodes (players, a canvas) takes a root node it's given; it's never a node itself.
+
 ## Writing an editor tool
 
 The first one is **Write footprints** (#143, decision 437). The next ones follow its pattern; what

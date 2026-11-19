@@ -2,13 +2,14 @@
 
   <!-- Godot's C# project: compiles the kit (addons/loum_godot) and the presenter
        (Messy/Presenter) into the game assembly, where Godot attaches node scripts. Everything
-       else is its own project, referenced below; DefaultItemExcludes keeps their sources out. -->
+       else is its own project, referenced below; DefaultItemExcludes keeps their sources out, and any
+       local draft's or experiment's under Docs/ or Experiments/. -->
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>Messy.Presenter</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Legacy/**;Samples/**;artifacts/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Loum/**;Messy/Game/**;Messy/Content/**;Messy/Cli/**;Messy/Tests/**;Legacy/**;Samples/**;Docs/**;Experiments/**;artifacts/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
